@@ -7502,15 +7502,17 @@ chat is untouched — nothing is added to it and its cache stays warm — until 
   its newest words, its slice of the job, its rounds and a bar for how full its window is. A worker waiting for a slot
   has a dashed frame that says which model is full; it starts by itself once a slot frees. A worker that asks you —
   a command to run, a file to change — gets a bar over the frames with **Deny**, **Always allow** and **Allow**,
-  answered right there. Press a frame to open that worker's thread in the team's chat. The foot counts them (*4 at
+  answered right there. Press a frame to open that worker's thread in the team's chat, on its Agents tab. The foot
+  counts them (*4 at
   work · 2 wait for a slot · 12 rounds · $0.13 so far*), and **Room now** under the boards says how busy each model
   is, with **Each model's limit…**, which opens Settings › Providers, to change it. The board is read again every few seconds while it shows.
 - **Its card** is its row's pane once it has ended (the row under *Done*): the team, what it was asked and who sent
   it, what its lead and its workers run on, its state (*Done*, *Stopped before it finished*, with **Resume…** whenever
   it stopped), and its two switches while it works — **Check it with BugHunters first** (not on BugHunters' own, which
   comes checked) and **Hand its result to your agent** (on its board too); flip either and it acts on the first result. **Stop** ends the lead and every worker of its. **Open its chat** (**Ask its lead** once it is done)
-  goes to its own chat, where you can ask its lead about what it found, answer its questions and see its workers in its
-  Agents tab. That chat says which chat it works on the side of, with **Open the main chat**, and its Agents tab
+  goes to its own chat, on its Chat tab whatever tab it was left on, where you can ask its lead about what it found,
+  answer its questions and see its workers in its Agents tab. Resume… opens it on its Chat tab too. That chat says
+  which chat it works on the side of, with **Open the main chat**, which opens that one on its Chat tab, and its Agents tab
   shows the team as the main chat's does: its live board while it works, its card once it ended (Send to your agent
   and Verify, then send… stay on the main chat's card). It keeps its team: it has no **Back to your agent**, and a team is briefed or
   put in charge from the main chat, not from it.
@@ -8840,7 +8842,9 @@ types works outside text fields; inside one, the key types. A shortcut that open
 dialog is open. *Archived chats* lists the chats
 and projects you archived, each with **Unarchive**; a chat's title opens it. *Appearance* holds the theme — System,
 your computer's light or dark, until you pick Light or Dark (the desktop app's title bar follows it) —, the animations
-and font sizes, and under *Chat* what the chat shows: reasoning, todos, the tool groups, where its status stands, and
+— Full; Reduced, short fades with little travel and nothing that moves on and on, its spinners, breathing dots and
+shimmering words standing still, as your computer's reduce-motion setting has them; Off, none — and font sizes, and
+under *Chat* what the chat shows: reasoning, todos, the tool groups, where its status stands, and
 *Performance mode*, which shows the part of a reply still being written as plain text until it is done.
 
 **How new chats behave.** The pages under **New chats** hold what a chat takes where it has not chosen its own.

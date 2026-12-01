@@ -79,6 +79,7 @@
 .coach-dim.is-moving { transition: top 220ms ease, left 220ms ease, width 220ms ease, height 220ms ease; }
 @keyframes coach-in { from { opacity: 0; transform: translateY(2px); } }
 @keyframes coach-dim-in { from { opacity: 0; } }
+[data-motion="reduced"] .coach-ring { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .coach, .coach-ring, .coach-dim, .coach-dim.is-moving { animation: none; transition: none; }
 }

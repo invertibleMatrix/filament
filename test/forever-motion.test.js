@@ -53,28 +53,28 @@ function blocks(s) {
 }
 
 /**
- * A stylesheet read for its motion: its style rules, those inside @media, @supports, @container and @layer too, and its
- * keyframes by name, each with its stops' offsets (0 to 1) and declarations. A rule nested in another's body is refused:
- * this reader does not know nesting.
+ * A stylesheet read for its motion: its style rules, those inside @media, @supports, @container and @layer too, each
+ * with the @media it stands in, and its keyframes by name, each with its stops' offsets (0 to 1) and declarations. A rule
+ * nested in another's body is refused: this reader does not know nesting.
  * @param {string} css
  */
 function read(css) {
-  /** @type {{ selector: string, body: string }[]} */
+  /** @type {{ selector: string, body: string, media: string }[]} */
   const rules = [];
   /** @type {Map<string, { at: number[], decls: string }[]>} */
   const keyframes = new Map();
-  /** @param {string} s */
-  const walk = (s) => {
+  /** @param {string} s @param {string} [media] */
+  const walk = (s, media = "") => {
     for (const { head, body } of blocks(s)) {
       const kf = /^@(?:-webkit-)?keyframes\s+([\w-]+)/.exec(head);
       if (kf) keyframes.set(kf[1], blocks(body).map((b) => ({
         at: splitTop(b.head, (c) => c === ",").map((o) => (o === "from" ? 0 : o === "to" ? 1 : parseFloat(o) / 100)),
         decls: b.body.replace(/\s+/g, " ").trim(),
       })));
-      else if (/^@(media|supports|container|layer)\b/.test(head)) walk(body);
+      else if (/^@(media|supports|container|layer)\b/.test(head)) walk(body, head.startsWith("@media") ? head : media);
       else if (!head.startsWith("@")) {
         assert.ok(!body.includes("{"), `a rule nested in "${head}": teach this reader nesting`);
-        rules.push({ selector: head, body });
+        rules.push({ selector: head, body, media });
       }
     }
   };
@@ -173,6 +173,75 @@ function breaches(css, keyframes) {
   return out;
 }
 
+/**
+ * A selector's plain forms: each :is(), :where() or :matches() outside other parentheses written out, a form for each of
+ * its arguments, and its whitespace and combinators written one way — `.a :is(.b, .c)` is `.a .b` and `.a .c`.
+ * @param {string} selector @returns {string[]}
+ */
+function plainOf(selector) {
+  const s = selector.replace(/\s*([>+~])\s*/g, " $1 ").replace(/\s+/g, " ").trim();
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === "(" || c === "[") depth++;
+    else if (c === ")" || c === "]") depth--;
+    const is = !depth && c === ":" ? /^:(?:is|where|matches)\(/.exec(s.slice(i)) : null;
+    if (!is) continue;
+    let inner = 1, j = i + is[0].length;
+    for (; j < s.length && inner; j++) inner += s[j] === "(" ? 1 : s[j] === ")" ? -1 : 0;
+    return splitTop(s.slice(i + is[0].length, j - 1), (x) => x === ",").flatMap((arg) => plainOf(s.slice(0, i) + arg + s.slice(j)));
+  }
+  return [s];
+}
+
+/** The page whose Settings › Animations writes `data-motion` on its root (theme.js `applyTheme`): its own stylesheets, as it links them. */
+function pageSheets() {
+  const html = readFileSync(new URL("../src/ui/harness.html", import.meta.url), "utf8");
+  return [...html.matchAll(/<link rel="stylesheet" href="\/ui\/([^"]+)"/g)].map((m) => m[1]).filter((p) => !p.split("/").includes("vendor")).map((p) => join(UI, p));
+}
+
+/** Whether declarations stop an animation: none runs, or the element is not drawn. @param {[string, string][]} decls */
+const halts = (decls) => decls.some(([p, v]) => ((p === "animation" || p === "animation-name" || p === "display") && /^none\b/.test(v)));
+
+/**
+ * The forever animations of one page's stylesheets that a reduced motion leaves running, each by its sheet and selector.
+ * The system's reduced-motion preference stops each — a rule of its own under `prefers-reduced-motion: reduce`, or one
+ * for every element that runs each animation once —, and Settings › Animations › Reduced must stop each too, with a
+ * `[data-motion="reduced"]` rule for its own selector (the attribute outranks the selector, wherever the rule stands);
+ * where the system's own rule for it draws the stopped element otherwise (a gradient's words in one colour), Reduced
+ * draws it so too.
+ * @param {{ file: string, css: string }[]} page
+ */
+function unstopped(page) {
+  const sheets = page.map(({ file, css }) => ({ file, rules: read(css).rules }));
+  /** What each reduced motion's rules declare, by the plain selector they name. @type {Map<string, [string, string][]>} */
+  const system = new Map(), reduced = new Map();
+  let systemAll = false;
+  for (const r of sheets.flatMap((s) => s.rules)) {
+    const forms = splitTop(r.selector, (c) => c === ",").flatMap(plainOf);
+    const decls = declsOf(r.body);
+    if (/prefers-reduced-motion\s*:\s*reduce/.test(r.media)) {
+      if (forms.includes("*") && decls.some(([p, v]) => p === "animation-iteration-count" && /^1\b/.test(v))) systemAll = true;
+      for (const f of forms) system.set(f, [...(system.get(f) || []), ...decls]);
+    } else for (const f of forms) {
+      const under = /^\[data-motion="reduced"\] (.+)$/.exec(f)?.[1];
+      if (under) reduced.set(under, [...(reduced.get(under) || []), ...decls]);
+    }
+  }
+  /** @type {string[]} */
+  const out = [];
+  for (const { file, rules } of sheets) for (const r of rules) {
+    if (!foreverOf(r.body).length) continue;
+    for (const s of splitTop(r.selector, (c) => c === ",").flatMap(plainOf)) {
+      const own = system.get(s) || [], mine = reduced.get(s) || [];
+      if (!systemAll && !halts(own)) out.push(`${file}: ${s}: the system's reduced motion leaves it running`);
+      if (!halts(mine)) out.push(`${file}: ${s}: Reduced leaves it running`);
+      else for (const [p, v] of own) if (!/^(animation|transition)/.test(p) && !mine.some(([q, w]) => q === p && w === v)) out.push(`${file}: ${s}: Reduced draws it stopped without ${p}: ${v}`);
+    }
+  }
+  return out;
+}
+
 test("the reader finds what moves an svg forever, however the selector reaches it, and what changes faster than 30 a second (fails before: no — it is new)", () => {
   const spin = "@keyframes spin { to { transform: rotate(360deg); } } ";
   assert.deepEqual(breaches(spin + ".live-spin svg { width: 16px; animation: spin 1s steps(30) infinite; }"), [".live-spin svg: on an svg element"]);
@@ -203,4 +272,29 @@ test("no stylesheet of the page's moves an svg element forever or changes anythi
   for (const f of files) for (const [name, stops] of read(readFileSync(f, "utf8")).keyframes) keyframes.set(name, stops);
   const found = files.flatMap((f) => breaches(readFileSync(f, "utf8"), keyframes).map((b) => `${relative(UI, f).replaceAll("\\", "/")}: ${b}`));
   assert.deepEqual(found, []);
+});
+
+test("the reader finds the forever animations a reduced motion leaves running, however their stops' selectors name them (fails before: no — it is new)", () => {
+  assert.deepEqual(plainOf(".a :is(.b, .c:where(.d, .e)) > .f"), [".a .b > .f", ".a .c.d > .f", ".a .c.e > .f"]);
+  assert.deepEqual(plainOf(".a:not(:is(.b, .c))>.d"), [".a:not(:is(.b, .c)) > .d"]);
+  const sheet = (/** @type {string} */ css) => unstopped([{ file: "a.css", css }]);
+  const loop = ".x { animation: spin 1s steps(30) infinite; } .y .z { animation: spin 1s steps(30) infinite; } ";
+  // Neither motion stops them.
+  assert.deepEqual(sheet(loop), ["a.css: .x: the system's reduced motion leaves it running", "a.css: .x: Reduced leaves it running", "a.css: .y .z: the system's reduced motion leaves it running", "a.css: .y .z: Reduced leaves it running"]);
+  // The system's for every element, and Reduced for each, in a list, through :is(), or hidden.
+  const all = "@media (prefers-reduced-motion: reduce) { *, *::before { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; } } ";
+  assert.deepEqual(sheet(all + loop + '[data-motion="reduced"] .x, [data-motion="off"] .y .z { animation: none; }'), ["a.css: .y .z: Reduced leaves it running"]);
+  assert.deepEqual(sheet(all + loop + ':is([data-motion="reduced"], [data-motion="off"]) .x { animation: none; } [data-motion="reduced"] .y :is(.z) { display: none; }'), []);
+  // A rule that names another element, or slows it, stops nothing.
+  assert.deepEqual(sheet(all + loop + '[data-motion="reduced"] .y .q, [data-motion="reduced"] .x { animation-duration: 2s; } [data-motion="reduced"] .y .z { animation: none; }'), ["a.css: .x: Reduced leaves it running"]);
+  // The system's own rule for one: it counts where no rule stops every element, and its stopped look is Reduced's too.
+  const own = "@media (prefers-reduced-motion: reduce) { .x, .y .z { animation: none; color: gray; transition: none; } } ";
+  assert.deepEqual(sheet(own + loop + '[data-motion="reduced"] :is(.x, .y .z) { animation: none; }'), ["a.css: .x: Reduced draws it stopped without color: gray", "a.css: .y .z: Reduced draws it stopped without color: gray"]);
+  assert.deepEqual(sheet(own + loop + '[data-motion="reduced"] :is(.x, .y .z) { animation: none; color: gray; }'), []);
+});
+
+test("Settings › Animations › Reduced stops every forever animation of the page, as the system's reduced-motion preference does, and draws it stopped as that does (fails before: yes — 39 loops' selectors of the page's ran on under Reduced: its spinners, breathing dots and shimmering words, the streaming caret slowed, not stopped; a 40th, .live-spin, was drawn by no code)", () => {
+  const sheets = pageSheets();
+  assert.ok(sheets.some((f) => f.endsWith("harness.css")) && sheets.some((f) => f.endsWith("aqua.css")), "the page's own sheets, read from its links");
+  assert.deepEqual(unstopped(sheets.map((f) => ({ file: relative(UI, f).replaceAll("\\", "/"), css: readFileSync(f, "utf8") }))), []);
 });

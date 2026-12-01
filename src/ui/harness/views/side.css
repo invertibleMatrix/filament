@@ -390,3 +390,4 @@ code.sw-work-text { font: var(--text-ui-xs) var(--mono); }
   .sd-meter-fill { transition: none; }
 }
 [data-motion="off"] .sd-dot.is-works, [data-motion="off"] .sd-meter-fill, [data-motion="off"] .sw-spin { animation: none; transition: none; }
+[data-motion="reduced"] :is(.sd-dot.is-works, .sd-enhance.busy .sd-enhance-ic, .sw-spin) { animation: none; }

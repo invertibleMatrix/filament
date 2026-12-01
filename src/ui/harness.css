@@ -438,6 +438,7 @@
   -webkit-text-fill-color: transparent;
   animation: gradient-flow 4s steps(60) infinite;
 }
+[data-motion="reduced"] .animated-gradient-text { animation: none; }
 
 /* --- global scrollbars --- */
 * { scrollbar-width: auto; scrollbar-color: var(--color-border) transparent; }
@@ -839,9 +840,6 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 @media (prefers-reduced-motion: reduce) { .sess-title.is-named, .now-title.is-named, .c-title.is-named { animation: none; } }
 .sess-age { color: var(--color-foreground-subtle); font-size: var(--text-ui-sm); white-space: nowrap; flex: none; }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-border); flex: none; }
-.live-spin { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtle); animation: spin 1s steps(30) infinite; }
-.live-spin svg { width: 16px; height: 16px; }
-@media (prefers-reduced-motion: reduce) { .live-spin { animation: none; } }
 .sess-row:hover .sess-age { display: none; }
 
 /* The left bar's sections (proposal_ux §3.2, §4.1): Now, Projects and the Library under one small capitalised name. */
@@ -986,6 +984,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .desk-work-said { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .now-earlier { display: block; margin: 2px 0 0 37px; padding: 2px 4px; border: 0; background: none; font: inherit; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); cursor: pointer; border-radius: 4px; }
 .now-earlier:hover { color: var(--color-foreground); }
+[data-motion="reduced"] :is(.now-gspin, .now-under-spin) { animation: none; }
 @media (prefers-reduced-motion: reduce) { .now-gspin, .now-under-spin { animation: none; } }
 /* Now over the projects in the bar's one scroll region — under them while "Now on top" is off (the owner's of 11-01: a
    slot of its own, at most 45% of the bar, filled with a chat's dozen agents at work, left the projects a strip). */
@@ -1194,7 +1193,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
    window following a long turn kept every row it drew with a shimmer or a fade (the lab of 11-17). */
 [data-out-of-sight] *, [data-out-of-sight] *::before, [data-out-of-sight] *::after { animation: none !important; transition: none !important; }
 /* Reduced means reduced: short fades and small travel, not the full slide — the same deal the system-level
-   reduced-motion preference gets, but chosen in the app. */
+   reduced-motion preference gets, but chosen in the app. What moves forever stops under it, as it does under that
+   preference: each loop has a [data-motion="reduced"] rule of its own selector, beside it or beside its system rule. */
 [data-motion="reduced"] .app-shell.pane-float .pane-frame { transform: translateX(20px); opacity: 0; transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out), visibility 0s 140ms; }
 [data-motion="reduced"] .app-shell.pane-float.pane-float-open .pane-frame { transform: none; opacity: 1; transition: transform 140ms var(--ease-out), opacity 140ms var(--ease-out); }
 [data-motion="reduced"] .arrive { animation-duration: 100ms !important; }
@@ -1229,6 +1229,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .turn-live.hidden { display: none; }
 .turn-live-spin { display: grid; place-items: center; flex: none; width: 14px; height: 14px; margin-right: 4px; color: var(--color-sys-blue-text); animation: spin 1s steps(30) infinite; }
 .turn-live-spin svg { width: 14px; height: 14px; }
+[data-motion="reduced"] .turn-live-spin { animation: none; }
 @media (prefers-reduced-motion: reduce) { .turn-live-spin { animation: none; } }
 .turn-live-lead { font-weight: 600; color: var(--color-foreground); }
 .turn-live-reached { color: var(--color-foreground-subtlest); }
@@ -1249,6 +1250,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .compacting-bar { position: relative; flex-basis: 100%; height: 4px; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--color-sys-teal) 18%, transparent); }
 .compacting-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 2px; background: var(--color-sys-teal); transition: width 400ms ease; }
 .compacting-bar.is-busy .compacting-fill { width: 30%; animation: compacting-busy 1.4s steps(10) infinite; }
+[data-motion="reduced"] .compacting-bar.is-busy .compacting-fill { animation: none; }
 @keyframes compacting-busy { 0% { left: -30%; } 25% { left: -13.2%; } 50% { left: 35%; } 75% { left: 83.2%; } 100% { left: 100%; } }
 
 /* How earlier turns are kept (proposal_ux §4.12 step 4): the sheet's head, its level control, the level's line, then the
@@ -1572,6 +1574,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 :is(.a-md, .skl-md) .md-img-load:hover { background: var(--color-surface-hover); }
 :is(.a-md, .skl-md) .md-img-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .a-md .md-img:not(.loaded) { background: linear-gradient(90deg, var(--color-surface) 25%, var(--color-surface-hover) 50%, var(--color-surface) 75%); background-size: 200% 100%; animation: gradient-flow 1.6s steps(24) infinite; }
+[data-motion="reduced"] .a-md .md-img:not(.loaded) { animation: none; }
 .shim-note { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); margin: 4px 0; }
 .shim-note.is-warn { color: var(--color-sys-orange-text); }
 .shim-mark { font-weight: 600; margin-right: 6px; }
@@ -1673,6 +1676,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 12px, black calc(100% - 12px), transparent 100%);
 }
 .a-think .a-think-text { white-space: pre-wrap; word-break: break-word; }
+[data-motion="reduced"] .a-think .think-word.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
 @media (prefers-reduced-motion: reduce) {
   .a-think .think-word.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
 }
@@ -2018,7 +2022,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   width: 11px; height: 11px; background: none; border: 2px solid color-mix(in oklab, var(--sc-tone) 28%, transparent); border-top-color: var(--sc-tone);
   animation: spin 1s steps(30) infinite;
 }
-@media (prefers-reduced-motion: reduce) { .status-capsule .sc-dot { animation: none; } }
+[data-motion="reduced"] .status-capsule:is(.is-working, .is-room) .sc-dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { .status-capsule:is(.is-working, .is-room) .sc-dot { animation: none; } }
 .sc-lead { flex: none; font-weight: 600; }
 .sc-rule { flex: none; width: 1px; height: 12px; background: color-mix(in oklab, var(--sc-tone) 40%, transparent); }
 .sc-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: color-mix(in oklab, var(--sc-tone-text) 78%, var(--color-foreground)); }
@@ -2222,6 +2227,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 /* An answer to several questions keeps a line for each. */
 .ask-a { color: var(--color-foreground-subtle); white-space: pre-line; }
 .sub-prompt { margin-top: 4px; border: 1px solid var(--color-border); border-radius: 8px; background: color-mix(in srgb, var(--color-card) 40%, transparent); padding: 12px; white-space: pre-wrap; }
+[data-motion="reduced"] .tool-row.running .tool-kind { animation: none; color: var(--color-foreground); background: none; }
+[data-motion="reduced"] .work-state.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
 @media (prefers-reduced-motion: reduce) {
   .tool-row.running .tool-kind { animation: none; color: var(--color-foreground); background: none; }
   .work-state.gradient { animation: none; color: var(--color-foreground-subtle); background: none; }
@@ -2247,6 +2254,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: gradient-flow 4s steps(60) infinite;
 }
+[data-motion="reduced"] .tool.running summary .tool-label { animation: none; color: var(--color-foreground); background: none; }
 @media (prefers-reduced-motion: reduce) {
   .tool.running summary .tool-label { animation: none; color: var(--color-foreground); background: none; }
 }
@@ -2394,6 +2402,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .live-lost { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin: 4px 0; padding: 5px 12px; border-radius: 999px; font-size: var(--text-ui-sm); color: var(--color-foreground); background: color-mix(in oklab, var(--color-sys-orange) 14%, transparent); }
 .live-lost-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--color-sys-orange); animation: live-lost-pulse 1.2s steps(4) infinite; }
 @keyframes live-lost-pulse { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.68; } 37.5%, 62.5% { opacity: 0.43; } 50% { opacity: 0.35; } }
+[data-motion="reduced"] .live-lost-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { .live-lost-dot { animation: none; } }
 .a-flag.err { color: var(--color-destructive); }
 .a-meta { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); white-space: nowrap; overflow: hidden; user-select: none; }
@@ -2704,6 +2713,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .run-station-head { display: flex; align-items: center; gap: 8px; height: 32px; }
 .run-lamp { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1.5px solid var(--color-foreground-subtlest); }
 .run-lamp.running { background: var(--color-warning); border-color: var(--color-warning); animation: wf-beat 1.6s steps(6) infinite; }
+[data-motion="reduced"] :is(.run-rail.live, .run-lamp.running) { animation: none; }
 .run-lamp.done { background: var(--color-success); border-color: var(--color-success); }
 .run-lamp.failed { background: var(--color-destructive); border-color: var(--color-destructive); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-destructive) 30%, transparent); }
 @keyframes wf-beat { 0%, 100% { opacity: 1; } 12.5%, 87.5% { opacity: 0.92; } 25%, 75% { opacity: 0.7; } 37.5%, 62.5% { opacity: 0.48; } 50% { opacity: 0.4; } }
@@ -3518,7 +3528,7 @@ textarea.zc-input { height: auto; padding: 8px; }
 .a-md.streaming:not(:has(> *))::after { content: "▍"; display: inline-block; margin-left: 1px; color: var(--color-primary); animation: caret-blink 1s steps(2, start) infinite; }
 @keyframes caret-blink { 50% { opacity: 0; } }
 [data-motion="off"] .a-md.streaming > :last-child::after, [data-motion="off"] .a-md.streaming:not(:has(> *))::after { animation: none; }
-[data-motion="reduced"] .a-md.streaming > :last-child::after, [data-motion="reduced"] .a-md.streaming:not(:has(> *))::after { animation-duration: 1.6s; }
+[data-motion="reduced"] .a-md.streaming > :last-child::after, [data-motion="reduced"] .a-md.streaming:not(:has(> *))::after { animation: none; }
 
 /* --- The turn stack, v2: the richer map --- */
 /* The turn card's second line: the conversation itself, one muted line of what you said. */
@@ -3791,6 +3801,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .si-page { display: flex; flex-wrap: wrap; gap: 8px; }
 .tk-wait { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
 .tk-spin { display: inline-flex; color: var(--aq-accent); animation: spin 1s steps(30) infinite; }
+[data-motion="reduced"] .tk-spin { animation: none; }
 .tk-spin svg { width: 14px; height: 14px; }
 .tk-alt { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
 .tk-alt summary { width: fit-content; cursor: pointer; }
@@ -3831,6 +3842,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .ssh-acts { display: flex; gap: 8px; }
 .ssh-acts .zc-btn { height: 28px; padding: 0 12px; border-radius: 8px; font-weight: 550; }
 .ssh-term { display: flex; flex-direction: column; gap: 8px; }
+[data-motion="reduced"] .ssh-step.is-running .ssh-mark { animation: none; }
 @media (prefers-reduced-motion: reduce) { .ssh-step.is-running .ssh-mark { animation: none; } }
 
 /* The sub-agent viewer. */
@@ -3956,6 +3968,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .watch-line-go { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border: 1px solid var(--color-glass-sep); border-radius: 999px; background: transparent; color: var(--color-foreground); font: inherit; cursor: pointer; }
 .watch-line-go:hover { background: var(--color-glass-hover, var(--color-glass-sep)); }
 [data-motion="off"] .browser-line-dot { animation: none; }
+[data-motion="reduced"] .browser-line-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { .browser-line-dot { animation: none; } }
 /* One Filament started itself (HarnessV4_Tasks E15 step 7): what Filament told it stands folded. */
 .sav-why { overflow-wrap: anywhere; }
@@ -4038,6 +4051,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .subagent-open { margin-left: auto; flex: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
 .subagent-open:hover { text-decoration: underline; }
 
+[data-motion="reduced"] :is(.sav-working .gradient, .sav-loading.gradient, .tone-running > .sav-dot, .tone-running > .sp-sub-dot) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .zc-sheet, .zc-popover:has(> .widget-panel), .sav-working .gradient, .sav-loading.gradient, .tone-running > .sav-dot, .tone-running > .sp-sub-dot { animation: none; }
   .ios-switch::before { transition: none; }
@@ -4126,6 +4140,7 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .ask-card-note.is-overruled { flex: 1 1 12em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-sys-orange-text); }
 .sub-mark-send.is-quiet { border-color: var(--color-glass-sep); color: var(--color-foreground-subtle); }
 .sub-mark-send.is-quiet:hover:not(:disabled) { background: var(--color-hover); color: var(--color-foreground); }
+[data-motion="reduced"] .ask-card-lead.is-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { .ask-card-lead.is-dot { animation: none; } }
 
 /* The line over the composer for a draft that starts with a saved agent's tag: who gets it, and what they are shown. */

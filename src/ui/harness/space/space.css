@@ -256,6 +256,7 @@
 .sp-lane-state.is-error { color: var(--color-sys-red-text); }
 .sp-spin { display: inline-flex; animation: spin 1s steps(30) infinite; }
 .sp-spin svg { width: 12px; height: 12px; }
+[data-motion="reduced"] .sp-spin { animation: none; }
 @media (prefers-reduced-motion: reduce) { .sp-spin { animation: none; } }
 .sp-lane-facts { font-size: var(--text-ui-sm); color: var(--aq-label); }
 .sp-lane-line {

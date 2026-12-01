@@ -1413,10 +1413,14 @@ async function besidePress(fn) {
     return null;
   }
 }
-/** A team beside's own conversation, opened: its lead, its workers, its questions. @param {string} id */
-function openBesideChat(id) {
+/**
+ * A team beside's own conversation, opened: its lead, its workers, its questions. It opens on the tab the press names —
+ * Chat unless it says otherwise —, never on the one the chat was left on.
+ * @param {string} id @param {string} [view]
+ */
+function openBesideChat(id, view = "chat") {
   const r = besideStore.row(id);
-  return openSession({ id, title: r?.title || "", cwd: sessionChat()?.cwd || "" }, { push: true });
+  return openSession({ id, title: r?.title || "", cwd: sessionChat()?.cwd || "" }, { push: true, view });
 }
 /**
  * What Verify… fills BugHunters' Brief with: the team's result as claims to check, else null (said in a toast).
@@ -1451,7 +1455,7 @@ const besideIO = {
   self: () => besideStore.self(),
   openMain: () => {
     const id = besideStore.main();
-    if (id) void openSession((state.sessions || []).find((/** @type {any} */ s) => s.id === id) || { id, title: "", cwd: "" }, { push: true });
+    if (id) void openSession((state.sessions || []).find((/** @type {any} */ s) => s.id === id) || { id, title: "", cwd: "" }, { push: true, view: "chat" });
   },
   // Resume… (§9 Q8): its conversation, its message box filled to go on; Send goes on.
   resume: (id) => { void openBesideChat(id).then((c) => { if (c && chatOf(state.currentId) === c) composer.fill(RESUME_WORDS); }); },
@@ -1466,9 +1470,8 @@ const besideIO = {
     open: (id) => { void openBesideChat(id); },
     here: (tid) => String(sessionChat()?.chainId || "") === tid,
     openWorker: (tid, id) => {
-      void openBesideChat(tid).then((c) => {
+      void openBesideChat(tid, "side").then((c) => {
         if (!c || chatOf(state.currentId) !== c) return;
-        views.show("side");
         views.side.open(id);
       });
     },

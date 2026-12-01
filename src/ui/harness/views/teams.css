@@ -377,6 +377,7 @@ button.bd-lead-top:focus-visible { outline: 2px solid color-mix(in oklab, var(--
 .bd-spin { display: inline-flex; animation: bd-spin 1.4s steps(42) infinite; }
 .bd-spin svg { width: 12px; height: 12px; }
 @keyframes bd-spin { to { transform: rotate(360deg); } }
+[data-motion="reduced"] .bd-spin { animation: none; }
 @media (prefers-reduced-motion: reduce) { .bd-spin { animation: none; } }
 .bd-lead-words { max-height: 9.5em; overflow: auto; padding: 10px 11px; border-radius: 10px; background: color-mix(in srgb, var(--aq-shade) 22%, transparent); font-size: 12.5px; line-height: 1.5; color: var(--aq-label-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .bd-round { display: flex; flex-direction: column; gap: 6px; }

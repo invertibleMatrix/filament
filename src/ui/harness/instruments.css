@@ -611,6 +611,7 @@ label.inst-set-row { cursor: pointer; }
 [data-motion="reduced"] .inst-draw, [data-motion="reduced"] .inst-bars.is-draw .inst-bar, [data-motion="reduced"] .inst-stack.is-draw { animation-duration: 1ms !important; animation-delay: 0ms !important; }
 [data-motion="reduced"] .zc-popover:has(> .widget-panel > .inst) { animation: inst-fade 120ms var(--ease-out); }
 [data-motion="reduced"] .inst-page-in-fwd, [data-motion="reduced"] .inst-page-in-back { animation: inst-fade 120ms var(--ease-out); }
+[data-motion="reduced"] :is(.inst-skel, .inst-warmth.is-warm .inst-warmth-dot) { animation: none; }
 @keyframes inst-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .inst-draw, .inst-bars.is-draw .inst-bar, .inst-stack.is-draw, .inst-skel { animation: none !important; }

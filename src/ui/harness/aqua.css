@@ -632,6 +632,7 @@
 .composer-bar.fold-usage .widget-account.widget-pill, .composer-bar.fold-team .widget-team.widget-pill, .composer-bar.fold-context .widget-context.widget-pill { padding: 0 6px; }
 .composer-bar.is-squeezed .widget-slot { flex-shrink: 1; overflow-x: clip; }
 
+[data-motion="reduced"] .composer-shell .stop::before { animation: none; border-color: color-mix(in oklab, var(--aq-accent) 50%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   .composer-shell .stop::before { animation: none; border-color: color-mix(in oklab, var(--aq-accent) 50%, transparent); }
   .zc-menu, .zc-popover, .slash-panel { animation: none; }
