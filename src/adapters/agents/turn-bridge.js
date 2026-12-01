@@ -725,9 +725,7 @@ const GROK_OWN_CALLS = new Map([
   ["todo_write", "plan"],
   ["enter_plan_mode", "plan"],
   ["search_tool", "plan"],
-  ["scheduler_create", "plan"],
   ["scheduler_list", "plan"],
-  ["scheduler_delete", "plan"],
 ]);
 
 /**
@@ -806,9 +804,13 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   // Grok Build's own tools whose ACP kind says less than its own word on them (read offline on 1.0.96, each asked through
   // Filament's hook, acp/grok-ask.js): its listing of a folder lists it as a glob of everything there does; its web
   // search, said as a search, searches the web; its sub-agent is `agent`, whose calls are asked on its parent's session
-  // as the parent's own are; reading and stopping its background work are the loop's own `bash_output` and `bash_kill`;
-  // its plan mode, its search of its tools' catalogue and its own timers are inner steps, `plan`.
-  const grokOwn = grok ? GROK_OWN_CALLS.get(String(grok.name)) : undefined;
+  // as the parent's own are — one it starts in another folder (`cwd`) or a worktree of its own (`isolation`) is its own
+  // tool's call, as its calls there name no folder the switch reads them in; reading and stopping its background work
+  // are the loop's own `bash_output` and `bash_kill`; its plan mode, its search of its tools' catalogue and the list of
+  // its timers are inner steps, `plan`. A timer it sets or takes away, which may outlive the session (its `durable`), is
+  // its own tool's call.
+  const elsewhere = grok?.name === "spawn_subagent" && ((typeof raw.cwd === "string" && raw.cwd.trim() !== "") || (raw.isolation != null && raw.isolation !== "none"));
+  const grokOwn = grok && !elsewhere ? GROK_OWN_CALLS.get(String(grok.name)) : undefined;
   if (grokOwn === "glob") return (paths.length ? paths : [title]).map((path) => ({ name: "glob", input: { pattern: "*", path } }));
   if (grokOwn === "web_search") return [{ name: "web_search", input: { query: String(raw.query ?? title) } }];
   if (grokOwn) return [{ name: grokOwn, input: grokOwn === "bash_output" || grokOwn === "bash_kill" ? raw : {} }];

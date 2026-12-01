@@ -215,16 +215,17 @@ export const KNOWN_AGENTS = [
   },
   {
     // xAI's coding agent on Cursor's agent harness (Cursor is Grok Build's since 2026-11-30): its program `grok`, an ACP
-    // server as `grok agent stdio`, as read offline on 1.0.96. Its installer puts it in ~/.grok/bin under the name
-    // `agent` as well, which Cursor's entry no longer starts (adapters/agents/agent-process.js `cursorBuild`). Its
-    // sessions open in its ask mode, which ACP's modes don't name: its edits and commands come to the chat's switch,
-    // its read-only tools and read-only commands run unasked, as its own rules say. Its model and its effort are options
-    // of its session.
+    // server as `grok agent stdio`, as read offline on 1.0.96 — a process of its own (`--no-leader`), never its shared
+    // leader, which a person's own `[cli] use_leader` would join: there a session takes no plugin of Filament's
+    // (`askPlugin`), and the chat did not open (probed offline on 1.0.96). Its installer puts it in ~/.grok/bin under the
+    // name `agent` as well, which Cursor's entry no longer starts (adapters/agents/agent-process.js `cursorBuild`). Its
+    // sessions open in its ask mode, which ACP's modes don't name: every call comes to the chat's switch, by Filament's
+    // hook. Its model and its effort are options of its session.
     id: "grok-build",
     name: "Grok Build (agent via ACP)",
     prefix: "grok-build",
     command: "grok",
-    args: ["agent", "stdio"],
+    args: ["agent", "--no-leader", "stdio"],
     installDirs: ["~/.grok/bin"],
     mode: "agent",
     modelSelection: "session",
@@ -235,7 +236,7 @@ export const KNOWN_AGENTS = [
     registry: "grok-build",
     docs: "https://docs.grok.com/build/overview",
     notes:
-      "xAI's Grok Build as an ACP server (grok agent stdio). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. It asks before its edits and commands, which your chat's switch answers; its read-only tools and read-only commands run without asking. On Windows it runs its commands in Windows PowerShell. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. It updates itself.",
+      "xAI's Grok Build as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows it runs its commands in Windows PowerShell. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. It updates itself.",
     login: "grok login",
     signIn: ["grok", "login"],
     home: "GROK_HOME",

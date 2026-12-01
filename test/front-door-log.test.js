@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { defaultConfig } from "../src/config.js";
 import { createFrontDoor, pathShown } from "../src/http/front-door.js";
+import { GROK_ASK_PATH } from "../src/adapters/agents/acp/grok-ask.js";
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
 /** @type {(() => Promise<void>)[]} */
@@ -121,6 +122,8 @@ describe("a restart's drain", () => {
     };
     assert.equal(await status(`/mcp/${TOKEN}/hooks/PreToolUse`), 200, "a hook, of work already running");
     assert.equal(await status(`/mcp/${TOKEN}/hooks/UserPromptSubmit`), 200);
-    for (const path of [`/mcp/${TOKEN}`, `/mcp/${TOKEN}/hooks`, `/mcp/${TOKEN}/hooks/PreToolUse/more`, `/mcp/c/sig.${TOKEN}/hooks/PreToolUse`, "/v1/messages", `/hook/Deploys/${TOKEN}`, `/watch/${TOKEN}`]) assert.equal(await status(path), 503, path);
+    // (fails before: yes — Grok Build's hook was refused 503, and Grok ran what its own rules run unasked)
+    assert.equal(await status(GROK_ASK_PATH), 200, "Grok Build's hook, of work already running");
+    for (const path of [`/mcp/${TOKEN}`, `${GROK_ASK_PATH}/more`, `/mcp/${TOKEN}/hooks`, `/mcp/${TOKEN}/hooks/PreToolUse/more`, `/mcp/c/sig.${TOKEN}/hooks/PreToolUse`, "/v1/messages", `/hook/Deploys/${TOKEN}`, `/watch/${TOKEN}`]) assert.equal(await status(path), 503, path);
   });
 });

@@ -63,7 +63,7 @@ test("Grok Build is a known agent beside Cursor's: its program, install, sign-in
   assert.deepEqual(ids.slice(ids.indexOf("cursor"), ids.indexOf("cursor") + 3), ["cursor", "cursor-sdk", "grok-build"], "beside Cursor's two ways");
   assert.deepEqual(
     [GROK.command, GROK.args, GROK.prefix, GROK.registry, GROK.modelSelection, GROK.home, GROK.signIn, GROK.onByDefault, GROK.installDirs, GROK.docs],
-    ["grok", ["agent", "stdio"], "grok-build", "grok-build", "session", "GROK_HOME", ["grok", "login"], undefined, ["~/.grok/bin"], "https://docs.grok.com/build/overview"],
+    ["grok", ["agent", "--no-leader", "stdio"], "grok-build", "grok-build", "session", "GROK_HOME", ["grok", "login"], undefined, ["~/.grok/bin"], "https://docs.grok.com/build/overview"],
   );
   assert.equal(installCommand(GROK, "win32")?.line, "irm https://x.ai/cli/install.ps1 | iex");
   assert.equal(installCommand(GROK, "linux")?.line, "curl -fsSL https://x.ai/cli/install.sh | bash");
@@ -76,7 +76,9 @@ test("Grok Build is a known agent beside Cursor's: its program, install, sign-in
   // A connection made from the registry's entry before keeps its card: the registry's id is the catalogue's.
   assert.equal(entryOf({ id: "grok-build", type: "acp", acp: { command: "C:\\Filament\\agents\\installed\\grok-build\\1.0.97\\grok.cmd" } }, new Set(["grok-build"])), "grok-build");
   const u = /** @type {any} */ (agentUpstream(GROK));
-  assert.deepEqual([u.enabled, u.acp.command, u.acp.args, u.acp.modelSelection, u.acp.authenticate], [false, "grok", ["agent", "stdio"], "session", false], "added off; it signs in with what it holds");
+  // (fails before: yes — `agent stdio` joined Grok's shared leader where the person's config says so, which takes no
+  // plugin of Filament's: its process is its own, `--no-leader`)
+  assert.deepEqual([u.enabled, u.acp.command, u.acp.args, u.acp.modelSelection, u.acp.authenticate], [false, "grok", ["agent", "--no-leader", "stdio"], "session", false], "added off; it signs in with what it holds");
   // Cursor's page on its ACP mode leads to Grok Build's now.
   assert.equal(KNOWN_AGENTS.find((a) => a.id === "cursor")?.docs, "https://docs.grok.com/build/cli/headless-scripting#acp");
 });
@@ -335,9 +337,19 @@ test("Grok Build's own tools are judged as the loop's own call each is: a listin
   assert.deepEqual(map(GROK_OWN.spawn), [{ name: "agent", input: {} }]);
   assert.deepEqual(map(GROK_OWN.output), [{ name: "bash_output", input: GROK_OWN.output.rawInput }]);
   assert.deepEqual(map(GROK_OWN.kill), [{ name: "bash_kill", input: GROK_OWN.kill.rawInput }]);
-  for (const k of /** @type {const} */ (["todo", "enterPlan", "searchTools", "schedule", "schedules", "unschedule"])) assert.deepEqual(map(GROK_OWN[k]), [{ name: "plan", input: {} }], k);
-  // One no loop's call stands for: Grok's own tool by its name, as any agent's own is.
-  assert.deepEqual(map(GROK_OWN.feedback), [{ name: "mcp__grok-build__send_feedback", input: GROK_OWN.feedback.rawInput }]);
+  for (const k of /** @type {const} */ (["todo", "enterPlan", "searchTools", "schedules"])) assert.deepEqual(map(GROK_OWN[k]), [{ name: "plan", input: {} }], k);
+  // One no loop's call stands for: Grok's own tool by its name, as any agent's own is — a timer it sets or takes away,
+  // which may outlive the session, among them.
+  for (const k of /** @type {const} */ (["feedback", "schedule", "unschedule"])) {
+    const tc = GROK_OWN[k];
+    assert.deepEqual(map(tc), [{ name: `mcp__grok-build__${tc._meta["x.ai/tool"].name}`, input: tc.rawInput }], k);
+  }
+  // Its sub-agent in another folder, or a worktree of its own: its calls there name no folder the switch reads them in.
+  for (const more of [{ cwd: "C:/elsewhere" }, { isolation: "worktree" }]) {
+    const tc = grokAsk("spawn_subagent", "other", { ...GROK_OWN.spawn.rawInput, ...more }, "Greets");
+    assert.deepEqual(map(tc), [{ name: "mcp__grok-build__spawn_subagent", input: tc.rawInput }], JSON.stringify(more));
+  }
+  assert.deepEqual(map(grokAsk("spawn_subagent", "other", { ...GROK_OWN.spawn.rawInput, isolation: "none", cwd: "" })), [{ name: "agent", input: {} }]);
   // Another agent's tool of one of those names, which Grok's word on it doesn't name: as before.
   assert.notDeepEqual(loopCalls({ ...GROK_OWN.list, _meta: {} }, "some-agent", "win32"), map(GROK_OWN.list));
 });
@@ -358,7 +370,7 @@ test("Grok Build's use_tool is a call of the MCP server's tool it names; Filamen
 });
 
 // (fails before: yes — its listing and its other inner steps were refused in Read-only and asked in Edit mode)
-test("the switch runs Grok Build's reads, searches, plan and sub-agent in Read-only, and asks of its monitor's command and its other tools as of the loop's", () => {
+test("the switch runs Grok Build's reads, searches, plan and sub-agent in Read-only, and asks of its monitor's command, its timers, a sub-agent elsewhere and its other tools as of the loop's", () => {
   const root = mkdtempSync(join(tmpdir(), "filament-grok-judged-"));
   try {
     writeFileSync(join(root, "a.txt"), "hello");
@@ -377,15 +389,16 @@ test("the switch runs Grok Build's reads, searches, plan and sub-agent in Read-o
       GROK_OWN.todo,
       GROK_OWN.spawn,
       GROK_OWN.output,
-      GROK_OWN.schedule,
+      GROK_OWN.schedules,
       GROK_OWN.monitor,
     ];
     for (const tc of runs) assert.equal(judge("read-only", tc), "run", tc._meta["x.ai/tool"].name);
     const deletes = grokAsk("monitor", "other", { variant: "Monitor", command: "rm a.txt", description: "Watch" });
-    assert.equal(judge("read-only", deletes), "refuse");
-    assert.equal(judge("edit", deletes), "ask");
-    assert.equal(judge("read-only", GROK_OWN.feedback), "refuse");
-    assert.equal(judge("edit", GROK_OWN.feedback), "ask");
+    const elsewhere = grokAsk("spawn_subagent", "other", { variant: "Task", prompt: "Look.", description: "Looks", cwd: slashed });
+    for (const tc of [deletes, GROK_OWN.feedback, GROK_OWN.schedule, elsewhere]) {
+      assert.equal(judge("read-only", tc), "refuse", tc.title);
+      assert.equal(judge("edit", tc), "ask", tc.title);
+    }
     assert.equal(judge("auto", GROK_OWN.feedback), "run");
   } finally {
     rmSync(root, { recursive: true, force: true });

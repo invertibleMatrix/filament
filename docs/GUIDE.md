@@ -1282,7 +1282,7 @@ key. Its SDK is the second way, behind **Settings › Experimental › Cursor th
 | Cursor | `agent acp` | `irm 'https://cursor.com/install?win32=true' \| iex` (PowerShell) | `agent login` (or the Cursor editor being logged in) | `cursor/<id>` from `agent --list-models`, e.g. `cursor/composer-2.5`, `cursor/cursor-grok-4.6-xhigh-fast` |
 | Claude Code | `claude-agent-acp` | `npm i -g @agentclientprotocol/claude-agent-acp` (needs Claude Code) | `claude auth login` | `claude-code/<model>` (the default route; you may have renamed it, for example to `cc/**`): `sonnet`, `opus`, `opus[1m]`, `haiku`, `claude-fable-5-2[1m]` |
 | Codex | `codex app-server` | `npm i -g @openai/codex` | `codex login` | `codex/<model>` and `codex/<model>-<effort>` from Codex's own list, e.g. `codex/gpt-5.3-codex-high` |
-| Grok Build | `grok agent stdio` | `irm https://x.ai/cli/install.ps1 \| iex` (PowerShell), `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login`, or an `XAI_API_KEY` | `grok-build/<model>`, from the ones your account lists, e.g. `grok-build/grok-4.6` |
+| Grok Build | `grok agent --no-leader stdio` | `irm https://x.ai/cli/install.ps1 \| iex` (PowerShell), `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login`, or an `XAI_API_KEY` | `grok-build/<model>`, from the ones your account lists, e.g. `grok-build/grok-4.6` |
 | Qoder CLI | `qodercli --acp` | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>` |
 | Antigravity | `agy acp`, Google's agy CLI from Google's own release feed | **Install** on its card in Settings → Coding agents, into Filament's own folder | its card's sign-in: Google, Gemini Enterprise, a Gemini API key or Agent Platform; an added account in a terminal (`agy acp --login`) | `antigravity/<model>`, from the ones it lists once signed in |
 
@@ -1296,8 +1296,11 @@ rules run without asking too (its read-only tools, its list of read-only command
 its own tools is judged as Filament's own call of its kind: a folder's listing as a search there, its `monitor` as a
 command, its sub-agent as a sub-agent, whose calls come to the switch as its own do, its to-do list, plan mode and
 timers as its inner steps, an MCP server's tool by the tool it names. The plugin is Filament's, kept in its data
-folder: your own Grok Build settings are left as they are. Where the plugin can't be written, or its hook goes
-unanswered, Grok Build goes on as its own rules say; a plugin Filament could not write is said on the chat's record.
+folder: your own Grok Build settings are left as they are. Its process is Filament's own (`--no-leader`), never Grok
+Build's shared leader, which takes no such plugin, whatever your `[cli] use_leader` says. A sub-agent it starts in
+another folder or a worktree of its own, and a timer it sets or takes away, are asked about as its other tools are.
+Where the plugin can't be written, or its hook goes unanswered, Grok Build goes on as its own rules say; a plugin
+Filament could not write is said on the chat's record.
 On Windows it runs its commands in Windows PowerShell, and Filament judges them as PowerShell. It reads a folder's
 instruction files only once you trusted the folder in Grok Build itself, so Filament gives them to it. Its model and its
 effort are options of its session, and it reports exact token counts. It updates itself.
