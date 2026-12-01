@@ -1409,6 +1409,61 @@ test("a fork is refused in words where the main agent's conversation is past hal
   door.close();
 });
 
+// GitHub #7: that line's ceiling is a setting, `agentLoop.subagents.lineMost`: a fork is weighed against it as it stands
+// at the launch, and each exchange of a sub-agent is run (`hostOf`) at the ceiling it started under.
+// (fails before: yes — the ceiling was the code's own 400,000: a 131,000-token conversation forked under a 250,000 set,
+// and the host carried no ceiling of its own)
+test("a fork is weighed against the ceiling set as it launches; every exchange of a sub-agent runs at the ceiling it started under, the setting changed since or not", async () => {
+  /** @type {number | undefined} */
+  let lineMost = 250_000;
+  const config = () => ({ agentLoop: { subagents: { lineMost } }, upstreams: [{ id: "m", name: "m", type: "anthropic", baseUrl: "http://127.0.0.1:9", apiKey: "s", enabled: true, pricing: { "m-big": { input: 1, output: 1, contextTokens: 1_000_000 } } }], routes: [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }] });
+  /** Each exchange's host's ceiling, by its sub-agent. @type {[string, number | undefined][]} */
+  const ran = [];
+  const { registry } = scripted(async ({ id }) => {
+    ran.push([id, registry.hostOf(id)?.lineMost]);
+    return { report: "DONE" };
+  }, {}, { config });
+  // Its tools carry report, as a turn's do while the graph is on: the request a task of the graph forks.
+  const base = { model: "m-big", max_tokens: 100, system: "SYS", tools: [{ name: "report" }] };
+  const convo = [{ role: "user", content: "fix the parser" }, { role: "assistant", content: [{ type: "text", text: "Looking." }] }];
+  let tokens = 130_000;
+  const door = openDoor(registry, { model: "m-big", fork: () => ({ body: { ...base, messages: structuredClone(convo) }, headers: {} }), cache: () => ({ body: { ...base, messages: convo }, headers: {}, sentAt: Date.now(), ttlMs: 300_000, cached: true, tokens, reply: 1_000 }) });
+  const big = registry.launch({ origin: "owner", chainId: "c1", prompt: "look", view: "fork" });
+  assert.equal(big.ok ? "" : big.error, "the main agent's conversation is 131,000 tokens, past half a fork's 250,000-token compaction line: a fork would carry all of it into every round and compact almost at once — choose folded or none, and put what it needs in the task");
+  tokens = 120_000;
+  const fork = registry.launch({ origin: "owner", chainId: "c1", prompt: "look", view: "fork" });
+  assert.ok(fork.ok, JSON.stringify(fork));
+  await (fork.ok && fork.done);
+  const plain = registry.launch({ origin: "owner", chainId: "c1", prompt: "look", view: "none" });
+  assert.ok(plain.ok, JSON.stringify(plain));
+  await (plain.ok && plain.done);
+  // No ceiling now: the conversation weighed against 85% of the window alone, and the running ones' own kept.
+  lineMost = 0;
+  tokens = 130_000;
+  const wide = registry.launch({ origin: "owner", chainId: "c1", prompt: "look", view: "fork" });
+  assert.ok(wide.ok, JSON.stringify(wide));
+  await (wide.ok && wide.done);
+  const again = registry.followUp(plain.ok ? plain.id : "", { prompt: "and the rest", chainId: "c1" });
+  assert.ok(again.ok, JSON.stringify(again));
+  await (again.ok && again.done);
+  door.close();
+  const [f, p, w] = [fork, plain, wide].map((r) => (r.ok ? r.id : ""));
+  assert.deepEqual(ran, [[f, 250_000], [p, 250_000], [w, 0], [p, 250_000]]);
+  // A task of the chat's graph forks the turn's request kept after it, weighed against the same line as it stands.
+  lineMost = 250_000;
+  assert.equal(registry.forkPays("c1"), false, "131,000 is past half of 250,000");
+  lineMost = 0;
+  assert.equal(registry.forkPays("c1"), true, "under half of 85% of the window");
+  // Filament's default, 400,000, where the setting is left out, or is not one it takes.
+  for (const [v, most] of /** @type {[any, number][]} */ ([[undefined, 400_000], [5_000, 400_000], ["400000", 400_000], [20_000, 20_000]])) {
+    lineMost = v;
+    const r = registry.launch({ origin: "owner", chainId: "c1", prompt: "look", view: "none" });
+    assert.ok(r.ok, JSON.stringify(r));
+    await (r.ok && r.done);
+    assert.equal(ran.at(-1)?.[1], most, String(v));
+  }
+});
+
 // (fails before: yes — the bug hunt of 11-02: with no window known a fork launched by name was weighed against no line
 // at all, so one of a 61,000-token conversation started, past half the 108,800-token line of the window assumed for it)
 test("with no window known a fork is weighed against the assumed window's line: refused in words past half of it, started under it", async () => {
@@ -2913,6 +2968,40 @@ test("a session keeps each sub-agent's conversation as its exchange ends: after 
   assert.match(textOf(sent.at(-1)), /and the README\?$/);
   assert.doesNotMatch(JSON.stringify(sent), /<thread/, "no fresh agent's reading of the thread");
   assert.deepEqual(/** @type {any} */ (after.registry.get(id)).exchanges.map((/** @type {any} */ e) => [e.report, e.fresh]), [["FOUND THE LEAK", undefined], ["THE README IS FINE", undefined]]);
+});
+
+// GitHub #7: the ceiling of its compaction line a sub-agent started under (`agentLoop.subagents.lineMost`) is kept with
+// its thread, so a restart moves no running agent's line.
+// (fails before: yes — nothing of it was kept: after a restart a sub-agent ran at whatever the code said then)
+test("a sub-agent's ceiling is kept with its thread: after a restart it goes on at the one it started under, whatever is set by then; a thread kept with none, at Filament's default", async () => {
+  const store = threadStore();
+  let lineMost = 250_000;
+  const config = () => ({ agentLoop: { subagents: { lineMost } } });
+  const first = scripted(async () => ({ report: "FOUND IT" }), store, { config });
+  const r = await first.registry.launch({ origin: "owner", chainId: "c1", prompt: "find it", description: "Find", view: "folded", deliver: false });
+  const id = r.ok ? r.id : "";
+  await (r.ok ? r.done : null);
+  assert.equal(store.threads.get("c1")?.[0].lineMost, 250_000, "kept with its thread");
+  lineMost = 600_000;
+  /** Each exchange's host's ceiling, in order. @type {(number | undefined)[]} */
+  const ran = [];
+  const after = scripted(async ({ id: sid }) => {
+    ran.push(after.registry.hostOf(sid)?.lineMost);
+    return { report: "AND MORE" };
+  }, store, { config });
+  const f = after.registry.followUp(id, { prompt: "more?", chainId: "c1" });
+  assert.ok(f.ok, JSON.stringify(f));
+  await (f.ok ? f.done : null);
+  // A thread kept before a sub-agent's ceiling was.
+  delete (store.threads.get("c1") || [])[0].lineMost;
+  const older = scripted(async ({ id: sid }) => {
+    ran.push(older.registry.hostOf(sid)?.lineMost);
+    return { report: "STILL" };
+  }, store, { config });
+  const g = older.registry.followUp(id, { prompt: "still?", chainId: "c1" });
+  assert.ok(g.ok, JSON.stringify(g));
+  await (g.ok ? g.done : null);
+  assert.deepEqual(ran, [250_000, 400_000], "Filament's default, 400,000");
 });
 
 // (fails before: yes — HarnessV4_Tasks E15 step 5 (BW-10): the registry held every sub-agent in memory alone, so a

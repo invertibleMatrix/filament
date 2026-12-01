@@ -4806,7 +4806,8 @@ export class AcpBridge extends TurnBridge {
           // and one started now would be nobody's to end (t-stop-all).
           if (p.ended || p.exited) throw Object.assign(new Error("the agent ended before its command started"), { code: -32000 });
           served();
-          term.promise = this.hands.runTerminal({ ...params, cwd: params.cwd || turn?.conv?.cwd || null }, term);
+          // A worker in its own worktree's command is given that worktree and the developer's folder (`commandEnv`).
+          term.promise = this.hands.runTerminal({ ...params, cwd: params.cwd || turn?.conv?.cwd || null }, term, { env: turn?.toolsAt?.commandEnv ?? null });
           note(`acp: Filament ran \`${line.slice(0, 120)}\` for the agent`);
         }
         p.terminals.set(id, term);

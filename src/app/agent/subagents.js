@@ -73,11 +73,12 @@ import { slotFree, slotOf, slotWords, slotsOf } from "../../core/slots.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
 import { changeSource } from "../sessions/changes-view.js";
-import { sideLineOf } from "../sessions/compaction.js";
+import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorkSoFar, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
+import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorkSoFar, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
 import { sparseWords, widenedWords } from "../../adapters/git/sparse.js";
+import { patchHolds } from "../../adapters/tools/patch-hands.js";
 import { cliCommand } from "./environment.js";
 import { capturePatch, dropPatch, holdWork, markPatchUnsaved, movesOf, noteMove, openPatch, parkPatch, patchHeldBy, patchSoFar, promotePatch, revivePatch } from "../../adapters/git/patch.js";
 import { copyKind, launchPaths, workspaceKind, workspaceSetting, WORKSPACES } from "./workspace-kind.js";
@@ -911,6 +912,8 @@ const actedBy = (sa, e) => {
  * @property {boolean} aside
  * @property {string} status
  * @property {number} startedAt
+ * @property {number} [lineMost]  the ceiling of its compaction line its launch read (`Subagent.lineMost`): given back,
+ *   it keeps it; a thread kept with none had the default
  * @property {string | null} shares
  * @property {string | null} [noCopy]
  * @property {boolean} cut  a restart cut its newest exchange
@@ -1481,6 +1484,10 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string | null} requestId
  * @property {string} status  "running", or how the newest exchange ended
  * @property {number} startedAt
+ * @property {number} lineMost  the ceiling of its compaction line, in tokens, 0 for none (`agentLoop.subagents.lineMost`,
+ *   compaction.js `sideLineMostNow`): read at its launch and kept until it ends, after a restart too, so a change to the setting holds
+ *   for the sub-agents launched after it and a running one's line never moves — Codex and Claude Code are handed it as
+ *   their session opens, and a new one would open it again (`hostOf`)
  * @property {Exchange[]} exchanges
  * @property {Opening[]} opening  the context its first message opened with, then the brief each fresh start's message
  *   opened with (`exchange`, `afresh`)
@@ -2034,14 +2041,22 @@ const LET_GO_NOTE = "[Filament: the copy you worked in last has been let go, wit
 const forkWorkNote = (workdir, kept = true, holds = copyHolds()) =>
   `[Filament: you work in your own git worktree, ${workdir} — a copy of the project as it stood when you were launched, uncommitted changes included. The conversation above worked in the developer's folder; you don't: use paths relative to your working folder. ${kept ? "Nothing you change reaches the developer's folder until your work is applied, so name every file you changed in your report." : "The copy is removed when you report, and nothing you changed in it is kept, so your report carries what you found."} ${holds}]`;
 /**
- * What a coding agent in its own worktree reads after that note: both folders by name, and how one maps to the
- * other. Its own tools take full paths, and what it is shown of the session it was launched from names files in the
- * developer's folder: one that changed a file there changed it past the apply (HarnessV3-TaskGraph-v2 V2-0b's drive,
- * §12.18). The session's switch refuses such a change (`agent-permits.js`, `confine`); this says where its work goes.
+ * What a sub-agent in its own worktree reads after that note, on either engine, and again ahead of a summary that takes
+ * its earlier exchanges' place (`standingNotes`): both folders by name, and how one maps to the other. What it is shown
+ * of the session it was launched from, and its brief, name files in the developer's folder: a coding agent that changed
+ * a file there changed it past the apply (HarnessV3-TaskGraph-v2 V2-0b's drive, §12.18), which the session's switch
+ * refuses (`agent-permits.js`, `confine`); the loop's file tools take such a path to its twin in the worktree
+ * (loop.js `twinned`), so it is not refused and asked again (GitHub issue #10). The commands Filament starts for it are
+ * given both folders by name (`worktreeEnv`): a coding agent's own tools are its program's, which Filament starts none of.
  * @param {string} workdir @param {string} folder  the developer's folder, which the worktree copies
+ * @param {"acp" | "loop"} engine
  */
-const agentWorkNote = (workdir, folder) =>
-  `[Filament: your worktree is ${workdir}. It holds the project's files at the same paths as the developer's folder, ${folder}: where the conversation above or your brief names a file there, the one you read, change and run things on is at the same path under your worktree. Your own tools take full paths: a change to a file outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a read or a command in the developer's folder.]`;
+const twinNote = (workdir, folder, engine) =>
+  `[Filament: your worktree is ${workdir}. It holds the project's files at the same paths as the developer's folder, ${folder}: where the conversation above or your brief names a file there, the one you read, change and run things on is at the same path under your worktree. ${engine === "acp" ? "Your own tools take full paths: a change to a file outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a read or a command in the developer's folder. The commands Filament starts for you (background_command, a terminal it serves) get" : "Your read, grep, glob, write and edit take a path in the developer's folder to the same path in your worktree where your worktree holds it, and say so; one it does not hold is refused, saying why. A change outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a command that reaches the developer's folder. Your commands get"} FILAMENT_WORKTREE and FILAMENT_PROJECT, these two folders, in their environment.]`;
+/** The worktree note of a coding agent's. @param {string} workdir @param {string} folder */
+const agentWorkNote = (workdir, folder) => twinNote(workdir, folder, "acp");
+/** The worktree note a sub-agent reads on its engine, where it works in a worktree of its own; none else. @param {{ engine: string, cwd: string, work: { wt: { workdir?: string } | null } | null }} sa */
+const twinNoted = (sa) => (sa.work?.wt?.workdir ? [twinNote(sa.work.wt.workdir, sa.cwd, sa.engine === "acp" ? "acp" : "loop")] : []);
 /**
  * Filament's note of what a worker's brief, or its card (AG-267), lets it run without anyone's answer
  * (HarnessV3-TaskGraph-v2 TG2-D44): only in a worktree of its own, where its grants hold — none, or [the note].
@@ -2098,10 +2113,12 @@ export const STEER_FORK_NOTE = `[Filament: from here on you are a fork of the ag
 /** A fork's answer to its own launching call, and to the main agent's other calls still running at the fork. */
 /**
  * The line a fork is weighed against, a fork launched by name and a graph task's alike: `sideLineOf` the window it
- * keeps, the compactor's assumed one (`ASSUMED_WINDOW`) where no window is known.
+ * keeps, the compactor's assumed one (`ASSUMED_WINDOW`) where no window is known, under the ceiling it would launch
+ * with (compaction.js `sideLineMostNow`).
  * @param {number | null | undefined} window  the fork's model's window, in tokens; 0 or null with none known
+ * @param {number} most  the ceiling, in tokens; 0 for none
  */
-export const forkLineOf = (window) => sideLineOf(window || ASSUMED_WINDOW);
+export const forkLineOf = (window, most) => sideLineOf(window || ASSUMED_WINDOW, most);
 /**
  * Whether a task of the main agent's graph starts as its fork now (the owner's words of 10-26): its newest request read
  * from the provider's cache or wrote to it, that cache's lifetime not past, and the request with its reply — which the
@@ -2133,7 +2150,7 @@ const SUBAGENT_ID = /^sa_[0-9a-f]{8}$/;
 /** What a follow-up of one that never ran is told: its copy failed, so it has no context to go on in. */
 const NEVER_RAN = "It never ran: launch it again, without agent_id, once its copy can be made.";
 
-export const SUBAGENT_NOTES = Object.freeze({ worktree: WORK_NOTE, workerWorktree: WORKER_WORK_NOTE, taskWorktree: TASK_WORK_NOTE, copy: COPY_NOTE, copyAgain: COPY_AGAIN_NOTE, fork: FORK_NOTE, steerFork: STEER_FORK_NOTE, forkWorktree: forkWorkNote("<its worktree folder>"), agentWorktree: agentWorkNote, forkOwnCall: FORK_OWN_CALL, forkOtherCall: FORK_OTHER_CALL, planReview: PLAN_REVIEW_NOTE });
+export const SUBAGENT_NOTES = Object.freeze({ worktree: WORK_NOTE, workerWorktree: WORKER_WORK_NOTE, taskWorktree: TASK_WORK_NOTE, copy: COPY_NOTE, copyAgain: COPY_AGAIN_NOTE, fork: FORK_NOTE, steerFork: STEER_FORK_NOTE, forkWorktree: forkWorkNote("<its worktree folder>"), agentWorktree: agentWorkNote, loopWorktree: (/** @type {string} */ workdir, /** @type {string} */ folder) => twinNote(workdir, folder, "loop"), forkOwnCall: FORK_OWN_CALL, forkOtherCall: FORK_OTHER_CALL, planReview: PLAN_REVIEW_NOTE });
 
 /**
  * A sub-agent's change as a reviewer reads it (HarnessV3-AtHome P2, HarnessV3-TaskGraph G3-3): the diff of its work,
@@ -2758,6 +2775,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     aside: sa.aside,
     status: sa.status,
     startedAt: sa.startedAt,
+    lineMost: sa.lineMost,
     shares: sa.shares,
     ...(sa.noCopy ? { noCopy: sa.noCopy } : {}),
     cut: !!sa.cutByRestart,
@@ -2928,6 +2946,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       requestId: null,
       status: unfinished ? "aborted" : t.status,
       startedAt: Number(t.startedAt) || 0,
+      // The ceiling its launch read, kept; a thread kept with none ran on the default, and goes on on it.
+      lineMost: sideLineMostOf(t.lineMost),
       exchanges,
       opening: (Array.isArray(t.opening) ? t.opening : []).map((b) => ({ kind: b.kind, count: Number(b.count) || 0, text: b.kind === "brief" && typeof b.text === "string" ? b.text : "", chars: Number(b.chars) || 0, ...(b.kind === "brief" && typeof b.model === "string" ? { model: b.model } : {}), ...(Number(b.exchange) > 0 ? { exchange: Number(b.exchange) } : {}) })),
       convo: convo || [],
@@ -3834,7 +3854,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const src = forkSource(chainId, parent);
     if (!src.ok) return null;
     const model = String(src.body?.model || "");
-    if (!forkPays({ ...snap, tokens: src.tokens, reply: 0 }, forkLineOf(sessionWindowFor(config(), model, doc?.model?.window).tokens), now())) return null;
+    if (!forkPays({ ...snap, tokens: src.tokens, reply: 0 }, forkLineOf(sessionWindowFor(config(), model, doc?.model?.window).tokens, sideLineMostNow(config())), now())) return null;
     const s = seatsOfList(chainId, model, listIn(chainId, "side")).find((x) => x.key === seatKey(model));
     return s && !s.problem && seatFree(s) ? src : null;
   };
@@ -4920,17 +4940,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * The standing notes a sub-agent's first message carried ahead of its task (`compose`), as they stand now: memory's
    * brief — the one its conversation opens with, left out where `forModel` sends its model none —, its work's note,
-   * where its worktree is for a coding agent (`agentWorkNote`), and what its grants let it run. A fresh session of its
-   * agent that takes its conversation up from a summary is told them again ahead of it (acp-turn.js
-   * `exchangesGiveWay`); the view of its session, the turn that ran, a fork's start and its plan's review were that
-   * first message's alone, and the summary carries what they said.
+   * where its worktree is (`twinNote`), and what its grants let it run. A fresh session of its agent that takes its
+   * conversation up from a summary is told them again ahead of it (acp-turn.js `exchangesGiveWay`); the view of its
+   * session, the turn that ran, a fork's start and its plan's review were that first message's alone, and the summary
+   * carries what they said.
    * @param {Subagent} sa @returns {string[]}
    */
   const standingNotes = (sa) => {
     const brief = sa.opening?.find((b) => b.kind === "brief" && b.text);
     const briefed = !!brief && ((brief.model ?? sentModel(sa)) === sentModel(sa) || !ctx?.leftOut?.(sa.chainId, sentModel(sa)));
     const note = sa.work ? workNoteOf(sa, { copy: sa.may === "copy", task: !!sa.task, team: !!sa.team }) : null;
-    return [...(briefed ? [brief.text] : []), ...(note ? [note] : []), ...(sa.engine === "acp" && sa.work?.wt?.workdir ? [agentWorkNote(sa.work.wt.workdir, sa.cwd)] : []), ...grantsNoted(sa)];
+    return [...(briefed ? [brief.text] : []), ...(note ? [note] : []), ...twinNoted(sa), ...grantsNoted(sa)];
   };
 
   /**
@@ -6679,11 +6699,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     // the main agent's, whose seat it takes (AG-237). One that started by itself takes no seat (AG-203, AG-239).
     const forkModel = forkBody ? String(forkBody.model || "") : "";
     if (forkBody && wanted && seatKey(wanted) !== seatKey(forkModel)) return { ok: false, error: `a fork runs on the main agent's model (${forkModel}), whose cache it reads — leave the model out, or choose another view` };
+    // Its compaction line's ceiling, as the setting stands at its launch: kept on it until it ends (`hostOf`).
+    const lineMost = sideLineMostNow(config());
     // A fork carries the main agent's conversation into every round of its own, so it starts only where that is at most
     // half its own line (`forkLineOf` the window it keeps, the assumed one where none is known), as a graph task's fork
     // is weighed (`forkPays`).
     if (base?.ok) {
-      const forkLine = forkLineOf(sessionWindowFor(config(), forkModel, doc?.model?.window).tokens);
+      const forkLine = forkLineOf(sessionWindowFor(config(), forkModel, doc?.model?.window).tokens, lineMost);
       if (base.tokens > forkLine / 2)
         return { ok: false, error: `the main agent's conversation is ${base.tokens.toLocaleString()} tokens, past half a fork's ${forkLine.toLocaleString()}-token compaction line: a fork would carry all of it into every round and compact almost at once — choose folded or none, and put what it needs in the task` };
     }
@@ -6911,6 +6933,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       requestId: spec.requestId || null,
       status: "running",
       startedAt: now(),
+      lineMost,
       exchanges: [],
       opening: [],
       convo: [],
@@ -6968,14 +6991,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         sa.opening.unshift({ kind: "fork", count: n, text: `Forked from the main agent's ${forkFrom === "turn" ? "running turn" : "last turn"}: its system prompt, tools, thinking and all ${n} message${n === 1 ? "" : "s"} as they were sent, then:\n\n${note}` });
         // A fork's instructions are the main agent's own: the words of the card it runs as ride here, ahead of its task,
         // and a graph task's granted check as a brief's start says it.
-        const instruction = weighs ? [note, ...opened, prompt].join("\n\n") : [note, ...(sa.work?.wt ? [forkWorkNote(sa.work.wt.workdir, level !== "copy", copyHolds(sa.work.wt))] : []), ...(saysPointers(sa.work?.wt) ? [lfsNote(true)] : []), ...sparseNoted(sa), ...grantsNoted(sa), ...(card.thinks ? [card.thinks] : []), ...opened, prompt].join("\n\n");
+        const instruction = weighs ? [note, ...opened, prompt].join("\n\n") : [note, ...(sa.work?.wt ? [forkWorkNote(sa.work.wt.workdir, level !== "copy", copyHolds(sa.work.wt))] : []), ...(saysPointers(sa.work?.wt) ? [lfsNote(true)] : []), ...sparseNoted(sa), ...twinNoted(sa), ...grantsNoted(sa), ...(card.thinks ? [card.thinks] : []), ...opened, prompt].join("\n\n");
         return forkMessages(forkBody.messages || [], instruction, { own: spec.parent?.toolUseId || null, others: FORK_OTHER_CALL });
       }
       // A saved agent the session's agent asked is told who asks: the question is not the developer's.
       const said = asked && !developer ? `${ASKED_BY_AGENT}\n\n${prompt}` : prompt;
       // Its lead reviews its plan (TG2-D50): Filament's note goes right ahead of its brief, where its run starts held.
       const plan = sa.run?.planHeld ? [{ type: "text", text: PLAN_REVIEW_NOTE }] : [];
-      return [{ role: "user", content: [...sa.opening.map((b) => ({ type: "text", text: b.text })), ...(sa.work ? [{ type: "text", text: workNoteOf(sa, { copy: level === "copy", task: !!task, team: !!team }) }] : []), ...(saysPointers(sa.work?.wt) ? [{ type: "text", text: lfsNote(sa.engine !== "acp") }] : []), ...sparseNoted(sa).map((text) => ({ type: "text", text })), ...(sa.engine === "acp" && sa.work?.wt?.workdir ? [{ type: "text", text: agentWorkNote(sa.work.wt.workdir, sa.cwd) }] : []), ...grantsNoted(sa).map((text) => ({ type: "text", text })), ...plan, { type: "text", text: said }] }];
+      return [{ role: "user", content: [...sa.opening.map((b) => ({ type: "text", text: b.text })), ...(sa.work ? [{ type: "text", text: workNoteOf(sa, { copy: level === "copy", task: !!task, team: !!team }) }] : []), ...(saysPointers(sa.work?.wt) ? [{ type: "text", text: lfsNote(sa.engine !== "acp") }] : []), ...sparseNoted(sa).map((text) => ({ type: "text", text })), ...twinNoted(sa).map((text) => ({ type: "text", text })), ...grantsNoted(sa).map((text) => ({ type: "text", text })), ...plan, { type: "text", text: said }] }];
     };
     const pictures = Array.isArray(spec.images) ? spec.images : [];
     const files = Array.isArray(spec.attachedFiles) ? spec.attachedFiles : [];
@@ -7064,6 +7087,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       requestId: null,
       status: "running",
       startedAt: now(),
+      // Kept as every sub-agent's is; its chat there compacts at that machine's own line.
+      lineMost: sideLineMostNow(config()),
       exchanges: [],
       opening: [],
       convo: [],
@@ -7206,7 +7231,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const patch = handed ? await handedOf(sa, handed) : null;
     const note = sa.work ? workNoteOf(sa, { copy: sa.may === "copy", task: false, team: !!sa.team }) : null;
     const said = sa.asked && asker === "agent" ? `${ASKED_BY_AGENT}\n\n${text}` : text;
-    const blocks = [...opening.map((b) => b.text), threadBlock(sa, why), ...(note ? [note] : []), ...grantsNoted(sa), ...(patch ? [patch] : []), said];
+    const blocks = [...opening.map((b) => b.text), threadBlock(sa, why), ...(note ? [note] : []), ...twinNoted(sa), ...grantsNoted(sa), ...(patch ? [patch] : []), said];
     return [{ role: "user", content: blocks.map((t) => ({ type: "text", text: t })) }];
   };
 
@@ -9337,7 +9362,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (ctx?.agentOf?.(String(doc?.model?.name || ""))) return false;
       const kept = keptForTasks(chainId);
       if (!kept) return false;
-      return forkPays(kept, forkLineOf(sessionWindowFor(config(), String(kept.body?.model || ""), doc?.model?.window).tokens), now());
+      return forkPays(kept, forkLineOf(sessionWindowFor(config(), String(kept.body?.model || ""), doc?.model?.window).tokens, sideLineMostNow(config())), now());
     },
     liveMessages,
     forkCall,
@@ -11180,6 +11205,17 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const workspace = sa.work?.kind === "patch" ? patchHold(sa) : null;
       // `widen`: its sparse copy brings in the folder of a file its read, write or edit reaches outside its cone (the
       // owner's plan of 11-09 for big repos) — its copy read at each call, as a patch may move to a sparse one mid-run.
+      // `holds`: whether its copy holds a path as its file tools find it — a patch's in the commit it lies over too, a
+      // sparse copy's outside its cone — read at each call, as a patch may move to a worktree mid-run: a path in the
+      // developer's folder its copy holds runs on that copy's (loop.js `twinned`).
+      const holds = workdir
+        ? async (/** @type {string} */ abs) => {
+            await sa.workspace?.moving;
+            const wt = sa.work?.wt;
+            const patch = patchOf(wt);
+            return patch ? patchHolds(patch, abs) : !!wt && copyHoldsPath(wt, abs);
+          }
+        : null;
       const widen = sa.work
         ? async (/** @type {string} */ abs, /** @type {AbortSignal | null} */ signal) => {
             const wt = sa.work?.wt;
@@ -11190,8 +11226,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           }
         : null;
       // `readsAs`: the mode its launching turn fixed, which one that may only read reads under (turn.js `sessionMode`);
-      // null: the session's as it stands, as for a launch of the person's.
-      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.mode || null, readOnly, team: sa.team, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, supervise: !!sa.run.look, askLead: !!sa.team, grants: workdir ? sa.grants : null, planHeld: !!sa.run.planHeld, held, notes: standingNotes(sa), ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
+      // null: the session's as it stands, as for a launch of the person's. `lineMost`: its compaction line's ceiling, as
+      // its launch read it — every exchange's run weighs its line under it, never the setting as it stands now.
+      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.mode || null, readOnly, team: sa.team, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, supervise: !!sa.run.look, askLead: !!sa.team, grants: workdir ? sa.grants : null, planHeld: !!sa.run.planHeld, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
     },
     /**
      * The check a sub-agent that only reads may run (x20): the commands the graph task it looks at names now, for which

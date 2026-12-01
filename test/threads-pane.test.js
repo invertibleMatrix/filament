@@ -95,7 +95,8 @@ test("a thread archived alone leaves its own on the pane, where it stood: under 
   assert.equal(card("kid").of, "Thread of Pairing", "no byline read: its starter's name");
 });
 
-// (fails before: yes — no card's facts were made anywhere)
+// (fails before: yes — the card of a last letter whose words were not there said one of the chats was private, which
+// neither is)
 test("a thread's card: its maker and name, model · effort · runner, its branch merged or not, its state, its last letter, how many agents it runs", () => {
   const letters = [
     { way: "in", with: { id: "t1", title: "Docs" }, at: 5, words: true, subject: "", text: "First draft.", chars: 12 },
@@ -117,9 +118,9 @@ test("a thread's card: its maker and name, model · effort · runner, its branch
   assert.equal(f.ask, null);
   assert.equal(f.agentsWords, "2 agents");
   assert.deepEqual(f.agents.map((m) => m.key), ["anthropic", "other"]);
-  // A private one's words are not kept: the card says so instead.
+  // One whose kept words could not be opened: the card says so instead.
   const hidden = threadCardFacts({ at: { id: "t1", step: 1, parent: "L" }, now: t, lead: null, started: null, letter: /** @type {any} */ ({ way: "in", with: { id: "t1" }, at: 1, words: false, text: "", chars: 0 }), asks: [], runner: "" });
-  assert.deepEqual([hidden.letter, hidden.letterNote], ["", "Its words are not kept: one of these chats is private."]);
+  assert.deepEqual([hidden.letter, hidden.letterNote], ["", "Its words could not be read here."]);
   // Waiting on you, the request shows instead of the letter.
   const waits = threadCardFacts({ at: { id: "t1", step: 2, parent: "t0" }, now: { ...t, state: "needs" }, lead: null, started: null, letter, asks: readAsks({ asks: [permission("ask-1", "npm test")] }), runner: "" });
   assert.deepEqual([waits.stateWords, waits.letter, waits.ask?.command, waits.ask?.answerable, waits.step], ["Needs you", "", "npm test", true, 2]);

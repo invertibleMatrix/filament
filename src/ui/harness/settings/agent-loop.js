@@ -5,7 +5,7 @@
 // (the fence on a listener open beyond this machine, said over it); the reader's model on Settings' model picker; the
 // result cap; tree snapshots; the variables its commands are given beside what a build needs, a list of names as the
 // folders are (`agentLoop.envPass`, r-hands of 11-12); where sub-agents that change files work, in the New chat board's
-// words; the web hands.
+// words, and the way to how soon they compact, which Library › Agents and teams sets; the web hands.
 // What another place sets is left to it (ui/lib/agent-loop-rows.js), and so is the loop's system prompt, the console's
 // Prompts page's. Each row is kept at once (lib/config-rows.js). Under them, whether a turn a restart cut off goes on
 // by itself (`sessions.resumeAfterRestart`, HarnessV3-TaskGraph-v2 TG2-D83): a chat's, a coding agent's too. And after
@@ -21,6 +21,8 @@ import { state } from "../state.js";
 import { mountConfigPage, valueWords } from "../lib/config-rows.js";
 import { createModelSelect } from "../composer/model.js";
 import { WORKSPACE_SEG } from "../conversation/start-board.js";
+import { routeFor } from "../lib/router.js";
+import { agentsPage } from "../../lib/teams-on.js";
 
 /** The idle wake's row, as the page and its search name it. */
 const IDLE_LABEL = "Check in on an idle agent after (minutes)";
@@ -36,6 +38,10 @@ const QUIET_LABEL = "Steps before it says where things stand";
 const READER_DESC = "A cheap model that reads files for the agent and answers its one question (delegate_read), so the agent's own context never carries them. Not set: the agent reads for itself. A coding agent's model reads with hands of its own, so none is offered.";
 /** Where sub-agents edit, before the words of the choice in force. */
 const WHERE_DESC = "Where sub-agents that change files work, in every chat that has not chosen its own on its New chat board.";
+/** The row that sends how soon sub-agents compact to the one place it is set, as the page and its search name it. */
+const SOON_LABEL = "How soon they compact";
+/** What that row says, beside its way there. */
+const SOON_DESC = "The most a sub-agent's context holds before it compacts is set beside the agents themselves, under Every sub-agent, for every chat.";
 
 /** Settings search's words for this page (search.js, HS-D68): each row it draws, in its order. */
 export const SEARCH_ROWS = Object.freeze([
@@ -46,6 +52,7 @@ export const SEARCH_ROWS = Object.freeze([
   { path: "agentLoop.quietSteps", label: QUIET_LABEL },
   { path: "agentLoop.envPass", label: PASS_LABEL, desc: PASS_DESC },
   { path: "agentLoop.subagents.workspace", label: "Where they edit", desc: WHERE_DESC },
+  { label: SOON_LABEL, desc: SOON_DESC },
   { path: "agentLoop.web.searchEndpoint" },
   { path: "agentLoop.web.searchProvider" },
   { path: "agentLoop.web.searchApiKey" },
@@ -91,6 +98,7 @@ export function renderAgentLoop(body, cb = {}, io = {}) {
       kit.field("agentLoop.envPass", { label: PASS_LABEL, desc: PASS_DESC, wide: true, control: () => namesList(kit) }),
       kit.head("Sub-agents"),
       kit.field("agentLoop.subagents.workspace", { label: "Where they edit", desc: `${WHERE_DESC} ${whereNow(kit)[2]}.`, wide: true, control: (label) => whereSeg(kit, label) }),
+      kit.row(SOON_LABEL, SOON_DESC, m("a", { class: "inst-link", href: routeFor("library", { page: "agents" }) }, agentsPage(state.config))),
       kit.head("Web"),
       kit.field("agentLoop.web.searchEndpoint"),
       kit.field("agentLoop.web.searchProvider"),

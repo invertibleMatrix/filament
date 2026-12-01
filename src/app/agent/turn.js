@@ -61,7 +61,7 @@ import { clientConversationId, chainRefOf, CHAIN_HEADER, SESSION_HEADER, shellSe
 import { sendJson, replyLocally } from "../pipeline/respond.js";
 import { readRules, rulesFrom } from "./rules.js";
 import { keptNow } from "./chat-always.js";
-import { sideLineOf, summaryHead, summaryLead, usableWindow, summarize as summarizeTranscript, summaryOfReply } from "../sessions/compaction.js";
+import { sideLineMostNow, sideLineOf, summaryHead, summaryLead, usableWindow, summarize as summarizeTranscript, summaryOfReply } from "../sessions/compaction.js";
 import { chooseWriter, summaryEstimate, roundsForkInstruction, transcriptSummary, FORK_MIN_TOKENS, FORK_SUMMARY_INSTRUCTION, ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { reattachBlock } from "../sessions/reattach.js";
 import { createStillOpen } from "./still-open.js";
@@ -77,7 +77,7 @@ import { createTurnTree } from "../turn-tree.js";
 import { git } from "../../adapters/git/snapshot.js";
 import { parseWorktrees } from "../../adapters/git/places.js";
 import { folderHung, folderThere } from "../../adapters/git/folder-there.js";
-import { linkedIn } from "../agent-permits.js";
+import { linkedIn, worktreeEnv } from "../agent-permits.js";
 import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/patch-hands.js";
 import { serverFor } from "../../adapters/lsp/servers.js";
 import { fileURLToPath } from "node:url";
@@ -2047,7 +2047,7 @@ export function createAgentLoopTurn(deps) {
       }
       if (isWebTool(name))
         return capResult(name, String(await runWebHand(name, input, { searchEndpoint: webCfg.searchEndpoint, searchProvider: webCfg.searchProvider, searchApiKey: webCfg.searchApiKey, allowPrivate: webCfg.allowPrivate === true, signal: signal || null, ...take })));
-      return settled(name, await hand(name, input, r, { signal: signal || null, onOutput, movable, onMoved, owner: shellOwner, seen, ...take, reads, readRules: readFence ? { root: r, rules: readFence } : null, remote, fetchLfs: host?.fetchLfs ?? null }));
+      return settled(name, await hand(name, input, r, { signal: signal || null, onOutput, movable, onMoved, owner: shellOwner, seen, ...take, reads, readRules: readFence ? { root: r, rules: readFence } : null, remote, fetchLfs: host?.fetchLfs ?? null, env: worktreeEnv(host) }));
     };
     /**
      * Whether a browser call opens a page of the working folder's own (a `file:` address inside it): a patch's folder
@@ -2177,7 +2177,8 @@ export function createAgentLoopTurn(deps) {
     // actually goes on the wire. `target` is where a compaction aims to land: the room between it and the line is
     // what the loop waits for the turn to grow by before it folds at the line again. An unknown window (0) stands the
     // machinery down: nothing to measure against.
-    // A side agent's line is the default share of its model's window up to 400,000 (`sideLineOf`), never its session's.
+    // A side agent's line is the default share of its model's window up to the ceiling its launch read (`sideLineOf`,
+    // `host.lineMost`), never its session's: one set since moves no running sub-agent's line.
     // The line is read from the session's document as it stands (`docNow`), so a line moved while the turn runs is the
     // one its next round folds at — the meter draws it at once (the owner's report of 10-27: "i had set the compaction
     // line to be 75% but it compacted at 85%"). The line moves no byte of a request; reading it is a look at the
@@ -2248,7 +2249,7 @@ export function createAgentLoopTurn(deps) {
     const compact = {
       get usable() {
         if (!loopWindow) return 0;
-        return host ? sideLineOf(loopWindow) : usableWindow(loopWindow, compSettingsNow()?.context?.compaction || {});
+        return host ? sideLineOf(loopWindow, host.lineMost) : usableWindow(loopWindow, compSettingsNow()?.context?.compaction || {});
       },
       get target() {
         return loopWindow ? Math.floor(loopWindow * MID_TURN_LAND) : 0;
@@ -2574,13 +2575,13 @@ export function createAgentLoopTurn(deps) {
     // newest request, else — a turn that has sent nothing yet, as tasks waiting start when it opens — the last turn's,
     // kept (`keptFork`), read from the cache, weighed as a fork launched by name is: against the fork's line
     // (`forkLineOf` the window the fork's own run keeps — the session's document and the config as they stand, as the
-    // launch reads them — the assumed one where none is known), by the newest request's count, or the loop's
+    // launch reads them, its ceiling too — the assumed one where none is known), by the newest request's count, or the loop's
     // conversation as it stands — what the fork copies — where that is the larger (`forkWeight`). A lead's workers start
     // from their briefs.
     const forkable = () => {
       const snap = cacheSnapshot() || (graphTurn && registry?.keptFork?.(graphTurn.chainId, model)) || null;
       const now = liveConvo ? liveWeigh?.() : null;
-      const line = forkLineOf(sessionWindowFor(config(), model, (docNow() || memState?.sit?.settings)?.model?.window).tokens);
+      const line = forkLineOf(sessionWindowFor(config(), model, (docNow() || memState?.sit?.settings)?.model?.window).tokens, sideLineMostNow(config()));
       return forkPays(snap ? { ...snap, tokens: forkWeight(snap.tokens + (Number(snap.reply) || 0), now), reply: 0 } : null, line, Date.now());
     };
     graphTurn?.graphs.attach(graphTurn.chainId, { runId: rec.id, cwd: root, mode: fixedMode, model, thinking, team: leadTeam ? { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, check: leadTeam.check } : null, forkable: leadTeam ? null : forkable });
@@ -2833,7 +2834,8 @@ export function createAgentLoopTurn(deps) {
         rateMovesOn: host?.rateMovesOn === true,
         // And stays in that worktree whatever the mode (TG2-D38, as a coding agent's worker does): under Auto its hands
         // are not fenced, and a change in the developer's folder would land past its lead's apply.
-        fence: host?.workdir && host.folder ? { folder: host.folder } : null,
+        // A path of the developer's folder its copy holds runs on the copy's (`holds`, the loop's `twinned`).
+        fence: host?.workdir && host.folder ? { folder: host.folder, holds: host.holds ?? null } : null,
         // A run its launch holds to reading reads under its launching turn's mode, else the chat's (`sessionMode`): the
         // gate runs or asks about a command that only reads past its folder as that mode does a read there.
         readsAs: heldReads ? readsNow : null,
@@ -3178,8 +3180,9 @@ export function createAgentLoopTurn(deps) {
  * on reading, which keep grep and glob out of the files they refuse. `remote`: bash_background's start on another
  * machine (the remote-agents plan's c-tools). `fetchLfs`: a builder's copy that holds Git LFS's files as their pointers
  * fetches one read opens. `theirs`: the chat is another machine's agents' without Full control (hands.js `runHand`).
+ * `env`: what a worker in its own worktree's commands are given over the hands' environment (`worktreeEnv`).
  * @param {string} name @param {any} input @param {string} root
- * @param {{ signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, theirs?: boolean, owner?: { session: string, agent: string | null }, seen?: import("../../adapters/tools/hands.js").Sightings, reads?: readonly string[], readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null, fetchLfs?: import("../../adapters/tools/hands.js").FetchLfs | null }} [o]
+ * @param {{ signal?: AbortSignal | null, onOutput?: ((text: string) => void) | null, movable?: ((move: () => { id: string } | null) => () => void) | null, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, theirs?: boolean, owner?: { session: string, agent: string | null }, seen?: import("../../adapters/tools/hands.js").Sightings, reads?: readonly string[], readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, remote?: ((input: any) => Promise<{ id: string, s: any }>) | null, fetchLfs?: import("../../adapters/tools/hands.js").FetchLfs | null, env?: Record<string, string> | null }} [o]
  * @returns {Promise<string>}
  */
 const hand = (name, input, root, o = {}) => /** @type {any} */ (runHand)(name, input, { root, ...o });

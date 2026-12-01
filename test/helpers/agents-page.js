@@ -1,9 +1,13 @@
 // @ts-check
 // Library › Agents and teams on the fake DOM, over a thin stand-in for the admin routes with the real card store and
 // the real team store behind them, as the server wires the two: a card a team uses cannot go, and who uses a card
-// follows the teams. Every call is recorded. agents-page.test.js drives the cards and How to use them with it,
+// follows the teams. Filament's settings the page draws (Every sub-agent) go through the real field writes over a
+// configuration kept in memory. Every call is recorded. agents-page.test.js drives the cards and How to use them with it,
 // teams-page.test.js the teams and the teams your agent may use (U13, one page).
 import { renderLibraryAgents } from "../../src/ui/harness/library/agents.js";
+import { schemaAsJson } from "../../src/core/schema.js";
+import { defaultConfig } from "../../src/config.js";
+import { changeFields } from "../../src/app/config-fields.js";
 import { CARD_MAY, CARD_VIEWS, CARD_CHANGES, CARD_LIMITS, CARD_TOOLS, OWN_WORKERS } from "../../src/services/agent-cards.js";
 import { TEAM_LIMITS } from "../../src/services/teams.js";
 import { SUBAGENT_STARTS } from "../../src/services/subagent-starts.js";
@@ -51,12 +55,13 @@ export const settle = async () => {
  * `agentTeams`: the list of the teams your agent may start by itself, as the config saves it; `failRead`, `failTeams`: the read that fails until `heal`;
  * `hold(method, path)`: a promise a write waits on before it answers; `acts`: the page's head, where its New… buttons go, else a bar in the page; `dataDir`: the
  * folder the stores read their files from — an agents file of the test's own — else none; `copyRefused`: the
- * clipboard's refusal, in words, for every copy (none is taken), else each copy is taken and recorded.
+ * clipboard's refusal, in words, for every copy (none is taken), else each copy is taken and recorded; `config`:
+ * Filament's settings changed from its defaults before the page reads them.
  * @param {{ saved?: any[], teams?: any[], refuse?: (method: string, path: string, body: any) => any, confirm?: boolean, start?: string,
  *   failRead?: boolean, failTeams?: boolean, ask?: string[], problems?: Record<string, string>, pool?: { model: string, seats?: number }[],
  *   most?: number | null, agentTeams?: string[],
  *   hold?: (method: string, path: string) => Promise<void> | null, slots?: any[],
- *   acts?: any, dataDir?: string, copyRefused?: string }} [o]
+ *   acts?: any, dataDir?: string, copyRefused?: string, config?: (cfg: any) => void }} [o]
  */
 export async function openAgents(o = {}) {
   const teams = teamStore({ dataDir: o.dataDir ?? null, now: () => 1 });
@@ -113,6 +118,20 @@ export async function openAgents(o = {}) {
     return out;
   };
   let ask = [...(o.ask || [])];
+  /** Filament's settings as the server keeps them: each save moves the version on, and every version is kept. */
+  const settings = (() => {
+    let cfg = /** @type {any} */ (defaultConfig());
+    o.config?.(cfg);
+    let version = 1;
+    const kept = new Map([[version, structuredClone(cfg)]]);
+    return {
+      get: () => cfg,
+      set: (/** @type {any} */ c) => { cfg = c; },
+      save: () => { version++; kept.set(version, structuredClone(cfg)); },
+      version: () => version,
+      at: (/** @type {number} */ v) => kept.get(v) ?? null,
+    };
+  })();
   /** How many at once (team_v2_plan TV2-D8), as the route answers it: a line a write names is set, or given back. */
   const slots = { default: 4, most: 64, rows: /** @type {any[]} */ ([...(o.slots || [])]) };
   /**
@@ -162,6 +181,9 @@ export async function openAgents(o = {}) {
         agentTeams = [...init.body.teams];
         return { ok: true, agentTeams: [...agentTeams] };
       }
+      if (method === "GET" && path === "/schema") return schemaAsJson();
+      if (method === "GET" && path === "/state") return { configVersion: settings.version(), config: structuredClone(settings.get()) };
+      if (method === "PATCH" && path === "/config/fields") return { ok: true, ...changeFields(settings, init.body), version: settings.version() };
       if (method === "GET" && path === "/models?all=1") return { models: [{ id: "glm-5.3" }, { id: "grok-4.6" }] };
       if (method === "GET" && path === "/subagents/slots") return slotsView();
       if (method === "PUT" && path === "/subagents/slots") {
@@ -243,6 +265,8 @@ export async function openAgents(o = {}) {
   await settle();
   return {
     body, calls, toasts, sheets, pickers, store: cardStore, teams, page, dialogs, menus, copied, copiedAs,
+    /** Filament's settings as saved now. */
+    config: () => settings.get(),
     /** The editor's sheet open, whole — its title, its parts, its foot — or undefined. */
     editor: () => dialogs.at(-1)?.el,
     /** The open editor's title. */

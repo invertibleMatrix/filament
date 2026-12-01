@@ -142,8 +142,9 @@ const outputLines = (s, sofar, clean = null) => {
  *   modeNow?: (() => string | null) | null,
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
  *   askPerson?: ((form: import("../../adapters/agents/asks.js").AskForm, o: { signal?: AbortSignal | null, again?: (() => any) | null }) => Promise<any>) | null,
- *   signal?: AbortSignal | null, agent?: string | null, redact?: Clean }} CommandCtx
- * `redact`: the chat's redaction (k15), kept with each command it starts for its end, told later.
+ *   signal?: AbortSignal | null, agent?: string | null, redact?: Clean, env?: Record<string, string> | null }} CommandCtx
+ * `redact`: the chat's redaction (k15), kept with each command it starts for its end, told later. `env`: what a command
+ * it starts here is given over the hands' environment (a worker's worktree and the developer's folder).
  */
 
 /**
@@ -540,7 +541,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
           const r = await remote.start({ machine, cwd: args?.cwd ?? null, command }, { folder: ctx.cwd, owner, ask, rule: ctx.rulesAsk?.(calls) ?? null, signal: ctx.signal ?? null, onEnd, log: true, early: true, mode: ctx.modeNow?.() ?? null });
           waits = r.waits;
           s = shellNow(r.id, owner);
-        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd });
+        } else s = startCommandShell(command, ctx.cwd, owner, { onEnd, env: ctx.env ?? null });
       } catch (/** @type {any} */ e) {
         const said = String(e?.message || e);
         return { text: machine ? (/^Not run\b/.test(said) ? said : `Not run: ${said}`) : `Not run: the command could not start (${said}).`, isError: true };

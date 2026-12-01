@@ -115,6 +115,20 @@ const dependencyOf = (ws, rel) => {
   return existsSync(top) ? { top, abs: join(ws.repo, ...parts) } : null;
 };
 
+/**
+ * Whether a patch workspace holds a path as its file tools find it: its overlay's file or folder, the commit's it lies
+ * over, or a dependency folder of the developer's it reads where it is (`dependencyOf`).
+ * @param {import("../git/patch.js").PatchWorkspace} ws @param {string} abs
+ */
+export async function patchHolds(ws, abs) {
+  if (existsSync(abs)) return true;
+  const rel = relOf(ws, abs);
+  if (rel == null) return false;
+  if (rel === "" || (await entriesOf(ws, [rel])).has(rel)) return true;
+  const dep = dependencyOf(ws, rel);
+  return !!dep && existsSync(dep.abs);
+}
+
 /** @param {import("../git/patch.js").PatchWorkspace} ws @param {any} input @param {any} o */
 async function patchRead(ws, input, o) {
   const abs = resolveInside(o.root, input.path, { fenced: o.fenced, reads: o.reads, theirs: o.theirs });

@@ -1073,6 +1073,19 @@ const coneHolds = (cone, f) => !f || cone.some((c) => f === c || f.startsWith(`$
 const widening = new Map();
 
 /**
+ * Whether a copy holds a path as its file tools find it: on its disk, or a sparse copy's in its commit outside its
+ * cone, whose folder a read or a write there brings in (`widenFor`).
+ * @param {{ dest: string, kind?: string }} wt @param {string} abs
+ */
+export async function copyHoldsPath(wt, abs) {
+  if (existsSync(abs)) return true;
+  const rel = relative(wt.dest, resolve(abs));
+  if (wt.kind !== "sparse" || !rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
+  const at = rel.split(sep).join("/");
+  return (await typesIn(wt.dest, "HEAD", [at])).get(at) != null;
+}
+
+/**
  * A sparse copy of Filament's widened for a path a helper reads or writes outside its cone (the owner's plan of 11-09
  * for big repos), as `widenTaskWorktree` widens one: a read there finds no file, and a write makes one beside files the
  * copy does not hold — the file's folder comes in first. Read from the path alone, so any of Filament's file tools may

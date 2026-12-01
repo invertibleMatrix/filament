@@ -90,7 +90,7 @@ describe("what a coding agent's fork is given and may do (k16)", () => {
 
   test("a fork weighs where the switch is on or the person asked, the agent's newest call read its cache within its life, no compaction since, and a fork carries at most half its line", () => {
     const call = { input: 20, cacheRead: 9000, cacheWrite: 200, ttlMs: 300_000 };
-    const ok = { off: false, call, callAt: 1000, compactedAt: 0, window: 200_000, fork: () => /** @type {true} */ (true), now: 2000 };
+    const ok = { off: false, call, callAt: 1000, compactedAt: 0, window: 200_000, most: 400_000, fork: () => /** @type {true} */ (true), now: 2000 };
     assert.equal(coderSteerGate(ok), true);
     assert.equal(coderSteerGate({ ...ok, off: true }), false);
     assert.equal(coderSteerGate({ ...ok, call: null }), "the agent has made no model call of this turn yet");

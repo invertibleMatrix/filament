@@ -745,7 +745,11 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
    Settings, cut as it needs; the header's tabs then stand at its left, clear of a MacBook's notch at the screen's top
    centre. Under a full-frame screen it is unseen, as the header is. */
 .sess-top-crumb { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
+/* A thread's tag after its name only where the row has room for both: at the bar's usual width it would cut the name to a
+   letter, and the header's chip says "Thread of …" all the same. */
+.sess-top-crumb { container: top-crumb / inline-size; }
 .sess-top-crumb .c-crumb { flex: 1 1 auto; }
+@container top-crumb (max-width: 320px) { .c-thread-tag { display: none; } }
 /* The project's name keeps its width, up to near half the row; the chat's name takes the rest, cut first. */
 .sess-top-crumb .ws-chip { flex-shrink: 0; max-width: 45%; }
 /* Typed in, the folder's field lies over the row until it is done — its 180 px would run past the chip, over the
@@ -930,12 +934,26 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
   background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); color: color-mix(in oklab, var(--color-sys-blue-text) 72%, var(--color-foreground)); }
 /* What a line under a row asks or where it failed, in place of its age: cut before the name is. */
 .now-under > .now-fact { flex: none; max-width: 45%; }
-/* A lead's threads in its group (the owner's design of 11-30, screen 8): one step in under its row, joined by a thin
-   line, the chat open marked; a thread's agents one step further. */
+/* A lead's threads in its group (the owner's design of 11-30, screen 8): one step in under its row, a thread's own a
+   second step in and never deeper, the chat open marked; a thread's agents one step further than it. A line runs down
+   each step from the row above to its last thread's, a short one into each thread's mark — at the second step from its
+   thread's mark, as the project tree's (`.row-threads.is-step2`). */
 .now-threads { position: relative; }
-.now-threads::before { content: ""; position: absolute; left: 19px; top: -2px; bottom: 13px; border-left: 1px solid var(--color-border-hover); }
-.now-under.now-thread { position: relative; font-size: var(--text-ui-caption); color: var(--color-foreground); }
-.now-under.now-thread::before, .now-under.now-done::before { content: ""; position: absolute; left: 19px; top: 50%; width: 12px; border-top: 1px solid var(--color-border-hover); }
+.now-threads > * { position: relative; --now-col: 19px; }
+.now-threads.is-step2 > * { --now-col: 44px; }
+.now-threads > :is(.now-thread, .now-done)::before, .now-threads > :not(.now-thread, .now-done):has(~ :is(.now-thread, .now-done))::before {
+  content: ""; position: absolute; left: var(--now-col); top: 0; bottom: 0; border-left: 1px solid var(--color-border-hover);
+}
+.now-threads > :is(.now-thread, .now-done):first-child::before { top: -2px; }
+.now-threads > :is(.now-thread, .now-done):not(:has(~ :is(.now-thread, .now-done)))::before { bottom: 50%; }
+.now-threads > :is(.now-thread, .now-done)::after { content: ""; position: absolute; left: var(--now-col); top: 50%; width: 12px; border-top: 1px solid var(--color-border-hover); }
+.now-under.now-thread { font-size: var(--text-ui-caption); color: var(--color-foreground); }
+.now-threads.is-step2 > .now-under.now-thread { padding-left: 62px; }
+/* Whose thread it is, where it stands further down than it is drawn or under another chat than its own: cut before its
+   name is, down to its mark (its title says it whole): it takes only the room the name leaves, never a sliver of the
+   name's, as a weighted shrink would. */
+.now-under > .now-of { flex: 1 1 0; max-width: 40%; min-width: 11px; overflow: hidden; margin-right: auto; }
+.now-under:has(> .now-of) > .now-under-name { flex: 0 1 auto; }
 /* A lead's finished line in its group (now-list.js `finishedEl`; the owner's of 12-02): its threads finished and seen as
    one quiet line after the rest, joined as a thread's line is, a check in a mark's place, its chevron at its end. */
 .now-under.now-done { position: relative; }
@@ -947,6 +965,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .now-under.is-current { background: var(--color-selected); }
 .now-under.is-current .mk { color: var(--color-foreground); }
 .now-under.is-sub { height: 24px; padding-left: 60px; }
+.now-threads.is-step2 > .now-under.is-sub { padding-left: 85px; }
 /* Another machine's waiting ask, under its row in Needs you, answered here (desk-inbox.js). */
 .desk-ask { display: grid; gap: 6px; min-width: 0; margin: 0 8px 6px 37px; padding: 8px 9px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
 .desk-ask.is-busy { opacity: .65; }
@@ -3327,10 +3346,11 @@ textarea.zc-input { height: auto; padding: 8px; }
 .tc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; font-size: var(--text-ui-base); color: var(--color-foreground); }
 .tc-ic { color: var(--color-sys-indigo-text); }
 .tc-count { font-weight: 600; }
-.tc-mode { color: var(--color-foreground-subtlest); }
+/* What each thread runs on, and the permissions they took, in a column at the card's right (screen 6). */
+.tc-mode { margin-left: auto; color: var(--color-foreground-subtlest); }
 .tc-row { display: flex; align-items: center; gap: 9px; min-width: 0; height: 28px; font-size: var(--text-ui-base); }
 .tc-row > .now-tile { margin-top: 0; }
-.tc-sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtle); }
+.tc-sub { flex: 0 1000 auto; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtle); }
 .threads-wait { display: flex; align-items: center; gap: 9px; padding: 2px 0 6px; font-size: var(--text-ui-base); color: var(--color-foreground-subtle); }
 /* A lead's Threads pane (the owner's design of 11-30, screen 6; panes/threads-pane.js): a card each — its maker's tile,
    its name, model · runner and its branch, its state's pill; under them, the request it waits on you for, its command in

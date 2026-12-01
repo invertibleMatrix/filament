@@ -17,6 +17,16 @@ const group = (doc, fields) => ({ _doc: doc, ...fields });
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 /** The efforts a sub-agent may be asked to run at (HarnessV4_Tasks E23-D5): a level, or `model` — none set, its model's own. */
 export const SUBAGENT_EFFORTS = Object.freeze(["model", ...EFFORT_LEVELS]);
+/**
+ * The most a sub-agent's compaction line reaches by default, in tokens (`agentLoop.subagents.lineMost`): where its work
+ * stays sharp and a round's cost stays reasonable (the owner's word of 11-02: "the sweet spot i have found ... is 400K").
+ */
+export const SIDE_LINE_MOST = 400_000;
+/**
+ * The least a ceiling set for it may be, in tokens: under it a sub-agent's brief, its tools and the summary it goes on
+ * from leave its work next to no room before it compacts again.
+ */
+export const SIDE_LINE_LEAST = 20_000;
 
 // Regexes that describe model families. Kept as plain strings so they are editable in the UI.
 export const FAMILIES = {
@@ -1832,6 +1842,14 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
           [],
           "How many agents run on each model at once, across every chat and every team.",
           "Each entry is `{upstream, model, n}`: a source's id (a provider's upstream, or a coding agent's account), the model's name as that source receives it, and how many agents run on it at once, 1 to 64; each model once at each source. A model with no entry has no limit. Every chat's sub-agents and every lead's workers share these: a launch takes a free slot, the next row of its list takes it where one is full, a team's worker waits for one where every slot is busy (its card says for what), and others are refused in words. A number counts agents only: Filament's gate on requests holds to what the provider showed, never to this (a price card's `maxConcurrency` caps nothing either). A provider's 429 lowers a model's number for a while; its rate-limit headers count requests a minute, and lower none. Each model's row on Settings › Providers, or on its coding agent's page, writes it.",
+        ),
+        lineMost: p(
+          "number",
+          SIDE_LINE_MOST,
+          "The most tokens a sub-agent's context holds before it compacts. 0: no ceiling, only 85% of its model's window.",
+          `Every sub-agent — one launched by name or by \`/subagent\`, a fork, a graph task, a team's worker, on Filament's own loop or on a coding agent — compacts at the lower of this and 85% of its model's context window: at ${SIDE_LINE_MOST.toLocaleString("en-US")} by default, a model with a window of 1M compacts long before 85% of it, where a sub-agent's work stays sharp and a round costs less. 0 takes the ceiling away: 85% of its window alone. Else a whole number of tokens, ${SIDE_LINE_LEAST.toLocaleString("en-US")} or more; less is refused in words. A sub-agent reads it as it launches and keeps it until it ends, after a restart too: a change holds for the sub-agents launched after it, and a running one's line never moves, which would open a coding agent's session again and lose its cache. Codex is handed it as its thread's auto-compact limit and Claude Code as its auto-compact window, so each compacts by itself in the middle of a turn; another coding agent's earlier exchanges give way at it before a follow-up. A chat's own line is \`context.compaction.thresholdPercent\`. Library › Agents and teams sets it, in thousands.`,
+          // The least a ceiling may be, which the page's field reads rather than holding a copy of its own.
+          { least: SIDE_LINE_LEAST },
         ),
         ask: p(
           "array",

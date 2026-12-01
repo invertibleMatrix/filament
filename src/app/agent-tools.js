@@ -671,7 +671,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         // read for a call that names one alone.
         const there = args?.machine != null && String(args.machine).trim() !== "";
         // Its output redacted before its tail is cut, its end told later too (k15).
-        return commands.call(args, { chain: ctx.chain, cwd: ctx.cwd, permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, signal: ctx.signal ?? null, machines: there && machinesFor(ctx), agent: ctx.by ? `subagent:${ctx.by.id}` : null, redact: ctx.redact ?? null });
+        return commands.call(args, { chain: ctx.chain, cwd: ctx.cwd, permit: ctx.permit ?? null, judgeNow: ctx.judgeNow ?? null, modeNow: ctx.modeNow ?? null, askPerson: ctx.askPerson ?? null, rulesAsk: ctx.rulesAsk ?? null, signal: ctx.signal ?? null, machines: there && machinesFor(ctx), agent: ctx.by ? `subagent:${ctx.by.id}` : null, redact: ctx.redact ?? null, env: ctx.env ?? null });
       }
       // Coming back to the chat later (x50): its time kept across a restart, its turn started by Filament as a background
       // command's end starts one.

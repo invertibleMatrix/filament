@@ -9,8 +9,8 @@
 // carry Edit, Make a copy and Delete, the shipped ones Edit and Make a copy; the editor, where a copy needs a tag of its
 // own and a refusal comes in the server's words; Delete asked first on the sheet. Its reads and writes go through the
 // admin routes, here a thin stand-in over the real card store. The editor's Listed under and May do, an agent's words
-// left out, a model checked as it is picked. The teams and Models for agents are teams-page.test.js's.
-// Then where the page is reached: Settings keeps a link to it, apart from Coding agents. DOM-free: the fake `h`, a
+// left out, a model checked as it is picked. The teams and Models for agents are teams-page.test.js's. Under the
+// Agents, Every sub-agent: how soon each compacts, one of Filament's settings. Then where the page is reached: Settings keeps a link to it, apart from Coding agents. DOM-free: the fake `h`, a
 // stand-in model picker and sheet (helpers/agents-page.js).
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -18,7 +18,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { libraryOf } from "../src/ui/harness/lib/router.js";
-import { LIBRARY_HITS, SECTIONS, libraryHits } from "../src/ui/harness/settings/page.js";
+import { LIBRARY_HITS, SECTIONS, PAGE_ROWS, libraryHits } from "../src/ui/harness/settings/page.js";
+import { schemaHits, findHits } from "../src/ui/harness/settings/search.js";
+import { schemaAsJson } from "../src/core/schema.js";
+import { defaultConfig } from "../src/config.js";
 import { seesWords, leadingTags, addressed, listed, usedByWords, cardIcon, cardTone, toolsOffWords, agentsCount, isBuildTeam, BUILD_TEAM, COPY_HOLDS, RUNS_HINT, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { AGENT_CARDS_FILE, CARD_LIMITS, SHIPPED_CARDS, shippedCard } from "../src/services/agent-cards.js";
@@ -63,9 +66,9 @@ describe("Library › Agents and teams", () => {
   // beside the Teams and the Agents, cut off at the window's edge)
   test("one page, one column: the Teams and the Agents; How to use them at its head opens how you use them in a chat and the coding agents' own, closed until it is pressed; New agent… and New team… beside it", async () => {
     const p = await open({ saved: [SECURITY] });
-    assert.deepEqual(p.calls.map(([m, path]) => `${m} ${path}`).sort(), ["GET /agents", "GET /models?all=1", "GET /teams"], "each asked once: the catalogue only draws it again");
+    assert.deepEqual(p.calls.map(([m, path]) => `${m} ${path}`).sort(), ["GET /agents", "GET /models?all=1", "GET /schema", "GET /state", "GET /teams"], "each asked once: the catalogue only draws it again");
     const page = () => one(p.body, "lib-ag");
-    assert.deepEqual(page().kids.map((/** @type {any} */ k) => k.attrs.class), ["lib-ag-bar", "lib-sec aset-groups", "lib-sec aset-agents"], "one column: nothing beside them");
+    assert.deepEqual(page().kids.map((/** @type {any} */ k) => k.attrs.class), ["lib-ag-bar", "lib-sec aset-groups", "lib-sec aset-agents", "lib-sec aset-every"], "one column: nothing beside them");
     assert.deepEqual(buttonsOf(one(page(), "lib-ag-bar")).map(textOf), ["How to use them", "New agent…", "New team…"]);
     assert.equal(all(page(), (x) => x.attrs?.role === "tab").length, 0, "no tabs");
     // How to use them: closed until it is pressed; pressed, its guide stands over the Teams.
@@ -1005,5 +1008,75 @@ describe("your agents that cannot be used now", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// GitHub #7: how soon every sub-agent compacts, set under the Agents (`agentLoop.subagents.lineMost`).
+describe("Every sub-agent: Sub-agents compact by", () => {
+  const PATH = "agentLoop.subagents.lineMost";
+  /** The row, by the path Settings search finds it by. @param {any} p */
+  const rowOf = (p) => all(p.part("Every sub-agent"), (x) => x.attrs?.["data-path"] === PATH)[0];
+  /** @param {any} p */
+  const amount = (p) => field(rowOf(p), "Sub-agents compact by, in thousands of tokens");
+  /** @param {any} p */
+  const noCeiling = (p) => field(rowOf(p), "No ceiling");
+  /** Where its value comes from, and its Reset. @param {any} p */
+  const from = (p) => textOf(one(rowOf(p), "nset-from"));
+  /** The page's writes of Filament's settings, each as it was sent. @param {any} p */
+  const lineWrites = (p) => p.writes().filter((/** @type {any[]} */ [, path]) => path === "/config/fields").map((/** @type {any[]} */ [, , b]) => ({ set: b.set, unset: b.unset }));
+  /** Kept as a person keeps it: typed, then Enter. @param {any} f @param {string} v */
+  const keep = (f, v) => {
+    f.value = v;
+    f.onkeydown({ key: "Enter", preventDefault() {} });
+  };
+
+  // (fails before: yes — the ceiling was a constant of the code, 400,000 tokens, with no setting and no row anywhere)
+  test("under the Agents, at Filament's default: 400 thousand, what it does, and where its value comes from; a number kept is saved in tokens and read back as set by you, and Reset puts the default back", async () => {
+    const p = await open();
+    const row = rowOf(p);
+    assert.ok(row, "its row, under Every sub-agent, carries its path");
+    assert.equal(textOf(one(row, "settings-row-label")), "Sub-agents compact by");
+    const desc = textOf(one(row, "settings-row-desc"));
+    assert.match(desc, /85% of its model's window where that is less/);
+    assert.match(desc, /A change holds for the sub-agents started after it; one already running keeps its own\. Filament's default: 400K tokens\.$/);
+    assert.deepEqual([amount(p).value, noCeiling(p).attrs.checked, from(p)], ["400", undefined, "Filament's default"]);
+    keep(amount(p), "250");
+    await settle();
+    assert.deepEqual(lineWrites(p), [{ set: { [PATH]: 250_000 }, unset: undefined }], "in tokens");
+    assert.equal(p.config().agentLoop.subagents.lineMost, 250_000, "saved");
+    assert.deepEqual([amount(p).value, from(p)], ["250", "Set by you|Reset"], "read back");
+    assert.deepEqual(p.toasts.at(-1), ["Sub-agents compact by: 250K tokens", undefined]);
+    /** @type {any} */ (btn(rowOf(p), "Reset")).dispatch("click");
+    await settle();
+    assert.deepEqual(lineWrites(p).at(-1), { set: undefined, unset: [PATH] });
+    assert.deepEqual([p.config().agentLoop.subagents.lineMost, amount(p).value, from(p)], [400_000, "400", "Filament's default"]);
+  });
+
+  // (fails before: yes — no row: nothing to refuse, and no way to lift the ceiling)
+  test("under the least the setting takes, refused in words and nothing written; No ceiling sets 0 and takes the number away, unticked it puts the default back", async () => {
+    const p = await open({ config: (c) => { c.agentLoop.subagents.lineMost = 300_000; } });
+    assert.deepEqual([amount(p).value, from(p)], ["300", "Set by you|Reset"], "as saved");
+    keep(amount(p), "19.9");
+    await settle();
+    assert.deepEqual(p.toasts.at(-1), ["Sub-agents compact by: 20K tokens or more, or No ceiling", "err"], "the least is the setting's own, from its schema");
+    keep(amount(p), "many");
+    await settle();
+    assert.deepEqual([lineWrites(p), amount(p).value, p.config().agentLoop.subagents.lineMost], [[], "300", 300_000], "nothing written, the field put back");
+    noCeiling(p).dispatch("change");
+    await settle();
+    assert.deepEqual(lineWrites(p), [{ set: { [PATH]: 0 }, unset: undefined }]);
+    assert.deepEqual([p.config().agentLoop.subagents.lineMost, amount(p), noCeiling(p).attrs.checked, from(p)], [0, undefined, "", "Set by you|Reset"], "no number while there is no ceiling");
+    assert.deepEqual(p.toasts.at(-1), ["Sub-agents compact by: no ceiling, 85% of the window", undefined]);
+    noCeiling(p).dispatch("change");
+    await settle();
+    assert.deepEqual(lineWrites(p).at(-1), { set: undefined, unset: [PATH] });
+    assert.deepEqual([p.config().agentLoop.subagents.lineMost, amount(p).value, noCeiling(p).attrs.checked, from(p)], [400_000, "400", undefined, "Filament's default"]);
+  });
+
+  // (fails before: yes — nothing to find: the Library's page drew no setting)
+  test("Settings search finds it by its words and its path, and opens the Library at its row", () => {
+    const hits = schemaHits(SECTIONS, PAGE_ROWS, schemaAsJson(), { config: defaultConfig() });
+    for (const q of ["compact by", PATH]) assert.deepEqual(findHits(hits, q).map((x) => x.go), [{ section: "saved-agents", selector: `[data-path="${PATH}"]` }], q);
+    assert.equal(libraryOf("saved-agents")?.page, "agents");
   });
 });

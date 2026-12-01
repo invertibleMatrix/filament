@@ -688,10 +688,11 @@ export function createSidebar(host, cb, rail = null) {
     const from = fromAgentsWords(s);
     // What its newest turn ran on, as its row under Projects has it: a chat no list names yet, the model it names.
     const ranOn = s?.ranOn || (c?.model ? { model: String(c.model) } : null);
-    // Its lead and its threads (core/threads.js), as the list nests them under Projects: Now draws them as one group.
+    // Its lead and its threads (core/threads.js), as the list nests them under Projects: Now draws them as one group, a
+    // thread drawn under another chat than its own saying whose it is, as its row under Projects says it.
     const up = s ? standsUnder(s) : null;
     return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn,
-      ...(up ? { threadOf: up } : {}), threads: threadsStarted(chain) };
+      ...(up ? { threadOf: up, startedBy: String(s?.threadOf || ""), ofWords: threadOfWords(s, state.sessions || []) } : {}), threads: threadsStarted(chain) };
   }
 
   /** A row of Now opened: its chat, and a thread's thread in Sub Agents. @param {import("./lib/now.js").NowRow} r */

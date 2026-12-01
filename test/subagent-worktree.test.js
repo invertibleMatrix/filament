@@ -14,6 +14,7 @@ import {
   openTaskWorktree, pruneTaskWorktrees, releaseTaskWorktree, removeTaskWorktree, reviveTaskWorktree, taskRefs, taskWorktreePath,
 } from "../src/adapters/git/worktree.js";
 import { createSubagentRegistry, SUBAGENT_NOTES } from "../src/app/agent/subagents.js";
+import { worktreeEnv } from "../src/app/agent-permits.js";
 import { copiesOf, copyMeta, copyState, copyTemps } from "./helpers/copies.js";
 
 /** @type {string[]} */
@@ -858,6 +859,24 @@ test("a writing sub-agent's note names the dependency folders linked into its co
   assert.doesNotMatch(none, /linked in from the project/);
 });
 
+// (fails before: yes — its host had no word on what its copy holds, and its commands were given neither folder:
+// GitHub issue #10)
+test("a writing sub-agent's host, while it runs: what its copy holds as its file tools find it, and the folders its commands are given", async () => {
+  const dir = repo();
+  /** @type {any[]} */
+  const seen = [];
+  const { registry } = workingRegistry(dir, async ({ cwd }) => {
+    const [row] = /** @type {any[]} */ (registry.list("c1"));
+    const host = /** @type {any} */ (registry.hostOf(String(row?.id ?? "")));
+    seen.push(cwd, host && (await host.holds(join(cwd, "a.txt"))), host && (await host.holds(join(cwd, "nope.txt"))), worktreeEnv(host));
+    return "WROTE";
+  });
+  const door = registry.openTurn({ chainId: "c1", runId: "turn-1", cwd: dir, mode: "edit", model: "m", thinking: null, fork: null });
+  await agentCall(door, "toolu_1", { run_in_background: false, description: "write", prompt: "write a file" });
+  const [cwd] = seen;
+  assert.deepEqual(seen, [cwd, true, false, { FILAMENT_WORKTREE: cwd, FILAMENT_PROJECT: dir }]);
+});
+
 test("a writing sub-agent's exchange runs in its own worktree: the report says what waits; the agent applies it — merged with the developer's edit — and a follow-up works on its own work", async () => {
   const dir = repo();
   let found = "";
@@ -876,7 +895,8 @@ test("a writing sub-agent's exchange runs in its own worktree: the report says w
   const cwd = posts[0].cwd;
   assert.match(cwd.split("\\").join("/"), /\/\.git\/filament-worktrees\/sa_[0-9a-f]{8}$/, "the run works in its worktree");
   assert.equal(posts[0].headers["x-filament-cwd"], dir, "while its request names the session's folder — its project");
-  assert.deepEqual(posts[0].body.messages[0].content.map((/** @type {any} */ b) => b.text), [SUBAGENT_NOTES.worktree, "write a file"], "told so ahead of its task");
+  // (fails before: yes — its note named neither folder: GitHub issue #10)
+  assert.deepEqual(posts[0].body.messages[0].content.map((/** @type {any} */ b) => b.text), [SUBAGENT_NOTES.worktree, SUBAGENT_NOTES.loopWorktree(cwd, dir), "write a file"], "told so ahead of its task, both folders by name");
   assert.match(first.text, /^WROTE\n\nIt worked in its own git worktree, so its changes are not in your folder yet: 2 files \(\+2 −1\) — a\.txt, made\.txt\. To apply them, call agent with agent_id "sa_[0-9a-f]{8}" and apply_changes: true/);
   assert.equal(existsSync(join(dir, "made.txt")), false, "the developer's folder is untouched");
   assert.equal(copyState(cwd), "parked", "its copy stays once its work is captured, parked for its next question");

@@ -4974,7 +4974,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * transcript's row of it (the owner's design of 11-30, screens 6 and 7): after the turn begun last before it went
    * (`turnBegunBy`); `way` "in" for one to this chat, "out" for one it wrote; the other chat by its id and its name as
    * the sessions list names it, `lead` where it is the one whose agent started this chat; its subject and text as kept
-   * — "" where its words were not (`words` false) — and the text's whole length (`chars`).
+   * — "" where its kept words could not be opened here (`words` false) — and the text's whole length (`chars`).
    * @param {string} chainId @param {readonly { n: number, startedAt: number }[]} all  its turns in outline
    */
   function letterRows(chainId, all) {

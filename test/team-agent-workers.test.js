@@ -577,7 +577,7 @@ test("a Builder on a coding agent is held to its worktree: it is told the folder
   assert.ok(slashed(built.text).startsWith(`${SUBAGENT_NOTES.workerWorktree}\n${slashed(SUBAGENT_NOTES.agentWorktree(built.cwd, folder))}\nYour task: Write past the worktree`), built.text);
   assert.equal(
     SUBAGENT_NOTES.agentWorktree("W:/t", "P:/proj"),
-    "[Filament: your worktree is W:/t. It holds the project's files at the same paths as the developer's folder, P:/proj: where the conversation above or your brief names a file there, the one you read, change and run things on is at the same path under your worktree. Your own tools take full paths: a change to a file outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a read or a command in the developer's folder.]",
+    "[Filament: your worktree is W:/t. It holds the project's files at the same paths as the developer's folder, P:/proj: where the conversation above or your brief names a file there, the one you read, change and run things on is at the same path under your worktree. Your own tools take full paths: a change to a file outside your worktree is refused (the system temp folder aside, for scratch files of your own), and so is a read or a command in the developer's folder. The commands Filament starts for you (background_command, a terminal it serves) get FILAMENT_WORKTREE and FILAMENT_PROJECT, these two folders, in their environment.]",
   );
   // The write was refused, whatever the session's mode or rules: nobody was asked. Its agent heard only a no: the
   // word that says where the same file is came from Filament, with its hook as its turn would end (k3), as Filament's.

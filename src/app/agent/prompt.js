@@ -698,7 +698,10 @@
 // longer one, giving the limit and its length; each one's text field says how long it may be. And (users' reports:
 // recall reached across projects; the owner's decision of 12-02) filament_memory_search keeps to the chat's project
 // and what holds in every project; its all_projects argument, in place of project_only, searches every project's,
-// each result from another naming its project.
+// each result from another naming its project. And (users' reports: workers in their own worktree named the developer's
+// folder's paths from their brief, were refused, and named their worktree's after) the agent tool's prompt, a coding
+// agent's agent tool's prompt and a team worker's steps ask the lead to name files relative to the project's folder,
+// as a worker may work in a copy of it.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";

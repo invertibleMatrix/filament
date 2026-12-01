@@ -44,7 +44,7 @@ import { asksFirst, ruleFor, rulesFrom } from "./agent/rules.js";
 import { coderForkPrompt, coderSteerGate, weighAside } from "./agent/steer-fork.js";
 import { keptNow } from "./agent/chat-always.js";
 import { artifactsMakeHere } from "./agent/artifacts.js";
-import { createAgentPermits, strayWords } from "./agent-permits.js";
+import { createAgentPermits, strayWords, worktreeEnv } from "./agent-permits.js";
 import { lookIn } from "./second-look.js";
 import { eventJson, followRunEvents, typedByDeveloper } from "../services/runs.js";
 import { createTurnTree } from "./turn-tree.js";
@@ -69,7 +69,7 @@ import { callsOf, countCalls, endedOf } from "../services/memory/outcomes.js";
 import { followedBody, joinTurns } from "./agent-followon.js";
 import { followOwnCompaction } from "./sessions/agent-copy.js";
 import { compactionSettingsOf, transcriptSummary, ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION } from "./sessions/compactor.js";
-import { sideLineOf, summaryLead, summaryOfReply } from "./sessions/compaction.js";
+import { sideLineMostNow, sideLineOf, summaryLead, summaryOfReply } from "./sessions/compaction.js";
 import { LINE_HEADER, lineOf } from "../adapters/agents/compactions.js";
 import { claudeCompactWindow, relayHere } from "../adapters/agents/acp/toolset.js";
 import { determineCwd } from "../adapters/agents/acp/bridge.js";
@@ -515,12 +515,14 @@ export function createAcpTurn(deps) {
     // A call of Filament's own hears the model this agent is sent, by the name its failure is kept under: its reply names
     // the agent alone.
     callWaits.asked(String(inboundHeaders["x-filament-call"] || ""), { provider: upstream.id, model: windowName });
-    // A side agent's compaction line (`sideLineOf`): the default share of its agent's window up to 400,000, never its
-    // session's — handed to an agent that takes a line of its own (Claude Code's auto-compact window, HarnessV4_Tasks
-    // A3); any other compacts at its own point. None while nobody knows the window: the agent's first turn names it.
+    // A side agent's compaction line (`sideLineOf`): the default share of its agent's window up to the ceiling its launch
+    // read (`host.lineMost`), never its session's — handed to an agent that takes a line of its own (Claude Code's
+    // auto-compact window, HarnessV4_Tasks A3; Codex's auto-compact limit); any other compacts at its own point. The same
+    // at every exchange, a setting changed since or not: a new line would open the agent's session again. None while
+    // nobody knows the window: the agent's first turn names it.
     const sideKnown = host ? sessionWindowFor(config(), body.model, null) : null;
     const sideWindow = sideKnown?.tokens ?? null;
-    const agentHeaders = sideWindow ? { ...inboundHeaders, [LINE_HEADER]: String(sideLineOf(sideWindow)) } : inboundHeaders;
+    const agentHeaders = host && sideWindow ? { ...inboundHeaders, [LINE_HEADER]: String(sideLineOf(sideWindow, host.lineMost)) } : inboundHeaders;
     // `claude-code/sonnet#3716601d`: continue the agent's own session whose id starts with that text.
     /** @type {string | null} */
     let resumeSessionId = sent.resume;
@@ -1752,6 +1754,9 @@ export function createAcpTurn(deps) {
       // keeps it (the bridge's `pluginsHeld`, plug-twice).
       ...(ownPlugins ? { ownPlugins } : {}),
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name, ...(host.team ? { team: { key: String(host.team.key), name: String(host.team.name) } } : {}) } } : {}),
+      // A worker in its own worktree: the commands Filament starts for it are given that worktree and the developer's
+      // folder (agent-permits.js `worktreeEnv`) — a terminal served it, Filament's Bash, its background_command.
+      ...(worktreeEnv(host) ? { commandEnv: worktreeEnv(host) } : {}),
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
       // A call Filament's own server takes for the turn (http/mcp.js) is the agent acting, heard as it comes in, ahead of
@@ -3839,6 +3844,7 @@ export function createAcpTurn(deps) {
               callAt: run.agent?.lastModelCallAt() || 0,
               compactedAt: run.agent?.compactedAt() || 0,
               window: run.agent?.window() ?? null,
+              most: sideLineMostNow(config()),
               fork: () => forkOf(steerNow)?.can() ?? "the agent's session offers no fork now",
             }),
           log,
@@ -5264,7 +5270,7 @@ export function createAcpTurn(deps) {
       const held = host.held || { tokens: weighed(messages.slice(0, -1)) + agentShare(), window: null, estimated: true };
       const coming = weighed([ask]);
       const known = Number(held.window) || sideWindow || 0;
-      const line = sideLineOf(known || ASSUMED_WINDOW);
+      const line = sideLineOf(known || ASSUMED_WINDOW, host.lineMost);
       if (held.tokens + coming < line) return null;
       const where = { upstream, cwdHint, conversationId };
       const of = { round: 0, earlier: true, exchanges: true, fresh: true };

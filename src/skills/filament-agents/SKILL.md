@@ -40,6 +40,8 @@ description: Filament's agents beside the main one — builder and reviewer sub-
 - **Its copy**: a git worktree under `.git/filament-worktrees`, no branch. No repository or no commit yet: it works in
   the chat's folder. Copies are kept for follow-ups; past four unused, the oldest goes. Setting
   `subagents.worktree` (**Their own worktree for edits**), and `subagents.workspace` (auto, patch, worktree, folder).
+  On the loop, a file tool's path in the chat's folder runs on the copy's twin; commands get `FILAMENT_WORKTREE`,
+  `FILAMENT_PROJECT`.
 - **May do** (a card's level): read only, runs in its own copy with nothing kept, or edits in its own copy that the
   person applies. A call lowers it, never raises it, and the chat's permission mode is over all of it.
 - A sub-agent the main agent launched by itself never asks the person: a call that needs a yes is refused, and its
@@ -182,8 +184,9 @@ of the person's.
   lead*), its branch and *Writes to the lead by letter*; the box says the person's words count before the brief.
 - **Letters in both transcripts**: each letter between a thread and its lead is a card after the turn begun last
   before it went: *From Owner gate · 12 min ago*, *To the lead*, its plain text held to six lines until **Show all**.
-  Filament keeps a letter's first 2,000 characters for it; none of its words where either chat keeps words from memory
-  (privacy's learn or index off); deleting either chat takes its letters.
+  Filament keeps a letter's first 2,000 characters for it, whatever either chat's learning or search index switch says
+  (memory never reads the cards' copy); a card whose kept words cannot be opened says *Its words could not be read
+  here.*; deleting either chat takes its letters.
 - **In the lead**, a turn that started threads has a card after it (*Started 3 threads with this chat's permissions:
   Edit*, each by its name and what it runs on); resting while threads it started are at work or ask, its last line
   says *Waiting for 2 threads. It continues when one of them writes.*, gone once a letter wakes it or the person stops it.

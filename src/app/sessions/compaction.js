@@ -7,6 +7,7 @@ import { filamentBlock, inBrief, textOfMessage, withoutArtifactFiles, withoutAsk
 import { lazyOver } from "../../core/lazy.js";
 import { cut as cutWords } from "../../core/text.js";
 import { cutWeights, estimateTokens, joinedTokens, textWeight } from "../../core/tokens.js";
+import { SIDE_LINE_LEAST, SIDE_LINE_MOST } from "../../core/schema.js";
 import { rawMessages, renderTurn } from "./shapes.js";
 
 /**
@@ -140,19 +141,35 @@ export function linePercentOf(compaction) {
 }
 
 /**
- * The most a side agent's compaction line reaches, in tokens: where its work stays sharp and a round's cost stays
- * reasonable (the owner's word of 11-02: "the sweet spot i have found ... is 400K").
+ * The ceiling a side agent's compaction line takes from a value of `agentLoop.subagents.lineMost`: 0 for none, a whole
+ * number of tokens from `SIDE_LINE_LEAST`; anything else — not set, a config.json edited by hand past what a save
+ * takes — the default, `SIDE_LINE_MOST`. A sub-agent reads it once, at its launch (subagents.js), and keeps it: a
+ * running one's line never moves.
+ * @param {unknown} v
+ * @returns {number}
  */
-export const SIDE_LINE_MOST = 400_000;
+export function sideLineMostOf(v) {
+  return v === 0 || (typeof v === "number" && Number.isInteger(v) && v >= SIDE_LINE_LEAST) ? v : SIDE_LINE_MOST;
+}
 
 /**
- * A side agent's compaction line: the default share of its model's window, never past `SIDE_LINE_MOST` — 400,000 on a
- * window of 500,000 or more, 85% of a smaller one, which leaves its compaction room to run. The person sets no line
- * for a side agent; a main chat's line is the one it chose (`usableWindow`).
- * @param {number} window  the side agent's model's context window, in tokens
+ * The ceiling a sub-agent launched now takes: the setting as the configuration holds it. Read at its launch and kept on
+ * it (subagents.js `Subagent.lineMost`), and read so where a launch is weighed (a fork's `forkPays`).
+ * @param {any} cfg  the configuration as it stands
  */
-export function sideLineOf(window) {
-  return Math.min(SIDE_LINE_MOST, usableWindow(window, null));
+export const sideLineMostNow = (cfg) => sideLineMostOf(cfg?.agentLoop?.subagents?.lineMost);
+
+/**
+ * A side agent's compaction line: the default share of its model's window, never past the ceiling it launched with
+ * (`sideLineMostOf`) — on the default of 400,000, that on a window of 500,000 or more and 85% of a smaller one, which
+ * leaves its compaction room to run; with no ceiling (0), 85% of any. A main chat's line is the one it chose
+ * (`usableWindow`).
+ * @param {number} window  the side agent's model's context window, in tokens
+ * @param {number} most  its ceiling, in tokens; 0 for none
+ */
+export function sideLineOf(window, most) {
+  const share = usableWindow(window, null);
+  return most > 0 ? Math.min(most, share) : share;
 }
 
 /**

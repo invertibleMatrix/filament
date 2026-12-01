@@ -133,6 +133,16 @@ test("in the sidebar's row the folder's field takes the row while it is typed in
   assert.match(views, /@container hdr-left \(max-width: 220px\) \{\n\s*:where\(\.c-bar\.crumb-away\) \.view-tab-label \{ display: none; \}\n\s*:where\(\.c-bar\.crumb-away\) \.view-tab \{ padding: 0 10px; \}\n\}/);
 });
 
+// (fails before: yes — the screens' pass of 12-02: at the left bar's usual width a thread's "Thread" tag after its name cut
+// the name to "Owner …", though the header's chip says "Thread of …" all the same)
+test("in the sidebar's row a thread's tag gives way to its name where the row is narrow", () => {
+  const css = readFileSync("src/ui/harness.css", "utf8");
+  assert.match(css, /\.sess-top-crumb \{ container: top-crumb \/ inline-size; \}/);
+  assert.match(css, /@container top-crumb \(max-width: 320px\) \{ \.c-thread-tag \{ display: none; \} \}/);
+  // The header's own crumb keeps it: the rule is the sidebar row's alone.
+  assert.doesNotMatch(css, /^\.c-thread-tag \{[^}]*display: none/m);
+});
+
 // (fails before: yes — the owner's leftover of 11-01: Enter kept the folder and stayed in the field, and Escape did
 // nothing, so in the sidebar's row the field stayed laid over the chat's name until a press somewhere else)
 test("the folder's field: Enter keeps what was typed and leaves it; Escape puts back the folder it held and leaves it", async () => {

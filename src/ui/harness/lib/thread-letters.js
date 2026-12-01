@@ -12,7 +12,7 @@ import { modeWord } from "./thread-head.js";
 /**
  * A letter as the transcript's row of it (sessions/service.js `letterRows`): which way it went ("in" to the chat shown),
  * the other chat (`lead`: the one whose agent started the chat shown), its subject and text as kept — "" where its
- * words were not (`words` false) — and its text's whole length (`chars`).
+ * kept words could not be opened (`words` false) — and its text's whole length (`chars`).
  * @typedef {{ type: "letter", id: string, at: number, afterTurn: number, way: "in" | "out",
  *   with: { id: string, title: string, lead: boolean }, subject: string, text: string, chars: number, words: boolean }} LetterRow
  */
@@ -39,7 +39,7 @@ export const exactWords = (at) => new Date(at).toLocaleString("en-US", { month: 
 
 /**
  * A letter's card's head: which way it went ("From", "To"), the other chat by its name, and its subject, for the head's
- * hover ("" where its words were not kept). When it went is said at its end (`agoWords`).
+ * hover ("" where its words could not be read). When it went is said at its end (`agoWords`).
  * @param {LetterRow} l
  */
 export function letterHead(l) {
@@ -47,13 +47,13 @@ export function letterHead(l) {
 }
 
 /**
- * What a letter's card says under its text, where its text is not all of it: none kept where either chat keeps its
- * words private, and how much of a long one is ("Its first 2,000 of 12,345 characters are kept here."); "" for a whole
- * one.
+ * What a letter's card says under its text, where its text is not all of it: that its kept words could not be read
+ * here (sealed under another key than the archive's now), and how much of a long one is kept ("Its first 2,000 of
+ * 12,345 characters are kept here."); "" for a whole one.
  * @param {LetterRow} l
  */
 export function letterNote(l) {
-  if (!l.words) return "Its words are not kept: one of these chats is private.";
+  if (!l.words) return "Its words could not be read here.";
   const kept = String(l.text || "").length;
   return l.chars > kept ? `Its first ${counted(kept)} of ${counted(l.chars)} characters are kept here.` : "";
 }

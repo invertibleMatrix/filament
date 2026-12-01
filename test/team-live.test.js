@@ -112,7 +112,8 @@ before(async () => {
       }
       if (all.includes("Your task: Write past the worktree")) {
         if (all.includes("toolu_stray_in")) return say("BUILDER REPORT: stray.txt written in my worktree.");
-        if (all.includes("toolu_stray_sh")) return use("toolu_stray_in", "write", { path: "stray.txt", content: "hello from the worktree\n" });
+        if (all.includes("toolu_stray_env")) return use("toolu_stray_in", "write", { path: "stray.txt", content: "hello from the worktree\n" });
+        if (all.includes("toolu_stray_sh")) return use("toolu_stray_env", "bash", { command: `node -e "process.stdout.write(process.env.FILAMENT_WORKTREE + '|' + process.env.FILAMENT_PROJECT)"` });
         if (all.includes("toolu_stray_out")) return use("toolu_stray_sh", "bash", { command: `node -e "require('fs').writeFileSync(process.argv[1], 'by its shell')" "${join(folder, "stray-shell.txt").split("\\").join("/")}"` });
         return use("toolu_stray_out", "write", { path: join(folder, "stray.txt"), content: "hello from outside\n" });
       }
@@ -301,7 +302,8 @@ test("a harness session under Builders: its lead briefs a Builder, waits for the
   for (const has of ["read", "write", "edit", "bash", "mcp__notes__echo", "mcp__notes__write_note"]) assert.ok(names.includes(has), `${has} in ${names}`);
   for (const never of ["ask", "plan", "agent", "worker", "wait"]) assert.ok(!names.includes(never), `${never} is not a worker's`);
   assert.ok(names.includes("envelope"), "its envelope writes its lead (the owner's of 11-04)");
-  assert.deepEqual(builder[0].body.messages[0].content.map((/** @type {any} */ b) => b.text), [SUBAGENT_NOTES.workerWorktree, BRIEF], "its worktree's note and its brief, nothing of the lead's conversation");
+  const opened = builder[0].body.messages[0].content.map((/** @type {any} */ b) => b.text);
+  assert.deepEqual([opened.length, opened[0], opened[2]], [3, SUBAGENT_NOTES.workerWorktree, BRIEF], "its worktree's notes and its brief, nothing of the lead's conversation");
 
   // The work: applied by the lead into the folder. (fails before: yes — the bug hunt of 10-30, PERM-3: the Builder's MCP
   // server ran in the session's folder, so the note its relative name made landed in the developer's folder past the
@@ -321,6 +323,8 @@ test("a harness session under Builders: its lead briefs a Builder, waits for the
   for (const hint of [`To apply them, call worker with agent_id \\"${sa.id}\\" and apply_changes: true`, `To ask it more in the same context, call worker with agent_id \\"${sa.id}\\".`])
     assert.ok(report.includes(hint), `${hint}\n${report.slice(-1500)}`);
   assert.equal(copyState(String(await taskWorktreePath(folder, sa.id))), "parked", "its copy is parked for its next question");
+  // (fails before: yes — a worker on the loop was told neither folder by name: GitHub issue #10)
+  assert.equal(opened[1], SUBAGENT_NOTES.loopWorktree(String(await taskWorktreePath(folder, sa.id)), folder), "both folders by name, after its worktree's note");
 
   // (fails before: yes — the Builder's own request rode the session's chain as a client of its own: the row said
   // node and agent/m-cheap, and the Builder's calls that would ask were refused in words)
@@ -649,8 +653,9 @@ test("the developer switches the session to Full access while a Tester's command
 });
 
 // (fails before: yes — under Full access a worker on Filament's loop wrote into the developer's folder, by its write hand
-// and by its shell, past its lead's apply and the folder's check: TG2-D55's drive found it)
-test("under Full access a Builder in its own worktree is held to it: a change of the developer's folder, by its write hand or its shell, is refused in Filament's words, and its work reaches the folder by the apply alone", async (ctx) => {
+// and by its shell, past its lead's apply and the folder's check: TG2-D55's drive found it. Since GitHub issue #10 its
+// write hand's path there runs on its worktree's twin, and its commands are given both folders by name)
+test("under Full access a Builder in its own worktree is held to it: its write of the developer's folder runs on its worktree's twin, its shell's is refused in Filament's words, its commands are given both folders, and its work reaches the folder by the apply alone", async (ctx) => {
   ctx.after(() => rmSync(join(folder, "stray.txt"), { force: true }));
   const id = await newSession({ engine: { mode: "team", team: "builders" }, subagents: { pool: [{ model: "m-cheap", seats: 4 }] }, loop: { permissions: "auto" } });
   const mark = up.received.length;
@@ -658,15 +663,17 @@ test("under Full access a Builder in its own worktree is held to it: a change of
   assert.equal(t.text, "LEAD DONE: stray.txt is in.");
   const asked = up.received.slice(mark).filter(isWorker).map((c) => c.body);
   const answer = (/** @type {string} */ call) => String(asked.map((b) => resultIn(b, call)).find((x) => x != null));
-  assert.match(answer("toolu_stray_out"), /^Filament refused your change to .*stray\.txt: that is the developer's folder, and you work in your own worktree\. The same file is .*stray\.txt — read and change that one\./);
-  assert.match(answer("toolu_stray_sh"), /^Filament refused your command: it reaches the developer's folder/);
-  assert.equal(readFileSync(join(folder, "stray.txt"), "utf8"), "hello from the worktree\n", "the apply brought its work");
-  assert.equal(existsSync(join(folder, "stray-shell.txt")), false, "its shell never wrote there");
   const { subagents } = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json();
   const sa = subagents.find((/** @type {any} */ s) => s.description === "Write past the worktree");
+  const worktree = String(await taskWorktreePath(folder, sa.id));
+  assert.ok(answer("toolu_stray_out").startsWith(`[Filament: this write ran on ${join(worktree, "stray.txt")}, the same path in your worktree, not on ${join(folder, "stray.txt")} in the developer's folder.`), answer("toolu_stray_out"));
+  assert.match(answer("toolu_stray_sh"), /^Filament refused your command: it reaches the developer's folder/);
+  assert.ok(answer("toolu_stray_env").includes(`${worktree}|${folder}`), answer("toolu_stray_env"));
+  assert.equal(readFileSync(join(folder, "stray.txt"), "utf8"), "hello from the worktree\n", "the apply brought its work");
+  assert.equal(existsSync(join(folder, "stray-shell.txt")), false, "its shell never wrote there");
   const rec = await shim.record(sa.runId);
-  for (const name of ["write", "bash"])
-    assert.ok(rec.changes.some((/** @type {string} */ c) => c.startsWith(`agent: ${name} refused — `) && c.includes("outside the worktree it works in")), rec.changes.join("\n"));
+  assert.ok(rec.changes.some((/** @type {string} */ c) => c.startsWith("agent: bash refused — ") && c.includes("outside the worktree it works in")), rec.changes.join("\n"));
+  assert.ok(rec.changes.includes(`agent: write of ${join(folder, "stray.txt")}, in the developer's folder, ran on ${join(worktree, "stray.txt")}, the same path in its worktree`), rec.changes.join("\n"));
 });
 
 // (fails before: yes — a session whose saved layer named Validate had its lead's launch wait as a proposal, the reply

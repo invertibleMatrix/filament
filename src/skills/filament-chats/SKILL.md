@@ -32,7 +32,8 @@ each conversation: its archive is the transcript, and every request is built fro
   With nothing running or waiting it is one line ("Nothing running · 2 finished today").
 - **Pinned**, then **Projects** (the **+** adds one; the filter groups by project or time: *Now on top*, *Show
   archived*, *Rounds and agents*). A chat's row leads with the mark of the maker whose model answered it (no known
-  model: the chat glyph; a maker with no mark: its first letter in a frame). A ring turns round it while a turn runs;
+  model: the chat glyph; a maker with no mark: its first letter in a frame; a Claude model: Claude's spark), each in
+  the row's tone. A ring turns round it while a turn runs;
   one dot in its corner: waits for you (orange), its last turn failed (red), finished since you looked (blue, its name
   bold). **Pin** sits at the row's end under the pointer. A chat with threads is one row, its threads' marks and how
   many; its chevron or → on its row opens them, ← folds them (kept across reloads), one step in, their threads a second step, never deeper.

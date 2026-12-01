@@ -32,6 +32,7 @@ import { renderAgentLoop, SEARCH_ROWS as AGENT_LOOP_ROWS } from "./agent-loop.js
 import { renderSpaceSettings, SEARCH_ROWS as SPACE_ROWS } from "./space.js";
 import { renderDataPrivacy, SEARCH_ROWS as DATA_ROWS } from "./data-privacy.js";
 import { renderAbout, SEARCH_ROWS as ABOUT_ROWS } from "./about.js";
+import { SEARCH_ROWS as LIBRARY_AGENTS_ROWS } from "../library/agents.js";
 import { settingsSearch, lightRow, holdJump, takeJump } from "./search.js";
 import { state } from "../state.js";
 import { agentsLabel, teamsOn } from "../../lib/teams-on.js";
@@ -136,6 +137,8 @@ export const PAGE_ROWS = Object.freeze({
   data: DATA_ROWS,
   experimental: EXPERIMENTAL_ROWS,
   about: ABOUT_ROWS,
+  // The Library's agents' page draws one of Filament's settings, under Every sub-agent: a result opens the Library there.
+  "saved-agents": LIBRARY_AGENTS_ROWS,
 });
 
 /**

@@ -236,6 +236,12 @@
 .aset-agents .lib-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(240px, (100% - 36px) / 4)), 1fr)); gap: 12px; margin-top: 10px; }
 .aset-agents .lib-card-bar :is(.lib-tick, .lib-always) { min-width: 0; }
 
+/* Every sub-agent: Filament's settings rows as Settings draws them, no wider than Settings' column. Sub-agents compact by:
+   its number of thousands, its unit, then No ceiling. */
+.aset-every-rows { max-width: 768px; margin-top: 10px; }
+.aset-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.aset-line-unit { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+
 /* How they are used: in a chat, never from here — How to use them's panel, two or three across. */
 .lib-guide { gap: 12px; padding: 14px 16px 16px; }
 .lib-guide-x { width: 26px; height: 26px; }

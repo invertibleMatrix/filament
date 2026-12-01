@@ -10,6 +10,7 @@ import {
   RULES,
   UPSTREAM_TYPES,
   EFFORT_LEVELS,
+  SIDE_LINE_LEAST,
   defaultsOf,
   isLeaf,
   isAgentUpstream,
@@ -421,6 +422,11 @@ export function validateConfig(cfg) {
     if (typeof name !== "string" || !/^[^\s=]+$/.test(name)) errors.push(`agentLoop.envPass[${i}] must be a variable's name alone, such as HTTPS_PROXY: no value, no "=" and no space`);
     else if (/^FILAMENT_/i.test(name)) errors.push(`agentLoop.envPass[${i}] "${name}" is one of Filament's own variables, which no command is given`);
   }
+  // A sub-agent's compaction ceiling (app/sessions/compaction.js `sideLineMostOf`): none, or room enough for its work
+  // between its compactions.
+  const lineMost = cfg.agentLoop?.subagents?.lineMost;
+  if (lineMost != null && lineMost !== 0 && !(Number.isInteger(lineMost) && lineMost >= SIDE_LINE_LEAST))
+    errors.push(`agentLoop.subagents.lineMost must be a whole number of tokens, ${SIDE_LINE_LEAST.toLocaleString("en-US")} or more — under that a sub-agent has next to no room to work in before it compacts again — or 0 for no ceiling (85% of its model's window alone)`);
   // A credential in a shape no reader takes as written — a list, an object, a list of pairs —: kept as its text, or
   // reaching nobody, it is refused in words before either (secrets.js `oddCredentials`).
   errors.push(...oddCredentials(cfg));

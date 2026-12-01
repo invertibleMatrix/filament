@@ -2133,8 +2133,8 @@ that would be sent, without sending anything.
   names, the body size limit, log level, encryption of secrets, effort suffixes to advertise.
 - **Agent loop**: the agent loop's settings, from the schema, but those another page sets — the mode new chats start
   in and when Memory offers a rule (the harness's Settings › Permissions), how many agents run on a model at once
-  (Settings › Providers), the agents and teams your agent may use (Library › Agents and teams); a chat can override
-  them on its Overview, under What it may do.
+  (Settings › Providers), the agents and teams your agent may use and how soon a sub-agent compacts (Library › Agents
+  and teams); a chat can override them on its Overview, under What it may do.
 - **Observability**: how many requests to keep in memory, the log file, how much of each body to store (`none`,
   `summary`, `shaped`, `full`), the per-request body cap, live events.
 - **Alerts**: what Filament comes to find you about, as a banner on every console page and a line on the tray card.
@@ -3328,7 +3328,8 @@ folder the agent works in, the model and the permission mode, and change what it
 the mark of the company whose model it runs on: the model its turn at work was sent to, else the one its last turn ran
 on — a backup that took the turn over shows its own; a coding agent's, the model it said answered, or where it names
 none ("default", "auto") the agent's own maker; a model of a maker Filament has no mark for, its first letter in a
-frame. The mark turns in a ring while a turn runs in it — this tab's, another tab's, its
+frame. A Claude model wears Claude's spark; every mark is drawn in the row's own tone. The mark turns in a ring while a
+turn runs in it — this tab's, another tab's, its
 coding agent's own (an outside client's chat shows none: its client's requests hold no chat) — and one dot in its corner
 says it finished since you looked (blue, its name in bold), its last turn failed (red) or it waits for you (orange).
 **Pin** stands at the row's end in its age's place, under the pointer. Rest the pointer on a chat's row — under
@@ -3379,11 +3380,15 @@ commands to wake it, *waiting for 2 agents*, its age counted from the turn that 
 Now* under background commands); each line goes as its agent or team finishes. One
 of yours that asks you leaves the lines for a row of its own under Needs you until you answer it, and so does a team
 on the side whose lead asks you (*BugHunters team · for Fix the login bug*). A chat and the threads its agent started
-are one group: the chat's row first (*3 threads working*), each thread a line one step in under it, and each thread's
-agents at work one step further. Threads that finished and that you have seen fold into one line after the rest,
-*12 finished*: press it, or its chevron, to see them under it, and again to fold them; it stays as you leave it, here and
-under Projects alike, across reloads. One at work, waiting for you, failed or finished since you looked keeps a line of
-its own. The group stands under the highest of them — Needs you, then Working, then Done —, a
+are one group: the chat's row first (*3 threads working*, counting every thread of it), each thread a line one step in
+under it, a thread's own threads right after it a second step in and never deeper — one further down says *Thread of …*
+on its line, as under Projects —, and each thread's agents at work one step further than it. At each step the threads
+that need you come first, then those at work, then the rest, newest first, each with its own threads: a thread whose own
+thread waits for you comes first with it. Threads that finished and that you have seen fold into one line after the
+rest, *12 finished*: press it, or its chevron, to see them under it, and again to fold them; it stays as you leave it,
+here and under Projects alike, across reloads. One at work, waiting for you, failed or finished since you looked keeps a
+line of its own, and so does a thread above it: a thread folds only with all of its own. The group stands under the
+highest of them — Needs you, then Working, then Done —, a
 thread that needs you has its words in orange, and the group comes into Now and goes home as one; Now's count counts it
 once. **Done**: what finished since you looked; the newest
 three show, the rest fold under **Earlier**, and **Clear** marks them seen. A row only opens what it names: the chat,
@@ -3450,7 +3455,11 @@ card that does that work now: nothing of it is converted. **Make a copy** gives 
 team's **Edit** seats another card in the gone one's place, and **Delete** takes either away. A card's face says what it may do (*Reads only*, *Runs in its own copy*, *Changes files*), the
 teams it leads or sits in, what it sees and its models; pressed, it opens to its whole, with
 **Make a copy** and, on yours, **Delete**. Its foot holds **Your agent may use it** (Builder and Reviewer read *Your agent
-can always use it*) and **Edit**. The right column: **How you use them — in a chat** — Ask (@ and its name: at a
+can always use it*) and **Edit**. Under the Agents, **Every sub-agent** holds what holds for each in every chat, those
+you start and those your agent starts: **Sub-agents compact by**, the most a sub-agent's context holds before it
+compacts, in thousands of tokens — 400K by default, 20K or more, or **No ceiling**, 85% of its model's window alone —,
+kept as you leave the field or press Enter. A sub-agent takes it as it starts and keeps it, so a change holds for the
+ones started after it. Its row says whether the value is yours, with **Reset**, as Settings' rows do. The right column: **How you use them — in a chat** — Ask (@ and its name: at a
 message's start for you alone, later in a message to your agent for its answer to go there too), Start one beside you
 (a chat's Agents tab › Start…, or your agent in your words), Put a team in charge, Send a team on the side, Pick its model (in
 your words, or `/subagent model=… effort=…`), and Your agent by itself: ticks here count in every chat, and a chat can
@@ -7045,8 +7054,9 @@ is a **thread**; a team is a row with its workers under it.
   where it compacts marked on the ring, then *14% · 136k of 1M · compacts at 40%* — the share, its count (a coding
   agent's own, as each of its model calls says it; *≈* where Filament estimates it), and where room is made in the
   middle of its work, as a share of that window. It moves as the agent works. An agent on the side compacts at 85% of
-  its model's window, and never past 400,000 tokens, so 40% of a 1M window; Filament's own agent makes room there by
-  itself, and Claude Code and Codex are handed that line and do. The gauge turns orange nearing the line and red past
+  its model's window, and never past 400,000 tokens unless you set otherwise (Library › **Agents and teams** › **Sub-agents
+  compact by**), so 40% of a 1M window; Filament's own agent makes room there by itself, and Claude Code and Codex are
+  handed that line and do. The gauge turns orange nearing the line and red past
   it (*past its line at 40%*), adds *compacted twice* once it has, and says the figures whole on hover. An agent that
   takes no line — Cursor, another ACP agent — shows its share and count alone: it makes room at a point of its own.
   The Team tab's cards say the same on their ring. Its box asks the same agent again: it is told what happened in the session since.
@@ -7175,7 +7185,11 @@ worker does what its card allows. One that edits works in its own git worktree, 
 when the lead applies it; one that runs in its own copy keeps nothing; one that reads changes nothing. One in its own
 worktree stays there whatever the permission mode, Full access included, whether it runs on Filament's own loop or is a
 coding agent: a change to your folder, a read or a search of it, and a command that reaches it are refused, and the
-worker is told where the same file is in its worktree. A worker that
+worker is told where the same file is in its worktree. Its note names both folders, as do the variables
+`FILAMENT_WORKTREE` and `FILAMENT_PROJECT` in the commands Filament starts for it. On Filament's own loop a read,
+search, write or edit of a path in your folder runs on the same path in its worktree instead, saying so in its result,
+where its copy holds that path (for a write, its folder); one its copy lacks, a file git ignores among them, is refused,
+saying why. A worker that
 is Reviewer, or a copy of it, reviews: it can be handed another worker's change to read before that change is
 applied — where a team also seats it under a name for other work, as Builders' Scout, only the seat under the card's
 own name reviews. Workers run on the first that is set: the model the lead's launch names, the seat's own (below), what you
@@ -7760,9 +7774,11 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   in the Threads pane** while that pane lists one of them. A chat whose threads are all archived says nothing of them.
   In a narrow window the chip keeps its glyph alone. In your chat, the call's row says *Started a thread* with the
   thread's name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
-- **Inside a thread** its header tags it *Thread* after its name, and at its end says the model it runs on with its
-  effort and, on a coding agent's account, that account's fullest window (*Codex · 5h 22%*); pressed, each opens the
-  box's own control for it, the model picker or the Account instrument. Its brief's card says at its head when it came
+- **Inside a thread** its header tags it *Thread* after its name (left out where the name stands in the left bar's
+  narrow top row, which it would cut; the chip says *Thread of …* there all the same), and at its end says the model
+  it runs on with its effort and, on a coding agent's account, that account's fullest window (*Codex · 5h 22%*);
+  pressed, each opens the box's own control for it, the model picker or the Account instrument. Its brief's card says
+  at its head when it came
   (*22 min ago*) and ends with how it asks (*Edit, same as its lead* while your chat's mode is the same), its branch and
   *Writes to the lead by letter*; while nothing runs, its box says *Write in this thread. What you write counts before
   the lead's brief.* A chat that is no thread says none of it.
@@ -7771,9 +7787,10 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   indigo rule on its left; one your chat wrote, *To Owner gate*, a neutral one), *To the lead* and *From the lead* in
   the thread. Its text is plain text, six lines of a long one until **Show all**; the other chat's name opens it, and
   the head's hover says its subject. Filament keeps a letter's first 2,000 characters for its card, which says how long
-  it was. Where either chat keeps its words from memory (privacy's learn or index off), the card says only when it went
-  and with whom, and that its words are not kept; a chat that turns private drops the words of those kept before.
-  Deleting either chat takes its letters with it.
+  it was, whatever either chat's learning or search index switch says: both chats' conversations hold the letter
+  already, and memory never reads the cards' copy — not to learn, recall, brief or search. Where the words kept for a
+  card cannot be opened (the archive is read with another `secret.key` than the one that sealed them), the card says
+  when it went and with whom, and *Its words could not be read here.* Deleting either chat takes its letters with it.
 - **What your chat started and waits on.** A turn that started threads has a card after it, *Started 3 threads with
   this chat's permissions: Edit* (the mode left out where they differ), each thread by its model's mark, its name
   (pressed, it opens it) and what it runs on (*GPT-5.5 · high · Codex*, *GLM-5.3 · Filament's agent*). While your
@@ -8682,7 +8699,11 @@ compacts at once, with no card.
 
 **Agents beside the chat compact by themselves.** A sub-agent, a team's worker, or a saved agent the chat asks
 never takes the chat's line or its way of making room. It makes room at 85% of its own model's window, 400,000 tokens
-at most. Its own model
+at most. Library › **Agents and teams** › **Every sub-agent** › **Sub-agents compact by** sets that most, in thousands
+of tokens, for every chat (`agentLoop.subagents.lineMost`, 20,000 tokens or more): lower to keep a sub-agent's rounds
+small, higher on a model whose window holds more, or **No ceiling**, where 85% of its window alone holds. Each sub-agent
+takes it as it starts and keeps it until it ends, a restart between too: a change holds for those started after it, so
+a running one's point never moves, and Claude Code's or Codex's session is not opened again for it. Its own model
 then writes the summary of all its work: nothing kept whole, no old results cleared, no files brought back, never the
 chat's writer or model. It goes on from that summary, told where it stands on the task graph. **Compact** on its card
 does the same at once. A message sent on to it after its report starts its next exchange. When that exchange reaches
@@ -8977,8 +8998,9 @@ meanwhile elsewhere to the same setting is said and shown, never undone.
   names with ×: what a command is given of your environment beside what Filament passes by itself), **Where they
   edit** — Auto, Patch, Worktree or Session folder, as the New chat board says them — and the web hands; then **Go on
   after a restart** and **Check in on an idle agent after (minutes)**. What another page sets is not repeated here: the mode new chats start in and
-  when Memory offers a rule (Permissions), agents at once (Providers), the agents and teams it may use (Library ›
-  Agents and teams). Its system prompt is edited on the console's Prompts page, with its preview.
+  when Memory offers a rule (Permissions), agents at once (Providers), the agents and teams it may use and how soon a
+  sub-agent compacts (Library › Agents and teams; its Sub-agents part says where, with the way there). Its system
+  prompt is edited on the console's Prompts page, with its preview.
 - **Data and privacy**: how much of your conversations the request log keeps (`observability.storeBodies`), and of
   Filament's own calls (`storeInternalBodies`), and how far back it reaches; with whole bodies kept it warns how fast
   the oldest records roll off at the pace so far. How many days runs are kept and the room for their pictures; where

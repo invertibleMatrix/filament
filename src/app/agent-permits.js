@@ -52,6 +52,7 @@ import { callShell } from "../adapters/tools/shell.js";
 import { isCommandHand, safeEnv } from "../adapters/tools/hands.js";
 import { keptFolders, keptWords, resolvedPath, resolveInside, sharePath } from "../adapters/tools/fs-fence.js";
 import { DEPENDENCY_DIRS } from "../adapters/git/worktree.js";
+import { ignoredOf } from "../adapters/git/inspect.js";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, hostname, networkInterfaces, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -69,7 +70,11 @@ import { permissionShape } from "../services/memory/permissions.js";
  * What the fence refused: a file a request would change outside the worktree (`path`), one it would read or search in
  * the developer's folder (`path` and `read`: `file` for a read, `search` for a search), an MCP tool's call that names a
  * place in the developer's folder (`path` and `tool`, the call's name), or a command that reaches out of it (`command`).
- * @typedef {{ path?: string, read?: "file" | "search", tool?: string, command?: string }} Stray
+ * `missing`: a path in the developer's folder whose twin the worker's copy does not hold (`twinCallOf`), so its call
+ * was not run there — `at`, the twin or, for a write, its folder; `why`, `ignored` where the developer's folder has it
+ * and git ignores it, `new` where it has it otherwise, `none` where neither folder has it.
+ * @typedef {{ path?: string, read?: "file" | "search", tool?: string, command?: string, missing?: Missing }} Stray
+ * @typedef {{ at: string, why: "ignored" | "new" | "none" }} Missing
  */
 
 /** Why a command in a shell that may be any is not read as only reading (LoopCall's `shell`, `any`). */
@@ -871,6 +876,74 @@ const twinOf = (path, worktree, folder) => {
   return rel && !rel.startsWith("..") && !isAbsolute(rel) ? join(worktree, rel) : null;
 };
 
+/** Why a call on a path in the developer's folder was not run on its twin (`twinCallOf`), in the refusal's words. @param {Missing} m */
+const missingWords = (m) =>
+  m.why === "ignored"
+    ? `Your worktree has no ${m.at}: git ignores it in the developer's folder, so it was not copied into your worktree. Make it there if your task needs it.`
+    : m.why === "new"
+      ? `Your worktree has no ${m.at}: it came to the developer's folder after your worktree was made, or was removed in your worktree.`
+      : `Neither folder has it: in your worktree it would be ${m.at}.`;
+
+/**
+ * What a worker's call taken to its twin (`twinCallOf`) says ahead of its result, so the model names its worktree next.
+ * @param {string} name  the tool @param {{ from: string, to: string }} twin @param {string} worktree
+ */
+export const twinWords = (name, twin, worktree) =>
+  `[Filament: this ${name} ran on ${twin.to}, the same path in your worktree, not on ${twin.from} in the developer's folder. Your worktree holds the project's files at the same paths, with your own changes: name paths under ${worktree}.]`;
+
+/**
+ * What the commands of a worker in its own worktree are given over the hands' environment (hands.js `safeEnv`, which
+ * passes no FILAMENT_ name of Filament's own): its worktree, and the developer's folder that worktree copies — a script
+ * maps one to the other by them. Null for every other run: a chat's own, a worker that shares the folder.
+ * @param {{ workdir?: string | null, folder?: string | null } | null | undefined} host
+ * @returns {{ FILAMENT_WORKTREE: string, FILAMENT_PROJECT: string } | null}
+ */
+export const worktreeEnv = (host) => (host?.workdir && host.folder ? { FILAMENT_WORKTREE: host.workdir, FILAMENT_PROJECT: host.folder } : null);
+
+/** The file tools whose path in the developer's folder a worker in its own worktree has taken to its twin (`twinCallOf`). */
+const TWIN_TOOLS = new Set(["read", "grep", "glob", "write", "edit"]);
+
+/**
+ * A file tool's call of a worker held to its worktree that names a path in the developer's folder, as it runs: a
+ * worker briefed in the developer's paths names them, and refused, would name its worktree's after, a model call each
+ * (GitHub issue #10). A read, a search, a write or an edit `strayOf` refuses for such a path runs on the same path in
+ * the worktree (`twinOf`) where the worker's copy holds that path — `holds`, as the worker's own file tools see its
+ * copy: a patch's files in the commit it lies over, a sparse copy's outside its cone — or, for a write, the path's
+ * folder, or where the developer's folder lacks that folder too: a new one shadows nothing of theirs. Never a path in
+ * git's own folder, which no copy holds as the developer's does, nor where the twin call would leave the worktree
+ * still (a link out of it). → `call`, the call with its twin path, and `twin`, what it named and what runs; or the
+ * call as it came with why its twin was not taken (`missing`, which its refusal says; the developer's folder asked
+ * whether git ignores the path there); null where the fence passes the call, or refuses it for anything else.
+ * @param {{ name: string, input?: any }} c
+ * @param {{ root: string, worktree: string, folder: string | null, readsOnly: Parameters<typeof strayOf>[1]["readsOnly"], holds: (abs: string) => Promise<boolean> }} at
+ * @returns {Promise<{ call: { name: string, input?: any }, twin: { from: string, to: string } } | { call: { name: string, input?: any }, missing: Missing & { path: string } } | null>}
+ */
+export async function twinCallOf(c, { root, worktree, folder, readsOnly, holds }) {
+  const path = c.input?.path;
+  if (!folder || !TWIN_TOOLS.has(c.name) || typeof path !== "string" || !path) return null;
+  if (!strayOf(c, { root, worktree, folder, readsOnly })?.path) return null;
+  const at = leadsTo(path, root || worktree, folder);
+  const rel = relative(folder, at);
+  if (!within(folder, at) || rel.split(/[\\/]/)[0] === ".git") return null;
+  const to = join(worktree, rel);
+  const call = { ...c, input: { ...c.input, path: to } };
+  if (strayOf(call, { root, worktree, folder, readsOnly })) return null;
+  const twin = { call, twin: { from: path, to } };
+  if (await holds(to)) return twin;
+  // A write needs its folder: one the developer's folder has and the copy does not is theirs alone, as its file would be.
+  const write = c.name === "write";
+  if (write && ((await holds(dirname(to))) || !existsSync(dirname(at)))) return twin;
+  const theirs = write ? dirname(at) : at;
+  const missing = write ? dirname(to) : to;
+  /** @type {Missing["why"]} */
+  let why = "none";
+  if (existsSync(theirs)) {
+    const asked = relative(folder, theirs).replace(/\\/g, "/");
+    why = asked && (await ignoredOf(folder, [asked]).catch(() => null))?.ignored.has(asked) ? "ignored" : "new";
+  }
+  return { call: c, missing: { path, at: missing, why } };
+}
+
 /**
  * What Filament says to a worker whose request the fence refused: where the same file is in its worktree, or where its
  * command belongs. The agent itself hears only that its call was not allowed.
@@ -883,10 +956,12 @@ export function strayWords(out, worktree, folder) {
   }
   if (out.path && out.read) {
     const twin = twinOf(out.path, worktree, folder) || worktree;
+    const said = out.missing ? missingWords(out.missing) : null;
     return out.read === "file"
-      ? `Filament refused your read of ${out.path}: that is the developer's folder, and you work in your own worktree, where your own changes are. The same file is ${twin} — read that one.`
-      : `Filament refused your search of ${out.path}: that is the developer's folder, and you work in your own worktree, where your own changes are. Search ${twin} instead.`;
+      ? `Filament refused your read of ${out.path}: that is the developer's folder, and you work in your own worktree, where your own changes are. ${said ?? `The same file is ${twin} — read that one.`}`
+      : `Filament refused your search of ${out.path}: that is the developer's folder, and you work in your own worktree, where your own changes are. ${said ?? `Search ${twin} instead.`}`;
   }
+  if (out.path && out.missing) return `Filament refused your change to ${out.path}: that is the developer's folder, and you work in your own worktree. ${missingWords(out.missing)} Your work reaches the developer's folder from your worktree, once it is applied.`;
   if (out.path) {
     const twin = twinOf(out.path, worktree, folder);
     return twin

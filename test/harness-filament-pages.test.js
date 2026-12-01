@@ -21,6 +21,9 @@ import { renderMemoryEngine } from "../src/ui/harness/settings/memory-engine.js"
 import { renderExperimental, sideWords, NAME_DESC, PARALLEL_DESC, STEER_FORK_WORDS, MEMORY_OFF_WORDS, CURSOR_SDK_DESC, TEAMS_DESC } from "../src/ui/harness/settings/experimental.js";
 import { SECTIONS } from "../src/ui/harness/settings/page.js";
 import { OTHER_ENGINE_WORDS, RESTART_WORDS, stallWords, uninstallWords } from "../src/ui/lib/engine.js";
+import { routeFor } from "../src/ui/harness/lib/router.js";
+import { agentsPage } from "../src/ui/lib/teams-on.js";
+import { state } from "../src/ui/harness/state.js";
 
 const ORIGIN = "http://127.0.0.1:20400";
 const KEYS = ["sk-filament-aaaa1111bbbb2222", "sk-filament-cccc3333dddd4444"];
@@ -174,7 +177,7 @@ const ctrlEnter = { key: "Enter", ctrlKey: true, preventDefault() {} };
 
 describe("Agent loop: drawn by hand", () => {
   /** The rows the page draws, in order (the owner's of 11-09: only what is set here, none as JSON). */
-  const ROWS = ["Roots", "Reader model", "Result cap characters", "Tree snapshots", "Steps before it says where things stand", "Variables passed to commands", "Where they edit", keyWords("searchEndpoint"), keyWords("searchProvider"), keyWords("searchApiKey"), keyWords("allowPrivate"), "Go on after a restart", "Check in on an idle agent after (minutes)", "Filament as co-author on commits"];
+  const ROWS = ["Roots", "Reader model", "Result cap characters", "Tree snapshots", "Steps before it says where things stand", "Variables passed to commands", "Where they edit", "How soon they compact", keyWords("searchEndpoint"), keyWords("searchProvider"), keyWords("searchApiKey"), keyWords("allowPrivate"), "Go on after a restart", "Check in on an idle agent after (minutes)", "Filament as co-author on commits"];
 
   // (fails before: yes — every leaf of the group was drawn: Slots as a JSON area, Ask and Teams as boxes of lines, and
   // Enabled, Permissions, After approvals, Worktree and the sub-agents' Memory beside them; the owner's of 11-09)
@@ -185,6 +188,11 @@ describe("Agent loop: drawn by hand", () => {
     assert.deepEqual(tags(p.body, "textarea"), [], "no area: no list as JSON, none as lines");
     assert.ok(!labels(p.body).includes("Brand new"), "a setting a later version adds waits for its row here");
     assert.equal(all(rowOf(p.body, "Tree snapshots"), "settings-row-text")[0].attrs.title, String(p.schema.config.agentLoop.treeSnapshots.effect).replace(/`/g, ""), "a row's effect on hover");
+    // (fails before: yes — GitHub #7: how soon a sub-agent compacts was set nowhere) Set on the Library's agents' page:
+    // here, the way there, never a second field.
+    const soon = rowOf(p.body, "How soon they compact");
+    const [link] = tags(soon, "a");
+    assert.deepEqual([link?.attrs.href, textOf(link), tags(soon, "input").length], [routeFor("library", { page: "agents" }), agentsPage(state.config), 0]);
   });
 
   // (fails before: yes — the page drew every leaf of the group, so nothing named what it leaves to another place)

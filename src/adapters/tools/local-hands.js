@@ -71,13 +71,14 @@ export class LocalHands {
   // its own stay (shell.js `cmdLine`). Its environment is the bash hand's (hands.js `safeEnv`), on every road: the command is one a model
   // chose, so it gets none of the keys and tokens Filament was started with, and the chat's switch reads it with that
   // same environment. The agent's own variables come over it, and replace their namesakes in any case (`withEnv`): on
-  // Windows `PATH` and `Path` are one name.
-  runTerminal({ command, args = [], env = [], cwd = null, outputByteLimit = null }, term) {
+  // Windows `PATH` and `Path` are one name. Filament's own for the command (`given`: a worker's worktree and the
+  // developer's folder, for one in its own worktree) come last, apart from what the agent sent.
+  runTerminal({ command, args = [], env = [], cwd = null, outputByteLimit = null }, term, { env: given = null } = /** @type {{ env?: Record<string, string> | null }} */ ({})) {
     const line = String(command ?? "");
     const argv = (Array.isArray(args) ? args : []).map(String);
     const limit = Number(outputByteLimit) > 0 ? Number(outputByteLimit) : 1_000_000;
     const vars = Object.fromEntries((Array.isArray(env) ? env : []).filter((e) => e?.name).map((e) => [e.name, String(e.value ?? "")]));
-    const envObj = withEnv(safeEnv(), vars);
+    const envObj = withEnv(withEnv(safeEnv(), vars), given);
     let child;
     try {
       const how = argv.length

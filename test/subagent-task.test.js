@@ -10,6 +10,10 @@ import assert from "node:assert/strict";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as subagents from "../src/app/agent/subagents.js";
+import { SIDE_LINE_LEAST, SIDE_LINE_MOST } from "../src/core/schema.js";
+import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../src/app/sessions/compaction.js";
+import { validateConfig } from "../src/services/config/store.js";
+import { defaultConfig } from "../src/config.js";
 import { heldTime } from "./helpers/team.js";
 
 const root = tmpdir();
@@ -513,7 +517,8 @@ test("a task starts as the main agent's fork only while its request is cached, t
 // (fails before: yes — the bug hunt of 11-02: with no window known a graph task's fork was weighed against a line of 0
 // and a fork launched by name against none; there was no one line for both)
 test("a fork's line is the side line of its window, of the window assumed where none is known", () => {
-  const line = subagents.forkLineOf;
+  /** On the ceiling's default (`agentLoop.subagents.lineMost`). @param {number | null} w */
+  const line = (w) => subagents.forkLineOf(w, SIDE_LINE_MOST);
   assert.equal(line(1_000_000), 400_000, "a 1M window: the side line's most");
   assert.equal(line(200_000), 170_000, "85% of a smaller one");
   assert.equal(line(0), 108_800, "no window known: 85% of the assumed 128,000");
@@ -521,6 +526,25 @@ test("a fork's line is the side line of its window, of the window assumed where 
   const snap = { cached: true, tokens: 54_000, reply: 400, sentAt: 1_000, ttlMs: 300_000 };
   assert.equal(subagents.forkPays(snap, line(0), 2_000), true, "54,400 with its reply: half the assumed line, to the token");
   assert.equal(subagents.forkPays({ ...snap, reply: 401 }, line(0), 2_000), false, "past half the assumed line");
+});
+
+// GitHub #7: the ceiling is a setting, `agentLoop.subagents.lineMost`.
+// (fails before: yes — the ceiling was the code's own 400,000: a side line took no other, and no setting was checked)
+test("a side line is the lower of 85% of its window and the ceiling set; 0 sets none; a ceiling under 20,000, or no whole number, is refused in words and read as Filament's default", () => {
+  assert.deepEqual([sideLineOf(1_000_000, 250_000), sideLineOf(1_000_000, 600_000), sideLineOf(200_000, 250_000), sideLineOf(1_000_000, 0)], [250_000, 600_000, 170_000, 850_000]);
+  assert.equal(subagents.forkLineOf(null, 50_000), 50_000, "a fork's, on the assumed window, too");
+  const valid = (/** @type {any} */ v) => {
+    const cfg = /** @type {any} */ (defaultConfig());
+    cfg.agentLoop.subagents.lineMost = v;
+    return validateConfig(cfg).errors.filter((e) => e.startsWith("agentLoop.subagents.lineMost"));
+  };
+  for (const v of [0, SIDE_LINE_LEAST, SIDE_LINE_MOST, 2_000_000]) assert.deepEqual(valid(v), [], String(v));
+  for (const v of [SIDE_LINE_LEAST - 1, 25_000.5, -1, "400000"]) assert.deepEqual(valid(v), ["agentLoop.subagents.lineMost must be a whole number of tokens, 20,000 or more — under that a sub-agent has next to no room to work in before it compacts again — or 0 for no ceiling (85% of its model's window alone)"], String(v));
+  // A configuration that holds one anyway (edited by hand) is read as the default, never as a line of nothing.
+  assert.deepEqual([undefined, null, SIDE_LINE_LEAST - 1, 25_000.5, -1, "400000"].map(sideLineMostOf), Array(6).fill(SIDE_LINE_MOST));
+  assert.deepEqual([0, SIDE_LINE_LEAST, 600_000].map(sideLineMostOf), [0, SIDE_LINE_LEAST, 600_000]);
+  assert.equal(sideLineMostNow({}), SIDE_LINE_MOST, "left out: the default");
+  assert.equal(sideLineMostNow(defaultConfig()), SIDE_LINE_MOST, "and the default the schema gives");
 });
 
 // (fails before: yes — the bug hunt of 10-26: the reply a fork copies, its thinking among it, was not weighed; and a

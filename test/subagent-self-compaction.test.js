@@ -177,6 +177,72 @@ test("a sub-agent whose model's window is 1M compacts at 400,000, not at 85% of 
   assert.deepEqual([rec.context?.window, rec.context?.usable], [1_000_000, 400_000]);
 });
 
+// GitHub #7: that ceiling is a setting, `agentLoop.subagents.lineMost`, read as a sub-agent starts and kept on it.
+/** The ceiling set as Settings sets it, or Filament's default put back (null). @param {number | null} v */
+const setLineMost = async (v) => {
+  const r = await shim.api("/api/config/fields", { method: "PATCH", body: v === null ? { unset: ["agentLoop.subagents.lineMost"] } : { set: { "agentLoop.subagents.lineMost": v } } });
+  assert.equal(r.status, 200, await r.clone().text());
+};
+/** A chat on the model whose window is 1M. */
+const bigSession = async () => {
+  const s = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-big" } });
+  assert.equal(s.status, 200, await s.clone().text());
+  return String((await s.json()).id);
+};
+/** The window and the line a run of a sub-agent went by. @param {string} runId */
+const lineOf = async (runId) => {
+  const rec = await shim.record(runId);
+  return [rec.context?.window, rec.context?.usable];
+};
+/** A sub-agent of a chat once its exchange `n` has ended. @param {string} id @param {string} sa @param {number} n */
+const exchangeEnded = (id, sa, n) =>
+  until(async () => {
+    const { subagents } = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json();
+    const s = subagents.find((/** @type {any} */ x) => x.id === sa);
+    return s && s.status !== "running" && s.exchanges.length > n ? s : null;
+  }, `exchange ${n} to end`);
+
+// (fails before: yes — the ceiling was the code's own 400,000: a sub-agent on a 1M window compacted at 400,000 whatever
+// was set, and the setting was no setting at all)
+test("a sub-agent compacts at the ceiling set when it started; 0 sets none: 85% of its model's window alone", async () => {
+  // Under the least it takes, refused in words, and nothing changed.
+  const under = await shim.api("/api/config/fields", { method: "PATCH", body: { set: { "agentLoop.subagents.lineMost": 19_999 } } });
+  assert.equal(under.status, 400);
+  assert.match((await under.json()).error, /agentLoop\.subagents\.lineMost must be a whole number of tokens, 20,000 or more/);
+  try {
+    await setLineMost(250_000);
+    const one = await bigSession();
+    const a = await launch(one, "look aside");
+    assert.deepEqual(await lineOf(String((await exchangeEnded(one, a, 0)).runId)), [1_000_000, 250_000]);
+    await setLineMost(0);
+    const two = await bigSession();
+    const b = await launch(two, "look aside");
+    assert.deepEqual(await lineOf(String((await exchangeEnded(two, b, 0)).runId)), [1_000_000, 850_000]);
+  } finally {
+    await setLineMost(null);
+  }
+});
+
+// (fails before: yes — no setting to change; a line read again at each exchange would move a running sub-agent's)
+test("a ceiling changed while a sub-agent lives leaves its line: its follow-up runs at the line it started with, and one started after at the new", async () => {
+  try {
+    await setLineMost(300_000);
+    const id = await bigSession();
+    const sa = await launch(id, "look aside");
+    await exchangeEnded(id, sa, 0);
+    await setLineMost(200_000);
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents/${encodeURIComponent(sa)}/follow-up`, { method: "POST", body: { prompt: "and the rest" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const two = await exchangeEnded(id, sa, 1);
+    assert.deepEqual(await lineOf(String(two.exchanges[0].runId)), [1_000_000, 300_000]);
+    assert.deepEqual(await lineOf(String(two.exchanges[1].runId)), [1_000_000, 300_000], "its own line, kept");
+    const later = await launch(id, "look aside");
+    assert.deepEqual(await lineOf(String((await exchangeEnded(id, later, 0)).runId)), [1_000_000, 200_000], "the new ceiling");
+  } finally {
+    await setLineMost(null);
+  }
+});
+
 test("a sub-agent refused for size: no results cleared; its own model summarizes its transcript, all of it", async () => {
   summaries.length = 0;
   const id = await newSession();

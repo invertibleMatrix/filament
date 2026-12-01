@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { runAgentTurn } from "../src/app/agent/loop.js";
 import { toolSetFor } from "../src/app/agent/tools.js";
-import { strayWords } from "../src/app/agent-permits.js";
+import { strayWords, twinWords } from "../src/app/agent-permits.js";
 
 /** @type {string[]} */
 const made = [];
@@ -91,8 +91,10 @@ const turn = async (calls, { root, fence, mode = "auto", hooks = null }) => {
 };
 
 // (fails before: yes — under Auto a worker's hands and commands reached the developer's folder: in the drive, a Flash
-// lead stuck on a flaky check had its workers write their change there, past the apply and the folder's check)
-test("a worker on Filament's loop in its own worktree, under Auto: a change outside it, a read or search of your folder, and a command that reaches your folder are refused in a coding agent's worker's words; its own work runs", async () => {
+// lead stuck on a flaky check had its workers write their change there, past the apply and the folder's check. Since
+// GitHub issue #10, a file tool's path in your folder runs on its worktree's twin where its worktree holds it:
+// worker-twin-paths.test.js)
+test("a worker on Filament's loop in its own worktree, under Auto: a path of your folder runs on its worktree's twin where it has one; a change or a read its worktree has no twin for, and a command that reaches your folder, are refused in a coding agent's worker's words; its own work runs", async () => {
   const { folder, worktree } = places();
   const mine = join(folder, "value.js");
   const calls = [
@@ -110,7 +112,12 @@ test("a worker on Filament's loop in its own worktree, under Auto: a change outs
     { name: "bash", input: { command: `echo "${fwd(folder)}"` } },
   ];
   const { out, ran, answers } = await turn(calls, { root: worktree, fence: { folder } });
+  // The write's folder is in the worktree, and so is the searched folder's twin, the worktree itself: both ran there.
+  // The stand-in hands wrote nothing, so value.js has no twin for the edit and the read.
+  const twin = join(worktree, "value.js");
   assert.deepEqual(ran, [
+    ["write", twin],
+    ["grep", worktree],
     ["write", "value.js"],
     ["read", "value.js"],
     ["grep", "."],
@@ -119,18 +126,19 @@ test("a worker on Filament's loop in its own worktree, under Auto: a change outs
   ]);
   assert.equal(answers.length, calls.length);
   const said = answers.map((a) => a.text);
-  assert.equal(said[0], strayWords({ path: mine }, worktree, folder));
-  assert.match(said[0], /^Filament refused your change to .*value\.js: that is the developer's folder, and you work in your own worktree\. The same file is .*sa_1.value\.js — read and change that one\./);
-  assert.equal(said[1], strayWords({ path: fwd(mine) }, worktree, folder));
+  assert.equal(said[0], `${twinWords("write", { from: mine, to: twin }, worktree)}\n\nok`);
+  assert.equal(said[1], strayWords({ path: fwd(mine), missing: { at: twin, why: "none" } }, worktree, folder));
+  assert.match(said[1], /^Filament refused your change to .*value\.js: that is the developer's folder, and you work in your own worktree\. Neither folder has it: in your worktree it would be .*sa_1.value\.js\./);
   assert.equal(said[2], strayWords({ command: calls[2].input.command }, worktree, folder));
   assert.match(said[2], /^Filament refused your command: it reaches the developer's folder/);
   assert.equal(said[3], strayWords({ command: "cd ../../.. && npm test" }, worktree, folder));
   // The folder by Git Bash's name for the temp folder it lies in (TG2-D55's fourth drive).
   assert.equal(said[4], strayWords({ command: calls[4].input.command }, worktree, folder));
-  assert.equal(said[5], strayWords({ path: mine, read: "file" }, worktree, folder));
-  assert.equal(said[6], strayWords({ path: fwd(folder), read: "search" }, worktree, folder));
-  assert.deepEqual(answers.map((a) => a.error), [true, true, true, true, true, true, true, false, false, false, false, false]);
-  for (const name of ["write", "edit", "bash", "read", "grep"]) assert.ok(out.notes.some((x) => x.startsWith(`agent: ${name} refused — `) && x.includes("outside the worktree it works in")), `${name}: ${out.notes.join("\n")}`);
+  assert.equal(said[5], strayWords({ path: mine, read: "file", missing: { at: twin, why: "none" } }, worktree, folder));
+  assert.equal(said[6], `${twinWords("grep", { from: fwd(folder), to: worktree }, worktree)}\n\nok`);
+  assert.deepEqual(answers.map((a) => a.error), [false, true, true, true, true, true, false, false, false, false, false, false]);
+  for (const name of ["edit", "bash", "read"]) assert.ok(out.notes.some((x) => x.startsWith(`agent: ${name} refused — `) && x.includes("outside the worktree it works in")), `${name}: ${out.notes.join("\n")}`);
+  for (const name of ["write", "grep"]) assert.ok(out.notes.some((x) => x.startsWith(`agent: ${name} of `) && x.endsWith(", the same path in its worktree")), `${name}: ${out.notes.join("\n")}`);
 });
 
 // (fails before: yes — the same)
@@ -152,11 +160,20 @@ test("a background command that climbs out of the worktree, and a delegated read
 });
 
 // (fails before: yes — the mode asked first, and a yes put the change past the apply)
-test("the fence comes before the mode: in Edit a change of your folder is refused, never asked about", async () => {
+test("the fence comes before the mode: in Edit a change of your folder its worktree has no twin for is refused, never asked about; one it has runs there as the mode says", async () => {
   const { folder, worktree } = places();
-  const { ran, answers } = await turn([{ name: "write", input: { path: join(folder, "a.js"), content: "x" } }], { root: worktree, fence: { folder }, mode: "edit" });
-  assert.deepEqual(ran, []);
-  assert.equal(answers[0].text, strayWords({ path: join(folder, "a.js") }, worktree, folder));
+  // A folder of the developer's the worktree does not hold: its file's twin has nowhere to go.
+  mkdirSync(join(folder, "build"));
+  const { ran, answers } = await turn(
+    [
+      { name: "write", input: { path: join(folder, "build", "a.js"), content: "x" } },
+      { name: "write", input: { path: join(folder, "a.js"), content: "x" } },
+    ],
+    { root: worktree, fence: { folder }, mode: "edit" },
+  );
+  assert.deepEqual(ran, [["write", join(worktree, "a.js")]]);
+  assert.equal(answers[0].text, strayWords({ path: join(folder, "build", "a.js"), missing: { at: join(worktree, "build"), why: "new" } }, worktree, folder));
+  assert.deepEqual(answers.map((a) => a.error), [true, false]);
 });
 
 // (fails before: yes — the bug hunt of 10-30, PERM-5: a pre-tool hook's rewrite was judged by the deny rules alone, so a

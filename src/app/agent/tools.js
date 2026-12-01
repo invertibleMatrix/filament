@@ -615,7 +615,7 @@ export const AGENT_TOOL = Object.freeze({
       description: { type: "string", description: "A short (3-5 word) description of the task, shown to the developer." },
       prompt: {
         type: "string",
-        description: "The whole task for the sub-agent (a launch and a follow-up need it): what to do, where to look, and what to report back. It sees nothing of your conversation unless context says otherwise.",
+        description: "The whole task for the sub-agent (a launch and a follow-up need it): what to do, where to look, and what to report back, naming files relative to the project's folder (it may work in a copy of it). It sees nothing of your conversation unless context says otherwise.",
       },
       subagent_type: {
         type: "string",
@@ -842,7 +842,7 @@ const teamAgentTool = (description, tags, words) =>
         goal: { type: "string", description: "What must be true when the task is done, and why it matters." },
         read_first: textList("The files or folders the worker reads before it plans, relative to the working folder: the code to imitate, the interfaces to keep."),
         files: textList("The files the task is about, relative to the working folder."),
-        steps: { ...textList("What to do, in order: one step per item."), minItems: 1 },
+        steps: { ...textList("What to do, in order: one step per item, naming files relative to the working folder (the worker may work in a copy of it)."), minItems: 1 },
         acceptance: { type: "string", description: "The check that proves the task done: a command and its expected result, or what to look for." },
         // Where no member changes files, none has a worktree to run commands in: no check, may_run nor attempts to
         // give (a Bug Hunter's lead gave them to its hunters, and the five launches were refused, 10-19).
@@ -1148,7 +1148,7 @@ export function coderAgentToolFor({ asks, places = [], held = false, machines = 
  * apply, the graph task a launch is for (10-28) and what it sees, each said once here rather than in the tool's text.
  */
 const CODER_FIELDS = Object.freeze({
-  prompt: { type: "string", description: "The whole task (a launch and a follow-up need it): the goal, where to look, and what to report back. The sub-agent cannot ask anyone anything and sees nothing of your conversation beyond context, so give it everything it needs." },
+  prompt: { type: "string", description: "The whole task (a launch and a follow-up need it): the goal, where to look, and what to report back, naming files relative to the project's folder (it may work in a copy of it). The sub-agent cannot ask anyone anything and sees nothing of your conversation beyond context, so give it everything it needs." },
   run_in_background: {
     type: "boolean",
     description: "true: the call answers at once, and the report reaches you as a message from Filament when it finishes, or waits sealed for the envelope tool where Filament's line says so; your turn does not end before it does. Use it on each launch when you start several in one reply. false (the default): the report is this call's result, unless the job outlasts the call, which then answers that it runs on.",

@@ -16,8 +16,8 @@ import { state } from "../state.js";
 /**
  * A letter's card: from or to whom, when, its text as plain text — six lines of a long one, its Show all opening the
  * rest, shown only where they hold less than it has (measured once it is laid out, near the screen) — and what of it is
- * not kept (lib/thread-letters.js `letterNote`). One the chat shown received is marked as a thread's indigo; one it
- * wrote, neutral. The other chat's name opens it.
+ * not kept or could not be read (lib/thread-letters.js `letterNote`). One the chat shown received is marked as a
+ * thread's indigo; one it wrote, neutral. The other chat's name opens it.
  * @param {import("../lib/thread-letters.js").LetterRow} l
  */
 export function letterCard(l) {

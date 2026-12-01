@@ -1,12 +1,13 @@
 // @ts-check
 // A thread's letters and the threads a chat's agent started, in both chats' transcripts (the owner's design of 11-30,
 // "Left bar, limits and threads", screens 6 and 7; the owner's answer of 12-02): each letter between a thread and its
-// lead is kept for both chats — its time, its text, a long one's head —, and none of its words where either chat is
-// private; a chat deleted takes its letters with it. The lead's transcript says the threads a turn started, and while
-// it rests on threads at work, that it waits for them; a letter's card says which way it went, with whom and when, a
-// long one held to six lines until Show all.
+// lead is kept for both chats — its time, its text, a long one's head —, whatever either chat's learning or search
+// index says; a card whose kept words cannot be opened says so; a chat deleted takes its letters with it. The lead's
+// transcript says the threads a turn started, and while it rests on threads at work, that it waits for them; a
+// letter's card says which way it went, with whom and when, a long one held to six lines until Show all.
 import { describe, test, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,13 +66,13 @@ const texts = (el, sel) => Array.from(/** @type {any[]} */ (el.querySelectorAll(
 const letter = (o = {}) => ({ type: "letter", id: "lt_1", at: Date.now() - 12 * 60_000, afterTurn: 1, way: "in", with: { id: "t1", title: "Owner gate", lead: false }, subject: "The gate", text: "Gate is on every path now.", chars: 26, words: true, ...o });
 
 describe("the words of a thread's cards (lib/thread-letters.js)", () => {
-  // (fails before: yes — no letters were kept, so no card said one)
-  test("a letter's head: which way, with whom — the lead as \"the lead\" —; what of it is not kept", () => {
+  // (fails before: yes — a letter whose words were not there said one of the chats was private, which neither is)
+  test("a letter's head: which way, with whom — the lead as \"the lead\" —; what of it is not kept or could not be read", () => {
     assert.deepEqual(letterHead(letter()), { way: "From", name: "Owner gate", subject: "The gate" });
     assert.deepEqual(letterHead(letter({ way: "out", with: { id: "l1", title: "Ship remote access v2", lead: true } })), { way: "To", name: "the lead", subject: "The gate" });
     assert.equal(letterNote(letter()), "", "a whole one says nothing more");
     assert.equal(letterNote(letter({ text: "x".repeat(2000), chars: 12_345 })), "Its first 2,000 of 12,345 characters are kept here.");
-    assert.equal(letterNote(letter({ words: false, text: "", subject: "" })), "Its words are not kept: one of these chats is private.");
+    assert.equal(letterNote(letter({ words: false, text: "", subject: "" })), "Its words could not be read here.");
     assert.equal(letterHead(letter({ words: false, subject: "" })).subject, "");
   });
 
@@ -114,7 +115,7 @@ describe("the cards drawn", () => {
   beforeEach(() => { doc = stubDocument(); restore = pageGlobals(); });
   afterEach(() => { restore(); doc.restore(); });
 
-  // (fails before: yes — there was no letter's card)
+  // (fails before: yes — the card of a letter whose words were not there said one of the chats was private)
   test(`a letter's card: from or to whom, when, its text as plain text, held to ${LETTER_LINES} lines with Show all where it has more`, () => {
     const card = /** @type {any} */ (letterCard(letter({ text: "**not bold**\n<b>nor this</b>" })));
     assert.deepEqual(texts(card, ".lt-way, .lt-name, .lt-time"), ["From", "Owner gate", "12 min ago"]);
@@ -149,8 +150,8 @@ describe("the cards drawn", () => {
     assert.equal(out.classList.contains("out"), true, "written: the neutral rule");
     assert.deepEqual(texts(out, ".lt-way, .lt-name"), ["To", "the lead"]);
     const shut = /** @type {any} */ (letterCard(letter({ id: "lt_4", words: false, text: "", subject: "" })));
-    assert.equal(shut.querySelector(".lt-text"), null, "no words kept: none drawn");
-    assert.equal(shut.querySelector(".lt-note").textContent, "Its words are not kept: one of these chats is private.");
+    assert.equal(shut.querySelector(".lt-text"), null, "its words not read: none drawn");
+    assert.equal(shut.querySelector(".lt-note").textContent, "Its words could not be read here.");
   });
 
   // (fails before: yes — there was no card of the threads a turn started)
@@ -229,7 +230,7 @@ describe("the letters kept (archive.js)", () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-thread-letters-"));
   after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 
-  // (fails before: yes — the archive had no letters table, and a file opened without one gained none)
+  // (fails before: yes — keepLetter also said whether it kept the words, which it now always does)
   test("a file kept before letters were gains their table as it opens, its version as it was", () => {
     const file = join(dir, "old.db");
     new Archive({ file }).close();
@@ -242,11 +243,52 @@ describe("the letters kept (archive.js)", () => {
     const a = new Archive({ file });
     try {
       assert.equal(a.schemaMetaGet("version"), SCHEMA_VERSION, "no upgrade step: a file opened by an older Filament still opens");
-      assert.deepEqual(a.keepLetter({ id: "lt_1", from: "a", to: "b", at: 5, subject: "S", text: "Hello." }), { kept: true, words: true });
-      assert.deepEqual(a.keepLetter({ id: "lt_1", from: "a", to: "b", at: 6, subject: "S", text: "Again." }), { kept: false, words: false }, "one letter, kept once");
+      assert.deepEqual(a.keepLetter({ id: "lt_1", from: "a", to: "b", at: 5, subject: "S", text: "Hello." }), { kept: true });
+      assert.deepEqual(a.keepLetter({ id: "lt_1", from: "a", to: "b", at: 6, subject: "S", text: "Again." }), { kept: false }, "one letter, kept once");
       assert.deepEqual(a.lettersOf("b"), [{ id: "lt_1", from: "a", to: "b", at: 5, subject: "S", text: "Hello.", chars: 6, words: true }]);
     } finally {
       a.close();
+    }
+  });
+
+  // (fails before: yes — a letter sealed under another key threw out of lettersOf, and took every card of both chats
+  // with it)
+  test("a letter whose kept words cannot be opened — sealed under another key, or damaged — says so, and the others still read", () => {
+    const file = join(dir, "rekeyed.db");
+    const first = new Archive({ file, key: randomBytes(32) });
+    try {
+      first.keepLetter({ id: "lt_old", from: "a", to: "b", at: 5, subject: "Old", text: "Sealed under the first key." });
+    } finally {
+      first.close();
+    }
+    const a = new Archive({ file, key: randomBytes(32) });
+    try {
+      a.keepLetter({ id: "lt_new", from: "b", to: "a", at: 6, subject: "New", text: "Sealed under the second." });
+      const said = () => a.lettersOf("a").map((l) => [l.id, l.words, l.subject, l.text, l.chars]);
+      assert.deepEqual(said(), [["lt_old", false, "", "", 27], ["lt_new", true, "New", "Sealed under the second.", 24]]);
+      assert.deepEqual(said(), a.lettersOf("b").map((l) => [l.id, l.words, l.subject, l.text, l.chars]), "both chats read them alike");
+    } finally {
+      a.close();
+    }
+    const plain = join(dir, "damaged.db");
+    const p = new Archive({ file: plain });
+    try {
+      p.keepLetter({ id: "lt_1", from: "a", to: "b", at: 5, subject: "S", text: "Hello." });
+      p.keepLetter({ id: "lt_2", from: "a", to: "b", at: 6, subject: "S", text: "Again." });
+    } finally {
+      p.close();
+    }
+    const db = new DatabaseSync(plain);
+    try {
+      db.prepare("UPDATE letters SET words = ? WHERE id = ?").run(Buffer.from("not a letter", "utf8"), "lt_1");
+    } finally {
+      db.close();
+    }
+    const q = new Archive({ file: plain });
+    try {
+      assert.deepEqual(q.lettersOf("b").map((l) => [l.id, l.words, l.text]), [["lt_1", false, ""], ["lt_2", true, "Again."]]);
+    } finally {
+      q.close();
     }
   });
 });
@@ -423,20 +465,38 @@ describe("a thread's letters in a running Filament", () => {
     assert.deepEqual((await call(`${S(lead.id)}/thread-cards`)).json.letters, []);
   });
 
-  // (fails before: yes — a private chat's letters had no card to keep out of; now their words are never kept)
-  test("a private chat keeps no letter's words, only when it went; one that turns private drops those it kept", async () => {
-    const patch = (/** @type {string} */ id) => call(`${S(id)}/settings`, { patch: { privacy: { learn: false } } }, "PATCH");
-    const one = linked("Private");
-    assert.equal((await patch(one.lead.id)).status, 200);
-    assert.equal(write(one.t.id, one.lead.id, "The secret plan.").ok, true);
+  // (fails before: yes — a chat with learning or its search index off kept no letter's words, and one turned so dropped
+  // those it had kept, though both chats' transcripts hold them and memory never reads the cards' copy)
+  test("a chat with learning off and one with its search index off keep their letters' words, turning either off later keeps those kept, and both chats' cards show the text", async () => {
     const archive = /** @type {any} */ (shim.app).memory.archive;
-    const [l] = archive.lettersOf(one.t.id);
-    assert.deepEqual([l.words, l.subject, l.text, l.chars > 0], [false, "", "", true], "either chat private: no words");
-    const two = linked("Turns private");
-    assert.equal(write(two.lead.id, two.t.id, "Still public.").ok, true);
-    assert.equal(archive.lettersOf(two.lead.id)[0].text, "Still public.");
-    assert.equal((await patch(two.t.id)).status, 200);
-    assert.deepEqual(archive.lettersOf(two.lead.id).map((/** @type {any} */ x) => [x.words, x.text]), [[false, ""]], "dropped as its thread turned private");
-    await rested([one.lead.id, one.t.id, two.lead.id, two.t.id]);
+    const patch = async (/** @type {string} */ id, /** @type {any} */ privacy) => assert.equal((await call(`${S(id)}/settings`, { patch: { privacy } }, "PATCH")).status, 200);
+    const noLearn = linked("Learning off");
+    await patch(noLearn.lead.id, { learn: false });
+    const noIndex = linked("Index off");
+    await patch(noIndex.t.id, { index: false });
+    assert.deepEqual([archive.metaOf(noLearn.lead.id, ["noLearn"]), archive.metaOf(noIndex.t.id, ["noIndex"])], [{ noLearn: true }, { noIndex: true }], "each keeps its words from memory");
+    assert.equal(write(noLearn.t.id, noLearn.lead.id, "The plan, learning off.").ok, true);
+    assert.equal(write(noIndex.lead.id, noIndex.t.id, "The plan, index off.").ok, true);
+    const later = linked("Turned off later");
+    assert.equal(write(later.lead.id, later.t.id, "Kept before.").ok, true);
+    await patch(later.t.id, { learn: false });
+    await patch(later.lead.id, { index: false });
+    assert.deepEqual([archive.metaOf(later.t.id, ["noLearn"]), archive.metaOf(later.lead.id, ["noIndex"])], [{ noLearn: true }, { noIndex: true }]);
+    const doc = stubDocument();
+    const restore = pageGlobals();
+    try {
+      for (const [pair, text] of /** @type {const} */ ([[noLearn, "The plan, learning off."], [noIndex, "The plan, index off."], [later, "Kept before."]]))
+        for (const id of [pair.lead.id, pair.t.id]) {
+          const rows = (await call(`${S(id)}/thread-cards`)).json.letters;
+          assert.deepEqual(rows.map((/** @type {any} */ l) => [l.words, l.subject, l.text]), [[true, "A note", text]], `kept for ${id === pair.lead.id ? "the lead" : "the thread"}`);
+          const card = /** @type {any} */ (letterCard(rows[0]));
+          assert.equal(card.querySelector(".lt-text")?.textContent, text);
+          assert.equal(card.querySelector(".lt-note"), null, "nothing said of its words");
+        }
+    } finally {
+      restore();
+      doc.restore();
+    }
+    await rested([noLearn.lead.id, noLearn.t.id, noIndex.lead.id, noIndex.t.id, later.lead.id, later.t.id]);
   });
 });

@@ -20,9 +20,12 @@ const PACKAGE = "@lobehub/icons-static-svg";
 const VERSION = "1.107.0";
 /** The copyright line its README says, which its licence carries. */
 const COPYRIGHT = "Copyright (c) 2023 LobeHub";
-/** Each maker the page knows (ui/harness/lib/families.js `vendorOf`'s keys) and the icon that is its mark. */
+/**
+ * Each maker the page knows (ui/harness/lib/families.js `vendorOf`'s keys) and the icon that is its mark. Anthropic's is
+ * Claude's spark: its "A\" letterform reads like the letter in a frame of a maker Filament has no mark of.
+ */
 const ICONS = Object.freeze({
-  anthropic: "anthropic",
+  anthropic: "claude",
   openai: "openai",
   xai: "xai",
   google: "google",

@@ -16,10 +16,11 @@
 // When nothing runs and nothing waits, Now folds to one line ("Nothing running · 2 finished today"), the projects up
 // under it. The rail's Now (sidebar.js) lists the same rows in a popover.
 // A lead and the chats its agent started as threads are one group here (`withThreads`): the lead's row, each thread a
-// line one step in under it, each thread's agents at work one step further; the group stands under the highest of
-// them, comes and goes as one, and counts once in Now's head and on the rail. Its threads finished and seen fold into
-// one line after the rest, as an opened lead's do in the list (`threadLines`). What Now hands its other readers — Your
-// Space, a Space's lanes, Accounts & limits, Alt+N — stays a row a chat.
+// line one step in under it, a thread's own threads a second step in and never deeper, each thread's agents at work
+// one step further than it; the group stands under the highest of them, comes and goes as one, and counts once in
+// Now's head and on the rail. Its threads finished and seen fold into one line after the rest, as an opened lead's do
+// in the list (`threadLines`). What Now hands its other readers — Your Space, a Space's lanes, Accounts & limits, Alt+N
+// — stays a row a chat.
 import { h, morphChildren, on } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { ICONS, glyphOf } from "./lib/icons.js";
@@ -27,7 +28,7 @@ import { awayWords } from "./lib/desk.js";
 import { vendorOf } from "./lib/families.js";
 import { finishedWords } from "./lib/labels.js";
 import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
-import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, groupAt, leadOf, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, threadSettled, threadsLed, withThreads } from "./lib/now.js";
+import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, groupAt, leadOf, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, threadsLed, withThreads } from "./lib/now.js";
 import { failureSeen } from "./lib/failures-seen.js";
 import { comeBackInShort } from "./lib/come-back.js";
 import { readAgents } from "./lib/agents-since.js";
@@ -520,8 +521,9 @@ export function createNow(o) {
     // in Done (desk-work.js): the row and its cards one.
     const cards = there && bar && o.askCards ? o.askCards(there, mk, { away, onOpen: go }) : [];
     if (cards.length) return mk("div", { class: "now-crew now-asks", "data-key": `crew:${flip}` }, row, ...cards);
-    // A lead's threads one step in, joined by a thin line, each with its agents one step further (the owner's design of
-    // 11-30, screen 8), those finished and seen behind one line; its own agents first, under its row as any chat's.
+    // A lead's threads one step in, joined by a thin line, theirs a second step in, each with its agents one step further
+    // (the owner's design of 11-30, screen 8), those finished and seen behind one line; its own agents first, under its
+    // row as any chat's.
     const led = r.threads?.length
       ? mk("div", { class: "now-threads", "data-key": `threads:${flip}` }, ...threadLines(r, now))
       : null;
@@ -559,9 +561,10 @@ export function createNow(o) {
 
   /**
    * A thread's line in its lead's group (the owner's design of 11-30, screen 8): its maker's mark in its state — turning
-   * while it works, its badge where it needs you, failed or is done —, its title, and what it asks or where it failed in
-   * its tone (orange where it needs you), else its age. A press opens its chat; the chat open now is marked, and a chat's
-   * menu and Delete are its, as on its row.
+   * while it works, its badge where it needs you, failed or is done —, its title, whose thread it is where it is drawn
+   * under another chat than the one that started it ("Thread of …", as the project tree says it), and what it asks or
+   * where it failed in its tone (orange where it needs you), else its age. A press opens its chat; the chat open now is
+   * marked, and a chat's menu and Delete are its, as on its row.
    * @param {NowRow} t @param {number} now
    */
   function threadEl(t, now) {
@@ -576,7 +579,7 @@ export function createNow(o) {
       "data-flip": `chat:${t.chain}`,
       "data-chain": t.chain,
       ...(current ? { "aria-current": "page" } : {}),
-      title: [t.title, t.fact].filter(Boolean).join(" · "),
+      title: [t.title, t.ofWords, t.fact].filter(Boolean).join(" · "),
       onclick: go,
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
@@ -585,6 +588,9 @@ export function createNow(o) {
     },
       makerMark(mk, makerOf(t.ranOn), badge ? { small: true, badge } : { small: true, run: true }),
       mk("span", { class: "now-under-name" }, t.title),
+      t.ofWords
+        ? mk("span", { class: "now-where now-of" }, mk("span", { class: "now-where-ic", html: ICONS.messagesSquare }), mk("span", { class: "now-where-text" }, t.ofWords))
+        : null,
       t.tone ? mk("span", { class: `now-fact ${t.tone}` }, t.fact) : mk("span", { class: "now-age" }, ageOf(t.at, now)));
     if (o.onMenu) {
       on(line, "contextmenu", (/** @type {MouseEvent} */ e) => {
@@ -597,17 +603,37 @@ export function createNow(o) {
 
   /**
    * A lead's threads in its group, each with its agents under it (the owner's of 12-02): those that stand as lines — at
-   * work, waiting for you, failed, finished since you looked —, then those finished and seen folded into one line
-   * (`threadSettled`), which opens them under it, as an opened lead's in the list (sidebar.js `finishedRows`).
+   * work, waiting for you, failed, finished since you looked, or above one of their own that does —, then those finished
+   * and seen folded into one line (lib/now.js `behind`), which opens them under it, as an opened lead's in the list
+   * (sidebar.js `finishedRows`).
    * @param {NowRow} r @param {number} now
    */
   function threadLines(r, now) {
     const threads = r.threads || [];
-    const lineOf = (/** @type {NowRow} */ t) => [threadEl(t, now), ...t.under.map((u) => lineEl(u, t, now, true))];
-    const behind = threads.filter(threadSettled);
-    if (!behind.length) return threads.flatMap(lineOf);
+    const behind = threads.filter((t) => t.behind);
+    if (!behind.length) return stepped(threads, now);
     const opened = finishedOpen(r.chain);
-    return [...threads.filter((t) => !threadSettled(t)).flatMap(lineOf), finishedEl(r.chain, behind.length, opened), ...(opened ? behind.flatMap(lineOf) : [])];
+    return [...stepped(threads.filter((t) => !t.behind), now), finishedEl(r.chain, behind.length, opened), ...(opened ? stepped(behind, now) : [])];
+  }
+
+  /**
+   * Threads in the order they are drawn (lib/now.js `withThreads`), each at its step: one at the first step with its
+   * agents under it, then those at the second step after it — its own, and theirs — in a group of their own, joined by
+   * a thin line from its mark, as the project tree's second step is (sidebar.js `rowsOf`).
+   * @param {NowRow[]} list @param {number} now @returns {HTMLElement[]}
+   */
+  function stepped(list, now) {
+    const lineOf = (/** @type {NowRow} */ t) => [threadEl(t, now), ...t.under.map((u) => lineEl(u, t, now, true))];
+    /** @type {HTMLElement[]} */
+    const out = [];
+    for (let i = 0; i < list.length; ) {
+      const t = list[i++];
+      const own = [];
+      while (i < list.length && (list[i].stepIn || 1) > 1) own.push(list[i++]);
+      out.push(...lineOf(t));
+      if (own.length) out.push(mk("div", { class: "now-threads is-step2", "data-key": `threads:chat:${t.chain}` }, ...own.flatMap(lineOf)));
+    }
+    return out;
   }
 
   /**

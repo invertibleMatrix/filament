@@ -412,3 +412,51 @@ test("Codex past its line keeps its own compaction: nothing is asked of it, and 
   assert.ok(!after.some((c) => c.method === "thread/start" || c.method === "thread/fork"), "no fresh thread, and none forked for a summary");
   assert.deepEqual(await marksOf(String(two.exchanges[1].runId)), []);
 });
+
+// GitHub #7: a sub-agent's line is the lower of 85% of its window and the ceiling set (`agentLoop.subagents.lineMost`),
+// read as it starts and kept on it. Codex keeps a loaded thread's auto-compact limit as the thread opened, so a line
+// that moved would open its thread again, and its cache with it.
+// (fails before: yes — the ceiling was the code's own 400,000: Codex was handed 340,000, 85% of its 400,000-token
+// window, whatever was set)
+test("Codex's thread opens with the ceiling set when its sub-agent started; changed since, the follow-up goes on in that thread as it opened, and a sub-agent started after takes the new", async () => {
+  const cx = () => lines(join(root, "cx-calls.jsonl"));
+  /** @param {number | null} v */
+  const setLineMost = async (v) => {
+    const r = await shim.api("/api/config/fields", { method: "PATCH", body: v === null ? { unset: ["agentLoop.subagents.lineMost"] } : { set: { "agentLoop.subagents.lineMost": v } } });
+    assert.equal(r.status, 200, await r.clone().text());
+  };
+  /** Each thread opened since the `was`-th call, with the limit it opened with. @param {number} was */
+  const opened = (was) => cx().slice(was).filter((c) => /^thread\/(start|resume|fork)$/.test(c.method)).map((c) => [c.method, c.params?.config?.model_auto_compact_token_limit]);
+  const id = await newSession("cx/gpt-5");
+  // A turn of the chat names its model's window, 400,000, as Codex's count does at the end of every turn.
+  const said = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "hello", stream: false } });
+  assert.equal(said.status, 200, await said.clone().text());
+  try {
+    await setLineMost(250_000);
+    let was = cx().length;
+    const sid = await launch(id, "look");
+    const one = await ended(id, sid, 0);
+    assert.equal(one.exchanges[0].status, "done", JSON.stringify(one.exchanges[0]));
+    assert.deepEqual(opened(was), [["thread/start", 250_000]]);
+    const thread = cx().slice(was).find((c) => c.method === "turn/start")?.params?.threadId;
+    assert.ok(thread);
+    await setLineMost(200_000);
+    was = cx().length;
+    await followUp(id, sid, "the LINE follow-up");
+    const two = await ended(id, sid, 1);
+    assert.equal(two.exchanges[1].status, "done", JSON.stringify(two.exchanges[1]));
+    const after = cx().slice(was);
+    // Its thread, let go of as its exchange ended, is loaded again as it opened: the same thread, the same limit.
+    assert.deepEqual(after.filter((c) => /^thread\/(start|resume|fork)$/.test(c.method)).map((c) => [c.method, c.params?.threadId, c.params?.config?.model_auto_compact_token_limit]), [["thread/resume", thread, 250_000]], "its own thread, at the line it opened with");
+    assert.deepEqual(after.filter((c) => c.method === "turn/start").map((c) => c.params?.threadId), [thread], "the follow-up goes on in it");
+    const notes = (await shim.record(String(two.exchanges[1].runId))).changes || [];
+    assert.ok(notes.includes("codex: given its own compaction line, 250,000 tokens (its auto-compact limit): it makes room by itself when a turn crosses it"), JSON.stringify(notes));
+    assert.ok(!notes.some((/** @type {string} */ n) => n.includes("opened again")), JSON.stringify(notes));
+    was = cx().length;
+    const later = await launch(id, "look again");
+    await ended(id, later, 0);
+    assert.deepEqual(opened(was), [["thread/start", 200_000]], "a sub-agent started after takes the new ceiling");
+  } finally {
+    await setLineMost(null);
+  }
+});

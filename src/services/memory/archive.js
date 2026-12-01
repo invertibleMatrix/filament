@@ -4351,31 +4351,27 @@ export class Archive {
 
   // ---- letters between a thread and its lead ---------------------------------------------------------------------
   /**
-   * Whether either of these chats keeps its words out of memory: the learner may not read it (`meta.noLearn`) or its
-   * text is out of the search index (`meta.noIndex`) — the flags memory's `assertPrivacy` keeps. @param {string[]} ids
-   */
-  #wordsPrivate(ids) {
-    return !!this.#q(`SELECT 1 AS x FROM chains WHERE id ${IN_LIST} AND (${jsonAt("meta_json", "noLearn")} OR ${jsonAt("meta_json", "noIndex")}) LIMIT 1`).get(listParam(ids));
-  }
-  /**
    * A letter between a thread and the chat whose agent started it (core/threads.js; app/letters.js), kept once by its
    * id: when it went, which chat wrote it to which, and its words — its subject and its text, the text's first
    * RESULT_PREVIEW_CHARS as the transcript carries a long result's head (core/tool-vocab.js), its whole length beside
-   * it (`chars`) — sealed as a message's body is. Where either chat keeps its words out of memory (`#wordsPrivate`), no
-   * words are kept: the letter's time and its two chats alone. → whether it was kept new, and whether its words were.
+   * it (`chars`) — sealed as a message's body is. Its words are kept whatever either chat's learning or search index
+   * says: both chats' transcripts carry them already (the writer's call, the reader's opened letter), and only the
+   * page reads this table (sessions/service.js `letterRows`), never memory's learner, recall or search index.
+   * → whether it was kept new.
    * @param {{ id: string, from: string, to: string, at?: number, subject: string, text: string }} l
-   * @returns {{ kept: boolean, words: boolean }}
+   * @returns {{ kept: boolean }}
    */
   keepLetter(l) {
-    const from = String(l.from), to = String(l.to);
     const text = String(l.text ?? "");
-    const words = this.#wordsPrivate([from, to]) ? null : this.#seal(JSON.stringify({ subject: String(l.subject ?? ""), text: text.length > RESULT_PREVIEW_CHARS ? headChars(text, RESULT_PREVIEW_CHARS) : text }));
-    const r = this.#q("INSERT OR IGNORE INTO letters (id, from_chain, to_chain, at, words, chars) VALUES (?, ?, ?, ?, ?, ?)").run(String(l.id), from, to, Number(l.at) || this.now(), words, text.length);
-    return { kept: r.changes > 0, words: r.changes > 0 && words != null };
+    const words = this.#seal(JSON.stringify({ subject: String(l.subject ?? ""), text: text.length > RESULT_PREVIEW_CHARS ? headChars(text, RESULT_PREVIEW_CHARS) : text }));
+    const r = this.#q("INSERT OR IGNORE INTO letters (id, from_chain, to_chain, at, words, chars) VALUES (?, ?, ?, ?, ?, ?)").run(String(l.id), String(l.from), String(l.to), Number(l.at) || this.now(), words, text.length);
+    return { kept: r.changes > 0 };
   }
   /**
    * A chat's letters with its threads and the chat whose agent started it, the oldest first, each opened: its subject
-   * and text "" where its words were not kept (`words` false), `chars` the text's whole length.
+   * and text "" where its kept words cannot be opened here — sealed under another key than the archive's now, or not
+   * a letter's words once opened — (`words` false), `chars` the text's whole length. One such letter leaves the
+   * others read.
    * @param {string} chainId
    * @returns {{ id: string, from: string, to: string, at: number, subject: string, text: string, chars: number, words: boolean }[]}
    */
@@ -4384,18 +4380,24 @@ export class Archive {
     return this.#q("SELECT id, from_chain, to_chain, at, words, chars FROM letters WHERE from_chain = ? OR to_chain = ? ORDER BY at, id")
       .all(id, id)
       .map((r) => {
-        const w = r.words == null ? null : parseJson(this.#open(r.words, String(r.id)), null);
-        return { id: String(r.id), from: String(r.from_chain), to: String(r.to_chain), at: Number(r.at) || 0, subject: String(w?.subject ?? ""), text: String(w?.text ?? ""), chars: Number(r.chars) || 0, words: w != null };
+        const w = this.#letterWords(r.words, String(r.id));
+        return { id: String(r.id), from: String(r.from_chain), to: String(r.to_chain), at: Number(r.at) || 0, subject: w?.subject ?? "", text: w?.text ?? "", chars: Number(r.chars) || 0, words: w != null };
       });
   }
   /**
-   * The words of a chat's letters dropped, as the chat comes to keep its words out of memory (memory's
-   * `assertPrivacy`): their times and chats stay. → how many letters lost their words.
-   * @param {string} chainId
+   * A letter's kept words opened (`keepLetter`), or null where they cannot be: none kept, sealed under another key
+   * than the archive's now (`#open` refuses), or not a letter's words once opened.
+   * @param {unknown} blob @param {string} id @returns {{ subject: string, text: string } | null}
    */
-  dropLetterWords(chainId) {
-    const id = String(chainId);
-    return this.#q("UPDATE letters SET words = NULL WHERE (from_chain = ? OR to_chain = ?) AND words IS NOT NULL").run(id, id).changes;
+  #letterWords(blob, id) {
+    if (blob == null) return null;
+    let w;
+    try {
+      w = parseJson(this.#open(blob, id), null);
+    } catch {
+      return null;
+    }
+    return w && typeof w === "object" && typeof w.text === "string" ? { subject: String(w.subject ?? ""), text: w.text } : null;
   }
   /** The chat a team's chat runs beside, or null. @param {string} teamId @returns {string | null} */
   mainOf(teamId) {

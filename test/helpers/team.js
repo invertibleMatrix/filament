@@ -1582,13 +1582,28 @@ const asV128 = (v) =>
   : Array.isArray(v) ? v.map(asV128)
   : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asV128(x)]))
   : v;
+// The version after 132 (GitHub issue #10): the agent tools' prompt, the loop's and a coding agent's, and the team tool's
+// steps ask the lead to name files relative to the project's folder, which a worker may work in a copy of. Each as
+// version 132 had it. asV122 takes them back first of all, so every helper that runs it weighs the tools as they were.
+/** The tools' words as the version after 132 words them, and as version 132 had them. */
+const V133_WORDS = Object.freeze([
+  [", naming files relative to the project's folder (it may work in a copy of it)", ""],
+  [", naming files relative to the working folder (the worker may work in a copy of it)", ""],
+]);
+/** A tool set, or any value that holds words, as version 132 had it. Alone it may move nothing. @param {any} v @returns {any} */
+const asV132 = (v) =>
+  typeof v === "string" ? V133_WORDS.reduce((x, [now, then]) => x.split(now).join(then), v)
+  : Array.isArray(v) ? v.map(asV132)
+  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asV132(x)]))
+  : v;
 /**
  * A tool set, a prompt, or any value that holds words, as version 122 had it, before the team tool's act was send: each
  * sentence in its words then, and the team tool's actions as they were named — and, first of all, before version 127's
- * attach and version 129's words. The helpers that turn older words back run it first of all; alone it may move nothing.
+ * attach and the words of version 129 and of the version after 132. The helpers that turn older words back run it first
+ * of all; alone it may move nothing.
  * @param {any} v @returns {any}
  */
-const asV122 = (v) => v122Of(asV126(asV128(v)));
+const asV122 = (v) => v122Of(asV126(asV128(asV132(v))));
 /** @param {any} v @returns {any} */
 const v122Of = (v) =>
   typeof v === "string" ? v122Words(v)

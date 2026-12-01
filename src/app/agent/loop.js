@@ -19,6 +19,7 @@
 // counts — and what the turn hands the session holds none.
 //
 // This module is the loop alone: no HTTP, no records. `turn.js` wires it to a request, the run log and the reply.
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { redactSecrets } from "../../core/redact.js";
 import { isMemoryTool, MEMORY_TOOLS_OFF } from "../memory-tools.js";
@@ -62,7 +63,7 @@ import { answerWords, askedOf, checkAnswer, lapsedAnswer } from "../../adapters/
 import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait.js";
 import { grantFor, grantedBy } from "./grants.js";
 import { alwaysWords, keepsFor, keptFor } from "./chat-always.js";
-import { FILAMENT_FOLDER_WORDS, climbsOut, filamentFolderNamed, namesOutside, strayOf, strayWhy, strayWords } from "../agent-permits.js";
+import { FILAMENT_FOLDER_WORDS, climbsOut, filamentFolderNamed, namesOutside, strayOf, strayWhy, strayWords, twinCallOf, twinWords } from "../agent-permits.js";
 import { describeHook, hookEvent, postToolNote, preToolRefusal, turnEndSaid, withheldWords } from "./hooks.js";
 import { createNowIn } from "../now-in.js";
 import { isHandTool, isCommandHand, guardResult, safeEnv, newsWords } from "../../adapters/tools/hands.js";
@@ -422,11 +423,14 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   team's lead in charge of it —, where a command they cover runs without asking and an ask for a command the project
  *   offers no always-allow for carries what a press would keep (`keeps`). None for a sub-agent, a worker or a chat
  *   another machine's agents started
- * @property {{ folder: string } | null} [fence]  a team's worker in its own worktree (`root`): the developer's folder
- *   that worktree copies. It is held to its worktree as a coding agent's worker is (HarnessV3-TaskGraph-v2 TG2-D38,
- *   TG2-D39), in every mode: a change outside it, a read or a search of the developer's folder outside it, and a
- *   command that reaches the developer's folder are refused in Filament's words, before anything else is asked — under
- *   Auto its hands are not fenced, and its change would land past its lead's apply and the folder's check (TG2-D55)
+ * @property {{ folder: string, holds?: ((abs: string) => Promise<boolean>) | null } | null} [fence]  a team's worker in
+ *   its own worktree (`root`): the developer's folder that worktree copies. It is held to its worktree as a coding
+ *   agent's worker is (HarnessV3-TaskGraph-v2 TG2-D38, TG2-D39), in every mode: a change outside it, a read or a search
+ *   of the developer's folder outside it, and a command that reaches the developer's folder are refused in Filament's
+ *   words, before anything else is asked — under Auto its hands are not fenced, and its change would land past its
+ *   lead's apply and the folder's check (TG2-D55). A file tool's path in the developer's folder runs on the same path in
+ *   the worktree instead, where its copy holds it (`twinned`): `holds`, whether it does, as its file tools see it — a
+ *   look on the disk where none is given
  * @property {(() => import("./prompt.js").PermissionMode) | null} [readsAs]  a run its launch holds to reading (turn.js
  *   `sessionMode`): the mode it reads under, asked at each call — the gate's `held`, for a command that only reads past
  *   the working folder
@@ -1111,6 +1115,25 @@ async function loopTurn(a, ctl) {
     }
     return null;
   };
+  /**
+   * A worker's file tool call as it runs in its own worktree (`fence`, agent-permits.js `twinCallOf`): one naming a path
+   * in the developer's folder its copy holds runs on the same path in the worktree, marked so (`twin`), which its result
+   * says; one whose twin its copy lacks stays as it came, marked with why (`noTwin`), which its refusal says. Taken once,
+   * before its hooks: the rules, the gate, the hooks and the developer judge the call that runs. Any other call, a
+   * failure to look included, comes back as it came.
+   * @param {any} u @returns {Promise<any>}
+   */
+  const twinned = async (u) => {
+    if (!fence || u.twin || u.noTwin) return u;
+    const holds = fence.holds || (async (/** @type {string} */ abs) => existsSync(abs));
+    try {
+      const t = await twinCallOf(u, { root, worktree: root, folder: fence.folder, readsOnly: readsOnce(), holds });
+      if (!t) return u;
+      return "twin" in t ? { ...t.call, twin: t.twin } : { ...u, noTwin: t.missing };
+    } catch {
+      return u;
+    }
+  };
   /** An MCP tool's nature for the gate: `read` when its server vouches for it as read-only. @param {string} name */
   const kindOf = (name) => (isMcpTool(name) ? (mcpReadOnly.has(name) ? "read" : "mutate") : undefined);
   /**
@@ -1226,8 +1249,10 @@ async function loopTurn(a, ctl) {
     // gate and its brief's grants — as a coding agent's worker does, in the same words.
     const stray = fence ? strayed(u, fence, reads) : null;
     if (stray && fence) {
+      // A path whose twin its copy lacks (`twinned`) is refused saying why, where a hook left that path as it was.
+      const said = u.noTwin && u.noTwin.path === stray.path ? { ...stray, missing: { at: u.noTwin.at, why: u.noTwin.why } } : stray;
       notes.push(`agent: ${u.name} refused — ${strayWhy(stray, root, fence.folder)}`);
-      return { result: refusedCall(u, strayWords(stray, root, fence.folder), null) };
+      return { result: refusedCall(u, strayWords(said, root, fence.folder), null) };
     }
     // A dashboard's button pressed is judged as its command (SA-D4); a press runs in the project's folder, never a
     // worker's own worktree, so a worker held to its worktree presses none.
@@ -1641,7 +1666,8 @@ async function loopTurn(a, ctl) {
       // judged in the reply's order once its own and those before it have run — the call as its hooks leave it is what
       // the rules, the gate and the developer judge, and what runs. Each is awaited in its turn below; one that fails
       // before then is not left unheard meanwhile.
-      const pre = calls.slice(i, end).map((u) => (preHooked(u) && !u.hooksRan ? hooked(u) : Promise.resolve({ call: u })));
+      // A worker's path in the developer's folder is taken to its worktree's first (`twinned`), the hooks seeing what runs.
+      const pre = calls.slice(i, end).map((c) => twinned(c).then((u) => (preHooked(u) && !u.hooksRan ? hooked(u) : { call: u })));
       for (const p of pre) p.catch(() => {});
       // Each result joins the round's as it comes back, not when the batch's last one does: a Force stop while others
       // run keeps the calls that finished (the bug report's H6).
@@ -2654,6 +2680,12 @@ async function loopTurn(a, ctl) {
     // The errors the language server finds in the file as the write or the edit — and a hook that formats it — left it.
     const errors = ok && (u.name === "write" || u.name === "edit") ? await errorsAfter(u.name, input, { id: u.id, round }) : null;
     if (errors?.text) out += `\n\n${errors.text}`;
+    // A worker's path in the developer's folder that ran on its worktree's twin (`twinned`), said first: where a hook
+    // moved the path again, the twin is not what ran.
+    if (u.twin && fence && String(input.path ?? "") === u.twin.to) {
+      out = `${twinWords(u.name, u.twin, root)}\n\n${out}`;
+      notes.push(`agent: ${u.name} of ${u.twin.from}, in the developer's folder, ran on ${u.twin.to}, the same path in its worktree`);
+    }
     // A patch workspace that moved to a worktree for this call — its command, a hook, the language server — says so here.
     const moved = movedNews?.() || "";
     if (moved) out += `\n\n${moved}`;

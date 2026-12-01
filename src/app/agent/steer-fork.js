@@ -150,19 +150,19 @@ const CACHE_TTL_MS = 300_000;
  * its agent has made no model call of its own this turn, or compacted its session since its
  * newest (whose cache then holds none of the session as it is); the bridge's fork cannot start now (`fork`); or that
  * call's cache is past its lifetime, or a fork would carry more than half its line (`forkPays`, on the window the
- * agent's own count named, from when that call could first have gone out). A team's lead's turn weighs none: no
- * fork is offered it (acp-turn.js `forkOf`).
- * @param {{ off: boolean, call: { input: number, cacheRead: number, cacheWrite: number, ttlMs?: number } | null, callAt: number, compactedAt: number, window: number | null, fork: () => true | string, now?: number }} s
+ * agent's own count named, under `most`, the ceiling a sub-agent launched now takes, from when that call could first
+ * have gone out). A team's lead's turn weighs none: no fork is offered it (acp-turn.js `forkOf`).
+ * @param {{ off: boolean, call: { input: number, cacheRead: number, cacheWrite: number, ttlMs?: number } | null, callAt: number, compactedAt: number, window: number | null, most: number, fork: () => true | string, now?: number }} s
  * @returns {boolean | string}
  */
-export function coderSteerGate({ off, call, callAt, compactedAt, window, fork, now = Date.now() }) {
+export function coderSteerGate({ off, call, callAt, compactedAt, window, most, fork, now = Date.now() }) {
   if (off) return false;
   if (!call || !callAt) return "the agent has made no model call of this turn yet";
   if (compactedAt > callAt) return "the agent compacted its session since its newest model call, and the provider's cache holds none of it as it is now";
   const can = fork();
   if (can !== true) return can;
   const snap = { cached: call.cacheRead + call.cacheWrite > 0, tokens: call.input + call.cacheRead + call.cacheWrite, sentAt: callAt, ttlMs: call.ttlMs || CACHE_TTL_MS };
-  return forkPays(snap, forkLineOf(window), now) || "the provider's cache has gone cold, or a fork would carry more than half its line";
+  return forkPays(snap, forkLineOf(window, most), now) || "the provider's cache has gone cold, or a fork would carry more than half its line";
 }
 
 /**

@@ -450,6 +450,59 @@ describe("through the app: the session's line reaches its agent", () => {
     assert.deepEqual(await windowsSaid(String(ran.runId)), [{ window: 1_000_000, source: "agent", usable: 400_000 }], "40% of its window, which its card says");
   });
 
+  // GitHub #7: that ceiling is a setting, `agentLoop.subagents.lineMost`, read as a side agent starts and kept on it: a
+  // line moved under a running Claude Code would open its session again.
+  // (fails before: yes — the ceiling was the code's own 400,000: an auto-compact window of 400,000's, whatever was set)
+  test("a side agent on Claude Code is handed the ceiling set when it started; changed since, its follow-up goes on in its session at that line, and one started after takes the new — 0: 85% of the window", async () => {
+    /** @param {number | null} v */
+    const setLineMost = async (v) => {
+      const r = await shim.api("/api/config/fields", { method: "PATCH", body: v === null ? { unset: ["agentLoop.subagents.lineMost"] } : { set: { "agentLoop.subagents.lineMost": v } } });
+      assert.equal(r.status, 200, await r.clone().text());
+    };
+    const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "ag/fake-big", preset: "plain" } })).json()).id);
+    const said = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "one ~window 1000000", stream: false } });
+    assert.equal(said.status, 200, await said.clone().text());
+    /** @param {string} prompt */
+    const launch = async (prompt) => {
+      const spawn = await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`, { method: "POST", body: { prompt, description: "Aside", deliver: false } });
+      assert.equal(spawn.status, 200, await spawn.clone().text());
+      return String((await spawn.json()).subagent.id);
+    };
+    /** @param {string} sa @param {number} n */
+    const ended = (sa, n) =>
+      until(async () => {
+        const { subagents } = await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json();
+        const s = subagents.find((/** @type {any} */ x) => x.id === sa);
+        return s && s.status !== "running" && s.exchanges.length > n ? s : null;
+      }, `exchange ${n} to end`);
+    /** The sessions opened since the `was`-th: how, and which. @param {number} was */
+    const which = (was) => lines(join(root, "calls.jsonl")).filter((c) => /^session\/(new|load|resume)$/.test(c.method)).slice(was).map((c) => [c.method, c.sessionId]);
+    try {
+      await setLineMost(250_000);
+      let was = opens().length;
+      const sa = await launch("look aside");
+      const one = await ended(sa, 0);
+      assert.deepEqual(opens().slice(was), [["session/new", { autoCompactWindow: windowFor(250_000) }]]);
+      const [[, own]] = which(was);
+      assert.deepEqual(await windowsSaid(String(one.exchanges[0].runId)), [{ window: 1_000_000, source: "agent", usable: 250_000 }]);
+      await setLineMost(0);
+      was = opens().length;
+      const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents/${encodeURIComponent(sa)}/follow-up`, { method: "POST", body: { prompt: "and the rest" } });
+      assert.equal(r.status, 200, await r.clone().text());
+      const two = await ended(sa, 1);
+      assert.equal(two.exchanges[1].status, "done", JSON.stringify(two.exchanges[1]));
+      assert.deepEqual([which(was), opens().slice(was)], [[["session/resume", own]], [["session/resume", { autoCompactWindow: windowFor(250_000) }]]], "its own session, at its own line");
+      assert.deepEqual(await windowsSaid(String(two.exchanges[1].runId)), [{ window: 1_000_000, source: "agent", usable: 250_000 }], "its line, kept");
+      was = opens().length;
+      const later = await launch("look aside again");
+      const three = await ended(later, 0);
+      assert.deepEqual(opens().slice(was), [["session/new", { autoCompactWindow: windowFor(850_000) }]], "no ceiling: 85% of the window");
+      assert.deepEqual(await windowsSaid(String(three.exchanges[0].runId)), [{ window: 1_000_000, source: "agent", usable: 850_000 }]);
+    } finally {
+      await setLineMost(null);
+    }
+  });
+
   // The owner's report of 10-17 (HarnessV4_Tasks A8): a 400,000 line read as a share of the 433,000-token window
   // Claude Code was handed for it, and the line the share made moved with each turn.
   // (fails before: yes — the session was opened again on a line of 85% of 203,000: its line moved by itself)

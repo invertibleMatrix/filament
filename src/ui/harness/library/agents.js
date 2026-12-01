@@ -6,7 +6,8 @@
 // (HarnessV4_OneAgent_Plan OA1): any agent can be asked, lead a team or work in one, and does what its card's level
 // lets it. The page, top to bottom: the Teams, every team as a card with its workers (teams.js); the Agents — yours first —
 // each saying the teams that seat it or that it leads, one list (the owner's word of 10-24:
-// "everything was just an Agent and Teams just referenced those agents"). The six shipped teams' own Leads live in their pods, part of their
+// "everything was just an Agent and Teams just referenced those agents"); under them, Every sub-agent: how soon each
+// compacts (`agentLoop.subagents.lineMost`), a row of Filament's settings as Settings draws them. The six shipped teams' own Leads live in their pods, part of their
 // team (`partOf`, OA-D4). A card says in chips what it may do, the teams it sits in or leads, what it sees,
 // its model where it names one; where its own model cannot run an agent now, it says why. Its foot holds its one tick, "Your agent may use it" (step 3, U13-D9): the ticked agents
 // are whom the main agent of every chat that chose no list of its own may ask by itself — Builder and
@@ -41,6 +42,8 @@ import { state } from "../state.js";
 import { teamsOn } from "../../lib/teams-on.js";
 import { effortsIn, modelList } from "./model-list.js";
 import { line as formRow, openEditorSheet, part, shippedMarks } from "./editor-sheet.js";
+import { mountConfigPage } from "../lib/config-rows.js";
+import { keptField } from "../lib/fields.js";
 
 /** The share of a limit from which a count says it is near. */
 const NEAR = 0.9;
@@ -125,6 +128,16 @@ const seesChip = (c) => {
   const base = /** @type {Record<string, string>} */ (SEES_CHIP)[v] || "Sees what it is asked";
   return c.sees?.changes ? `${base} + a patch` : base;
 };
+/** How soon every sub-agent compacts: the setting, its row's name and its words. */
+const LINE_PATH = "agentLoop.subagents.lineMost";
+const LINE_LABEL = "Sub-agents compact by";
+const LINE_DESC = "How much a sub-agent's context holds before it compacts, in thousands of tokens, or 85% of its model's window where that is less. No ceiling: 85% of the window alone. A change holds for the sub-agents started after it; one already running keeps its own.";
+/** Settings search's words for this page (settings/search.js, HS-D68): the setting it draws. */
+export const SEARCH_ROWS = Object.freeze([{ path: LINE_PATH, label: LINE_LABEL, desc: LINE_DESC }]);
+/** Tokens in thousands, as the row says them: 400000 is "400K". @param {number} n */
+const thousands = (n) => `${(n / 1000).toLocaleString("en-US")}K`;
+/** The ceiling in words, as a toast says it. @param {unknown} v */
+const lineWords = (v) => (Number(v) === 0 ? "no ceiling, 85% of the window" : `${thousands(Number(v))} tokens`);
 
 /**
  * @param {HTMLElement} body
@@ -194,6 +207,51 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
   const placeOf = (c) => (!c.shipped && always().includes(c.from) ? c.from : null);
   /** The teams and the models, beside the cards the teams are built from. */
   const groups = createTeamGroups({ body, cards, repaint: () => paint(), read: () => read(), seat: (c, at) => seatOwn(c, at) }, cb, io);
+
+  // ---- every sub-agent ---------------------------------------------------------------------------------------------
+  /**
+   * What holds for every sub-agent, in every chat, under the Agents: how soon each compacts. Its rows are Filament's
+   * settings as Settings draws them (lib/config-rows.js) — where the value comes from, Reset, kept at once and read again
+   * after each write —, drawn once into this part, which each paint of the page puts back in its place.
+   */
+  const everyRows = m("div", { class: "aset-every-rows" });
+  mountConfigPage(everyRows, { onToast: toast }, io, {
+    rows: (kit) => [kit.field(LINE_PATH, { label: LINE_LABEL, desc: `${LINE_DESC} Filament's default: ${thousands(Number(kit.leaf(LINE_PATH)?.default))} tokens.`, control: (label) => lineControl(kit, label) })],
+  });
+  /**
+   * Sub-agents compact by: a number of thousands of tokens, kept on Enter or when left, refused in words under the least
+   * the setting takes (its schema leaf's `least`, never a copy here); No ceiling sets 0, and unticked puts Filament's
+   * default back.
+   * @param {import("../lib/config-rows.js").ConfigKit} kit @param {string} label
+   */
+  function lineControl(kit, label) {
+    const least = Number(kit.leaf(LINE_PATH)?.least) || 0;
+    const v = kit.value(LINE_PATH);
+    const now = typeof v === "number" ? v : Number(kit.leaf(LINE_PATH)?.default);
+    const none = now === 0;
+    const said = (/** @type {any} */ r) => `${label}: ${lineWords(r.values?.[LINE_PATH])}`;
+    const amount = none
+      ? null
+      : keptField(m, String(now / 1000), async (s) => {
+        const n = Number(s);
+        const tokens = Math.round(n * 1000);
+        if (!s || !Number.isFinite(n) || tokens < least) {
+          toast(`${label}: ${thousands(least)} tokens or more, or No ceiling`, "err");
+          return false;
+        }
+        return kit.write({ set: { [LINE_PATH]: tokens } }, said);
+      }, { class: "zc-input nset-num", inputmode: "decimal", "aria-label": `${label}, in thousands of tokens` });
+    const box = m("input", { type: "checkbox", "aria-label": "No ceiling", ...(none ? { checked: "" } : {}), onchange: () => void kit.write(none ? { unset: [LINE_PATH] } : { set: { [LINE_PATH]: 0 } }, said) });
+    return m("div", { class: "aset-line" },
+      amount,
+      amount ? m("span", { class: "aset-line-unit" }, "K tokens") : null,
+      m("label", { class: "nset-check" }, box, m("span", {}, "No ceiling")));
+  }
+  /** The part itself: its head, then its rows. */
+  const everySec = () =>
+    m("section", { class: "lib-sec aset-every", "aria-label": "Every sub-agent" },
+      m("div", { class: "lib-sec-h" }, m("h3", { class: "lib-sec-name" }, "Every sub-agent"), m("span", { class: "lib-quiet" }, "in every chat: those you start, and those your agent starts")),
+      everyRows);
 
   // ---- whom your agent may use by itself -------------------------------------------------------------------------
   /** The ticked tags whose card exists: a write names no agent that is gone. */
@@ -949,12 +1007,13 @@ export function renderLibraryAgents(body, cb = {}, io = {}) {
     // The page is drawn again whole — a card opened, a tick, a seat's card — and the control that had the focus is a
     // new node after it: the keyboard's place is put back on the one that sits where it sat.
     // One page (U13-D4), one column (the owner's redesign of 11-09): How to use them where it is open, the Teams, the
-    // Agents.
+    // Agents, and what holds for every sub-agent.
     keepingFocus(body, () => body.replaceChildren(m("div", { class: "lib-ag" },
       acts ? null : m("div", { class: "lib-ag-bar" }, m("span", { class: "lib-gap" }), ...news),
       st.guide ? guide() : null,
       teamsHere() ? groups.squads() : null,
-      agentsList())));
+      agentsList(),
+      everySec())));
   }
 
   /** The cards, read again: who uses each and whose model cannot run with them. */

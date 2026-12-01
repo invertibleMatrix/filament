@@ -28,7 +28,7 @@ import { join, resolve, dirname, relative, sep, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { Worker } from "node:worker_threads";
 import { Script, createContext } from "node:vm";
-import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand } from "./shell.js";
+import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, withEnv } from "./shell.js";
 import { endsCarriedOut } from "./kill-tree.js";
 import { SYSTEM_WAKE_CLOCK } from "./wake-clock.js";
 import { MediaResult, IMAGE_LABELS, IMAGE_MAX_BYTES, imageTypeOf, imageBlock, sizeWords } from "../../core/media.js";
@@ -1372,7 +1372,7 @@ const spanWords = (ms) => {
  * take that way back once the call has answered. A chat's own command (`owner`) past its timeout goes there too, still
  * running, its exit told as a background shell's, and is stopped at `ceilingMs` from its start (TIMED_OUT_CEILING_MS);
  * one with nobody to tell is stopped at its timeout. `onMoved` hears every move, the press's and the timeout's: the
- * call's card then says it runs on, never that it ended.
+ * call's card then says it runs on, never that it ended. `env`: laid over the hands' environment (`safeEnv`).
  * @param {import("./shell.js").Shell | import("./shell.js").PowerShell} shell @param {any} input @param {string} root @param {any} [opts]
  */
 const runCommand = (shell, input, root, opts = {}) =>
@@ -1382,7 +1382,7 @@ const runCommand = (shell, input, root, opts = {}) =>
       Number.isFinite(timeoutSec) && timeoutSec > 0 ? Math.min(timeoutSec, 600) * 1000 : 120000;
     let proc, stop;
     try {
-      ({ proc, stop } = startCommand(shell, String(input.command ?? ""), { cwd: resolve(root), env: safeEnv() }));
+      ({ proc, stop } = startCommand(shell, String(input.command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(), opts.env) }));
     } catch (e) {
       rejectP(new HandError(`could not start the shell: ${/** @type {Error} */ (e).message}`));
       return;
@@ -2083,9 +2083,12 @@ export const stopChatShells = async (session) => {
   await Promise.all(running.map(([, s]) => s.stop()));
   return running.length;
 };
-/** @param {string} command @param {string} root @param {ShellOwner} owner @param {import("./shell.js").Shell} shell */
-const startShell = (command, root, owner, shell) => {
-  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: safeEnv() });
+/**
+ * @param {string} command @param {string} root @param {ShellOwner} owner @param {import("./shell.js").Shell} shell
+ * @param {Record<string, string> | null} [env]  laid over the hands' environment (`safeEnv`)
+ */
+const startShell = (command, root, owner, shell, env = null) => {
+  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(), env) });
   return keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8") });
 };
 /**
@@ -2248,15 +2251,15 @@ const nowOf = (id, s) => ({ id, running: isRunning(s), code: s.proc.exitCode ?? 
  * A background command a coding agent started with Filament's background_command (HarnessV4_Background_Plan BG1): a
  * background shell in the bash hand's shell, in `root`, whose end `onEnd` delivers — never told as a shell's exit by
  * itself — and whose whole output goes to a file of its own as well, kept BG_LOG_TTL_MS (BG-D8). Answers how it
- * stands as it starts.
+ * stands as it starts. `env`: laid over the hands' environment (`safeEnv`).
  * @param {string} command @param {string} root @param {ShellOwner} owner
- * @param {{ onEnd: (end: ShellNow) => void, shell?: import("./shell.js").Shell }} o
+ * @param {{ onEnd: (end: ShellNow) => void, shell?: import("./shell.js").Shell, env?: Record<string, string> | null }} o
  * @returns {ShellNow}
  */
-export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL }) => {
+export const startCommandShell = (command, root, owner, { onEnd, shell = SHELL, env = null }) => {
   const logPath = spillPath();
   keepSpill(logPath, BG_LOG_TTL_MS);
-  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: safeEnv() });
+  const { proc, stop } = startCommand(shell, String(command ?? ""), { cwd: resolve(root), env: withEnv(safeEnv(), env) });
   const { id, s } = keepShell(proc, stop, { command: String(command ?? ""), cwd: resolve(root), owner, dec: new StringDecoder("utf8"), onEnd, logPath });
   return nowOf(id, s);
 };
@@ -2587,7 +2590,7 @@ const heldNote = (n) =>
  * `remote`: a command on another machine (the remote-agents plan's c-tools) — its start there, which answers the shell
  * kept here once it runs there (`keepRemoteShell`), or refuses in words.
  * @param {any} input @param {string} root
- * @param {{ maxBytes?: number, redact?: ((text: string) => string) | null, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null }} [opts]
+ * @param {{ maxBytes?: number, redact?: ((text: string) => string) | null, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null, env?: Record<string, string> | null }} [opts]
  */
 const opBashBackground = async (input, root, opts = {}) => {
   // A pattern that does not compile is refused before anything starts.
@@ -2597,7 +2600,7 @@ const opBashBackground = async (input, root, opts = {}) => {
     throw new HandError(`watch needs a chat to tell its lines to, and this request names none: start the command without watch, and follow it with bash_output({ id, until: "<pattern>" }).`);
   // cwd is a folder on another machine, read by `remote`: here the command starts in the task folder, as every call does
   // (the loop refuses cwd without machine where machine is offered).
-  const { id, s } = opts.remote ? await opts.remote(input) : startShell(input.command, root, opts.owner || NO_OWNER, opts.shell || SHELL);
+  const { id, s } = opts.remote ? await opts.remote(input) : startShell(input.command, root, opts.owner || NO_OWNER, opts.shell || SHELL, opts.env ?? null);
   if (watchRe) watchShell(id, s, watchRe, opts.redact);
   const graceMs = Math.max(0, Math.min(5, Number(input.grace) > 0 ? Number(input.grace) : 1.5)) * 1000;
   const until = Date.now() + graceMs;
@@ -3412,14 +3415,16 @@ const opGlob = async (input, root, opts = {}) => {
  * read of. `remote`: bash_background's start on another machine (the remote-agents plan's c-tools, `opBashBackground`).
  * `fetchLfs`: a builder's copy that holds the files Git LFS keeps as their pointers fetches one read opens. `theirs`:
  * the call is for another machine's agents without Full control — read, grep and glob, while fenced, take no path in a
- * repository's own `.git` or a credentials folder, and report no file of one (fs-fence.js `keptFromAgents`).
+ * repository's own `.git` or a credentials folder, and report no file of one (fs-fence.js `keptFromAgents`). `env`:
+ * what a command it starts is given over the hands' environment (`safeEnv`) — a worker's worktree and the developer's
+ * folder, for one in its own worktree.
  * @param {string} name @param {any} input
- * @param {{ root: string, noRg?: boolean, spillTtlMs?: number, grepTimeoutMs?: number, onOutput?: ((text: string) => void) | null, signal?: AbortSignal | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, reads?: readonly string[], theirs?: boolean, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, powershell?: import("./shell.js").PowerShell | null, seen?: Sightings | null, pdftotext?: string | null, fullPaths?: boolean, movable?: ((move: () => { id: string } | null) => () => void) | null, readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, ceilingMs?: number, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null, fetchLfs?: FetchLfs | null }} o
+ * @param {{ root: string, noRg?: boolean, spillTtlMs?: number, grepTimeoutMs?: number, onOutput?: ((text: string) => void) | null, signal?: AbortSignal | null, maxBytes?: number, redact?: ((text: string) => string) | null, fenced?: boolean, reads?: readonly string[], theirs?: boolean, owner?: ShellOwner | null, shell?: import("./shell.js").Shell | null, powershell?: import("./shell.js").PowerShell | null, seen?: Sightings | null, pdftotext?: string | null, fullPaths?: boolean, movable?: ((move: () => { id: string } | null) => () => void) | null, readRules?: { root: string, rules: import("../../core/read-rules.js").ReadRules } | null, ceilingMs?: number, onMoved?: ((m: { id: string, timedOut: boolean }) => void) | null, remote?: ((input: any) => Promise<{ id: string, s: BackgroundShell }>) | null, fetchLfs?: FetchLfs | null, env?: Record<string, string> | null }} o
  *   `ceilingMs`: how long a command its timeout sent to the background may run (TIMED_OUT_CEILING_MS); `onMoved`: told
  *   that a command went on in the background, by the developer's press or its timeout
  */
-export async function runHand(name, input, { root, noRg = false, spillTtlMs = 0, grepTimeoutMs = GREP_TIMEOUT_MS, onOutput = null, signal = null, maxBytes = MAX_BYTES, redact = null, fenced = true, reads = [], theirs = false, owner = null, shell = null, powershell = null, seen = null, pdftotext = undefined, fullPaths = false, movable = null, readRules = null, ceilingMs = TIMED_OUT_CEILING_MS, onMoved = null, remote = null, fetchLfs = null } = /** @type {any} */ ({})) {
-  const opts = { noRg, spillTtlMs, grepTimeoutMs, onOutput, signal, maxBytes, redact, fenced, reads, theirs, owner, shell, seen, pdftotext, fullPaths, movable, readRules, ceilingMs, onMoved, remote, fetchLfs }; // injected, not a module-level test flag
+export async function runHand(name, input, { root, noRg = false, spillTtlMs = 0, grepTimeoutMs = GREP_TIMEOUT_MS, onOutput = null, signal = null, maxBytes = MAX_BYTES, redact = null, fenced = true, reads = [], theirs = false, owner = null, shell = null, powershell = null, seen = null, pdftotext = undefined, fullPaths = false, movable = null, readRules = null, ceilingMs = TIMED_OUT_CEILING_MS, onMoved = null, remote = null, fetchLfs = null, env = null } = /** @type {any} */ ({})) {
+  const opts = { noRg, spillTtlMs, grepTimeoutMs, onOutput, signal, maxBytes, redact, fenced, reads, theirs, owner, shell, seen, pdftotext, fullPaths, movable, readRules, ceilingMs, onMoved, remote, fetchLfs, env }; // injected, not a module-level test flag
   switch (name) {
     case "read":
       return opRead(input, root, opts);

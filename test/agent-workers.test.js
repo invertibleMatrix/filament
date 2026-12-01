@@ -398,7 +398,7 @@ describe("a card that runs in its own copy and keeps nothing", () => {
       const sa = registry.get(id);
       assert.deepEqual([sa?.card.tag, sa?.may, sa?.work, sa?.shares], ["runner", "copy", null, null]);
       assert.notEqual(posts[0].cwd, dir, "it ran somewhere else");
-      assert.deepEqual(posts[0].texts, [SUBAGENT_NOTES.copy, `${BY_ITSELF}run the flaky test twenty times`]);
+      assert.deepEqual(posts[0].texts, [SUBAGENT_NOTES.copy, SUBAGENT_NOTES.loopWorktree(posts[0].cwd, dir), `${BY_ITSELF}run the flaky test twenty times`]);
       assert.match(SUBAGENT_NOTES.copy, /the copy is removed when you report, and nothing you changed in it is kept/);
       assert.equal(copyState(posts[0].cwd), "free", "the copy is given back with its report, free for the next taker");
       assert.equal(existsSync(join(dir, "ran1.txt")), false, "the developer's folder is as it was");

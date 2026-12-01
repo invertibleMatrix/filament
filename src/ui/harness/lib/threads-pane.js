@@ -42,7 +42,7 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
 /**
  * A thread's card: its chat and step, its maker and name, whose thread it is where it stands apart from that chat
  * ("Thread of …"), model · runner, its branch and whether that is merged, its state and its words, the request it shows
- * or its last letter (with what of the letter is not kept), how many agents it runs and their makers, and whether
+ * or its last letter (or that its words could not be read), how many agents it runs and their makers, and whether
  * Archive stands on it.
  * @typedef {{ id: string, step: number, maker: import("./makers.js").Maker, title: string, of: string, sub: string, branch: string,
  *   merged: boolean, state: ThreadState, stateWords: string, ask: CardAsk | null, letter: string, letterNote: string,
@@ -239,8 +239,8 @@ export const agentsWords = (n) => (n > 0 ? count(n, "agent") : "");
  * one archived —, it says whose thread it is as the left bar says it (labels.js `threadOfWords`); model · runner are what
  * its turn runs or ran on, its effort as it was started, and who runs it ("GPT-5.5 · high · Codex"); its branch as git
  * names it, merged or not (`mergedOf`); its request where it waits on you and one was read (`askShown`), else its last
- * letter to its lead — the words of one not kept said so (thread-letters.js `letterNote`); its agents at work by their
- * makers; Archive where it is done with nothing left to merge (`mergedOf`, `nothingToMerge`).
+ * letter to its lead — one whose words could not be read says so (thread-letters.js `letterNote`); its agents at work
+ * by their makers; Archive where it is done with nothing left to merge (`mergedOf`, `nothingToMerge`).
  * @param {{ at: ThreadAt, now: ChatNow, lead: ChatNow | null, started: { on: import("./makers.js").RanOn | null, effort: string | null, title?: string } | null,
  *   letter: import("./thread-letters.js").LetterRow | null, asks: readonly import("../desk-inbox.js").DeskAsk[], runner: string }} x
  *   `started`: its row on its starter's card of the threads it started; `runner`: thread-letters.js `runnerWords`

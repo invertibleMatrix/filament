@@ -20,6 +20,7 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { until, removeDirs } from "./helpers/wait.js";
 import { PROMPT, readAlongReport } from "../src/app/agent/prompt.js";
 import { SUBAGENT_NOTES } from "../src/app/agent/subagents.js";
+import { taskWorktreePath } from "../src/adapters/git/worktree.js";
 import { REPORT_ASK, applyTasks, briefText, endText, launched, resumeText, reviewBrief } from "../src/core/task-graph.js";
 import { MEMBERS as LED } from "./helpers/roster.js";
 
@@ -236,7 +237,7 @@ describe("the task graph's sub-agents, end to end", () => {
    * @param {{ agent: (call: any) => any, task: (task: string, round: number, call: any) => any, gate?: (task: string) => Promise<unknown> }} o
    */
   const play = (id, { agent, task, gate }) => {
-    /** @type {{ starts: { task: string, opening: string[], graph: any }[], heard: { task: string, text: string, graph: any, at: number }[], applied: { agent: string, text: string }[], graphs: any[], calls: number }} */
+    /** @type {{ starts: { task: string, opening: string[], graph: any, twin: string }[], heard: { task: string, text: string, graph: any, at: number }[], applied: { agent: string, text: string }[], graphs: any[], calls: number }} */
     const seen = { starts: [], heard: [], applied: [], graphs: keptGraphs(id), calls: 0 };
     brain = async (call) => {
       if (isTask(call)) {
@@ -244,7 +245,11 @@ describe("the task graph's sub-agents, end to end", () => {
         const round = roundOf(call);
         if (round === 1) {
           await gate?.(t);
-          seen.starts.push({ task: t, opening: openingOf(call), graph: graphNow(id) });
+          const graph = graphNow(id);
+          // The note a writer's worktree gives it: its worktree and the session's folder, by name.
+          const cwd = String(/** @type {any} */ (shim.app).memory.archive.getChain(id).meta.cwd);
+          const agentId = String(graph.tasks.find((/** @type {any} */ x) => x.id === t)?.agent);
+          seen.starts.push({ task: t, opening: openingOf(call), graph, twin: SUBAGENT_NOTES.loopWorktree(String(await taskWorktreePath(cwd, agentId)), cwd) });
         }
         return task(t, round, call);
       }
@@ -258,7 +263,7 @@ describe("the task graph's sub-agents, end to end", () => {
   };
   /**
    * Each sub-agent opened with the graph's own brief for its task, as the graph stood as it started — a writer's
-   * after the worktree's note — and each end the agent heard was the graph's words for it, as the graph stood when
+   * after the worktree's notes — and each end the agent heard was the graph's words for it, as the graph stood when
    * Filament told it: then, or — an end nothing waited on, told while the graph's other workers still worked — before
    * they were done, without how the graph stood (the owner's of 11-02, the review of 11-03).
    * @param {ReturnType<typeof play>} seen
@@ -267,7 +272,7 @@ describe("the task graph's sub-agents, end to end", () => {
     for (const s of seen.starts) {
       const brief = briefText(s.graph, s.task, "agent");
       const by = s.graph.tasks.find((/** @type {any} */ t) => t.id === s.task).by;
-      assert.deepEqual(s.opening, by === "explorer" ? [brief] : [SUBAGENT_NOTES.taskWorktree, brief], `${s.task}'s brief`);
+      assert.deepEqual(s.opening, by === "explorer" ? [brief] : [SUBAGENT_NOTES.taskWorktree, s.twin, brief], `${s.task}'s brief`);
     }
     for (const h of seen.heard) assert.equal(h.text, wordsOf(toldFrom(seen.graphs, h, "agent"), h, "agent"), `what the agent heard of ${h.task}`);
   };
