@@ -48,7 +48,7 @@ import { grantFor, grantedBy } from "./agent/grants.js";
 import { alwaysWords, keepsFor, keptFor } from "./agent/chat-always.js";
 import { readOnlyCommand } from "../adapters/tools/read-only-commands.js";
 import { readOnlyPowerShell } from "../adapters/tools/read-only-powershell.js";
-import { SHELL } from "../adapters/tools/shell.js";
+import { callShell } from "../adapters/tools/shell.js";
 import { isCommandHand, safeEnv } from "../adapters/tools/hands.js";
 import { keptFolders, keptWords, resolvedPath, resolveInside, sharePath } from "../adapters/tools/fs-fence.js";
 import { DEPENDENCY_DIRS } from "../adapters/git/worktree.js";
@@ -71,6 +71,24 @@ import { permissionShape } from "../services/memory/permissions.js";
  * place in the developer's folder (`path` and `tool`, the call's name), or a command that reaches out of it (`command`).
  * @typedef {{ path?: string, read?: "file" | "search", tool?: string, command?: string }} Stray
  */
+
+/** Why a command in a shell that may be any is not read as only reading (LoopCall's `shell`, `any`). */
+const ANY_SHELL = "its agent runs it in a shell Filament can't tell — Git Bash, cmd.exe or a PowerShell, each with a syntax of its own";
+
+/**
+ * Where a call's command starts, for the rules: the folder it runs in, and the shell that runs it (`callShell`), null
+ * where that may be any. @param {LoopCall} c @param {string} root
+ * @returns {import("./agent/rules.js").CommandPlace}
+ */
+const placeOf = (c, root) => ({ root, shell: callShell(c.shell)?.kind ?? null });
+
+/**
+ * Whether what allows a command by its words may lift its ask — a learned yes, a worker's grant, a command the chat
+ * keeps allowed, a card's offer to always allow it —: never one in a shell that may be any (LoopCall's `shell`, `any`),
+ * PowerShell among them, which runs what parentheses hold inside a command's words, as no allow rule covers one there
+ * (rules.js `ANY_SHELL_WHY`). @param {LoopCall} c
+ */
+const liftable = (c) => c.shell !== "any";
 
 /**
  * The developer's folders a worker's worktree links in — its dependency folders (worktree.js `linkDependencies`), each a
@@ -763,7 +781,8 @@ export function filamentFolderNamed(c, root) {
       const home = hit(homedir());
       if (home) return home;
     }
-    // A drive as Git Bash and WSL say one (`/c/…`): bash's alone, where PowerShell's and cmd's `/c` is a switch.
+    // A drive as Git Bash and WSL say one (`/c/…`): the bash hand's, in whichever shell — Git's own programs read it so
+    // from cmd.exe too —, where PowerShell's `/c` is a switch.
     const drives = c.name === "bash" && WINDOWS_PATH.test(root);
     for (const text of new Set([command, ranAway(command)])) {
       for (const own of ownWords(text, { from, worktree: from, folder: from })) {
@@ -897,8 +916,8 @@ export function strayWhy(out, worktree, folder) {
  * command, does not pass as reading.
  * A folder the worktree links in is the worktree's (`linkedIn`, AT-D8). Null where it stays inside. One fence for a
  * coding agent's worker (`createAgentPermits`) and a worker on Filament's own loop (loop.js `fence`).
- * @param {{ name: string, input?: any }} c
- * @param {{ root: string, worktree: string, folder: string | null, readsOnly: (command: string, name: string, input: any) => { ok: boolean } | null | undefined }} at
+ * @param {{ name: string, input?: any, shell?: LoopCall["shell"] }} c
+ * @param {{ root: string, worktree: string, folder: string | null, readsOnly: (command: string, name: string, input: any, shell?: LoopCall["shell"]) => { ok: boolean } | null | undefined }} at
  *   `root`: the folder the call runs in; `worktree`: the worker's; `folder`: the developer's folder it copies
  * @returns {Stray | null}
  */
@@ -909,7 +928,7 @@ export function strayOf(c, { root, worktree, folder, readsOnly }) {
     const shared = linkedIn(folder, worktree);
     const from = typeof c.input?.cwd === "string" && c.input.cwd ? leadsTo(c.input.cwd, root || worktree, folder) : root;
     const there = within(folder, from) && !within(worktree, from) && !shared.some((s) => within(s, from));
-    return (there || namesOutside(command, folder, worktree, shared) || climbsOut(command, folder, worktree, from, shared)) && !readsOnly(command, c.name, c.input)?.ok ? { command } : null;
+    return (there || namesOutside(command, folder, worktree, shared) || climbsOut(command, folder, worktree, from, shared)) && !readsOnly(command, c.name, c.input, c.shell)?.ok ? { command } : null;
   }
   // Nobody but its server knows what an MCP tool does with a path, so one that names the developer's folder outside the
   // worktree is held as a read of it is, and a command that reaches it (the bug hunt of 10-30, PERM-3).
@@ -1079,55 +1098,68 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
    */
   const gateOf = (mode, c, root, reads) => {
     if (c.name === BROWSER) return browserGate(mode, c.input, { page: String(c.input?.page || ""), allowed: (site) => !!browserAllowed?.(site), team: browserTeam });
-    const g = gate(mode, c.name, c.input, learned ? learned.allowed : null, kindOf(c), reads, root, heldOf(root));
+    const g = gate(mode, c.name, c.input, learned && liftable(c) ? learned.allowed : null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell);
     // A routine's run acts through the connections' tools the person switched it on with, read-only or not
     // (HarnessV4_SpacesPlugins_Plan A2c), as the loop's own does: the rules still judge it after.
     return g.verdict !== "run" && isMcpTool(c.name) && (acts?.has(c.name) || (!!c.called && acts?.has(c.called))) ? { verdict: /** @type {const} */ ("run") } : g;
   };
   /**
-   * Whether a command only reads: a bash one read as the loop's bash hand would run it, in the folder its call names
-   * (`cwd`: Antigravity's own, off Windows), else in the agent's folder; a PowerShell script by PowerShell's reader
-   * (HarnessV4_Tasks C10), run by the program and in the folder its call names (`program`, `cwd`: Codex's own), else by
-   * the agent's own PowerShell in the agent's folder. `anywhere`: its reads may land anywhere (the readers' own).
+   * Whether a command only reads: a bash one read as the shell it runs in would run it (its call's `shell`, else the
+   * loop's bash hand's: `callShell`) — none where that may be any —, in the folder its call names (`cwd`: Antigravity's
+   * own, off Windows), else in the agent's folder; a PowerShell script by PowerShell's reader (HarnessV4_Tasks C10), run
+   * by the program and in the folder its call names (`program`, `cwd`: Codex's own), else by the agent's own PowerShell
+   * in the agent's folder. `anywhere`: its reads may land anywhere (the readers' own).
    * @param {string} root @param {boolean} [anywhere]
    */
-  const readsOnly = (root, anywhere = false) => (/** @type {string} */ command, /** @type {string} */ name, /** @type {any} */ input) =>
-    name === "powershell"
-      ? readOnlyPowerShell(command, { root, cwd: typeof input?.cwd === "string" ? input.cwd : null, program: typeof input?.program === "string" ? input.program : null, env: safeEnv(), reads, agentsDevice, anywhere })
-      : readOnlyCommand(command, { root, shell: SHELL, env: safeEnv(), reads, agentsDevice, cwd: typeof input?.cwd === "string" ? input.cwd : null, anywhere });
+  const readsOnly = (root, anywhere = false) => (/** @type {string} */ command, /** @type {string} */ name, /** @type {any} */ input, /** @type {LoopCall["shell"]} */ shell = undefined) => {
+    if (name === "powershell")
+      return readOnlyPowerShell(command, { root, cwd: typeof input?.cwd === "string" ? input.cwd : null, program: typeof input?.program === "string" ? input.program : null, env: safeEnv(), reads, agentsDevice, anywhere });
+    const runs = callShell(shell);
+    return runs ? readOnlyCommand(command, { root, shell: runs, env: safeEnv(), reads, agentsDevice, cwd: typeof input?.cwd === "string" ? input.cwd : null, anywhere }) : { ok: /** @type {const} */ (false), why: ANY_SHELL };
+  };
   /**
    * What a run its launch holds to reading reads under (`readsAs`), for the gate: the mode, and whether a command only
-   * reads wherever its reads land. Null for any other run.
-   * @param {string} root @returns {Parameters<typeof gate>[7]}
+   * reads wherever its reads land, read as the shell it runs in (`shell`). Null for any other run.
+   * @param {string} root @param {LoopCall["shell"]} [shell] @returns {Parameters<typeof gate>[7]}
    */
-  const heldOf = (root) => (readsAs ? { mode: readsAs(), reads: readsOnly(root, true) } : null);
+  const heldOf = (root, shell) => {
+    if (!readsAs) return null;
+    const read = readsOnly(root, true);
+    return { mode: readsAs(), reads: (command, name, input) => read(command, name, input, shell) };
+  };
   /**
    * `readsOnly` for one judgement of a request, each command read once: its fence, its gate, a review rule and its
    * grants each ask it of the same command, and a reading looks at the disk (each path it names, PowerShell's folders
-   * walked). A command is read in the folder its call names, and a PowerShell script by the program it names, so those
-   * are of its key.
+   * walked). A command is read in the folder its call names, as the shell it names runs it, and a PowerShell script by
+   * the program it names, so those are of its key.
    * @param {string} root
    */
   const readsOnce = (root) => {
     const read = readsOnly(root);
     /** @type {Map<string, ReturnType<typeof read>>} */
     const seen = new Map();
-    return (/** @type {string} */ command, /** @type {string} */ name, /** @type {any} */ input) => {
-      const key = JSON.stringify([name, command, typeof input?.cwd === "string" ? input.cwd : null, name === "powershell" && typeof input?.program === "string" ? input.program : null]);
-      if (!seen.has(key)) seen.set(key, read(command, name, input));
+    return (/** @type {string} */ command, /** @type {string} */ name, /** @type {any} */ input, /** @type {LoopCall["shell"]} */ shell = undefined) => {
+      const key = JSON.stringify([name, command, typeof input?.cwd === "string" ? input.cwd : null, name === "powershell" && typeof input?.program === "string" ? input.program : null, shell ?? null]);
+      if (!seen.has(key)) seen.set(key, read(command, name, input, shell));
       return /** @type {ReturnType<typeof read>} */ (seen.get(key));
     };
   };
+  /**
+   * The gate's reader for one call: its commands read as the shell it runs in (LoopCall's `shell`).
+   * @param {LoopCall} c @param {ReturnType<typeof readsOnly>} reads
+   * @returns {(command: string, name: string, input: any) => ReturnType<ReturnType<typeof readsOnly>>}
+   */
+  const readerOf = (c, reads) => (command, name, input) => reads(command, name, input, c.shell);
   /**
    * The grants a worker's brief or card gives that cover a command it asks to run in its worktree (TG2-D44, AG-267), or
    * null: only an agent held to its worktree has any, and none covers a command that reaches the developer's folder.
    * @param {LoopCall} c @param {string} root @param {ReturnType<typeof readsOnly>} reads
    */
   const grantOf = (c, root, reads) =>
-    grants && confine && (c.name === "bash" || c.name === "powershell") && grantsHold?.() !== false
+    grants && confine && (c.name === "bash" || c.name === "powershell") && liftable(c) && grantsHold?.() !== false
       ? grantFor(grants, String(c.input?.command ?? ""), c.name, {
-          at: { root, shell: SHELL.kind },
-          readsOnly: (part) => reads(part, c.name, c.input),
+          at: placeOf(c, root),
+          readsOnly: (part) => reads(part, c.name, c.input, c.shell),
           outside: (command) => !!folder && (namesOutside(command, folder, confine) || climbsOut(command, folder, confine, root)),
         })
       : null;
@@ -1142,9 +1174,9 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
    * @param {LoopCall} c @param {string} root @param {ReturnType<typeof readsOnly>} reads
    */
   const keptOf = (c, root, reads) => {
-    const kept = isCommandHand(c.name) && !c.input?.press ? chatKept() : null;
+    const kept = isCommandHand(c.name) && !c.input?.press && liftable(c) ? chatKept() : null;
     return kept?.length
-      ? keptFor(kept, String(c.input?.command ?? ""), c.name, { at: { root, shell: SHELL.kind }, readsOnly: (part) => reads(part, c.name, c.input), cwd: typeof c.input?.cwd === "string" ? c.input.cwd : null })
+      ? keptFor(kept, String(c.input?.command ?? ""), c.name, { at: placeOf(c, root), readsOnly: (part) => reads(part, c.name, c.input, c.shell), cwd: typeof c.input?.cwd === "string" ? c.input.cwd : null })
       : null;
   };
   /** The mode in force now, and the record's line when the switch moved since the last request. @param {string[]} notes */
@@ -1181,11 +1213,10 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
         onHeld?.();
         return { verdict: "refuse", mode, notes, how: "refused: its plan waits for its lead's review (plan_review)", why: "Filament, as its plan waits for its lead's review", ...(onHeld ? { told: /** @type {const} */ (true) } : {}) };
       }
-      const here = { root, shell: SHELL.kind };
       const all = calls.map((c) => {
-        const hit = ruleFor(rules, c.name, c.input, here, c.called ?? null);
+        const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         // A review rule leaves a command that only reads to the gate (SG-D13).
-        const v = ruled(gateOf(mode, c, root, reads), hit, c.name, c.input, root, isCommandHand(c.name) ? (cmd) => !!reads(cmd, c.name, c.input)?.ok : null);
+        const v = ruled(gateOf(mode, c, root, reads), hit, c.name, c.input, root, isCommandHand(c.name) ? (cmd) => !!reads(cmd, c.name, c.input, c.shell)?.ok : null);
         // An ask runs where the worker's brief grants the command — never one an ask or a review rule speaks for, nor a
         // link the guard asks about (agent/link-guard.js) — and, for the chat's own seat, where the chat keeps the
         // command always allowed (d-allow): lifted exactly where a grant lifts.
@@ -1225,11 +1256,11 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
         const reason = command ? commandReason(c.name, g.why) : null;
         // A review rule never offers Always allow (SG-D13), nor does an always of the agent's own.
         const review = g.review && g.rule ? describeRule(g.rule) : null;
-        const offer = learned && !review && !always ? learned.offered(c.name, c.input) : null;
+        const offer = learned && !review && !always && liftable(c) ? learned.offered(c.name, c.input) : null;
         // One always-row a card (d-allow): where the project offers none for the call, the chat's own — what a press
         // would keep of the command. The card shows one call's command, so only a request whose one call asks has it.
-        const mine = !offer && !always ? chatKept() : null;
-        const keeps = mine && all.filter((x) => x.g.verdict === "ask").length === 1 ? keepsFor(c, g, hit, { kept: mine, shown: command, at: here, readsOnly: (part) => reads(part, c.name, c.input) }) : null;
+        const mine = !offer && !always && liftable(c) ? chatKept() : null;
+        const keeps = mine && all.filter((x) => x.g.verdict === "ask").length === 1 ? keepsFor(c, g, hit, { kept: mine, shown: command, at: placeOf(c, root), readsOnly: (part) => reads(part, c.name, c.input, c.shell) }) : null;
         return {
           verdict: "ask",
           mode,
@@ -1269,9 +1300,8 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
     // The ask or review rule that speaks for one of the calls, as describeRule says it, or null: a command on another
     // machine asks the person here on it first, whatever the mode (the remote-agents plan's c-tools).
     rulesAsk(calls, root) {
-      const here = { root, shell: SHELL.kind };
       for (const c of calls) {
-        const hit = ruleFor(rules, c.name, c.input, here, c.called ?? null);
+        const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         if (asksFirst(hit)) return describeRule(/** @type {any} */ (hit).rule);
       }
       return null;
@@ -1291,10 +1321,10 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       const who = by === "lead" ? "its lead" : "the person";
       const yes = by === "lead" ? "Not run: your lead said yes, but" : "Not run: the developer said yes, but";
       for (const c of calls) {
-        const hit = ruleFor(rules, c.name, c.input, null, c.called ?? null);
+        const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         if (hit?.verdict === "deny")
           return { verdict: "refuse", mode, notes, how: `${who} said yes, but the rule ${describeRule(hit.rule)} refuses it now`, why: `the rule ${describeRule(hit.rule)}`, text: denialText(c.name, hit.rule, hit.subject, yes) };
-        const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), reads, root, heldOf(root));
+        const g = c.name === BROWSER ? gateOf(mode, c, root, reads) : gate(mode, c.name, c.input, null, kindOf(c), readerOf(c, reads), root, heldOf(root, c.shell), c.shell);
         if (g.verdict === "refuse") {
           const why = "why" in g && typeof g.why === "string" ? g.why : null;
           const text = c.name === BROWSER || by === "lead" ? String(g.text || readOnlyRefusal(c.name, { why })).replace(/^Not run: /, `${yes} `) : readOnlyRefusal(c.name, { yes: true, why });
@@ -1309,12 +1339,12 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       if (always) return { verdict: "run", mode, notes, how: "ran: the person allowed it, as the agent's always" };
       // Nor a yes to a request a review rule asked for (SG-D13): its card offers no Always allow, so its yes counts towards
       // none — five force-pushes allowed would otherwise offer every `git push`.
-      const here = { root, shell: SHELL.kind };
-      if (calls.some((c) => ruleFor(rules, c.name, c.input, here, c.called ?? null)?.verdict === "review")) return { verdict: "run", mode, notes, how: "ran: the person allowed it, with a second look" };
+      if (calls.some((c) => ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null)?.verdict === "review")) return { verdict: "run", mode, notes, how: "ran: the person allowed it, with a second look" };
       // One yes counts once for each shape it covers: five edits of .js files in one request are one approval of
-      // editing .js files, not five (the bug report's L11).
+      // editing .js files, not five (the bug report's L11). A yes to a command in a shell that may be any counts towards
+      // none: nothing learned lifts one (`liftable`).
       const once = new Map();
-      for (const c of calls) {
+      for (const c of calls.filter(liftable)) {
         const s = permissionShape(c.name, c.input);
         if (s && !once.has(s.text)) once.set(s.text, c);
       }
@@ -1325,7 +1355,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
     },
     onlyReads(calls, root) {
       const read = readsOnly(root);
-      return calls.length > 0 && calls.every((c) => (FOREGROUND_SHELLS.has(c.name) ? !!read(String(c.input?.command ?? ""), c.name, c.input)?.ok : kindOf(c) === "read"));
+      return calls.length > 0 && calls.every((c) => (FOREGROUND_SHELLS.has(c.name) ? !!read(String(c.input?.command ?? ""), c.name, c.input, c.shell)?.ok : kindOf(c) === "read"));
     },
     look: (about) => (look ? look.start(about) : { error: "this chat runs no agents of Filament's" }),
     unlook: (l) => {

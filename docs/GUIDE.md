@@ -1303,9 +1303,14 @@ Where the plugin can't be written, or its hook goes unanswered, Grok Build goes 
 Filament could not write is said on the chat's record.
 On Windows Filament starts it with `GROK_SHELL` naming the PowerShell it would find itself — `pwsh` where it is on
 the PATH, else Windows PowerShell —, so it runs its commands there whatever it would fall back to, and Filament judges
-them as PowerShell. A `GROK_SHELL` of yours that names a PowerShell is kept; one that names another shell (bash, cmd)
-is kept too, and as Filament reads no command of that shell, each goes to your switch as a tool of its own, asked about
-unless Auto and refused in Read-only, one that only reads too, as the chat's record says. It reads a folder's
+them as PowerShell. A `GROK_SHELL` of yours is kept, and its commands are read as that shell's: a PowerShell's as
+PowerShell, `bash` as Git Bash (where this Windows has it), `cmd` as cmd.exe — in which Filament tells no command that
+only reads, so each is asked about unless Auto or a rule allows it, and refused in Read-only. A shell it can't tell
+(another name, or none named on a Windows without PowerShell) has each command read as Git Bash's, cmd.exe's and
+PowerShell's alike, none as only reading, and asked about each time: no allow rule, learned yes or command kept allowed
+lifts one, and a yes to one is not learned. The chat's record says either once. In any of them every command meets the
+switch's guards by its words: your rules (a `powershell` rule too, where it may be PowerShell), a link made into the
+folder, Filament's data folder. It reads a folder's
 instruction files only once you trusted the folder in Grok Build itself, so Filament gives them to it. Its model and its
 effort are options of its session, and it reports exact token counts. It updates itself.
 

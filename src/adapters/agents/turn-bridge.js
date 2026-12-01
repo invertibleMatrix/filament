@@ -308,8 +308,11 @@ const ASK_IDS = new WeakMap();
  * `reads`: an MCP tool's call its agent says only reads (its request's kind `read`) — the gate judges it as the loop
  * judges a tool its server vouches for as read-only (readOnlyHint, the loop's `mcpReadOnly`). `called`: a dashboard's
  * press of a connection's tool, the name a Space calls that tool by (space-dashboard.js `pressStandIn`), which a rule
- * or a routine's acts may name it by.
- * @typedef {{ name: string, input: any, reads?: boolean, called?: string }} LoopCall
+ * or a routine's acts may name it by. `shell`: the shell a command of the `bash` hand's runs in where it is not that
+ * hand's own — Grok Build's (acp/grok-shell.js): Git Bash, cmd.exe, or `any` where it may be any of them or a
+ * PowerShell —, which every guard reads its words as (tools/shell.js `callShell`); Filament's own word, from how it
+ * started the agent, never the call's input, which an agent or a model writes.
+ * @typedef {{ name: string, input: any, reads?: boolean, called?: string, shell?: "git-bash" | "cmd" | "any" }} LoopCall
  */
 /**
  * The session's switch's verdict on a request (AC3-2): run, refuse (`why`: what refused it, as the call's card says
@@ -761,8 +764,8 @@ const GROK_OWN_CALLS = new Map([
  *   address (acp/bridge.js `ownListed`); none where it listed nothing
  * @param {readonly string[]} [servers]  the MCP servers the session was opened with (acp/updates.js `serverNames`),
  *   which agy 1.5 runs together with a tool's name
- * @param {"powershell" | "bash" | null} [shell]  the shell Grok Build runs its commands in, as Filament started it
- *   (acp/grok-shell.js `grokShell`), null where it is one the switch reads none of; left out, the platform's
+ * @param {"powershell" | "bash" | "git-bash" | "cmd" | null} [shell]  the shell Grok Build runs its commands in, as
+ *   Filament started it (acp/grok-shell.js `grokShell`), null where it may be any; left out, the platform's
  * @returns {LoopCall[] | "plan" | "hand"}
  */
 export function loopCalls(tc, agent, platform = process.platform, own = null, servers = [], shell = platform === "win32" ? "powershell" : "bash") {
@@ -784,9 +787,10 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
     return [{ name: platform === "win32" ? "powershell" : "bash", input: { command: raw.CommandLine, ...(typeof raw.Cwd === "string" && raw.Cwd ? { cwd: raw.Cwd } : {}) } }];
   // Grok Build's run_terminal_command, and its monitor, which runs a command as that does and streams what it prints (its
   // docs): run in the shell Filament started it to run them in (`shell`) whatever its input's `variant` says (probed
-  // offline on 1.0.96), so read by that shell's reader; in one the switch reads none of, its own tool's call.
+  // offline on 1.0.96), so read as that shell's: PowerShell's by its hand, any other's as the `bash` hand's command in
+  // that shell, or in any of them where it may be any (LoopCall's `shell`).
   if (typeof raw.command === "string" && ((kind === "execute" && grok?.name === "run_terminal_command") || grok?.name === "monitor"))
-    return [shell ? { name: shell, input: { command: raw.command } } : { name: `mcp__${agent}__${grok?.name}`, input: raw }];
+    return [shell === "powershell" || shell === "bash" ? { name: shell, input: { command: raw.command } } : { name: "bash", input: { command: raw.command }, shell: shell ?? "any" }];
   if (kind === "execute" || tool === "Bash")
     return [{ name: "bash", input: { command: typeof raw.command === "string" ? raw.command : title.replace(/^`([\s\S]*)`$/, "$1") } }];
   // Grok Build names a read's file and a listing's folder in its own word on the call (`input.path`), and in its input

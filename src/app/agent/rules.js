@@ -53,6 +53,8 @@ const SEGMENT = /\s*(?:&&|\|\||;|\||(?<![<>])&|[\r\n]+)\s*/;
 // put more in a command than its words say.
 export const UNCOVERABLE = /[<>`]|\$\(/;
 export const UNCOVERABLE_WHY = "redirection and substitution are never covered by an allow rule";
+/** Why no allow rule covers a command in a shell that may be any (CommandPlace's `shell` null). */
+export const ANY_SHELL_WHY = "it runs in a shell that may be any — PowerShell among them, which runs what parentheses hold inside a command's words — and no allow rule covers a command there";
 
 /** A command's segments, as the rules judge them: cut at each `&&`, `||`, `;`, `|`, lone `&` and line break. @param {string} command */
 export const commandSegments = (command) =>
@@ -65,8 +67,9 @@ export const commandSegments = (command) =>
 export const commandMarks = (command) => [...String(command).trim().matchAll(new RegExp(SEGMENT.source, "g"))].map((m) => m[0].trim() || "\n");
 
 /**
- * Where a command starts: the folder the command hands run in — the turn's working folder — and the bash hand's shell.
- * @typedef {{ root: string, shell: import("../../adapters/tools/shell.js").Shell["kind"] }} CommandPlace
+ * Where a command starts: the folder the command hands run in — the turn's working folder — and the bash hand's shell,
+ * null where it may be any (a coding agent's: tools/shell.js `callShell`).
+ * @typedef {{ root: string, shell: import("../../adapters/tools/shell.js").Shell["kind"] | null }} CommandPlace
  */
 
 // A folder's letters that no shell reads more into: no variable, glob, escape, quote or operator. Quoted, a space,
@@ -91,12 +94,12 @@ const folderKey = (p, win) => {
  * G2-14: a sub-agent's `cd "<its worktree>" && node --test …` is its `node --test …`, and the rule that allowed that
  * covered no cd). `cd <folder>`, or PowerShell's `Set-Location <folder>`: one folder, quoted or plain, in letters no
  * shell reads more into, written whole (Git Bash's `/c/…` too) or as `.`. A cd that fails leaves the command where it
- * was.
+ * was. None stays put in a shell that may be any (`at.shell` null): what its folder's words mean is that shell's.
  * @param {string} segment @param {string} name @param {CommandPlace} at
  */
 export function staysPut(segment, name, at) {
   const m = /^cd\s+(.+)$/i.exec(segment) || (name === "powershell" ? /^set-location\s+(.+)$/i.exec(segment) : null);
-  if (!m) return false;
+  if (!m || (name !== "powershell" && at.shell === null)) return false;
   const word = m[1];
   const quote = word[0] === '"' || word[0] === "'" ? word[0] : "";
   if (quote && !word.endsWith(quote)) return false;
@@ -436,10 +439,11 @@ function handedLine(words) {
  * keyword, a substitution or a process substitution runs (`insideOf`), the line a shell is handed as a string
  * (`handedLine`), and the single word a wrapper was handed, which is a line itself (`runas /user:x "cmd /c del y"`), so
  * `( curl x )`, `if curl x; then ls; fi`, `echo $(curl x)`, `sh -c 'curl x'` and `start curl x` are all `curl x`. An
- * allow covers only what is written.
- * @param {string} command @param {string} name  the hand
+ * allow covers only what is written. A command in a shell that may be any (`any`, a coding agent's: CommandPlace's
+ * `shell` null) is read as PowerShell reads it too.
+ * @param {string} command @param {string} name  the hand @param {boolean} [any]
  */
-export function plainSpellings(command, name) {
+export function plainSpellings(command, name, any = false) {
   /** @type {Set<string>} */
   const out = new Set();
   /** One command's spellings: its words, and its words with its head bare; `more`, with the words it reads after them. @param {string[]} words @param {boolean} more */
@@ -452,7 +456,7 @@ export function plainSpellings(command, name) {
     }
   };
   /** @type {("bash" | "cmd" | "pwsh")[]} */
-  const dialects = name === "powershell" ? ["pwsh"] : ["bash", "cmd"];
+  const dialects = name === "powershell" ? ["pwsh"] : any ? ["bash", "cmd", "pwsh"] : ["bash", "cmd"];
   /** The lines read, by how deep each was read, so each is read once and at its shallowest. @type {Map<string, number>} */
   const depths = new Map();
   /** One line's spellings, and the lines it holds read in turn. @param {string} text @param {number} deep */
@@ -460,7 +464,8 @@ export function plainSpellings(command, name) {
     if ((depths.get(text) ?? LINES_DEEP + 1) <= deep) return;
     depths.set(text, deep);
     const { inside, bare } = insideOf(text, name);
-    const held = [...inside];
+    // A backtick opens a substitution in bash and escapes in PowerShell: one that may be either is read both ways.
+    const held = [...inside, ...(any ? insideOf(text, "powershell").inside : [])];
     for (const dialect of dialects) {
       const words = shellWords(bare, dialect);
       let k = 0;
@@ -602,7 +607,9 @@ export function covers(rule, subject) {
 }
 
 /**
- * What the rules say about the call, or null when none speaks for it. Malformed rules are skipped.
+ * What the rules say about the call, or null when none speaks for it. Malformed rules are skipped. A command in a
+ * shell that may be any (`at.shell` null, a coding agent's) is PowerShell's too: a `powershell` rule speaks for it, a
+ * deny, an ask or a review reads it as PowerShell reads it too, and no allow covers it (`ANY_SHELL_WHY`).
  * @param {readonly Rule[]} rules @param {string} name @param {any} input
  * @param {CommandPlace | null} [at]  where a command starts; without it, an allow must cover every segment
  * @param {string | null} [called]  an MCP tool's name as a Space calls it (`namesTool`)
@@ -610,7 +617,8 @@ export function covers(rule, subject) {
  */
 export function ruleFor(rules, name, input, at = null, called = null) {
   if (!Array.isArray(rules) || !rules.length) return null;
-  const live = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && namesTool(rule, name, called));
+  const any = isCommandHand(name) && at?.shell === null;
+  const live = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && (namesTool(rule, name, called) || (any && namesTool(rule, "powershell"))));
   if (!live.length) return null;
   const [whole, ...parts] = subjectsOf(name, input);
   const segments = parts.length ? parts : [whole];
@@ -618,7 +626,7 @@ export function ruleFor(rules, name, input, at = null, called = null) {
   const spelt = new Map();
   const spellingsOf = (/** @type {string} */ subject) => {
     let all = spelt.get(subject);
-    if (!all) spelt.set(subject, (all = [subject, ...plainSpellings(subject, name)]));
+    if (!all) spelt.set(subject, (all = [subject, ...plainSpellings(subject, name, any)]));
     return all;
   };
   /**
@@ -636,7 +644,7 @@ export function ruleFor(rules, name, input, at = null, called = null) {
   const first = (/** @type {string} */ subject, /** @type {boolean} */ allowMay) =>
     live.find(({ rule }) => (allowMay || rule.verdict !== "allow") && speaks(rule, subject)) || null;
   const judged = segments.map((subject) => {
-    const allowMay = !isCommandHand(name) || !UNCOVERABLE.test(subject);
+    const allowMay = !isCommandHand(name) || (!any && !UNCOVERABLE.test(subject));
     return { subject, allowMay, hit: first(subject, allowMay) };
   });
   // The whole of a compound command is a subject for deny and ask (a pattern may span segments); an allow is per segment.
@@ -667,7 +675,7 @@ export function ruleFor(rules, name, input, at = null, called = null) {
   const stopped = judged.find((j) => !j.allowMay && live.some(({ rule }) => rule.verdict === "allow" && covers(rule, j.subject)));
   if (stopped) {
     const a = /** @type {{ rule: Rule, index: number }} */ (live.find(({ rule }) => rule.verdict === "allow" && covers(rule, stopped.subject)));
-    return { verdict: "gate", rule: a.rule, index: a.index, subject: stopped.subject, why: UNCOVERABLE_WHY };
+    return { verdict: "gate", rule: a.rule, index: a.index, subject: stopped.subject, why: any ? ANY_SHELL_WHY : UNCOVERABLE_WHY };
   }
   const partial = judged.find((j) => j.hit?.rule.verdict === "allow");
   const gap = going.find((j) => j.hit?.rule.verdict !== "allow");

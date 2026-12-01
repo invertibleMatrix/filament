@@ -381,17 +381,23 @@ const kept = new Map();
 /**
  * What a command makes or deletes that the gate asks about (`LinkRisk`), or null: a link made outside `root` that
  * leads into it, or a recursive delete of a folder that holds a link leading out of it. `name` is the hand that runs
- * it: PowerShell's words read as PowerShell's. Only on Windows, where a delete follows such a link (`platform`).
+ * it: PowerShell's words read as PowerShell's, the `bash` hand's as bash's — as cmd's where it runs in cmd.exe, and as
+ * each shell's where it may run in any (`shell`, a coding agent's own: turn-bridge.js LoopCall's). Only on Windows,
+ * where a delete follows such a link (`platform`).
  * @param {string} name @param {string} command @param {string} root
- * @param {{ env?: Record<string, string | undefined>, platform?: string }} [o]
+ * @param {{ env?: Record<string, string | undefined>, platform?: string, shell?: "git-bash" | "cmd" | "any" }} [o]
  * @returns {LinkRisk | null}
  */
-export function linkRisk(name, command, root, { env = process.env, platform = process.platform } = {}) {
+export function linkRisk(name, command, root, { env = process.env, platform = process.platform, shell } = {}) {
   if (platform !== "win32" || !root || !command) return null;
-  const key = `${name}\n${root}\n${command}`;
+  /** @type {Dialect[]} */
+  const dialects = name === "powershell" ? ["pwsh"] : shell === "cmd" ? ["cmd"] : shell === "any" ? ["bash", "cmd", "pwsh"] : ["bash"];
+  const key = `${dialects.join(",")}\n${root}\n${command}`;
   const was = kept.get(key);
   if (was && Date.now() - was.at < KEPT_MS) return was.risk;
-  const risk = riskIn(command, name === "powershell" ? "pwsh" : "bash", resolve(root), realOf(resolve(root)), env, 0);
+  /** @type {LinkRisk | null} */
+  let risk = null;
+  for (const d of dialects) if ((risk = riskIn(command, d, resolve(root), realOf(resolve(root)), env, 0))) break;
   kept.delete(key);
   kept.set(key, { at: Date.now(), risk });
   if (kept.size > KEPT_MAX) kept.delete(/** @type {string} */ (kept.keys().next().value));

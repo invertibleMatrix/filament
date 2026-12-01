@@ -555,6 +555,13 @@ const ASK_SETTLE_MS = 60;
  * them (`refusedPrompt`): each reason goes once a turn already, and this bounds reasons that differ at every call.
  */
 const REFUSALS_CARRIED = 3;
+/** How an ask kept its call from running, strictest first: the person's no, a refusal, a question nobody answered. */
+const KEPT_ENDS = /** @type {const} */ (["declined", "refused", "stopped"]);
+/**
+ * The stricter of two ways asks kept their calls (`KEPT_ENDS`): what ended a turn at whichever of them it ended at.
+ * @param {"declined" | "refused" | "stopped" | null} was @param {"declined" | "refused" | "stopped"} now
+ */
+const strictestKept = (was, now) => (was && KEPT_ENDS.indexOf(was) <= KEPT_ENDS.indexOf(now) ? was : now);
 /**
  * Whether the person's objection waits for an agent's next ask (`#askRuled`, the steer's `vetoes`), where its session
  * runs no hook of Filament's before its calls: in the mode in which it asks before it changes anything, or, offering no
@@ -2103,8 +2110,9 @@ export class AcpBridge extends TurnBridge {
       if (failing) how = `${how}; no reject offered, so the request fails rather than cancel the turn`;
       this.#permissionSaid(upstream.id, how, params?.toolCall, d.outcome.optionId || d.outcome.outcome);
       const end = kept;
-      // How the turn's last ask kept its call, for an agent that ends its turn there as a cancel of its own (`keptEnd`).
-      if (turn && !turn.done) turn.keptLast = end?.how ?? null;
+      // How the asks since the turn's last prompt kept their calls, the strictest of them (`KEPT_ENDS`), for an agent that
+      // ends its turn there as a cancel of its own (`keptEnd`): an ask its agent withdrew keeps nothing.
+      if (turn && !turn.done && end && !signal?.aborted) turn.keptLast = strictestKept(turn.keptLast, end.how);
       // Its card ends as the loop's would: one the person's objection refused, vetoed.
       const shown = end?.how === "refused" && ruled?.how === "vetoed" ? /** @type {const} */ ("vetoed") : end?.how;
       if (end && shown && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, shown, end.why, from));
@@ -5459,11 +5467,15 @@ export class AcpBridge extends TurnBridge {
       conv.asksOwed = true;
       notes.push(`acp: session ${conv.sessionId.slice(0, 8)} was opened without Filament's hook before ${agentTitle(upstream)}'s calls: what its own rules run without asking (its read-only tools and commands) goes judged by nobody until it is next opened, which gives it the hook`);
     }
-    // Grok Build's commands in a shell the switch reads none of (grok-shell.js): said once a chat, for each process.
-    if (proc.commandShell === null && conv.shellSaid !== proc.key) {
+    // Grok Build's commands in a shell whose commands the switch reads none of as only reading (grok-shell.js): said once
+    // a chat, for each process.
+    if ((proc.commandShell === null || proc.commandShell === "cmd") && conv.shellSaid !== proc.key) {
       conv.shellSaid = proc.key;
-      const where = proc.shellNamed ? `the shell its ${GROK_SHELL} names (${proc.shellNamed})` : "a shell other than PowerShell, as this Windows has none";
-      notes.push(`acp: ${agentTitle(upstream)} runs its commands in ${where}, which Filament's switch doesn't read: each is judged as a tool of its own, asked about unless Auto and refused in Read-only, one that only reads too`);
+      const where = proc.shellNamed ? `the shell its ${GROK_SHELL} names (${proc.shellNamed})` : "a shell it finds itself, as this Windows has no PowerShell";
+      const read = proc.commandShell === "cmd"
+        ? "cmd.exe, whose commands Filament reads none of as only reading — asked about unless Auto or a rule allows it"
+        : "which Filament can't tell: each command is read as Git Bash's, cmd.exe's and PowerShell's, none as only reading — asked about unless Auto, whatever allowed it before";
+      notes.push(`acp: ${agentTitle(upstream)} runs its commands in ${where}, ${read}, refused in Read-only`);
     }
     // A process let go of while the session opened (`letGo`) holds it for this turn only: the chat opens it in the
     // next one, as a chat whose turn runs when its process is let go of does (the bug report's H11).
@@ -5621,7 +5633,10 @@ export class AcpBridge extends TurnBridge {
     }
     // From here on the agent may ask for the client's hands.
     this.takeSession(conv.sessionId, turn, onEvent);
-    /** Whether Filament told the agent to cancel the turn (`cancel`): a `cancelled` end is then Filament's, never the agent's own. */
+    /**
+     * Whether Filament cancels the turn (`cancel`), from its stop on (`onAbort`), before the agent hears it: a `cancelled`
+     * end is then Filament's, never the agent's own.
+     */
     let cancelSent = false;
     /** The agent is told to cancel the session's turn. */
     const cancel = () => {
@@ -5645,6 +5660,7 @@ export class AcpBridge extends TurnBridge {
      * at once where no command of its own shell runs.
      */
     const onAbort = () => {
+      cancelSent = true;
       stopped ||= { seen: this.#startedAtStop(proc, turn, out.tools) };
       return stopped.seen.then(() => void (ended || cancel()));
     };
@@ -5804,6 +5820,7 @@ export class AcpBridge extends TurnBridge {
           // A prompt written to the agent, as the turn's first is: what that one's hooks said came for it no more
           // (app/acp-turn.js `endHookCame`), and what it carries has yet to reach it.
           onEvent({ type: "step", step: "sent" });
+          turn.keptLast = null;
           const answer = prompted(steerPrompt(text, images)).then(
             (a) => a,
             (e) => {
@@ -5891,8 +5908,14 @@ export class AcpBridge extends TurnBridge {
           notes.push(`acp: Claude went idle without answering a background task that ended during the turn; the turn ended without its answer${chain && this.onOwnCycle ? ", which comes as a turn of its own when Claude gives it" : ""}`);
         return r;
       };
-      /** @param {any[]} prompt */
-      const ask = (prompt) => prompted(prompt).then(andFollowup);
+      /**
+       * A prompt of the turn's own: the calls kept before it ended no turn of its (`keptLast`).
+       * @param {any[]} prompt
+       */
+      const ask = (prompt) => {
+        turn.keptLast = null;
+        return prompted(prompt).then(andFollowup);
+      };
       // The session has what the prompt carries once it goes out: a turn stopped before this told it nothing, and the
       // next tells it again (the bug report's L21).
       told(conv, { userTurns, command, skipped });
@@ -5947,8 +5970,10 @@ export class AcpBridge extends TurnBridge {
         // A program that ends its turn at such a call as ACP's `cancelled` (`refusalCancels`: Grok Build's, probed offline
         // on 1.0.96): an end of its own, which no cancel of Filament's asked for, goes on as one it ended well does.
         const { refusalEndsTurn: ended, refusalCancels } = profile;
+        /** Whether a `cancelled` end is such an end of its own, at a call kept since its prompt: no cancel or stop asked for it. */
+        const ownCancel = () => refusalCancels && !!turn.keptLast && !cancelSent && !signal?.aborted && !turn.planBack;
         const last = results.at(-1)?.stopReason;
-        if (!refused.length || !(last === "end_turn" || (last === "cancelled" && refusalCancels && !cancelSent && !turn.planBack)) || signal?.aborted) {
+        if (!refused.length || !(last === "end_turn" || (last === "cancelled" && ownCancel())) || signal?.aborted) {
           unheard();
           break;
         }
@@ -5961,9 +5986,10 @@ export class AcpBridge extends TurnBridge {
         for (const r of refused) carriedPast.add(r.text);
         notes.push(`acp: ${agentTitle(upstream)}'s turn ended ${ended ? "at" : "past"} ${refused.length === 1 ? "a call" : `${refused.length} calls`} kept from running, its model told none of Filament's words for ${refused.length === 1 ? "it" : "them"}: the turn went on with them`);
         const carried = ask([{ type: "text", text: refusedPrompt(refused, { ended }) }]);
-        // A prompt the person stopped as it went may have reached nothing: what it carried is not heard.
+        // A prompt the person stopped as it went may have reached nothing: what it carried is not heard. One its program
+        // ended at another call kept from running (`ownCancel`) reached its model, which went on to that call.
         void carried.then(
-          (/** @type {any} */ r) => refused.forEach((x) => x.heard?.(r?.stopReason !== "cancelled")),
+          (/** @type {any} */ r) => refused.forEach((x) => x.heard?.(r?.stopReason !== "cancelled" || ownCancel())),
           () => unheard(),
         );
         if (overtaken) overtaken.running = carried;

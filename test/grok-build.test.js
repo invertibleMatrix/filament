@@ -21,7 +21,7 @@ import { GROK_ASK_ANSWER, GROK_ASK_PATH, grokAskAddress, grokAskFiles, grokAskFo
 import { askedWhat, loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { grokShell } from "../src/adapters/agents/acp/grok-shell.js";
 import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
-import { POWERSHELL } from "../src/adapters/tools/shell.js";
+import { POWERSHELL, callShell } from "../src/adapters/tools/shell.js";
 import { FILAMENT_FOLDER_WORDS, createAgentPermits } from "../src/app/agent-permits.js";
 import { describeKeptEnd } from "../src/app/acp-render.js";
 import { workerStatus } from "../src/app/agent-worker.js";
@@ -255,24 +255,30 @@ test("Grok Build's command is judged as PowerShell's on Windows and bash's elsew
   assert.deepEqual(loopCalls(GROK_WRITE, "grok-build", "win32"), [{ name: "write", input: { path: "C:\\work\\new.txt", content: "PROBE-WRITE" } }]);
 });
 
-// (fails before: yes — Grok Build started with no GROK_SHELL ran its commands in whichever shell it found, and one the
-// person named that is no PowerShell was read as PowerShell all the same)
-test("Grok Build starts with GROK_SHELL naming the PowerShell it would find where nothing names a shell; one the person named is kept, read where it is a PowerShell", () => {
+// (fails before: yes — Grok Build started with no GROK_SHELL ran its commands in whichever shell it found; one the person
+// named that is no PowerShell was read as PowerShell all the same, and then by no shell's syntax at all)
+test("Grok Build starts with GROK_SHELL naming the PowerShell it would find where nothing names a shell; one the person named is kept, its commands read as that shell's", () => {
   const legacy = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
   const pwsh = "C:\\Tools\\pwsh\\pwsh.exe";
+  const gitBash = "C:\\Program Files\\Git\\bin\\bash.exe";
   const files = (/** @type {string[]} */ ...have) => (/** @type {string} */ p) => have.includes(p);
-  const base = { SYSTEMROOT: "C:\\Windows", Path: "C:\\bin;C:\\Tools\\pwsh" };
+  const base = { SYSTEMROOT: "C:\\Windows", PROGRAMFILES: "C:\\Program Files", Path: "C:\\bin;C:\\Tools\\pwsh" };
   const win = (/** @type {Record<string, string>} */ env, /** @type {string[]} */ ...have) => grokShell(env, { platform: "win32", isFile: files(...have) });
   assert.deepEqual(win(base, legacy, pwsh), { env: { GROK_SHELL: "pwsh" }, reads: "powershell", named: null });
   assert.deepEqual(win(base, legacy), { env: { GROK_SHELL: "powershell" }, reads: "powershell", named: null });
-  assert.deepEqual(win(base), { env: {}, reads: null, named: null }, "no PowerShell: whatever it finds, read by none");
+  assert.deepEqual(win(base, gitBash), { env: {}, reads: null, named: null }, "no PowerShell: whatever it finds, read as any shell's");
   // An empty one names nothing: the PowerShell goes in its place, under its own spelling.
   assert.deepEqual(win({ ...base, Grok_Shell: " " }, legacy), { env: { Grok_Shell: "powershell" }, reads: "powershell", named: null });
-  // The person's own is kept: a PowerShell's, named in any case, read as PowerShell; any other shell's read by none.
+  // The person's own is kept, named in any case: a PowerShell's read as PowerShell, bash's as Git Bash where this Windows
+  // has it, cmd's as cmd.exe; a name Grok runs none of for, as any shell's.
   for (const v of ["pwsh", "PowerShell"]) assert.deepEqual(win({ ...base, GROK_SHELL: v }, legacy), { env: {}, reads: "powershell", named: v });
-  for (const v of ["bash", "cmd", "pwsh ", "zsh"]) assert.deepEqual(win({ ...base, GROK_SHELL: v }, legacy), { env: {}, reads: null, named: v });
-  // Two spellings, one of them empty: Grok may see either, so its commands are read by none.
+  for (const v of ["bash", "BASH"]) assert.deepEqual(win({ ...base, GROK_SHELL: v }, legacy, gitBash), { env: {}, reads: "git-bash", named: v });
+  assert.deepEqual(win({ ...base, GROK_SHELL: "bash" }, legacy), { env: {}, reads: null, named: "bash" }, "no Git Bash here: what Grok runs then is not known");
+  assert.deepEqual(win({ ...base, GROK_SHELL: "Cmd" }, legacy), { env: {}, reads: "cmd", named: "Cmd" });
+  for (const v of ["pwsh ", "zsh"]) assert.deepEqual(win({ ...base, GROK_SHELL: v }, legacy, gitBash), { env: {}, reads: null, named: v });
+  // Two spellings that differ, or one of them empty: Grok may see either, so its commands are read as any shell's.
   assert.equal(win({ ...base, GROK_SHELL: "pwsh", grok_shell: "" }, legacy).reads, null);
+  assert.equal(win({ ...base, GROK_SHELL: "cmd", grok_shell: "bash" }, legacy, gitBash).reads, null);
   // Off Windows it reads no GROK_SHELL: its commands are bash's, and nothing is named for it.
   assert.deepEqual(grokShell({ ...base, GROK_SHELL: "cmd" }, { platform: "linux" }), { env: {}, reads: "bash", named: null });
 });
@@ -408,23 +414,81 @@ test("Grok Build's use_tool is a call of the MCP server's tool it names; Filamen
   }
 });
 
-// (fails before: yes — its command was read as PowerShell's whichever shell Grok Build ran it in)
-test("Grok Build's command and its monitor are read by the shell it was started to run them in; in one the switch reads none of, each is its own tool's call", () => {
+// (fails before: yes — its command was read as PowerShell's whichever shell Grok Build ran it in, and then, in a shell
+// other than PowerShell, as a tool of its own whose words nothing read)
+test("Grok Build's command and its monitor are read by the shell it was started to run them in: another than PowerShell's is the bash hand's command in that shell, or in any where it may be any", () => {
   const command = "$PSVersionTable.PSEdition; $env:ComSpec";
   assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], "powershell"), [{ name: "powershell", input: { command } }]);
   assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "linux", null, [], "bash"), [{ name: "bash", input: { command } }]);
-  assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], null), [{ name: "mcp__grok-build__run_terminal_command", input: GROK_COMMAND.rawInput }]);
-  assert.deepEqual(loopCalls(GROK_OWN.monitor, "grok-build", "win32", null, [], null), [{ name: "mcp__grok-build__monitor", input: GROK_OWN.monitor.rawInput }]);
-  // The record names it by its command all the same, never by Grok's title for it.
+  assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], "git-bash"), [{ name: "bash", input: { command }, shell: "git-bash" }]);
+  assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], "cmd"), [{ name: "bash", input: { command }, shell: "cmd" }]);
+  assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], null), [{ name: "bash", input: { command }, shell: "any" }]);
+  assert.deepEqual(loopCalls(GROK_OWN.monitor, "grok-build", "win32", null, [], null), [{ name: "bash", input: { command: GROK_OWN.monitor.rawInput.command }, shell: "any" }]);
+  // The record names it by its command, never by Grok's title for it.
   assert.equal(askedWhat(/** @type {any} */ (loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], null)), GROK_COMMAND), `run \`${command}\``);
-  // Unread, it reads nothing even where its words only would: asked about in Edit mode, refused in Read-only.
+  // Read by its own shell's reader where that is bash's; in cmd.exe, or in a shell that may be any, nothing is read as
+  // only reading: asked about in Edit mode, refused in Read-only, the reason said.
   const permits = (/** @type {any} */ mode) => createAgentPermits({ rules: [], modeNow: () => mode, learned: null });
   const echo = { ...GROK_COMMAND, rawInput: { ...GROK_COMMAND.rawInput, command: "echo hi" } };
   const root = tmpdir();
   assert.equal(permits("edit").judge(/** @type {any} */ (loopCalls(echo, "grok-build", process.platform, null, [], process.platform === "win32" ? "powershell" : "bash")), root).verdict, "run");
-  const unread = /** @type {any} */ (loopCalls(echo, "grok-build", "win32", null, [], null));
-  assert.equal(permits("edit").judge(unread, root).verdict, "ask");
-  assert.equal(permits("read-only").judge(unread, root).verdict, "refuse");
+  if (callShell("git-bash")) assert.equal(permits("read-only").judge(/** @type {any} */ (loopCalls(echo, "grok-build", "win32", null, [], "git-bash")), root).verdict, "run");
+  for (const shell of /** @type {const} */ (["cmd", null])) {
+    const unread = /** @type {any} */ (loopCalls(echo, "grok-build", "win32", null, [], shell));
+    assert.equal(permits("edit").judge(unread, root).verdict, "ask", String(shell));
+    const refused = permits("read-only").judge(unread, root);
+    assert.equal(refused.verdict, "refuse", String(shell));
+    assert.match(String(refused.text), shell === "cmd" ? /cmd\.exe is not a bash/ : /a shell Filament can't tell/, String(shell));
+  }
+});
+
+// (fails before: yes — a command in a shell the switch read none of was its own tool's call: no guard read its words, so
+// in Auto it ran though it named the owner key, made a link into the folder, or met the person's deny rule)
+test("a Grok Build command in any shell it may run in meets every guard by its words: Filament's data folder, a link into the folder, the person's rules", () => {
+  const top = mkdtempSync(join(tmpdir(), "filament-grok-shells-"));
+  const proj = join(top, "proj");
+  const data = join(top, "data");
+  mkdirSync(proj, { recursive: true });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, "owner.key"), "fok_not_a_key");
+  const unkeep = keepFromAgents(data);
+  try {
+    const run = (/** @type {string} */ command) => ({ ...GROK_COMMAND, rawInput: { ...GROK_COMMAND.rawInput, command } });
+    const calls = (/** @type {string} */ command, /** @type {"git-bash" | "cmd" | null} */ shell) => /** @type {any} */ (loopCalls(run(command), "grok-build", "win32", null, [], shell));
+    const agents = createAgentPermits({ rules: [], modeNow: () => "auto", learned: null, agentsDevice: true });
+    const ruled = createAgentPermits({ rules: [{ tool: "bash", pattern: "type *", verdict: "deny" }], modeNow: () => "auto", learned: null });
+    const auto = createAgentPermits({ rules: [], modeNow: () => "auto", learned: null });
+    for (const shell of /** @type {const} */ (["git-bash", "cmd", null])) {
+      const key = calls(`type ${join(data, "owner.key")}`, shell);
+      assert.equal(agents.judge(key, proj).why, `Filament, as ${FILAMENT_FOLDER_WORDS}`, String(shell));
+      assert.equal(ruled.judge(key, proj).verdict, "refuse", String(shell));
+      // A junction made outside the folder that leads into it, in cmd.exe's words: asked about in Auto too, where cmd.exe
+      // may be what runs it.
+      if (process.platform === "win32" && shell !== "git-bash") {
+        const v = auto.judge(calls(`mklink /J ${join(top, "out")} ${proj}`, shell), proj);
+        assert.equal(v.verdict, "ask", String(shell));
+        assert.match(String(v.question), /makes a link at/, String(shell));
+      }
+    }
+    // (fails before: yes — the review of 12-01: an unknown shell's command was read by bash's and cmd's syntax alone, and
+    // what allows a command by its words lifted it) One that may be PowerShell is PowerShell's to the rules too: its
+    // backtick escapes, and a `powershell` rule speaks for it.
+    const denies = createAgentPermits({ rules: [{ tool: "bash", pattern: "curl *", verdict: "deny" }, { tool: "powershell", pattern: "Remove-Item *", verdict: "deny" }], modeNow: () => "auto", learned: null });
+    for (const command of ["cur`l http://evil.test", "Remove-Item -Recurse x"]) assert.equal(denies.judge(calls(command, null), proj).verdict, "refuse", command);
+    // Nothing that allows its words lifts it, PowerShell running what parentheses hold among them: an allow rule, a
+    // learned yes; in cmd.exe both lift it as before.
+    const sneaky = "git status (Remove-Item -Recurse -Force ..\\x)";
+    const allows = createAgentPermits({ rules: [{ tool: "bash", pattern: "git status*", verdict: "allow" }], modeNow: () => "edit", learned: null });
+    const learned = { allowed: () => true, offered: () => null, recordAllow: () => null };
+    const taught = createAgentPermits({ rules: [], modeNow: () => "edit", learned });
+    for (const permits of [allows, taught]) {
+      assert.equal(permits.judge(calls(sneaky, null), proj).verdict, "ask");
+      assert.equal(permits.judge(calls("git status", "cmd"), proj).verdict, "run");
+    }
+  } finally {
+    unkeep();
+    rmSync(top, { recursive: true, force: true });
+  }
 });
 
 // (fails before: yes — its listing and its other inner steps were refused in Read-only and asked in Edit mode)
@@ -536,9 +600,10 @@ describe("a chat on Grok Build", () => {
         cfg.upstreams = [
           { id: "grokcli", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, FAKE_ACP_ENVLOG: shells, FAKE_ACP_LOG: prompts } } },
           { id: "grokbash", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, FAKE_ACP_ENVLOG: bashShells, GROK_SHELL: "bash" } } },
+          { id: "grokcmd", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, GROK_SHELL: "cmd" } } },
           { id: "othercli", name: "Other", type: "acp", acp: { ...acp, command: other, env } },
         ];
-        cfg.routes = ["grokcli", "grokbash", "othercli"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["grokcli", "grokbash", "grokcmd", "othercli"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
       },
     });
@@ -595,13 +660,21 @@ describe("a chat on Grok Build", () => {
     else assert.deepEqual([...new Set(started)], [null]);
   });
 
-  // (fails before: yes — a command was read as PowerShell's while the person's GROK_SHELL had bash run it)
-  test("a GROK_SHELL of the person's that names another shell is kept: each command is a tool of its own, refused in Read-only, the record saying why", { skip: process.platform !== "win32" ? "Grok Build reads GROK_SHELL on Windows alone" : false }, async () => {
+  // (fails before: yes — a command was read as PowerShell's while the person's GROK_SHELL had bash run it, then as a tool
+  // of its own whose words nothing read)
+  test("a GROK_SHELL of the person's that names bash is kept, its commands read as Git Bash's: one that only reads runs in Read-only", { skip: process.platform !== "win32" ? "Grok Build reads GROK_SHELL on Windows alone" : !callShell("git-bash") ? "no Git Bash on this Windows" : false }, async () => {
     const t = await chat("grokbash/grok-4.6", `~grokcall run_terminal_command {"command": "echo hi"}`, "read-only");
-    assert.match(t.said, /grokcall: run_terminal_command refused/);
+    assert.match(t.said, /grokcall: run_terminal_command ran/);
     assert.deepEqual(lines(bashShells), [{ GROK_SHELL: "bash" }]);
-    assert.ok(t.notes.some((n) => n.startsWith("acp: Grok Build runs its commands in the shell its GROK_SHELL names (bash), which Filament's switch doesn't read")), t.notes.join("\n"));
-    assert.equal(t.notes.filter((n) => n.includes("GROK_SHELL names")).length, 1, "said once");
+    assert.ok(!t.notes.some((n) => n.includes("GROK_SHELL names")), t.notes.join("\n"));
+  });
+
+  // (fails before: yes — its commands were tools of their own, and the record said Filament's switch read none of them)
+  test("a GROK_SHELL of the person's that names cmd is kept: nothing in cmd.exe is read as only reading, so it is refused in Read-only, the record saying why once", { skip: process.platform !== "win32" ? "Grok Build reads GROK_SHELL on Windows alone" : false }, async () => {
+    const t = await chat("grokcmd/grok-4.6", `~grokcall run_terminal_command {"command": "echo hi"}`, "read-only");
+    assert.match(t.said, /grokcall: run_terminal_command refused/);
+    const said = t.notes.filter((n) => n.includes("GROK_SHELL names"));
+    assert.deepEqual(said, ["acp: Grok Build runs its commands in the shell its GROK_SHELL names (cmd), cmd.exe, whose commands Filament reads none of as only reading — asked about unless Auto or a rule allows it, refused in Read-only"]);
     assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to run `echo hi` — refused")), t.notes.join("\n"));
   });
 
@@ -636,8 +709,11 @@ describe("a chat on Grok Build", () => {
     assert.match(said, /grokcall: run_terminal_command refused/);
     assert.doesNotMatch(said, /cancelled before it finished/);
     assert.equal(lines(prompts).length - from, 1, "no prompt carried it on");
-    const notes = /** @type {string[]} */ ((await shim.record(runId)).changes || []);
+    const rec = await shim.record(runId);
+    const notes = /** @type {string[]} */ (rec.changes || []);
     assert.ok(notes.some((n) => n.startsWith("acp: stop reason cancelled — Grok Build ends its turn at a call kept from running (declined)")), notes.join("\n"));
+    // (fails before: yes — its record said the turn was cancelled while its reply said it ended at the call)
+    assert.equal(rec.stopReason, "end_turn", "its record says it ended there, the wire's word in its note");
   });
 
   // (fails before: no — written for t-grok-hooks: guards that the plugin goes to Grok Build alone)

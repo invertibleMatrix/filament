@@ -1448,13 +1448,15 @@ export const FOREGROUND_SHELLS = new Set(["bash", "powershell"]);
  *   which reads past the working folder, runs where that mode runs one — Full access — and asks where it asks, as the
  *   chat's own agent's would (the owner's of 11-26: a Reviewer fired from the Agents tab could read nothing outside its
  *   folder). What does more than read stays refused, said with why.
+ * @param {"git-bash" | "cmd" | "any"} [shell]  the shell a command of the `bash` hand's runs in where it is not that
+ *   hand's own: a coding agent's (turn-bridge.js LoopCall's `shell`), whose words the link guard reads as that shell's
  * @returns {{ verdict: "run", learned?: true, readOnly?: true, grant?: string[], kept?: string[] } | { verdict: "ask", question: string, why?: string, outside?: true, sends?: true, links?: true } | { verdict: "refuse", text: string, why?: string }}
  *   `grant` is never the gate's own: the grants a worker's brief gives that turned its ask into a run, in the worker's
  *   own worktree (grants.js, HarnessV3-TaskGraph-v2 TG2-D44), as the loop and the session's switch say it; nor is
  *   `kept`: the commands the chat keeps always allowed that did the same for its own seat (chat-always.js); `sends` and
  *   `links` (a link made into the folder, or a deep delete through one), an ask no rule turns into a run (`ruled`)
  */
-export function gate(mode, name, input, learned = null, kind = undefined, readOnly = null, root = "", held = null) {
+export function gate(mode, name, input, learned = null, kind = undefined, readOnly = null, root = "", held = null, shell = undefined) {
   // A press of a button that sends — it leaves this machine — asks in every mode but read-only, whatever was learned,
   // unless the person let agents press that button (the Space Apps plan of 10-29).
   if (sendsAlways(input)) return mode === "read-only" ? { verdict: "refuse", text: readOnlyRefusal(name) } : { verdict: "ask", sends: true, question: permissionQuestion(name, input, null, root) };
@@ -1471,7 +1473,7 @@ export function gate(mode, name, input, learned = null, kind = undefined, readOn
   const git = mutates && intoGit(input, root);
   // A link made into the folder from outside it, or a deep delete of a folder holding a link out of it, asks in every
   // mode and is never learned or allowed by a rule (the owner's list of 11-08, agent/link-guard.js).
-  const link = command && !mcp && !input?.press ? linkRisk(name, String(input?.command ?? ""), root) : null;
+  const link = command && !mcp && !input?.press ? linkRisk(name, String(input?.command ?? ""), root, { shell }) : null;
   if (mode === "auto" && !git && !link) return { verdict: "run" };
   // A dashboard's button pressed by an agent (`press`, HarnessV4_AgentsSpace_Plan SA-D4) changes something: a press is
   // never read as a command that only reads.

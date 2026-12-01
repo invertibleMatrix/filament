@@ -4846,13 +4846,14 @@ export function createAcpTurn(deps) {
     /**
      * What the agent's turn owes before the request ends, in Filament's words to it (AC6-1, AC6-4) — a graph task's
      * sub-agent that ended without its report is asked for it, once, as the loop's is; an agent whose turn holds a
-     * door is woken with what its sub-agents sent — or null: a turn that ended by itself alone owes more, never one stopped, cut, waiting for the
-     * client or whose plan was sent back.
+     * door is woken with what its sub-agents sent — or null: a turn that ended by itself alone owes more — one its agent
+     * ended at a call kept from running as a cancel of its own (`keptEnd`) among them —, never one stopped, cut, waiting
+     * for the client or whose plan was sent back.
      * @param {any} r
      * @returns {Promise<string | null>}
      */
     const owed = async (r) => {
-      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || r?.clientAction || r?.planBack || r?.stopReason !== "end_turn") return null;
+      if (forced || stopCtl.signal.aborted || clientAbort.signal.aborted || r?.clientAction || r?.planBack || (r?.stopReason !== "end_turn" && !r?.keptEnd)) return null;
       // What comes back after its compaction, where nothing took it yet, goes first with either prompt below, as with a
       // wake's: a prompt goes anyway, and the block would else wait for a turn after it — heard once that prompt reached
       // the agent (`wakeWent`).
@@ -6056,8 +6057,10 @@ export function createAcpTurn(deps) {
     // said.
     if (result.planBack) meta(null, `acp: stop reason cancelled — the person sent the plan back, and ${agentName}'s adapter ends its turn then`);
     // So did a turn its agent ended at a call kept from running, as a cancel of its own (Grok Build's, `keptEnd`), as one
-    // whose agent read the no and ended does: neither a cancel nor a failure.
+    // whose agent read the no and ended does: neither a cancel nor a failure. Its run and its record say it ended so
+    // (`endedAs`), the wire's own word kept in the record's note below.
     const keptEnd = result.keptEnd || null;
+    const endedAs = keptEnd ? "end_turn" : result.stopReason;
     const stopWords = action || stoppedBy || result.planBack ? null : keptEnd ? describeKeptEnd(keptEnd, agentName) : describeStopReason(result.stopReason, agentName, { harness: chatTurn });
     // When Filament may explain an unusual stop reason in the reply itself:
     //   • the turn FAILED (refusal, cancelled) — there is no answer to read, and most chat clients do not surface the
@@ -6198,7 +6201,7 @@ export function createAcpTurn(deps) {
     if (forks.said) rec.changes.push(forks.said);
     const turnCost = Math.round(((billed ?? 0) + launchedSpent() + forks.usd) * 1e6) / 1e6;
     await endRun(status, {
-      stopReason: result.stopReason || "end_turn",
+      stopReason: endedAs || "end_turn",
       inputTokens: inTokens,
       outputTokens: outTokens,
       childCostUsd: turnCost,
@@ -6303,7 +6306,7 @@ export function createAcpTurn(deps) {
           },
           ...(own ? { workMessages: own.work } : {}),
           // How the turn ended, for those who hear it finished before its record's facts say.
-          stopReason: result.stopReason || null,
+          stopReason: endedAs || null,
           replyText: col.text,
           outputChars: col.text.length,
           injectedIds: mem.prep.ids,
@@ -6392,7 +6395,7 @@ export function createAcpTurn(deps) {
         ...spend,
         contextUsed: ctx?.used ?? undefined,
         contextSize: ctx?.size ?? undefined,
-        stopReason: result.stopReason || "end_turn",
+        stopReason: endedAs || "end_turn",
         thinkingChars: col.thought.length,
         textChars: col.text.length,
         acp: acpBlock(result, { clientAction: action ? { kind: action.kind, tool: action.name, calls: actions.length } : undefined, stoppedBy }),

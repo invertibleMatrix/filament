@@ -81,11 +81,14 @@ export function resolveShell({ platform = process.platform, env = process.env, i
   if (platform === "win32") {
     const gitBash = findGitBash({ env, isFile });
     if (gitBash) return { kind: "git-bash", name: "Git Bash", file: gitBash };
-    return { kind: "cmd", name: "cmd.exe", file: win32.join(winEnv(env, "SYSTEMROOT") || "C:\\Windows", "System32", "cmd.exe") };
+    return cmdShell(env);
   }
   if (isFile("/bin/bash")) return { kind: "bash", name: "bash", file: "/bin/bash" };
   return { kind: "sh", name: "sh", file: "/bin/sh" };
 }
+
+/** Windows' cmd.exe, from its system folder. @param {Record<string, string | undefined>} env @returns {Shell} */
+const cmdShell = (env) => ({ kind: "cmd", name: "cmd.exe", file: win32.join(winEnv(env, "SYSTEMROOT") || "C:\\Windows", "System32", "cmd.exe") });
 
 /**
  * The PowerShell the `powershell` tool runs (TL-D4), on Windows only: pwsh when it is on the PATH, else Windows
@@ -108,6 +111,22 @@ export const POWERSHELL = (() => {
   const ps = resolvePowerShell();
   return ps ? Object.freeze(ps) : null;
 })();
+/**
+ * The shell a coding agent runs a command of the `bash` hand's in, where it is not that hand's own (turn-bridge.js
+ * LoopCall's `shell`: Grok Build's, acp/grok-shell.js): Git Bash or cmd.exe as this Windows has them; null where it may
+ * be any of them or a PowerShell (`any`), or is Git Bash on a Windows Filament finds none on. Left out, the hand's own
+ * (`SHELL`).
+ * @param {"git-bash" | "cmd" | "any" | undefined} shell
+ * @returns {Shell | null}
+ */
+export function callShell(shell) {
+  if (shell === undefined) return SHELL;
+  if (shell === "cmd") return SHELL.kind === "cmd" ? SHELL : cmdShell(process.env);
+  if (shell !== "git-bash") return null;
+  if (SHELL.kind === "git-bash") return SHELL;
+  const file = findGitBash();
+  return file ? { kind: "git-bash", name: "Git Bash", file } : null;
+}
 /** The Git Bash a stop scans with (TL-D3) — whichever shell ran the command, since any of them may have started bash. */
 const GIT_BASH = SHELL.kind === "git-bash" ? SHELL.file : null;
 
