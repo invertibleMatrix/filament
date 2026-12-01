@@ -3,7 +3,10 @@
 // ended, its process has STALL_GRACE_MS to end: what its teardown began to close — a server, a child process — takes
 // a moment. One still running past that is held by something the file left open — a server with a request still on
 // it, a socket, a timer, a child process — and would hold the whole run waiting on it with no end. What holds it is
-// named on its error output, the file fails, and its process ends.
+// named on its error output, a timer by where it was made, the file fails, and its process ends.
+import { createRequire, syncBuiltinESMExports } from "node:module";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { isMainThread } from "node:worker_threads";
 
 /** How long a file's process may run on once its tests have ended: FILAMENT_TEST_STALL_MS, where a test of this sets it. */
@@ -25,11 +28,82 @@ function leftOpen(before, now) {
   return left.join(", ");
 }
 
+/**
+ * The file's timers that may still run, each with its delay and where it was made: those fired or cleared are let go
+ * of as more are made (`room`). @type {Map<NodeJS.Timeout, { ms: number, repeats: boolean, made: Error }>}
+ */
+const made = new Map();
+/** How many timers `made` holds before the fired and cleared are let go of. */
+let room = 256;
+/** Whether a timer has fired for good, or was cleared: Node's own mark, which it has no public word for. @param {any} timer */
+const over = (timer) => timer._destroyed === true;
+
+/**
+ * `make` (setTimeout, setInterval), its timers kept in `made` with where they were made; what util.promisify reads off
+ * it, and its name, kept. @param {(...a: any[]) => NodeJS.Timeout} make @param {boolean} repeats
+ */
+function keptBy(make, repeats) {
+  /** @this {any} @param {any[]} a */
+  const own = function (...a) {
+    const timer = make.apply(this, a);
+    made.set(timer, { ms: Number(a[1]) || 0, repeats, made: new Error() });
+    if (made.size > room) {
+      for (const t of made.keys()) if (over(t)) made.delete(t);
+      room = Math.max(256, made.size * 2);
+    }
+    return timer;
+  };
+  for (const k of Object.getOwnPropertySymbols(make)) Object.defineProperty(own, k, /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(make, k)));
+  Object.defineProperty(own, "name", { value: make.name });
+  return own;
+}
+
+/** A stack frame's place: what its parentheses hold, else the frame. @param {string} frame */
+const placeOf = (frame) => /\(([^()]*)\)$/.exec(frame)?.[1] ?? frame;
+
+/**
+ * Where a timer was made: the frames of its stack outside Node's own and this file, three at most, each place's file
+ * from the project's folder — "connectStdio (src\adapters\tools\mcp-client.js:334:15) ← …". @param {Error} e
+ */
+function madeAt(e) {
+  const frames = String(e.stack)
+    .split("\n")
+    .slice(1)
+    .map((l) => l.trim().replace(/^at /, ""))
+    .filter((f) => {
+      const p = placeOf(f);
+      return !/^(node:|<anonymous>$|native$)/.test(p) && !p.startsWith(import.meta.url);
+    });
+  return (
+    frames
+      .slice(0, 3)
+      .map((f) => f.replace(/file:\/\/\/[^()\s]+?(?=:\d+:\d+\)?$)/, (url) => relative(process.cwd(), fileURLToPath(url))))
+      .join(" ← ") || "where no frame of the file's own was"
+  );
+}
+
+/** The file's timers that hold its process, a line each: its delay and where it was made. @returns {string[]} */
+function heldBy() {
+  const held = [...made].filter(([t]) => !over(t) && t.hasRef());
+  const lines = held.slice(0, 8).map(([, w]) => `${w.repeats ? "an interval" : "a timer"} of ${w.ms} ms, made at ${madeAt(w.made)}`);
+  if (held.length > 8) lines.push(`and ${held.length - 8} more`);
+  return lines;
+}
+
 // A file's own process alone, on its main thread: the runner marks each process it starts for a file, never itself.
 if (process.env.NODE_TEST_CONTEXT && isMainThread) {
   // The file's output reaches the runner through its two pipes: made now, they are what every file holds.
   void process.stdout;
   void process.stderr;
+  // Every timer the file makes, through the global or node:timers, is kept with where it was made: a stall names those
+  // holding it by that (node:timers/promises' own are counted, not named).
+  const timers = createRequire(import.meta.url)("node:timers");
+  for (const [name, repeats] of /** @type {const} */ ([["setTimeout", false], ["setInterval", true]])) {
+    const own = keptBy(globalThis[name], repeats);
+    globalThis[name] = /** @type {any} */ (own);
+    timers[name] = own;
+  }
+  syncBuiltinESMExports();
   const before = counted(process.getActiveResourcesInfo());
   const { after } = await import("node:test");
   // Registered ahead of the file's own: it runs once every test of the file has ended. Its clock holds nothing open,
@@ -37,7 +111,8 @@ if (process.env.NODE_TEST_CONTEXT && isMainThread) {
   after(() => {
     setTimeout(() => {
       const left = leftOpen(before, counted(process.getActiveResourcesInfo()));
-      process.stderr.write(`[stall] ${process.argv[1]} still ran ${STALL_GRACE_MS / 1000} s after its tests ended, held by ${left || "what it left open"}. Close it in the test's own teardown.\n`);
+      const where = heldBy().map((l) => `[stall]   ${l}\n`).join("");
+      process.stderr.write(`[stall] ${process.argv[1]} still ran ${STALL_GRACE_MS / 1000} s after its tests ended, held by ${left || "what it left open"}. Close it in the test's own teardown.\n${where}`);
       process.exit(1);
     }, STALL_GRACE_MS).unref();
   });

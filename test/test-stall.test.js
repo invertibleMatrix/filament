@@ -36,8 +36,8 @@ const runOf = (files) =>
 
 /** @type {Promise<any> | null} */
 let ran = null;
-/** One run of both fixtures, which both tests read. @returns {Promise<{ code: number | null, out: string, ms: number }>} */
-const both = () => (ran ||= runOf(["test/fixtures/stall/held.mjs", "test/fixtures/stall/closing.mjs"]));
+/** One run of the fixtures, which every test reads. @returns {Promise<{ code: number | null, out: string, ms: number }>} */
+const both = () => (ran ||= runOf(["test/fixtures/stall/held.mjs", "test/fixtures/stall/closing.mjs", "test/fixtures/stall/timer.mjs"]));
 
 // (fails before: yes — `node --test` waited on a file whose fake server kept a request open with no end: npm test
 // stalled 8 minutes on agent-parity's relay test on 11-28, and a file like held.mjs held it until it was killed)
@@ -49,6 +49,21 @@ test("a file held open by a request it left ends a moment past its tests, naming
   assert.ok(said, r.out);
   assert.match(said, /held\.mjs still ran 1\.5 s after its tests ended, held by .*TCPSocketWrap.*\. Close it in the test's own teardown\.$/);
   assert.match(r.out, /✔ a request left open on a fake server/, "its test itself passed: the file fails for what it left");
+});
+
+// (fails before: yes — a stall said "held by Timeout" and no more: mcp-client.test.js's of 12-01, seen in two runs of
+// five, named neither the timer nor its maker)
+test("a file held by timers it left names where each was made, through the global and node:timers alike", { timeout: RUN_BOUND_MS + 30_000 }, async () => {
+  const r = await both();
+  const lines = r.out.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.startsWith("[stall] ") && l.includes("timer.mjs"));
+  assert.ok(at >= 0, r.out);
+  assert.match(lines[at], /timer\.mjs still ran 1\.5 s after its tests ended, held by 2 Timeout\. Close it in the test's own teardown\.$/);
+  assert.deepEqual(
+    lines.slice(at + 1, at + 3).map((l) => l.replace(/\\/g, "/")),
+    ["[stall]   an interval of 60000 ms, made at TestContext.<anonymous> (test/fixtures/stall/timer.mjs:7:3)", "[stall]   a timer of 120000 ms, made at TestContext.<anonymous> (test/fixtures/stall/timer.mjs:8:3)"],
+    r.out,
+  );
 });
 
 // (fails before: no — held: a file whose process ends by itself a moment after its tests, as one still closing what
