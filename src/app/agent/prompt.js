@@ -686,6 +686,12 @@
 // tools load on demand is named on its line without how many tools it has (`doorLines`), so its line holds as it is
 // connected anew; a core server some of whose tools are past what the request's provider takes is named there too,
 // beside its line of those declared (`tools`). The door finds and loads every tool whole under its own name.
+//
+// Version 132 (the owner's design of 11-30, left-bar-limits-and-threads v2, card 8: "Thread or sub-agent? The rule for
+// the agent's prompt"): where the chat's agent has the thread tool and the agent tool, its tools section says when a
+// sub-agent and when a thread (`threadOrAgent`), and a coding agent reads the same words in a block of their own beside them
+// (agent-context.js `threadBlock`). The thread tool's text says it for a workstream, its brief what it sends back and
+// when.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -695,7 +701,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 131;
+export const PROMPT_VERSION = 132;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";
@@ -930,6 +936,11 @@ export const PROMPT = Object.freeze({
   // Where the session names saved agents its agent may ask (HarnessV4_Tasks E15 step 3): what an answer is worth, after
   // the agent tool's line. The tool's own text lists who they are; `askFirst` says when to ask one.
   agentAsk: "A saved agent you ask sees of this session only what its card says — by default nothing, so that its view is its own — and does what its card's level allows, as the agent tool names it: it reads only, runs things in its own copy and keeps nothing, or edits in its own copy, where what it changed waits to be applied. It prepares a decision; it does not stand in for the developer's yes: where their rules or the permission mode ask for their word, you still ask them. Weigh the answer, say in your reply what you decided and where you differed, and go on. The developer sees each answer as a card and may overrule it: their words then reach you as a message and stand over the advice.",
+  // Where the chat's agent has the thread tool and the agent tool (version 132, the owner's design of 11-30, its words):
+  // when a sub-agent, when a thread — the loop's tools section, and a coding agent's block beside the two tools
+  // (agent-context.js `threadBlock`).
+  threadOrAgent:
+    "Thread or sub-agent. Use a sub-agent (agent) for a bounded job that ends in one answer: a review, a search, one build step. Use a thread (thread) for a workstream: work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way. Give each thread its own files, its own branch, and a brief that says what to send back. Start only as many as you can keep track of.",
   // A coding agent's own chat given Filament's agent tool (HarnessV4_Tasks E12 step 2, E15 step 3): what stands in its
   // session beside the tool's text — `coderAgentModel` says what a launch runs on, the agent's own model last (the
   // owner's of 11-06). `agentAsk` stands between it and the rules where the session names saved agents.
@@ -1304,6 +1315,7 @@ export function systemPromptFor({ root, delegateRead, toolsOff = [], web = null,
       !off.has("agent") && !lead && PROMPT.agentRecipes,
       !off.has("agent") && !lead && !subagent && !parallel && PROMPT.parallelOff,
       asksOn && PROMPT.agentAsk,
+      !off.has("thread") && !off.has("agent") && !lead && !subagent && !worker && PROMPT.threadOrAgent,
       delegateRead && !off.has("delegate_read") && PROMPT.delegateRead,
       fetchOn && PROMPT.webFetch,
       searchOn && (fetchOn ? PROMPT.webSearch : PROMPT.webSearchAlone),

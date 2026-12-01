@@ -29,7 +29,20 @@ import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 describe("the prompt's sections", () => {
   const ENV = "# Environment\nCaptured when this session started: …";
   test("the version: 10 gave the prompt its sections and the Environment, 11 the tools at Claude Code's level, 12 a team's lead and its workers, 13 the lead's watch, messages and corrections and the developer's answer to a worker, 14 how a lead's orders reach the work, 15 the task graph's section, 16 its sub-agents' tasks and their report, 17 a lead's graph, its workers' and its reviewers' report lines, 18 a failed graph task sent back to its last worker, 19 a saved agent's card, 23 a sub-agent the developer launched waits for their answer, 24 a lead that reads along with its workers, 25 its answer to a worker that waits for the developer's, 26 a team that briefs, checks and answers as a real team does, 27 a lead that looks when something is new, workers that ask it and plans it reviews, 28 a coding agent's third read of a worker it leads, its brief and reports whole, 29 a team that works as engineers with a senior lead: a lead that plans the whole work first, and every worker that may ask it, 30 a lead that reads what its workers say and do, never what they think, 31 a lead that may launch a brief as two or three attempts at once, 32 a model that takes no tools told why it has none (HarnessV4_Tasks E4), 33 a task's check Filament runs itself (HarnessV3-TaskGraph-v2 V2-1), 39 a saved agent that starts apart and the context window, 40 a crew's models as an order (U13-D12)", () => {
-    assert.equal(PROMPT_VERSION, 131);
+    assert.equal(PROMPT_VERSION, 132);
+  });
+
+  // (fails before: yes — no word on when a thread and when a sub-agent; the owner's design of 11-30, card 8)
+  test("the main agent with the thread tool reads when a thread and when a sub-agent; a sub-agent, a lead, a worker and a chat without the tool do not", () => {
+    const p = systemPromptFor({ root: "R", delegateRead: false });
+    assert.ok(p.includes(PROMPT.threadOrAgent));
+    assert.equal(PROMPT.threadOrAgent, "Thread or sub-agent. Use a sub-agent (agent) for a bounded job that ends in one answer: a review, a search, one build step. Use a thread (thread) for a workstream: work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way. Give each thread its own files, its own branch, and a brief that says what to send back. Start only as many as you can keep track of.");
+    assert.ok(!PROMPT.threadOrAgent.includes("—"), "a coding agent reads the same words: no em dash (the owner's tool plan of 11-08)");
+    assert.ok(p.indexOf(PROMPT.threadOrAgent) > p.indexOf(PROMPT.agentRecipes), "after the agent tool's lines");
+    assert.ok(!systemPromptFor({ root: "R", delegateRead: false, toolsOff: ["thread"] }).includes(PROMPT.threadOrAgent), "the tool switched off or not offered");
+    assert.ok(!systemPromptFor({ root: "R", delegateRead: false, toolsOff: ["agent"] }).includes(PROMPT.threadOrAgent), "nor where the agent tool it names is off");
+    assert.ok(!systemPromptFor({ root: "R", delegateRead: false, toolsOff: SUBAGENT_OFF, subagent: true }).includes(PROMPT.threadOrAgent));
+    assert.ok(!systemPromptFor({ root: "R", delegateRead: false, lead: { name: "T", persona: "" } }).includes(PROMPT.threadOrAgent));
   });
 
   // (fails before: the prompt was one run of sentences — nothing on how to work, git safety, secrets, injected text)

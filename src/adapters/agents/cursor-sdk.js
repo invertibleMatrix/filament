@@ -23,7 +23,7 @@ import { MODE_ALIASES } from "./acp/configure.js";
 import { flattenMessages } from "../../core/wire/flatten.js";
 import { SETTINGS_UNREAD } from "../../core/redact.js";
 import { composePrompt, countTaken, told } from "./acp/prompt.js";
-import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
 import { compactionOf, earlierTriesOf, moveFor, seenOf } from "./compactions.js";
 import { idleDropOp, idleStep } from "./idle.js";
 import { conversationKey } from "../../core/conversation.js";
@@ -1501,7 +1501,7 @@ export class CursorSdkBridge extends TurnBridge {
     conv.given = stateOf(conv.given);
     // A lead's envelope tool goes with its team's (HarnessV4_Envelopes_Plan EN3); Filament's ask, where it is served the
     // agent in place of Cursor's own (`CURSOR_OWN_ASK`), with its rule.
-    const has = givenTools({ graph: graphGiven, launch: launchGiven, team: !!turn.toolsAt?.team && !!own[ENVELOPES_TOOL], skills: !!own[SKILLS_TOOL], ask: !!own[SERVED_ASK_TOOL], artifact: !!own[ARTIFACT_TOOL_NAME] });
+    const has = givenTools({ graph: graphGiven, launch: launchGiven, team: !!turn.toolsAt?.team && !!own[ENVELOPES_TOOL], skills: !!own[SKILLS_TOOL], ask: !!own[SERVED_ASK_TOOL], artifact: !!own[ARTIFACT_TOOL_NAME], thread: !!own[THREAD_TOOL_NAME] });
     const standing = standingFor(context, has, ownHeld);
     const recall = promptFor(context, has, seeded);
     const update = context ? contextUpdate(conv.given, standing) : null;

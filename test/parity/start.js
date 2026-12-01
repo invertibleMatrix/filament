@@ -171,6 +171,7 @@ export const probes = (stage) => ({
   "SS-27": { step: "subagent", marker: SUB_LOOP },
   "SS-28": { step: "open", marker: "Not offered in this session" },
   "SS-29": { step: "read-only", marker: "This chat runs in Read-only mode" },
+  "SS-30": { step: "open", marker: "Thread or sub-agent. Use a sub-agent (agent) for a bounded job" },
   // Each skill has one loader (k4): Filament's skill tool for the chat's skills, the agent's own for what its own program
   // loads. The skill planted in Claude Code's own folder is Filament's to list for every agent but Claude Code, whose
   // Skill loads it — and stays, as it loads the skills built into its program, which Filament cannot — the two told apart.

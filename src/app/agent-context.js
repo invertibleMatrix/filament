@@ -8,7 +8,7 @@
 // (HarnessV4_Git_Plan GW-D72); what of its services the chat's project uses, where a connector says (the owner's word
 // of 10-26); the chat's skills, where its session has Filament's skill tool (HarnessV4_Skills_Plan S1-2). The bridges hand them over, each through the agent's own channel
 // (adapters/agents/context.js).
-import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL } from "../adapters/agents/context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME } from "../adapters/agents/context.js";
 import { pluginLine, skillLines } from "./agent/skills.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { liftMemoryBlocks, memoryBlock } from "../services/memory/brain.js";
@@ -162,6 +162,17 @@ export const ownArtifactsBlock = (own) => ({ id: OWN_ARTIFACTS_BLOCK, text: `<fi
 ${ownArtifactsRule(own)}
 </filament-context>`, gone: OWN_ARTIFACTS_GONE, tool: ARTIFACT_TOOL_NAME });
 
+const THREAD_BLOCK = "threads";
+const THREAD_GONE = "Filament's words on when a thread and when a sub-agent no longer stand in this session.";
+/**
+ * When a sub-agent and when a thread, the loop's words (`threadOrAgent`, version 132), for a main agent its session
+ * lists the thread tool and the agent tool in (context.js `givenTools`, `standingFor`).
+ * @returns {ContextBlock}
+ */
+export const threadBlock = () => ({ id: THREAD_BLOCK, text: `<filament-context kind="${THREAD_BLOCK}">
+${PROMPT.threadOrAgent}
+</filament-context>`, gone: THREAD_GONE, tool: THREAD_TOOL_NAME });
+
 /**
  * The agent's own timer its working rules name (TL-09), for its seat: where Filament's come_back stands in for it — a
  * main agent given Filament's agent tool in a chat of the person's, as come_back is offered (agent-tools.js `comesBack`)
@@ -303,7 +314,8 @@ function goneOf(kind) {
  * AC6-3). `role`: a sub-agent's, a worker's or a lead's part (agent-worker.js, agent-lead.js), first; `roleGone`, the
  * words for its going where the session goes on without it (a lead's). `launch`: what the session offers its agent of
  * Filament's sub-agents — the words stand while the session has the agent tool, and say its going once nothing is
- * offered. `parallel`: Parallelize tasks is on (the owner's of 11-09) — its block stands beside the graph's where the
+ * offered; a main agent's (`work` main) when a thread and when a sub-agent stands while it has the thread tool and
+ * the agent tool (`threadBlock`). `parallel`: Parallelize tasks is on (the owner's of 11-09) — its block stands beside the graph's where the
  * session has the graph and Filament's agent tool, never a lead's. Off, the block says the hold on the person's card
  * wherever the session has Filament's agent tool, graph or none (the owner's of 11-14); a flip says it again whole.
  * `moved`: the chat moved to another place since its agent's last turn (core/move-note.js), said with this prompt.
@@ -359,6 +371,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   if (graph && parallel && launch && !lead) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_TEXT}\n</filament-context>`, gone: PARALLEL_GONE, tool: GRAPH_TOOL });
   else if (!parallel && launch && !lead) standing.push({ id: PARALLEL_BLOCK, text: `<filament-context kind="parallel">\n${CODER_PARALLEL_OFF_TEXT}\n</filament-context>`, gone: PARALLEL_OFF_GONE, tool: LAUNCH_TOOL });
   if (launch) standing.push({ id: LAUNCH_BLOCK, text: launchWords({ ...launch, held: false }), held: launchWords({ ...launch, held: true }), gone: LAUNCH_GONE, tool: LAUNCH_TOOL });
+  if (work === "main") standing.push(threadBlock());
   if (trailer) standing.push({ id: TRAILER_BLOCK, text: CODER_TRAILER_TEXT, gone: TRAILER_GONE });
   const uses = usesBlock(servers);
   if (uses) standing.push(uses);

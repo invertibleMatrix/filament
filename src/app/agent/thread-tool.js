@@ -21,17 +21,18 @@ export const THREAD_TOOL = Object.freeze({
   name: THREAD,
   description:
     "Start a chat of its own linked to this one, for work that should stand apart and keep its own record: an advisor that reviews what you send it and remembers every earlier review, a worker that owns a part on another model, a project of its own in another folder. " +
-    "Its first message is your brief (brief): say who leads, what it does, and when it writes back. The two of you write each other letters with Filament's envelope tool, no tag needed; the person sees both chats and may write in either. " +
+    "Its first message is your brief (brief): say who leads, what it does, and what it sends back and when. The two of you write each other letters with Filament's envelope tool, no tag needed; the person sees both chats and may write in either. " +
     "model, provider and effort pick what it runs on, as you would say them; left out, this chat's model. " +
     "It works on a branch of its own, in a git worktree made from this folder's last commit, so two threads never edit the same files and what is not committed here is not there; one that may only read works in this folder as it is. folder runs it in another folder, or in this one itself to share its files. " +
     "notify sends its first finished reply back to you as a letter; otherwise nothing comes back unless it writes. " +
-    `Not for a quick piece of work you would wait for (agent), nor for a large job a team does (team). At most ${THREAD_LIMITS.perMessage} threads per message of the person's.`,
+    "For a workstream (work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way), not for a bounded job that ends in one answer (agent: a review, a search, one build step), nor for a large job a team does (team). " +
+    `Start only as many as you can keep track of, ${THREAD_LIMITS.perMessage} per message of the person's at most.`,
   input_schema: {
     type: "object",
     required: ["brief"],
     properties: {
       title: { type: "string", description: `Its name in the left bar, ${THREAD_LIMITS.title} characters at most. Left out: the brief's first line.` },
-      brief: { type: "string", description: `Its first message, your words: its role, its task, who leads, when it writes back. ${THREAD_LIMITS.brief} characters at most.` },
+      brief: { type: "string", description: `Its first message, your words: its role, its task, who leads, what it sends back and when. ${THREAD_LIMITS.brief} characters at most.` },
       model: { type: "string", description: "The model it runs on, as you'd say it. Left out: this chat's model." },
       provider: { type: "string", description: "Who serves that model (a provider or a coding agent), where several do." },
       effort: { type: "string", enum: [...SUBAGENT_EFFORTS], description: "How hard it thinks (the highest level its model takes at or below it); model: its model's own." },

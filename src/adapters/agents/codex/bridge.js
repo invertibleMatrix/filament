@@ -2311,7 +2311,7 @@ export class CodexBridge extends TurnBridge {
     const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape, split: null } : null;
     const doored = async (/** @type {import("../../../core/ports.js").McpDoor | null | undefined} */ d) => (context && d ? doorBlocks(await this.toolDoorFor(d).catch(() => null)) : []);
     const ownBlocks = (/** @type {readonly string[]} */ named) => (context ? [...modeBlocks(sessionMode()), ...toolsOffBlocks(named), ...addedBlocks(turn.toolsAt?.dirs || [])] : []);
-    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted }), ownHeld), ...ownBlocks(offNamed), ...(await doored(door))];
+    const opening = [...standingFor(context, givenTools({ graph: wantMcp && graphWanted, launch: wantMcp && !!launchWanted, skills: wantMcp && skillsWanted, thread: wantMcp && threadWanted }), ownHeld), ...ownBlocks(offNamed), ...(await doored(door))];
     const readsBy = switched === "read-only" && process.platform === "win32" ? READS_ON_WINDOWS : "";
     const devText = [sysText, standingText(opening), readsBy].filter(Boolean).join("\n\n");
     const settings = { approvalPolicy: want.approvalPolicy, sandbox: want.sandbox, ...(sel.model ? { model: sel.model } : {}), ...(devText ? { developerInstructions: devText } : {}) };
@@ -2535,7 +2535,7 @@ export class CodexBridge extends TurnBridge {
     // read as it started.
     ownRead(conv.given, context, started ? "new" : opened ? "load" : null);
     readingFor(conv, context);
-    const has = givenTools({ graph: conv?.toolsGraph === true, launch: !!conv?.toolsLaunch, team: conv?.toolsTeam === true, skills: conv?.toolsSkills === true });
+    const has = givenTools({ graph: conv?.toolsGraph === true, launch: !!conv?.toolsLaunch, team: conv?.toolsTeam === true, skills: conv?.toolsSkills === true, thread: conv?.toolsThread === true });
     // In the words for its own sub-agents as the thread holds them, on or off (`CODEX_OWN_AGENTS_OFF`).
     const standing = [...standingFor(context, has, ownOffIn(conv.opened), conv.given), ...ownBlocks(conv.toolsOffNamed || []), ...(await doored(conv.toolsDoor))];
     const update = context ? contextUpdate(conv.given, standing) : null;

@@ -1712,8 +1712,19 @@ export const asV116Tools = (set) => {
  * @param {string} text
  */
 export const asV116Prompt = (text) => {
-  const back = v120Words(text).split(V117_CLAUSE[0]).join(V117_CLAUSE[1]);
+  const back = v120Words(asV131Prompt(text, false)).split(V117_CLAUSE[0]).join(V117_CLAUSE[1]);
   assert.notEqual(back, text, "the prompt carries the agent's line as version 117 words it");
+  return back;
+};
+/**
+ * A system prompt as version 131 had it, before the main agent with the thread tool read when a thread and when a
+ * sub-agent (th-prompt, the owner's design of 11-30): its line taken out. It runs first of all; where `must`, it must
+ * move something.
+ * @param {string} text @param {boolean} [must]
+ */
+export const asV131Prompt = (text, must = true) => {
+  const back = text.split(`\n${PROMPT.threadOrAgent}`).join("");
+  if (must) assert.notEqual(back, text, "the prompt carries version 132's line on threads");
   return back;
 };
 /** The sentence version 118 gave the agent's graph section: a running task's checklist is its steps (the owner's of 11-11). */

@@ -87,7 +87,7 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
   test("the loop's working rules stand for a harness chat's agent, in its own prompt's lines; a part's and a lead's less what their seat says", () => {
     const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
     const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" });
-    assert.deepEqual(main.standing.map((b) => b.id), ["work"]);
+    assert.deepEqual(main.standing.map((b) => b.id), ["work", "threads"], "and when a thread, standing where its session lists the thread tool (version 132)");
     const text = main.standing[0].text;
     for (const line of [PROMPT.headWork, PROMPT.work, PROMPT.ambiguity, PROMPT.permission, PROMPT.steering, PROMPT.headContext, PROMPT.report]) assert.ok(text.includes(line), line.slice(0, 40));
     assert.match(text, /^<filament-context kind="work">\n# How you work\n/);
@@ -166,18 +166,18 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
     const env = "# Environment\nCaptured when this session started: Friday 2026-11-27, 10:00 (UTC, +00:00).";
     const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", trailer: true, care: true, environment: env, instructions: /** @type {any} */ ({ sections: [{ kind: "project", file: "AGENTS.md", text: "Rules." }] }) });
-    assert.deepEqual(main.standing.map((b) => b.id), ["work", "care", "commits", "environment", "instructions:project:AGENTS.md"], "care after the rules; the environment ahead of the instructions, as the loop's prompt has them");
+    assert.deepEqual(main.standing.map((b) => b.id), ["work", "care", "threads", "commits", "environment", "instructions:project:AGENTS.md"], "care after the rules; the environment ahead of the instructions, as the loop's prompt has them");
     const care = main.standing[1].text;
     assert.equal(care, `<filament-context kind="care">\n${PROMPT.headCare}\n${PROMPT.careLook}\n${PROMPT.careAsk}\n${PROMPT.care}\n</filament-context>`, "the loop's own lines: one source");
     assert.match(care, /never force-push/);
     assert.ok(!care.includes("Co-authored-by"), "Filament's co-author line is its own block");
-    assert.equal(main.standing[3].text, `<filament-context kind="environment">\n${env}\n</filament-context>`);
+    assert.equal(main.standing[4].text, `<filament-context kind="environment">\n${env}\n</filament-context>`);
     assert.match(String(main.standing[1].gone), /care with actions no longer stands/);
     const part = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "part", care: true });
     assert.ok(part.standing[1].text.includes(PROMPT.subagentCareAsk) && !part.standing[1].text.includes(PROMPT.careAsk), "a part does nothing hard to undo unless its task says to");
     const lead = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "lead", care: true });
     assert.ok(lead.standing[1].text.includes(PROMPT.leadCare), "a lead answers for its workers");
-    assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.map((b) => b.id), ["work"], "none where its own program gives them");
+    assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.map((b) => b.id), ["work", "threads"], "none where its own program gives them");
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, care: true }).standing, [], "none where the turn is no harness chat's");
   });
 

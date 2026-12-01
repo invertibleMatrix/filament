@@ -19,6 +19,9 @@ import { THREAD_SWITCHED_OFF, THREAD_TOOL, folderAskOf, folderVerdict, threadAsk
 import { BRIEF_END, BRIEF_HEAD, THREAD_LIMITS, threadBranch } from "../src/core/threads.js";
 import { agentModeOf } from "../src/app/engine.js";
 import { normalizeConfig } from "../src/services/config/store.js";
+import { agentContext } from "../src/app/agent-context.js";
+import { givenTools, standingFor } from "../src/adapters/agents/context.js";
+import { PROMPT } from "../src/app/agent/prompt.js";
 
 const root = mkdtempSync(join(tmpdir(), "filament-thread-tool-"));
 const here = join(root, "site");
@@ -175,13 +178,32 @@ describe("the thread tool", () => {
     assert.deepEqual(THREAD_TOOL.input_schema.required, ["brief"]);
     assert.deepEqual(Object.keys(THREAD_TOOL.input_schema.properties), ["title", "brief", "model", "provider", "effort", "folder", "notify"]);
     assert.match(THREAD_TOOL.description, /envelope tool, no tag needed/);
-    assert.match(THREAD_TOOL.description, new RegExp(`At most ${THREAD_LIMITS.perMessage} threads per message of the person's`));
+    // (fails before: yes — th-prompt: the words said it was not for a quick piece of work, and nothing of a workstream)
+    assert.match(THREAD_TOOL.description, / For a workstream \(work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way\), not for a bounded job that ends in one answer \(agent: a review, a search, one build step\), nor for a large job a team does \(team\)\. Start only as many as you can keep track of, 5 per message of the person's at most\.$/);
+    assert.match(THREAD_TOOL.description, /your brief \(brief\): say who leads, what it does, and what it sends back and when\./);
+    assert.equal(THREAD_LIMITS.perMessage, 5);
     assert.doesNotMatch(THREAD_TOOL.description, /—|--/, "a tool's words keep to plain punctuation");
     // (fails before: yes — version 120: the words had a folder that is no project yet wait for the person in every mode,
     // where Full access makes it unasked, and said nothing of another project's folder, which asks as a write there does;
     // and, before th-worktree, a thread shared this chat's files whatever it did)
     assert.match(THREAD_TOOL.description, / It works on a branch of its own, in a git worktree made from this folder's last commit, so two threads never edit the same files and what is not committed here is not there; one that may only read works in this folder as it is\. folder runs it in another folder, or in this one itself to share its files\. notify /);
     assert.equal(THREAD_TOOL.input_schema.properties.folder.description, "The whole path of the folder it works in. Left out: a git worktree of its own beside this chat's folder, on the branch thread/<its title>, or this chat's folder where it is in no git repository. This chat's own folder: its files as they are, shared with this chat. Another folder is judged as a write there would be; one that is no project yet, or is not there, asks the person first, Full access aside.");
+  });
+
+  // (fails before: yes — th-prompt: a coding agent read nothing of when a thread and when a sub-agent)
+  test("a coding agent's main seat reads when a thread and when a sub-agent, the loop's words, standing only where its session lists the thread tool and the agent tool", () => {
+    const ctx = (/** @type {any} */ o) => agentContext({ format: "anthropic", body: { model: "m", messages: [{ role: "user", content: "hi" }] }, graph: false, ...o });
+    const main = ctx({ work: "main" });
+    const block = main.standing.find((b) => b.id === "threads");
+    assert.ok(block);
+    assert.equal(block.text, `<filament-context kind="threads">\n${PROMPT.threadOrAgent}\n</filament-context>`);
+    assert.equal(block.tool, "thread");
+    assert.equal(block.gone, "Filament's words on when a thread and when a sub-agent no longer stand in this session.");
+    const given = (/** @type {boolean} */ thread, launch = true) => standingFor(main, givenTools({ graph: false, launch, thread })).some((b) => b.id === "threads");
+    assert.equal(given(true), true, "the thread tool given, and the agent tool");
+    assert.equal(given(false), false, "not given: no rule naming it");
+    assert.equal(given(true, false), false, "nor where the agent tool it names is not given");
+    for (const work of ["part", "lead", null]) assert.equal(ctx({ work }).standing.some((b) => b.id === "threads"), false, `not a ${work} seat's`);
   });
 
   // (fails before: yes — threads are new)

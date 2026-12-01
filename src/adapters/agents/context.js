@@ -91,6 +91,8 @@ export const SKILLS_TOOL = "skill";
 export const SERVED_ASK_TOOL = "ask";
 /** Filament's artifact tool: what an agent's own kind of lasting output gives way to stands where the session was given it (TL-11). */
 export const ARTIFACT_TOOL_NAME = "artifact";
+/** Filament's thread tool (app/agent/thread-tool.js): when a thread and when a sub-agent stands where the session was given it and the agent tool. */
+export const THREAD_TOOL_NAME = "thread";
 
 /**
  * The words ahead of the standing context: whose it is, how to read its blocks, and that the person's messages are the
@@ -185,12 +187,12 @@ export function readAgain(conv, moment) {
 /**
  * Whether a session was given the Filament tool a block is about: the task graph's, a plain chat's agent tool, the
  * envelope tool — a plain chat's or a team's lead's (`team`) —, the skill tool, Filament's ask served in place of the
- * agent's own, or the artifact tool.
- * @param {{ graph: boolean, launch: boolean, team?: boolean, skills?: boolean, ask?: boolean, artifact?: boolean }} has
+ * agent's own, the artifact tool, or the thread tool beside the agent tool (the words on when each, which name both).
+ * @param {{ graph: boolean, launch: boolean, team?: boolean, skills?: boolean, ask?: boolean, artifact?: boolean, thread?: boolean }} has
  * @returns {(tool: string) => boolean}
  */
 export const givenTools = (has) => (tool) =>
-  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch || has.team === true : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : false;
+  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch || has.team === true : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : tool === THREAD_TOOL_NAME ? has.thread === true && has.launch : false;
 
 /**
  * The standing blocks a session takes: one about a Filament tool stands only where the session was given the tool, in

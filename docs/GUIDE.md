@@ -7629,6 +7629,11 @@ a project in another folder. Such a chat is a **thread** — not an agent's thre
 and is gone, but a chat of its own in the left bar, which you open, read and write in as any other. Your agent starts
 one with its `thread` tool: a brief, and where it likes a title, a model (and who serves it), an effort and a folder.
 
+- **When a thread, when a sub-agent.** Where your chat's agent has this tool and the agent tool, it reads the rule on
+  every engine — in its prompt on Filament's own loop, beside its tools on a coding agent: a sub-agent for a bounded
+  job that ends in one answer (a review, a search, one build step); a thread for a workstream, work that needs its own
+  sub-agents, your chat's full permissions, its own model, many steps, or your attention along the way; each thread
+  its own files, its own branch, and a brief that says what to send back; only as many as it can keep track of.
 - **Its first message is the brief**, your agent's words, drawn as a card — *Brief from* and the way to your chat —
   never as your message. The thread's agent is told so, that the two chats are linked, and that your word comes before
   the brief's. Nothing of a brief is read as yours: a chat command in it runs nothing, and memory files none of it as

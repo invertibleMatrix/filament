@@ -15,6 +15,7 @@ import { startTwoMachines } from "./helpers/two-machines.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { BRIEF_HEAD } from "../src/core/threads.js";
+import { PROMPT } from "../src/app/agent/prompt.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 
@@ -28,9 +29,11 @@ const resultsOf = (m) =>
 
 /**
  * Each call the model behind the chats took: its first message's words, its newest's, the tools it was offered by
- * name, and the results it was handed.
- * @typedef {{ first: string, last: string, tools: string[], results: string[] }} Call
+ * name, the results it was handed, and its system prompt.
+ * @typedef {{ first: string, last: string, tools: string[], results: string[], system: string }} Call
  */
+/** A request's system prompt, whatever its shape. @param {any} s */
+const systemOf = (s) => (typeof s === "string" ? s : (Array.isArray(s) ? s : []).map((/** @type {any} */ b) => b?.text ?? "").join("\n"));
 /**
  * A model on its calls: `HELPER CHECK` in a first message is a sub-agent's, answered at once; `LAUNCH A HELPER` launches
  * one and waits for its report; `START A THREAD` calls the thread tool with a brief — `IN <folder>` there, `ON <model> IN
@@ -43,7 +46,7 @@ const brainOn = (calls) => async (/** @type {any} */ call) => {
   if (call.kind !== "anthropic") return undefined;
   if (!call.body?.tools?.length) return anthropicReply("A title", { model: "m-1" });
   const msgs = call.body.messages || [];
-  const c = { first: textOf(msgs[0]), last: textOf(msgs.at(-1)), tools: call.body.tools.map((/** @type {any} */ t) => String(t.name)), results: resultsOf(msgs.at(-1)) };
+  const c = { first: textOf(msgs[0]), last: textOf(msgs.at(-1)), tools: call.body.tools.map((/** @type {any} */ t) => String(t.name)), results: resultsOf(msgs.at(-1)), system: systemOf(call.body.system) };
   calls.push(c);
   /** @param {string} name @param {any} input */
   const use = (name, input) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: `tu_${calls.length}`, name, input }] });
@@ -90,12 +93,14 @@ describe("the thread tool in a running Filament: the loop's agent", () => {
     assert.equal(r.status, 200, await r.clone().text());
     return r.json();
   };
-  /** The tools the newest call whose newest message says `words` was offered. @param {string} words */
-  const offered = (words) => {
+  /** The newest call whose newest message says `words`. @param {string} words */
+  const callFor = (words) => {
     const c = calls.findLast((x) => x.last.includes(words));
     assert.ok(c, `a call for ${words}`);
-    return c.tools;
+    return c;
   };
+  /** The tools the newest call whose newest message says `words` was offered. @param {string} words */
+  const offered = (words) => callFor(words).tools;
   before(async () => {
     up = await fakeUpstream(brainOn(calls));
     shim = await startApp({
@@ -119,6 +124,8 @@ describe("the thread tool in a running Filament: the loop's agent", () => {
     const tools = offered("OFFER plain");
     assert.ok(tools.includes("thread"), tools.join(", "));
     assert.ok(tools.includes("team"), "where the team tool is offered");
+    // (fails before: yes — th-prompt: nothing said when a thread and when a sub-agent)
+    assert.ok(callFor("OFFER plain").system.includes(PROMPT.threadOrAgent), "its prompt says when a thread, when a sub-agent");
   });
 
   // (fails before: no — a guard: no chat had the tool; it fails once the switch is not read)
@@ -128,6 +135,7 @@ describe("the thread tool in a running Filament: the loop's agent", () => {
     const tools = offered("OFFER switched off");
     assert.ok(!tools.includes("thread"), tools.join(", "));
     assert.ok(tools.includes("team"), tools.join(", "));
+    assert.ok(!callFor("OFFER switched off").system.includes(PROMPT.threadOrAgent), "nor its rule");
   });
 
   // (fails before: no — a guard: the tool is new, so a team's chat could not have it; it fails once the gate leaves the kind out)
@@ -136,6 +144,7 @@ describe("the thread tool in a running Filament: the loop's agent", () => {
     const team = /** @type {any} */ (shim.app).sessions.create({ cwd: root, model: "m-1", kind: "team", beside: main, title: "BugHunters: a hunt" });
     await turn(String(team.id), "OFFER team chat");
     assert.ok(!offered("OFFER team chat").includes("thread"));
+    assert.ok(!callFor("OFFER team chat").system.includes(PROMPT.threadOrAgent));
   });
 
   // (fails before: no — a guard, as above: a sub-agent's set must leave it out)
@@ -434,6 +443,10 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
   const project = join(root, "project");
   /** The session methods the fake agent is sent. */
   const sentTo = join(root, "acp-calls.jsonl");
+  /** What its prompts said. */
+  const seenAt = join(root, "acp-seen.jsonl");
+  /** The words of each prompt the fake agent was sent, in order. */
+  const prompts = () => (existsSync(seenAt) ? readFileSync(seenAt, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((s) => s.what === "prompt").map((s) => String(s.text));
   const S = (/** @type {string} */ id) => `/api/sessions/${encodeURIComponent(id)}`;
   before(async () => {
     mkdirSync(project);
@@ -443,7 +456,7 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
       configure: (cfg) => {
         cfg.upstreams = [
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
-          { id: "coder", name: "coder", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: sentTo, FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "resume", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: project, permissions: "allow-all", hints: false } },
+          { id: "coder", name: "coder", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: sentTo, FAKE_ACP_SEEN: seenAt, FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "resume", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: project, permissions: "allow-all", hints: false } },
           { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl") }, cwdDefault: project, permissions: "allow-all" } },
         ];
         cfg.routes = [
@@ -492,10 +505,17 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
     const names = await listedAt(String(opened.mcpUrl));
     assert.ok(names.includes("thread"), names.join(", "));
     assert.ok(names.includes("team"), "as the team tool is");
+    // (fails before: yes — th-prompt: a coding agent read nothing of when a thread and when a sub-agent)
+    const rule = `<filament-context kind="threads">\n${PROMPT.threadOrAgent}\n</filament-context>`;
+    assert.ok(prompts().at(-1)?.includes(rule), "the rule stands beside the tool, as the loop's prompt says it");
     const r = await shim.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: false } } } } });
     assert.equal(r.status, 200, await r.clone().text());
     const before = opens().length;
+    const saidBefore = prompts().length;
     await turn(id, "again");
+    const told = prompts().slice(saidBefore).join("\n");
+    assert.ok(!told.includes(rule), told);
+    assert.equal(told.split("Filament's words on when a thread and when a sub-agent no longer stand in this session.").length, 2, "its going is said once");
     assert.equal(opens().length, before + 1, "opened again");
     const reopened = opens().at(-1);
     assert.match(String(reopened?.method), /^session\/(resume|load)$/);
