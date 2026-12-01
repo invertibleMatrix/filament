@@ -3509,7 +3509,7 @@ it; the window that runs out at this pace before its reset; Codex's reset credit
 the plan is spent; Claude's extra usage. Under the cards, **Plans that don't report limits** lists the other
 accounts, each saying why it shows no window, with **Check now** or **Sign in**; accounts turned off are named in one
 line, their switches staying in Settings › Coding agents. Beside them, **Spending now** lists Now's chats and their
-agents under the account each runs on, each marked lead, thread or agent (pressing one opens it), and **Resets** the resets ahead across every
+agents under the account each runs on, each marked lead (its agents or threads at work), thread or agent (pressing one opens it), and **Resets** the resets ahead across every
 account, a spent one dotted. As the page opens, each card's account read more than ten minutes ago is checked once, quietly;
 **Check all** by the title checks every account, ↻ on a card checks that one, **Add account** adds another account
 of an agent, and a card's ⋯ holds Sign in again, Turn off, Rename and Remove, as on Settings › Coding agents, which

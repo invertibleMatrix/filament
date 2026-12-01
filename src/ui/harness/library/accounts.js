@@ -39,8 +39,9 @@ import { ago } from "../widgets/kit.js";
 /** @typedef {import("../lib/makers.js").RanOn} RanOn */
 /**
  * One thing spending an account now: a chat at work or waiting for you, or an agent at work for one. `role`: a chat
- * another chat's agent started is a `thread` (lib/now.js `NowRow`'s `threadOf`); a chat whose agents work beside it is
- * their `lead`; a sub-agent an `agent`; "" for a chat alone. `row`: the Now row it opens.
+ * another chat's agent started is a `thread` (lib/now.js `NowRow`'s `threadOf`); a chat whose agents work beside it, or
+ * whose threads work or wait for you, is their `lead`; a sub-agent an `agent`; "" for a chat alone. `row`: the Now row
+ * it opens.
  * @typedef {{ key: string, title: string, on: RanOn, run: boolean, waits: boolean, role: "lead" | "thread" | "agent" | "", row: NowRow }} Spender
  */
 
@@ -153,11 +154,13 @@ export function spendersOf(groups, accounts) {
     list.push(s);
     out.set(upstream, list);
   };
-  for (const r of [...(groups?.needs || []), ...(groups?.works || [])]) {
-    if (r.space || r.stay) continue;
+  const going = [...(groups?.needs || []), ...(groups?.works || [])].filter((r) => !r.space && !r.stay);
+  // The chats whose threads are at work or wait for you: each leads them, as one whose agents work beside it does.
+  const leading = new Set(going.flatMap((r) => (!r.thread && r.threadOf ? [r.threadOf] : [])));
+  for (const r of going) {
     const waits = r.group === "needs";
     const agents = (r.under || []).filter((l) => l.thread && !l.waits && l.ranOn);
-    if (r.ranOn) put(r.ranOn.upstream, { key: r.key, title: r.title, on: r.ranOn, run: !waits, waits, role: r.thread ? "agent" : r.threadOf ? "thread" : agents.length ? "lead" : "", row: r });
+    if (r.ranOn) put(r.ranOn.upstream, { key: r.key, title: r.title, on: r.ranOn, run: !waits, waits, role: r.thread ? "agent" : r.threadOf ? "thread" : agents.length || leading.has(r.chain) ? "lead" : "", row: r });
     for (const l of agents) put(l.ranOn?.upstream, { key: `${r.key}/${l.key}`, title: l.name, on: /** @type {RanOn} */ (l.ranOn), run: true, waits: false, role: "agent", row: r });
   }
   return out;

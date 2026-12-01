@@ -219,6 +219,31 @@ test("Spending now marks a thread's chat a thread, its sub-agent still an agent,
   assert.match(textOf(one(body, "acl-side")), /Codex · Plus\|Pairing sheet UI\|thread · waits\|Owner gate on every path\|thread\|Reviewer · checks the gate\|agent\|Fix SSE reconnect/);
 });
 
+// (fails before: yes — a chat read "lead" only while its own sub-agents worked, so one leading threads alone had no role;
+// the owner's answer of 12-02: leading threads counts, as the design draws "Ship remote access v2")
+test("Spending now marks a chat whose threads work or wait a lead; a finished thread leads nothing", () => {
+  /** @param {string} id @param {string} chain @param {string} status @param {number} ago */
+  const turn = (id, chain, status, ago) => ({ id, kind: "coding-agent", status, startedAt: T - ago, endedAt: null, meta: { chain, model: "gpt-5.5", agentKey: "codex", upstream: "codex" } });
+  /** @type {Record<string, any>} */
+  const chats = {
+    c1: { title: "Ship remote access", project: "llmshim", when: T, unread: false, threads: ["t1"] },
+    t1: { title: "Owner gate on every path", project: "llmshim", when: T, unread: false, threadOf: "c1", threads: [] },
+    c2: { title: "Fix SSE reconnect", project: "llmshim", when: T, unread: false, threads: ["t2"] },
+    t2: { title: "Pairing sheet UI", project: "llmshim", when: T, unread: false, threadOf: "c2", threads: [] },
+  };
+  /** @param {any[]} runs */
+  const rolesOf = (runs) => {
+    const g = nowRows({ runs, folds: new Map(), threads: new Map(), chats: (c) => chats[c] || null, unread: new Set(), holders: new Map(), now: T });
+    return Object.fromEntries((spendersOf(g, new Set(["codex"])).get("codex") || []).map((s) => [s.title, s.role]));
+  };
+  assert.deepEqual(rolesOf([turn("r1", "c1", "running", MIN), turn("r2", "t1", "paused", 2 * MIN), turn("r3", "c2", "running", 3 * MIN)]), {
+    "Ship remote access": "lead",
+    "Owner gate on every path": "thread",
+    "Fix SSE reconnect": "",
+  }, "its thread waits for you: it leads; the other's thread runs nothing now, so it leads nothing");
+  assert.equal(rolesOf([turn("r1", "c1", "running", MIN), turn("r2", "t1", "running", 2 * MIN)])["Ship remote access"], "lead", "its thread at work");
+});
+
 // (fails before: yes — no page)
 test("the page: a card per account with windows, the plans that report none, the agents off, what spends each account and the resets", async () => {
   const { body, acts, opened } = open();
