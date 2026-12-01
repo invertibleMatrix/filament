@@ -1013,10 +1013,17 @@ const kindOf = (c) => (isMcpTool(c.name) ? (c.reads === true ? "read" : "mutate"
 export function createAgentPermits({ rules, modeNow, learned, confine = null, folder = null, onStray = null, grants = null, held = null, onHeld = null, reads = [], browserAllowed = null, browserTeam = null, look = null, acts = null, agentsDevice = false, grantsHold = null, alwaysRun = null, readsAs = null, ownFiled = null }) {
   /**
    * A read of exactly a part kept as a file for this chat's conversation (`ownFiled`): the one place in Filament's data
-   * folder another machine's agents' chat reads — a file named by its bytes' hash, never a folder, a search or a command.
+   * folder another machine's agents' chat reads — a file named by its bytes' hash, never a folder, a search or a command,
+   * and the rest of the read naming nothing else there.
    * @param {LoopCall} c @param {string} root
    */
-  const filedRead = (c, root) => !!ownFiled && c.name === "read" && typeof c.input?.path === "string" && !!c.input.path && ownFiled(resolve(root, c.input.path));
+  const filedRead = (c, root) =>
+    !!ownFiled &&
+    c.name === "read" &&
+    typeof c.input?.path === "string" &&
+    !!c.input.path &&
+    ownFiled(resolve(root, c.input.path)) &&
+    !filamentFolderNamed({ name: c.name, input: { ...c.input, path: "" } }, root);
   /**
    * What a request would do outside the worker's worktree (`strayOf`): its first call's that strays. Null where nothing
    * confines it or it all stays inside.

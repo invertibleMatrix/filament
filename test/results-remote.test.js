@@ -84,3 +84,18 @@ test("another machine's agents' chat reads the file a sound part was kept as, an
   // A chat that keeps nothing for it reads none of it, as before.
   assert.equal(createAgentPermits({ rules: [], modeNow: () => "edit", learned: null, agentsDevice: true }).judge([read(path)], proj).verdict, "refuse");
 });
+
+// (fails before: yes — a read whose `path` named the kept file passed the data folder's fence whole, whatever else it named)
+test("a read that names the kept file and another place in Filament's data folder is refused", async () => {
+  const key = await store.putFile(KEY, new Uint8Array([4, 5, 6]), "png");
+  assert.equal(store.filed(KEY, key), true);
+  const permits = createAgentPermits({ rules: [], modeNow: () => "edit", learned: null, agentsDevice: true, ownFiled: (p) => store.filed(KEY, p) });
+  const owner = join(data, "owner.key");
+  for (const input of [{ path: key, paths: [owner] }, { path: key, also: owner }]) {
+    const c = { name: "read", input };
+    assert.equal(permits.judge([c], proj).verdict, "refuse", JSON.stringify(input));
+    assert.equal(permits.allowed([c], proj).verdict, "refuse", `and a yes to ${JSON.stringify(input)}`);
+  }
+  // With nothing else named, the same read runs.
+  assert.equal(permits.judge([{ name: "read", input: { path: key, offset: 1, limit: 10 } }], proj).verdict, "run");
+});
