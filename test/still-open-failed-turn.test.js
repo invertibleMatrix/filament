@@ -9,7 +9,7 @@
 // it failed is no failed turn, and one that failed on every agent of its route says each.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -328,6 +328,13 @@ describe("through the app", () => {
           agent("slownew", { FAKE_ACP_SLOW_NEW_MS: "1500" }),
           // A backup gone at its start, as its session would open.
           agent("deadstart", { FAKE_ACP_NEW_CRASH: "1" }),
+          // Spent ones that act before the wall with no call of it said, each in its own way (the fake's `~writefirst`,
+          // `~termfirst`, `~ownfirst`, `~oddfirst`); and one whose session a fork weighs a note in while it waits at its
+          // gate, the fork's verdict never coming.
+          ...["spent21", "spent22", "spent23", "spent24"].map((id) => agent(id, spent)),
+          agent("spent25", { ...spent, FAKE_ACP_SPENT_GATE: join(folder, "spent25-gate"), FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_WEIGH_GATE: join(folder, "no-verdict") }),
+          // A spent one that sends a kind ACP's schema has, not drawn yet (the fake's `~planfirst`): no act.
+          agent("spent26", spent),
         ];
         cfg.routes = [
           { match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true },
@@ -358,6 +365,13 @@ describe("through the app", () => {
           { match: "sp/*", upstream: "spent17", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "slownew", upstreamModel: "{1}" }] },
           { match: "sa/*", upstream: "spent18", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "m8", upstreamModel: "streamerr-{1}" }] },
           { match: "sd/*", upstream: "spent20", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "deadstart", upstreamModel: "{1}" }] },
+          // Those that act unsaid before the wall, and the one a fork weighs a note in, each with a backup agent.
+          { match: "wr/*", upstream: "spent21", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "tm/*", upstream: "spent22", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "ow/*", upstream: "spent23", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "od/*", upstream: "spent24", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "wf/*", upstream: "spent25", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
+          { match: "pu/*", upstream: "spent26", upstreamModel: "{1}", enabled: true, fallbacks: [{ upstream: "served", upstreamModel: "{1}" }] },
           // Filament's loop on a provider's model this account may not use, its backup m.
           { match: "lf-*", upstream: "m2", upstreamModel: "refused-{model}", enabled: true, fallbacks: [{ upstream: "m", upstreamModel: "{model}" }] },
           // And one whose backup is out of reach; and one whose backup is another model at the same provider.
@@ -649,6 +663,88 @@ describe("through the app", () => {
     assert.ok(!promptsOf("served").some((p) => p.includes("callfirst-mark")), "the backup was never asked");
   });
 
+  /**
+   * A page's streamed turn whose agent acted before it failed, its words marked `mark`: it fails on that agent, which
+   * handed it on to no backup — none was asked. @param {Awaited<ReturnType<typeof streamed>>} t @param {string} upstream
+   * @param {string} mark
+   */
+  const keptFromBackup = async (t, upstream, mark) => {
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, upstream, t.text);
+    assert.equal(ofType(t.frames, "error").length, 1, t.text);
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    assert.deepEqual([run.filter((e) => e.type === "run-start").length, run.filter((e) => e.type === "handed-on").length], [1, 0], JSON.stringify(run.map((e) => e.type)));
+    assert.ok(!promptsOf("served").some((p) => p.includes(mark)), "the backup was never asked");
+  };
+  /** A new chat in the folder, on m-1. @param {Record<string, unknown>} [settings] */
+  const newChat = async (settings) => String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", ...(settings ? { settings } : {}) } })).json()).id);
+
+  // (fails before: yes — a write Filament served the agent was a note for the record, no act: with no call of it said,
+  // the turn went on to its backup, which would write again)
+  test("a page's streamed turn whose agent had Filament write a file before it failed, no call of it said, goes to no backup", async () => {
+    const t = await streamed(await newChat(), "wr/sonnet", { runEvents: true, content: "~writefirst then go on (writefirst-mark)" });
+    assert.equal(readFileSync(join(folder, "spent-wrote.txt"), "utf8"), "written before the wall\n", "the write was served");
+    await keptFromBackup(t, "spent21", "writefirst-mark");
+  });
+
+  // (fails before: yes — the same for a command Filament ran for the agent: a note, no act)
+  test("a page's streamed turn whose agent had Filament run a command before it failed, no call of it said, goes to no backup", async () => {
+    const t = await streamed(await newChat({ loop: { permissions: "auto" } }), "tm/sonnet", { runEvents: true, content: "~termfirst then go on (termfirst-mark)" });
+    await keptFromBackup(t, "spent22", "termfirst-mark");
+  });
+
+  // (fails before: yes — a call of Filament's own tools counted only once the agent's word of it came, so one its agent
+  // made before saying it, then failed, handed the turn on)
+  test("a page's streamed turn whose agent called Filament's own tool before it failed, ahead of any word of the call, goes to no backup", async () => {
+    const t = await streamed(await newChat(), "ow/sonnet", { runEvents: true, content: "~ownfirst then go on (ownfirst-mark)" });
+    await keptFromBackup(t, "spent23", "ownfirst-mark");
+  });
+
+  // (fails before: yes — an update of a kind Filament does not draw was a note for the record alone, though it may be
+  // the agent at work)
+  test("a page's streamed turn whose agent sent an update of a kind Filament does not know before it failed goes to no backup", async () => {
+    const t = await streamed(await newChat(), "od/sonnet", { runEvents: true, content: "~oddfirst then go on (oddfirst-mark)" });
+    await keptFromBackup(t, "spent24", "oddfirst-mark");
+  });
+
+  // (fails before: yes — the weigher's close at the hand-on stopped the fork and left the note aside, which no read
+  // takes: the backup never read it, and the run's end would have said it unread)
+  test("a note a fork weighs aside as the agent hands its turn on goes on to the backup, aside no more, which reads it", async () => {
+    const id = await newChat();
+    /** @type {(requestId: string) => void} */
+    let named = () => {};
+    const runId = new Promise((/** @type {(requestId: string) => void} */ r) => (named = r));
+    const turn = streamed(id, "wf/sonnet", { runEvents: true, content: "~weighfirst ~steerable go on", onFrame: (_f, requestId) => named(requestId) });
+    const run = await runId;
+    /** @returns {Promise<any[]>} */
+    const events = async () => (await (await shim.api(`/api/runs/${encodeURIComponent(run)}/events?since=0&limit=5000`)).json()).events;
+    await until(async () => (await events()).find((e) => e.type === "round-cache") || null, "the agent's model call, read from its cache");
+    const sent = await shim.api(`/api/runs/${encodeURIComponent(run)}/steer`, { method: "POST", body: { kind: "note", text: "look at lib/ too", from: "chat", weigh: true } });
+    assert.equal(sent.status, 200, await sent.clone().text());
+    const note = String((await sent.json()).message.id);
+    await until(async () => (await events()).find((e) => e.type === "steer-aside" && e.id === note && e.as === "weighing") || null, "the fork at work");
+    // Its plan's wall: the agent fails, nothing done, while the fork still weighs.
+    writeFileSync(join(folder, "spent25-gate"), "");
+    await until(async () => (await events()).find((e) => e.type === "steer-read" && (e.ids || []).includes(note)) || null, "the backup to read the note", { timeoutMs: 15_000 }).catch(async (e) => {
+      // A backup that never reads it works on: stopped, so its stream ends.
+      await shim.api(`/api/runs/${encodeURIComponent(run)}/steer`, { method: "POST", body: { kind: "stop", text: "", from: "harness" } });
+      await turn;
+      throw e;
+    });
+    const t = await turn;
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, "served", t.text);
+    assert.match(t.text, /heard:look at lib\/ too/, "the backup took the note into its turn");
+    const said = ofType(t.frames, "filament_run").map((x) => x.event);
+    const types = JSON.stringify(said.map((e) => e.type));
+    assert.deepEqual(said.filter((e) => e.type === "run-start").map((e) => e.meta?.upstream), ["spent25", "served"], types);
+    const handed = said.findIndex((e) => e.type === "handed-on");
+    const back = said.findIndex((e) => e.type === "steer-aside" && e.id === note && e.as === "straight");
+    assert.ok(handed >= 0 && back > handed, types);
+    assert.equal(said[back].why, "the turn went on to its route's next agent before its fork weighed it");
+    assert.ok(!said.some((e) => e.type === "steer-unread" && (e.ids || []).includes(note)), types);
+  });
+
   // (fails before: yes — a notice of the agent's own was an act, so its backup was never asked)
   test("a streamed turn whose agent said a notice before it failed still goes on to its backup", async () => {
     const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } })).json()).id);
@@ -659,6 +755,18 @@ describe("through the app", () => {
     assert.deepEqual(ofType(t.frames, "error"), [], t.text);
     const run = ofType(t.frames, "filament_run").map((x) => x.event);
     assert.equal(run.filter((e) => e.type === "handed-on").length, 1, JSON.stringify(run.map((e) => e.type)));
+  });
+
+  // (fails before: no — an undrawn kind was no act before; this holds that one ACP's schema has stays none now that a
+  // kind outside it is one: an agent that sends ACP's plan_update would otherwise never hand a turn on)
+  test("a streamed turn whose agent sent a kind ACP's schema has, not drawn yet, before it failed still goes on to its backup", async () => {
+    const t = await streamed(await newChat(), "pu/sonnet", { runEvents: true, content: "~planfirst then go on (planfirst-mark)" });
+    assert.equal(t.r.status, 200, t.text);
+    assert.equal((await shim.record(t.id))?.upstream, "served", t.text);
+    assert.deepEqual(ofType(t.frames, "error"), [], t.text);
+    const run = ofType(t.frames, "filament_run").map((x) => x.event);
+    assert.equal(run.filter((e) => e.type === "handed-on").length, 1, JSON.stringify(run.map((e) => e.type)));
+    assert.ok(promptsOf("served").some((p) => p.includes("planfirst-mark")), "the backup was asked");
   });
 
   // (fails before: no — a thought that went out began the reply's message, before as now: this holds it)

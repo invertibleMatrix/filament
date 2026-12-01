@@ -173,7 +173,9 @@ export function coderSteerGate({ off, call, callAt, compactedAt, window, fork, n
  * half its line; else false, or why not in words. It is asked as a note comes, and again as its turn in line comes: one
  * that waited behind another may find the cache gone cold, and goes in unweighed, saying why. A note the person asked a
  * fork for is held whatever it says as it comes, so the same words say why none weighed it. `close` — the turn's end —
- * stops the fork at work: the run's end marks what is still held unread, as any note it never read.
+ * stops the fork at work: the run's end marks what is still held unread, as any note it never read. Closed with why, as
+ * a run goes on in another agent's hands (a route's next agent, acp-turn.js), each note still held goes straight in,
+ * saying why — the one its fork weighed first —, for that agent to read.
  * @param {object} d
  * @param {string} d.chainId
  * @param {Mailbox} d.mailbox
@@ -183,7 +185,7 @@ export function coderSteerGate({ off, call, callAt, compactedAt, window, fork, n
  * @param {{ propose: (chainId: string, input: { goal?: string, tasks: unknown[] }) => { ok: true, ids: string[] } | { ok: false, error: string } } | null} d.graphs
  * @param {(o: { asked: boolean }) => boolean | string} d.can
  * @param {(level: string, msg: string) => void} [d.log]
- * @returns {{ close: () => void }}
+ * @returns {{ close: (why?: string) => void }}
  */
 export function weighAside({ chainId, mailbox, registry, graphs, can, log = () => {} }) {
   /** The notes held, oldest first: the first is the one its fork weighs. @type {SteerMessage[]} */
@@ -307,12 +309,15 @@ export function weighAside({ chainId, mailbox, registry, graphs, can, log = () =
   });
 
   return {
-    close() {
+    close(why = "") {
       if (closed) return;
       closed = true;
       off();
       if (now) registry.stop(now.agent, { from: "filament" });
+      const weighing = now;
       now = null;
+      // Its fork stopped first, so what it would have made of the note is nobody's.
+      for (const m of why ? line.splice(0) : []) straight(m, why, weighing?.m === m ? weighing.agent : null);
       line.length = 0;
     },
   };

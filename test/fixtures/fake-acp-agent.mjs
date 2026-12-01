@@ -1376,6 +1376,22 @@ async function handle(m) {
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "sp_r1", status: "completed", content: [{ type: "content", content: { type: "text", text: "hello agent" } }], ...named("Read") });
       }
       if (/~noticefirst\b/i.test(text)) notify(sessionId, { sessionUpdate: "notice", severity: "warning", title: "Model fallback", description: "claude-opus-5-5 was overloaded, so it went on with claude-sonnet-5-5." });
+      // Each with no word of a call of it, as an agent whose request goes ahead of its call's announcement, or says none:
+      // `~writefirst`, spent-wrote.txt written through its client (`fs/write_text_file`); `~termfirst`, a command run there
+      // (`terminal/create`); `~ownfirst`, a call of Filament's own envelope tool over the MCP server its session was given.
+      // `~oddfirst`: an update of a kind no ACP schema has. `~weighfirst`: a model call of its own read from the cache,
+      // nothing else, then the wall once FAKE_ACP_SPENT_GATE is there — a fork of its session may weigh a note meanwhile.
+      if (/~writefirst\b/i.test(text)) await askClient("fs/write_text_file", { sessionId, path: join(s.cwd, "spent-wrote.txt"), content: "written before the wall\n" });
+      if (/~termfirst\b/i.test(text)) await askClient("terminal/create", { sessionId, command: "echo", args: ["before the wall"] });
+      if (/~ownfirst\b/i.test(text)) await askFilament(s, "envelope", {});
+      if (/~oddfirst\b/i.test(text)) notify(sessionId, { sessionUpdate: "workspace_rewritten", paths: ["README.md"] });
+      // `~planfirst`: a kind ACP's schema has that Filament does not draw yet, which says what it is: no act.
+      if (/~planfirst\b/i.test(text)) notify(sessionId, { sessionUpdate: "plan_update", plan: { id: "p1", entries: [] } });
+      if (/~weighfirst\b/i.test(text)) {
+        asst("m_wf", [], null, { input_tokens: 20, cache_read_input_tokens: 9000, cache_creation_input_tokens: 200, output_tokens: 5, cache_creation: { ephemeral_5m_input_tokens: 200, ephemeral_1h_input_tokens: 0 } });
+        notify(sessionId, { sessionUpdate: "usage_update", used: 9220, size: 200000 });
+        await gateOpen(process.env.FAKE_ACP_SPENT_GATE);
+      }
       planWindow({ status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: inSeconds(3600_000), isUsingOverage: false, overageStatus: "rejected", overageDisabledReason: "out_of_credits" });
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "rate_limit", details: "You've hit your 5-hour limit" } } });
     }

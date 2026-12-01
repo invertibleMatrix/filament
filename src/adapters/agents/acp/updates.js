@@ -1,7 +1,7 @@
 // The agent's side of a turn, read: session/update notifications become the events the application renders and
 // the totals the record keeps; a finished prompt's usage becomes token counts. Cursor's own extensions for a call
 // (its to-do list, a sub-agent's facts, an image's) are read here too.
-import { missingFields, missingNote, undrawnNote } from "./schema.js";
+import { missingFields, missingNote, outsideSchema, undrawnNote } from "./schema.js";
 import { CLAUDE_COMPACT_WINDOWS, claudeCompactWindow } from "./toolset.js";
 import { agentCompacted } from "../context.js";
 import { owes } from "../compactions.js";
@@ -731,6 +731,10 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
       /* history replay after session/load: the client already has it */
     } else {
       if (k) say(k, undrawnNote(k));
+      // A kind ACP's schema does not have may be the agent at work, and the turn cannot tell which: it counts as an act,
+      // so a turn its agent failed after it goes on to no backup (acp-turn.js `NO_ACTS`). One the schema has that is not
+      // drawn yet (`plan_update`, `plan_removed`) says what it is, and is no act.
+      if (outsideSchema(k)) emit({ type: "undrawn", kind: String(k) });
       return;
     }
     const missing = missingFields(u);

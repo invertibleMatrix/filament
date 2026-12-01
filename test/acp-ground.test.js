@@ -36,7 +36,7 @@ test("an update the reader does not draw is named with the schema's version: out
   read({ sessionUpdate: "subagent_spawned", subagentSessionId: "s1", name: "explorer" });
   assert.equal(notes.length, 3, `each said once per turn; an update that fits, or one Filament draws, says nothing: ${notes.join(" | ")}`);
   const [outside, undrawn, missing] = notes;
-  assert.match(outside, new RegExp(`^acp: the agent sent something_new, which ${VERSION} does not have; ignored$`));
+  assert.match(outside, new RegExp(`^acp: the agent sent something_new, which ${VERSION} does not have; not drawn, and taken as the agent at work$`));
   assert.match(undrawn, new RegExp(`^acp: the agent sent plan_removed \\(in ${VERSION}, marked unstable there\\); Filament does not draw it yet$`));
   assert.match(missing, new RegExp(`^acp: the agent sent tool_call without title, which ${VERSION} requires; read as far as it goes$`));
   assert.equal(new Set(notes.map((n) => new RegExp(VERSION).exec(n)?.[1])).size, 1, "one schema, one version");

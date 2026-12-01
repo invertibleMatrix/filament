@@ -281,17 +281,19 @@ const canonical = (v) =>
 const SKILLS_BACK_BLOCK = "skills-back";
 /**
  * The events that are the agent at work on its prompt: its words, its thoughts, its calls, its plan, its own compaction,
- * a sub-agent of its own, a call's question. A count of its context, a step of the bridge's or a note is none — a plan's
- * window used up is counted before the prompt fails.
+ * a sub-agent of its own, a call's question, a write or a command Filament served it (`served`, acp/bridge.js). A count
+ * of its context, a step of the bridge's or a note is none — a plan's window used up is counted before the prompt fails.
  */
-const AGENT_WORKS = new Set(["text", "thought", "tool", "plan", "compaction", "subagent", "ask"]);
+const AGENT_WORKS = new Set(["text", "thought", "tool", "plan", "compaction", "subagent", "ask", "served"]);
 /**
  * The events of an agent's turn that are no act of its: what it says of its session's setup and its counts, before and
  * beside its work — a step of the bridge's, a count of its context, a note for the record, its session, its options and
  * commands, what Filament read of an update and what it could not, what it tells the person beside its answer (a model
  * fallback, Fast mode turned off) —, and its thoughts, which change nothing: what of them went out began the reply's
- * message (`started`). Any other is the agent acting — a call, a plan, a question, a picture, its words —, which hands
- * the turn on to no backup (`mayHandOn`), as a note of the person's it took does (`settled`).
+ * message (`started`). Any other is the agent acting — a call, a plan, a question, a picture, its words, a write or a
+ * command Filament served it whether or not it said a call of it (`served`), an update of a kind Filament does not draw,
+ * which may be any of these (`undrawn`, acp/updates.js) —, which hands the turn on to no backup (`mayHandOn`), as a call
+ * of Filament's own tools does as its server takes it (`toolsAt.served`) and a note of the person's it took (`settled`).
  */
 const NO_ACTS = new Set(["step", "usage", "note", "session", "config", "commands", "info", "raw", "unhandled", "thought", "agent-notice"]);
 
@@ -1752,7 +1754,13 @@ export function createAcpTurn(deps) {
       ...(host ? { by: { id: host.id, exchange: host.brief.exchange, name: host.card.name, ...(host.team ? { team: { key: String(host.team.key), name: String(host.team.name) } } : {}) } } : {}),
       callOf: (/** @type {string} */ name) => (run.agent ? run.agent.callFor(name) : Promise.resolve(null)),
       callIsOwn: (/** @type {string} */ name) => (run.agent ? run.agent.callIsOwn(name) : Promise.resolve(null)),
-      served: (/** @type {string} */ name, /** @type {unknown} */ input) => run.agent?.served(name, input),
+      // A call Filament's own server takes for the turn (http/mcp.js) is the agent acting, heard as it comes in, ahead of
+      // any word of the agent's of it: a turn its agent failed after it goes on to no backup (`mayHandOn`).
+      served: (/** @type {string} */ name, /** @type {unknown} */ input) => {
+        acted = true;
+        keptIfSure();
+        run.agent?.served(name, input);
+      },
       // Words of Filament's for the agent at its next step, as the run's mailbox carries its notes: a served ask's answer
       // that landed while no call of its waited on it (agent/held-asks.js).
       ...(runs ? { tell: (/** @type {string} */ text) => void runs.steer(rec.id, { kind: "note", text, from: FILAMENT }) } : {}),
@@ -2757,7 +2765,7 @@ export function createAcpTurn(deps) {
      * agents, k16), as the loop's turn weighs them (steer-fork.js `weighAside`): where the chat's own turn's session
      * offers a fork (`steer.fork`) — a lead's too, whose gate weighs none. Each fork is of the session the turn's newest
      * prompt runs in (`steerNow`), and stops as the turn ends.
-     * @type {{ close: () => void } | null}
+     * @type {{ close: (why?: string) => void } | null}
      */
     let weigher = null;
     /**
@@ -5862,6 +5870,9 @@ export function createAcpTurn(deps) {
             ? { upstream: upstream.id, upstreamModel: modelId, error: failed, tokens: { input: spent.input, output: spent.output, cacheRead: spent.cacheRead, cacheWrite: spent.cacheWrite, ...(spent.cacheSeen ? { cacheSeen: true } : {}) }, ...costs, acp: acpBlock({ ...factsOf(spentFacts), sessionId: run.facts?.sessionId ?? e.sessionId ?? null }), call: run.agent?.lastModelCall() || null, ...(costSaid ? { changes: [costSaid] } : {}) }
             : null;
           handedOn = true;
+          // The notes a fork weighed aside go on with the run held open for the next agent, aside no more, as those
+          // queued at this one do: that agent reads them (`weighAside`'s `close`). A run that ended here said them unread.
+          if (heldEnd) /** @type {{ close: (why?: string) => void } | null} */ (weigher)?.close(`the turn went on to its route's next agent before its fork weighed it`);
           // Its stream, where its head is out, is the backup's now: this reply writes nothing more, and the backup's
           // carries the run's events after those it carried (`carried`).
           wire.handOver();
@@ -5948,7 +5959,7 @@ export function createAcpTurn(deps) {
         // (AC6-6).
         /** @type {(() => void) | null} */ (doorShut)?.();
         // A fork still weighing a note stops with the turn: the run's end says the note unread, as any it never read.
-        /** @type {{ close: () => void } | null} */ (weigher)?.close();
+        /** @type {{ close: (why?: string) => void } | null} */ (weigher)?.close();
         // What no answer of Filament's carried to an agent that takes words only once a step ended goes with the turn —
         // but what comes back after its compaction, which waits for its next turn's start (`stepWords`).
         if (tailAt) {

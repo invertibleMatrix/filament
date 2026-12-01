@@ -4680,6 +4680,14 @@ export class AcpBridge extends TurnBridge {
       if (turn && !turn.done) turn.emit({ type: "note", text: s });
     };
     /**
+     * A write or a command about to be carried out for the agent, through its client's tools or Filament's own hands: the
+     * turn hears it as the agent acting (acp-turn.js `NO_ACTS`) whether or not the agent said a call of it, so a turn its
+     * agent failed after it goes on to no backup, which would do it again.
+     */
+    const served = () => {
+      if (turn && !turn.done) turn.emit({ type: "served", method });
+    };
+    /**
      * A helper's sparse copy brings in the folder of a file read or written outside its cone before it is read or
      * written (worktree.js `widenFor`, the owner's plan of 11-09 for big repos): the read finds it, the write lands
      * beside its folder's other files. Filament's own hands are permitted first, so a call refused brings nothing in;
@@ -4736,6 +4744,7 @@ export class AcpBridge extends TurnBridge {
       case "fs/write_text_file": {
         if (viaClient && turn.clientTools.has("write")) {
           await widen(params.path);
+          served();
           await this.askClient(turn, {
             kind: "write",
             call: turn.clientTools.buildWrite({ path: params.path, content: params.content }),
@@ -4751,6 +4760,7 @@ export class AcpBridge extends TurnBridge {
         }
         await this.permitLocal(turn, upstream, "edit", params.path, { chat: this.#inChat(params.sessionId) });
         await widen(params.path);
+        served();
         note(`acp: Filament wrote ${params.path} for the agent`);
         return this.hands.writeTextFile(params);
       }
@@ -4767,6 +4777,7 @@ export class AcpBridge extends TurnBridge {
         };
         if (viaClient && turn.clientTools.has("bash")) {
           term.viaClient = true;
+          served();
           term.promise = this.askClient(turn, {
             kind: "terminal",
             call: turn.clientTools.buildBash({
@@ -4794,6 +4805,7 @@ export class AcpBridge extends TurnBridge {
           // An agent that ended while it was asked about starts nothing: its terminals were ended with it (`#endTerminals`),
           // and one started now would be nobody's to end (t-stop-all).
           if (p.ended || p.exited) throw Object.assign(new Error("the agent ended before its command started"), { code: -32000 });
+          served();
           term.promise = this.hands.runTerminal({ ...params, cwd: params.cwd || turn?.conv?.cwd || null }, term);
           note(`acp: Filament ran \`${line.slice(0, 120)}\` for the agent`);
         }

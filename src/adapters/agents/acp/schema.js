@@ -29,12 +29,20 @@ export function missingFields(u, pin = ACP_SCHEMA) {
 }
 
 /**
- * The note on an update kind the reader does not draw: one outside the schema, or one in it that Filament does not
- * draw yet, with the schema's version, and whether the schema marks the kind unstable.
+ * Whether an update's kind is one the schema does not have: what it says may be the agent at work, and nothing tells
+ * which. A kind the schema has says what it is — of those only a tool call acts — and an update with no kind says nothing.
+ * @param {unknown} kind @param {Pin} [pin]
+ */
+export const outsideSchema = (kind, pin = ACP_SCHEMA) => typeof kind === "string" && kind !== "" && !Object.hasOwn(pin.updates, kind);
+
+/**
+ * The note on an update kind the reader does not draw: one outside the schema, taken as the agent at work
+ * (`outsideSchema`), or one in it that Filament does not draw yet, with the schema's version, and whether the schema
+ * marks the kind unstable.
  * @param {string} kind @param {Pin} [pin]
  */
 export function undrawnNote(kind, pin = ACP_SCHEMA) {
-  if (!Object.hasOwn(pin.updates, kind)) return `acp: the agent sent ${kind}, which ACP schema ${pin.sdk} does not have; ignored`;
+  if (!Object.hasOwn(pin.updates, kind)) return `acp: the agent sent ${kind}, which ACP schema ${pin.sdk} does not have; not drawn, and taken as the agent at work`;
   const unstable = pin.unstable.includes(kind) ? ", marked unstable there" : "";
   return `acp: the agent sent ${kind} (in ACP schema ${pin.sdk}${unstable}); Filament does not draw it yet`;
 }
