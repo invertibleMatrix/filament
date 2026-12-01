@@ -7,8 +7,8 @@
 // them by that conversation's key alone (a fork's by its own and its parents', sessions/recall.js). Past a
 // conversation's share the oldest go first. At start, and every few hours, folders
 // untouched past their idle time go, then the oldest past the whole share.
-import { existsSync, readFileSync, utimesSync } from "node:fs";
-import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { existsSync, readFileSync, readdirSync, statSync, utimesSync } from "node:fs";
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { shortHash } from "../core/hash.js";
 import { pointerOf } from "../core/result-fit.js";
@@ -50,6 +50,48 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
     const files = await Promise.all(names.map(async (n) => ({ path: join(folder, n), st: await stat(join(folder, n)).catch(() => null) })));
     return files.flatMap((f) => (f.st?.isFile() ? [{ path: f.path, bytes: f.st.size, at: f.st.mtimeMs }] : [])).sort((a, b) => a.at - b.at);
   };
+  /** Each folder's newest file time, ms, as this store last set it or found it on disk. @type {Map<string, number>} */
+  const newest = new Map();
+  /**
+   * Marks `path` the newest of its folder: its time strictly past every other file's there, so the share takes them
+   * in the order they were kept or read. Their clock alone would not: Windows gives files written within one tick
+   * (some 15 ms) one time, some file systems keep whole seconds (or two), and a clock may step back. False where its time
+   * could not be set: its place stays as it was.
+   * @param {string} folder @param {string} path
+   */
+  const markNewest = (folder, path) => {
+    let last = newest.get(folder);
+    if (last === undefined) {
+      last = 0;
+      let names = /** @type {string[]} */ ([]);
+      try {
+        names = readdirSync(folder);
+      } catch {
+        return false;
+      }
+      for (const n of names)
+        try {
+          last = Math.max(last, statSync(join(folder, n)).mtimeMs);
+        } catch {
+          /* gone as it was looked at */
+        }
+    }
+    // A step a file system's grain rounds away is taken again a second on, then two.
+    for (const step of [1, 1000, 2000]) {
+      const t = new Date(Math.max(now(), last + step));
+      try {
+        utimesSync(path, t, t);
+        const at = statSync(path).mtimeMs;
+        if (at > last) {
+          newest.set(folder, at);
+          return true;
+        }
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
   /** Past its share, a folder's oldest go, never `kept`, the one just written. @param {string} folder @param {string} kept */
   const trim = async (folder, kept) => {
     const files = await filesOf(folder);
@@ -85,8 +127,7 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
       const there = await readFile(path).catch(() => null);
       if (there) {
         if (!there.equals(bytes)) throw new Error(`another answer is kept under ${name}`);
-        const t = new Date(now());
-        await utimes(path, t, t).catch(() => {});
+        markNewest(folder, path);
         return path;
       }
       const temp = join(folder, `.${name}.${process.pid}.${++temps}.part`);
@@ -97,6 +138,7 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
         await rm(temp, { force: true });
         throw e;
       }
+      markNewest(folder, path);
       await trim(folder, path);
       return path;
     });
@@ -145,12 +187,8 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
       try {
         const text = lastRead?.path === path ? lastRead.text : readFileSync(path, "utf8");
         lastRead = { path, text };
-        const t = new Date(now());
-        try {
-          utimesSync(path, t, t);
-        } catch {
-          /* kept as it was: only its place in the share moves */
-        }
+        // Where its time can't be set it keeps its place: only its place in the share moves.
+        markNewest(folderOf(key), path);
         return text;
       } catch {
         return null;

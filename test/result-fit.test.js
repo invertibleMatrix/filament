@@ -212,4 +212,20 @@ describe("the store of whole answers (s6 g-results)", () => {
     assert.equal(existsSync(path), false, "chain:c1's folder swept");
     assert.equal(idle.get("chain:c3", kept), "kept");
   });
+
+  // (fails before: yes — a read marked its answer with the clock's time, so a clock behind the files' put it first in
+  // line, and answers written within one tick of Windows' clock went in their names' order)
+  test("its share takes answers in the order they were kept or read, whatever the clock says", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-results-"));
+    t.after(() => removeDirs(dir));
+    // A clock a minute behind the files' own times, standing still, as one tick of Windows' clock is to the writes in it.
+    const behind = Date.now() - 60_000;
+    const store = createResultStore({ dir, perKey: 2_500, sweepEveryMs: null, now: () => behind });
+    const first = await store.put("chain:c1", "1".repeat(1000));
+    const second = await store.put("chain:c1", "2".repeat(1000));
+    assert.ok(store.get("chain:c1", first), "the first, read: now the newest");
+    await store.put("chain:c1", "3".repeat(1000));
+    assert.equal(store.get("chain:c1", second), null, "the one kept or read longest ago goes");
+    assert.ok(store.get("chain:c1", first));
+  });
 });
