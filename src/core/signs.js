@@ -15,6 +15,7 @@
 //
 // Read one event at a time (`signStep`), as a run goes, or off a whole log (`signsOf`). Pure.
 import { writeNames } from "./task-graph.js";
+import { listOf } from "./lists.js";
 
 /** @typedef {"plan" | "change" | "outside" | "failure" | "asks" | "one-way" | "compacted"} SignKind */
 /**
@@ -100,7 +101,7 @@ function compactedWords(e) {
 /** An entry of a brief's list that names a path: it has no blanks. @param {unknown} s */
 const pathLike = (s) => typeof s === "string" && s.trim() !== "" && !/\s/.test(s.trim());
 /** The entries of a list that name paths. @param {readonly string[] | undefined} list */
-const paths = (list) => (Array.isArray(list) ? list.filter(pathLike) : []);
+const paths = (list) => listOf(list).filter(pathLike);
 
 /**
  * Why a write to `path` is outside the worker's files, in a look's words, or null: its task's writes do not name it,

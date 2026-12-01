@@ -10,6 +10,7 @@ import { ICONS } from "../lib/icons.js";
 import { popover } from "../lib/ui.js";
 import { knobRow, derivedOf } from "../../lib/settings/editor.js";
 import { kids } from "./kit.js";
+import { isList } from "../../lib/lists.js";
 
 /**
  * A widget's spec. Each builder returns an element, a list of them, or null (an empty section draws nothing —
@@ -76,7 +77,7 @@ import { kids } from "./kit.js";
 /** @typedef {{ title?: string, paths: readonly string[], labels?: Readonly<Record<string, string>> }} WidgetCovers  the knobs, in order, each in plain words when a label is given; `title` heads the group's section */
 
 /** A widget's covers as groups, in order. @param {WidgetCovers | readonly WidgetCovers[] | undefined} covers @returns {readonly WidgetCovers[]} */
-export const coverGroups = (covers) => (!covers ? [] : Array.isArray(covers) ? covers : [/** @type {WidgetCovers} */ (covers)]);
+export const coverGroups = (covers) => (!covers ? [] : isList(covers) ? covers : [covers]);
 
 /**
  * The builders the frame draws with: `h` and `popover` (the page's, by default), `rows` — the settings rows for what a

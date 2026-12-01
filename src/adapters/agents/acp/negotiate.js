@@ -4,6 +4,7 @@
 // words for the models it lists, wherever it lists them.
 import { EFFORT_LEVELS } from "../../../core/schema.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
+import { listOf } from "../../../core/lists.js";
 
 // Resolve a requested mode against what the agent offers, using aliases (Cursor "agent" == Gemini "yolo" == Qoder "yolo").
 export function resolveMode(requested, available, aliases = {}) {
@@ -235,7 +236,7 @@ export function matchOffered(wanted, offered = [], labels = {}) {
  */
 export function typedName(modelId, typed = []) {
   const id = String(modelId || "").trim().toLowerCase();
-  const names = (Array.isArray(typed) ? typed : []).map(String);
+  const names = listOf(typed).map(String);
   /** @param {string} low */
   const held = (low) => (low ? (names.find((t) => t.toLowerCase() === low) ?? null) : null);
   return held(id) ?? held(parseModelSuffix(id, { effort: { suffixes: EFFORT_LEVELS } }).base);

@@ -8,6 +8,7 @@
 // machine's agents' chat is given none.
 
 import { shortHash } from "../../core/hash.js";
+import { isList, listOf } from "../../core/lists.js";
 import { MCP_CONNECT_TIMEOUT_MS } from "../tools/mcp-client.js";
 import { atDoor, withShape } from "./turn-bridge.js";
 
@@ -91,7 +92,7 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
     return { servers: [], words: own ? [`mcp: ${title}'s own MCP servers (its upstream's mcpServers) are not given: the session is another machine's agents' chat`] : [], key: "", door: [] };
   }
   // The agent's own, but those the door gives in their place.
-  const ownAtDoor = new Set((Array.isArray(chat) ? chat : []).filter((e) => e.own === true).map((e) => e.name));
+  const ownAtDoor = new Set(listOf(chat).filter((e) => e.own === true).map((e) => e.name));
   /** @type {Given[]} */
   const servers = upstreamServersOf(acp)
     .filter((x) => !ownAtDoor.has(x.name))
@@ -102,7 +103,7 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
   const words = [];
   /** @type {string[]} */
   const door = [];
-  for (const entry of Array.isArray(chat) ? chat : []) {
+  for (const entry of listOf(chat)) {
     const doored = !!entry.url && !entry.command && !!shape?.base && atDoor(shape.base, entry.url);
     // Where the agent keeps the person's clocks (Codex), its address names the one it is told, which the door hands a
     // long call back by (s6 g-time).
@@ -148,7 +149,7 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
  * @param {readonly ChatServer[] | null | undefined} chat @param {{ clocks?: boolean }} [o]
  */
 export const chatKeyOf = (chat, { clocks = false } = {}) =>
-  Array.isArray(chat) && chat.length
+  isList(chat) && chat.length
     ? shortHash(JSON.stringify(chat.map(({ load: _loop, note: _said, toolTimeoutSec, startupTimeoutSec, ...s }) => (clocks ? { ...s, toolTimeoutSec, startupTimeoutSec } : s))))
     : "";
 

@@ -102,6 +102,7 @@ import { answeredAs } from "../../core/answering-model.js";
 import { countedAs } from "../../services/token-calib.js";
 import { convoChars, registryCensus } from "../../services/memory-log.js";
 import { ONE_AT_A_TIME_WORDS, createHolds, heldWords } from "./held-launch.js";
+import { listOf } from "../../core/lists.js";
 
 /** A message's exchange, kept when it names one. @param {{ exchange?: number }} d */
 const exchangeOf = (d) => (Number.isInteger(d.exchange) ? { exchange: Number(d.exchange) } : {});
@@ -10304,7 +10305,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         if (c.ok && c.model) add(c.model, r.effort);
       }
       if (rows.length) return rows;
-      for (const name of Array.isArray(team?.models) ? team.models : []) {
+      for (const name of listOf(team?.models)) {
         const c = await chooseModel(String(name), null);
         if (c.ok) add(c.model, team?.efforts?.[String(name)]);
       }

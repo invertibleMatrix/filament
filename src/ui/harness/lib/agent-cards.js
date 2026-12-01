@@ -9,6 +9,7 @@
 import { api } from "./api.js";
 import { onBus } from "./bus.js";
 import { CHAT_LINK } from "./labels.js";
+import { listOf } from "../../lib/lists.js";
 
 /**
  * @typedef {{ tag: string, name: string, goodFor: string, thinks: string, may: "read" | "copy" | "edit",
@@ -434,7 +435,7 @@ export function listed(names) {
  * @returns {{ tags: string[], named: AgentCard[], gone: string[] }}  `tags`: the list as written, each once
  */
 export function askNamed(tags, cards) {
-  const list = [...new Set((Array.isArray(tags) ? tags : []).map((t) => String(t || "").trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
+  const list = [...new Set(listOf(tags).map((t) => String(t || "").trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
   /** @type {AgentCard[]} */
   const named = [];
   /** @type {string[]} */

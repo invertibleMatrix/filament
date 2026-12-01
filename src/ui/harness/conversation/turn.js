@@ -22,6 +22,7 @@ import { followWhileDrawn } from "../lib/follow-drawn.js";
 import { whenShown } from "../lib/when-shown.js";
 import { chipActions } from "./tools/layout.js";
 import { WATCH_PRESS } from "./watch-line.js";
+import { listOf } from "../../lib/lists.js";
 import { state } from "../state.js";
 import { teamsOn } from "../../lib/teams-on.js";
 
@@ -158,8 +159,8 @@ export function deliveredCounts(turn) {
   const idle = Math.min(Number(turn.shellIdle) || 0, exits - watched - wake);
   const cancelled = Math.min(Number(turn.shellCancel) || 0, exits - watched - wake - idle);
   const ends = exits - watched - wake - idle - cancelled;
-  const over = Array.isArray(turn.overrules) ? turn.overrules.length : 0;
-  const use = Array.isArray(turn.use) && turn.use.length ? 1 : 0;
+  const over = listOf(turn.overrules).length;
+  const use = listOf(turn.use).length ? 1 : 0;
   const flow = turn.flow === true ? 1 : 0;
   const parallel = turn.parallel === true ? 1 : 0;
   const plan = turn.plan === true ? 1 : 0;
@@ -190,7 +191,7 @@ export function deliveredEl(turn) {
  * @param {{ overrules?: readonly { name?: string }[] }} turn
  */
 export function overrulesEl(turn) {
-  const list = Array.isArray(turn.overrules) ? turn.overrules : [];
+  const list = listOf(turn.overrules);
   return list.length
     ? h("span", { class: "u-from u-overrules", title: "Filament told the main agent whose answer your words stand over, ahead of your message" }, overruleMark(list))
     : null;
@@ -205,7 +206,7 @@ const andList = (names) => (names.length < 3 ? names.join(" and ") : `${names.sl
  * @param {{ use?: readonly { name?: string, key?: string }[] }} turn
  */
 export function useEl(turn) {
-  const names = (Array.isArray(turn.use) ? turn.use : []).map((a) => {
+  const names = listOf(turn.use).map((a) => {
     const name = String(a?.name || "");
     return name && a?.key ? `the ${name} team` : name;
   }).filter(Boolean);
@@ -325,7 +326,7 @@ export function planOfferEl(turn, stands, on, kept = {}) {
  * @param {{ unused?: readonly { tag?: string, key?: string }[] }} turn
  */
 export function unusedEl(turn) {
-  const tags = (Array.isArray(turn.unused) ? turn.unused : []).map((n) => String(n?.tag || n?.key || "")).filter(Boolean).map((t) => `@${t}`);
+  const tags = listOf(turn.unused).map((n) => String(n?.tag || n?.key || "")).filter(Boolean).map((t) => `@${t}`);
   if (!tags.length) return null;
   return h("p", { class: "shim-note turn-unused", title: "Named with @ for your agent to use: it did not launch or send it in this turn" },
     h("span", { class: "shim-mark" }, "Filament"), `You named ${andList(tags)}; ${tags.length === 1 ? "it was" : "they were"} not used`);

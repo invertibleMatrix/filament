@@ -21,6 +21,7 @@
 import { UNCOVERABLE, asksFirst, commandMarks, commandSegments, describeRule, ruleFor, staysPut } from "./rules.js";
 import { oneWayOf } from "../../core/signs.js";
 import { listed, sentence } from "../../core/text.js";
+import { listOf } from "../../core/lists.js";
 
 /**
  * A launch's grants as it keeps them, each command trimmed, in its order: its brief's check and may_run, and `card`, its
@@ -99,7 +100,7 @@ export function grantsOf(input) {
  * @returns {Grants | null}
  */
 export function withCardRuns(card, brief) {
-  const own = (Array.isArray(card) ? card : []).map((c) => String(c).trim()).filter(Boolean);
+  const own = listOf(card).map((c) => String(c).trim()).filter(Boolean);
   if (!own.length) return brief;
   return { check: brief?.check ?? [], mayRun: brief?.mayRun ?? [], card: own };
 }

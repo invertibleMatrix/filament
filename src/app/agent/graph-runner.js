@@ -56,6 +56,7 @@ import { availableParallelism } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { COMMAND, MERGED_TWICE, cardGone, carriedAway, carriedGraph, carryRefusal, findText, endHeard, idleAtEnd, idleAtEndHeard, idleHeard, endSaid, fromHeard, planGo, rollUp, waitedOn, ignoredNote, offerIgnored, sideOfferOf, sideTimeoutWhy, sideTimedNote, helperRefusal, helperTook, rebaseRefusal, sentToRebase, sideApplied, waitsForYou, sideBack, sideBackNote, sideNote, sidePending, sideRun as claimSide, agentsAtWork, agentsToStop, applyAsked, applyPlan, proposeTasks, applyTasks, asMeant, meantWords, WHERE_ROOM, whereText, whereNudges, briefText, busy, changedText, changeOf, checked, checkingIds, checkpointKept, closeChecked, closeChecksText, closeRuns, commandEnded, commandProgress, commandRuns, commandStarted, endText, fixLaunched, fixText, gateBackText, gateLaunched, gateOf, gateStepRefused, gateUndone, graphView, hold, holdsAgent, jobs, launched, launchRefused, markRefusal, mergeNext, onTaskText, outsideHeard, outsideOwnWrites, ownWorkText, openGraphText, hasOpenTasks, checklistOpen, release, restartCut, resumed, resumeRefused, resumeText, reviewAgainText, reviewBrief, reviewEnded, reviewLaunched, reviewStepRefused, runsAs, slotEnded, slotWaited, spanClosed, spanOpened, startedText, stepsRefused, stepsTask, taskEnded, taskMergeFailed, taskMerged, threadEnded, threadsToClose, turnBegun, leftIdle, uncommittedRead } from "../../core/task-graph.js";
 import { reviewerOf, workerOf } from "../../core/roster.js";
+import { isList } from "../../core/lists.js";
 import { READERS, compose, tickText } from "./checkpoint.js";
 import { uncheckedWords } from "./grants.js";
 import { leftOutWords } from "../../services/memory/goal.js";
@@ -1431,7 +1432,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * @param {string} chainId @param {Graph | null} before @param {Graph | null} after @param {Crew} planner
    */
   const alsoAfter = (chainId, before, after, planner) => {
-    if (!alsoOpen || !after || Array.isArray(planner)) return "";
+    if (!alsoOpen || !after || isList(planner)) return "";
     const was = new Map((before?.tasks || []).map((t) => [t.id, t.state]));
     if (!after.tasks.some((t) => t.by === "you" && (t.state === "done" || t.state === "checking") && was.has(t.id) && was.get(t.id) !== t.state)) return "";
     /** @type {Set<string>} */
@@ -2069,7 +2070,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
     applyAsked({ chainId, agentId, reason = null }) {
       const g = get(chainId);
       if (!g || g.closed) return null;
-      const r = applyAsked(g, agentId, { reason, by: Array.isArray(crewOf(chainId)) ? "lead" : "planner" });
+      const r = applyAsked(g, agentId, { reason, by: isList(crewOf(chainId)) ? "lead" : "planner" });
       if (!r || !r.ok) return r;
       if (r.graph !== g && !keep(chainId, r.graph, g)) return { ok: false, error: "the task graph could not be kept — nothing was applied" };
       mergeWaiting(chainId);

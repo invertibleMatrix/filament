@@ -24,6 +24,7 @@ import { cardsNamedIn } from "../services/agent-cards.js";
 import { foldedTeamWords, resultChecked } from "../core/folded-teams.js";
 import { TEAMS_OFF } from "../core/teams-on.js";
 import { huntsIn, rangeBlock } from "../core/hunt-range.js";
+import { listOf } from "../core/lists.js";
 import { archivedSaid } from "./sessions/service.js";
 
 /** How long a chat whose turn just ended waits before a result is sent: that turn lets go of it first. */
@@ -585,7 +586,7 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
     /** @type {{ status: number, body: any }} */
     let r;
     try {
-      const pictures = (Array.isArray(input.images) ? input.images : []).map((p) => imageBlock(p.mediaType, p.data));
+      const pictures = listOf(input.images).map((p) => imageBlock(p.mediaType, p.data));
       const posting = postTurn(chat.id, { by: "team", content: [...openingContent({ record, ask, handoff, range: range ? rangeBlock(range) : null }), ...pictures] });
       // Its lead has started once its turn holds the chat and waits for its range: the fire answers then.
       r = later ? await Promise.race([posting, later.taken.then(() => ({ status: 202, body: null }))]) : await posting;

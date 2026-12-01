@@ -12,6 +12,7 @@ import { Worker } from "node:worker_threads";
 import { textOfMessage, messageKind, messagePieces, callLog, callsRead, withoutAskLine } from "../../core/messages.js";
 import { sha256 } from "../../core/hash.js";
 import { lazy } from "../../core/lazy.js";
+import { listOf } from "../../core/lists.js";
 import { pinHashOf } from "../../core/fold.js";
 import { tallyOfWork } from "../../core/tool-vocab.js";
 import { tokensForChars } from "../../core/tokens.js";
@@ -3924,7 +3925,7 @@ export class Archive {
     return this.#tx(() => {
       const m = summaryText === null ? null : this.putMessage("system", { role: "system", content: String(summaryText ?? "") });
       const back = attached?.text ? this.putMessage("system", { role: "system", content: String(attached.text) }) : null;
-      const files = Array.isArray(attached?.files) ? attached.files : [];
+      const files = listOf(attached?.files);
       const said = back
         ? { ...(detail || {}), attached: { hash: back.hash, shown: files.filter((f) => f.shown).length, named: files.filter((f) => !f.shown).length, plan: !!attached.plan, ...(attached.graph ? { graph: true } : {}), tokens: Number(attached.tokens) || 0 } }
         : detail;

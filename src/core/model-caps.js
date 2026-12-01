@@ -18,6 +18,7 @@ import { EFFORT_LEVELS, UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } fro
 import { findRoute, findUpstream, renderUpstreamModel, listedParse, discoveredCapsFor, discoveredWindowsOf, agentWindowOf, withEffort } from "./routing.js";
 import { matches, mergeRules, parseModelSuffix, bareModel } from "./shaping.js";
 import { traitsOf } from "./model-traits.js";
+import { isList } from "./lists.js";
 import { contextWindowWithSource, rowFieldFor, fastMultiplierFor, flexMultiplierFor, maxOutputWithSource } from "./pricing.js";
 
 /** `agent`: a window a coding agent named itself (routing's `agentWindowOf`). @typedef {"operator" | "agent" | "endpoint" | "rules" | "builtin" | null} CapSource */
@@ -61,7 +62,7 @@ function effortOf(row, listed, rules, name, traits) {
   if (set && Array.isArray(set.value)) got = { levels: levelsIn(set.value), source: "operator" };
   else if (Array.isArray(listed?.efforts)) got = { levels: levelsIn(listed.efforts), source: "endpoint" };
   else if (caps.length) got = { levels: EFFORT_LEVELS.filter((l) => caps.every((/** @type {any} */ c) => (c.allowed || []).includes(l))), source: "rules" };
-  else if (traits && Array.isArray(traits.efforts)) got = { levels: [...traits.efforts], source: "builtin" };
+  else if (traits && isList(traits.efforts)) got = { levels: [...traits.efforts], source: "builtin" };
   // The level the provider uses when none is sent — only one the model takes (a default outside its levels says nothing).
   const d = row("effortDefault");
   const lv = d ? String(d.value).trim().toLowerCase() : "";

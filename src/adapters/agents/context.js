@@ -7,6 +7,7 @@
 // agent's own command is never wrapped: what waits goes with the next prompt.
 import { createHash } from "node:crypto";
 import { estimateTokens } from "../../core/tokens.js";
+import { isList } from "../../core/lists.js";
 
 /**
  * @typedef {object} ContextBlock  one thing Filament gives a session
@@ -353,7 +354,7 @@ export function commandNameOf(text) {
  */
 export function isAgentCommand(text, commands) {
   const name = commandNameOf(text);
-  if (!name || !Array.isArray(commands)) return false;
+  if (!name || !isList(commands)) return false;
   return commands.some((c) => (typeof c === "string" ? c : c?.name) === name);
 }
 

@@ -20,6 +20,7 @@ import { h, morphChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
 import { readsOnlyWords } from "../lib/team.js";
+import { listOf } from "../../lib/lists.js";
 
 /** The switch's options — the ids of `loop.permissions` in the settings schema; a test pins this list against it. */
 export const MODES = [
@@ -178,7 +179,7 @@ export function createModeSwitch(cb = {}, { h: mk = h, menu: openMenu = menu, dr
   const setNote = (n) => { note = n || null; paint(); };
 
   /** The session's rules in force, listed under the modes the next time the menu opens; none for a new chat. */
-  const setRules = (/** @type {readonly RuleRow[]} */ next) => { rules = Array.isArray(next) ? next : []; };
+  const setRules = (/** @type {readonly RuleRow[]} */ next) => { rules = listOf(next); };
 
   /** Whether a turn runs on the chat now. @param {boolean} on */
   const setLive = (on) => { if (live !== !!on) { live = !!on; paint(); } };

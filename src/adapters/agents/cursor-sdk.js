@@ -29,6 +29,7 @@ import { idleDropOp, idleStep } from "./idle.js";
 import { conversationKey } from "../../core/conversation.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { saysCache } from "../../core/cache-facts.js";
+import { listOf } from "../../core/lists.js";
 import { accountRecord, cursorIdentity, notSignedIn } from "../../core/agent-limits.js";
 import { cursorServers, serversFor } from "./chat-servers.js";
 import { scriptNode } from "./agent-process.js";
@@ -1305,7 +1306,7 @@ export class CursorSdkBridge extends TurnBridge {
     const doorServer = doorToken ? [{ name: DOOR_SERVER, url: mcpAddress(String(mcpBase), doorToken), args: [], env: {}, headers: {} }] : [];
     // Each the door judges at an address that says so, which it refuses calls at where nothing stands to judge them.
     const mcpServers = cursorServers([...serversGiven.map((s) => (judgedAt(s) ? { ...s, url: withJudged(String(s.url)) } : s)), ...doorServer]);
-    const dirs = Array.isArray(turn.toolsAt?.dirs) ? [...turn.toolsAt.dirs] : [];
+    const dirs = [...listOf(turn.toolsAt?.dirs)];
     // The fence too: the card's servers go with it, and their key alone says nothing of them — Full control switched
     // either way loads the agent again with what it takes now.
     const fenced = turn.toolsAt?.agentsChat === true;

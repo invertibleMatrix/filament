@@ -67,6 +67,7 @@ import { builderOf, doesWords, isShippedRoster, memberOf, reviewerOf, scoutOf, w
 import { globToRegExp } from "./path-glob.js";
 import { aOrAn, cut, durationWords, listed, squash } from "./text.js";
 import { SUBAGENT_EFFORTS } from "./schema.js";
+import { isList } from "./lists.js";
 
 /** A graph's backstop: the most tasks it holds, done and dropped ones included. */
 export const MAX_TASKS = 400;
@@ -787,7 +788,7 @@ const claimed = (t) => !!t.side && (t.side.pending || t.state === "running");
 /** Whether the folder's check undid the task's merge, and its change waits to go back to its worker (V2-2). @param {Task} t */
 const goesBack = (t) => t.state === "merging" && t.step === "back";
 /** Whether a team's lead plans: the crew is its team's members. @param {Crew} crew @returns {crew is readonly Member[]} */
-const led = (crew) => Array.isArray(crew);
+const led = (crew) => isList(crew);
 /**
  * Whether a task's work changes files that are kept (G3-2): another's task that names the files it writes — a task
  * given to one that changes nothing names none (`readFields`). @param {{ by: TaskBy, writes: readonly string[] }} t

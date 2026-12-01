@@ -17,6 +17,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "n
 import { hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { keyPrintOf, selfSigned } from "../core/x509.js";
+import { isList } from "../core/lists.js";
 
 /** The folder in the data folder its key and certificate are kept in. */
 export const LAN_DIR = "lan-tls";
@@ -478,7 +479,7 @@ const portWords = (ports) => (ports.length === 1 ? `port ${ports[0]}` : `ports $
  * @returns {{ open: boolean, fix: boolean, words: string }}
  */
 export function firewallVerdict(f, port) {
-  const ports = Array.isArray(port) ? [...port] : [/** @type {number} */ (port)];
+  const ports = isList(port) ? [...port] : [port];
   const networks = f.networks.length ? f.networks : ["Public"];
   // A rule of several ports says them in one, "20343 20344" or "20343,20344".
   const opened = f.ownPorts.flatMap((p) => String(p).split(/[\s,]+/)).filter(Boolean);

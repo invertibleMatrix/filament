@@ -36,6 +36,7 @@ import { permissionShape } from "../../services/memory/permissions.js";
 import { isCommandHand } from "../../adapters/tools/hands.js";
 import { BROWSER, ruleUrl, wholeUrl } from "../../core/browser.js";
 import { RISKY_RULES } from "../../core/second-look.js";
+import { isList, listOf } from "../../core/lists.js";
 
 /**
  * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", learned?: boolean, shipped?: boolean }} Rule
@@ -586,7 +587,7 @@ const namesTool = (rule, name, called = null) => {
  * @returns {import("../../core/read-rules.js").ReadRules | null}
  */
 export function readRules(rules) {
-  const live = (Array.isArray(rules) ? rules : []).filter((rule) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && namesTool(rule, "read"));
+  const live = listOf(rules).filter((rule) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && namesTool(rule, "read"));
   return live.some((r) => r.verdict === "deny") ? live.map((r) => ({ source: globToRegExp(r.pattern).source, verdict: r.verdict })) : null;
 }
 
@@ -616,7 +617,7 @@ export function covers(rule, subject) {
  * @returns {RuleHit | null}
  */
 export function ruleFor(rules, name, input, at = null, called = null) {
-  if (!Array.isArray(rules) || !rules.length) return null;
+  if (!isList(rules) || !rules.length) return null;
   const any = isCommandHand(name) && at?.shell === null;
   const live = rules.map((rule, index) => ({ rule, index })).filter(({ rule }) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && (namesTool(rule, name, called) || (any && namesTool(rule, "powershell"))));
   if (!live.length) return null;

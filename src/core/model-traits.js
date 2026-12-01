@@ -4,6 +4,7 @@
 // can work in beyond its standard one. Pure data and one lookup. The operator's rules can narrow what is sent
 // (`effort.modelCaps` wins over this table for a family it names); nothing here widens them.
 import { EFFORT_LEVELS, FAMILIES } from "./schema.js";
+import { isList } from "./lists.js";
 
 /**
  * A family's traits. `efforts` lists the levels it accepts, in EFFORT_LEVELS order — an empty list: it takes no effort
@@ -71,5 +72,5 @@ export function traitsOf(model) {
  */
 export function builtinEffortsOf(model) {
   const t = traitsOf(model);
-  return t && Array.isArray(t.efforts) ? [...t.efforts] : null;
+  return t && isList(t.efforts) ? [...t.efforts] : null;
 }
