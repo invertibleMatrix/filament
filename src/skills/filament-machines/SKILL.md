@@ -81,7 +81,9 @@ stay there whatever is switched on.
 - A person's device expires after **90 days unused**; each use resets it. An agents' device never expires.
 - **Revoke** stops its token at once and closes its terminal and live view; on a machine's card it also signs out that
   machine's app and agents. **This device › Sign out** signs a browser out; `filament disconnect <machine>` signs this
-  command line out of a machine and forgets it; `filament machines [--json]` lists those it is connected to.
+  command line's own device out of a machine and forgets it (an agents' device goes by **Revoke** on that machine, or
+  **Forget** while it does not answer); `filament machines [--json]` lists those it is connected to and the agents'
+  devices the desktop app keeps.
 
 ## The owner key, and Programs on this computer
 
@@ -126,9 +128,12 @@ stay there whatever is switched on.
 - The copy lives on the host under `~/Filament copies/From <machine>/…` (or `FILAMENT_COPIES_DIR`): at most 12 copies
   and 20 GB per sending machine, an idle copy removed after a week. There the chat is listed as "<project> (from
   <machine>)".
-- The chat keeps its mode (else that machine's **New chats start in**), effort and model; a model that does not
-  answer there stops the send once and names the one it would use. The first message is words alone: attachments,
-  a brief, `/flow`, `/plan`, `/goal`, `/steer-fork` and @names are refused.
+- The chat keeps its mode (else that machine's **New chats start in**) and model; its effort goes where the person
+  picked it for this chat or the model's id spells it, else that machine's defaults decide; fast, its window and a
+  thinking budget set for it go too. A model that does not answer there stops the send once and names the one it
+  would use. The first message is words alone: attachments, a brief, `/flow`, `/plan`, `/goal`, `/steer-fork` and
+  @names are refused. So are a new worktree in **Works in** and a chat handed from a Space.
+- One copy holds one chat. A turn of a chat whose copy went is refused; the next new chat there sends a fresh copy.
 - The machine must allow it. Here: **Agents** on its card, on the line "What this machine may do on <name>" (Run on
   comes with it). Or on it: this computer's card, **Run on** alone.
 
@@ -147,9 +152,15 @@ stay there whatever is switched on.
   `machine` runs a sub-agent there, `cwd` picks a folder there (with none: its own copy of this folder), `changes`
   hands it a patch (`running`, `turn`, `uncommitted`, `since:<ref>`). A saved agent, a graph task, a provider and a
   context other than none are refused with `machine`. A follow-up goes by `agent_id` alone, where its launch ran: one
-  that names `machine` again is refused.
+  that names `machine` again is refused, and so are words sent while it works.
+- In its own copy there, the copy stays its chat's for half an hour after a turn; then a new launch may take it, and a
+  follow-up whose copy went is refused. In a folder of the person's there (`cwd`), its changes stay there: have it
+  commit its own change alone on a branch of its own and push that branch, then fetch it here.
 - **Background commands**: `bash_background` (Filament's loop) and `background_command` (Claude Code, Codex, Cursor)
-  take `machine` and `cwd`. Up to an hour each, at most 8 at once on a machine.
+  take `machine` and `cwd`. Up to an hour each, at most 8 at once on a machine. A coding agent's call that asks returns
+  as soon as its permission card shows; **Deny**, or a card let go at the turn's end, ends the command. A dropped
+  connection stops nothing; where that machine does not answer for 6 minutes, the command is ended here and a stop
+  sent there.
 - Each runs in this chat's permission mode there, as far as that machine allows: Full access runs unasked only where
   **Without asking** or **Full control** is on; otherwise it acts as Edit automatically. Its asks come to the
   person's chat as "On Studio, it asks to run …" with **Allow** / **Deny**: only the person's press answers.
@@ -169,9 +180,24 @@ On each machine, Settings › Remote access › Machines › the other machine's
 - Line *What this machine may do on <machine>*: **Agents**, **Models**, **Full control**, **Browser** (the chat's
   browser there), **Sign in there…**, **Copy keys…**.
 - Everything starts off. Another machine's agents never reach Settings, keys, providers, pairing, devices, the
-  terminal or the person's chats; their folders are `agentLoop.roots`, else the person's project folders, never a
-  home folder, a drive root, a share or credential folders. Any call naming Filament's data folder is refused in
-  every mode, Full control too. Memory is off for them.
+  terminal or the person's chats, and a chat they started sends no sub-agent or command on to a third machine and
+  uses no third machine's models, Full control included.
+- Without Full control, their folders are `agentLoop.roots`, else the person's project folders, never a home folder,
+  a drive root, a share or credential folders, and memory is off for them. Any call naming Filament's data folder is
+  refused in every mode; their agent may read, by its path, only the one file Filament kept for that conversation (a
+  part of a Filament tool's answer its program cannot take, such as an image or a sound). Their read, search and `lsp`
+  calls, where Filament judges them, never reach a credential folder or a repository's `.git`, and an `lsp` answer
+  leaves out places there.
+- **Without asking**: `auto` runs their work unasked, and such a command can do whatever the person's account there
+  can. **Coding agents**: their chats run on that machine's coding agents and sign-ins; Codex's sandbox and Cursor's
+  own tools read without asking, as far as the person's account can, and so does Claude Code inside its folder. Codex
+  still reads the person's `~/.codex/AGENTS.md` and `~/.codex/skills` there; Cursor's command line loads
+  `~/.cursor/mcp.json`. Either only for a machine of yours.
+- **Full control**: their chats start in any folder but Filament's data folder and get the person's MCP servers,
+  skills and memory there. A command they run can read and change Filament's keys and `owner.key`, and, on a server
+  with no app, pair a device of its own that outlasts Full control. Only for a machine of yours.
+- Switching **Agents** off stops their running turns and commands, and refuses their next call; **Full control** off
+  stops them too, and their next turn is fenced again.
 
 ## Versions
 

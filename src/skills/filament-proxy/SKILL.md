@@ -49,8 +49,8 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
   where the model has one.
 - `@agent`, `@plan`, `@ask`, or the agent's own mode id: a coding agent's mode.
 - `#<session id>`: continue that coding agent's session.
-- Examples: `claude-code/opus-xhigh@plan`, `cursor/composer-2.5@plan`, `codex/<model>-high`. Where an upstream cannot
-  honour a part, Filament keeps the nearest and says so in the request's changes.
+- Examples: `claude-code/opus-xhigh@plan`, `cursor/composer-2.5@plan`, `codex/<model>-high`, `grok-build/grok-4.6`.
+  Where an upstream cannot honour a part, Filament keeps the nearest and says so in the request's changes.
 
 ## Routes and upstreams
 
@@ -71,7 +71,7 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
   model it does not have) take the next entry without a cooldown.
 - Per-model backups: **Backups ›** on a model's row in Settings › Providers, or `filament routes backups <model>
   <provider>=<model there> …` (`--none` takes them away; `filament routes` lists the models with backups). A coding
-  agent's model takes none.
+  agent's model takes none: a chat on it stays with its agent.
 
 ## Add a provider, step by step
 
@@ -89,7 +89,8 @@ On a provider's page: **Test**, its switch, Connection (**Address**, the key wit
 and **Remove this provider…** (with the routes only it serves). Each model row has **Agents at once** (1 to 64,
 empty for no limit), **Tune ›** (what it can do here and its list price), **Backups ›**, a tick to hide it from
 pickers (its name still answers), **Hide all** / **Show all**, and **Add a model by name** for one the list leaves out.
-A coding agent's account is under Settings › Coding agents instead (skill **filament-setup**).
+A coding agent's account is under Settings › Coding agents instead, and every account's plan at once in Library ›
+**Accounts & limits** (skill **filament-setup**).
 
 ## When a provider fails
 
@@ -104,15 +105,20 @@ A coding agent's account is under Settings › Coding agents instead (skill **fi
   takes to start.
 - **An account that cannot be served stops at once**: an allowance used up (credits, a plan's window, a daily limit) or
   a refused account or key is never tried again ("Not tried again: zai says this account's allowance is used up").
-  Filament holds it as *can't serve*: a spent allowance until the reset the provider gave, else 15 minutes; a refused
-  account until it is fixed. Meanwhile sub-agents launch on the next row of their list and a route's backups go first.
-  The console's Home health panel says "can't serve · allowance used up · 14 min" with **reset**; a call that succeeds,
-  a change of its key, address or type, or **reset** lets it go.
-- **Slots**: a model's **Agents at once** caps Filament's agents on it at that provider. A 429 about the account's rate
-  teaches a lower cap (one fewer than were running) that lifts ten minutes after the last such 429; refused again at
-  the same number, it holds twice as long each time, to an hour. The model's row says so. Calls over a cap wait their
-  turn ("waiting for a slot: …" on the turn's live line), which cools nothing down; **reset** on the health panel
-  forgets the learned caps.
+  Words that say the balance or plan itself is gone read "this account or its key has no balance or plan left to
+  serve it": recharge it, or sign in with a key a plan covers. Filament holds it as *can't serve*: a spent allowance
+  until the reset the provider gave, else 15 minutes; a refused account until it is fixed. Meanwhile sub-agents launch
+  on the next row of their list and a route's backups go first. The console's Home health panel says "can't serve ·
+  allowance used up · 14 min" with **reset**; a call that succeeds, a change of its key, address or type, or **reset**
+  lets it go, and for a coding agent a plan window that reset or a sign-in as another login.
+- **Slots**: a model's **Agents at once** (on its row under its provider, or under its coding agent) caps Filament's
+  agents on it there. A 429 about the account's rate teaches a lower cap (one fewer than were running) that lifts ten
+  minutes after the last such 429; refused again at the same number, it holds twice as long each time, to an hour,
+  then one more call is tried at a time; a day with no refusal forgets it. The model's row says so. Calls over a cap
+  wait their turn ("waiting for a slot: …" on the turn's live line), which cools nothing down; **reset** on the health
+  panel forgets the learned caps.
+- **Retry** under a failed turn of Filament's own loop goes on from its last finished round, its work kept and no call
+  run again; a coding agent's failed turn is sent again as its message.
 - **A team's lead** hears a worker's provider failure in one line, with where the work stands, and decides: launch the
   brief on the worker's next row, follow it up once the provider serves, or tell the person.
 - **Strategies** pick among a route's entries: in order, round robin, random, least latency, least cost (by price
@@ -148,11 +154,14 @@ A coding agent's account is under Settings › Coding agents instead (skill **fi
 
 - With the inbound key (unless `server.requireAuth` is off): `POST /v1/messages`, `POST /v1/messages/count_tokens`
   (a local estimate, no provider called), `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/embeddings`,
-  `GET /v1/models`. `/mcp/memory` needs it whenever one is set.
+  `GET /v1/models`; `/messages`, `/chat/completions`, `/responses`, `/embeddings` and `/models` answer without `/v1`
+  too. The model list is Anthropic's shape with `anthropic-version` or `?format=anthropic`, else OpenAI's.
+  `/mcp/memory` needs the key whenever one is set.
 - No key: `GET /health`.
 - The admin API (`/api/*`) never takes the inbound key: this computer with the owner key (the `filament` command line
   and the app send it), a paired device, or `server.adminToken`. While the desktop app runs, changes that loosen
-  anything need the person's press there.
+  anything need the person's press there. `GET /api/failover` says whether failover is on and each route's backup
+  chain; `POST` with `{ "enabled": … }` switches it.
 
 ## Security
 

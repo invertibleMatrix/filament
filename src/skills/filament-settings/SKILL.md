@@ -19,12 +19,13 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
 5. **Filament** pages hold Filament's own configuration; `filament settings set <path> <value>` sets the same fields
    (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, the request rules the console's
    Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`…, never `rules.headers.set`), and
-   `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`); `filament settings get
-   <path>` reads any.
+   `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`, `codingAgents.autoUpdate`);
+   `filament settings get <path>` reads any.
 6. A change that lets agents do more (a looser mode, a root folder, a way in) is refused from a shell while the
    desktop app runs: it is the person's press on the page. A key is never a word on a command line: typed as stars,
    or piped in (`filament keys set <id> key --key-stdin`).
-7. Saved agents, teams, skills and connectors are not in Settings: they are in the **Library** (the left bar's foot).
+7. What Filament keeps across chats is not in Settings but in the **Library** (the left bar's foot): Agents and
+   teams, Skills, Memory, Plugins & Connectors, Artifacts, and **Accounts & limits** (every coding agent's plan).
 
 ## Basics (this browser)
 
@@ -48,10 +49,13 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
   <id>`, `filament keys set <id> <field> <value>` (a provider's name, switch, address, billing, hidden models,
   prefix…), `filament routes backups <model> <provider>=<model there>` (a model's **Backups ›**). Skill
   **filament-proxy**.
-- **Coding agents**: Claude Code, Codex, Cursor and ACP agents: connect or install, each account (**Turn off**, **Turn
-  on**), plan left, models with Agents at once. Under Your agents, **Keep coding agents up to date**
-  (`codingAgents.autoUpdate`, on; `FILAMENT_AGENT_UPDATES=0` turns it off too): Filament updates Claude Code's adapter,
-  Codex and Antigravity by itself, each new version checked offline before any chat uses it. Skill **filament-setup**.
+- **Coding agents**: Claude Code, Codex, Cursor, Grok Build, Qoder, Antigravity and ACP's registry's agents: connect
+  or install, each account (**Turn off**, **Turn on**) with its plan's meters, models with Agents at once; every
+  plan at once is Library › **Accounts & limits**. Under Your agents, **Keep coding agents up to date**
+  (`codingAgents.autoUpdate`, on; `FILAMENT_AGENT_UPDATES=0` keeps it off, and the switch can't turn it back on):
+  Filament updates Claude Code's adapter, Codex and Antigravity by itself, each new version checked offline before any
+  chat uses it. A card's **Update** does it at once; **Put back** returns the version it moved from. Skill
+  **filament-setup**.
 
 ## New chats (every chat that chose nothing; Applies to a project or a Space)
 
@@ -73,7 +77,7 @@ told words, the web and context are each chat's.
 | **Check after each edit** | `loop.verify.afterEdits` | A command run after edits (`npm run lint`) |
 | Instructions › **What every chat is also told** | `instructions.session` | Words added to every chat's instructions |
 | **Your files, read in every chat** | `instructions.userFiles` | Your own CLAUDE.md-like files |
-| **Project instruction files** | `instructions.files` | AGENTS.md, CLAUDE.md… |
+| **Project instruction files** | `instructions.files` | AGENTS.md, CLAUDE.md, CLAUDE.local.md, `.claude/rules`, `.filament/instructions.md`, in the chat's folder and each above it to the repository's top; a folder stands for every Markdown file in it |
 | **Your skills** | `skills.on` | Opens Library › Skills |
 | **Hooks** | `hooks` | One a line, `post-tool(edit) npm run lint` |
 | **Read web pages**, **Search the web**, **Drive a browser** | `plugins.web.fetch`, `plugins.web.search`, `plugins.browser` | |
@@ -98,6 +102,10 @@ told words, the web and context are each chat's.
 | **Memory folder** (Advanced) | `memory.folder` | |
 
 Memory's off switch is Experimental's **Use memory** (`filament memory on|off`). Skill **filament-memory**.
+
+A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** is `secret`, **Come back later**
+`come_back`) have no Settings row: the Start board's Tools card before a chat starts, its Overview once it runs, or
+`/set loop.tools` with the whole map.
 
 ## Filament (Filament's own configuration)
 
@@ -133,7 +141,7 @@ Memory's off switch is Experimental's **Use memory** (`filament memory on|off`).
 | **Keep runs for**, **Room for pictures** | `observability.runEvents.retentionDays`, `observability.runEvents.imagesMaxMB` |
 | **Data folder**, **Configuration file** | Where they are, with Copy |
 | Alerts | `alerts.failover`, `alerts.degraded`, **A day's spend** `alerts.dailyCostUsd` (it only tells) |
-| **Anonymous usage statistics**, **What's sent** | `telemetry.enabled` |
+| **Anonymous usage statistics**, **What's sent** | `telemetry.enabled`: on in official builds, off in builds made elsewhere until turned on (or `FILAMENT_TELEMETRY=1`); `DO_NOT_TRACK=1` or `FILAMENT_TELEMETRY=0` keep it off, and the switch can't turn it back on. No notice at start; the Windows installer asks on a first install |
 | Usage stats | A range's calls, money, by account and by model; **Export CSV** |
 | Import | Chats from other coding agents, only read |
 | Feature board | Each feature's switch and its number |
@@ -146,8 +154,9 @@ Memory's off switch is Experimental's **Use memory** (`filament memory on|off`).
 | **Teams** | `experimental.teams` |
 | About › **Version**, **Updates**, **Running for**, **Restart Filament**, **Open the console**, **Records** | |
 
-The console (About › **Open the console**) holds the rest: Settings › Server (`server.maxBodyBytes`), Observability,
-the Prompts page (`agentLoop.systemPrompt`), Rules, Routes and Upstreams.
+The console (About › **Open the console**) holds the rest: Settings › Server (`server.maxBodyBytes`), Observability
+(`observability.logFile`, `observability.ops.logFile`: a file's name inside the data folder; a whole path, or one
+outside it, is refused), the Prompts page (`agentLoop.systemPrompt`), Rules, Routes and Upstreams.
 
 ## Change one for the person
 
@@ -162,8 +171,11 @@ the Prompts page (`agentLoop.systemPrompt`), Rules, Routes and Upstreams.
    app runs is the person's press on that page.
 4. The model new chats start on: `filament set model.name <model> --defaults` (`filament models` lists the names),
    kept for the data folder as General's row is.
-5. A key, a password or a sign-in: say where the person types it (the provider's page, the console's Settings), never
-   ask for it in the chat.
+5. A key, a password or a sign-in: never ask for it in the chat. Where your chat has the `secret` tool, ask with it
+   (skill **filament-tools**); else say where the person types it (the provider's page, the console's Settings).
+   An MCP server's or a language server's credentials (`plugins.mcp`, `lsp.servers`) show as a placeholder in
+   `/settings`, a `/set`'s reply and its change card; a `/set` that sends the placeholder back keeps the stored value,
+   and one typed into `/set` is masked in the transcript.
 
 ## Common questions
 

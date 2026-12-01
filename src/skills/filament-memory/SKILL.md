@@ -22,12 +22,17 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
 - Kinds: **fact**, **rule**, **preference**, **decision**, **procedure** ("How to <goal>: 1. … 2. …"), **open
   thread** (unfinished work), **pitfall**. Each says how it is known: *user said*, *user's words*, *user corrected*,
   *inferred*, *assistant noted*, *a sub-agent found*. Nothing is filed by matching words.
+- What a sub-agent establishes is read from its report: facts, conventions and procedures, three at most, filed as
+  *a sub-agent found*.
 - Claims belong to a workspace: **Everywhere**, or a project.
 - The **curator** passes over a project once memory learned something there since its last pass, at most every 6
   hours (`memory.curator.everyHours`, the fewest hours between passes), or on `@mem curate`: merges, checks files, retires stale items, writes
   the project's **dossier** and topic **pages** (`page:<name>`), and asks questions (Library › Memory › Questions,
   `@mem inbox`). Each pass is undone with `@mem undo r<n>`.
-- Pitfalls, open threads and procedures ride on the result of the tool call they concern.
+- Pitfalls and open threads ride on the result of the tool call they concern: in Filament's loop before the next
+  step; Claude Code hears them from Filament's hook after that call or the next, Codex at its next step, Cursor's CLI
+  and any agent that takes no words while it works at the end of Filament's next tool answer. A procedure comes whole
+  with a message that names its goal.
 - The engine (local embeddings) installs offline into the data folder (about 650 MB); until it is ready, recall
   matches words only.
 
@@ -44,9 +49,11 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
 | `filament_memory_forget` | retire one that was never true |
 | `filament_memory_close` | close an open thread whose work is done |
 | `filament_memory_confirm` | mark one that proved right |
-| `filament_recall` | this chat's own archived turns or results (not memory; there even when memory is off) |
+| `filament_recall` | this chat's own archive (not memory; there even when memory is off): `turn` brings one back whole, `result` (an `r:…` pointer) one result with `from` to read a long one part by part, neither lists the turns (`before`) |
 
 - `quote` must be the person's exact words from this chat (8 characters or more) to file a memory as theirs.
+- A procedure that does not read "How to <goal>: 1. …" is refused with the reason: no "How to", no colon after its
+  goal, a goal past 120 characters, or no step.
 - A tagged past chat (`[title](chat:<id>)`) is loaded only when the work needs it; never load a past session on your
   own to pick up its work.
 - Coding agents get the same tools over Filament's MCP server. An outside agent can use `/mcp/memory`
@@ -103,7 +110,8 @@ The console (`http://127.0.0.1:20300/`, Memory › Settings) holds the rest, sav
   **Install**), `memory.engine.bank` (a separate database, for work and personal).
 - **Autopilot**: `memory.autopilot.enabled`, `memory.autopilot.mode` (`conservative`, the default: unused facts fade;
   `eager`: wider recall), `memory.autopilot.briefingTokens`, `memory.autopilot.turnTokens` (300),
-  `memory.autopilot.minScore` (0.2), `memory.autopilot.tools`, `memory.autopilot.toolIterations` (4),
+  `memory.autopilot.minScore` (0.2), `memory.autopilot.tools`, `memory.autopilot.toolIterations` (4 rounds a client's
+  request; Filament's loop answers memory calls in its own rounds, each result whole),
   `memory.autopilot.loadBudgetTokens` (30,000), `memory.autopilot.cue` (the first reply's line naming related
   sessions), `memory.autopilot.rewrite` (off: a small model call that tries other search words).
 - **Capture**: `memory.capture.turns`, `memory.capture.learn`, `memory.capture.idleMinutes` (30),

@@ -39,8 +39,9 @@ triggers: regression, bug hunt, filament bug
 
 ### The gates
 
-- The type check, the full test suite and the project's ratchets (checks that keep a map, a fixture or a rule true)
-  pass before you call it done. Known failures are named, with why they are not yours.
+- The type check, the tests that cover the change and the project's ratchets (checks that keep a map, a fixture or a
+  rule true) pass before you call it done; the full suite where the project asks for it (Filament's: below). Known
+  failures are named, with why they are not yours.
 - A test that fails only in the full run is rerun alone before it is called a flake.
 
 ### A drive against the real thing
@@ -61,8 +62,11 @@ triggers: regression, bug hunt, filament bug
 
 ## In Filament
 
-- The gates: `npm run typecheck`, then the test files you touched (`node --test --test-timeout=180000 test/<name>.test.js`),
-  then the whole suite in the background. Compare its failures with main's before calling one yours.
+- The gates, per change: `npm run test:covering -- --run` (the typecheck, then the test files that cover the change;
+  name the files, `--since <ref>` or `--commit <ref>` for another change than the working tree's). A change to what an
+  agent receives (the loop, a coding agent's bridge) also runs `npm run parity`, minutes long, which fails on any item
+  or score below `test/fixtures/parity-baseline.json`. The whole suite, `npm test`, is what a pull request passes:
+  compare its failures with main's before calling one yours.
 - Words are pinned: tests match a prompt's, a tool's or a page's exact text, and regular expressions against source.
   Grep `test/` for the words you change and update the pins in the same commit.
 - A prompt's and a tool's text are cached: change them on purpose, once, never per turn.
@@ -73,9 +77,9 @@ triggers: regression, bug hunt, filament bug
 
 ## Where to look
 
-`references/filament.md`: Filament's gates (types, tests, ratchets, the golden corpus), its kinds of test and their
-helpers (`startApp`, the fake coding agents, the CLI's fake Filament), what breaks quietly, what is never touched,
-edits and docs, looking at a page, and hunting a regression step by step.
+`references/filament.md`: Filament's gates (types, tests, ratchets, the golden corpus, parity), its kinds of test and
+their helpers (`startApp`, the fake coding agents, the CLI's fake Filament), what breaks quietly, what is never
+touched, edits and docs, looking at a page, and hunting a regression step by step.
 
 `references/practices.md` has one section per practice, with examples: mutation testing; the failing test first;
 decisions for many users; checking a claim against the records; process safety; git discipline; Windows text and

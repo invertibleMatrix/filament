@@ -38,15 +38,17 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
 (a Mac), `latest-server-win32-x64.yml` (Windows).
 
 - Options go before `sh` (or as `$env:` variables before the PowerShell line): `FILAMENT_VERSION=1.2.3` (a release),
-  `FILAMENT_NO_ENGINE=1` (no memory engine: about 53 MB instead of about 370 MB).
+  `FILAMENT_NO_ENGINE=1` (no memory engine: about 53 MB instead of about 370 MB), `FILAMENT_RELEASES_URL=…` (a
+  mirror), and on Windows `FILAMENT_NO_MODIFY_PATH=1` (the user PATH left as it is).
 - **Refused**: an Intel Mac, macOS older than 13.5, a 32-bit system (Raspberry Pi OS 32-bit), musl (Alpine), glibc
   older than 2.28, Windows on ARM (use the desktop app there), Windows older than 10 1803 or Server 2019, and a
   machine missing `curl`/`wget`, `tar`, `gzip`, `sha512sum`/`openssl`, `base64`, `od`, `mktemp`, `readlink` or `ln`. A
   glibc older than the build's (2.35) installs, but terminals do not open.
 - **Where it goes**: Linux and Mac `~/.local/share/filament/<version>/` with a `current` link and the command
-  `~/.local/bin/filament` (it prints the PATH line if that folder is not on PATH; zsh gets `~/.zprofile`). Windows
-  `%LOCALAPPDATA%\filament\<version>`, a `current` junction, `current\bin` on the user PATH. Two versions are kept; a
-  failed install is undone.
+  `~/.local/bin/filament` (it prints the PATH line if that folder is not on PATH; zsh gets `~/.zprofile`; a file or
+  link of the person's already there is left alone, and the installer names `current/bin/filament` to run instead).
+  Windows `%LOCALAPPDATA%\filament\<version>`, a `current` junction, `current\bin` on the user PATH. Two versions are
+  kept; a failed install is undone.
 - **Data folder**: Linux and Mac `~/.config/filament` (or `$XDG_CONFIG_HOME/filament`), Windows `%APPDATA%\Filament`;
   `--data-dir` or `FILAMENT_DATA_DIR` names another. A Mac's desktop app uses the same folder and port, so only one
   of the two runs at a time.
@@ -68,14 +70,21 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
   in. At boot with no one logged in: install prints one `sudo` line that installs its LaunchDaemon (`service status
   --json` gives it as `bootLine`; uninstall prints the line that removes it). start, stop and restart need no sudo.
   Logs: `<data folder>/service/server.log` and `runner.log`.
+- **A Mac as a server**: a Mac that sleeps runs nothing (System Settings › Energy, or `sudo pmset -a sleep 0`); with
+  FileVault on it runs nothing after a restart until its disk is unlocked at the Mac (`sudo fdesetup authrestart` for
+  a planned one); macOS's prompts for `~/Documents`, `~/Desktop` and `~/Downloads` have no one to answer, so keep
+  projects elsewhere or give Filament's Node Full Disk Access; Claude Code's sign-in sits in the login keychain, locked
+  until someone logs in at the Mac.
 - If Filament does not answer within a minute of install, the service is stopped and its last log lines printed.
 - `stop`, `restart` and `service uninstall` are refused (exit 5) while a turn, a compaction, a sub-agent or a coding
   agent's task runs; `--force` cuts them. A Filament started by hand has nothing to restart it.
 
 ## Reach it and pair it
 
-- Programs on the server need the owner key (`owner.key`, sent by the `filament` command line itself); see
-  **filament-machines**.
+- Programs on the server need the owner key: a script sends the contents of `owner.key` in the data folder (made anew
+  at each start) as the `x-filament-owner` header; the `filament` command line sends it itself.
+  `server.loopbackTrust legacy` lets every program and account on the server in, and `filament doctor` warns; with no
+  app running there, `filament settings set server.loopbackTrust token` sets it back. See **filament-machines**.
 - **Tailscale** (no firewall rule): `filament settings set server.tailscale.serve true` with HTTPS on in the tailnet;
   on Linux, as a user other than root, first `sudo tailscale set --operator=$USER`.
   `server.tailscale.trustOwnLogin true` lets the person's own tailnet logins in unpaired.
@@ -88,10 +97,14 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
   <code>` with a code from `filament pair` there, or open the link `filament open --no-open` prints there.
 - **Pair**: `filament pair [--view] [--json]` on the server: a code for 5 minutes and one claim, and its links. On the
   laptop: open a link, paste it in the app's **Add a machine…**, or `filament connect <link>`. The app's **Add a
-  machine…** also takes `ssh://host`: its **Pair** runs `filament pair` over SSH and claims the code.
+  machine…** also takes `ssh://host`: its **Pair** runs `filament pair` over SSH and claims the code. Where the
+  Filament app runs on the server, it makes its codes in its own window, and `ssh://` adds the server with no device.
 - **The laptop's agents there**: once paired as Full, the server's card in the app's Settings › Remote access ›
   Machines: **Agents**, then as needed **Without asking**, **Coding agents** and **Full control** (acts as the person,
   only on a server they own). With no mode sent, a chat there runs in the server's `agentLoop.permissions`.
+- Under **Full control** a command of theirs can read and change the server's keys and owner key and, with no app on
+  the server, pair a device of its own that outlasts Full control; so can a command **Without asking** lets run
+  unasked.
 
 ## Set up over SSH, from the desktop app
 
@@ -110,7 +123,8 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
    Sign-ins stay that machine's: **Sign in there…** on its card.
 5. **A way in over https**: Tailscale's serve where Tailscale runs (and the operator line on Linux), else the network
    listener, with the firewall line on every run while that firewall is on.
-6. **Pair this window with it**: by the tailnet, else the network (its certificate pinned), else an SSH tunnel.
+6. **Pair this window with it**: by the tailnet, else the network (its certificate pinned), else an SSH tunnel. One
+   paired through its SSH tunnel stays so: remove it from the window first for a setup to try its https ways again.
 
 ## Update and roll back
 
@@ -120,6 +134,11 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
   `--wait` waits, `--force` cuts). The version before is kept; `--back` returns to it; `--version` picks any.
 - A release that does not come up within a minute is left: `current` points back and the version before starts
   again (exit 1). A release built on a newer glibc than the machine's changes nothing.
+- Where no Filament answers, a stopped one runs the new version at its next start; one its service cannot say of, or
+  that runs and does not answer, is not restarted (exit 1; `--force` restarts it).
+- A version that cannot read a file another saved (teams, agents, a Space, usage) sets it aside whole under a name
+  with its version (`teams.json.v3.<when>`) and starts that store empty; the version that saved it takes it back.
+  `filament update` names those files before it restarts.
 - Refused: a git checkout (`git pull`, then `filament restart`), the desktop app (it updates itself), a build not in
   the installer's layout.
 - **From the desk**: the machines menu's `Update Filament on <name> to <version>…`, or **Update all machines…**: the

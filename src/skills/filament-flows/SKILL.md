@@ -107,7 +107,8 @@ its to retry or skip.
   **nothing is merged**: the branch is the person's to merge or let go.
 - **Bring my uncommitted edits** (off unless switched on, shown where the folder has uncommitted files): the worktree is
   given a copy of them as it is made, left uncommitted. The person's folder keeps its files and index as they were.
-- In a folder with no git repository or no commit yet, the box writes in the folder, said in orange.
+- In a folder with no git repository or no commit yet, the box writes in the folder, said in orange. In a git project,
+  a worktree git will not make fails the box in words; nothing is written in the person's folder instead.
 
 ## Saved flows, restarts, where they live
 

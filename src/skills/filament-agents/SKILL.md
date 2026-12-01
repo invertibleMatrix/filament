@@ -44,7 +44,17 @@ description: Filament's agents beside the main one — builder and reviewer sub-
   person applies. A call lowers it, never raises it, and the chat's permission mode is over all of it.
 - A sub-agent the main agent launched by itself never asks the person: a call that needs a yes is refused, and its
   report says what it would have run. One the person started (the Agents tab, `/subagent`) and a team's worker wait
-  for the person's **Allow**, **Always allow** or **Deny**, the question in its thread and above the chat's box.
+  for the person's **Allow**, **Always allow** or **Deny**, the question in its thread and above the chat's box, for
+  `loop.cardWait` at most (Settings › Permissions › **Cards wait for your answer**); then Filament says no and it goes
+  on.
+- A read-only sub-agent (the Reviewer, or May lowered to reading) changes nothing, and reads where the chat's mode lets
+  the main agent read: Full access, anywhere; Edit automatically or Ask before changes, a read-only command outside the
+  folder asks on its card where the person launched it, and where the agent did its report says what it would have
+  run; Read-only, inside the folder.
+- **Coding agents' own sub-agents** are off where the chat has Filament's `agent` tool (or the agent leads a team):
+  Claude Code's Agent and Task, Codex's multi-agent tools, Qoder's, Copilot CLI's `task`; Grok Build's are refused at
+  the call; Cursor's CLI and Antigravity keep theirs and are asked in words to use Filament's. Sub-agents launch none
+  of their own.
 - **Models**: with none named, this chat's rows for that kind, else the card's, else the chat's list
   (`subagents.pool`), else the main agent's model. How many run at once is each model's **Agents at once** in
   Settings › Providers. A graph task runs on the main agent's model.
@@ -119,9 +129,10 @@ will be before making it, and use only the words and models the person wants; `f
 - **A thread**: what the agent was shown, its calls and answers as they come; its box asks it more. Under an answer:
   **Send to main agent** (*Now*, *With my next message*), **Copy**; **Apply** brings an edit's change in; **Retry** on
   one that failed or was cut off. A question it has waits over its box with **Allow**, **Always allow**, **Deny**.
-- **Delete, for cleanup**: right-click a row, **Delete thread…**, **Delete team chat…** or **Delete flow…**; asks once,
-  cannot be undone; something at work must be stopped first. A saved agent's card in the chat folds to one line;
-  **Hide** takes it off the chat, and the chat menu's **Show N hidden agent cards** brings it back.
+- **Delete, for cleanup**: right-click a row, **Delete thread…**, **Delete team chat…** or **Delete flow…** (its
+  worktree and branch stay); asks once, cannot be undone; something at work must be stopped first. A saved agent's
+  card in the chat folds to one line; **Hide** takes it off the chat, and the chat menu's **Show N hidden agent cards**
+  brings it back.
 - A session keeps its newest thirty threads through a restart, and every one whose change waits for **Apply**.
 - **The card that asks** (Parallelize tasks off): it names each held launch, its model and where it works:
   **Accept**, **Always accept in this chat**, **One at a time** / **Keep it with the agent**; it starts by itself after
@@ -149,6 +160,19 @@ that owns a part, a project in another folder. Its first message is your `brief`
 `title`, `model`, `provider`, `effort`, `folder`, `notify`. The two write each other letters. At most 5 per message
 of the person's.
 
+- **Thread or sub-agent** (the agent's rule, on every engine): a sub-agent for a bounded job that ends in one answer
+  (a review, a search, one build step); a thread for a workstream: work that needs its own sub-agents, the chat's full
+  permissions, its own model, many steps, or the person's attention along the way. Each thread its own files and
+  branch, and a brief that says what to send back; only as many as can be kept track of.
+
+- **Where it works**: started in the chat's own folder, it works on a branch of its own, `thread/<its title>` (the next
+  free name where taken), in a git worktree beside the folder made from the last commit, the worktree template copied
+  in. Uncommitted files are not in it; its branch stays, to merge.
+- It shares the folder where it may only read, where `folder` names one (the chat's own, to share its files), or where
+  no worktree can be: no git repository or no commit, a folder beside it outside `agentLoop.roots`, a subfolder the
+  last commit lacks. The tool's answer says which; git's own failure refuses the start. The call's row names the
+  branch (or the folder).
+
 ## Flows
 
 Saved agents and teams in steps beside a chat; `/flow <words>` has the agent draft one with the `flow` tool, and only
@@ -163,7 +187,8 @@ the person's **Start** runs it. Drafting, boxes and gates, Start beside or In pl
   `find`, `offer`, `parallel`. A task: `id`, `name`, `needs`, `writes` (files it changes), `acceptance` (done-when),
   `check` (1–5 commands Filament runs itself once you mark it done: red reopens it, fail-then-pass is **flaky**),
   `under` (a sub-task of a step), `thread` (a memory thread it finishes), `found_by` (a hunt's finding).
-- `done` takes `summary`, and `evidence` where there is acceptance and no check. `pause` takes a `checkpoint`, handed
+- `done` takes `summary`, and `evidence` where there is acceptance and no check; where none of yours is at work, its
+  answer names *Next of yours*, the ready task nearest the work just ended. `pause` takes a `checkpoint`, handed
   back whole on `start`. `keep` saves notes and files behind a task (they survive compaction); `read` and `find`
   them. `offer` asks the person whether to plan first (Light, Standard, Deep, Just do it); `parallel` suggests ready,
   independent tasks for sub-agents on a card.

@@ -45,12 +45,15 @@ description: A project's Space in Filament, and Spaces of the person's own — t
 | `take` | `id`: the agent's own, in Doing (say so in the log if it was another chat's) |
 | `move` | `id` with `to`, `line`, `parked` |
 | `log` | `text`, optional `task` |
-| `needs` | none: the rows; `{id, done}`; `{id, discard: true}`; `{ask: "keep"\|"on"\|"resume"\|"tell", why}` asks the person's press |
-| `dashboard`, `app` | list, or `name` with `read`, `pause`, `press`/`do` with `args`, `stop`, `log`, `tool` |
+| `needs` | none: the rows; `{id, done: "what you did, in a line"}`; `{id, discard: true}`; `{ask: "keep"\|"on"\|"resume"\|"tell", why}` asks the person's press |
+| `dashboard`, `app` | list, or `name` with `read`, `pause` (a line on why), `press`/`do` with `args`, `stop`, `log`, `tool` |
 | `lanes` | the lanes, each chat's id, the overlaps |
 | `draft` | `title`, `connection`, `tool`, `args` (with `"{words}"`), `words`, `where`, `id` to rewrite one |
-| `routine` | propose or change a routine or watcher (below); `{id, pause}`, `{id, run: true}`, `{pauseAll}` |
+| `routine` | propose or change a routine or watcher (below); `{id, pause: "why"}`, `{id, run: true}`, `{pauseAll: "why"}` |
 | `repro` | a reproduction's result: `reproduced` with `test` and `run`, or `tried` and `questions` |
+
+`read`, `add`, `take`, `move` and `log` take their fields at the top; the guided actions take theirs in `with`
+(`{"action":"needs","with":{"id":"n7","done":"…"}}`). A call made wrong is refused with the right one.
 
 Every chat of a project with a Space gets the tool (coding agents over MCP), unless the Start's Tools card switches
 **Space** off (`loop.tools`, `{"space": false}`).
@@ -77,7 +80,9 @@ repository's Space on another machine comes in marked *another machine*.
 - **Secrets**: an app names a token in its `app.json` (`"secrets": {"GITHUB_TOKEN": "what it is for"}`), never its value.
   The Keep sheet lists them under **Gets your secrets**; the app's ⋯ › **Secrets…** is where the person types each
   (**Save**, **Replace**, **Forget**). Sealed on this computer, handed to its commands by name, hidden everywhere
-  (`[GITHUB_TOKEN hidden]`); an agent is told only which are set. Never ask for a value in the chat.
+  (`[GITHUB_TOKEN hidden]`); an agent is told only which are set. Never ask for a value in the chat: an agent asks
+  with `secret` (`for: "app"`, `id` the app, `name` the secret, `why`), a card no model sees, sealed as **Secrets…**
+  seals it.
 - **Hooks**: `"hooks": {"pushes": "…"}` lets this computer POST records to the app (a git hook, a script). Once kept,
   **What it may do** gives each its address `http://127.0.0.1:<port>/hook/<app>/<token>` with **Copy** and **New
   address**; only this computer may post, the newest 500 records kept; nothing runs for a POST.
@@ -118,7 +123,9 @@ repository's Space on another machine comes in marked *another machine*.
 ## Routines
 
 - Work an agent does by itself at a time the person switched on: each run is a new chat, reading only unless
-  `writes` (then a worktree of its own).
+  `writes` (then a worktree of its own). A run starts no thread, and a server's question mid-call waits in Needs you.
+  In a routine's or a watcher's run, an MCP call silent for 15 minutes is ended unless the server's sheet sets its own
+  limit.
 - Proposed with `{"action":"routine","with":{"title","when","text","writes?","acts?"}}`. `when`: "weekdays 09:00",
   "daily 18:30", "mon,thu 08:00", "every 2h" (between every 15 minutes and once a day). `acts` names tools it may use
   (never one that sends to people). At most 40 routines and watchers a Space.
@@ -172,7 +179,7 @@ with `repro`: **Fix it…** and **Open the lane**, or a drafted reply and **Copy
   tool or a local poller.
 - **"Get a removed app or routine back"**: Add to this Space… › **Put back**.
 - **"My app needs a GitHub token"**: name it under `secrets` in `app.json`; the person types it in the app's ⋯ ›
-  **Secrets…** after **Keep**.
+  **Secrets…** after **Keep**, or on the card the agent's `secret` puts up.
 - **"Use my work account in this project"**: the Space's **Connectors…** › the server's ⋯ › **Sign in with another
   account…**, then **Use work** for this project.
 - **"My watcher switched itself off"**: its script changed; **Switch on…** shows what it runs now.

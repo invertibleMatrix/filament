@@ -24,13 +24,24 @@ each conversation: its archive is the transcript, and every request is built fro
 
 - **New chat** at the top. **Now**: **Needs you** (asks, cards, errors, failed agents), **Working** (each running chat,
   its round, its agents), **Done** (the newest three, **Earlier**, **Clear**). Alt+N opens the first that needs you.
-  Rows only open things: nothing in the bar answers or sends.
+  Rows only open things: nothing in the bar answers or sends. A row wears its maker's mark on a tile in the maker's
+  colour; each agent at work for the chat has its own small turning mark on a line under it. Now's head folds it (kept
+  across reloads): folded, it says how many need you and every chat stays in its project with its mark. With nothing
+  running or waiting it is one line ("Nothing running · 2 finished today").
 - **Pinned**, then **Projects** (the **+** adds one; the filter groups by project or time: *Now on top*, *Show
-  archived*, *Rounds and agents*). A chat's marks: a spinner (working), blue (finished since you looked), red (its
-  last turn failed), orange (waits for you).
+  archived*, *Rounds and agents*). A chat's row leads with the mark of the maker whose model answered it (no known
+  model: the chat glyph; a maker with no mark: its first letter in a frame). A ring turns round it while a turn runs;
+  one dot in its corner: waits for you (orange), its last turn failed (red), finished since you looked (blue, its name
+  bold). **Pin** sits at the row's end under the pointer.
+- Resting the pointer on a chat's row (Projects, Pinned or Now) half a second opens its card: the model and what ran
+  it, the account that turn spent and its fullest window, where it works, who started it, what it does now, and what
+  it ended with as memory summed it up. A folded project's head shows the marks of its chats that wait for you, then
+  of those at work, three at most, then "+N".
 - A chat's right-click: Pin, Rename, Archive, Mark as unread, Copy path, Copy session ID, Fork, Load into a new chat,
   Delete.
-- **The Library** at the foot: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**.
+- **The Library** at the foot: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**,
+  **Accounts & limits** (a small gauge with the fullest plan window's percent, amber from 80%, red once spent; a red
+  dot while any account is spent). Its head folds it as Now's does.
 - Keys: **Ctrl+K** searches chats and actions and changes the open chat in words (`ask`, `max`, `sonnet`, `mem off`,
   `1m`); **Ctrl+F** finds in the chat; **Ctrl+O** opens a folder; **Ctrl+B** hides the bar.
 
@@ -47,9 +58,11 @@ each conversation: its archive is the transcript, and every request is built fro
   - **Starts from**: your defaults.
 - The cards: **Memory**, **Tools** (the mode, each tool, connectors), **Sub-agents**, **Skills**, **Compaction**,
   **Instructions** (**Also tell it…** writes `instructions.session`).
-- The engine: Filament's own loop on an API model, or a coding agent (Claude Code, Codex, Cursor, Antigravity, Qoder),
-  which builds its own context. The mode, memory, skills, MCP servers and Filament's tools reach both.
-- The model and effort chips sit in the composer (effort `low` … `max`, or the model's default; **Auto**).
+- The engine: Filament's own loop on an API model, or a coding agent (Claude Code, Codex, Cursor, Antigravity, Qoder,
+  Grok Build; Qoder and Grok Build are off until **Connect** in Settings › Coding agents), which builds its own
+  context. The mode, memory, skills, MCP servers and Filament's tools reach both.
+- The model and effort chips sit in the composer (effort `low` … `max`, or the model's default; **Auto**). A new
+  chat's effort follows your defaults' `model.effort` until one is picked.
 
 ## Permission modes and asks
 
@@ -69,7 +82,10 @@ each conversation: its archive is the transcript, and every request is built fro
   after the chat went Read-only is refused.
 - The shield chip's menu lists **Remembered rules**: commands always allowed in this chat, then the project's, each in
   words with **Forget**. There is no rule form: rules are made where the agent asks.
-- The rest of Settings › Permissions (each for all chats or a project): **Learn from approvals**
+- The rest of Settings › Permissions (each for all chats or a project): **Cards wait for your answer**
+  (`loop.cardWait`: 10 minutes by default, six hours at most, or *Until I answer*; past it Filament says no once, in
+  every mode, the agent goes on with the rest and says what it would have run, and the card reads *Not answered in 10
+  min*; a question the agent asks waits for the person), **Learn from approvals**
   (`loop.learnedPermissions.enabled`; off, it asks every time), **Offered in Memory after**
   (`loop.learnedPermissions.afterApprovals`), **Folders it may also read** (`loop.addedFolders`, read without asking),
   **Second look before risky commands** (`loop.secondLook`: deploys, migrations, force pushes, DROP… ask in every mode,
@@ -83,18 +99,26 @@ each conversation: its archive is the transcript, and every request is built fro
   Settings › General › **Send with** and **A message while the agent works** change both (with *Wait for the turn's
   end* a message joins the queue).
 - The ⌄ beside Send: **Interrupt and send**, **Stop and compact** (Compact alone waits for the turn's end), **Weigh
-  aside first** (`/steer-fork`, Filament's loop only; `loop.steerFork` for every message): a fork of the turn sorts a
-  correction, a question or more work (more work becomes *proposed* tasks on the Plan).
+  aside first** (`/steer-fork`; `loop.steerFork` for every message): a fork of the turn sorts a correction, a question
+  or more work (more work becomes *proposed* tasks on the Plan). It works in Filament's loop, on Claude Code (a fork of
+  its session) and on Codex (a fork of its thread); it is refused on other coding agents and where Filament's hooks
+  cannot reach the agent.
 - A message the agent has not read yet keeps **Edit** and **Delete** on its bubble. Pictures go into a running turn;
   other files, and a message no turn can take, wait in the **queue** over the box and go in order when the turn ends,
   in another chat too. The queue pauses after a stop, a failure or a question, and says why: **Continue** sends the
   next.
 - In a coding agent's chat, Enter's message goes as that agent takes one: Claude Code queues it for its next step,
   Codex takes it into the running turn, Antigravity takes the turn over with it, Cursor's CLI takes it at its next
-  step, Qoder keeps it in the queue until the turn ends. Filament holds it until the agent's next tool call (with
-  **Edit** and **Delete** until then); its bubble says how the agent has it.
+  step. Qoder and other ACP agents with no way into the turn take it at the end of Filament's next tool answer, read
+  as the person's; where the turn ends first it goes as the next message, and one with pictures waits for the turn's
+  end. Filament holds it until the agent's next tool call (with **Edit** and **Delete** until then); its bubble says
+  how the agent has it.
 - A command card has **Run in background**; the capsule's **Commands** lists each with **Stop**.
-- A turn runs until the model ends it, the person stops it, or a call fails: no round cap and no clock.
+- A turn runs until the model ends it, the person stops it, or a call fails: no round cap and no clock. **Retry** under
+  a failed turn of Filament's own loop goes on from its last finished round (its message is not sent again, no call
+  runs again); a coding agent's failed turn is sent again as its message.
+- The rail at the frame's left edge (a chat of two turns or more): one dot per message of the person's, a preview on
+  hover, a press scrolls there; twenty dots show at most, then it scrolls.
 
 ## Archiving
 
@@ -118,7 +142,7 @@ each conversation: its archive is the transcript, and every request is built fro
   `/btw <question>` asks a reviewer aside (the main agent never sees it).
 - `/set <path> <value>`, `/unset <path>`, `/settings [all|prefix]`: this chat's own layer.
 - `/team`, `/team <name>`, `/team off` (Experimental › Teams); `/graph`, `/plan [words]`, `/flow <words>`.
-- `/steer-fork <message>` weighs a message in a fork of the running turn (Filament's loop only).
+- `/steer-fork <message>` weighs a message in a fork of the running turn (Filament's loop, Claude Code, Codex).
 - `/craft <words>` opens the skill crafter; `/rewind`; `/welcome` (the tour).
 - Room: `/compact [what to keep]` (and `/clear` in a coding agent's chat), `/autofit [30-95|status]`, `/compaction`.
 - A coding agent's chat: `/sessions`, `/resume <id or words>`, `/new`, `/commands` (the agent's own, which pass
@@ -158,7 +182,8 @@ each conversation: its archive is the transcript, and every request is built fro
   hour, by its route) reads the whole chat again at full price, so the card asks first; *Send as it is* stops it.
 - **After an update** (`context.compaction.changeQuestion`): once what the chat sends ahead of its history changed
   (Filament updated, a connector, a tool, a skill, the web or the browser switched), the card asks *Update the session
-  before this message?*; **Just send from now on** stops it.
+  before this message?*; **Just send from now on** stops it. In a coding agent's chat a switch that opens its session
+  again (a tool, the browser, memory's tools, the skill tool) asks too.
 - **Compact now…** on the ring, or `/compaction`, brings the card up by hand.
 - After a compaction: a row "turns 1–4 compacted · 380k → 41k" with **Show summary** and **Undo** until the next send.
 - Sub-agents compact on their own at 85% of their window. Switching a coding agent's account or model asks first:

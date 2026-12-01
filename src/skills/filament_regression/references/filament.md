@@ -8,11 +8,21 @@ have moved since.
 
 - Types: `npm run typecheck` (`tsc --noEmit`). Plain JavaScript with JSDoc, every source file `// @ts-check`. In a
   worktree with no `node_modules` of its own, run the main checkout's TypeScript on this folder's `tsconfig.json`.
-- One file's tests: `node --test --test-timeout=180000 test/<name>.test.js`; one test of it: add
-  `--test-name-pattern="<words of its name>"`.
-- The whole suite: `node --test --test-timeout=180000 test/*.test.js` — over ten thousand tests, minutes long. Run it
-  in the background and keep working. Some tests fail on one machine for its setup alone (a sign-in, a terminal, a
-  program not installed): compare the failing set with the same run on main before calling a failure yours.
+- A change's covering run: `npm run test:covering -- --run` — the typecheck, stopping where it fails, then the test
+  files that cover the change: the working tree's, files git does not know yet among them; or the files named,
+  `--since <ref>`, `--commit <ref>`. Without `--run` it lists them; `--why` says what each covers
+  (`scripts/covering-tests.mjs`).
+- Chosen files: `npm test -- test/<name>.test.js …` — eight files at a time, each in its own process. A test or hook
+  past five minutes fails, and a file whose process still runs a minute after its tests ended fails, naming what holds
+  it open (`scripts/test.mjs`). One test of it: add `--test-name-pattern="<words of its name>"`.
+- The whole suite: `npm test` — over ten thousand tests, minutes long, what a pull request passes. Run it in the
+  background and keep working. Some tests fail on one machine for its setup alone (a sign-in, a terminal, a program
+  not installed): compare the failing set with the same run on main before calling a failure yours.
+- Parity (`npm run parity`, `scripts/parity.mjs`): every agent Filament runs — its own loop and the coding agents —
+  through the same scripted steps (`test/parity`), each item of the contract it must receive judged. An item
+  `test/fixtures/parity-baseline.json` holds as met that the run misses, or a score below it, fails the run. Minutes
+  long, outside `npm test` and the covering run: run it for a change to what an agent receives. `--agents` and
+  `--parts` run some alone.
 - The ratchets (`npm run test:ratchets`, part of the suite): every source file typed, no helper defined twice past its
   budget, layers import inward only (`core/` does no I/O, nothing under `src/` imports `server.js`), and app code never
   branches on an upstream's kind. A ratchet that fails names the rule: keep the rule, change the code.

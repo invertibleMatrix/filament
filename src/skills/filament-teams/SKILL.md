@@ -93,13 +93,15 @@ will be before making it.
 5. **Send** starts the lead. While the main agent works, In charge sends as **Send — hand over after this turn**.
 
 Several teams can work beside one chat. Each is a row on the Agents tab (*on the side*) and, for the day, a row in the
-left bar under its chat (*↳ BugHunters*, its state).
+left bar under its chat (*↳ BugHunters*, its state), led by its lead's maker's mark; resting the pointer on it opens
+its chat's card.
 
 ## While it works, and its result
 
 - Its row's pane is a live board: the lead's frame (model, what it does, newest words, rounds, spend) and a frame per
   worker; a dashed frame waits for a slot. A worker that asks shows **Deny**, **Always allow**, **Allow** over the
-  frames. **Room now** says how busy each model is.
+  frames; unanswered past `loop.cardWait` (Settings › Permissions › **Cards wait for your answer**), the worker hears
+  no and goes on. **Room now** says how busy each model is.
 - A worker's card: **Message** (words it reads at its next step; its lead is told), **Stop**, and after a failure
   **Send back** or **Start fresh**.
 - **Stop** ends the lead and every worker. **Open its chat** (**Ask its lead** once done) goes to the team's own chat.
