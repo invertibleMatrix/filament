@@ -77,6 +77,9 @@ each conversation: its archive is the transcript, and every request is built fro
   (`loop.secondLook`); a coding agent whose ask offers only an allow-always asks in every mode.
 - The ask card: **Allow**, **Always allow in this project**, **Deny** (with a reason the model reads). The shield
   chip's menu lists the rules in force, each with **Forget**.
+- A coding agent's question comes one at a time (**Back**, **Skip**), its choices on the number keys or the arrows; a
+  choice with a preview (Claude Code's or Grok Build's mockup or code) shows it under them, as written, while focused or
+  picked, and Grok Build is told the preview picked.
 - Settings › Permissions › **New chats start in** writes your defaults' `loop.permissions`, over the config's
   `agentLoop.permissions`. While the desktop app runs, Full access from a shell is refused: it needs the person's press.
 - While a team that only reads is in charge, the chip reads Read-only whatever the chat's mode.

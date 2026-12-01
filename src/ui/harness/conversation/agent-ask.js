@@ -2,7 +2,8 @@
 // A coding agent's question in the dock (HarnessV3-ACP AC2-4): what an agent asks the person while its turn runs, drawn
 // from the form its run's `ask` event carries (adapters/agents/asks.js) and answered on the run while the turn waits.
 // Its questions come one at a time ("2 of 3", Back), their choices on the number keys, several where a question allows,
-// the person's own words where it takes them (a secret masked), and Skip; a plan it proposes shows whole, accepted or
+// the preview a choice carries under them as it is focused or picked (as written, never as markup), the person's own
+// words where it takes them (a secret masked), and Skip; a plan it proposes shows whole, accepted or
 // rejected with words, or answered with one of its agent's own ways on (Claude's, AC3-3); a link shows its address
 // whole before it opens; a secret it asks for says where it goes, and what is typed goes there alone (t-secret-card).
 // A permission the session's switch asks about is the loop's own card (decisions.js).
@@ -87,11 +88,13 @@ export function agentAskBlock(mk, ask, io) {
     return b;
   };
   /**
-   * A choice the person may pick: its number key, its mark, its label and what it means.
-   * @param {any} c @param {number} i @param {{ several?: boolean, pick: () => void, go: () => void }} o
+   * A choice the person may pick: its number key, its mark, its label and what it means. `lit` and `dim` hear it
+   * focused and left, where its question shows a choice's preview.
+   * @param {any} c @param {number} i
+   * @param {{ several?: boolean, pick: () => void, go: () => void, lit?: () => void, dim?: (e: FocusEvent) => void }} o
    */
   const choiceRow = (c, i, o) => {
-    const row = mk("button", { class: `ix-option${o.several ? " is-check" : ""}`, type: "button", role: o.several ? "checkbox" : "radio", onclick: o.pick, ondblclick: o.go },
+    const row = mk("button", { class: `ix-option${o.several ? " is-check" : ""}`, type: "button", role: o.several ? "checkbox" : "radio", onclick: o.pick, ondblclick: o.go, onfocus: o.lit, onblur: o.dim },
       mk("span", { class: "ax-key", "aria-hidden": "true" }, i < KEYED ? String(i + 1) : ""),
       mk("span", { class: "ix-option-mark", html: ICONS.check }),
       mk("span", { class: "ix-option-label" }, String(c.label)),
@@ -129,13 +132,37 @@ export function agentAskBlock(mk, ask, io) {
       controls.push(el);
       return el;
     };
+    /**
+     * The well a question's previews show in, under its choices: a caption naming the choice, and its preview in one
+     * element that stays, so a focus on it — to scroll it — outlasts the choice on show changing.
+     * @param {(e: FocusEvent) => void} dim  hears the preview left
+     */
+    const previewWell = (dim) => {
+      const head = mk("div", { class: "ax-preview-head" });
+      const text = mk("pre", { class: "ax-preview-text", tabindex: "0", onblur: dim });
+      return { el: mk("div", { class: "ax-preview hidden" }, head, text), head, text };
+    };
     const panes = qs.map((/** @type {any} */ q) => {
       const id = String(q.id);
+      const choices = Array.isArray(q.choices) ? q.choices : [];
       /** @param {string} c */
       const pick = (c) => () => choose(id, c);
-      const rows = (Array.isArray(q.choices) ? q.choices : []).map((/** @type {any} */ c, /** @type {number} */ i) => ({
+      /** The choice focused, or picked last, while it stays so. @param {string | null} c */
+      const light = (c) => {
+        pane.lit = c;
+        paint();
+      };
+      /** Focus gone from a choice or its preview — but not into the preview, to scroll it. @param {FocusEvent} e */
+      const dim = (e) => {
+        if (!look?.el.contains?.(e.relatedTarget)) light(null);
+      };
+      // A question whose choices carry previews shows one under them (`paint`): the focused choice's, else the one picked.
+      const look = choices.some((/** @type {any} */ c) => typeof c?.preview === "string" && c.preview) ? previewWell(dim) : null;
+      const rows = choices.map((/** @type {any} */ c, /** @type {number} */ i) => ({
         id: String(c.id),
-        row: choiceRow(c, i, { several: !!q.several, pick: pick(String(c.id)), go: () => { if (!q.several) go(); } }),
+        label: String(c.label),
+        preview: typeof c.preview === "string" ? c.preview : "",
+        row: choiceRow(c, i, { several: !!q.several, pick: pick(String(c.id)), go: () => { if (!q.several) go(); }, ...(look ? { lit: () => light(String(c.id)), dim } : {}) }),
       }));
       const words = q.words ? wordsField(q) : null;
       const el = mk("div", { class: "ax-q" },
@@ -143,8 +170,10 @@ export function agentAskBlock(mk, ask, io) {
           q.header ? mk("span", { class: "ax-chip" }, String(q.header)) : null,
           mk("span", { class: form.from === "mcp-sampling" ? "ax-prompt ax-written" : "ax-prompt" }, ...inlineMarks(mk, String(q.prompt || q.id)))),
         rows.length ? mk("div", { class: "ix-options", role: q.several ? "group" : "radiogroup", "aria-label": String(q.prompt || q.id) }, ...rows.map((/** @type {any} */ r) => r.row)) : null,
+        look?.el,
         words);
-      return { q, id, el, rows, words };
+      const pane = { q, id, el, rows, words, look, lit: /** @type {string | null} */ (null), shows: /** @type {string | null} */ (null) };
+      return pane;
     });
     /** @param {(typeof panes)[number]} p */
     const wordsOf = (p) => String(p.words?.value ?? "").trim();
@@ -157,6 +186,7 @@ export function agentAskBlock(mk, ask, io) {
       if (!p.q.several) chosen.set(id, new Set([c]));
       else if (set.has(c)) set.delete(c);
       else set.add(c);
+      p.lit = c;
       err.replaceChildren();
       paint();
     };
@@ -212,6 +242,19 @@ export function agentAskBlock(mk, ask, io) {
         stage.replaceChildren(p.el);
         shown = p.el;
       }
+      if (p.look) {
+        const r = p.rows.find((x) => x.id === p.lit) || p.rows.find((x) => chosen.get(p.id)?.has(x.id));
+        const on = r?.preview ? r : null;
+        if ((on?.id ?? null) !== p.shows) {
+          p.shows = on?.id ?? null;
+          // Its words as written, never as markup: a mockup or ASCII art keeps its lines, from its top.
+          p.look.head.replaceChildren(on ? `Preview · ${on.label}` : "");
+          p.look.text.replaceChildren(on ? on.preview : "");
+          p.look.text.setAttribute("aria-label", on ? `The preview of ${on.label}` : "A choice's preview");
+          p.look.text.scrollTop = 0;
+          p.look.el.classList.toggle("hidden", !on);
+        }
+      }
       const last = at === panes.length - 1;
       step.replaceChildren(panes.length > 1 ? `${at + 1} of ${panes.length}` : "");
       back.classList.toggle("hidden", at === 0);
@@ -225,6 +268,8 @@ export function agentAskBlock(mk, ask, io) {
       const target = /** @type {any} */ (e.target);
       const tag = String(target?.tagName || "");
       const typing = tag === "TEXTAREA" || tag === "INPUT";
+      // A choice's preview, focused to read it, scrolls on the arrows.
+      const reading = tag === "PRE";
       const p = panes[at];
       if (!p) return;
       if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && /^[1-9]$/.test(e.key)) {
@@ -234,7 +279,7 @@ export function agentAskBlock(mk, ask, io) {
         choose(p.id, r.id);
         // A single choice with nothing more to write moves on, but never sends: the last question waits for Enter.
         if (!p.q.several && !p.words && at < panes.length - 1) go();
-      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !typing && p.rows.length) {
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !typing && !reading && p.rows.length) {
         e.preventDefault();
         const i = p.rows.findIndex((r) => r.row === target);
         const n = (i < 0 ? 0 : i + (e.key === "ArrowDown" ? 1 : -1) + p.rows.length) % p.rows.length;

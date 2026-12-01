@@ -1268,15 +1268,15 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .ix-ask .ix-way-text > .ix-way-sub { color: var(--aq-label-3); }
 .ix-way-dot { border-color: var(--aq-label-3); }
 /* A coding agent's question (HarnessV3-ACP AC2-4) in the card's materials: its number keys as keycaps, the header chip,
-   a choice of several as a box in the accent, and the plan's and the link's wells. */
+   a choice of several as a box in the accent, and the plan's, the link's and a choice's preview's wells. */
 .ax-chip { background: var(--aq-control); color: var(--aq-label-2); }
 .ax-key { border: 0; background: var(--aq-key); color: var(--aq-key-label); }
 .ix-option.on .ax-key { background: color-mix(in oklab, var(--aq-accent) 22%, transparent); color: var(--aq-accent); }
 .ix-option.is-check .ix-option-mark { border-color: var(--aq-hairline-strong); }
 .ix-option.is-check.on .ix-option-mark { border-color: var(--aq-accent); background: var(--aq-accent); }
-.ax-step, .ax-detail, .ax-overview, .ax-todos-head { color: var(--aq-label-2); }
-.ax-plan, .ax-link { border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-code); }
-.ax-url { color: var(--aq-label); }
+.ax-step, .ax-detail, .ax-overview, .ax-todos-head, .ax-preview-head { color: var(--aq-label-2); }
+.ax-plan, .ax-link, .ax-preview-text { border: 1px solid var(--aq-hairline); border-radius: 10px; background: var(--aq-code); }
+.ax-url, .ax-preview-text { color: var(--aq-label); }
 .ax-err { color: var(--color-sys-red-text); }
 .ax-todo-ic { color: var(--aq-label-3); }
 .ax-todo.is-done .ax-todo-ic { color: var(--color-sys-green-text); }

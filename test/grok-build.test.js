@@ -840,16 +840,22 @@ describe("a chat on Grok Build", () => {
   // Read-only its call was refused before it asked)
   test("its question stands on the page as Filament's ask, in Read-only too and with no card before it; the answer goes back as Grok reads one", async () => {
     const q = { questions: [{ question: "Which one?", options: [{ label: "A", description: "the first" }, { label: "B", description: "the second" }], multi_select: false }] };
-    /** A turn of a new Read-only chat that asks it, answered on its card with `answer` (its ask's id filled in): what Grok heard. @param {any} answer */
-    const asked = async (answer) => {
+    /** The forms its questions stood on the page as, in turn. @type {any[]} */
+    const forms = [];
+    /**
+     * A turn of a new Read-only chat that asks `question`, answered on its card with `answer` (its ask's id filled in):
+     * what Grok heard. @param {any} answer @param {any} [question]
+     */
+    const asked = async (answer, question = q) => {
       const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "grokcli/grok-4.6", preset: "plain", settings: { loop: { permissions: "read-only" } } } });
       const id = String((await r.json()).id);
       const from = lines(calls).length;
-      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~grokcall ask_user_question ${JSON.stringify(q)}`, stream: true, runEvents: true } });
+      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~grokcall ask_user_question ${JSON.stringify(question)}`, stream: true, runEvents: true } });
       const runId = String(res.headers.get("x-filament-request-id"));
       const body = res.text();
       const events = async () => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
       const ask = await until(async () => (await events()).find((/** @type {any} */ e) => e.type === "ask") || null, "the question");
+      forms.push(ask.form);
       assert.deepEqual([ask.form.kind, ask.form.from, ask.form.call, ask.form.questions.map((/** @type {any} */ x) => x.prompt)], ["question", "grok-question", "call_grok1", ["Which one?"]]);
       const a = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, ...answer } });
       assert.equal(a.status, 200, await a.clone().text());
@@ -864,6 +870,12 @@ describe("a chat on Grok Build", () => {
     };
     assert.deepEqual(await asked({ outcome: "answered", answers: { "Which one?": { chosen: ["B"], words: "it is smaller" } } }), [{ outcome: "accepted", answers: { "Which one?": "B" }, annotations: { "Which one?": { notes: "it is smaller" } } }]);
     assert.deepEqual(await asked({ outcome: "skipped" }), [{ outcome: "cancelled" }]);
+    // (fails before: yes — a choice's `preview` was dropped on its way to the card, and the picked one's never went back
+    // in `annotations.preview`, which Grok tells its model as the selected preview)
+    const art = "┌──┐\n│B │\n└──┘";
+    const previewed = { questions: [{ question: "Which one?", options: [{ label: "A", description: "the first" }, { label: "B", description: "the second", preview: art }], multi_select: false }] };
+    assert.deepEqual(await asked({ outcome: "answered", answers: { "Which one?": { chosen: ["B"] } } }, previewed), [{ outcome: "accepted", answers: { "Which one?": "B" }, annotations: { "Which one?": { preview: art } } }]);
+    assert.deepEqual(forms.at(-1).questions[0].choices.map((/** @type {any} */ c) => c.preview ?? null), [null, art], "the card's form carries it");
   });
 
   // (fails before: yes — its question failed as a method Filament did not support, and the record said nothing of it)

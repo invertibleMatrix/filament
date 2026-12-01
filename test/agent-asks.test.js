@@ -290,6 +290,61 @@ test("Grok Build's questions: known by their words, the labels back by them, wor
   assert.deepEqual(odd.questions[0].choices.map((c) => [c.id, c.label]), [["5", "5"], ["7", "7"]]);
 });
 
+// (fails before: yes — Grok Build's `options[].preview` was dropped as its question was read, so none reached the card,
+// and the picked one's never went back in its answer's `annotations.preview`)
+test("Grok Build's previews: on their choices as written; the picked one's goes back beside its notes, none for several or for words alone", () => {
+  const art = "  ┌──┐\n  │A │\n  └──┘";
+  const f = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromGrokQuestion({
+    questions: [
+      { question: "Which layout?", options: [{ label: "Grid", description: "", preview: `\n \n${art}  \n` }, { label: "List", description: "" }, { label: "Cards", description: "", preview: "   " }], multiSelect: false },
+      { question: "Which extras?", options: [{ label: "Auth", description: "", preview: "auth()" }, { label: "Jobs", description: "", preview: "jobs()" }], multiSelect: true },
+    ],
+  }));
+  assert.deepEqual(f.questions[0].choices, [
+    { id: "Grid", label: "Grid", description: "", preview: art },
+    { id: "List", label: "List", description: "" },
+    { id: "Cards", label: "Cards", description: "" },
+  ], "its blank lines before and its spaces after left off, a line's own leading spaces kept; a blank one is none");
+  const a = { outcome: /** @type {const} */ ("answered"), answers: { "Which layout?": { chosen: ["Grid"], words: "denser" }, "Which extras?": { chosen: ["Auth"] } } };
+  assert.deepEqual(toGrokQuestion(f, a), {
+    outcome: "accepted",
+    answers: { "Which layout?": "Grid", "Which extras?": ["Auth"] },
+    annotations: { "Which layout?": { preview: art, notes: "denser" } },
+  }, "a question of several has no one preview picked");
+  assert.deepEqual(toGrokQuestion(f, { outcome: "answered", answers: { "Which layout?": { chosen: ["Grid"] } } }), { outcome: "accepted", answers: { "Which layout?": "Grid" }, annotations: { "Which layout?": { preview: art } } });
+  assert.deepEqual(toGrokQuestion(f, { outcome: "answered", answers: { "Which layout?": { chosen: ["List"] } } }), { outcome: "accepted", answers: { "Which layout?": "List" } }, "a choice with none");
+  assert.deepEqual(toGrokQuestion(f, { outcome: "answered", answers: { "Which layout?": { chosen: [], words: "a table" } } }), { outcome: "accepted", answers: { "Which layout?": "a table" } }, "words alone pick nothing");
+});
+
+// (fails before: yes — the preview claude-agent-acp 0.93.0 gives an option in its `_meta` was dropped, so it never
+// reached the card)
+test("Claude's question: a choice's preview from its option's `_meta`; its answer is the form's content alone, as the adapter reads it", () => {
+  const f = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromElicitation({
+    mode: "form",
+    message: "Which layout?",
+    requestedSchema: {
+      type: "object",
+      properties: {
+        question_0: { type: "string", oneOf: [{ const: "Grid", title: "Grid", _meta: { "_claude/askUserQuestionOption": { preview: "[a][b]\n[c][d]" } } }, { const: "List", title: "List" }] },
+        question_0_custom: { type: "string", title: "Other" },
+      },
+    },
+  }, { agent: "Claude" }));
+  assert.deepEqual(f.questions[0].choices, [{ id: "Grid", label: "Grid", description: "", preview: "[a][b]\n[c][d]" }, { id: "List", label: "List", description: "" }]);
+  assert.deepEqual(toElicitation(f, { outcome: "answered", answers: { question_0: { chosen: ["Grid"] } } }), { action: "accept", content: { question_0: "Grid" } });
+});
+
+// (fails before: yes — no preview was kept at all; the bound keeps a form's previews within the run log's whole line)
+test("a form's previews are kept within bounds: each cut at 10,000 characters, all at 40,000, saying so; one past them all left out", () => {
+  const big = "x".repeat(12_000);
+  const f = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromGrokQuestion({ questions: [{ question: "Which?", options: Array.from({ length: 6 }, (_, i) => ({ label: `O${i}`, description: "", preview: big })) }] }));
+  const kept = f.questions[0].choices.map((c) => c.preview);
+  const cut = (/** @type {number} */ n) => `${"x".repeat(n)}\n… (12,000 characters in all)`;
+  assert.deepEqual(kept.slice(0, 3), [cut(10_000), cut(10_000), cut(10_000)]);
+  assert.equal(kept[3], cut(40_000 - 3 * cut(10_000).length), "cut where what the form keeps ends");
+  assert.deepEqual(kept.slice(4), [undefined, undefined], "nothing left for them");
+});
+
 /** Claude's ways on from its plan, as claude-agent-acp 0.76 offers them with bypassPermissions its own elevated mode. */
 const CLAUDE_PLAN = [
   { optionId: "exit-plan-clear-bypass", name: "Yes, clear context (12% used) and bypass permissions", kind: "allow_always" },

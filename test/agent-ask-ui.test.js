@@ -11,7 +11,8 @@ import { createDecisions } from "../src/ui/harness/conversation/decisions.js";
 import { alignEvents, askWaitWords, callWords, liveWords, planBody } from "../src/ui/harness/lib/labels.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { cardOf } from "../src/core/tool-vocab.js";
-import { answerWords, fromAgentPlan, fromCodexQuestion, fromCursorPlan, fromCursorQuestion, fromElicitation, fromJudged, fromSampling } from "../src/adapters/agents/asks.js";
+import { answerWords, fromAgentPlan, fromCodexQuestion, fromCursorPlan, fromCursorQuestion, fromElicitation, fromGrokQuestion, fromJudged, fromSampling, toGrokQuestion } from "../src/adapters/agents/asks.js";
+import { h } from "../src/ui/lib/dom.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -243,6 +244,67 @@ describe("a coding agent's question in the dock (AC2-4)", () => {
     assert.ok(button(two.el, "Next") && button(two.el, "Back").classList.contains("hidden"), "the first of two: Next, no Back");
     const why = block(fromCodexQuestion({ itemId: "i", questions: [{ id: "why", header: "Why", question: "Why now?" }] }, { agent: "Codex" }));
     assert.match(textOf(why.el), /Ctrl\+Enter to /);
+  });
+
+  // (fails before: yes — a choice's preview never reached the card: Grok Build's and Claude's mockups went unshown)
+  test("a choice's preview stands under the choices as it is focused or picked, as written; the arrows in it scroll it", async () => {
+    const art = "┌────┐\n│ A  │\n└────┘";
+    const form = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromGrokQuestion({
+      toolCallId: "call_1",
+      questions: [{ question: "Which layout?", options: [{ label: "Grid", description: "", preview: art }, { label: "List", description: "", preview: "  - one\n  - two" }, { label: "None", description: "" }], multiSelect: false }],
+    }, { agent: "Grok Build" }));
+    const b = block(form);
+    const look = () => /** @type {any} */ (b.el.querySelector(".ax-preview"));
+    /** Its caption and its text, or null where none is on show. */
+    const shown = () => (look().classList.contains("hidden") ? null : [textOf(look().querySelector(".ax-preview-head")), textOf(look().querySelector(".ax-preview-text"))]);
+    assert.equal(shown(), null, "nothing focused or picked");
+    const [grid, list, none] = rows(b.el);
+    list.dispatch("focus");
+    assert.deepEqual(shown(), ["Preview · List", "  - one\n  - two"], "the focused choice's, its lines and leading spaces kept");
+    list.dispatch("blur", { relatedTarget: null });
+    assert.equal(shown(), null, "focus gone, nothing picked");
+    const pre = look().querySelector(".ax-preview-text");
+    b.el.dispatch("keydown", { key: "1" });
+    assert.deepEqual(shown(), ["Preview · Grid", art], "the picked one's");
+    assert.equal(look().querySelector(".ax-preview-text"), pre, "the same element, so a focus on it outlasts the change");
+    list.dispatch("focus");
+    assert.equal(shown()?.[0], "Preview · List", "another focused shows its own");
+    list.dispatch("blur", { relatedTarget: null });
+    assert.equal(shown()?.[0], "Preview · Grid", "and the picked one's again as focus goes");
+    none.dispatch("focus");
+    assert.equal(shown(), null, "a choice with none shows none");
+    none.dispatch("blur", { relatedTarget: null });
+    b.el.dispatch("keydown", { key: "ArrowDown", target: { tagName: "PRE" } });
+    assert.ok(rows(b.el).every((r) => !r.focused), "the arrows in a preview scroll it, and move no focus");
+    b.el.dispatch("keydown", { key: "ArrowDown" });
+    assert.equal(grid.focused, true, "elsewhere they move along the choices, as before");
+    b.el.dispatch("keydown", { key: "Enter" });
+    await settled();
+    assert.deepEqual(b.sent, [{ outcome: "answered", answers: { "Which layout?": { chosen: ["Grid"] } } }]);
+    assert.deepEqual(/** @type {any} */ (toGrokQuestion(form, /** @type {any} */ (b.sent[0]))).annotations, { "Which layout?": { preview: art } }, "the picked one's goes back to Grok");
+    assert.equal(block(fromCursorQuestion({ questions: [{ id: "db", prompt: "Which?", options: [{ id: "pg", label: "Postgres" }] }] })).el.querySelector(".ax-preview"), null, "a question with no previews has no well");
+  });
+
+  // (fails before: yes — no preview was drawn; the guard: a preview is the agent's own text, so markup in it is shown,
+  // never made into the page's)
+  test("a preview's text is escaped: drawn as text, never as markup; focus gone into it, to scroll it, keeps it on show", () => {
+    const doc = stubDocument();
+    try {
+      const evil = '<img src=x onerror="alert(1)">\n<b>bold</b> & more';
+      const form = fromGrokQuestion({ questions: [{ question: "Which?", options: [{ label: "A", description: "", preview: evil }, { label: "B", description: "" }] }] }, { agent: "Grok Build" });
+      const el = agentAskBlock(h, askOf(form), { answer: async () => "", plan: async () => "", open: () => {}, mode: "ask" });
+      const [a] = Array.from(el.querySelectorAll(".ix-option"));
+      a.dispatch("focus");
+      const pre = el.querySelector(".ax-preview-text");
+      assert.deepEqual([pre.tagName, pre.textContent, pre.innerHTML, pre.children.length], ["PRE", evil, "", 0], "its words a text node, no markup set");
+      a.dispatch("blur", { relatedTarget: pre });
+      assert.equal(el.querySelector(".ax-preview").classList.contains("hidden"), false);
+      assert.equal(el.querySelector(".ax-preview-text")?.textContent, evil);
+      pre.dispatch("blur", { relatedTarget: null });
+      assert.equal(el.querySelector(".ax-preview").classList.contains("hidden"), true, "and gone as focus leaves it, nothing picked");
+    } finally {
+      doc.restore();
+    }
   });
 
   // (fails before: no — a guard the mutation pass asked for: no rejection's words were sent by Ctrl+Enter, or left by

@@ -6206,6 +6206,8 @@ for your answer. The turn says it waits, and points to it:
 - **Questions** come one at a time ("1 of 2", **Back**). Pick a choice with a click or its number key, or move with
   the arrows; where the question allows several, each is a box. Where it takes your own words, a box takes them: a
   secret is masked and never shown again, and a number is checked before it goes. **Skip** goes on without an answer.
+  A choice that comes with a preview (a mockup or code to compare, from Claude Code or Grok Build) shows it under the
+  choices, as written, while it is focused or picked; Grok Build is told the preview of the one you picked.
 - **A plan** shows its name, its overview, the plan itself and its to-dos. **Accept** lets the agent go on with it;
   **Reject** opens a line for what should change, which the agent reads.
 - **A link** shows its whole address before anything opens. **Open** opens it in a new tab; **Decline** goes on

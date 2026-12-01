@@ -9,9 +9,10 @@ import { headChars } from "../../core/text.js";
 import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait.js";
 
 /**
- * @typedef {{ id: string, label: string, description: string, kind?: string }} AskChoice  `kind`: a permission's choice
- *   as its agent marks it (allow_once, allow_always, reject_once, reject_always): a plan's way on that keeps it
- *   planning takes the person's words for their next message
+ * @typedef {{ id: string, label: string, description: string, kind?: string, preview?: string }} AskChoice  `kind`: a
+ *   permission's choice as its agent marks it (allow_once, allow_always, reject_once, reject_always): a plan's way on
+ *   that keeps it planning takes the person's words for their next message; `preview`: what its agent shows while the
+ *   choice is focused — a mockup, code or ASCII art to compare, drawn as written (`previewOf`, `previewsKept`)
  * @typedef {{
  *   id: string, header: string, prompt: string, choices: AskChoice[], several: boolean,
  *   words: "" | "text" | "number" | "integer" | "secret", wants: "string" | "number" | "integer" | "boolean" | "array",
@@ -74,8 +75,15 @@ const OTHER_KEY = "_askUserQuestionCustomAnswer";
  * marks the field for a JetBrains AIR client alone, so a form of Filament's is read by the field's place.
  */
 const OTHER_SUFFIX = "_custom";
+/** Claude's adapter carries an option's preview in its enum option's `_meta` under this key (claude-agent-acp 0.93.0). */
+const PREVIEW_KEY = "_claude/askUserQuestionOption";
 /** The longest title, question or choice kept, in characters. */
 const MAX_WORDS = 2000;
+/**
+ * What a form keeps of its choices' previews, in characters: each one's, and all of them together. They ride the run's
+ * `ask` event, which the run log keeps whole only under 256 KB a line.
+ */
+const PREVIEW_KEPT = Object.freeze({ each: 10_000, all: 40_000 });
 /**
  * What a proposed plan keeps: its text, its to-dos and the words of each. It rides the run's `ask` event, which the
  * run log keeps whole only under 256 KB a line.
@@ -131,6 +139,34 @@ const PLAN_UNASKED = Object.freeze(["exit-plan-auto", "exit-plan-bypass", "exit-
 const keep = (v, max = MAX_WORDS) => headChars(String(v ?? "").trim(), max);
 
 /**
+ * A choice's preview as its agent wrote it, its blank lines at the start and the spaces at its end left off — a line's
+ * leading spaces are its drawing's — and none where it is no text or blank. Cut to what a form keeps by `previewsKept`.
+ * @param {unknown} v @returns {{ preview?: string }}
+ */
+const previewOf = (v) => {
+  const text = typeof v === "string" ? v.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd() : "";
+  return text ? { preview: text } : {};
+};
+
+/**
+ * A form's previews within what it keeps of them (`PREVIEW_KEPT`), in the order its choices are asked: one longer than
+ * its own most, or than what the form has left, is cut there and says so at its end; one asked once nothing is left
+ * is left out.
+ * @param {AskQuestion[]} questions @returns {AskQuestion[]}
+ */
+function previewsKept(questions) {
+  let left = PREVIEW_KEPT.all;
+  for (const c of questions.flatMap((q) => q.choices)) {
+    if (c.preview == null) continue;
+    const most = Math.min(PREVIEW_KEPT.each, left);
+    if (most <= 0) delete c.preview;
+    else if (c.preview.length > most) c.preview = `${headChars(c.preview, most)}\n… (${c.preview.length.toLocaleString("en-US")} characters in all)`;
+    left -= c.preview?.length ?? 0;
+  }
+  return questions;
+}
+
+/**
  * A question with nothing set: the readers fill what their agent gives.
  * @param {string} id @param {Partial<AskQuestion>} q @returns {AskQuestion}
  */
@@ -143,8 +179,8 @@ const question = (id, q) => ({ id, header: "", prompt: "", choices: [], several:
 const form = (kind, from, f) => ({ kind, from, agent: "", title: "", detail: "", call: null, questions: [], plan: null, link: null, judged: null, ...f });
 
 /**
- * An enum's choices: titled (`oneOf` or `anyOf`, each a `const` with its `title` and `description`) or plain (`enum`,
- * labelled by the older `enumNames` where it has them).
+ * An enum's choices: titled (`oneOf` or `anyOf`, each a `const` with its `title` and `description`, and the preview
+ * Claude's adapter gives it in its `_meta`) or plain (`enum`, labelled by the older `enumNames` where it has them).
  * @param {any} f @returns {AskChoice[]}
  */
 function enumChoices(f) {
@@ -152,7 +188,7 @@ function enumChoices(f) {
   if (titled)
     return titled
       .filter((/** @type {any} */ o) => o && o.const != null)
-      .map((/** @type {any} */ o) => ({ id: String(o.const), label: keep(o.title ?? o.const), description: keep(o.description) }));
+      .map((/** @type {any} */ o) => ({ id: String(o.const), label: keep(o.title ?? o.const), description: keep(o.description), ...previewOf(o._meta?.[PREVIEW_KEY]?.preview) }));
   if (Array.isArray(f?.enum))
     return f.enum.map((/** @type {any} */ v, /** @type {number} */ i) => ({
       id: String(v),
@@ -242,7 +278,7 @@ export function fromElicitation(params, { agent = "" } = {}) {
     questions.push(q);
   }
   if (!questions.length) return "its form asks nothing";
-  return form("question", "elicitation", { agent, title, call, questions });
+  return form("question", "elicitation", { agent, title, call, questions: previewsKept(questions) });
 }
 
 /** The id of a sampling card's one question, which its answer names. */
@@ -350,9 +386,10 @@ export function fromCodexQuestion(params, { agent = "" } = {}) {
 
 /**
  * Grok Build's `_x.ai/ask_user_question` (read offline on 1.0.96): its questions, each with its choices (Grok reads back
- * their labels), one or several (`multiSelect`), and the person's own words in place of a choice, which its model is
- * told every question takes. Grok reads its answers back by each question's own words, so they are its id: a question
- * asked twice is asked once, as is a choice listed twice. A question with nothing to choose takes words alone.
+ * their labels, and a choice's `preview` is what it shows while the choice is focused), one or several (`multiSelect`),
+ * and the person's own words in place of a choice, which its model is told every question takes. Grok reads its answers
+ * back by each question's own words, so they are its id: a question asked twice is asked once, as is a choice listed
+ * twice. A question with nothing to choose takes words alone.
  * @param {any} params @param {{ agent?: string }} [o] @returns {AskForm | string}
  */
 export function fromGrokQuestion(params, { agent = "" } = {}) {
@@ -364,12 +401,12 @@ export function fromGrokQuestion(params, { agent = "" } = {}) {
       /** @type {Set<string>} */
       const listed = new Set();
       const choices = (Array.isArray(q.options) ? q.options : [])
-        .map((/** @type {any} */ o) => ({ id: String(o?.label ?? ""), label: keep(o?.label), description: keep(o?.description) }))
+        .map((/** @type {any} */ o) => ({ id: String(o?.label ?? ""), label: keep(o?.label), description: keep(o?.description), ...previewOf(o?.preview) }))
         .filter((/** @type {AskChoice} */ c) => c.id.trim() && !listed.has(c.id) && !!listed.add(c.id));
       return question(q.question, { prompt: keep(q.question), choices, several: q.multiSelect === true, words: "text" });
     });
   if (!questions.length) return "it asks nothing";
-  return form("question", "grok-question", { agent, call: params?.toolCallId ? String(params.toolCallId) : null, questions });
+  return form("question", "grok-question", { agent, call: params?.toolCallId ? String(params.toolCallId) : null, questions: previewsKept(questions) });
 }
 
 /**
@@ -716,17 +753,18 @@ export function toCodexQuestion(f, a) {
 /**
  * The answer to Grok Build's `_x.ai/ask_user_question` (read offline on 1.0.96), its outcome named by `outcome`:
  * accepted, with each answered question's answer by its words — the chosen labels, a list where it takes several, else
- * the person's words in place of a choice — and the words written beside a choice as that question's notes, which Grok
- * tells its model as the user's notes; cancelled where none was answered (the person's skip, a stop), which Grok tells
- * its model as the user declining to answer. One nobody could be asked (`nobody`) fails in Filament's reason (`fails`),
- * which Grok tells its model as the client's words: never as the user's no.
+ * the person's words in place of a choice — and beside a pick the question's annotation: the words written beside it as
+ * its notes, which Grok tells its model as the user's notes, and the preview of the one choice picked where the question
+ * takes one, which Grok tells its model as the selected preview; cancelled where none was answered (the person's skip, a
+ * stop), which Grok tells its model as the user declining to answer. One nobody could be asked (`nobody`) fails in
+ * Filament's reason (`fails`), which Grok tells its model as the client's words: never as the user's no.
  * @param {AskForm} f @param {AskAnswer} a
- * @returns {{ outcome: "accepted", answers: Record<string, string | string[]>, annotations?: Record<string, { notes: string }> } | { outcome: "cancelled" } | { fails: string }}
+ * @returns {{ outcome: "accepted", answers: Record<string, string | string[]>, annotations?: Record<string, { preview?: string, notes?: string }> } | { outcome: "cancelled" } | { fails: string }}
  */
 export function toGrokQuestion(f, a) {
   /** @type {Record<string, string | string[]>} */
   const answers = {};
-  /** @type {Record<string, { notes: string }>} */
+  /** @type {Record<string, { preview?: string, notes?: string }>} */
   const annotations = {};
   if (a.outcome === "answered")
     for (const q of f.questions) {
@@ -735,7 +773,9 @@ export function toGrokQuestion(f, a) {
       const words = r?.words?.trim() || "";
       if (!chosen.length && !words) continue;
       answers[q.id] = !chosen.length ? words : q.several ? chosen : chosen[0];
-      if (chosen.length && words) annotations[q.id] = { notes: words };
+      const preview = !q.several && chosen.length ? q.choices.find((c) => c.id === chosen[0])?.preview : undefined;
+      const notes = chosen.length ? words : "";
+      if (preview || notes) annotations[q.id] = { ...(preview ? { preview } : {}), ...(notes ? { notes } : {}) };
     }
   if (Object.keys(answers).length) return { outcome: "accepted", answers, ...(Object.keys(annotations).length ? { annotations } : {}) };
   if (a.nobody) return { fails: a.reason || "nobody could be asked here" };

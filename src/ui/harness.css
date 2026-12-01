@@ -1892,6 +1892,14 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 }
 .ix-option.is-check.on .ix-option-mark { border-color: var(--color-icon-blue); background: var(--color-icon-blue); color: var(--color-primary-foreground); }
 .ix-option:disabled { cursor: default; opacity: 0.6; }
+/* A choice's preview under the choices (a mockup, code or ASCII art), as written: its lines kept, a long one scrolled
+   across, and its height capped and scrolled. */
+.ax-preview { display: flex; flex-direction: column; gap: 6px; }
+.ax-preview-head { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-2xs); font-weight: 600; letter-spacing: 0.02em; color: var(--color-foreground-subtle); }
+.ax-preview-text {
+  max-height: 280px; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--color-background);
+  font-family: var(--mono); font-size: var(--text-ui-caption); line-height: 1.45; white-space: pre; tab-size: 4; color: var(--color-foreground);
+}
 .ax-err { font-size: var(--text-ui-caption); color: var(--color-destructive); }
 .ax-err:empty { display: none; }
 .ax-acts { display: flex; align-items: center; gap: 8px; margin-left: auto; }
