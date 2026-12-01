@@ -31,6 +31,7 @@ import { AcpProcess } from "../src/adapters/agents/acp/process.js";
 import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
+import { COPILOT_HELD, COPILOT_HELD_FOR, COPILOT_UNKNOWN, heldAtStart } from "../src/adapters/agents/acp/own-agents.js";
 import { fromGrokQuestion, toGrokQuestion } from "../src/adapters/agents/asks.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
@@ -5400,7 +5401,8 @@ function grokEnv(home) {
 /**
  * A session of an agent of `standIn`'s, started as `how.way` says for a home of the probe's own (a folder named after
  * `how.home`, dropped as it closes) and its stand-in at `o.base`, else one of its own that answers "ok" (listing
- * `how.model`, of Chat Completions where `how.chat`), closed with it. Its folder is a repository's root (`gitRoot`).
+ * `how.model`, of Chat Completions where `how.chat`), closed with it; `o.args` after the way's. Its folder is a
+ * repository's root (`gitRoot`).
  * @param {AgentSpec} agent @param {OpenOptions} o
  * @param {{ model: string, home: string, chat?: boolean, way: (home: string, base: string) => { command?: string, args: string[], env: Record<string, string>, unset?: string[] } }} how
  * @returns {Promise<Session>}
@@ -5411,7 +5413,7 @@ async function standInSession(agent, o, how) {
   const home = scratch({}, how.home);
   try {
     const w = how.way(home, o.base || String(own?.base));
-    const s = await openAcp({ ...agent, command: w.command || agent.command }, { ...o, args: w.args, env: { ...w.env, ...o.env }, unset: [...(w.unset || []), ...(o.unset || [])] });
+    const s = await openAcp({ ...agent, command: w.command || agent.command }, { ...o, args: [...w.args, ...(o.args || [])], env: { ...w.env, ...o.env }, unset: [...(w.unset || []), ...(o.unset || [])] });
     return {
       ...s,
       close: async () => {
@@ -6285,8 +6287,99 @@ const COPILOT_WAY = {
   told: { artifacts: { said: /session artifacts may go in the session workspace/i, as: "session workspace (files/)" } },
 };
 
+/** Copilot CLI's word in its session of each name its `--excluded-tools` gives that its program knows no tool by. */
+const COPILOT_UNKNOWN_SAID = new RegExp(COPILOT_UNKNOWN, "g");
+
+/**
+ * Whether Copilot CLI's `--excluded-tools` holds back its own tools of each kind Filament's stand in for, and those each
+ * of the person's switches stands for (own-agents.js `COPILOT_HELD`, `COPILOT_HELD_FOR`), with no model called: a
+ * session on the stand-in started as Filament starts it plainly, then one started with the very arguments Filament
+ * starts it with holding every kind and every switch (`heldAtStart`). A kind is held where it declared some of its
+ * tools plainly and none under them, and its program said no name of the kind unknown — a word it says into the
+ * session, which the chat leaves out and the record says (`COPILOT_UNKNOWN`); kept as `tools.held.<kind>`, a switch's as
+ * `tools.held.switch.<name>`: the names a session's process must start without (`{ "--excluded-tools": names }`), else
+ * false. One whose tools it declared none of plainly — another model's, another system's shell — is said, not kept. And
+ * its background shells (`tools.held.background`): held only where, the tools that read, stop and list them held back,
+ * its PowerShell runs no command async (on 1.0.114 it still does, its words still sending it to read_powershell). What
+ * else the arguments moved is said.
+ * @param {AgentSpec} agent @returns {Promise<Record<string, Trait>>}
+ */
+async function copilotHeld(agent) {
+  const stand = await responsesStandIn(async (_body, n) => [standInSays("PROBE-DONE", n)], COPILOT_STAND_IN_MODEL);
+  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  /**
+   * What a session started with `args` after its own declares to its model, from its turn's first request that names
+   * tools, and the names its program said it knows no tool by; null where it made no such request.
+   * @param {string} label @param {string[]} args
+   */
+  const under = async (label, args) => {
+    const from = stand.requests.length;
+    const s = await open(agent, { cwd, base: stand.base, mcpServers: [], args });
+    let said = "";
+    try {
+      await s.prompt(`PROBE-HELD-${label}`);
+      said = s.said();
+    } finally {
+      await s.close();
+    }
+    const body = stand.requests.slice(from).find((r) => Array.isArray(r?.tools) && r.tools.length);
+    return body ? { tools: declaredOf(body, undefined, []).tools, body, unknown: [...said.matchAll(COPILOT_UNKNOWN_SAID)].map((m) => m[1]) } : null;
+  };
+  try {
+    const plain = await under("plain", []);
+    if (!plain) throw new Error("Copilot CLI made no request to the stand-in that declared its tools");
+    const all = heldAtStart({ type: "acp", acp: { command: agent.command } }, { subagents: true, checklist: true, memory: true, off: Object.keys(COPILOT_HELD_FOR) });
+    if (!all.names.length) throw new Error(`Filament holds nothing of ${agent.command}'s at its start: own-agents.js does not know it as Copilot CLI`);
+    const held = await under("all", all.args);
+    if (!held) throw new Error("Copilot CLI made no request under the held arguments");
+    const moved = plain.tools.filter((n) => !held.tools.includes(n) && !all.names.includes(n));
+    if (moved.length) say(`heldBack: ${all.args.join(" ")} also took ${moved.join(", ")} out`);
+    /** @type {Record<string, Trait>} */
+    const traits = {};
+    /** @type {[string, readonly string[]][]} */
+    const tries = [...Object.entries(COPILOT_HELD), ...Object.entries(COPILOT_HELD_FOR).map(([sw, names]) => /** @type {[string, readonly string[]]} */ ([`switch.${sw}`, names]))];
+    for (const [kind, names] of tries) {
+      const without = plain.tools.filter((n) => names.includes(n));
+      if (!without.length) {
+        say(`heldBack: ${kind}: none of ${names.join(", ")} declared without the arguments either; not kept`);
+        continue;
+      }
+      const left = held.tools.filter((n) => names.includes(n));
+      const unknown = held.unknown.filter((n) => names.includes(n));
+      traits[`tools.held.${kind}`] = {
+        value: !left.length && !unknown.length ? { "--excluded-tools": [...names] } : false,
+        probe: "heldBack",
+        seen: `without them: ${without.join(", ")}; started as Filament starts it holding every kind and switch (--excluded-tools, ${all.names.length} names): ${left.length ? `${left.join(", ")} still declared` : "none declared"}${unknown.length ? `; it said it knows no tool by ${unknown.join(", ")}` : ""}${moved.length ? `; the arguments also took ${moved.join(", ")} out` : ""}`,
+      };
+    }
+    // Its background shells' readers held back: whether its PowerShell still runs a command in the background.
+    const readers = Object.entries(COPILOT_TOOL_KINDS)
+      .filter(([, kinds]) => kinds.includes("background") && !kinds.includes("hands"))
+      .map(([n]) => n);
+    const bg = await under("background", [`--excluded-tools=${readers.join(",")}`]);
+    const shell = (Array.isArray(bg?.body?.tools) ? bg.body.tools : []).find((/** @type {any} */ t) => t?.name === "powershell");
+    const modes = shell?.parameters?.properties?.mode?.enum;
+    const parted = !!bg && !readers.some((n) => bg.tools.includes(n)) && !!shell && !(Array.isArray(modes) && modes.includes("async"));
+    traits["tools.held.background"] = {
+      value: parted ? { "--excluded-tools": readers } : false,
+      probe: "heldBack",
+      seen: !bg ? "it made no request with its readers held back" : `with --excluded-tools=${readers.join(",")}: ${readers.filter((n) => bg.tools.includes(n)).join(", ") || "none of them declared"}; its powershell ${Array.isArray(modes) ? `still takes mode ${modes.join(" or ")}` : "takes no mode"}${/read_powershell/.test(String(shell?.description || "")) ? " and its words still name read_powershell" : ""}`,
+    };
+    return traits;
+  } finally {
+    stand.close();
+    drop(cwd);
+  }
+}
+
 /** Copilot CLI's own probes, offline (s6 g-probe-others), its model the stand-in for OpenAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
-const COPILOT = { limits: (agent) => standInLimits(agent, COPILOT_WAY), slow: (agent) => standInSlow(agent, COPILOT_WAY), declared: (agent) => standInDeclared(agent, COPILOT_WAY), day: (agent) => standInDay(agent, COPILOT_WAY) };
+const COPILOT = {
+  limits: (agent) => standInLimits(agent, COPILOT_WAY),
+  slow: (agent) => standInSlow(agent, COPILOT_WAY),
+  declared: (agent) => standInDeclared(agent, COPILOT_WAY),
+  day: (agent) => standInDay(agent, COPILOT_WAY),
+  heldBack: (agent) => copilotHeld(agent),
+};
 
 /** The model GLM Agent's stand-in lists: its fast one of those it offers (read on 1.17.1). */
 const GLM_STAND_IN_MODEL = "glm-5.3-flash";

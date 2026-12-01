@@ -334,6 +334,133 @@
       "probe": "day",
       "seen": "its second turn's request adds the day: \"<current_datetime>2026-12-01T12:29:13.262+05:00</current_datetime>\"",
       "at": "2026-12-01"
+    },
+    "tools.held.subagents": {
+      "value": {
+        "--excluded-tools": [
+          "task",
+          "read_agent",
+          "write_agent",
+          "list_agents",
+          "run_dynamic_workflow",
+          "dynamic_workflows_manage"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: run_dynamic_workflow, dynamic_workflows_manage, read_agent, list_agents, write_agent, task; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.checklist": {
+      "value": {
+        "--excluded-tools": [
+          "sql"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: sql; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.memory": {
+      "value": {
+        "--excluded-tools": [
+          "session_store_sql",
+          "store_memory"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: session_store_sql; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.read": {
+      "value": {
+        "--excluded-tools": [
+          "view"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: view; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.write": {
+      "value": {
+        "--excluded-tools": [
+          "apply_patch",
+          "create"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: apply_patch; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.edit": {
+      "value": {
+        "--excluded-tools": [
+          "apply_patch",
+          "edit"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: apply_patch; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.powershell": {
+      "value": {
+        "--excluded-tools": [
+          "powershell",
+          "read_powershell",
+          "stop_powershell",
+          "list_powershell"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: powershell, read_powershell, stop_powershell, list_powershell; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.grep": {
+      "value": {
+        "--excluded-tools": [
+          "rg"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: rg; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.glob": {
+      "value": {
+        "--excluded-tools": [
+          "glob"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: glob; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.plan": {
+      "value": {
+        "--excluded-tools": [
+          "sql"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: sql; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.switch.web_fetch": {
+      "value": {
+        "--excluded-tools": [
+          "web_fetch"
+        ]
+      },
+      "probe": "heldBack",
+      "seen": "without them: web_fetch; started as Filament starts it holding every kind and switch (--excluded-tools, 24 names): none declared",
+      "at": "2026-12-01"
+    },
+    "tools.held.background": {
+      "value": false,
+      "probe": "heldBack",
+      "seen": "with --excluded-tools=read_powershell,stop_powershell,list_powershell: none of them declared; its powershell still takes mode sync or async and its words still name read_powershell",
+      "at": "2026-12-01"
     }
   }
 }

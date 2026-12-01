@@ -330,8 +330,9 @@ const heldBack = (kind, held) => ({
 
 /**
  * Whether a session holds back the agent's own tools of a kind by its own config, as a probe verified that config holds
- * them (`tools.held.<kind>`, Codex's thread config: parity-probe.mjs `heldBack`): true where it was opened with all of
- * it, false where it was not or no config holds them, null where no probe recorded one.
+ * them (`tools.held.<kind>`, parity-probe.mjs: Codex's thread config, and the tools Copilot CLI's process starts
+ * without, a list of whose names the session's must hold every one): true where it was opened with all of it, false
+ * where it was not or no config holds them, null where no probe recorded one.
  * @param {any} facts  the session's options @param {JudgeContext} ctx @param {string} kind
  * @returns {{ held: boolean | null, why: string }}
  */
@@ -340,8 +341,14 @@ export const heldByConfig = (facts, ctx, kind) => {
   if (via === false) return { held: false, why: `a probe saw no config of ${of(ctx)}'s hold back its own ${kind}` };
   if (!via || typeof via !== "object") return { held: null, why: "" };
   const wanted = Object.entries(via);
-  const missing = wanted.filter(([k, v]) => facts?.config?.[k] !== v).map(([k, v]) => `${k}=${v}`);
-  return missing.length ? { held: false, why: `its session was opened without ${missing.join(", ")}` } : { held: true, why: `held back by ${wanted.map(([k, v]) => `${k}=${v}`).join(", ")}` };
+  /** @param {unknown} v */
+  const said = (v) => (Array.isArray(v) ? v.join(",") : String(v));
+  const holds = (/** @type {string} */ k, /** @type {unknown} */ v) => {
+    const got = facts?.config?.[k];
+    return Array.isArray(v) ? Array.isArray(got) && v.every((n) => got.includes(n)) : got === v;
+  };
+  const missing = wanted.filter(([k, v]) => !holds(k, v)).map(([k, v]) => `${k}=${said(v)}`);
+  return missing.length ? { held: false, why: `its session was opened without ${missing.join(", ")}` } : { held: true, why: `held back by ${wanted.map(([k, v]) => `${k}=${said(v)}`).join(", ")}` };
 };
 
 /** @type {Record<string, Probe>} */

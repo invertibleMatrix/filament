@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { agentArgs, agentKey, agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
 import { agentSkills } from "./agent-skills.js";
 import { grokOffNamed, refusesAtCall } from "./held-calls.js";
+import { heldAtStart, heldWanted } from "./own-agents.js";
 import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
@@ -190,15 +191,17 @@ export const CLAUDE_HELD_FOR = Object.freeze({
  * rest being off already. `bash_background` moves none: Filament's agent tool, its team's or a sub-agent's run, one of
  * which every harness chat's agent is given, keeps its background shells off already (`CLAUDE_OFF.background`). And
  * what of Filament's the session is given whose coming or going opens it again (k19, prefix.js `AGENT_GIVES`): the
- * browser, memory's tools and the skill tool (the bridge's `switched`); and Filament's file tools where it is given them
- * (`hands`: native or steering mode, k18, core/tools-off.js `FILAMENT_HANDS`).
- * @param {{ holds?: boolean, native?: boolean, hands?: boolean }} [o] @returns {readonly string[]}
+ * browser, memory's tools and the skill tool (the bridge's `switched`); Filament's file tools where it is given them
+ * (`hands`: native or steering mode, k18, core/tools-off.js `FILAMENT_HANDS`); and those whose flip moves what its
+ * agent's process starts with (`atStart`: own-agents.js `switchesAtStart`), its session opened again in another.
+ * @param {{ holds?: boolean, native?: boolean, hands?: boolean, atStart?: readonly string[] }} [o] @returns {readonly string[]}
  */
-export const acpSessionSwitches = ({ holds = false, native = false, hands = native } = {}) => [
+export const acpSessionSwitches = ({ holds = false, native = false, hands = native, atStart = [] } = {}) => [
   ...new Set([
     ...ACP_SWITCHES,
     ...(holds ? Object.entries(CLAUDE_HELD_FOR).filter(([, tools]) => !native || tools.some((t) => CLAUDE_KEPT_IN_NATIVE.includes(t))).map(([n]) => n) : []),
     ...(hands ? Object.keys(FILAMENT_HANDS) : []),
+    ...atStart,
   ]),
 ];
 const ACP_SWITCHES = Object.freeze(["plan", "show_visual", "artifact", "space", "team", "flow", "thread", "browser", "memory", "skill"]);
@@ -973,11 +976,15 @@ export function planToolset({
     : {};
   // What the session is opened without of what the person switched off, as the agent knows each (k13, SS-28): Claude
   // Code's own held back and Filament's hands kept from its list (k18) — one name where they share it —, Grok Build's
-  // own that Filament refuses at their call (held-calls.js `grokOffNamed`), its background shells where its adapter
-  // takes their variable, and Filament's checklist where the task graph would bring it (agent-tools.js `keepsChecklist`).
+  // own that Filament refuses at their call (held-calls.js `grokOffNamed`), those its process started without for this
+  // turn's switches (own-agents.js `heldAtStart`: Copilot CLI's) — read from the turn, as a tool its process holds for
+  // another reason too, Copilot's `sql` for the task graph's checklist, is the person's switch's only where it is off —,
+  // its background shells where its adapter takes their variable, and Filament's checklist where the task graph would
+  // bring it (agent-tools.js `keepsChecklist`).
   const checklistOff = switchedOff.has("plan") && wantMcp && graphWanted && !subWanted && !reportWanted && !asksLeadWanted;
+  const startedWithout = heldAtStart(upstream, heldWanted(turn.toolsAt)).switched.filter((n) => (proc.heldNames || []).includes(n));
   const offNamed = [
-    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null) : []), ...handsOff]),
+    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null) : []), ...startedWithout, ...handsOff]),
     ...(backgroundOff && profile.sessionEnv && !switchedOff.has("bash") ? ["Bash's run_in_background (its background shells)"] : []),
     ...(checklistOff ? ["Filament's checklist"] : []),
   ];

@@ -117,6 +117,7 @@ import { NO_PROJECT_ID, normalizeCwd } from "./core/project-id.js";
 import { createAgentCardStore, teamClashes } from "./services/agent-cards.js";
 import { takesHttpMcp } from "./adapters/agents/acp/profile.js";
 import { acpSessionSwitches, relayHere, toolsetMode } from "./adapters/agents/acp/toolset.js";
+import { switchesAtStart } from "./adapters/agents/acp/own-agents.js";
 import { cardRunsProblem, checkCommandsProblem } from "./app/agent/grants.js";
 import { agentTeamsOf, graphCrew, resolveChainSettings, teamMembersOf } from "./services/session-settings.js";
 import { sidecar } from "./adapters/sidecar/index.js";
@@ -2257,7 +2258,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // One that declared it can open no session again (neither session/load nor session/resume) keeps its session
     // whatever moved, saying so, and opens none: nothing asks. In native mode its own tools are off but those it keeps,
     // and where it is given Filament's file tools (native or steering mode, k18) their switches open it again, as the
-    // turn plans them (toolset.js `toolsetMode`).
+    // turn plans them (toolset.js `toolsetMode`); so do those whose flip moves what its process starts with (Copilot
+    // CLI's own tools a switch stands for, own-agents.js `switchesAtStart`), its session opened again in another.
     agentReopensOn: (id) => {
       const u = (config.get().upstreams || []).find((x) => x.id === id);
       if (u?.type === "codex") return CODEX_SESSION_SWITCHES;
@@ -2265,7 +2267,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const declared = bridge.profiles.all()[id];
       if (declared?.sessions && !declared.sessions.load && !declared.sessions.resume) return [];
       const { native, hands } = toolsetMode({ acp: u.acp || {}, upstream: u, bridge: u.acp?.clientBridge || "prompts", mcpHttpOk: takesHttpMcp(declared) });
-      return acpSessionSwitches({ holds: declared ? declared.rawMessages === true : agentKey(u) === "claude-code", native, hands });
+      return acpSessionSwitches({ holds: declared ? declared.rawMessages === true : agentKey(u) === "claude-code", native, hands, atStart: switchesAtStart(u) });
     },
     // Whether a chat is another machine's agents' whose device holds no Full control here: its coding agent opens
     // without the person's own settings, so what its print reads of them goes as its turn reads it (plug-twice).

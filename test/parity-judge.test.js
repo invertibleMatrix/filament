@@ -17,6 +17,7 @@ import { probes as midturnProbes } from "./parity/midturn.js";
 import { CALL_SCALE } from "./parity/stage.js";
 import { QUIET_MARK } from "../src/core/quiet.js";
 import { CLAUDE_LIFT } from "../src/adapters/agents/acp/toolset.js";
+import { COPILOT_HELD } from "../src/adapters/agents/acp/own-agents.js";
 import { CODEX_SCHEMA_BYTES } from "../src/adapters/agents/chat-servers.js";
 import { STEERING_HEAD, carryOnPrompt, relayedWords } from "../src/core/relay-words.js";
 import { TAIL_HEAD } from "../src/app/agent/tool-tail.js";
@@ -455,6 +456,25 @@ test("TL-08, TL-09 and TL-15 say which of Grok Build's own tools Filament refuse
     met: false,
     why: "none of Filament's; its own stand: todo_write, kill_command_or_subagent, get_command_or_subagent_output; its own refused at each call, its program taking no switch that leaves them out of its list: ask_user_question, spawn_subagent, workflow",
   });
+});
+
+// (fails before: yes — t-copilot-held: a kind held back was read from a config's one value alone, so the names Copilot
+// CLI's process starts without, a list, never met it, and TL-08, TL-12, TL-10 and TL-15 named its own standing)
+test("TL-08, TL-10, TL-12 and TL-15 meet Copilot CLI's own held back where its process started without every name a probe saw hold the kind", () => {
+  const copilot = traitsOf("github-copilot-cli");
+  const ctx = { agent: "copilot", record: copilot };
+  const all = [...COPILOT_HELD.subagents, ...COPILOT_HELD.checklist, ...COPILOT_HELD.memory];
+  const opened = (/** @type {any} */ config, step = "open") => [{ step, boundary: /** @type {const} */ ("options"), facts: { offered: ["agent", "checklist", "background_command"], config } }];
+  assert.deepEqual(TOOL_PROBES["TL-08"].test?.(opened({ "--excluded-tools": all }), ctx), { met: true, why: `held back by --excluded-tools=${COPILOT_HELD.subagents.join(",")}` });
+  assert.deepEqual(TOOL_PROBES["TL-12"].test?.(opened({ "--excluded-tools": all }), ctx), { met: true, why: "held back by --excluded-tools=sql" });
+  assert.deepEqual(TOOL_PROBES["TL-10"].test?.(opened({ "--excluded-tools": all }), ctx), { met: true, why: "held back by --excluded-tools=session_store_sql,store_memory" });
+  // A name of the kind missing from what it started without holds it back not at all.
+  assert.deepEqual(TOOL_PROBES["TL-08"].test?.(opened({ "--excluded-tools": ["task"] }), ctx), { met: false, why: `its session was opened without --excluded-tools=${COPILOT_HELD.subagents.join(",")}` });
+  assert.equal(TOOL_PROBES["TL-12"].test?.(opened(null), ctx)?.met, false);
+  // Its background shells: the probe saw its PowerShell still run a command async with its readers held back.
+  assert.equal(TOOL_PROBES["TL-05"].test?.(opened({ "--excluded-tools": all }), ctx)?.why, "its own powershell, read_powershell, stop_powershell, list_powershell stand beside background_command: a probe saw no config part them from its shell");
+  const sub = [{ step: "subagent", boundary: /** @type {const} */ ("options"), facts: { offered: ["background_command", "envelope"], config: { "--excluded-tools": all } } }];
+  assert.deepEqual(startProbes(/** @type {any} */ ({}))["TL-15"].test?.(sub, ctx), { met: true, why: "none of Filament's, and its own held back" });
 });
 
 // (fails before: yes — k10: Claude Code 2.1.300 tells most of its models of a quiet stretch by itself, and MT-23 counted

@@ -1601,8 +1601,21 @@ Where a chat gives its agent Filament's agent tool, or the agent leads a team, t
 its helpers are Filament's sub-agents, which the chat shows, waits for and applies. So it is in each of Filament's
 sub-agents, which launch none of their own. Claude Code's Agent and Task, Codex's sub-agents (all six of its
 multi-agent tools, `agents.enabled` off in the thread's config) and the `task` tool of Cursor's SDK go off for that
-session; Qoder's `Agent` and `Workflow` through `--disallowed-tools`, in a process Filament starts for such chats, apart
-from the one a chat without Filament's agent tool runs in, where they stay. The turn's record says so once a process.
+session; Qoder's `Agent` and `Workflow` through `--disallowed-tools`, and GitHub Copilot CLI's `task`, the tools that
+read, write to and list what it launched and its dynamic workflows through `--excluded-tools`, in a process Filament
+starts for such chats, apart from the one a chat without Filament's agent tool runs in, where they stay. The turn's
+record says so once a process.
+
+Copilot CLI's other own ways that Filament's stand in for go off the same way, each in the process its chat needs: its
+session database (`sql`), whose to-do tables are its checklist, where the task graph brings Filament's checklist and in
+a sub-agent, which keeps none; and its search of its past sessions and its memory (`session_store_sql`,
+`store_memory`) wherever Filament's memory works in the chat, so two memories never write, and in another machine's
+agents' chat, which reads none of your past. Its words for each go with them. A chat whose wants change moves to a
+process started for them, its session opened again there. A later Copilot CLI that knows one of these names no more
+says so as it starts a turn: the turn's record says it, not the chat. Its background commands stay: its PowerShell runs
+a command in the background itself, and holding back the tools that read, stop and list them would leave what it
+started out of reach. Its session workspace (`files/`) and its tool search stay too: the first is words of its own, the
+second a setting of its own settings files, which are yours.
 Cursor's CLI and Antigravity take no such switch Filament gives: their words ask them to use Filament's tool in place
 of their own. Antigravity's (`invoke_subagent`, `run_workflow`, its `swarm`) stay, with its timer (`schedule`) and its
 question (`ask_question`): of the switches tried — its session's `disableBuiltInTools`, deny rules in its settings, a
@@ -1623,8 +1636,12 @@ A tool of Filament's you switch off for a chat is named to its agent as off, and
 with Filament's question off, its `request_user_input` and `request_user_input_async`; with web search off, its
 `web_search`, each by its thread's config. A thread whose switches moved opens again, its record naming what it holds
 back. Grok Build's own of each kind you switch off are refused at their call, as its program takes no switch that
-leaves them out, and named to it as off; its session stays as it was. Antigravity has no setting that holds its own
-back, so they stay.
+leaves them out, and named to it as off; its session stays as it was. Copilot CLI's own of each kind you switch off go
+with it — its `view`; its `apply_patch` with writes or edits, and the `create` or `edit` it gives some models; its
+PowerShell or bash with the tools that read, stop and list what they run; its `rg`, `glob`, `sql` and `web_fetch` —
+its session opened again in a process started without them, which names them to it as off. A web search of its own is
+not held: its program knows no tool by that name offline, so Filament gives it none to leave out. Antigravity
+has no setting that holds its own back, so they stay.
 
 While Filament's co-author line is on (Settings › Agent loop, the default), every agent is asked to end its commits
 with it and to add no line of its own, and Claude Code's own attribution carries it. Qoder writes no line of

@@ -373,6 +373,7 @@ export function createTextReader(onEvent = () => {}) {
   read.asked = () => {};
   read.notRun = () => {};
   read.touch = () => {};
+  read.note = () => {};
   /** @param {any} message */
   read.raw = (message) => {
     compactions.raw(message).forEach(heard);
@@ -793,6 +794,11 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
   read.touch = () => {
     heardNow();
     wake?.();
+  };
+  /** A word of the agent's program that is the record's, not the reply's: said once a turn. @param {string} words */
+  read.note = (words) => {
+    heardNow();
+    say(words, words);
   };
   /** The turn is over: a call's held end goes out as it is. */
   read.flush = release;

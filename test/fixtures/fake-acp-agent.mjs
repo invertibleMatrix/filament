@@ -159,6 +159,8 @@ function costSoFar(s, usd) {
 // carries the earlier conversation's words runs as any other.
 // FAKE_ACP_ARGV: a JSONL file each start appends the arguments it was given to. FAKE_ACP_HEADERS: one each start appends
 // the headers Claude Code would send with its model calls to (ANTHROPIC_CUSTOM_HEADERS), null for none.
+// FAKE_ACP_UNKNOWN_HELD: names, by commas, its program knows no tool by: each its `--excluded-tools` gives, it says into
+// the session at each prompt as Copilot CLI does (1.0.114), a message of its own.
 // `~lastwords`: words, then, once FAKE_ACP_EXIT_GATE (a file) is there, an edit, words and a word on stderr, and the
 // agent exits (code 3): a test holds its output meanwhile, so Node says it exited before that is read (the bug report's
 // X4).
@@ -511,7 +513,23 @@ const servedOf = (p, su) => Promise.all((p?.mcpServers || []).filter((x) => x?.n
 /** One call of a tool of a server the session opens with, over its own transport: its answer, or `{ error }`. */
 const callServer = (x, name, args) => (!x ? Promise.resolve({ error: { message: "no such server" } }) : x.url ? overHttp(x.url).then((ask) => ask("tools/call", { name, arguments: args })).catch((e) => ({ error: { message: e.message } })) : callViaStdio(x, name, args));
 /** What a session opens with besides its folder, as the parity harness reads it. */
-const openedWith = (p, su) => { const o = p?._meta?.claudeCode?.options || {}; return { cwd: p?.cwd ?? null, dirs: p?.additionalDirectories || [], mcpInstructions: su?.mcpSaid ?? null, system: p?._meta?.systemPrompt?.append ?? p?._meta?.antigravity?.systemPrompt?.append ?? null, claude: p?._meta?.claudeCode ? { disallowedTools: o.disallowedTools || [], tools: o.tools ?? null, env: o.env || {}, settings: o.settings || null } : null, disableBuiltInTools: !!p?._meta?.disableBuiltInTools, servers: (p?.mcpServers || []).map((x) => x?.name), tools: listed(su) }; };
+const openedWith = (p, su) => { const o = p?._meta?.claudeCode?.options || {}; return { cwd: p?.cwd ?? null, dirs: p?.additionalDirectories || [], mcpInstructions: su?.mcpSaid ?? null, system: p?._meta?.systemPrompt?.append ?? p?._meta?.antigravity?.systemPrompt?.append ?? null, claude: p?._meta?.claudeCode ? { disallowedTools: o.disallowedTools || [], tools: o.tools ?? null, env: o.env || {}, settings: o.settings || null } : null, disableBuiltInTools: !!p?._meta?.disableBuiltInTools, servers: (p?.mcpServers || []).map((x) => x?.name), tools: listed(su), config: heldArgs() }; };
+/**
+ * The tools of its own its command line holds back, by the option that names them — Copilot CLI's `--excluded-tools`
+ * as one list (`=a,b`), Qoder's `--disallowed-tools` once a tool —, as the parity harness reads a session's config
+ * (test/parity/tools.js `heldByConfig`); null where it names none.
+ */
+const heldArgs = () => {
+  const a = process.argv;
+  /** @type {Record<string, string[]>} */
+  const held = {};
+  for (let i = 0; i < a.length; i++) {
+    const [opt, value] = a[i].includes("=") ? [a[i].slice(0, a[i].indexOf("=")), a[i].slice(a[i].indexOf("=") + 1)] : [a[i], a[i + 1]];
+    if (opt !== "--excluded-tools" && opt !== "--disallowed-tools") continue;
+    held[opt] = [...(held[opt] || []), ...String(value || "").split(",").filter(Boolean)];
+  }
+  return Object.keys(held).length ? held : null;
+};
 const call = (method, sessionId, extra = {}) => process.env.FAKE_ACP_CALLS && appendFileSync(process.env.FAKE_ACP_CALLS, JSON.stringify({ method, sessionId, pid: process.pid, ...extra }) + "\n");
 /** The folders a session was opened with besides its own (ACP's `additionalDirectories`). @param {any} params */
 const dirsOf = (params) => (Array.isArray(params?.additionalDirectories) ? params.additionalDirectories.filter((d) => typeof d === "string") : []);
@@ -1073,6 +1091,8 @@ async function handle(m) {
   if (m.method === "session/prompt") {
     const { sessionId, prompt } = m.params; const s = sessions.get(sessionId); if (!s) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Session not found" } } });
     if (!m.dequeued) seen("prompt", sessionId, { text: prompt.map((p) => p.text || "").join(""), running: s.agyAt != null || !!s.queueing || !!(process.env.FAKE_ACP_CLAUDE && s.open?.size) });
+    const unknown = (process.env.FAKE_ACP_UNKNOWN_HELD || "").split(",").filter(Boolean);
+    for (const name of heldArgs()?.["--excluded-tools"] || []) if (unknown.includes(name)) notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `Info: Unknown tool name in the tool excludedlist: "${name}"` } });
     // A prompt sent while a turn that takes them runs (`~steerable`, `~queue`): queued, for that turn to fold in.
     // Its pictures are counted (`images`), and its echo carries them as Claude's raw user message does. Once
     // <gate>/refusequeue exists, the next one is refused at once, unechoed and unrecorded, and the file goes.

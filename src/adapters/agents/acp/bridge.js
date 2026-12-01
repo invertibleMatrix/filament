@@ -35,7 +35,7 @@ import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.
 import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
 import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
-import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
+import { heldAtStart, heldOpened, heldUnknownSaid, heldWanted } from "./own-agents.js";
 import { grokRefusal, heldCall, refusesAtCall } from "./held-calls.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
@@ -1748,14 +1748,15 @@ export class AcpBridge extends TurnBridge {
   static selection(acp) {
     return modelSelection(acp);
   }
-  #procKey(upstream, modelId, full = false, own = false, at = null) {
+  /** @param {any} upstream @param {string | null | undefined} modelId @param {import("./own-agents.js").HeldWants | null} [held] */
+  #procKey(upstream, modelId, full = false, held = null, at = null) {
     // A model named on the command line has its process; so has a name Claude Code is named by its variable
-    // (`#customModel`), one for every effort Filament leaves on its id.
+    // (`#customModel`), one for every effort Filament leaves on its id; and each set of its own tools held at its start.
     const custom = AcpBridge.selection(upstream.acp) === "arg" ? null : this.#customModel(upstream, modelId, at);
     return (
       (AcpBridge.selection(upstream.acp) === "arg" ? `${upstream.id}|${modelId || ""}` : `${upstream.id}|${custom || ""}`) +
       (full ? "|bridge" : "") +
-      (own && ownOffAtStart(upstream) ? "|own" : "")
+      heldAtStart(upstream, held).key
     );
   }
   /**
@@ -1867,13 +1868,13 @@ export class AcpBridge extends TurnBridge {
   /**
    * The upstream's agent process for the model, its handshake done: the one running, or one started. A turn asking
    * (`turn`) runs on it from now, before the handshake and its session open, and keeps to it to its end, a second
-   * attempt of it included, even once it is let go of (the bug report's H11). `own`: the turn hands its agent
-   * Filament's agent tool or its team, so an agent that takes its own sub-agents' switch only as it starts runs in a
-   * process started without them (own-agents.js).
+   * attempt of it included, even once it is let go of (the bug report's H11). `held`: what of its agent's own the turn
+   * wants held back (own-agents.js `heldWanted`), so an agent that takes that switch only as it starts runs in a process
+   * started without them.
    * @param {any} upstream @param {string | null | undefined} modelId
-   * @param {{ full?: boolean, own?: boolean, turn?: LiveTurn | null }} [o]
+   * @param {{ full?: boolean, held?: import("./own-agents.js").HeldWants | null, turn?: LiveTurn | null }} [o]
    */
-  async getProcess(upstream, modelId, { full = false, own = false, turn = null, signal = null } = {}) {
+  async getProcess(upstream, modelId, { full = false, held = null, turn = null, signal = null } = {}) {
     // A turn waits for the handshake until its stop; anyone else is a probe (`PROBE_WAIT_MS`). A turn names the wait
     // while the agent starts (HarnessV3-FailurePoints §5.1 item 2).
     const waiting = turn ? { waitMs: 0, signal } : { waitMs: PROBE_WAIT_MS };
@@ -1888,7 +1889,7 @@ export class AcpBridge extends TurnBridge {
     }
     // The process the turn's chat has its session open in: a model it was started naming keeps it (`#customModel`).
     const at = turn ? (this.convs.get(turn.convKey)?.procKey ?? null) : null;
-    const key = this.#procKey(upstream, modelId, full, own, at);
+    const key = this.#procKey(upstream, modelId, full, held, at);
     let p = this.procs.get(key);
     if (p && !p.exited) {
       p.lastUsed = Date.now();
@@ -1906,9 +1907,9 @@ export class AcpBridge extends TurnBridge {
     } // Cursor wants global options before the `acp` subcommand; scripts take them after
     // A name typed on a Claude Code card that it does not list: its process names it to Claude Code (`#customModel`).
     const custom = this.#customModel(upstream, modelId, at);
-    // Its own sub-agent tool off where the agent takes that switch only as it starts and the turn hands it Filament's
-    // (own-agents.js): Qoder's.
-    const off = own ? ownAgentsOff(upstream) : { held: false, args: [], env: {}, words: "" };
+    // Its own tools the turn wants held off where the agent takes that switch only as it starts (own-agents.js): Qoder's
+    // and Copilot CLI's.
+    const off = heldAtStart(upstream, held);
     const named = { ...agentLaunchEnv(upstream), ...off.env, ...(custom ? { [CUSTOM_MODEL_VAR]: custom } : {}) };
     // Grok Build's commands run in the shell the switch reads them by: a PowerShell, named where nothing names one
     // (grok-shell.js).
@@ -1935,6 +1936,9 @@ export class AcpBridge extends TurnBridge {
     p.full = full;
     p.ownOff = off.held;
     p.ownOffWords = off.words;
+    // Its own tools held at its start: those a turn's switches stand for are named to its session (toolset.js `offNamed`),
+    // and its program's word of one it knows no tool by goes to the record (`heldUnknownSaid`).
+    p.heldNames = off.names;
     if (shell) {
       p.commandShell = shell.reads;
       p.shellNamed = shell.named;
@@ -2208,7 +2212,13 @@ export class AcpBridge extends TurnBridge {
     );
     p.on("notification", (method, params) => {
       if (method === "session/update") {
-        this.#onUpdate(modeSaidAsText(params));
+        // Its program's word that it knows no tool by a name this process was started without is the record's, not the
+        // reply's (own-agents.js).
+        const unknown = heldUnknownSaid(upstream, params, p.heldNames);
+        if (unknown) {
+          this.log("warn", `[acp] ${unknown}`);
+          this.#toTurn(String(params?.sessionId || ""), (read) => read.note(unknown));
+        } else this.#onUpdate(modeSaidAsText(params));
         const u = params?.update;
         if (u?.sessionUpdate === "usage_update" && u._meta?.["_claude/rateLimit"]) this.#heardLimits(upstream, u._meta["_claude/rateLimit"], "usage_update");
       }
@@ -3505,7 +3515,7 @@ export class AcpBridge extends TurnBridge {
    * @param {any} upstream @param {any} conv @param {AbortSignal | null} signal
    */
   async #openAgain(upstream, conv, signal) {
-    const proc = await this.getProcess(upstream, conv.opened.modelId, { full: conv.opened.full === true, own: conv.opened.own === true, signal });
+    const proc = await this.getProcess(upstream, conv.opened.modelId, { full: conv.opened.full === true, held: heldOpened(conv.opened), signal });
     const from = conv.procKey;
     const lost = !!conv.lost;
     // The model and effort it ran on, set again once it is open: its agent's word as it reopens proves nothing
@@ -4062,7 +4072,7 @@ export class AcpBridge extends TurnBridge {
       // Its agent's own sub-agent tool held back beside Filament's (`#ownHeld`), so the words say so plainly (the owner's
       // prompt pass of 11-08). A chat at rest holds no process: the one its session opens in again starts as it was
       // opened (`#openAgain`), so the words say what that one will hold (the bug hunt of r-map).
-      held: (!!c.toolsLaunch || this.pendingMcp.get(token)?.launch === true) && this.#ownHeld(c.upstreamId, (c.procKey ? this.procs.get(c.procKey)?.ownOff : undefined) ?? this.pendingMcp.get(token)?.ownOff ?? (c.opened?.own === true && ownOffAtStart({ id: c.upstreamId, acp: this.latestAcp.get(c.upstreamId) || {} }))),
+      held: (!!c.toolsLaunch || this.pendingMcp.get(token)?.launch === true) && this.#ownHeld(c.upstreamId, (c.procKey ? this.procs.get(c.procKey)?.ownOff : undefined) ?? this.pendingMcp.get(token)?.ownOff ?? heldAtStart({ id: c.upstreamId, acp: this.latestAcp.get(c.upstreamId) || {} }, heldOpened(c.opened)).held),
       reads: c.toolsReads === true || this.pendingMcp.get(token)?.reads === true,
       visuals: c.toolsVisuals === true || this.pendingMcp.get(token)?.visuals === true,
       artifacts: c.toolsArtifacts === true || this.pendingMcp.get(token)?.artifacts === true,
@@ -4979,7 +4989,7 @@ export class AcpBridge extends TurnBridge {
         notes.push(
           from === proc.key
             ? `acp: session ${conv.sessionId.slice(0, 8)} ${method === "session/resume" ? "resumed" : "loaded"} again: ${[reopen, lost && `${agentTitle(upstream)} had lost it under the last turn (${lost.why})`].filter(Boolean).join("; ")}`
-            : `acp: session ${conv.sessionId.slice(0, 8)} ${method === "session/resume" ? "resumed" : "loaded"} into ${proc.key.split("|")[1] || "default"} process`,
+            : `acp: session ${conv.sessionId.slice(0, 8)} ${method === "session/resume" ? "resumed" : "loaded"} into ${proc.key.split("|")[1] || "default"} process${proc.heldNames?.length ? `, started without its own ${proc.heldNames.join(", ")} (own-agents.js)` : ""}`,
         );
         reused = true;
       } catch (e) {
@@ -5159,10 +5169,11 @@ export class AcpBridge extends TurnBridge {
       notes.push(
         `acp: ${reminders} <system-reminder> block(s) from the client removed (they address the client's own model, not the agent)`,
       );
-    // A stop while the agent starts ends the turn there; its start goes on, for the chat's next turn. One handing its
-    // agent Filament's agent tool or its team runs where the agent's own sub-agents are off, where only a start can.
-    const ownWanted = !!turn.toolsAt?.team || !!turn.toolsAt?.launch;
-    const proc = await this.getProcess(upstream, modelId, { full: fullBridge, own: ownWanted, turn, signal }).catch((e) => {
+    // A stop while the agent starts ends the turn there; its start goes on, for the chat's next turn. One whose session
+    // wants its agent's own tools held back where Filament's stand in, or a switch of the person's stands for them, runs
+    // where they are off, where only a start can (own-agents.js).
+    const heldWants = heldWanted(turn.toolsAt);
+    const proc = await this.getProcess(upstream, modelId, { full: fullBridge, held: heldWants, turn, signal }).catch((e) => {
       if (!signal?.aborted) throw e;
       notes.push(`acp: ${e.message}`);
       return null;
@@ -5547,7 +5558,7 @@ export class AcpBridge extends TurnBridge {
     // One opened again with its system prompt as it was (`keptPrompt`) keeps that.
     const keptAt = keptPrompt ? promptIn(conv.opened.sessionMeta) : null;
     const openedMeta = keptAt ? withPrompt(sessionMeta, keptAt.prompt, keptAt.at) : sessionMeta;
-    if (offeredNow) conv.opened = { mcpServers, sessionMeta: openedMeta, modelId: modelId ?? null, full: fullBridge === true, ...(ownWanted ? { own: true } : {}), can: sessionCan(proc), ...(chatNames.length ? { chat: chatNames } : {}), ...(ownAtDoor ? { ownAtDoor: true } : {}), ...(turn.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
+    if (offeredNow) conv.opened = { mcpServers, sessionMeta: openedMeta, modelId: modelId ?? null, full: fullBridge === true, ...(proc.heldNames?.length ? { held: heldWants } : {}), can: sessionCan(proc), ...(chatNames.length ? { chat: chatNames } : {}), ...(ownAtDoor ? { ownAtDoor: true } : {}), ...(turn.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
     // The line the session stands on (HarnessV4_Tasks A3): the one it was opened with, said then, or a later one that
     // asks the same window. A session that could not be opened again keeps the line it has.
     if (offeredNow && plan.lineWords) notes.push(plan.lineWords);
