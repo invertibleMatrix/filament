@@ -118,8 +118,9 @@ export function agentAskBlock(mk, ask, io) {
     /** The words the person may write: masked for a secret, a number checked as it's sent. @param {any} q */
     const wordsField = (q) => {
       const numeric = q.words === "number" || q.words === "integer";
+      // A sampling card's words are its no's alone (asks.js `sampledBy`), and its box says so.
       const placeholder = q.choices?.length
-        ? "Or answer in your own words"
+        ? form.from === "mcp-sampling" ? "Why not, told to the server where you refuse (optional)" : "Or answer in your own words"
         : q.words === "secret" ? "Hidden as you type, and never shown again" : numeric ? (q.words === "integer" ? "A whole number" : "A number") : "Your answer";
       const common = { class: "ix-feedback ax-words", placeholder, "aria-label": `Your answer to ${q.prompt || q.id}`, autocomplete: "off" };
       const el = q.words === "text"
@@ -140,7 +141,7 @@ export function agentAskBlock(mk, ask, io) {
       const el = mk("div", { class: "ax-q" },
         mk("div", { class: "ax-q-text" },
           q.header ? mk("span", { class: "ax-chip" }, String(q.header)) : null,
-          mk("span", { class: "ax-prompt" }, ...inlineMarks(mk, String(q.prompt || q.id)))),
+          mk("span", { class: form.from === "mcp-sampling" ? "ax-prompt ax-written" : "ax-prompt" }, ...inlineMarks(mk, String(q.prompt || q.id)))),
         rows.length ? mk("div", { class: "ix-options", role: q.several ? "group" : "radiogroup", "aria-label": String(q.prompt || q.id) }, ...rows.map((/** @type {any} */ r) => r.row)) : null,
         words);
       return { q, id, el, rows, words };

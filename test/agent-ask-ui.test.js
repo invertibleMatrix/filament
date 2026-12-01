@@ -11,7 +11,7 @@ import { createDecisions } from "../src/ui/harness/conversation/decisions.js";
 import { alignEvents, askWaitWords, callWords, liveWords, planBody } from "../src/ui/harness/lib/labels.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { cardOf } from "../src/core/tool-vocab.js";
-import { fromAgentPlan, fromCodexQuestion, fromCursorPlan, fromCursorQuestion, fromElicitation, fromJudged } from "../src/adapters/agents/asks.js";
+import { answerWords, fromAgentPlan, fromCodexQuestion, fromCursorPlan, fromCursorQuestion, fromElicitation, fromJudged, fromSampling } from "../src/adapters/agents/asks.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
@@ -469,6 +469,27 @@ describe("a coding agent's questions on its run (AC2-4)", () => {
       assert.deepEqual(said(roundRows(alignEvents(start).byRound.get(1))[0]), ["Which branch?", "Waiting for your answer"]);
       const done = alignEvents([...start, { type: "ask-end", round: 1, id: "asked-1", call: "a1", outcome: "answered", words: ["branch: main"] }, { type: "tool-end", round: 1, id: "a1", ok: true, preview: "asked" }]);
       assert.deepEqual(said(roundRows(done.byRound.get(1))[0]), ["Which branch?", "branch: main"]);
+    });
+
+    // (fails before: yes — g-sampling's review: a call's card kept only its newest ask, so a server's question answered
+    // before its sampling dropped off, and the sampling's answer was labelled with the whole request)
+    test("a call that asks a question and then that the chat's model write keeps both on its card, each with its answer in a few words", () => {
+      const question = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromElicitation({ message: "Which branch?", requestedSchema: { type: "object", properties: { branch: { type: "string" } } } }, { agent: "ref" }));
+      const sampling = fromSampling({ system: "You answer in three words.", messages: [{ role: "user", content: [{ type: "text", text: "Greet the team" }] }] }, { agent: "ref", model: "brain-model", reads: 12, most: 20 });
+      const al = alignEvents([
+        { type: "round-start", round: 1 },
+        { type: "tool-start", round: 1, id: "a1", name: "mcp__ref__ask", args: "{}" },
+        { type: "ask", round: 1, id: "asked-1", kind: "question", call: "a1", waits: true, form: question },
+        { type: "ask-end", round: 1, id: "asked-1", call: "a1", outcome: "answered", words: answerWords(question, { outcome: "answered", answers: { branch: { chosen: [], words: "main" } } }) },
+        { type: "ask", round: 1, id: "asked-2", kind: "question", call: "a1", waits: true, form: sampling },
+        { type: "ask-end", round: 1, id: "asked-2", call: "a1", outcome: "answered", words: answerWords(sampling, { outcome: "answered", answers: { sampling: { chosen: ["deny"], words: "not now" } } }) },
+        { type: "tool-end", round: 1, id: "a1", ok: true, preview: "asked" },
+      ]);
+      const row = roundRows(al.byRound.get(1))[0];
+      assert.deepEqual(Array.from(row.querySelectorAll(".ask-card")).map((/** @type {any} */ c) => [c.querySelector(".ask-q")?.textContent, c.querySelector(".ask-a")?.textContent]), [
+        ["Which branch?", "Which branch? main"],
+        ["May brain-model write what this MCP server asks?", "Sampling: Refuse, not now"],
+      ]);
     });
 
     test("a question's card draws its inline marks, in its row and opened", () => {

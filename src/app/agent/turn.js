@@ -38,7 +38,7 @@ import { runHand, RESULT_BUDGET_BYTES, createSightingsKeeper, attendShells, take
 import { staleNote } from "./stale.js";
 import { putSaidBack } from "./turn-said.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
-import { callRoom, findRoute, findUpstream, outputCeiling, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
+import { callRoom, contextWindowForModel, findRoute, findUpstream, outputCeiling, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { modelCapsFor, routeWires } from "../../core/model-caps.js";
 import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
@@ -1093,11 +1093,11 @@ export function createAgentLoopTurn(deps) {
       return rel != null && !rel.startsWith("..") && !isAbsolute(rel) ? { ...spec, cwd: rel ? join(root, rel) : root } : spec;
     };
     // What the servers ask of this turn (agent/mcp-asks.js, g-asks): their roots, the folder they work in; a question
-    // asked outside any call, cancelled. A call's own questions go on its card (`callServes`).
+    // or a sampling request asked outside any call, cancelled or refused. A call's own go on its card (`callServes`).
     const mcpRoot = ownMcp ? root : sessionCwd;
     /** @param {string} line */
     const mcpSaid = (line) => void (rec.changes ||= []).push(line);
-    // A worker's servers of its own, in its worktree, say no question is answered: nobody answers its cards yet.
+    // A worker's servers of its own, in its worktree, say no question or sampling is served: nobody answers its cards yet.
     const mcpHandlers = turnHandlers(mcpRoot, mcpSaid, { asks: !ownMcp });
     /** The worker's own servers closed, each with its whole tree; nothing for any other turn's. */
     const mcpLetGo = () => (ownMcp ? mcpPool.close(mcpKey) : Promise.resolve());
@@ -2034,7 +2034,8 @@ export function createAgentLoopTurn(deps) {
         // By its own name, as the loop unwraps a call (`unwrapDoor`), or by another it is called by.
         const t = mcpByName.get(name) ?? mcpByName.get(String(mcpIndex?.aliases?.get(name)?.name));
         if (!t) throw new Error(`no MCP server offers ${name} in this session`);
-        const serve = ask ? callServes(t.conn.name, ask, mcpSaid) : null;
+        // The chat's model writes for the chat's own servers alone: a worker's own were told no sampling is served.
+        const serve = ask ? callServes(t.conn.name, ask, mcpSaid, ownMcp ? null : mcpSampler) : null;
         if (!resultsKey) return settled(name, await t.conn.call(t.tool, input, { signal: signal || null, ...take, serve, idle: callIdle }));
         // Taken whole, redacted, then kept within the budget (s6 g-results): an error's words too, which reach the model so.
         try {
@@ -2109,6 +2110,38 @@ export function createAgentLoopTurn(deps) {
           return { text: `[read by ${readerModel}, ${files.length} file${files.length === 1 ? "" : "s"}]\n${text || "(the reader returned no text)"}`, requestId: r2.id };
         }
       : null;
+    /** What a server asks the chat's model to write, as a request of its own: the server's words alone. @param {import("./mcp-asks.js").SamplingAsked} asked */
+    const samplingBody = (asked) => ({ model, ...(asked.system.trim() ? { system: asked.system } : {}), messages: asked.messages });
+    /**
+     * The chat's model writing for one of its MCP servers (s6 g-sampling), on the person's yes on the call's card
+     * (agent/mcp-asks.js `callServes`): through the front door like every other call, under the turn's lineage — memory,
+     * tools and the chat's conversation stay out of it, as of the reader's — and cut with the call, or the hang-up.
+     * @type {import("./mcp-asks.js").Sampler}
+     */
+    const mcpSampler = {
+      model,
+      fit: (asked) => {
+        const reads = estimateBodyTokens(samplingBody(asked));
+        return { reads, room: fittedMaxTokens({ window: contextWindowForModel(cfg, model), request: reads, cap: outputCeiling(cfg, model), floor: 1 }) };
+      },
+      write: async (asked, most, gone) => {
+        const r = await internalCall({
+          body: { ...samplingBody(asked), max_tokens: most, ...(asked.stops.length ? { stop_sequences: asked.stops } : {}) },
+          headers: { ...lineage, "user-agent": "filament-mcp-sampling/0.1" },
+          signal: clientAbort?.signal ? AbortSignal.any([gone, clientAbort.signal]) : gone,
+        });
+        const j = r.json;
+        if (!r.ok) throw new Error(j?.error?.message || `HTTP ${r.status}`);
+        const stop = String(j?.stop_reason || "end_turn");
+        return {
+          text: (j?.content || []).filter((/** @type {any} */ b) => b?.type === "text").map((/** @type {any} */ b) => b.text).join(""),
+          model: typeof j?.model === "string" && j.model ? j.model : model,
+          stopReason: /** @type {Record<string, string>} */ ({ end_turn: "endTurn", max_tokens: "maxTokens", stop_sequence: "stopSequence" })[stop] ?? stop,
+          tokens: Number.isFinite(j?.usage?.output_tokens) ? Number(j.usage.output_tokens) : null,
+          notes: (r.notes || []).map(String),
+        };
+      },
+    };
     // Learned permissions (WP-L) live in memory's archive, per project: without memory, or without a project for
     // this chat, the gate asks every time.
     const projectId = memState?.sit?.project?.id;

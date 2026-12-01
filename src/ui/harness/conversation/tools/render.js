@@ -1030,6 +1030,9 @@ const runningFor = (ms) => {
   return s < 1 ? "" : `· ${s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}`;
 };
 
+/** The asks a call's card keeps with their answers: an MCP server's questions and sampling, the agent's secret. */
+const ASKED_ON_CALL = new Set(["elicitation", "mcp-sampling", "filament-secret"]);
+
 /**
  * One stub. The row is chosen by the card's KIND (D8) — any vocabulary speaks it — with our own names as the
  * fallback for events older than the card. @param {any} t
@@ -1305,13 +1308,15 @@ function stubOf(t, o = {}) {
   // whose title is all it says (an agent's own title for a call it names no tool for) is cut short like a sentence.
   const title = t.card?.title || t.name || "tool";
   const said = subj && subj !== title ? line(subj) : "";
-  // A question its MCP server asked in the middle of the call (s6 g-asks), or the secret the agent asked for
-  // (t-secret-card), and the person's answer — never what they typed: answered in the dock while it waits, kept on the
-  // call's card above what arrived.
-  const asked = t.form?.from === "elicitation" || t.form?.from === "filament-secret"
-    ? h("div", { class: "ask-card" },
-        h("div", { class: "ask-q" }, String(t.form.title || t.form.questions?.[0]?.prompt || t.form.link?.url || "A question")),
-        h("div", { class: "ask-a" }, t.answer || (running ? "Waiting for your answer" : "No answer recorded")))
+  // Each question its MCP server asked in the middle of the call (s6 g-asks) and its request that the chat's model write
+  // for it (g-sampling), or the secret the agent asked for (t-secret-card), in the order asked, and the person's answer
+  // to each — never a secret they typed: answered in the dock while it waits, kept on the call's card above what arrived.
+  const asks = (Array.isArray(t.asked) ? t.asked : t.form ? [{ form: t.form, answer: t.answer }] : []).filter((/** @type {any} */ x) => ASKED_ON_CALL.has(x.form?.from));
+  const asked = asks.length
+    ? h("div", {}, ...asks.map((/** @type {any} */ x) =>
+        h("div", { class: "ask-card" },
+          h("div", { class: "ask-q" }, String(x.form.title || x.form.questions?.[0]?.prompt || x.form.link?.url || "A question")),
+          h("div", { class: "ask-a" }, x.answer || (running ? "Waiting for your answer" : "No answer recorded")))))
     : null;
   const arrived = arrivedBody(t, shown);
   return toolRow({ ...base, icon: ICONS.wrench, kind: title, fit: !said, primary: said ? [said] : [], secondary: shown !== said && shown !== title ? shown : "", body: asked ? h("div", {}, asked, arrived) : arrived, open: pictured(t) });

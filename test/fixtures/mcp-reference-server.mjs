@@ -15,7 +15,7 @@
 //   structured content and _meta — `hold` ms later, where given;
 // - add_tool: lists one more tool and says its tools changed;
 // - ask: asks the client roots/list, elicitation/create, sampling/createMessage and ping, and answers with what each
-//   answer was (an error's code and words where it refused);
+//   answer was (an error's code and words where it refused); given `sampling`, asks only sampling/createMessage with it;
 // - later: answers at once, then pushes a log line 100 ms after — streamable HTTP's on its GET stream;
 // - big: 300,000 characters of text;
 // - wait: answers after `ms`, or never — a client's notifications/cancelled is tapped.
@@ -50,7 +50,7 @@ const TOOLS = [
     _meta: { "reference/kind": "report" },
   },
   { name: "add_tool", description: "Lists one more tool.", inputSchema: { type: "object", properties: {} } },
-  { name: "ask", description: "Asks the client its roots, a question, a sampling and a ping.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
+  { name: "ask", description: "Asks the client its roots, a question, a sampling and a ping; or only the sampling it is given.", inputSchema: { type: "object", properties: { sampling: { type: "object" } } }, annotations: { readOnlyHint: true } },
   { name: "later", description: "Answers, then pushes a log line.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "big", description: "300,000 characters.", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } },
   { name: "wait", description: "Answers after ms, or never.", inputSchema: { type: "object", properties: { ms: { type: "number" } } } },
@@ -146,11 +146,12 @@ function session(send) {
         send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }, null);
         return answer(msg.id, { content: [{ type: "text", text: "added" }] });
       case "ask": {
+        const said = (/** @type {any} */ m) => (m.error ? { error: { code: m.error.code, message: m.error.message } } : { result: m.result });
+        if (a.sampling) return answer(msg.id, { content: [{ type: "text", text: "sampled" }], structuredContent: { sampled: said(await ask("sampling/createMessage", a.sampling, msg.id)) } });
         const roots = await ask("roots/list", {}, msg.id);
         const elicited = await ask("elicitation/create", { message: "Which branch?", requestedSchema: { type: "object", properties: { branch: { type: "string" } }, required: ["branch"] } }, msg.id);
         const sampled = await ask("sampling/createMessage", { messages: [{ role: "user", content: { type: "text", text: "Say hi" } }], maxTokens: 20 }, msg.id);
         const pinged = await ask("ping", {}, msg.id);
-        const said = (/** @type {any} */ m) => (m.error ? { error: { code: m.error.code, message: m.error.message } } : { result: m.result });
         return answer(msg.id, { content: [{ type: "text", text: "asked" }], structuredContent: { roots: said(roots), elicited: said(elicited), sampled: said(sampled), pinged: said(pinged) } });
       }
       case "later":

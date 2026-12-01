@@ -41,7 +41,7 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
  *   person should know of the place; `replaces`: one is kept there now; `why`: the agent's own words, said as its
  * @typedef {{
  *   kind: "question" | "plan" | "link" | "permission" | "secret",
- *   from: "elicitation" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch" | "filament-ask" | "filament-secret",
+ *   from: "elicitation" | "mcp-sampling" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch" | "filament-ask" | "filament-secret",
  *   agent: string, title: string, detail: string, call: string | null, questions: AskQuestion[],
  *   plan: { name: string, overview: string, text: string, todos: { text: string, status: string }[] } | null,
  *   link: { url: string, id: string } | null, judged: JudgedAsk | null, secret?: SecretAsk,
@@ -242,6 +242,47 @@ export function fromElicitation(params, { agent = "" } = {}) {
   }
   if (!questions.length) return "its form asks nothing";
   return form("question", "elicitation", { agent, title, call, questions });
+}
+
+/** The id of a sampling card's one question, which its answer names. */
+const SAMPLING = "sampling";
+
+/**
+ * An MCP server's request that the chat's model write for it (MCP's sampling, s6 g-sampling) as a card: what it asks
+ * written — its system prompt and its messages in their words, a picture by its kind — and whether `model` may write it,
+ * reading about `reads` tokens and writing at most `most`. Only the yes lets it (`sampledBy`): words alone are the
+ * person's no, and the server's to read.
+ * @param {{ system: string, messages: { role: string, content: { type: string, text?: string, source?: { media_type?: string } }[] }[] }} asked
+ * @param {{ agent?: string, model: string, reads: number, most: number }} o @returns {AskForm}
+ */
+export function fromSampling(asked, { agent = "", model, reads, most }) {
+  const said = [
+    ...(asked.system.trim() ? [`System: ${asked.system.trim()}`] : []),
+    ...asked.messages.map((m) => `${m.role === "assistant" ? "Model" : "Asked"}: ${m.content.map((c) => (c.type === "text" ? String(c.text ?? "") : `(a picture, ${c.source?.media_type || "of some kind"})`)).join(" ")}`),
+  ].join("\n\n");
+  const whole = said.length > MAX_WORDS ? `${headChars(said, MAX_WORDS - 40)}… (${said.length.toLocaleString("en-US")} characters in all)` : said;
+  return form("question", "mcp-sampling", {
+    agent,
+    title: `May ${model} write what this MCP server asks?`,
+    detail: "an MCP server, asking the chat's model to write for it in the middle of its tool's call",
+    questions: [
+      question(SAMPLING, {
+        // Its answer's label on the call's card (`answerWords`): the request itself is the prompt above it.
+        header: "Sampling",
+        prompt: whole,
+        choices: [
+          {
+            id: "allow",
+            label: `Let ${model} write it`,
+            description: `It reads about ${reads.toLocaleString("en-US")} tokens and writes at most ${most.toLocaleString("en-US")}, spent on this chat's model; what it writes goes to the server alone, not into the chat`,
+          },
+          { id: "deny", label: "Refuse", description: "The server is told no, in your words where you write why" },
+        ],
+        words: "text",
+        required: true,
+      }),
+    ],
+  });
 }
 
 /**
@@ -581,6 +622,20 @@ export function toElicitation(f, a) {
     content[q.id] = q.wants === "array" ? chosen : q.wants === "boolean" ? chosen[0] === "true" : chosen[0];
   }
   return { action: "accept", content };
+}
+
+/**
+ * The person's word on a sampling card (`fromSampling`): yes only where they chose to let the model write it; else no,
+ * in the words the server is told — theirs where they wrote some, else how it ended unanswered.
+ * @param {AskAnswer | null} a @returns {{ yes: true } | { yes: false, words: string }}
+ */
+export function sampledBy(a) {
+  const r = a?.outcome === "answered" ? a.answers?.[SAMPLING] : null;
+  if (r?.chosen?.includes("allow")) return { yes: true };
+  const theirs = r?.words?.trim() || "";
+  if (r) return { yes: false, words: `The person refused this sampling request${theirs ? `: ${theirs}` : "."}` };
+  if (a?.outcome === "skipped") return { yes: false, words: "The person skipped this sampling request." };
+  return { yes: false, words: "Nobody said yes to this sampling request: nobody could be asked, or the call it belongs to ended first." };
 }
 
 /**

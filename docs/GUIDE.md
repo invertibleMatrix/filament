@@ -5517,8 +5517,17 @@ for, and an answer nobody came for is forgotten then.
   answer. The call's own time limit waits while you read it. A routine's question waits the same way, in Needs you.
   Stopping the chat ends the question unanswered, and the server hears it cancelled. A question a server asks outside
   any call, or in a helper's run (whose servers of its own are told it answers none), is cancelled, said in the turn.
-- **Sampling** (asking the chat's model to write for it) is not served: Filament does not offer it, and a server that
-  asks anyway is refused.
+- **Sampling** (asking the chat's model to write for it) in the middle of one of its tools' calls: you are asked first,
+  where the chat asks you things, with what the server wants written (its instructions and messages), the chat's model
+  that would write it, about how many tokens it reads and the most it may write, the least of what the server asked
+  for and what the model's window holds. Only your yes has the model write it, from the server's words alone — none of
+  the chat's conversation, memory or tools —, and what it writes goes back to the server, not into the chat; the
+  turn's record says for which server it wrote and how many tokens. Your no, with the words you write beside it, is
+  what the server hears. The model is always the chat's: a model the server would prefer is not taken. A request
+  Filament cannot hand a model (sound in it, tools for the model to use, more than the model's window holds) is
+  refused without asking you, and so is one asked outside any call or in a helper's run (whose servers of its own are
+  told it serves none). Only a chat Filament's own agent runs serves sampling: a coding agent's chat runs an agent, not
+  a model a server could have write for it, so the servers it is given are told none is served.
 
 On Windows a `command` is found the way a terminal finds it: `npx` is `npx.cmd` on the PATH (a `PATH` in the server's `env` replaces the inherited one), and a batch file runs
 through cmd.exe with every argument passed exactly as written. The project folder itself is not searched: a program

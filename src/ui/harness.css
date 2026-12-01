@@ -1845,6 +1845,8 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .ax-detail { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .ax-q { display: flex; flex-direction: column; gap: 8px; }
 .ax-q-text { display: flex; align-items: baseline; gap: 8px; font-size: var(--text-ui-base); line-height: 1.5; }
+/* What an MCP server asks the chat's model to write (g-sampling): its messages as it wrote them, a long one scrolled. */
+.ax-written { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 .ax-chip {
   flex: none; padding: 1px 7px; border-radius: 999px; background: var(--color-hover);
   font-size: var(--text-ui-sm); font-weight: 600; color: var(--color-foreground-subtle);

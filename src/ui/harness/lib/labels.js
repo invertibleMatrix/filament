@@ -922,14 +922,23 @@ function createAlignment() {
         }
         asked.set(String(e.id), e);
         const t = c.tools.get(e.call || `ask:${e.id}`);
-        if (t) t.form = e.form;
+        // The newest on the card itself, and each a call asked in its order (`asked`): an MCP server may ask a question
+        // and then that the chat's model write, in one call.
+        if (t) {
+          t.form = e.form;
+          if (!(t.asked ||= []).some((/** @type {any} */ x) => x.id === String(e.id))) t.asked.push({ id: String(e.id), form: e.form, answer: "" });
+        }
         bump(t);
         break;
       }
       case "ask-end": {
         settled.add(String(e.id));
         const t = c.tools.get(e.call || `ask:${e.id}`);
-        if (t) t.answer = (Array.isArray(e.words) ? e.words : []).join("\n");
+        if (t) {
+          t.answer = (Array.isArray(e.words) ? e.words : []).join("\n");
+          const x = t.asked?.find((/** @type {any} */ a) => a.id === String(e.id));
+          if (x) x.answer = t.answer;
+        }
         bump(t);
         break;
       }

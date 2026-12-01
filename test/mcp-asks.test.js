@@ -1,16 +1,16 @@
 // @ts-check
 // s6 g-asks: what an MCP server asks of Filament in the middle of a native turn's call, answered through the chat — its
 // question on the call's card, the person's answer sent back as a client of its own would send it; its roots, the
-// chat's folder, said again where a turn works in another; its sampling refused, as Filament does not serve it
-// (g-sampling). Against the reference server (test/fixtures/mcp-reference-server.mjs), over stdio, streamable HTTP and
-// the older HTTP+SSE.
+// chat's folder, said again where a turn works in another; that the chat's model write for it (g-sampling), on the
+// call's card too, written only on the person's yes. Against the reference server
+// (test/fixtures/mcp-reference-server.mjs), over stdio, streamable HTTP and the older HTTP+SSE.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
-import { rootsOf, tellRoots, turnHandlers } from "../src/app/agent/mcp-asks.js";
+import { callServes, rootsOf, samplingAsked, tellRoots, turnHandlers } from "../src/app/agent/mcp-asks.js";
 import { serve, theirs } from "./helpers/mcp-ref.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -66,13 +66,19 @@ describe("a server's questions in a native turn", () => {
   };
   /** @param {string} runId @returns {Promise<any[]>} */
   const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events || [];
-  /** The server's question on its call's card, once it shows. @param {string} runId */
-  const cardOf = (runId) => until(async () => (await runEvents(runId)).find((e) => e.type === "ask" && e.form?.from === "elicitation") || null, "the server's question on the call's card", { timeoutMs: 20_000 });
+  /** A server's ask on its call's card, once it shows: a question (`elicitation`), or that the model write (`mcp-sampling`). @param {string} runId @param {string} [from] */
+  const cardOf = (runId, from = "elicitation") => until(async () => (await runEvents(runId)).find((e) => e.type === "ask" && e.form?.from === from) || null, `the server's ${from} on the call's card`, { timeoutMs: 20_000 });
+  /** @param {string} runId @param {any} card @param {any} answer */
+  const press = async (runId, card, answer) => {
+    const pressed = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: card.id, ...answer } });
+    assert.equal(pressed.status, 200, await pressed.clone().text());
+  };
 
   // (fails before: yes — the client answered a server's question "not supported", and the card mode-less MCP forms
-  // could not draw: the person was never asked, and the server heard -32601)
+  // could not draw: the person was never asked, and the server heard -32601; g-sampling: its sampling was answered
+  // -32601, and initialize said none was served)
   for (const wire of /** @type {const} */ (["stdio", "http", "sse"])) {
-    test(`over ${wire}: the question shows on the call's card, and the person's answer reaches the server as a client's own would`, { timeout: 60_000 }, async (t) => {
+    test(`over ${wire}: the question and the sampling show on the call's card, and the person's answers reach the server as a client's own would`, { timeout: 60_000 }, async (t) => {
       const ref = await serve(t, wire);
       const id = await chat(ref.spec);
       /** @type {any[]} */
@@ -88,8 +94,10 @@ describe("a server's questions in a native turn", () => {
         [card.call, card.waits, card.form.kind, card.form.agent, card.form.title, card.form.questions.map((/** @type {any} */ q) => [q.id, q.words, q.required])],
         ["a1", true, "question", "ref", "Which branch?", [["branch", "text", true]]],
       );
-      const pressed = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: card.id, outcome: "answered", answers: { branch: { chosen: [], words: "main" } } } });
-      assert.equal(pressed.status, 200, await pressed.clone().text());
+      await press(runId, card, { outcome: "answered", answers: { branch: { chosen: [], words: "main" } } });
+      const sampling = await cardOf(runId, "mcp-sampling");
+      assert.deepEqual([sampling.call, sampling.form.agent, sampling.form.questions[0].prompt], ["a1", "ref", "Asked: Say hi"]);
+      await press(runId, sampling, { outcome: "answered", answers: { sampling: { chosen: ["deny"], words: "not from a test" } } });
       await res.text();
       const tap = ref.tap();
       const [q] = theirs(tap, "elicitation/create");
@@ -97,14 +105,53 @@ describe("a server's questions in a native turn", () => {
       const [roots] = theirs(tap, "roots/list");
       assert.deepEqual(roots.answer.result, rootsOf(root), "its roots: the chat's folder");
       const [sampled] = theirs(tap, "sampling/createMessage");
-      assert.equal(sampled.answer.error.code, -32601, "sampling is not served");
+      assert.deepEqual(sampled.answer.error, { code: -1, message: "The person refused this sampling request: not from a test" }, "refused in the person's words");
       const init = tap.find((e) => e.dir === "in" && e.msg?.method === "initialize").msg;
-      assert.deepEqual(init.params.capabilities, { roots: { listChanged: true }, elicitation: {} });
+      assert.deepEqual(init.params.capabilities, { roots: { listChanged: true }, sampling: {}, elicitation: {} });
       const events = await runEvents(runId);
-      assert.deepEqual(events.filter((e) => e.type === "ask-end" && e.id === card.id).map((e) => [e.call, e.outcome]), [["a1", "answered"]]);
+      assert.deepEqual(events.filter((e) => e.type === "ask-end" && (e.id === card.id || e.id === sampling.id)).map((e) => [e.call, e.outcome]), [["a1", "answered"], ["a1", "answered"]]);
+      assert.equal(seen.length, 2, "no model wrote for the server: the person said no");
       assert.deepEqual(lastResults(seen[1].messages).map((/** @type {any} */ r) => r.content), ["asked"], "the call answered once the person did");
     });
   }
+
+  // (fails before: yes — sampling was never served: the server heard -32601, and no model wrote for it)
+  test("the person's yes on a sampling card has the chat's model write what the server asks, from its words alone, and the server gets what it wrote", { timeout: 60_000 }, async (t) => {
+    const ref = await serve(t, "stdio");
+    const id = await chat(ref.spec);
+    const sampling = { systemPrompt: "You answer in three words.", messages: [{ role: "user", content: { type: "text", text: "Greet the team" } }], maxTokens: 20, modelPreferences: { hints: [{ name: "claude-haiku" }] }, includeContext: "thisServer" };
+    /** @type {any[]} */
+    const seen = [];
+    /** @type {any[]} */
+    const written = [];
+    brain = (/** @type {any} */ call) => {
+      // The chat's own requests carry its conversation; what the model writes for the server, the server's words alone.
+      if (!JSON.stringify(call.body).includes("have the server sample")) return (written.push(call.body), reply([{ type: "text", text: "Hello there, team." }]));
+      seen.push(call.body);
+      return seen.length === 1 ? reply([toolUse("s1", "mcp__ref__ask", { sampling })], "tool_use") : reply([{ type: "text", text: "Sampled." }]);
+    };
+    up.reset();
+    const { res, runId } = await start(id, "have the server sample");
+    const card = await cardOf(runId, "mcp-sampling");
+    assert.deepEqual(
+      [card.form.kind, card.form.title, card.form.questions[0].prompt, card.form.questions[0].choices.map((/** @type {any} */ c) => c.id)],
+      ["question", "May brain-model write what this MCP server asks?", "System: You answer in three words.\n\nAsked: Greet the team", ["allow", "deny"]],
+    );
+    assert.match(card.form.questions[0].choices[0].description, /^It reads about \d+ tokens and writes at most 20, /, "what it reads, and the most the server asked for");
+    assert.equal(written.length, 0, "nothing written before the person's yes");
+    await press(runId, card, { outcome: "answered", answers: { sampling: { chosen: ["allow"] } } });
+    await res.text();
+    assert.equal(written.length, 1);
+    assert.equal(written[0].model, "brain-model", "the chat's model, whatever the server prefers");
+    assert.equal(written[0].max_tokens, 20);
+    assert.match(JSON.stringify(written[0].system), /You answer in three words\./);
+    const words = (/** @type {any} */ c) => (typeof c === "string" ? [c] : c.map((/** @type {any} */ b) => b.text));
+    assert.deepEqual(written[0].messages.map((/** @type {any} */ m) => [m.role, words(m.content)]), [["user", ["Greet the team"]]], "the server's messages alone, none of the chat's");
+    assert.equal(written[0].tools, undefined, "no tools");
+    const [sampled] = theirs(ref.tap(), "sampling/createMessage");
+    assert.deepEqual(sampled.answer.result, { role: "assistant", content: { type: "text", text: "Hello there, team." }, model: "brain-model", stopReason: "endTurn" });
+    assert.deepEqual(lastResults(seen[1].messages).map((/** @type {any} */ r) => r.content), ["sampled"]);
+  });
 
   // (fails before: yes — nothing let a server's question go when the turn that asked it stopped)
   test("a turn stopped while the question waits ends it on the card, and its call at the server", { timeout: 60_000 }, async (t) => {
@@ -156,8 +203,58 @@ describe("a server's roots", () => {
 
   // (fails before: yes — the review of g-asks: a worker's servers of its own were told Filament answers their questions,
   // which nobody there answers, so a server that would carry on without asking asked and was cancelled)
-  test("a worker's servers of its own are told only of roots; a chat's of questions too", () => {
+  test("a worker's servers of its own are told only of roots; a chat's of questions and sampling too", () => {
     assert.deepEqual(Object.keys(turnHandlers("/w", () => {}, { asks: false }).requests || {}), ["roots/list"]);
-    assert.deepEqual(Object.keys(turnHandlers("/w", () => {}).requests || {}), ["roots/list", "elicitation/create"]);
+    assert.deepEqual(Object.keys(turnHandlers("/w", () => {}).requests || {}), ["roots/list", "elicitation/create", "sampling/createMessage"]);
+  });
+});
+
+describe("a server's sampling, read and refused", () => {
+  const signal = new AbortController().signal;
+  // (fails before: yes — g-sampling: no sampling was served at all)
+  test("asked outside any call, where no card can take it, it is refused in words and said on the turn", async () => {
+    /** @type {string[]} */
+    const said = [];
+    const outside = turnHandlers("/w", (l) => void said.push(l)).requests?.["sampling/createMessage"];
+    await assert.rejects(/** @type {any} */ (outside)({ messages: [{ role: "user", content: { type: "text", text: "hi" } }], maxTokens: 5 }, { signal }), (/** @type {any} */ e) => e.code === -1 && /only in the middle of a call of its tools/.test(e.message));
+    assert.deepEqual(said, ["agent: an MCP server asked the chat's model to write for it outside any call of its tools, where no card can take it: refused"]);
+  });
+
+  test("words and pictures are handed on; sound, tools, a role of its own and a most that is no number are refused, the card never put up", async () => {
+    const pic = { type: "image", data: "aGk=", mimeType: "image/png" };
+    assert.deepEqual(samplingAsked({ systemPrompt: "s", messages: [{ role: "user", content: [{ type: "text", text: "look" }, pic] }, { role: "assistant", content: { type: "text", text: "a" } }], maxTokens: 9, stopSequences: ["END", 3] }), {
+      system: "s",
+      messages: [
+        { role: "user", content: [{ type: "text", text: "look" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "aGk=" } }] },
+        { role: "assistant", content: [{ type: "text", text: "a" }] },
+      ],
+      most: 9,
+      stops: ["END"],
+    });
+    const hi = [{ role: "user", content: { type: "text", text: "hi" } }];
+    assert.equal(samplingAsked({ messages: [{ role: "user", content: { type: "audio", data: "x", mimeType: "audio/wav" } }], maxTokens: 5 }), "a message holds a part of the kind audio");
+    assert.equal(samplingAsked({ messages: hi, maxTokens: 5, tools: [{ name: "t" }] }), "it gives the model tools to use");
+    assert.equal(samplingAsked({ messages: [{ role: "system", content: { type: "text", text: "x" } }], maxTokens: 5 }), 'a message\'s role is "system"');
+    // What a model's API refuses, refused before the person is asked to spend on it.
+    assert.equal(samplingAsked({ messages: [{ role: "user", content: { type: "text", text: " " } }], maxTokens: 5 }), "a message holds empty words");
+    assert.equal(samplingAsked({ messages: [...hi, { role: "assistant", content: pic }], maxTokens: 5 }), "the model's own message holds a picture");
+    assert.equal(samplingAsked({ messages: hi }), "the most it asks for is no number of tokens (null)");
+    assert.equal(samplingAsked({ messages: [] }), "it asks nothing to be written");
+    let asked = 0;
+    /** @type {number | null} */
+    let room = 100;
+    const serves = callServes("ref", async () => (asked++, null), () => {}, { model: "m", fit: () => ({ reads: 10, room }), write: async () => assert.fail("never written") });
+    await assert.rejects(/** @type {any} */ (serves["sampling/createMessage"])({ messages: hi, maxTokens: 5, tools: [{ name: "t" }] }, { signal }), (/** @type {any} */ e) => e.code === -32602 && e.message === "Filament does not hand this sampling request to a model: it gives the model tools to use.");
+    assert.equal(asked, 0, "no card for what cannot be handed on");
+    // (fails before: yes — g-sampling's review: a request past the model's window was put on the card, and refused by
+    // its provider only after the person's yes)
+    room = null;
+    await assert.rejects(/** @type {any} */ (serves["sampling/createMessage"])({ messages: hi, maxTokens: 5 }, { signal }), (/** @type {any} */ e) => e.code === -32602 && e.message === "m's window cannot hold this request (about 10 tokens) and an answer.");
+    assert.equal(asked, 0, "no card for what its window cannot hold");
+    room = 100;
+    // Nobody to ask (a run nobody answers, or the call ended): refused, nothing written.
+    await assert.rejects(/** @type {any} */ (serves["sampling/createMessage"])({ messages: hi, maxTokens: 5 }, { signal }), (/** @type {any} */ e) => e.code === -1 && /^Nobody said yes/.test(e.message));
+    assert.equal(asked, 1);
+    assert.equal("sampling/createMessage" in callServes("ref", async () => null, () => {}), false, "served only where the chat's model can write");
   });
 });
