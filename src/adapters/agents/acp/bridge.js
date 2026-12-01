@@ -16,6 +16,7 @@ import { claudeCall } from "../../../core/plugin-hooks.js";
 import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, writeAgyHooks } from "./agy-hooks.js";
 import { grokAskAddress, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "./grok-ask.js";
+import { GROK_SHELL, grokShell } from "./grok-shell.js";
 import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
@@ -1900,7 +1901,11 @@ export class AcpBridge extends TurnBridge {
     // Its own sub-agent tool off where the agent takes that switch only as it starts and the turn hands it Filament's
     // (own-agents.js): Qoder's.
     const off = own ? ownAgentsOff(upstream) : { held: false, args: [], env: {}, words: "" };
-    const launch = { ...agentLaunchEnv(upstream), ...off.env, ...(custom ? { [CUSTOM_MODEL_VAR]: custom } : {}) };
+    const named = { ...agentLaunchEnv(upstream), ...off.env, ...(custom ? { [CUSTOM_MODEL_VAR]: custom } : {}) };
+    // Grok Build's commands run in the shell the switch reads them by: a PowerShell, named where nothing names one
+    // (grok-shell.js).
+    const shell = agentKey(upstream) === "grok-build" ? grokShell(agentEnv(named, acp.envRemove).env) : null;
+    const launch = shell ? { ...named, ...shell.env } : named;
     p = this.#watchProc(
       new AcpProcess({
         command: acp.command || "agent",
@@ -1922,6 +1927,10 @@ export class AcpBridge extends TurnBridge {
     p.full = full;
     p.ownOff = off.held;
     p.ownOffWords = off.words;
+    if (shell) {
+      p.commandShell = shell.reads;
+      p.shellNamed = shell.named;
+    }
     this.latestAcp.set(upstream.id, acp);
     const agentName = (upstream.name || upstream.id).replace(" (agent via ACP)", "");
     // Its asks are said by this name, its pre-tool hook's too (`#preToolAnswer`).
@@ -1969,8 +1978,9 @@ export class AcpBridge extends TurnBridge {
       let ruled = null;
       /** Told whether that refusal's words reached the agent's model: the rules' `sent`. @type {((ok: boolean) => void) | null} */
       let ruledHeard = null;
-      // Filament's own hand is what its server listed at the session's own address, never a server's name alone.
-      const calls = turn?.permits && !turn.done ? loopCalls(tc, upstream.id, process.platform, this.ownListed.get(String(turn.conv?.mcpToken || "")), serverNames(turn.conv)) : null;
+      // Filament's own hand is what its server listed at the session's own address, never a server's name alone. Grok
+      // Build's commands are read by the shell this process was started to run them in.
+      const calls = turn?.permits && !turn.done ? loopCalls(tc, upstream.id, process.platform, this.ownListed.get(String(turn.conv?.mcpToken || "")), serverNames(turn.conv), p.commandShell) : null;
       if (writing) {
         // Its reject for this once: an "always" would stay in a session the summary leaves behind.
         d = pick(options.find((o) => String(o?.kind || "").toLowerCase() === "reject_once"));
@@ -5446,6 +5456,12 @@ export class AcpBridge extends TurnBridge {
     else if (askAt && !asksHeld(conv.opened, askAt) && !conv.asksOwed) {
       conv.asksOwed = true;
       notes.push(`acp: session ${conv.sessionId.slice(0, 8)} was opened without Filament's hook before ${agentTitle(upstream)}'s calls: what its own rules run without asking (its read-only tools and commands) goes judged by nobody until it is next opened, which gives it the hook`);
+    }
+    // Grok Build's commands in a shell the switch reads none of (grok-shell.js): said once a chat, for each process.
+    if (proc.commandShell === null && conv.shellSaid !== proc.key) {
+      conv.shellSaid = proc.key;
+      const where = proc.shellNamed ? `the shell its ${GROK_SHELL} names (${proc.shellNamed})` : "a shell other than PowerShell, as this Windows has none";
+      notes.push(`acp: ${agentTitle(upstream)} runs its commands in ${where}, which Filament's switch doesn't read: each is judged as a tool of its own, asked about unless Auto and refused in Read-only, one that only reads too`);
     }
     // A process let go of while the session opened (`letGo`) holds it for this turn only: the chat opens it in the
     // next one, as a chat whose turn runs when its process is let go of does (the bug report's H11).

@@ -1301,7 +1301,11 @@ Build's shared leader, which takes no such plugin, whatever your `[cli] use_lead
 another folder or a worktree of its own, and a timer it sets or takes away, are asked about as its other tools are.
 Where the plugin can't be written, or its hook goes unanswered, Grok Build goes on as its own rules say; a plugin
 Filament could not write is said on the chat's record.
-On Windows it runs its commands in Windows PowerShell, and Filament judges them as PowerShell. It reads a folder's
+On Windows Filament starts it with `GROK_SHELL` naming the PowerShell it would find itself — `pwsh` where it is on
+the PATH, else Windows PowerShell —, so it runs its commands there whatever it would fall back to, and Filament judges
+them as PowerShell. A `GROK_SHELL` of yours that names a PowerShell is kept; one that names another shell (bash, cmd)
+is kept too, and as Filament reads no command of that shell, each goes to your switch as a tool of its own, asked about
+unless Auto and refused in Read-only, one that only reads too, as the chat's record says. It reads a folder's
 instruction files only once you trusted the folder in Grok Build itself, so Filament gives them to it. Its model and its
 effort are options of its session, and it reports exact token counts. It updates itself.
 

@@ -236,7 +236,7 @@ export const KNOWN_AGENTS = [
     registry: "grok-build",
     docs: "https://docs.grok.com/build/overview",
     notes:
-      "xAI's Grok Build as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows it runs its commands in Windows PowerShell. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. It updates itself.",
+      "xAI's Grok Build as an ACP server (grok agent --no-leader stdio: a process of Filament's own, never Grok's shared leader). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. Every call it makes comes to your chat's switch, by a hook of Filament's, the ones its own rules run without asking too. On Windows Filament has it run its commands in PowerShell (pwsh where it is on your PATH, else Windows PowerShell); where your GROK_SHELL names another shell, each command is asked about. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. It updates itself.",
     login: "grok login",
     signIn: ["grok", "login"],
     home: "GROK_HOME",

@@ -18,8 +18,10 @@ import { loginEnv } from "../src/adapters/agents/acp/detect.js";
 import { readModelUsage, readUsage, turnUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { GROK_ASK_ANSWER, GROK_ASK_PATH, grokAskAddress, grokAskFiles, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "../src/adapters/agents/acp/grok-ask.js";
-import { loopCalls } from "../src/adapters/agents/turn-bridge.js";
+import { askedWhat, loopCalls } from "../src/adapters/agents/turn-bridge.js";
+import { grokShell } from "../src/adapters/agents/acp/grok-shell.js";
 import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
+import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { FILAMENT_FOLDER_WORDS, createAgentPermits } from "../src/app/agent-permits.js";
 import { FIXTURES, copyFakeAcp, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -251,6 +253,28 @@ test("Grok Build's command is judged as PowerShell's on Windows and bash's elsew
   assert.deepEqual(loopCalls(GROK_WRITE, "grok-build", "win32"), [{ name: "write", input: { path: "C:\\work\\new.txt", content: "PROBE-WRITE" } }]);
 });
 
+// (fails before: yes — Grok Build started with no GROK_SHELL ran its commands in whichever shell it found, and one the
+// person named that is no PowerShell was read as PowerShell all the same)
+test("Grok Build starts with GROK_SHELL naming the PowerShell it would find where nothing names a shell; one the person named is kept, read where it is a PowerShell", () => {
+  const legacy = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+  const pwsh = "C:\\Tools\\pwsh\\pwsh.exe";
+  const files = (/** @type {string[]} */ ...have) => (/** @type {string} */ p) => have.includes(p);
+  const base = { SYSTEMROOT: "C:\\Windows", Path: "C:\\bin;C:\\Tools\\pwsh" };
+  const win = (/** @type {Record<string, string>} */ env, /** @type {string[]} */ ...have) => grokShell(env, { platform: "win32", isFile: files(...have) });
+  assert.deepEqual(win(base, legacy, pwsh), { env: { GROK_SHELL: "pwsh" }, reads: "powershell", named: null });
+  assert.deepEqual(win(base, legacy), { env: { GROK_SHELL: "powershell" }, reads: "powershell", named: null });
+  assert.deepEqual(win(base), { env: {}, reads: null, named: null }, "no PowerShell: whatever it finds, read by none");
+  // An empty one names nothing: the PowerShell goes in its place, under its own spelling.
+  assert.deepEqual(win({ ...base, Grok_Shell: " " }, legacy), { env: { Grok_Shell: "powershell" }, reads: "powershell", named: null });
+  // The person's own is kept: a PowerShell's, named in any case, read as PowerShell; any other shell's read by none.
+  for (const v of ["pwsh", "PowerShell"]) assert.deepEqual(win({ ...base, GROK_SHELL: v }, legacy), { env: {}, reads: "powershell", named: v });
+  for (const v of ["bash", "cmd", "pwsh ", "zsh"]) assert.deepEqual(win({ ...base, GROK_SHELL: v }, legacy), { env: {}, reads: null, named: v });
+  // Two spellings, one of them empty: Grok may see either, so its commands are read by none.
+  assert.equal(win({ ...base, GROK_SHELL: "pwsh", grok_shell: "" }, legacy).reads, null);
+  // Off Windows it reads no GROK_SHELL: its commands are bash's, and nothing is named for it.
+  assert.deepEqual(grokShell({ ...base, GROK_SHELL: "cmd" }, { platform: "linux" }), { env: {}, reads: "bash", named: null });
+});
+
 // (fails before: yes — nothing sent Grok Build's calls its own rules run unasked to any ask: no plugin, no hook)
 test("Filament's plugin for Grok Build holds one HTTP hook before every call, at Filament's own server; a file already so is left as it is", () => {
   const root = mkdtempSync(join(tmpdir(), "filament-grok-ask-"));
@@ -369,6 +393,25 @@ test("Grok Build's use_tool is a call of the MCP server's tool it names; Filamen
   }
 });
 
+// (fails before: yes — its command was read as PowerShell's whichever shell Grok Build ran it in)
+test("Grok Build's command and its monitor are read by the shell it was started to run them in; in one the switch reads none of, each is its own tool's call", () => {
+  const command = "$PSVersionTable.PSEdition; $env:ComSpec";
+  assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], "powershell"), [{ name: "powershell", input: { command } }]);
+  assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "linux", null, [], "bash"), [{ name: "bash", input: { command } }]);
+  assert.deepEqual(loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], null), [{ name: "mcp__grok-build__run_terminal_command", input: GROK_COMMAND.rawInput }]);
+  assert.deepEqual(loopCalls(GROK_OWN.monitor, "grok-build", "win32", null, [], null), [{ name: "mcp__grok-build__monitor", input: GROK_OWN.monitor.rawInput }]);
+  // The record names it by its command all the same, never by Grok's title for it.
+  assert.equal(askedWhat(/** @type {any} */ (loopCalls(GROK_COMMAND, "grok-build", "win32", null, [], null)), GROK_COMMAND), `run \`${command}\``);
+  // Unread, it reads nothing even where its words only would: asked about in Edit mode, refused in Read-only.
+  const permits = (/** @type {any} */ mode) => createAgentPermits({ rules: [], modeNow: () => mode, learned: null });
+  const echo = { ...GROK_COMMAND, rawInput: { ...GROK_COMMAND.rawInput, command: "echo hi" } };
+  const root = tmpdir();
+  assert.equal(permits("edit").judge(/** @type {any} */ (loopCalls(echo, "grok-build", process.platform, null, [], process.platform === "win32" ? "powershell" : "bash")), root).verdict, "run");
+  const unread = /** @type {any} */ (loopCalls(echo, "grok-build", "win32", null, [], null));
+  assert.equal(permits("edit").judge(unread, root).verdict, "ask");
+  assert.equal(permits("read-only").judge(unread, root).verdict, "refuse");
+});
+
 // (fails before: yes — its listing and its other inner steps were refused in Read-only and asked in Edit mode)
 test("the switch runs Grok Build's reads, searches, plan and sub-agent in Read-only, and asks of its monitor's command, its timers, a sub-agent elsewhere and its other tools as of the loop's", () => {
   const root = mkdtempSync(join(tmpdir(), "filament-grok-judged-"));
@@ -457,23 +500,28 @@ describe("a chat on Grok Build", () => {
   const projDir = join(root, "project");
   const calls = join(root, "calls.jsonl");
   const seen = join(root, "seen.jsonl");
+  // The GROK_SHELL each Grok Build process started with, as it saw it: Filament's, and the one whose person named bash.
+  const shells = join(root, "shells.jsonl");
+  const bashShells = join(root, "bash-shells.jsonl");
+  const ownShell = process.env.GROK_SHELL;
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
   before(async () => {
+    // The developer's own GROK_SHELL, which Filament would keep, is none of this test's.
+    delete process.env.GROK_SHELL;
     mkdirSync(projDir);
     const grok = programNamed(root, "grok");
     const other = programNamed(root, "otheragent");
     shim = await startApp({
       configure: (cfg) => {
-        const env = { FAKE_ACP_GROK: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: seen };
+        const env = { FAKE_ACP_GROK: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: seen, FAKE_ACP_ENVNAMES: "GROK_SHELL" };
+        const acp = { args: [], cwdDefault: projDir, permissions: "allow-all", hints: false };
         cfg.upstreams = [
-          { id: "grokcli", name: "Grok Build", type: "acp", acp: { command: grok, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "othercli", name: "Other", type: "acp", acp: { command: other, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "grokcli", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, FAKE_ACP_ENVLOG: shells } } },
+          { id: "grokbash", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, FAKE_ACP_ENVLOG: bashShells, GROK_SHELL: "bash" } } },
+          { id: "othercli", name: "Other", type: "acp", acp: { ...acp, command: other, env } },
         ];
-        cfg.routes = [
-          { match: "grokcli/*", upstream: "grokcli", upstreamModel: "{1}", enabled: true },
-          { match: "othercli/*", upstream: "othercli", upstreamModel: "{1}", enabled: true },
-        ];
+        cfg.routes = ["grokcli", "grokbash", "othercli"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
       },
     });
@@ -481,10 +529,14 @@ describe("a chat on Grok Build", () => {
   after(async () => {
     await shim?.stop();
     await removeDirs(root);
+    if (ownShell !== undefined) process.env.GROK_SHELL = ownShell;
   });
-  /** A harness turn in a new Edit chat on `model`: what it said, and the notes on its record. @param {string} model @param {string} content */
-  const chat = async (model, content) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { loop: { permissions: "edit" } } } });
+  /**
+   * A harness turn in a new chat on `model`, in `mode`: what it said, and the notes on its record.
+   * @param {string} model @param {string} content @param {string} [mode]
+   */
+  const chat = async (model, content, mode = "edit") => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { loop: { permissions: mode } } } });
     assert.equal(r.status, 200, await r.clone().text());
     const id = String((await r.json()).id);
     const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
@@ -516,6 +568,24 @@ describe("a chat on Grok Build", () => {
     const judged = t.notes.filter((n) => n.startsWith("permission: "));
     assert.equal(judged.filter((n) => / asked to .* — ran/.test(n)).length, 2, judged.join("\n"));
     assert.ok(!t.notes.some((n) => n.includes("hook 'plugin/grok-ask")), t.notes.join("\n"));
+  });
+
+  // (fails before: yes — its process started with no GROK_SHELL, so it ran its commands in whichever shell it found)
+  test("its process starts with GROK_SHELL naming the PowerShell Filament's own powershell tool runs, on Windows alone", () => {
+    // The one its turns ran in among them: a throwaway one that only lists its models runs no command.
+    const started = lines(shells).map((s) => s.GROK_SHELL);
+    if (process.platform === "win32") assert.ok(started.includes(POWERSHELL?.kind ?? null), JSON.stringify(started));
+    else assert.deepEqual([...new Set(started)], [null]);
+  });
+
+  // (fails before: yes — a command was read as PowerShell's while the person's GROK_SHELL had bash run it)
+  test("a GROK_SHELL of the person's that names another shell is kept: each command is a tool of its own, refused in Read-only, the record saying why", { skip: process.platform !== "win32" ? "Grok Build reads GROK_SHELL on Windows alone" : false }, async () => {
+    const t = await chat("grokbash/grok-4.6", `~grokcall run_terminal_command {"command": "echo hi"}`, "read-only");
+    assert.match(t.said, /grokcall: run_terminal_command refused/);
+    assert.deepEqual(lines(bashShells), [{ GROK_SHELL: "bash" }]);
+    assert.ok(t.notes.some((n) => n.startsWith("acp: Grok Build runs its commands in the shell its GROK_SHELL names (bash), which Filament's switch doesn't read")), t.notes.join("\n"));
+    assert.equal(t.notes.filter((n) => n.includes("GROK_SHELL names")).length, 1, "said once");
+    assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to run `echo hi` — refused")), t.notes.join("\n"));
   });
 
   // (fails before: no — written for t-grok-hooks: guards that the plugin goes to Grok Build alone)
