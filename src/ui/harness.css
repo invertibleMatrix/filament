@@ -1546,22 +1546,26 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   opacity: 0; pointer-events: none; transition: opacity 150ms ease-out;
 }
 .turn-nav.armed { opacity: 1; pointer-events: auto; }
+/* Twenty ticks at most, each its own 10px (never squeezed: a long chat's scroll); a fade at an end with more past it. */
 .nav-ticks {
   position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
-  width: 36px; max-height: calc(100% - 96px); overflow-y: auto; overflow-x: hidden;
+  width: 36px; max-height: min(calc(100% - 96px), 200px); overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
   display: flex; flex-direction: column;
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--fade-up, 0px), black calc(100% - var(--fade-down, 0px)), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black var(--fade-up, 0px), black calc(100% - var(--fade-down, 0px)), transparent 100%);
 }
+.nav-ticks::-webkit-scrollbar { display: none; }
+.nav-ticks.up { --fade-up: 24px; }
+.nav-ticks.down { --fade-down: 24px; }
 .nav-tick {
-  height: 10px; width: 36px; border: 0; background: none; cursor: pointer; padding: 0;
+  flex: none; height: 10px; width: 36px; border: 0; background: none; cursor: pointer; padding: 0 0 0 4px;
   display: flex; align-items: center;
 }
-.nav-bar {
-  display: block; height: 2px; width: 12px; border-radius: 999px; transform-origin: left center;
-  background: var(--color-foreground-subtlest); opacity: .58;
-  transition: transform 150ms ease-out, opacity 150ms ease-out, background-color 150ms ease-out;
+.nav-dot {
+  display: block; height: 4px; width: 4px; border-radius: 50%; background: var(--color-foreground-subtle);
+  transition: transform 150ms ease-out, background-color 150ms ease-out;
 }
-.nav-bar.current { background: var(--color-foreground); opacity: .9; }
-.nav-bar.focus { background: var(--color-foreground); opacity: 1; }
+.nav-dot.current, .nav-dot.focus { background: var(--color-foreground); }
 .nav-preview {
   position: absolute; left: 56px; width: 320px; max-width: calc(100vw - 2rem);
   background: var(--color-popover, var(--color-card)); border: 1px solid var(--color-border);
