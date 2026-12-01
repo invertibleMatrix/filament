@@ -257,7 +257,7 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
           "prefix": "<server>-",
           "past": "cut",
           "chars": {
-            ".": "changed",
+            ".": "-",
             "-": "kept",
             "A": "kept"
           }
@@ -305,6 +305,56 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
           "progressMs": null,
           "asksProgress": true,
           "progressHolds": true,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
+    }
+  ],
+  "glm-acp-agent": [
+    {
+      "version": "1.17.1",
+      "limits": {
+        "names": {
+          "max": 64,
+          "prefix": "",
+          "past": "cut",
+          "chars": {
+            ".": "_",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": null,
+          "deferredMax": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "schema": {
+          "drops": [],
+          "wholeUpTo": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "deferral": null,
+        "budget": null,
+        "results": {
+          "wholeUpTo": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "binary": {
+          "image": "dropped",
+          "audio": "dropped",
+          "pdf": "dropped",
+          "blob": "dropped"
+        },
+        "calls": {
+          "silentMs": 120000,
+          "progressMs": 120000,
+          "asksProgress": false,
+          "progressHolds": false,
           "over": "streamable HTTP",
           "liftedBy": null
         }

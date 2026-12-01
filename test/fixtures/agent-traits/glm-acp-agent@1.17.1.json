@@ -12,14 +12,14 @@
         "resume"
       ],
       "probe": "init",
-      "at": "2026-11-29"
+      "at": "2026-12-01"
     },
     "acp.mcpCapabilities": {
       "value": [
         "http"
       ],
       "probe": "init",
-      "at": "2026-11-29"
+      "at": "2026-12-01"
     },
     "refusal.answer": {
       "value": "reason: none · sent by: the user",
@@ -236,6 +236,215 @@
       "probe": "mcpCall",
       "seen": "{\"asked\":[],\"updates\":[{\"update\":\"tool_call\",\"status\":\"in_progress\",\"title\":\"probe_plain\",\"input\":[],\"named\":false,\"ms\":2012},{\"update\":\"tool_call_update\",\"status\":\"completed\",\"named\":false,\"ms\":2013,\"out\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"PROBE-PLAIN-RESULT\\\"}]}\"}]}",
       "at": "2026-11-29"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 20,
+          "50": 50,
+          "53": 53,
+          "54": 54,
+          "55": 55,
+          "60": 60,
+          "63": 63,
+          "64": 64,
+          "65": 64,
+          "100": 64,
+          "116": 64,
+          "117": 64,
+          "118": 64,
+          "119": 64,
+          "128": 64,
+          "129": 64,
+          "200": 64
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "whole",
+          "60": "whole",
+          "63": "whole",
+          "64": "whole",
+          "65": "cut",
+          "100": "cut",
+          "116": "cut",
+          "117": "cut",
+          "118": "cut",
+          "119": "cut",
+          "128": "cut",
+          "129": "cut",
+          "200": "cut"
+        },
+        "odd": {
+          "probe.dotted.name": "probe_dotted_name",
+          "probe-hyphen-name": "probe-hyphen-name",
+          "Probe_Mixed_Case": "Probe_Mixed_Case"
+        },
+        "max": 64,
+        "prefix": "",
+        "past": "cut",
+        "chars": {
+          ".": "_",
+          "-": "kept",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "probe_n20_xxxxxxxxxx, probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n55_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n60_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n100_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n116_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n117_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n118_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n119_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n128_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n129_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_n200_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe_dotted_name, probe-hyphen-name, Probe_Mixed_Case",
+      "at": "2026-12-01"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 20000,
+        "cut": "whole",
+        "marks": [
+          0,
+          1024,
+          2000,
+          2048,
+          4000,
+          4096,
+          8192,
+          10000,
+          16384,
+          19960
+        ],
+        "kept": 20000
+      },
+      "probe": "limits",
+      "seen": "PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P … e filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity PROBE-DESC-AT-19960 Parity probe filler.",
+      "at": "2026-12-01"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "$defs",
+          "const",
+          "enum",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "additionalProperties",
+          "examples",
+          "title",
+          "required",
+          "typeList"
+        ],
+        "dropped": []
+      },
+      "probe": "limits",
+      "seen": "{\"type\":\"object\",\"$defs\":{\"item\":{\"type\":\"string\",\"description\":\"PROBE-SCHEMA-DEFS\"}},\"properties\":{\"one\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"all\":{\"allOf\":[{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}]},\"ref\":{\"$ref\":\"#/$defs/item\"},\"fixed\":{\"type\":\"string\",\"const\":\"PROBE-SCHEMA-CONST\"},\"choice\":{\"type\":\"string\",\"enum\":[\"PROBE-SCHEMA-ENUM-A\",\"PROBE-SCHEMA-ENUM-B\"]},\"when\":{\"type\":\"string\",\"format\":\"date-time\"},\"code\":{\"type\":\"string\",\"pattern\":\"^[A-Z]+$\"},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9,\"default\":3},\"list\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"uniqueItems\":true},\"open\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"either\":{\"type\":[\"string\",\"number\"]},\"sample\":{\"type\":\"string\",\"examples\":[\"PROBE-SCHEMA-EXAMPLE\"]},\"titled\":{\"type\":\"string\",\"title\":\"PROBE-SCHEMA-TITLE\"}},\"required\":[\"fixed\"]}",
+      "at": "2026-12-01"
+    },
+    "results.text": {
+      "value": {
+        "chars": 200000,
+        "cut": "whole",
+        "kept": [
+          0,
+          199900
+        ],
+        "file": false
+      },
+      "probe": "limits",
+      "seen": "PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f … Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probPROBE-RESULT-AT-199900 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f",
+      "at": "2026-12-01"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT"
+        ],
+        "parts": [
+          "text"
+        ],
+        "reaches": {
+          "image": "dropped",
+          "audio": "dropped",
+          "pdf": "dropped",
+          "blob": "dropped"
+        }
+      },
+      "probe": "limits",
+      "seen": "PROBE-BINARY-TEXT | parts: text | each alone: image: dropped (words alone: \"PROBE-BINARY-IMAGE\"); audio: dropped (words alone: \"PROBE-BINARY-AUDIO\"); pdf: dropped (words alone: \"PROBE-BINARY-PDF\"); blob: dropped (words alone: \"PROBE-BINARY-BLOB\")",
+      "at": "2026-12-01"
+    },
+    "results.wholeUpTo": {
+      "value": null,
+      "probe": "limits",
+      "seen": "no lengths were called",
+      "at": "2026-12-01"
+    },
+    "tools.searchWhole": {
+      "value": {
+        "deferred": false,
+        "via": null,
+        "whole": true,
+        "chars": 20000,
+        "kept": 20000,
+        "withInstructions": false
+      },
+      "seen": "the probe server's 25 tools declared up front, functions of the request's own",
+      "probe": "limits",
+      "at": "2026-12-01"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": null,
+        "upTo": 953863,
+        "past": null
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): whole, 16000 properties (953863 bytes): whole",
+      "at": "2026-12-01"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": {
+          "ms": 330000,
+          "after": 120,
+          "server": "closed after 120 s",
+          "words": "Error calling MCP tool probe_slow: MCP HTTP request timed out after 120000ms"
+        },
+        "progress": {
+          "ms": 330000,
+          "after": 120,
+          "server": "closed after 120 s",
+          "words": "Error calling MCP tool probe_slow: MCP HTTP request timed out after 120000ms"
+        },
+        "wholeUpTo": {
+          "silent": 90000,
+          "progress": 90000
+        },
+        "asksProgress": false,
+        "progressHolds": false,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: whole after 90 s; 90 s with progress asked (its call gave no progressToken, so none went): whole after 90 s; 330 s without progress: ended after 120 s, the server closed after 120 s: \"Error calling MCP tool probe_slow: MCP HTTP request timed out after 120000ms\"; 330 s with progress asked (its call gave no progressToken, so none went): ended after 120 s, the server closed after 120 s: \"Error calling MCP tool probe_slow: MCP HTTP request timed out after 120000ms\"; 630 s without progress: ended after 120 s, the server closed after 120 s: \"Error calling MCP tool probe_slow: MCP HTTP request timed out after 120000ms\"; 630 s with progress asked (its call gave no progressToken, so none went): ended after 120 s, the server closed after 120 s: \"Error calling MCP tool probe_slow: MCP HTTP request timed out after 120000ms\"",
+      "at": "2026-12-01"
+    },
+    "tools.own.memory": {
+      "value": [],
+      "probe": "declared",
+      "seen": "none of the 9 tools its program declares (read_file, edit_file, write_file, list_files, run_command, web_search, web_reader, image_analysis, todowrite); its words to its model (5863 characters) name none",
+      "at": "2026-12-01"
+    },
+    "tools.own.artifacts": {
+      "value": [],
+      "probe": "declared",
+      "seen": "none of the 9 tools its program declares (read_file, edit_file, write_file, list_files, run_command, web_search, web_reader, image_analysis, todowrite); its words to its model (5863 characters) name none",
+      "at": "2026-12-01"
     }
   }
 }

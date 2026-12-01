@@ -15,7 +15,8 @@ import { recordAt } from "./parity/traits.js";
  * What an agent does to a server's tools and calls. `names`: the longest name it declares a tool by, its own and the
  * server's together (`max`), what it puts before a tool's name (`prefix`, the server's name as `<server>`), what it does
  * with a name past `max` (`past`: leaves the tool out, cuts the name, or keeps it whole where no cap was met), and what
- * it does with a dot, a hyphen and a capital (`chars`: kept, `_`, lowered, left out — the tool with it). `description`:
+ * it does with a dot, a hyphen and a capital (`chars`: kept, written as `_` or `-`, lowered, left out — the tool with
+ * it —, or changed otherwise). `description`:
  * the characters of a description it keeps, declared up front (`max`) and once its tool search loads the tool
  * (`deferredMax`), null where whole; what it did with the probe's long one (`past`: its tail, middle or head cut, or
  * its tool left out, its cap then not found; null: kept it whole). `schema`: the JSON Schema keywords its model never

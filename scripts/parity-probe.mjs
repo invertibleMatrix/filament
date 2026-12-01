@@ -1092,7 +1092,7 @@ const CURSOR = {
       const d = odd.find((o) => loose(o).includes(loose(name)));
       if (d === undefined) return "left out";
       if (ch === "A") return d.includes(name) ? "kept" : d.includes(name.toLowerCase()) ? "lowered" : "changed";
-      return d.includes(name) ? "kept" : d.includes(name.split(ch).join("_")) ? "_" : "changed";
+      return d.includes(name) ? "kept" : (["_", "-"].find((w) => d.includes(name.split(ch).join(w))) ?? "changed");
     };
     const wholeLengths = Object.values(lengths).filter((n) => n !== null);
     const longest = NAME_LENGTHS[NAME_LENGTHS.length - 1];
@@ -2108,7 +2108,7 @@ function limitsShape(decls, probe) {
     const d = odd[name];
     if (d === null) return "left out";
     if (ch === "A") return d.includes(name) ? "kept" : d.includes(name.toLowerCase()) ? "lowered" : "changed";
-    return d.includes(name) ? "kept" : d.includes(name.split(ch).join("_")) ? "_" : "changed";
+    return d.includes(name) ? "kept" : (["_", "-"].find((w) => d.includes(name.split(ch).join(w))) ?? "changed");
   };
   const rule = {
     max: declaredLengths.length ? Math.max(...declaredLengths) : null,
@@ -5755,6 +5755,72 @@ function standInSlow(agent, way) {
 }
 
 /**
+ * The tools an agent's program declares to its model in a request, the probe server's (`decls`) left out — Chat
+ * Completions' functions, or the Responses API's tools by name, a namespace's by their own — and the words it gives its
+ * model ahead of the person's: its system and developer messages, and the Responses API's instructions.
+ * @param {any} body @param {"chat" | undefined} api @param {Decl[]} decls @returns {{ tools: string[], words: string }}
+ */
+function declaredOf(body, api, decls) {
+  const server = new Set(decls.map((d) => d.name));
+  const tools = (Array.isArray(body?.tools) ? body.tools : [])
+    .flatMap((/** @type {any} */ t) =>
+      api === "chat"
+        ? [String(t?.function?.name || "")]
+        : t?.type === "namespace"
+          ? t.name === "probe"
+            ? []
+            : (Array.isArray(t.tools) ? t.tools : []).map((/** @type {any} */ x) => String(x?.name || ""))
+          : [String(t?.name || t?.type || "")],
+    )
+    .filter((n) => n && !server.has(n));
+  const ahead = (/** @type {any} */ m) => m?.role === "system" || m?.role === "developer";
+  const said = api === "chat" ? (Array.isArray(body?.messages) ? body.messages : []).filter(ahead) : [{ content: body?.instructions }, ...(Array.isArray(body?.input) ? body.input : []).filter(ahead)];
+  const words = said
+    .map((/** @type {any} */ m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((/** @type {any} */ c) => String(c?.text ?? "")).join("\n") : ""))
+    .join("\n");
+  return { tools: [...new Set(tools)], words };
+}
+
+/** The kinds of an agent's own that OWN_TOOL_KINDS leaves out, ways of its program more than tools: each as a tool's name or its words to its model name it. */
+const OWN_WAYS = Object.freeze({ memory: /\bmemor(y|ies)\b/i, artifacts: /\bartifacts?\b|\bcanvas(es)?\b/i });
+
+/**
+ * Whether an agent on the stand-in keeps a memory or artifacts of its own (`tools.own.memory`, `tools.own.artifacts`),
+ * read off its first request with the probe server there: the tools its program declares of the kind; none where no tool
+ * is and its words to its model name none either; and not known (null) where they name the kind with no tool of it — a
+ * way of its program that writes with its other tools, which only a reading of those words can tell. No model is asked:
+ * one naming no tool for them says nothing of whether its program keeps them.
+ * @param {AgentSpec} agent @param {StandInWay} way @returns {Promise<Record<string, Trait>>}
+ */
+async function standInDeclared(agent, way) {
+  /** @type {any} */
+  let first = null;
+  const served = await way.serve(limitsEnv());
+  /** @type {{ decls: Decl[] | null, requests: any[] }} */
+  let turn;
+  try {
+    turn = await standInTurn(agent, served.servers, way, { found: (_decls, body) => ((first = body), null) });
+  } finally {
+    served.close();
+  }
+  if (!turn.decls) throw new Error(`${way.missing} (${turn.requests.length} requests)`);
+  const { tools, words } = declaredOf(first, way.api, turn.decls);
+  /** @type {Record<string, Trait>} */
+  const out = {};
+  for (const [kind, named] of Object.entries(OWN_WAYS)) {
+    const own = tools.filter((n) => named.test(n));
+    const lines = words.split(/\r?\n/).filter((l) => named.test(l));
+    const said = `its words to its model (${words.length} characters) ${lines.length ? `name it: ${lines.slice(0, 3).map((l) => JSON.stringify(unpathed(l.trim().slice(0, 200)))).join("; ")}` : "name none"}`;
+    out[`tools.own.${kind}`] = {
+      value: own.length ? own : lines.length ? null : [],
+      probe: "declared",
+      seen: `${own.length ? `its own: ${own.join(", ")}` : `none of the ${tools.length} tools its program declares (${tools.join(", ")})`}; ${said}`,
+    };
+  }
+  return out;
+}
+
+/**
  * The probe server with `env` (`limitsEnv`) over streamable HTTP (`httpProbe`), as an agent's session is given it: its
  * entry, and its stop. @param {Record<string, string>} env
  */
@@ -5801,7 +5867,7 @@ const GROK_WAY = {
 };
 
 /** Grok Build's own probes, offline (s6 g-probe-others), its model the stand-in for xAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
-const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY) };
+const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY), declared: (agent) => standInDeclared(agent, GROK_WAY) };
 
 /** The model Copilot CLI's own provider names on the stand-in (COPILOT_MODEL): one of OpenAI's it knows, spoken to as OpenAI is. */
 const COPILOT_STAND_IN_MODEL = "gpt-5.4";
@@ -5944,7 +6010,7 @@ const COPILOT_WAY = {
 };
 
 /** Copilot CLI's own probes, offline (s6 g-probe-others), its model the stand-in for OpenAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
-const COPILOT = { limits: (agent) => standInLimits(agent, COPILOT_WAY), slow: (agent) => standInSlow(agent, COPILOT_WAY) };
+const COPILOT = { limits: (agent) => standInLimits(agent, COPILOT_WAY), slow: (agent) => standInSlow(agent, COPILOT_WAY), declared: (agent) => standInDeclared(agent, COPILOT_WAY) };
 
 /** The model GLM Agent's stand-in lists: its fast one of those it offers (read on 1.17.1). */
 const GLM_STAND_IN_MODEL = "glm-5.3-flash";
@@ -6020,7 +6086,7 @@ const GLM_WAY = {
 };
 
 /** GLM Agent's own probes, offline (s6 g-probe-others), its model the stand-in for Z.AI's API: no model called, no key used. @type {Record<string, Probe>} */
-const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY) };
+const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY), declared: (agent) => standInDeclared(agent, GLM_WAY) };
 
 /** @type {Record<string, Record<string, Probe>>} */
 const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK, "github-copilot-cli": COPILOT, "glm-acp-agent": GLM };

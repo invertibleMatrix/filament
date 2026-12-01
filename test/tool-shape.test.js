@@ -183,6 +183,15 @@ describe("a tool's name, as each program takes it", () => {
     assert.match(String(names.get("a.b")), /^a\.b_[0-9a-f]{8}$/, "Codex writes it a_b_…, apart from a_b");
     assert.equal(servedNames(claude, "s", ["a.b"]).get("a.b"), "a.b", "a dot Claude Code writes as _ alone: its own, its program maps it back");
   });
+  // (fails before: yes — Copilot CLI writes a dot as `-`, which its record said only as "changed" and Filament read as
+  // `_`: a.b and a-b, one name in its model's eyes, were each served as its own)
+  test("Copilot CLI: a dot it writes as `-` meets a hyphen, so the name it changes gets Filament's", () => {
+    const copilot = /** @type {ToolLimits} */ (toolLimitsAt("github-copilot-cli", "1.0.114"));
+    assert.equal(copilot.names.chars["."], "-");
+    const names = servedNames(copilot, "s", ["a.b", "a-b"]);
+    assert.equal(names.get("a-b"), "a-b");
+    assert.match(String(names.get("a.b")), /^a\.b_[0-9a-f]{8}$/, "Copilot CLI writes it a-b_…, apart from a-b");
+  });
   test("Claude Code: past 128 with its prefix, Filament's name inside it; a server whose name leaves no room, none", () => {
     const long = `t${"x".repeat(130)}`;
     const name = String(servedNames(claude, "srv", [long]).get(long));

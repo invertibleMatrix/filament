@@ -47,12 +47,17 @@ export const CORE_SHARE = 2 / 3;
 /** The characters every program's names take: a name with others is written in these by Filament. */
 const TAKEN = /^[A-Za-z0-9_-]$/;
 
-/** What the agent's program does with a character of a name, as probed: kept, `_`, lowered, or the tool left out. @param {ToolLimits["names"]} names @param {string} c */
+/** What the agent's program does with a character of a name, as probed: kept, written as `_` or `-`, lowered, the tool left out, or changed otherwise. @param {ToolLimits["names"]} names @param {string} c */
 const ruleOf = (names, c) => (c === "." ? names.chars["."] : c === "-" ? names.chars["-"] : /[A-Z]/.test(c) ? names.chars.A : "kept") || "kept";
 /** A character Filament writes as `_`: one the program leaves a tool out for, or one no probe saw it take. @param {ToolLimits["names"]} names @param {string} c */
 const unfit = (names, c) => ruleOf(names, c) === "left out" || (c !== "." && !TAKEN.test(c));
+/** A character as the agent's model sees it: as the program writes it, else `_` where no probe saw how. @param {ToolLimits["names"]} names @param {string} c */
+const seenChar = (names, c) => {
+  const rule = ruleOf(names, c);
+  return rule === "_" || rule === "-" ? rule : !TAKEN.test(c) ? "_" : rule === "lowered" ? c.toLowerCase() : c;
+};
 /** A name as the agent's model sees it, by the program's rules: what two names meet as. @param {ToolLimits["names"]} names @param {string} name */
-const seenAs = (names, name) => [...name].map((c) => (ruleOf(names, c) === "_" || !TAKEN.test(c) ? "_" : ruleOf(names, c) === "lowered" ? c.toLowerCase() : c)).join("");
+const seenAs = (names, name) => [...name].map((c) => seenChar(names, c)).join("");
 
 /**
  * The name each of a server's tools is served by, for the agent: its own where the program takes it whole, else

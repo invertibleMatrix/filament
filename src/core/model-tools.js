@@ -45,7 +45,7 @@ function writtenName(name, chars) {
   for (const c of name) {
     const rule = c === "." ? chars["."] : c === "-" ? chars["-"] : /[A-Z]/.test(c) ? chars.A : "kept";
     if (rule === "left out") return null;
-    out += rule === "_" ? "_" : rule === "lowered" ? c.toLowerCase() : c;
+    out += rule === "_" || rule === "-" ? rule : rule === "lowered" ? c.toLowerCase() : c;
   }
   return out;
 }

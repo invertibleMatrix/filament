@@ -69,7 +69,7 @@
         "prefix": "<server>-",
         "past": "cut",
         "chars": {
-          ".": "changed",
+          ".": "-",
           "-": "kept",
           "A": "kept"
         }
@@ -229,6 +229,18 @@
       },
       "probe": "slow",
       "seen": "90 s without progress: whole after 90 s; 90 s with progress: whole after 90 s; 330 s without progress: ended after 180 s, the server cancelled after 180 s: \"MCP server 'probe': McpError: MCP error -32001: Request timed out\"; 330 s with progress: whole after 330 s; 630 s without progress: ended after 180 s, the server closed after 180 s: \"MCP server 'probe': McpError: MCP error -32001: Request timed out\"; 630 s with progress: whole after 630 s",
+      "at": "2026-12-01"
+    },
+    "tools.own.memory": {
+      "value": [],
+      "probe": "declared",
+      "seen": "none of the 19 tools its program declares (powershell, read_powershell, stop_powershell, list_powershell, apply_patch, view, web_fetch, semantic_code_search, run_dynamic_workflow, dynamic_workflows_manage, sql, session_store_sql, read_agent, list_agents, write_agent, rg, glob, task, tool_search); its words to its model (24811 characters) name none",
+      "at": "2026-12-01"
+    },
+    "tools.own.artifacts": {
+      "value": null,
+      "probe": "declared",
+      "seen": "none of the 19 tools its program declares (powershell, read_powershell, stop_powershell, list_powershell, apply_patch, view, web_fetch, semantic_code_search, run_dynamic_workflow, dynamic_workflows_manage, sql, session_store_sql, read_agent, list_agents, write_agent, rg, glob, task, tool_search); its words to its model (24811 characters) name it: \"* Do not create markdown files for planning, notes, or tracking unless explicitly requested; session artifacts may go in the session workspace.\"; \"- files/: Persistent storage for session artifacts\"; \"files/ persists across checkpoints for artifacts that shouldn't be committed (e.g., architecture diagrams, task breakdowns, user preferences).\"",
       "at": "2026-12-01"
     }
   }
