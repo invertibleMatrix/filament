@@ -95,8 +95,15 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * (`HandedBack`), so its turn pairs it with the agent's call it came in. `idle`: its newest turn's clock on a call of a
  * server with none of its own, where nobody watches that turn (core/call-clock.js `unwatchedClock`). `reach`: told how
  * its agent was given each server (`McpReach`, s6 g-ui) — as a session lists its tools, and as one stops answering, or
- * answers again.
- * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, reach: ((r: McpReach) => void) | null, running?: Map<string, Running>, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
+ * answers again. `judge`: where its newest turn's agent's program calls its servers' tools asking nobody (Cursor's
+ * SDK), what judges each call at an address given that agent (`DoorSession.judged`) before the server is called
+ * (`DoorJudge`); none where it asks for its own, and such an address's calls are then refused.
+ * @typedef {{ servers: Map<string, Held>, cwd: string, env: Record<string, string | undefined> | null, ask: DoorAsk | null, said: (line: string) => void, usedAt: number, idleMs: number, busy: (() => boolean) | null, idle?: { ms: number, words: string } | null, calls: number, redact: (() => ((text: string) => string) | null) | null, handedBack: ((h: HandedBack) => void) | null, reach: ((r: McpReach) => void) | null, judge?: DoorJudge | null, running?: Map<string, Running>, splits?: Map<string, Map<string, Set<string>>> }} DoorChat
+ */
+/**
+ * A call judged by the chat's switch, as Filament's door judges one through its mcp tool (turn-bridge.js `permitOn`):
+ * it settles where the call may run, and throws where it may not — its `words` what the agent's model reads of it.
+ * @typedef {(calls: { name: string, input: Record<string, any>, reads: boolean }[], what: string, o: { signal?: AbortSignal | null }) => Promise<unknown>} DoorJudge
  */
 /**
  * A call the agent made itself handed back (core/ports.js), its `pair` setting `Running.callId`.
@@ -116,8 +123,9 @@ const LIST_CHANGED = /^notifications\/\w+\/list_changed$/;
  * shaped for (core/tool-shape.js), null for none; `own`: the tool's own name for each name its last list gave one (null until one is asked).
  * `door`: its session has Filament's door as well (`?door=1`, s6 g-door), which its words past the program's cap point to,
  * and its wait for a call handed back (s6 g-time). `clockMs`: the clock Filament set on the agent's entry for the
- * server (`?clock=` seconds, chat-servers.js), where it set one.
- * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, declared: Set<string> | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null, limits: import("../core/tool-limits.js").ToolLimits | null, own: Record<string, string> | null, door: boolean, clockMs: number | null }} DoorSession
+ * server (`?clock=` seconds, chat-servers.js), where it set one. `judged`: its agent's program asks nobody for its
+ * calls (`?judged=1`, turn-bridge.js `withJudged`), so each is judged by its chat's `judge`, and refused where none stands.
+ * @typedef {{ id: string, held: Held, version: string, streams: Set<ServerResponse>, calls: Map<string, AbortController>, declared: Set<string> | null, left: string, owed: Set<string>, holds: string, inherits: Set<string> | null, limits: import("../core/tool-limits.js").ToolLimits | null, own: Record<string, string> | null, door: boolean, clockMs: number | null, judged: boolean }} DoorSession
  */
 /**
  * How an agent's session is served the chat's servers' tools: the limits of its program, whether it has Filament's door,
@@ -623,12 +631,46 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         const beat = beatMs ? setInterval(() => void (now() - saidAt >= beatMs - 50 && tell(rising.beat(now() - arrived))), beatMs) : null;
         beat?.unref?.();
         const tool = Object.hasOwn(s.own, name) ? s.own[name] : name;
+        const c = chats.get(h.chat);
+        // Where the agent's program asks nobody for its calls (its address `judged`), the chat's switch judges this one
+        // first, by the name and reading that Filament's door judges a call through its mcp tool by (http/mcp.js): the
+        // person's card waits within the call, and a refusal is its answer, the server never called. Where nothing stands
+        // to judge it — the chat's newest turn ran on an agent that asks for its own — it is refused.
+        const judge = s.judged ? (c?.judge ?? null) : null;
+        const called = `mcp__${h.name}__${tool}`;
+        if (s.judged && !judge) {
+          if (beat) clearInterval(beat);
+          return { content: [{ type: "text", text: `Not run: nothing stands to judge ${called} for this chat now (its newest turn runs on an agent that asks for its own calls), so Filament did not run it.` }], isError: true };
+        }
+        const reads = conn.tools.find((t) => t.raw?.name === tool)?.raw?.annotations?.readOnlyHint === true;
+        let asking = !!judge;
+        /** What the agent's model reads of the switch's refusal, where it refused the call. @type {string | null} */
+        let refused = null;
+        /** @param {AbortSignal} sig */
+        const run = async (sig) => {
+          if (judge) {
+            try {
+              sig.throwIfAborted();
+              await judge([{ name: called, input: args, reads }], `call ${called}`, { signal: sig });
+            } catch (/** @type {any} */ e) {
+              if (!sig.aborted) refused = typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`;
+              throw e;
+            } finally {
+              asking = false;
+            }
+            sig.throwIfAborted();
+            if (chats.get(h.chat)?.servers.get(h.name) !== h) throw rpcError(-32602, `no MCP server named ${h.name} is at Filament's door for this chat now: its next turn gives the chat's servers again`);
+          }
+          // Reached again past a card, which may have waited minutes: the server may have started anew meanwhile.
+          const live = judge ? await reached(h) : conn;
+          return live.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h), idle: c?.idle ?? null });
+        };
         /** @type {{ answer: any } | { running: Running }} */
         let got;
         try {
-          const c = chats.get(h.chat);
-          got = await handedCall(c, h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h), idle: c?.idle ?? null }), { signal, handBackMs: s.door ? clock.handBackMs : null, arrived });
+          got = await handedCall(c, h, tool, args, run, { signal, handBackMs: s.door ? clock.handBackMs : null, arrived, asks: () => asking });
         } catch (/** @type {any} */ e) {
+          if (refused !== null) return { content: [{ type: "text", text: refused }], isError: true };
           // What the server said in its error reaches the model too, through the same redaction.
           if (clean && e instanceof Error) e.message = clean(e.message);
           throw e;
@@ -638,7 +680,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         if ("running" in got) {
           const running = got.running;
           chats.get(h.chat)?.handedBack?.({ name: `mcp__${h.name}__${name}`, args, pair: (callId) => void (running.callId ||= String(callId)) });
-          return { content: [{ type: "text", text: handedBackWords(h.name, tool, running.id, now() - running.started) }] };
+          return { content: [{ type: "text", text: handedBackWords(h.name, tool, running.id, now() - running.started, { asks: running.asks() }) }] };
         }
         return servedAnswer(h, s, redactedResult(got.answer, clean), clean);
       }
@@ -661,22 +703,23 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
      * holds its session by; `busy`: whether one of the chat's turns runs now, which keeps them however long it runs;
      * `idle`: the turn's clock on a call of a server with none of its own, where nobody watches it (`DoorChat`); `redact`: the chat's redaction as its settings stand, which each call's answer goes through; `handedBack`: told of
      * each call of its agent's own handed back as it ran past its clock (`HandedBack`); `reach`: told how its agent was
-     * given each server (`McpReach`). A spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
+     * given each server (`McpReach`); `judge`: where its agent's program asks nobody for its calls, what judges each
+     * (`DoorJudge`). A spec the person edited is connected again before the turn goes on: where its tools are what an agent was served,
      * nothing the agent holds changes; where they changed, its `edits` says so — as for one given again after its chat
      * went, from what the door remembers of it.
      * @param {string} base  Filament's own address @param {string} chat
      * @param {readonly (McpSpec & { note?: string, load?: string })[]} list
-     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null, reach?: ((r: McpReach) => void) | null }} [o]
+     * @param {{ cwd?: string, env?: Record<string, string | undefined> | null, ask?: DoorAsk | null, said?: (line: string) => void, idleMs?: number, busy?: (() => boolean) | null, idle?: { ms: number, words: string } | null, redact?: (() => ((text: string) => string) | null) | null, handedBack?: ((h: HandedBack) => void) | null, reach?: ((r: McpReach) => void) | null, judge?: DoorJudge | null }} [o]
      * @returns {Promise<DoorGiven[]>}
      */
-    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null, reach = null } = {}) {
+    async set(base, chat, list, { cwd = "", env = null, ask = null, said = () => {}, idleMs = CHAT_IDLE_MS, busy = null, idle = null, redact = null, handedBack = null, reach = null, judge = null } = {}) {
       if (!list.length) {
         void drop(chat, "the chat no longer lists its MCP servers");
         return [];
       }
-      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack, reach };
+      const c = chats.get(chat) || { servers: new Map(), cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, calls: 0, redact, handedBack, reach, judge };
       chats.delete(chat);
-      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack, reach }));
+      chats.set(chat, Object.assign(c, { cwd, env, ask, said, usedAt: now(), idleMs, busy, idle, redact, handedBack, reach, judge }));
       // Past the most chats, the one given longest ago goes — one at work stays, and the door holds one more meanwhile.
       for (const [k, held] of [...chats]) {
         if (chats.size <= CHATS_MAX) break;
@@ -1002,7 +1045,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         const declared = declaredOf(chats.get(h.chat), words.get("split"), h.name);
         // The clock Filament set on the agent's entry for this server, where it set one (Codex's tool_timeout_sec).
         const clock = Number(words.get("clock"));
-        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), declared, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null, limits, own: null, door: words.get("door") === "1", clockMs: Number.isFinite(clock) && clock > 0 ? clock * 1000 : null });
+        s = touch({ id: randomBytes(16).toString("hex"), held: h, version: "", streams: new Set(), calls: new Map(), declared, left: "", owed: new Set(), holds: "", inherits: h.carried.size ? new Set(h.carried) : null, limits, own: null, door: words.get("door") === "1", clockMs: Number.isFinite(clock) && clock > 0 ? clock * 1000 : null, judged: words.get("judged") === "1" });
         h.sessions.add(s);
       } else s = ofAgent();
       if (!s) return noSession(sid ? "no such session: initialize again" : "initialize first: name the session (Mcp-Session-Id)");

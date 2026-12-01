@@ -103,10 +103,14 @@
  * again (HarnessV4_Tasks E15, step 1). `askOn` puts a question to the person on the turn at work now of the chat
  * whose turns give their servers under `door` at Filament's MCP door (their `toolsAt.door`), else to nobody: a chat's
  * MCP server asking in the middle of a call there (s6 g-gateway); `liveOn`, whether such a turn runs now.
+ * `judgesAtDoor`: its agent's program calls its servers' tools asking nobody (Cursor's SDK), so the door judges each
+ * call there by the chat's switch on its turn at work (`permitOn`), which settles where it may run and throws where not.
  * @typedef {{
  *   run: (opts: any) => Promise<any>,
  *   askOn?: (door: string, form: any, o?: { signal?: AbortSignal | null }) => Promise<any>,
  *   liveOn?: (door: string) => boolean,
+ *   judgesAtDoor?: boolean,
+ *   permitOn?: (door: string, agent: { id: string, name: string }, calls: { name: string, input: Record<string, any>, reads?: boolean }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<unknown>,
  *   listen?: (opts: any) => Promise<any>,
  *   turnForRequest: (args: any) => any,
  *   resume: (args: { turn: any, results?: any[], onEvent: (ev: any) => void, signal?: AbortSignal | null }) =>

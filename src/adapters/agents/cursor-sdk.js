@@ -11,7 +11,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { TurnBridge, LiveTurn, WRITING_REFUSAL } from "./turn-bridge.js";
+import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, withJudged } from "./turn-bridge.js";
 import { TASKKILL_MS, killTree } from "../tools/kill-tree.js";
 import { ClientToolset } from "./client-bridge.js";
 import { determineCwd, extractImages, findSession } from "./acp/bridge.js";
@@ -53,7 +53,8 @@ export const CURSOR_OWN_HANDS = Object.freeze(["shell", "read", "edit", "delete"
 /**
  * Cursor's own tools a chat stricter than Auto keeps (the SDK's `tools`, which names what stays): the ones that read
  * and plan, which every mode of the chat's switch runs unasked, and `mcp`, the family Filament's own tools reach the
- * agent in (its options: "omitting `mcp` disables MCP entirely"). A list of what goes left on every tool it did not
+ * agent in, and the chat's MCP servers', each call judged at Filament's door (its options: "omitting `mcp` disables MCP
+ * entirely"). A list of what goes left on every tool it did not
  * name — its image maker, its diffs, whatever a later SDK adds (the re-read of 11-11).
  */
 export const CURSOR_KEPT = Object.freeze(["grep", "glob", "ls", "semSearch", "readLints", "webSearch", "webFetch", "updateTodos", "readTodos", "createPlan", "mcp"]);
@@ -553,6 +554,10 @@ export class CursorSdkBridge extends TurnBridge {
     this.#load();
     this.timer = setInterval(() => this.sweep(), 60000);
     this.timer.unref?.();
+  }
+  /** Its SDK calls a server's tools asking nobody: Filament's MCP door judges each call by the chat's switch. */
+  get judgesAtDoor() {
+    return true;
   }
   #load() {
     if (!this.stateFile) return;
@@ -1061,6 +1066,7 @@ export class CursorSdkBridge extends TurnBridge {
       resumeSessionId = null,
       context = null,
       bare = false,
+      mcpBase = null,
     },
     { flat, convKey, cwd, turn },
     held,
@@ -1215,10 +1221,19 @@ export class CursorSdkBridge extends TurnBridge {
     // The person's own MCP servers, the card's and the chat's, and the folders the chat adds for reading
     // (HarnessV4_Overnight_Plan OV-D15, OV-D16, OV-D23): Cursor's own options for them, as the agent opens. Another
     // machine's agents' chat (app/acp-turn.js `fenced`) is given none; the SDK loads no settings file of the person's
-    // where `local.settingSources` names none. A chat stricter than Auto is given none either: the SDK calls a server's
-    // tools itself and asks nobody, so nothing of theirs could be judged, and a server's tool may write or run anything.
+    // where `local.settingSources` names none. The SDK calls a server's tools itself and asks nobody: one Filament's MCP
+    // door gives (`toolsAt.door`, at its address) has each call judged there by the chat's switch (`judgesAtDoor`), so it
+    // goes in every mode; a chat stricter than Auto is given no other, as nothing of its calls could be judged, and a
+    // server's tool may write or run anything.
     const chat = serversFor(acp, turn.toolsAt?.mcp, { title: "Cursor", http: true, cwd: true, fenced: turn.toolsAt?.agentsChat === true });
-    const mcpServers = stricter ? {} : cursorServers(chat.servers);
+    /** Whether the door judges a server's calls: given at its address, for a turn with a switch. @param {import("./chat-servers.js").Given} s */
+    const judgedAt = (s) => !!turn.toolsAt?.door && !!turn.permits && !s.command && atDoor(String(mcpBase || ""), s.url);
+    const serversGiven = stricter ? chat.servers.filter(judgedAt) : chat.servers;
+    /** The servers a chat stricter than Auto keeps from Cursor: those whose calls nothing could judge. */
+    const serversHeld = chat.servers.filter((s) => !serversGiven.includes(s)).map((s) => s.name);
+    const judgedNames = serversGiven.filter(judgedAt).map((s) => s.name);
+    // Each the door judges at an address that says so, which it refuses calls at where nothing stands to judge them.
+    const mcpServers = cursorServers(serversGiven.map((s) => (judgedAt(s) ? { ...s, url: withJudged(String(s.url)) } : s)));
     const dirs = Array.isArray(turn.toolsAt?.dirs) ? [...turn.toolsAt.dirs] : [];
     // The fence too: the card's servers go with it, and their key alone says nothing of them — Full control switched
     // either way loads the agent again with what it takes now.
@@ -1228,7 +1243,7 @@ export class CursorSdkBridge extends TurnBridge {
       const off = taken(wantedOff);
       const kept = wantedKept ? taken(wantedKept) : null;
       return {
-        ban: JSON.stringify({ tools: off, ...(kept ? { kept } : {}), mcp: stricter ? null : chat.key, dirs, ...(fenced ? { fenced } : {}) }),
+        ban: JSON.stringify({ tools: off, ...(kept ? { kept } : {}), mcp: !serversGiven.length && stricter ? null : serversHeld.length ? { key: chat.key, held: serversHeld } : chat.key, dirs, ...(fenced ? { fenced } : {}) }),
         opts: {
           apiKey,
           model: sel.selection,
@@ -1266,19 +1281,25 @@ export class CursorSdkBridge extends TurnBridge {
         notes.push(`sdk: this @cursor/sdk (${version}) knows no tool named ${left.join(", ")}: Cursor is neither given nor kept from a tool by a name it does not know${again ? ", and the agent was opened once more without them" : ""}`);
       return opened;
     };
-    /** What a chat stricter than Auto keeps from Cursor, and why: its servers by their names, its tools by what stays. */
+    /**
+     * What a chat stricter than Auto keeps from Cursor, and why: the servers whose calls nothing could judge by their
+     * names (`serversHeld`), its tools by what stays.
+     */
     const withheld = () => {
-      const names = chat.servers.map((s) => s.name);
       const kept = taken(CURSOR_KEPT).filter((n) => n !== "mcp");
       return [
-        ...(names.length
-          ? [`sdk: the MCP server${names.length === 1 ? ` ${names[0]} is` : `s ${names.join(", ")} are`} not given to Cursor while the chat's permission is ${strict}: its SDK calls a server's tools unasked, and nothing of theirs could be judged. In Auto it is given ${names.length === 1 ? "it" : "them"}`]
+        ...(serversHeld.length
+          ? [`sdk: the MCP server${serversHeld.length === 1 ? ` ${serversHeld[0]} is` : `s ${serversHeld.join(", ")} are`} not given to Cursor while the chat's permission is ${strict}: its SDK calls a server's tools unasked, and nothing of theirs could be judged. In Auto it is given ${serversHeld.length === 1 ? "it" : "them"}`]
           : chat.words),
-        `sdk: the chat's permission is ${strict}: of its own tools Cursor keeps the ones that read and plan (${kept.join(", ")}); its sub-agents (task), which keep tools of their own, and every other are off`,
+        `sdk: the chat's permission is ${strict}: of its own tools Cursor keeps the ones that read and plan (${kept.join(", ")})${serversGiven.length ? ", and its MCP servers'" : ""}; its sub-agents (task), which keep tools of their own, and every other are off`,
       ];
     };
+    /** The servers whose calls are judged at Filament's door, said as the agent opens. */
+    const judgedWords = judgedNames.length
+      ? [`sdk: each call Cursor makes of ${judgedNames.join(", ")}'s tools is judged by the chat's permission at Filament's MCP door before the server is called: its SDK calls them asking nobody`]
+      : [];
     /** What the agent was given of the chat's, and what was kept from it, said as it opens. */
-    const givenWords = () => [...(stricter ? withheld() : chat.words), ...(dirs.length ? [`sdk: Cursor is given the chat's added folder${dirs.length === 1 ? "" : "s"} to read: ${dirs.join(", ")}`] : [])];
+    const givenWords = () => [...(stricter ? withheld() : chat.words), ...judgedWords, ...(dirs.length ? [`sdk: Cursor is given the chat's added folder${dirs.length === 1 ? "" : "s"} to read: ${dirs.join(", ")}`] : [])];
 
     if (conv) {
       agent = this.agents.get(conv.agentId) || null;

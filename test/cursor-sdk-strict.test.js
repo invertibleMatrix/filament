@@ -3,7 +3,7 @@
 // process and approves Cursor's own tools itself, so what the switch can judge is only what Filament's hands do:
 // - the tool lists hold the SDK's own names (1.0.31 knows no `write`: every strict turn failed as its agent opened);
 // - a chat stricter than Auto keeps Cursor to the tools that read and plan, with no sub-agents of its own and none of
-//   the person's MCP servers, whose calls nothing could judge;
+//   the person's MCP servers whose calls nothing could judge: those Filament's door gives it, which judges each call;
 // - every turn with a switch runs on Filament's hands, so a switch moved mid-turn is the one that judges the next call,
 //   and a run that goes on past its turn has nothing done for it;
 // - Filament's Bash runs a line in the shell that read it;
@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
+import { CONNECTOR_PATH } from "../src/adapters/agents/turn-bridge.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { redactorOf } from "../src/core/redact.js";
@@ -168,6 +169,33 @@ test("a chat stricter than Auto keeps Cursor to its tools that read and plan, no
     const strict = await c.run("again", "tools-auto", { toolsAt: { mcp: board } });
     assert.equal(strict.sessionId, auto.sessionId);
     assert.deepEqual([c.opened(strict.sessionId).event, c.opened(strict.sessionId).tools, c.opened(strict.sessionId).mcpServers], ["resume", KEPT, undefined]);
+  } finally {
+    c.bridge.shutdown();
+  }
+});
+
+// (fails before: yes — a chat stricter than Auto gave Cursor none of the person's servers, though Filament's door could
+// judge each call of theirs: s6 g-others)
+test("where Filament's MCP door gives the chat's servers, a chat stricter than Auto gives them too, each call judged there; one not at the door is still held", async () => {
+  const servers = { acp: { mcpServers: [{ name: "notes", command: process.execPath, args: ["notes.js"] }] } };
+  const base = "http://127.0.0.1:9";
+  const board = [{ name: "board", url: `${base}${CONNECTOR_PATH}door-chat/board/sig` }];
+  const c = chatOn("strict-door", servers);
+  try {
+    c.set("read-only");
+    const r = await c.run("hello", "door-read-only", { toolsAt: { mcp: board, door: "door-chat" }, mcpBase: base });
+    const o = c.opened(r.sessionId);
+    assert.deepEqual([o.tools, o.mcpServers], [KEPT, ["board"]], "what reads and plans, and the server at the door");
+    assert.deepEqual(o.mcpUrls, { board: `${board[0].url}?judged=1` }, "at an address the door refuses its calls at where nothing judges them");
+    assert.ok(r.notes.includes("sdk: the MCP server notes is not given to Cursor while the chat's permission is read-only: its SDK calls a server's tools unasked, and nothing of theirs could be judged. In Auto it is given it"), r.notes.join("\n"));
+    assert.ok(r.notes.includes(`sdk: the chat's permission is read-only: of its own tools Cursor keeps the ones that read and plan (${KEPT.filter((n) => n !== "mcp").join(", ")}), and its MCP servers'; its sub-agents (task), which keep tools of their own, and every other are off`), r.notes.join("\n"));
+    assert.ok(r.notes.includes("sdk: each call Cursor makes of board's tools is judged by the chat's permission at Filament's MCP door before the server is called: its SDK calls them asking nobody"), r.notes.join("\n"));
+    // Auto gives every server, as before, and says which the door judges.
+    c.set("auto");
+    const auto = await c.run("hello", "door-auto", { toolsAt: { mcp: board, door: "door-chat" }, mcpBase: base });
+    assert.deepEqual([c.opened(auto.sessionId).mcpServers, c.opened(auto.sessionId).mcpUrls], [["notes", "board"], { board: `${board[0].url}?judged=1` }]);
+    assert.ok(auto.notes.includes("sdk: each call Cursor makes of board's tools is judged by the chat's permission at Filament's MCP door before the server is called: its SDK calls them asking nobody"), auto.notes.join("\n"));
+    assert.equal(c.bridge.judgesAtDoor, true);
   } finally {
     c.bridge.shutdown();
   }

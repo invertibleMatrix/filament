@@ -1048,6 +1048,8 @@ export function createAcpTurn(deps) {
     // said on the chat's page, once while it stays down — held until the turn's run stands, which the agent's session
     // opens after, and marked said only once the run took it: a turn that never shows it leaves it to the next.
     const reachNoted = memChain && !host && !ownCall ? deps.mcpReach || null : null;
+    /** How the door judges a call of the chat's servers where the agent's program asks nobody for it (`judgesAtDoor`). */
+    const doorJudge = bridge.judgesAtDoor && bridge.permitOn ? bridge.permitOn.bind(bridge) : null;
     /** The servers whose line the page owes, by name, and what says them once the run stands. @type {{ say: (() => void) | null, owed: Set<string> }} */
     const unreached = { say: null, owed: new Set() };
     // A stdio server starts from the environment the agent would have started it from (`serverEnvOf`), and stays while
@@ -1072,6 +1074,9 @@ export function createAcpTurn(deps) {
           // A call of the agent's own handed back: paired with its call as that call ends, whose hooks after it wait for
           // its answer (`handedBackOf`).
           handedBack: (h) => void handedBackRuns.push(h),
+          // Where its program calls its servers' tools asking nobody (Cursor's SDK), each call is judged by the chat's
+          // switch at the door, on the chat's turn at work then.
+          judge: doorJudge ? (calls, what, o) => doorJudge(doorChat, { id: upstream.id, name: agentName }, calls, what, o) : null,
           reach: reachNoted
             ? (r) => {
                 if (!reachNoted.note(String(memChain), agentName, r).down) return;

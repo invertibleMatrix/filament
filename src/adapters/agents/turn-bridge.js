@@ -55,6 +55,13 @@ export const atDoor = (base, url) => !!base && typeof url === "string" && url.st
  */
 export const withSplit = (url, key) => withParam(url, "split", key);
 /**
+ * A server's address at the door for an agent whose program calls its tools asking nobody (`judgesAtDoor`): the door
+ * judges each call of it by the chat's switch, and refuses one where nothing stands to judge it — said on the address
+ * as `judged=1`, so a later turn of the chat on another agent, which judges nothing there, never lets a call through.
+ * @param {string} url
+ */
+export const withJudged = (url) => withParam(url, "judged", "1");
+/**
  * A server's address at the door, which shapes its tools for the program whose probed limits `limits` are
  * (core/tool-shape.js, s6 g-shape): their names inside its rule, mapped back as a call comes, and the schema keywords its
  * model never reads said in words. As it is for an agent no probe measured. `door`: the session has Filament's door
@@ -1425,6 +1432,28 @@ export class TurnBridge {
   /** Whether a turn of the chat whose servers Filament's MCP door gives under `door` runs now (`askOn`). @param {string} door */
   liveOn(door) {
     return !!door && [...this.live].some((t) => !t.done && t.toolsAt?.door === door);
+  }
+  /**
+   * Whether the agent's program calls its servers' tools asking nobody, so that Filament's MCP door judges each call by
+   * the chat's switch before the server is called (`permitOn`; http/mcp-connector.js `DoorChat.judge`). An agent over
+   * ACP asks for its calls itself, and is judged as it asks.
+   */
+  get judgesAtDoor() {
+    return false;
+  }
+  /**
+   * A call of a chat's server's tool at Filament's MCP door, judged by the chat's switch on its turn at work now, as
+   * `permitCalls` judges one (the turn found as `askOn` finds it), for an agent whose program asks nobody
+   * (`judgesAtDoor`). A turn with no switch — a client's chat, whose agent's calls no switch of Filament's speaks for —
+   * runs it as it would have; with no turn at work, nothing stands for the person, and it is refused.
+   * @param {string} door @param {{ id: string, name: string }} agent @param {LoopCall[]} calls @param {string} what
+   * @param {{ signal?: AbortSignal | null }} [o]
+   * @returns {Promise<{ asked: boolean, by?: "lead" }>}
+   */
+  async permitOn(door, agent, calls, what, o = {}) {
+    const live = [...this.live].find((t) => !t.done && !!door && t.toolsAt?.door === door) || null;
+    if (live && !live.permits) return { asked: false };
+    return this.permitCalls(live, agent, calls, what, o);
   }
   /**
    * A card a pre-tool hook held, handed to the agent's own ask as the hook let it go (asks.js `handOverCard`): said on
