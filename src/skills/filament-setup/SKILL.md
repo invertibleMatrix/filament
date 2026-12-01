@@ -119,8 +119,9 @@ restart.
   An account **Turned off** is the person's choice — its sign-in is kept, no chat runs on it —, never a sign-in
   missing: leave it off, and sign in none they did not ask for.
 - **Library › Accounts & limits**: every account's plan at once — each window's use, an even pace's mark, its reset
-  — and the chats spending it. One read over ten minutes ago is checked as the page opens; **Check all** and a
-  card's ↻ are the person's press. Settings › Coding agents keeps each account's meters and links there.
+  — and the chats spending it, each marked lead, thread or agent. One read over ten minutes ago is checked as the
+  page opens; **Check all** and a card's ↻ are the person's press. Settings › Coding agents keeps each account's
+  meters and links there.
 - Filament gives each agent its own tools (task graph, memory, the agent tool, Space…) over MCP. Where the chat has
   Filament's agent tool, the agent's own sub-agents are off (Claude Code, Codex, Cursor's SDK, Qoder, Copilot CLI) or
   refused at the call (Grok Build); Cursor's CLI and Antigravity are only asked in words.
