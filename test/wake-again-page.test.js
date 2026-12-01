@@ -3,8 +3,9 @@
 // issue #13): while Filament waits to try it — a minute, or until a limit's reset —, the chat's rows say when, in the
 // page's own time words: its row under Needs you for the failure while unread, its row under Projects read or not. The
 // server says it on the `turns` topic (`wake-again`) and in the holders read (`wakesAgain`); the page keeps it in
-// `state.wakesAgain`. The left bar is drawn here on the stub document, the feed and the admin API stood in — its own
-// file: the page's API binds the `fetch` of when it loads.
+// `state.wakesAgain`, tells the open chat's status at each move, and clears it at once as its own Don't try again
+// lands. The left bar is drawn here on the stub document, the feed and the admin API stood in — its own file: the
+// page's API binds the `fetch` of when it loads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -100,11 +101,13 @@ test("the left bar: a chat's row under Projects says when Filament tries its fai
   };
   /** @param {any} msg */
   const say = (msg) => feed.onmessage({ data: JSON.stringify(msg) });
+  /** Each time the open chat's status was told to read the try again. */
+  let told = 0;
   try {
     const { createSidebar } = await import("../src/ui/harness/sidebar.js");
     const host = document.createElement("div");
     document.body.append(host);
-    const sb = /** @type {any} */ (createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {} }));
+    const sb = /** @type {any} */ (createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {}, onComeBacks: () => void told++ }));
     await sb.load();
     await sb.loadRuns();
     /** The row's second line, once it reads as `want` says. @param {RegExp} want @param {string} what */
@@ -114,9 +117,12 @@ test("the left bar: a chat's row under Projects says when Filament tries its fai
     }, what);
     await line(/(^|· )failed$/, "the failure on its row");
 
-    // The feed says Filament tries it again in a minute: its row says so.
+    // The feed says Filament tries it again in a minute: its row says so, and the open chat's status is told.
+    // (fails before: yes — the status was told of come-backs alone, so the open chat's said nothing of the try)
+    const toldBefore = told;
     say({ type: "wake-again", chainId: "c1", wakeAgain: { at: Date.now() + 60_000 } });
     await line(/(^|· )failed · tries again in a minute$/, "the try on its row");
+    assert.equal(told, toldBefore + 1, "the status told of the try");
     // Its card, the pointer resting on the row: the failure, when, and what a message does.
     const row = rowOf(host, "c1");
     const matches = row.matches.bind(row);
@@ -128,9 +134,10 @@ test("the left bar: a chat's row under Projects says when Filament tries its fai
     ]);
     row.dispatch("pointerleave");
 
-    // The try began: the feed says the wait over, and the row the failure alone.
+    // The try began: the feed says the wait over, and the row the failure alone — the status told again.
     say({ type: "wake-again", chainId: "c1", wakeAgain: null });
     await line(/(^|· )failed$/, "the try's start clears it");
+    assert.equal(told, toldBefore + 2, "the status told of its end");
 
     // The feed dropped a word: the holders read sets it right — a plan's reset, by its time — and its end.
     const set = sb.loadHolders();
@@ -148,6 +155,17 @@ test("the left bar: a chat's row under Projects says when Filament tries its fai
     reads.shift()?.({ holders: [], wakesAgain: [] });
     await older;
     await line(/(^|· )failed · tries again in a minute$/, "the feed's word stands");
+
+    // The page's own Don't try again, its stop landed: the row says the failure alone at once, without the feed's word,
+    // and that word, coming after, changes nothing more.
+    // (fails before: yes — nothing but the feed and the holders read took the try off the rows)
+    const toldStop = told;
+    sb.wakeAgainSaid("c1", null);
+    await line(/(^|· )failed$/, "the stop's own clearing");
+    assert.equal(told, toldStop + 1, "the status told at once");
+    say({ type: "wake-again", chainId: "c1", wakeAgain: null });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(told, toldStop + 1, "the feed's word after it moves nothing");
     await new Promise((r) => setTimeout(r, 50));
   } finally {
     for (const [k, v] of Object.entries(had)) {

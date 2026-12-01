@@ -5125,10 +5125,15 @@ turn Filament sent that failed before the agent did anything — its provider's 
 reset), so the chat leaves **Working**. It stands under **Needs you** with its failure until you read it, and the try
 at the wait's end begins a count of its own. Meanwhile its row says when Filament tries again, as a come-back's time
 reads: *failed · tries again at 15:40*, or *in a minute* for the first wait — under **Needs you** while unread, in its
-project's list after. The words go as the try begins; as a message of yours carries what waited, and no try follows
-once its turn is answered; and when the chat is stopped (`filament chats stop` — the page's **Stop** shows only while a
-turn runs). A limit that lifts early — **Reset** on the Providers page, a call there that succeeds, the coding agent's
-plan with room again — brings the try to its own wait's end.
+project's list after. The open chat's status says it where it says a come-back's time: the capsule under the message
+box reads *Tries again | 15:40*, grey, the failure and what carries the try on hover, and its popover — or the
+floating panel's card — has a **Tries again** part with **Don't try again** beside its words. That press is the chat's
+Stop: Filament won't send the failed turn again, nor start a turn there by itself, until your next message, which
+carries what the failed turn carried. A view-only device's page, and a window that only follows the chat while another
+writes it, say the words without the press. The words go as the try begins; as a message of yours carries what
+waited, and no try follows once its turn is answered; and when the chat is stopped — **Don't try again**, or
+`filament chats stop` —, from its status and its rows at once. A limit that lifts early — **Reset** on the Providers
+page, a call there that succeeds, the coding agent's plan with room again — brings the try to its own wait's end.
 
 **What is still open, after a compaction.** A summary can drop the turn that started a dev server, or the report of
 a sub-agent whose change still waits. So the chat's agent is told again what is still open: its commands running,

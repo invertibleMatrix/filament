@@ -165,7 +165,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   or went (state.js `atWork`); `onNow`: what the bar knows of a chat moved — a row of Now (it waits for you, works or
  *   rests), or where it works as git read it (`chatNow` reads both); `onCommands`: the five-second read set the running
  *   commands right (E38-D4);
- *   `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27); `onSpaces`: which projects have a Space,
+ *   `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27), or their tries again at a failed woken
+ *   turn, read or heard; `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
@@ -1658,18 +1659,25 @@ export function createSidebar(host, cb, rail = null) {
       now.refresh();
     }
     // A chat's woken turn that failed, and when Filament tries it again (app/sessions/wake.js), or that wait's end — the
-    // try begun, a message of yours, its Stop: its row in Now and under Projects says it. A holders read asked before
-    // this word keeps it (`wakeAgainHeard`).
-    if (msg?.type === "wake-again" && msg.chainId) {
-      const chain = String(msg.chainId);
-      if (holdersAsked.length) wakeAgainHeard.set(chain, Date.now());
-      const was = state.wakesAgain.get(chain)?.at || 0;
-      const at = Number(msg.wakeAgain?.at) || 0;
-      if (at) state.wakesAgain.set(chain, { at });
-      else state.wakesAgain.delete(chain);
-      if (at !== was) patchChats([chain]);
-    }
+    // try begun, a message of yours, its Stop: its row in Now and under Projects says it.
+    if (msg?.type === "wake-again" && msg.chainId) wakeAgainSaid(String(msg.chainId), msg.wakeAgain);
   });
+
+  /**
+   * A chat's try again at its failed woken turn as the feed says it, or its end — or as the page's own Don't try again
+   * ends it, once its stop landed —: kept, its rows drawn again where it moved, and the open chat's status. A holders
+   * read asked before this word keeps it (`wakeAgainHeard`). @param {string} chain @param {any} w  null: none waits
+   */
+  function wakeAgainSaid(chain, w) {
+    if (holdersAsked.length) wakeAgainHeard.set(chain, Date.now());
+    const was = state.wakesAgain.get(chain)?.at || 0;
+    const at = Number(w?.at) || 0;
+    if (at) state.wakesAgain.set(chain, { at });
+    else state.wakesAgain.delete(chain);
+    if (at === was) return;
+    patchChats([chain]);
+    cb.onComeBacks?.();
+  }
 
   /**
    * Every chat's come-back as the holders read says them (the Designer's of 10-27): a set, a Cancel or a time that came
@@ -1694,6 +1702,25 @@ export function createSidebar(host, cb, rail = null) {
     state.idleWakes = new Map(list.filter((x) => x?.chainId && x.idleWake).map((x) => [String(x.chainId), x.idleWake]));
     if (JSON.stringify([...state.idleWakes].sort()) === was) return;
     now.refresh();
+    cb.onComeBacks?.();
+  }
+
+  /**
+   * Every chat's try again at its failed woken turn as the holders read says them: one the feed's word missed is set
+   * right here — not one the feed said after the read was asked, which keeps the feed's (`wakeAgainHeard`) —, its rows
+   * drawn again where it moved, and the open chat's status.
+   * @param {any[]} list  the read's `wakesAgain`: `{ chainId, wakeAgain }` each @param {number} asked  when it was asked
+   */
+  function syncWakesAgain(list, asked) {
+    const fresh = (/** @type {string} */ chain) => (wakeAgainHeard.get(chain) || 0) >= asked;
+    /** @type {Map<string, import("./lib/come-back.js").WakeAgain>} */
+    const next = new Map();
+    for (const x of list) if (x?.chainId && Number(x.wakeAgain?.at) > 0 && !fresh(String(x.chainId))) next.set(String(x.chainId), { at: Number(x.wakeAgain.at) });
+    for (const [chain, w] of state.wakesAgain) if (fresh(chain)) next.set(chain, w);
+    const moved = [...new Set([...state.wakesAgain.keys(), ...next.keys()])].filter((chain) => state.wakesAgain.get(chain)?.at !== next.get(chain)?.at);
+    state.wakesAgain = next;
+    if (!moved.length) return;
+    patchChats(moved);
     cb.onComeBacks?.();
   }
 
@@ -1767,18 +1794,8 @@ export function createSidebar(host, cb, rail = null) {
       if (Array.isArray(r?.comeBacks)) syncComeBacks(r.comeBacks);
       // …and each chat's check-in on its idle agent (the owner's of 11-08).
       if (Array.isArray(r?.idleWakes)) syncIdleWakes(r.idleWakes);
-      // …and each chat's try again at its failed woken turn: not one the feed said after this read was asked
-      // (`wakeAgainHeard`).
-      if (Array.isArray(r?.wakesAgain)) {
-        const fresh = (/** @type {string} */ chain) => (wakeAgainHeard.get(chain) || 0) >= asked;
-        /** @type {Map<string, import("./lib/come-back.js").WakeAgain>} */
-        const next = new Map();
-        for (const x of r.wakesAgain) if (x?.chainId && Number(x.wakeAgain?.at) > 0 && !fresh(String(x.chainId))) next.set(String(x.chainId), { at: Number(x.wakeAgain.at) });
-        for (const [chain, w] of state.wakesAgain) if (fresh(chain)) next.set(chain, w);
-        const movedAgain = [...new Set([...state.wakesAgain.keys(), ...next.keys()])].filter((chain) => state.wakesAgain.get(chain)?.at !== next.get(chain)?.at);
-        state.wakesAgain = next;
-        if (movedAgain.length) patchChats(movedAgain);
-      }
+      // …and each chat's try again at its failed woken turn.
+      if (Array.isArray(r?.wakesAgain)) syncWakesAgain(r.wakesAgain, asked);
       // And each chat's work stretch going on (the owner's of 11-03): one the feed's word missed — not one whose word the
       // feed said after this read was asked, which keeps the feed's (`stretchHeard`).
       if (Array.isArray(r?.stretches)) {
@@ -3143,6 +3160,7 @@ export function createSidebar(host, cb, rail = null) {
     nowGroups: () => now.groups(),
     /** Now drawn again, alone: a chat's background commands started or ended as its transcript said (E38). */
     refreshNow: () => now.refresh(),
+    wakeAgainSaid,
     /** A row of Now opened, as the bar opens it: its chat, or its thread. @param {import("./lib/now.js").NowRow} r */
     openNow: (r) => openRow(r),
     /** The other machines whose chats the bar lists now (the remote desk): Ctrl+K searches them too. */

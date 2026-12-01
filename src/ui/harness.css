@@ -4067,8 +4067,10 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sp-command-line.is-quiet { font-family: inherit; color: var(--color-foreground-subtlest); font-style: italic; }
 .sp-command-file { align-self: flex-start; margin: 0 8px 4px 17px; }
 /* The come-back the chat's agent set (the Designer's of 10-27): its note in one line with Cancel beside it, how long
-   until it under them — no dot, as nothing runs until then. */
-.sp-comeback .sp-task-meta { padding: 0 8px 4px; }
+   until it under them — no dot, as nothing runs until then. So Filament's try again at a failed turn, with Don't try
+   again; its "in a minute" says how long in its head, nothing under it. */
+.sp-comeback .sp-task-meta, .sp-wakeagain .sp-task-meta { padding: 0 8px 4px; }
+.sp-wakeagain .sp-task-meta:empty { display: none; }
 .sub-card > .sub-meta:has(.subagent-open) { display: flex; align-items: center; gap: 8px; }
 .subagent-open { margin-left: auto; flex: none; border: 0; background: none; padding: 0; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
 .subagent-open:hover { text-decoration: underline; }

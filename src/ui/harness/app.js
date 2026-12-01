@@ -32,7 +32,7 @@ import { createChargeBand } from "./conversation/in-charge.js";
 import { turnNow } from "./lib/overview.js";
 import { deskRoute, mergeKey } from "./lib/desk.js";
 import { HERE, folderKey, readPlaces, runOnTune, startThere, worksInFolder } from "./lib/run-on.js";
-import { cancelledWords } from "./lib/come-back.js";
+import { DROPPED_AGAIN_WORDS, cancelledWords } from "./lib/come-back.js";
 import { setTabTitle, setTitleLead, notifyRunEnded, ensureNotificationPermission } from "./notify.js";
 import { createPopped, followSwitch, followable, mainLine, popBridgeOf, popTabOf } from "./panes/pop-out.js";
 import { createComposer, VIEW_ONLY_WORDS } from "./composer/composer.js";
@@ -1197,6 +1197,24 @@ async function cancelComeBack() {
     // follows the chat read-only is refused with the come-back still set.
     const err = /** @type {any} */ (e);
     if (err?.status === 409 && err.body?.readOnly !== true) setComeBack(chainId, null);
+  }
+}
+/**
+ * The person's Don't try again on Filament's try again at the open chat's failed turn: the chat's Stop (sessions.js
+ * `stopChat`), which lets go of the wake that waits (sessions/wake.js `letGo`) — one press, no question, its title saying
+ * what it does. The words leave the chat's status and its rows as the stop's answer lands, the feed's word after it
+ * changing nothing.
+ */
+async function dropWakeAgain() {
+  const chat = chatOf(state.currentId);
+  if (!chat?.chainId) return;
+  const chainId = String(chat.chainId);
+  try {
+    await api(`/sessions/${encodeURIComponent(chainId)}/stop`, { method: "POST" });
+    sidebar.wakeAgainSaid(chainId, null);
+    toast(DROPPED_AGAIN_WORDS);
+  } catch (e) {
+    toast(errText(e), "err");
   }
 }
 /** Run in background from the status panel (BUG-12's Detach, renamed on the owner's word of 10-27): the main agent goes
@@ -2596,6 +2614,7 @@ const statusIO = {
   },
   onCommandsTick: () => void readCommands(chatOf(state.currentId), { tick: true }),
   onCancelComeBack: () => void cancelComeBack(),
+  onDropWakeAgain: () => void dropWakeAgain(),
 };
 const statusPanel = createStatusPanel(statusIO);
 const statusCapsule = createStatusCapsule(statusIO);
@@ -6383,6 +6402,12 @@ const openWhere = () => (writing.where?.name && writing.where.key !== writingHer
 const readOnlyWords = () => `This chat is open ${openWhere()} — type or send here to take it over`;
 function paintWriting() {
   composer.setReadOnly(readOnlyNow(), `Open ${openWhere()} — type here to take it over`);
+  paintWakeAgain();
+}
+/** The open chat's try again at its failed turn, where it waits: its Don't try again shows as this window may stop the chat. */
+function paintWakeAgain() {
+  const chat = chatOf(state.currentId);
+  if (chat?.chainId && state.wakesAgain.has(String(chat.chainId))) paintStatus(chat);
 }
 /** The events feed's first hello is the page's start; each after it, a reconnect (a sleep, Filament restarting). */
 let feedHeard = false;
@@ -9516,6 +9541,10 @@ function paintStatus(chat) {
     comeBack: chat?.chainId ? state.comeBacks.get(String(chat.chainId)) || null : null,
     // Filament's check-in on its agent idle while its command runs (the owner's of 11-08).
     idleWake: chat?.chainId ? state.idleWakes.get(String(chat.chainId)) || null : null,
+    // Filament's try again at a turn of its own that failed (sessions/wake.js), as the rows say it — and Don't try again
+    // where this window may stop the chat: not a view-only device's page, nor one that follows the chat.
+    wakeAgain: chat?.chainId ? state.wakesAgain.get(String(chat.chainId)) || null : null,
+    followsOnly: viewOnlyPage() || readOnlyNow(),
   };
   statusPanel.set(model);
   statusCapsule.set(model);
@@ -9987,6 +10016,7 @@ function paintViewOnly() {
   // The left bar's Add project and the Spaces' +, and its Open folder… and New Space… while it has no chat to list.
   sidebar.draw();
   transcript.refreshFolder();
+  paintWakeAgain();
 }
 
 // ---------------------------------------------------------------------------------------------------

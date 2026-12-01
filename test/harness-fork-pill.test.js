@@ -20,20 +20,23 @@ function painter(/** @type {Map<string, any>} */ chats, /** @type {{ currentId: 
   const body = src.slice(start, src.indexOf("\n}\n", start) + 2);
   /** @type {any[]} */
   const painted = [];
-  const state = { ...at, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), threadWaits: new Map() };
+  const state = { ...at, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), wakesAgain: new Map(), threadWaits: new Map() };
   const sink = { set: (/** @type {any} */ m) => painted.push(m) };
   /** What the waiting line after the last turn was handed (conversation/waiting-on.js). @type {any[]} */
   const waits = [];
   /** How many threads the line after it said the chat waits on (lib/thread-letters.js). @type {number[]} */
   const threads = [];
+  /** What the page is: a view-only device's (`viewOnlyPage`), one that follows the open chat another writes (`readOnlyNow`). */
+  const page = { viewOnly: false, follows: false };
   const paint = new Function(
-    "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting",
+    "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "viewOnlyPage", "readOnlyNow",
     `${body}\nreturn paintStatus;`,
   )(
     (/** @type {string | null} */ id) => (id ? chats.get(id) || null : null), state, () => ({ plan: [] }), () => null, () => "",
     { rows: () => [], queued: () => 0 }, turnNow, sink, sink, () => "", { waitingOn: (/** @type {any} */ w) => waits.push(w), threadsWaiting: (/** @type {number} */ n) => threads.push(n) }, waitingOn, () => {}, history.unsent, threadsWaiting,
+    () => page.viewOnly, () => page.follows,
   );
-  return { paint, painted, state, waits, threads };
+  return { paint, painted, state, waits, threads, page };
 }
 
 /** A chat whose page-run turn is at its 42nd step. @type {any} */
@@ -92,6 +95,26 @@ test("with no chat open, the status paints empty", () => {
   const { paint, painted } = painter(new Map(), { currentId: null });
   paint(null);
   assert.deepEqual(painted.map((m) => m.turn), [null, null]);
+});
+
+// (fails before: yes — the status was never handed Filament's try again at the chat's failed turn, nor whether this
+// window may stop the chat)
+test("Filament's try again at the open chat's failed turn: the status is handed it, and whether this window only follows the chat — a view-only device's page, one another writes", () => {
+  const { paint, painted, state, page } = painter(new Map([[fork.id, fork]]), { currentId: fork.id });
+  const at = Date.now() + 60_000;
+  state.wakesAgain.set("s-fork", { at });
+  paint(fork);
+  assert.deepEqual(painted.map((m) => [m.wakeAgain, m.followsOnly]), [[{ at }, false], [{ at }, false]], "the panel and the capsule both");
+  page.follows = true;
+  paint(fork);
+  assert.equal(painted.at(-1).followsOnly, true, "another window writes the chat");
+  page.follows = false;
+  page.viewOnly = true;
+  paint(fork);
+  assert.equal(painted.at(-1).followsOnly, true, "a view-only device's page");
+  state.wakesAgain.delete("s-fork");
+  paint(fork);
+  assert.equal(painted.at(-1).wakeAgain, null, "its wait over: none");
 });
 
 test("a turn's frames refresh their own chat's status, which the paint now keeps to the open chat", () => {

@@ -145,8 +145,11 @@ describe("where the page wires it", () => {
     const app = src("app.js");
     assert.match(app, /sidebar\.loadHolders\(\)\.then\(\(r\) => \{\s+syncCompacting\(r\);/);
     // The read also sets the running commands right (E38) — and the flows, the Spaces' buttons running (10-29), each
-    // chat's work stretch (11-03) and its try again at a failed woken turn — before it answers: the window is theirs too.
-    assert.match(src("sidebar.js"), /const r = await api\("\/sessions\/holders"\);[\s\S]{0,5000}?return r;\s+\} catch \{\s+return null;\s+\}/);
+    // chat's work stretch (11-03) and its try again at a failed woken turn (12-02) — before it answers: the window is
+    // theirs too.
+    // (fails before: yes — the try again's sync, written inside the read, took it to 4,448 characters; in
+    // `syncWakesAgain` it is a call, the read 3,679, and the window grew by that call alone)
+    assert.match(src("sidebar.js"), /const r = await api\("\/sessions\/holders"\);[\s\S]{0,3800}?return r;\s+\} catch \{\s+return null;\s+\}/);
   });
 });
 

@@ -7,10 +7,11 @@
 // red — and hidden while nothing runs or waits (`capsuleWords`). A press opens its popover: the goal and the
 // progress, the agents at work (each with Stop), the coding agent's own tasks, the commands its agents run in the
 // background (each with Stop: HarnessV4_Background_Plan E38), what else is still open for its agent — a sub-agent's
-// change that waits for it, one that failed (the owner's plan of 11-02, Phase 4) —, the come-back its agent set (with
-// Cancel: the Designer's of 10-27), the changes, the terminals, and at its foot Open Sub Agents ›, with when the turn
-// reached a coding agent. Nothing floats over the transcript. A come-back alone keeps the capsule, grey: Comes back |
-// 14:32; so does what is still open: Still open | 2.
+// change that waits for it, one that failed (the owner's plan of 11-02, Phase 4) —, Filament's try again at a turn of
+// its own that failed (with Don't try again, the chat's Stop), the come-back its agent set (with Cancel: the Designer's
+// of 10-27), the changes, the terminals, and at its foot Open Sub Agents ›, with when the turn reached a coding agent.
+// Nothing floats over the transcript. A come-back alone keeps the capsule, grey: Comes back | 14:32; so does the try
+// again — Tries again | 15:40 — and what is still open: Still open | 2.
 //
 // The floating status panel, kept as Appearance's other choice: a 34px capsule over the chat that expands to a 320px
 // card, opening as agents start, always open or always folded. Sections are Goal, Progress, Sub-agents, the coding
@@ -28,7 +29,7 @@ import { keepingFocus } from "../lib/keep-focus.js";
 import { rowWords, statusWord, statusTone, tookOf } from "../lib/subagents.js";
 import { agentTaskRows, agentTasksWord } from "../lib/agent-tasks.js";
 import { commandRows, commandsWord } from "../lib/commands.js";
-import { cancelTitle, comeBackClock, comeBackFact, comeBackIn, comeBackRow, comeBackTitle, comeBackWord, idleWakeFact, idleWakeRow } from "../lib/come-back.js";
+import { DROP_AGAIN_TITLE, cancelTitle, comeBackClock, comeBackFact, comeBackIn, comeBackRow, comeBackTitle, comeBackWord, idleWakeFact, idleWakeRow, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../lib/come-back.js";
 import { yourAsk } from "../lib/team.js";
 import { agentFailure } from "../lib/now.js";
 import { failureSeen } from "../lib/failures-seen.js";
@@ -65,12 +66,16 @@ export const floats = (mode) => mode === "auto" || mode === "expanded" || mode =
  *   compacting?: { since?: number, percent?: number | null } | null,
  *   coder?: { name: string, sentAt: number | null } | null,
  *   commands?: import("../lib/commands.js").CommandRow[], cwd?: string, nameOf?: (agent: string) => string,
- *   comeBack?: import("../lib/come-back.js").ComeBack | null, idleWake?: import("../lib/come-back.js").IdleWake | null }} StatusModel
+ *   comeBack?: import("../lib/come-back.js").ComeBack | null, idleWake?: import("../lib/come-back.js").IdleWake | null,
+ *   wakeAgain?: import("../lib/come-back.js").WakeAgain | null, followsOnly?: boolean }} StatusModel
  *   `turn`: what the chat's turn does now (lib/overview.js `turnNow`); `compacting`: the compaction running for it, as
  *   the server last said; `coder`: the coding agent that runs it, and when the running turn reached it; `commands`: the
  *   commands its agents run in the background (HarnessV4_Background_Plan E38), `cwd` the chat's folder and `nameOf` a
  *   sub-agent's name, for their rows; `comeBack`: the come-back its agent set, while it waits (the Designer's of 10-27);
- *   `idleWake`: Filament's check-in on its agent idle while its command runs (app/sessions/idle-wake.js, 11-08)
+ *   `idleWake`: Filament's check-in on its agent idle while its command runs (app/sessions/idle-wake.js, 11-08);
+ *   `wakeAgain`: when Filament tries again a turn of its own in the chat that failed before its agent did anything
+ *   (app/sessions/wake.js); `followsOnly`: this window only reads the chat — a view-only device's page, or one that
+ *   follows it while another writes it —, so it says that try without Don't try again
  */
 
 /** A span of time in a capsule's few words: "45s", "17m", "1h 05m". @param {number} ms */
@@ -141,19 +146,20 @@ function stillOpenSection(cb, open) {
 
 /**
  * What the capsule says (proposal_ux §4.2): what waits for you first — the turn's question and the agents' — then a
- * compaction making room, the work, an error the newest turn stopped on, the come-back its agent set (the Designer's of
- * 10-27: Comes back | 14:32, grey), and what is still open (Still open | 2, grey); hidden while nothing runs or waits. A
- * come-back beside any other state keeps that state's capsule, and its title says when it comes back. `lead` and `more`
- * are its two parts, a rule between them.
+ * compaction making room, the work, Filament's try again at a turn of its own that failed (Tries again | 15:40, grey,
+ * its error and what carries the try on hover), an error the newest turn stopped on, the come-back its agent set (the
+ * Designer's of 10-27: Comes back | 14:32, grey), and what is still open (Still open | 2, grey); hidden while nothing
+ * runs or waits. A come-back beside any other state keeps that state's capsule, and its title says when it comes back;
+ * so does the try again beside work still running. `lead` and `more` are its two parts, a rule between them.
  * @param {{ turn: { phase: string, startedAt: number | null, round: number, error: string } | null,
  *   compacting: { since?: number, percent?: number | null } | null, working: number, asking: number, tasks: number, commands?: number,
  *   comeBack?: import("../lib/come-back.js").ComeBack | null, idleWake?: import("../lib/come-back.js").IdleWake | null,
- *   open?: { waits: number, failed: number }, now: number }} s
+ *   wakeAgain?: import("../lib/come-back.js").WakeAgain | null, open?: { waits: number, failed: number }, now: number }} s
  *   `working`, `asking`: the chat's agents at work and those of them that ask you; `tasks`: its coding agent's own
  *   tasks running; `commands`: the commands its agents run in the background (HarnessV4_Background_Plan E38-D1);
  *   `comeBack`: the come-back its agent set, while it waits; `idleWake`: Filament's check-in on the idle agent, said on
- *   the title while its commands run; `open`: its sub-agents' changes that wait for its agent, and
- *   its failed ones you have not opened (`openCounts`)
+ *   the title while its commands run; `wakeAgain`: when Filament tries again its turn that failed (app/sessions/wake.js);
+ *   `open`: its sub-agents' changes that wait for its agent, and its failed ones you have not opened (`openCounts`)
  * @returns {{ state: "idle" | "working" | "asks" | "room" | "stopped" | "later", lead: string, more: string, title: string }}
  */
 export function capsuleWords(s) {
@@ -179,7 +185,12 @@ export function capsuleWords(s) {
   if (busy) {
     const more = [s.working ? counted(s.working, "agent") : "", s.tasks ? counted(s.tasks, "task") : "", commands ? counted(commands, "command") : ""].filter(Boolean).join(" · ");
     const idle = s.idleWake ? ` · Filament ${idleWakeFact(s.idleWake)} if nothing else comes` : "";
-    return { state: "working", lead: "Working", more, title: `The turn is over; ${more} still at work${idle}${back}` };
+    const again = s.wakeAgain ? ` · Filament ${wakeAgainFact(s.wakeAgain, s.now)}` : "";
+    return { state: "working", lead: "Working", more, title: `The turn is over; ${more} still at work${idle}${again}${back}` };
+  }
+  if (s.wakeAgain) {
+    const failed = phase === "failed" && s.turn?.error ? `The turn failed: ${String(s.turn.error).trim().replace(/\.+$/, "")}. ` : "";
+    return { state: "later", lead: "Tries again", more: wakeAgainClock(s.wakeAgain, s.now), title: `${failed}${wakeAgainTitle(s.wakeAgain, s.now)}${back}` };
   }
   if (phase === "failed") return { state: "stopped", lead: "Stopped", more: errorWords(s.turn?.error || ""), title: `${s.turn?.error || "The newest turn stopped with an error"}${back}` };
   if (s.comeBack) return { state: "later", lead: "Comes back", more: comeBackClock(s.comeBack), title: comeBackTitle(s.comeBack) };
@@ -229,10 +240,11 @@ export function gitWord(rows) {
  *   onOpenSubagent?: (id: string) => void, onStopSubagent?: (id: string) => void, onDetachSubagent?: (id: string) => void,
  *   onStopAgentTask?: (id: string) => void, onOpenSide?: () => void,
  *   onStopCommand?: (id: string, command: string) => void, onCopyCommandOutput?: (path: string) => void, onCommandsTick?: () => void,
- *   onCancelComeBack?: () => void }} StatusIO
+ *   onCancelComeBack?: () => void, onDropWakeAgain?: () => void }} StatusIO
  *   `onOpenSide`: the Sub Agents tab, the capsule's foot; `onStopCommand`, `onCopyCommandOutput`: a running command's
  *   Stop and its output's file (HarnessV4_Background_Plan E38-D2, D3); `onCommandsTick`: read the commands' newest lines
- *   again, every 2 s while their rows show (E38-D4); `onCancelComeBack`: the come-back's Cancel (the Designer's of 10-27)
+ *   again, every 2 s while their rows show (E38-D4); `onCancelComeBack`: the come-back's Cancel (the Designer's of 10-27);
+ *   `onDropWakeAgain`: Don't try again, on Filament's try again at its failed turn — the chat's Stop
  */
 
 /** @typedef {import("../lib/commands.js").CommandRow} CommandRow */
@@ -329,6 +341,24 @@ function comeBackSection(cb, c) {
 }
 
 /**
+ * Filament's try again at a turn of its own in the chat that failed before its agent did anything (app/sessions/wake.js
+ * `ended`): when, in the rows' words; what goes with it and what carries it on hover; Don't try again — the chat's Stop,
+ * which drops it, one press and no question, its title saying what the press does — where a come-back has its Cancel,
+ * on a window that may stop the chat (`followsOnly`); under it how long until it.
+ * @param {StatusIO} cb @param {import("../lib/come-back.js").WakeAgain} w @param {boolean} followsOnly
+ */
+function wakeAgainSection(cb, w, followsOnly) {
+  const now = Date.now();
+  return h("section", { class: "sp-section sp-wakeagain", "data-key": "wakeagain" },
+    h("div", { class: "sp-section-head" }, "Tries again", h("span", { class: "sp-count" }, wakeAgainWhen(w, now))),
+    h("div", { class: "sp-task" },
+      h("div", { class: "sp-agent" },
+        h("span", { class: "sp-agent-name sp-wakeagain-words", title: wakeAgainTitle(w, now) }, "Filament sends the failed turn again"),
+        cb.onDropWakeAgain && !followsOnly ? h("button", { class: "ghost sm", type: "button", "data-key": "drop", title: DROP_AGAIN_TITLE, onclick: () => cb.onDropWakeAgain?.() }, "Don't try again") : null),
+      h("div", { class: "sp-task-meta sp-wakeagain-in" }, wakeAgainLeft(w, now))));
+}
+
+/**
  * Filament's check-in on the chat's agent idle while its command runs (app/sessions/idle-wake.js, the owner's of 11-08):
  * when, what happens then, and how long until it — nothing to press: any turn drops it, and Settings › Agent loop sets
  * its minutes. @param {import("../lib/come-back.js").IdleWake} w
@@ -347,22 +377,24 @@ export const COME_BACK_TICK_MS = 15_000;
 
 /**
  * A timer that says again how long until the come-back while its row shows — in place, nothing else drawn, so a press on
- * Cancel never lands on a row just replaced — and none while it does not.
+ * Cancel never lands on a row just replaced — and none while it does not. So for Filament's try again, its line and
+ * words given (`sel`, `words`).
  * @param {() => Element | null} host  where the row is drawn, while it is
+ * @param {string} [sel] @param {(c: any, now: number) => string} [words]
  */
-function comeBackTicker(host) {
+function comeBackTicker(host, sel = ".sp-comeback-in", words = comeBackIn) {
   /** @type {ReturnType<typeof setInterval> | null} */
   let t = null;
-  /** @type {import("../lib/come-back.js").ComeBack | null} */
+  /** @type {{ at: number } | null} */
   let shown = null;
   return {
-    /** @param {import("../lib/come-back.js").ComeBack | null} c  the come-back whose row shows, null for none */
+    /** @param {{ at: number } | null} c  the come-back whose row shows, null for none */
     set(c) {
       shown = c;
       if (c && !t) {
         t = setInterval(() => {
-          const el = host()?.querySelector(".sp-comeback-in");
-          if (el && shown) el.textContent = comeBackIn(shown, Date.now());
+          const el = host()?.querySelector(sel);
+          if (el && shown) el.textContent = words(shown, Date.now());
         }, COME_BACK_TICK_MS);
       } else if (!c && t) {
         clearInterval(t);
@@ -527,6 +559,7 @@ export function createStatusCapsule(cb) {
       m.commands?.length ? commandsSection(cb, m) : null,
       m.idleWake ? idleWakeSection(m.idleWake) : null,
       open.length ? stillOpenSection(cb, open) : null,
+      m.wakeAgain ? wakeAgainSection(cb, m.wakeAgain, !!m.followsOnly) : null,
       m.comeBack ? comeBackSection(cb, m.comeBack) : null,
       git.length ? gitSection(cb, git, "Changes") : null,
       m.terminals?.length ? terminalsSection(cb, m.terminals) : null,
@@ -548,15 +581,17 @@ export function createStatusCapsule(cb) {
   });
 
   // The commands' newest lines are read again while the popover shows them (E38-D4), and how long until the come-back
-  // is said again.
+  // and Filament's try again is said again.
   const ticker = commandsTicker(cb);
   const backTicker = comeBackTicker(() => body);
+  const againTicker = comeBackTicker(() => body, ".sp-wakeagain-in", wakeAgainLeft);
   el.addEventListener("click", () => {
     if (pop) return pop.close();
     paintBody();
-    pop = popover(el, body, { ...CAPSULE_POP, label: "What this chat is doing", onClose: () => { pop = null; ticker.set(false); backTicker.set(null); } });
+    pop = popover(el, body, { ...CAPSULE_POP, label: "What this chat is doing", onClose: () => { pop = null; ticker.set(false); backTicker.set(null); againTicker.set(null); } });
     ticker.set(!!model.commands?.length);
     backTicker.set(model.comeBack || null);
+    againTicker.set(model.wakeAgain || null);
   });
 
   const capsule = {
@@ -575,6 +610,7 @@ export function createStatusCapsule(cb) {
         commands: model.commands?.length || 0,
         comeBack: model.comeBack || null,
         idleWake: model.idleWake || null,
+        wakeAgain: model.wakeAgain || null,
         open: openCounts(stillOpenRows(rows)),
         now: Date.now(),
       });
@@ -594,6 +630,7 @@ export function createStatusCapsule(cb) {
       }
       ticker.set(!!pop && !!model.commands?.length);
       backTicker.set(pop ? model.comeBack || null : null);
+      againTicker.set(pop ? model.wakeAgain || null : null);
     },
     /**
      * The commands read again (E38-D4): where the same ones show, their moving words change in place and nothing else
@@ -630,10 +667,11 @@ export function createStatusPanel(cb) {
 
   const capsule = h("button", { class: "sp-capsule", type: "button" });
   const body = h("div", { class: "sp-body" });
-  // The commands' newest lines are read again while the card shows them (E38-D4), and how long until the come-back is
-  // said again.
+  // The commands' newest lines are read again while the card shows them (E38-D4), and how long until the come-back and
+  // Filament's try again is said again.
   const ticker = commandsTicker(cb);
   const backTicker = comeBackTicker(() => body);
+  const againTicker = comeBackTicker(() => body, ".sp-wakeagain-in", wakeAgainLeft);
   const el = h("div", { class: "status-panel hidden" }, capsule, body);
 
   capsule.addEventListener("click", () => { expanded = true; autoOpened = false; paint(); });
@@ -650,12 +688,13 @@ export function createStatusPanel(cb) {
 
   function paint() {
     // The branch alone is the header's to name (beside the folder); the capsule opens for work in flight, and for a
-    // come-back that waits.
-    const has = floats(mode) && !!(model.goal || model.plan?.length || model.subagents?.length || model.agentTasks?.tasks.length || model.commands?.length || model.terminals?.length || model.comeBack);
+    // come-back or Filament's try again that waits.
+    const has = floats(mode) && !!(model.goal || model.plan?.length || model.subagents?.length || model.agentTasks?.tasks.length || model.commands?.length || model.terminals?.length || model.comeBack || model.wakeAgain);
     el.classList.toggle("hidden", !has);
     el.classList.toggle("expanded", expanded && mode !== "collapsed");
     ticker.set(has && expanded && mode !== "collapsed" && !!model.commands?.length);
     backTicker.set(has && expanded && mode !== "collapsed" ? model.comeBack || null : null);
+    againTicker.set(has && expanded && mode !== "collapsed" ? model.wakeAgain || null : null);
     if (!has) return;
 
     const bits = [];
@@ -673,6 +712,7 @@ export function createStatusPanel(cb) {
     if (model.commands?.length) bits.push(commandsWord(model.commands));
     const open = stillOpenRows(model.subagents || []);
     if (open.length) bits.push(`${open.length} still open`);
+    if (model.wakeAgain) bits.push(wakeAgainFact(model.wakeAgain));
     if (model.comeBack) bits.push(comeBackWord(model.comeBack));
     const git = gitRows(model.git);
     if (git.length) bits.push(gitWord(git));
@@ -689,6 +729,7 @@ export function createStatusPanel(cb) {
     if (model.commands?.length) sections.push(commandsSection(cb, model));
     if (model.idleWake) sections.push(idleWakeSection(model.idleWake));
     if (open.length) sections.push(stillOpenSection(cb, open));
+    if (model.wakeAgain) sections.push(wakeAgainSection(cb, model.wakeAgain, !!model.followsOnly));
     if (model.comeBack) sections.push(comeBackSection(cb, model.comeBack));
     if (git.length) sections.push(gitSection(cb, git));
     if (model.terminals?.length) sections.push(terminalsSection(cb, model.terminals));
