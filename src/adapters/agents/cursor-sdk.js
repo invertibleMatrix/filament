@@ -8,10 +8,11 @@
 // list, and with clientBridge = full/native Cursor's read/edit/shell/delete tools are replaced by Filament's custom
 // tools so every file change and command runs through the chat client's hands (or Filament's, under the policy).
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, withJudged } from "./turn-bridge.js";
+import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, mcpAddress, withJudged } from "./turn-bridge.js";
 import { TASKKILL_MS, killTree } from "../tools/kill-tree.js";
 import { ClientToolset } from "./client-bridge.js";
 import { determineCwd, extractImages, findSession } from "./acp/bridge.js";
@@ -58,6 +59,12 @@ export const CURSOR_OWN_HANDS = Object.freeze(["shell", "read", "edit", "delete"
  * name — its image maker, its diffs, whatever a later SDK adds (the re-read of 11-11).
  */
 export const CURSOR_KEPT = Object.freeze(["grep", "glob", "ls", "semSearch", "readLints", "webSearch", "webFetch", "updateTodos", "readTodos", "createPlan", "mcp"]);
+/**
+ * The name Filament's own MCP server is given under, holding its door alone, where the agent has servers of the chat's
+ * at Filament's MCP door (`contextForMcpToken`), as the ACP route gives Filament's own: a chat's server cannot take it
+ * (session-settings.js's check of one, plugins.js `serverName`).
+ */
+export const DOOR_SERVER = "filament";
 /**
  * What the SDK's refusal of a tool name says, as an agent is created or resumed (its ConfigurationError, "Unknown tool
  * name(s) in `disallowedTools`: write. Valid tool names: adopt, …."): the names it does not know, and the ones it
@@ -441,16 +448,20 @@ const filesOf = (tc, type) => {
  * (`mcp__filament__show_visual`): its card is the loop's ("Draw request_flow"), and the tool's own call claims it by that
  * name (agent-run.js `callFor`). A server the person attached by its own (`mcp__slack__post_reply`), as the ACP route
  * reads Cursor's (acp/updates.js `mcpCallOf`): never taken for a read or a command by a word in its name, which a move
- * to an agent's next model would send anew (the review of 7cd60efc5). Filament's file tools keep Cursor's kind.
- * @param {any} tc @param {{ has: (name: string) => boolean } | null | undefined} own
+ * to an agent's next model would send anew (the review of 7cd60efc5). Filament's file tools keep Cursor's kind. `door`:
+ * the agent was given Filament's own server, holding its door alone (`DOOR_SERVER`, `contextForMcpToken`), whose
+ * calls are Filament's (`mcp__filament__mcp`) as its custom tools' are; where it was not, a server by that name is
+ * the person's.
+ * @param {any} tc @param {{ has: (name: string) => boolean } | null | undefined} own @param {boolean} [door]
  */
-export const mcpToolOf = (tc, own) => {
+export const mcpToolOf = (tc, own, door = false) => {
   const name = String(tc?.args?.toolName || "");
   const server = String(tc?.args?.providerIdentifier || "");
   if (tc?.type !== "mcp" || !name || !server) return {};
   if (server === "custom-user-tools" && !own?.has(name)) return {};
   const input = tc.args?.args;
-  return { toolName: `mcp__${server === "custom-user-tools" ? "filament" : mcpPart(server, true)}__${mcpPart(name)}`, rawInput: input && typeof input === "object" ? input : {} };
+  const filaments = server === "custom-user-tools" || (door && server === DOOR_SERVER);
+  return { toolName: `mcp__${filaments ? "filament" : mcpPart(server, true)}__${mcpPart(name)}`, rawInput: input && typeof input === "object" ? input : {} };
 };
 /**
  * A part of a tool's MCP name as a model's history takes one — letters, digits, _ and - — a server's never Filament's
@@ -551,6 +562,12 @@ export class CursorSdkBridge extends TurnBridge {
      * as long as it is loaded. @type {Set<string>}
      */
     this.unknownTools = new Set();
+    /**
+     * Filament's own MCP server holding its door alone, by its token, for a conversation whose agent is given servers of
+     * its chat's at Filament's MCP door (`contextForMcpToken`): a run's own, never kept on disk.
+     * @type {Map<string, { convKey: string, upstream: any, cwd: string, chain: string | null, door: import("../../core/ports.js").McpDoor }>}
+     */
+    this.doors = new Map();
     this.#load();
     this.timer = setInterval(() => this.sweep(), 60000);
     this.timer.unref?.();
@@ -558,6 +575,50 @@ export class CursorSdkBridge extends TurnBridge {
   /** Its SDK calls a server's tools asking nobody: Filament's MCP door judges each call by the chat's switch. */
   get judgesAtDoor() {
     return true;
+  }
+  /**
+   * Where Filament's own server stands for a conversation given this token (`doors`): its door alone (`doorAlone`),
+   * Filament's other tools reaching the agent as the SDK's custom tools (`#ownTools`); the chat's servers at Filament's
+   * MCP door as its newest turn gave them, and the chat's turn running in the agent, whose switch judges a call through
+   * the door. Null for a token no conversation has.
+   * @param {string} token @returns {import("../../core/ports.js").McpContext | null}
+   */
+  contextForMcpToken(token) {
+    const d = token ? this.doors.get(token) : null;
+    if (!d) return null;
+    const conv = this.convs.get(d.convKey) ?? null;
+    const turn = conv?.agentId ? this.turns.get(conv.agentId) || null : null;
+    const live = turn && !turn.done ? turn : null;
+    return {
+      conv,
+      turn,
+      cwd: conv?.cwd || d.cwd,
+      upstream: d.upstream,
+      native: false,
+      doorAlone: true,
+      chain: turn?.toolsAt?.chain ?? d.chain,
+      results: d.door.chat,
+      turnId: live?.toolsAt?.turn ?? null,
+      graph: false,
+      door: d.door,
+      emit: live ? live.sayer() : null,
+      permit: (calls, what, o) => this.permitCalls(live, d.upstream, calls, what, o),
+      judgeNow: (calls) => this.judgeNow(live, calls),
+      modeNow: () => this.modeNow(live),
+      askPerson: (form, o) => this.askPerson(live, form, o),
+      rulesAsk: (calls) => this.rulesAsk(live, calls),
+    };
+  }
+  /**
+   * The token of Filament's own server holding its door alone for a conversation (`doors`), as this turn gives the
+   * chat's servers: the one it has, else a new one. `sweep` lets it go with its conversation.
+   * @param {string} convKey @param {{ upstream: any, cwd: string, chain: string | null, door: import("../../core/ports.js").McpDoor }} at
+   * @returns {string}
+   */
+  #doorFor(convKey, at) {
+    const token = [...this.doors].find(([, d]) => d.convKey === convKey)?.[0] ?? randomBytes(12).toString("hex");
+    this.doors.set(token, { convKey, ...at });
+    return token;
   }
   #load() {
     if (!this.stateFile) return;
@@ -958,6 +1019,8 @@ export class CursorSdkBridge extends TurnBridge {
       if (step !== "keep") this.#leave(c);
     }
     if (dropped) this.#save();
+    // A door's token goes with its conversation, once no work of it is queued or runs (a new one's is, as it opens).
+    for (const [token, d] of this.doors) if (!this.convs.has(d.convKey) && !this.inUse(d.convKey)) this.doors.delete(token);
     this.sweepTurns(now);
     return dropped;
   }
@@ -1224,16 +1287,24 @@ export class CursorSdkBridge extends TurnBridge {
     // where `local.settingSources` names none. The SDK calls a server's tools itself and asks nobody: one Filament's MCP
     // door gives (`toolsAt.door`, at its address) has each call judged there by the chat's switch (`judgesAtDoor`), so it
     // goes in every mode; a chat stricter than Auto is given no other, as nothing of its calls could be judged, and a
-    // server's tool may write or run anything.
-    const chat = serversFor(acp, turn.toolsAt?.mcp, { title: "Cursor", http: true, cwd: true, fenced: turn.toolsAt?.agentsChat === true });
+    // server's tool may write or run anything. Its SDK ends a call of one at 60 s, progress or not (read in 1.0.31: its
+    // MCP client calls a tool on the MCP SDK's default clock, which progress does not hold off), so one at the door is
+    // handed back running before then (its address's `door=1`, s6 g-time), the person's card on it still up, and
+    // Filament's own server, holding the door alone (`contextForMcpToken`), waits for its answer.
+    const doorWanted = !!mcpBase && !!turn.toolsAt?.door;
+    const chat = serversFor(acp, turn.toolsAt?.mcp, { title: "Cursor", http: true, cwd: true, fenced: turn.toolsAt?.agentsChat === true, shape: doorWanted ? { limits: null, base: String(mcpBase), door: true } : null });
     /** Whether the door judges a server's calls: given at its address, for a turn with a switch. @param {import("./chat-servers.js").Given} s */
     const judgedAt = (s) => !!turn.toolsAt?.door && !!turn.permits && !s.command && atDoor(String(mcpBase || ""), s.url);
     const serversGiven = stricter ? chat.servers.filter(judgedAt) : chat.servers;
     /** The servers a chat stricter than Auto keeps from Cursor: those whose calls nothing could judge. */
     const serversHeld = chat.servers.filter((s) => !serversGiven.includes(s)).map((s) => s.name);
     const judgedNames = serversGiven.filter(judgedAt).map((s) => s.name);
+    const doorNames = serversGiven.filter((s) => chat.door.includes(s.name)).map((s) => s.name);
+    const doorToken = doorWanted && doorNames.length ? this.#doorFor(convKey, { upstream, cwd, chain: turn.toolsAt?.chain ?? null, door: { chat: String(turn.toolsAt?.door), servers: doorNames, shape: null, split: null } }) : null;
+    /** @type {import("./chat-servers.js").Given[]} */
+    const doorServer = doorToken ? [{ name: DOOR_SERVER, url: mcpAddress(String(mcpBase), doorToken), args: [], env: {}, headers: {} }] : [];
     // Each the door judges at an address that says so, which it refuses calls at where nothing stands to judge them.
-    const mcpServers = cursorServers(serversGiven.map((s) => (judgedAt(s) ? { ...s, url: withJudged(String(s.url)) } : s)));
+    const mcpServers = cursorServers([...serversGiven.map((s) => (judgedAt(s) ? { ...s, url: withJudged(String(s.url)) } : s)), ...doorServer]);
     const dirs = Array.isArray(turn.toolsAt?.dirs) ? [...turn.toolsAt.dirs] : [];
     // The fence too: the card's servers go with it, and their key alone says nothing of them — Full control switched
     // either way loads the agent again with what it takes now.
@@ -1243,7 +1314,7 @@ export class CursorSdkBridge extends TurnBridge {
       const off = taken(wantedOff);
       const kept = wantedKept ? taken(wantedKept) : null;
       return {
-        ban: JSON.stringify({ tools: off, ...(kept ? { kept } : {}), mcp: !serversGiven.length && stricter ? null : serversHeld.length ? { key: chat.key, held: serversHeld } : chat.key, dirs, ...(fenced ? { fenced } : {}) }),
+        ban: JSON.stringify({ tools: off, ...(kept ? { kept } : {}), mcp: !serversGiven.length && stricter ? null : serversHeld.length ? { key: chat.key, held: serversHeld } : chat.key, ...(doorToken ? { door: true } : {}), dirs, ...(fenced ? { fenced } : {}) }),
         opts: {
           apiKey,
           model: sel.selection,
@@ -1295,9 +1366,10 @@ export class CursorSdkBridge extends TurnBridge {
       ];
     };
     /** The servers whose calls are judged at Filament's door, said as the agent opens. */
-    const judgedWords = judgedNames.length
-      ? [`sdk: each call Cursor makes of ${judgedNames.join(", ")}'s tools is judged by the chat's permission at Filament's MCP door before the server is called: its SDK calls them asking nobody`]
-      : [];
+    const judgedWords = [
+      ...(judgedNames.length ? [`sdk: each call Cursor makes of ${judgedNames.join(", ")}'s tools is judged by the chat's permission at Filament's MCP door before the server is called: its SDK calls them asking nobody`] : []),
+      ...(doorToken ? [`sdk: a call of ${doorNames.join(", ")}'s tools that runs past the SDK's 60 s clock, a card on it still up, is handed back to Cursor running, and Filament's door (its mcp tool, Filament's server holding it alone) waits for its answer`] : []),
+    ];
     /** What the agent was given of the chat's, and what was kept from it, said as it opens. */
     const givenWords = () => [...(stricter ? withheld() : chat.words), ...judgedWords, ...(dirs.length ? [`sdk: Cursor is given the chat's added folder${dirs.length === 1 ? "" : "s"} to read: ${dirs.join(", ")}`] : [])];
 
@@ -1491,7 +1563,8 @@ export class CursorSdkBridge extends TurnBridge {
       if (ev?.type === "text" || ev?.type === "thought" || ev?.type === "tool") answered = true;
       return onEvent(ev);
     };
-    const ctx = { onEvent: heard, out, turn, conv, tools: new Map(), parent: null };
+    // `door`: its calls of Filament's own server, holding the door alone, are Filament's (`mcpToolOf`).
+    const ctx = { onEvent: heard, out, turn, conv, tools: new Map(), parent: null, door: !!doorToken };
     let run = null;
     // A stop cancels the run where it takes a cancel, else lets go of it (`runEnd`) — and ends the commands Filament's
     // hands run for the turn (`#commands`): Cursor's cancel ends its run, and knows nothing of them.
@@ -1823,7 +1896,7 @@ export class CursorSdkBridge extends TurnBridge {
         };
         tools.set(update.callId, rec);
         out.tools.push(rec);
-        onEvent({ type: "tool", phase: "call", ...rec, ...imageOf(tc), ...mcpToolOf(tc, this.agentTools), ...shellOf(tc), ...commandOf(tc, update.type), ...filesOf(tc, update.type), parentToolCallId: ctx.parent || null });
+        onEvent({ type: "tool", phase: "call", ...rec, ...imageOf(tc), ...mcpToolOf(tc, this.agentTools, ctx.door), ...shellOf(tc), ...commandOf(tc, update.type), ...filesOf(tc, update.type), parentToolCallId: ctx.parent || null });
         return;
       }
       case "tool-call-completed": {
@@ -1858,7 +1931,7 @@ export class CursorSdkBridge extends TurnBridge {
           status: rec.status,
           routed: this.#routed(tc) || !!rec.routed,
           ...imageOf(tc),
-          ...mcpToolOf(tc, this.agentTools),
+          ...mcpToolOf(tc, this.agentTools, ctx.door),
           ...shellOf(tc),
           ...filesOf(tc, update.type),
           parentToolCallId: ctx.parent || null,

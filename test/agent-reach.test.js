@@ -420,7 +420,8 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     assert.equal(opened?.method, "session/new");
     assert.deepEqual(opened.servers, ["files:http", "web:http"]);
     assert.equal(opened.doors?.length, 2, "each at Filament's door");
-    for (const [i, name] of ["files", "web"].entries()) assert.match(String(opened.doors[i]), new RegExp(`^${shim.url}/mcp/c/[^/]+/${name}/[\\w-]{32}$`), "under its own name");
+    // Under its own name; `door=1`: the session has Filament's door, which a call past its agent's clock is handed back to.
+    for (const [i, name] of ["files", "web"].entries()) assert.match(String(opened.doors[i]), new RegExp(`^${shim.url}/mcp/c/[^/]+/${name}/[\\w-]{32}\\?door=1$`), "under its own name");
     assert.deepEqual(secretsIn(opened), [], "no secret in what the agent opened with");
     // The agent's call at its address reaches the server itself: started in the chat's folder, its env as the chat wrote it.
     const agent = await connectMcp({ name: "files", url: String(opened.doors[0]), type: "http" }, { timeoutMs: 20_000 });
@@ -508,7 +509,7 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
       const opened = opens(calls).at(-1);
       assert.deepEqual([opened.method, opened.servers, opened.authed], ["session/new", ["linear:http"], undefined]);
       const door = String(opened.doors?.[0]);
-      assert.match(door, new RegExp(`^${shim.url}/mcp/c/[^/]+/linear/[\\w-]{32}$`));
+      assert.match(door, new RegExp(`^${shim.url}/mcp/c/[^/]+/linear/[\\w-]{32}\\?door=1$`));
       assert.ok(first.changes.includes(`mcp: the chat's server linear is given through Filament, with its sign-in on ${new URL(f.url).host}`), first.changes.join("\n"));
       // What the agent asks at the address it was given, as its own client would.
       const agent = await connectMcp({ name: "linear", url: door, type: "http" }, { timeoutMs: 20_000 });

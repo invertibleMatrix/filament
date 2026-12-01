@@ -49,20 +49,25 @@ export const DOOR_TOOL = Object.freeze({
  * actions, in words for an agent whose own list holds the servers' tools — every one of them reached here under its
  * own name, those its program left out or cut short among them, and its words read before a call of it runs — and
  * the wait on a call that ran longer than the agent's program lets one run, handed back to it running (s6 g-time).
+ * `own`: Filament's own tools are behind it too, as where they reach the agent at Filament's server.
+ * @param {boolean} own
  */
-export const DOOR_SERVED = Object.freeze({
-  name: MCP_DOOR,
-  description:
-    "Reaches every tool of this session's MCP servers, Filament's own among them, under its own name, mcp__<server>__<tool>: those Filament's context names as not among your tools, and the whole words of one your tools show cut short. find: list one server's tools (server), or search them by what they do (query; with server, that server's only). load: read what named tools do and the input each takes, word for word (tools: their names). call: run one (tool: its name; args: its input), judged as its own call would be — one that changes something may ask the developer first; a call of one whose words you have not read yet hands them back instead of running it. wait: a call that ran longer than your program lets one run comes back running, its id named (call: \"c:…\"); wait waits for its answer. Name a tool whole, as find lists it, or with its server.",
-  inputSchema: Object.freeze({
-    ...DOOR_TOOL.input_schema,
-    properties: Object.freeze({
-      ...DOOR_TOOL.input_schema.properties,
-      action: Object.freeze({ type: "string", enum: Object.freeze(["find", "load", "call", "wait"]) }),
-      call: Object.freeze({ type: "string", description: "wait: the call's id, as the words that handed it back name it" }),
+const doorServed = (own) =>
+  Object.freeze({
+    name: MCP_DOOR,
+    description: `Reaches every tool of this session's MCP servers${own ? ", Filament's own among them," : ""} under its own name, mcp__<server>__<tool>: those Filament's context names as not among your tools, and the whole words of one your tools show cut short. find: list one server's tools (server), or search them by what they do (query; with server, that server's only). load: read what named tools do and the input each takes, word for word (tools: their names). call: run one (tool: its name; args: its input), judged as its own call would be — one that changes something may ask the developer first; a call of one whose words you have not read yet hands them back instead of running it. wait: a call that ran longer than your program lets one run comes back running, its id named (call: "c:…"); wait waits for its answer. Name a tool whole, as find lists it, or with its server.`,
+    inputSchema: Object.freeze({
+      ...DOOR_TOOL.input_schema,
+      properties: Object.freeze({
+        ...DOOR_TOOL.input_schema.properties,
+        action: Object.freeze({ type: "string", enum: Object.freeze(["find", "load", "call", "wait"]) }),
+        call: Object.freeze({ type: "string", description: "wait: the call's id, as the words that handed it back name it" }),
+      }),
     }),
-  }),
-});
+  });
+export const DOOR_SERVED = doorServed(true);
+/** The door where Filament's server holds it alone, Filament's own tools reaching the agent another way (http/mcp.js `doorAlone`). */
+export const DOOR_ALONE_SERVED = doorServed(false);
 
 /**
  * @param {readonly DoorTool[]} tools @param {Iterable<readonly [string, DoorTool]>} [aliases]  other names, none a tool's own

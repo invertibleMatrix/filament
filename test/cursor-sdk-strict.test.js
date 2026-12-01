@@ -185,15 +185,18 @@ test("where Filament's MCP door gives the chat's servers, a chat stricter than A
     c.set("read-only");
     const r = await c.run("hello", "door-read-only", { toolsAt: { mcp: board, door: "door-chat" }, mcpBase: base });
     const o = c.opened(r.sessionId);
-    assert.deepEqual([o.tools, o.mcpServers], [KEPT, ["board"]], "what reads and plans, and the server at the door");
-    assert.deepEqual(o.mcpUrls, { board: `${board[0].url}?judged=1` }, "at an address the door refuses its calls at where nothing judges them");
+    assert.deepEqual([o.tools, o.mcpServers], [KEPT, ["board", "filament"]], "what reads and plans, the server at the door, and Filament's own holding the door alone");
+    assert.equal(o.mcpUrls.board, `${board[0].url}?door=1&judged=1`, "at an address the door refuses its calls at where nothing judges them, and hands a long one back at");
+    assert.match(o.mcpUrls.filament, /^http:\/\/127\.0\.0\.1:9\/mcp\/[0-9a-f]{24}$/);
+    assert.equal(c.bridge.contextForMcpToken(o.mcpUrls.filament.split("/").at(-1))?.doorAlone, true);
+    assert.ok(r.notes.includes("sdk: a call of board's tools that runs past the SDK's 60 s clock, a card on it still up, is handed back to Cursor running, and Filament's door (its mcp tool, Filament's server holding it alone) waits for its answer"), r.notes.join("\n"));
     assert.ok(r.notes.includes("sdk: the MCP server notes is not given to Cursor while the chat's permission is read-only: its SDK calls a server's tools unasked, and nothing of theirs could be judged. In Auto it is given it"), r.notes.join("\n"));
     assert.ok(r.notes.includes(`sdk: the chat's permission is read-only: of its own tools Cursor keeps the ones that read and plan (${KEPT.filter((n) => n !== "mcp").join(", ")}), and its MCP servers'; its sub-agents (task), which keep tools of their own, and every other are off`), r.notes.join("\n"));
     assert.ok(r.notes.includes("sdk: each call Cursor makes of board's tools is judged by the chat's permission at Filament's MCP door before the server is called: its SDK calls them asking nobody"), r.notes.join("\n"));
     // Auto gives every server, as before, and says which the door judges.
     c.set("auto");
     const auto = await c.run("hello", "door-auto", { toolsAt: { mcp: board, door: "door-chat" }, mcpBase: base });
-    assert.deepEqual([c.opened(auto.sessionId).mcpServers, c.opened(auto.sessionId).mcpUrls], [["notes", "board"], { board: `${board[0].url}?judged=1` }]);
+    assert.deepEqual([c.opened(auto.sessionId).mcpServers, c.opened(auto.sessionId).mcpUrls.board], [["notes", "board", "filament"], `${board[0].url}?door=1&judged=1`]);
     assert.ok(auto.notes.includes("sdk: each call Cursor makes of board's tools is judged by the chat's permission at Filament's MCP door before the server is called: its SDK calls them asking nobody"), auto.notes.join("\n"));
     assert.equal(c.bridge.judgesAtDoor, true);
   } finally {

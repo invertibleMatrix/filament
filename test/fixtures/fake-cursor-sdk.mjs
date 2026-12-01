@@ -105,6 +105,8 @@ class FakeRun {
     // Filament's task graph's tool, a custom tool (HarnessV3-ACP AC4-5): one add, as Cursor reports a custom tool's
     // call, its words said back.
     if (/~graph/.test(text)) { const tasks = (opts?.local?.customTools || agent._customTools || {}).tasks; const toolCall = { type: "mcp", args: { providerIdentifier: "custom-user-tools", toolName: "tasks", args: {} } }; await d({ type: "tool-call-started", callId: "tk1", toolCall }); const r = tasks ? await tasks.execute({ action: "add", goal: "ship", tasks: [{ id: "a", name: "A" }] }, { toolCallId: "tk1" }) : null; await d({ type: "tool-call-completed", callId: "tk1", toolCall: { ...toolCall, result: { status: "success", value: {} } } }); await d({ type: "text-delta", text: `graph:${r == null ? "no tasks tool" : typeof r === "string" ? r : r?.content?.[0]?.text} ` }); }
+    // A call of an MCP server's tool, as Cursor reports one: `~mcpcall <server> <tool>`, the server as it was given.
+    if (/~mcpcall /.test(text)) { const [, providerIdentifier, toolName] = /~mcpcall (\S+) (\S+)/.exec(text) || []; const toolCall = { type: "mcp", args: { providerIdentifier, toolName, args: { action: "wait" } } }; await d({ type: "tool-call-started", callId: "mc1", toolCall }); await d({ type: "tool-call-completed", callId: "mc1", toolCall: { ...toolCall, result: { status: "success", value: {} } } }); }
     // Filament's ask, a custom tool where it is served in place of Cursor's own question (cursor-sdk.js CURSOR_OWN_ASK):
     // `~ask <input JSON>` calls it as Cursor reports a custom tool's call, its words said back (`ask:<words>`, or `no ask
     // tool`).

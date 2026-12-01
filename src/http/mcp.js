@@ -15,7 +15,7 @@ import { callClock, createProgress, handBackAfter, handedBackWords, handingWords
 import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
 import { filedParts } from "../app/served-answer.js";
 import { shapeServer, shapeTools } from "../core/tool-shape.js";
-import { DOOR_SERVED, MCP_DOOR, doorAnswer, doorContext, doorFirst, doorIndex, resolveTool } from "../core/mcp-door.js";
+import { DOOR_ALONE_SERVED, DOOR_SERVED, MCP_DOOR, doorAnswer, doorContext, doorFirst, doorIndex, resolveTool } from "../core/mcp-door.js";
 import { HOOK_EVENTS, HOOK_TOOL, WRITING_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { runHand, ENV_WORDS, RESULT_BUDGET_BYTES } from "../adapters/tools/hands.js";
 import { filamentBelow, keptBelow, resolveInside } from "../adapters/tools/fs-fence.js";
@@ -218,6 +218,10 @@ export const serverInstructions = (ctx) => {
   const cli = ctx.cli ? ` Its command line: \`${ctx.cli} --help\` (status, models, keys, coding agents, memory, settings).` : "";
   // The door to every tool of the session's MCP servers (s6 g-door), named where the list has it.
   const door = ctx.door === true ? " Its `mcp` reaches every tool of this session's MCP servers under its own name: it finds them, reads one's words whole, and calls it." : "";
+  // A session given Filament's own tools another way holds the door alone here (`doorAlone`: Cursor's SDK), for the
+  // wait on a call of its servers handed back running.
+  if (ctx.doorAlone === true)
+    return `Filament is the harness the person works with you through: its own tools are among yours, and this server holds its door alone.${door} A call of one of those servers that runs longer than your program lets one run comes back running, its id named: \`mcp\`'s wait takes its answer.${cli} The project folder is ${ctx.cwd || "unknown"}.`;
   return `${own}${hands}${launch}${envelope}${background}${comeBack}${secret}${asks}${visuals}${artifacts}${team}${thread}${flow}${space}${browser}${skills}${door}${cli} The project folder is ${ctx.cwd || "unknown"}.`;
 };
 
@@ -466,6 +470,12 @@ export class McpToolServer {
   // (`splitFor`, s6 g-agy) — the core set first, each whole —, the rest at Filament's door, which its words name.
   // `token`: the session's, whose door stays once its list held it.
   #fitted(ctx, token = "") {
+    // A session given Filament's own tools another way (`doorAlone`: Cursor's SDK, as its custom tools) holds the door
+    // alone here, for a call of its chat's servers handed back past its program's clock (s6 g-time).
+    if (ctx.doorAlone === true) {
+      const whole = [loadsWhole(DOOR_ALONE_SERVED)];
+      return { whole, listed: whole, own: {}, shaped: null, door: true, left: [], core: [MCP_DOOR] };
+    }
     // Every one marked to load whole, the hands too (agent-tools.js `loadsWhole`, TL-03) — less those the person switched
     // off (k18).
     const off = new Set(ctx.handsOff || []);
@@ -612,6 +622,8 @@ export class McpToolServer {
     // The door to every tool of the session's MCP servers (s6 g-door): its find and load answered, a call unwrapped to
     // the tool it names and judged as that tool's own call.
     if (name === MCP_DOOR && !this.tools?.has(name)) return this.#door(args, ctx, sink, hungUp, token);
+    // A session holding the door alone has no other tool here: Filament's own reach it as its program's custom tools.
+    if (ctx.doorAlone === true) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
     // A fork that weighs the person's note beside the running turn (k16) only reads: anything else is refused before
     // it runs, in the words the loop's fork is answered. Its tools stay listed, as the session's — its cache.
     const weighed = ctx.weighs === true ? weighingRefusal(name) : null;

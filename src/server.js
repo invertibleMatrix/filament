@@ -1057,7 +1057,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Cursor's SDK calls Filament's own hands as its custom tools, outside the MCP door: their answers keep to the chat's
   // redaction as the door's do (p19). Codex reaches Filament's hands through the door alone.
   sdkBridge.redactOf = bridge.redactOf;
-  mcp.contextFor = (token) => bridge.contextForMcpToken(token) || codexBridge.contextForMcpToken(token);
+  // Cursor's SDK is given Filament's server holding the door alone, for its chat's servers' calls handed back (s6 g-time).
+  mcp.contextFor = (token) => bridge.contextForMcpToken(token) || codexBridge.contextForMcpToken(token) || sdkBridge.contextForMcpToken(token);
   // A session's split of its agent's budget for its servers' tools, made as it opens (s6 g-agy: Antigravity's).
   bridge.toolSplitFor = (token) => mcp.splitFor(token);
   // What the door reaches that a session's list does not hold, for its context (s6 g-door), an ACP agent's and Codex's.

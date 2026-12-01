@@ -106,7 +106,7 @@ export function serversFor(acp, chat, { title, http, cwd, fenced = false, relay 
     const doored = !!entry.url && !entry.command && !!shape?.base && atDoor(shape.base, entry.url);
     // Where the agent keeps the person's clocks (Codex), its address names the one it is told, which the door hands a
     // long call back by (s6 g-time).
-    const s = doored && shape?.limits ? { ...entry, url: withShape(String(entry.url), shape.limits, shape.door === true, clocks ? codexCallClockS(entry) : null) } : entry;
+    const s = doored && (shape?.limits || shape?.door === true) ? { ...entry, url: withShape(String(entry.url), shape?.limits, shape?.door === true, clocks ? codexCallClockS(entry) : null) } : entry;
     const relayed = s.url && !s.command && !http && relay && !Object.keys(s.headers || {}).length ? relay({ name: s.name, url: String(s.url) }) : null;
     if (s.url && !s.command && !http && !relayed) {
       words.push(`mcp: the chat's server ${s.name} is not given to ${title}: it is reached over HTTP, and ${title} takes MCP over stdio only (mcpCapabilities.http)`);

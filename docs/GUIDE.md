@@ -5527,7 +5527,9 @@ answer through Filament's `mcp` tool (`action: "wait"`), each wait answering wit
 reading the answer once it comes. A call through `mcp` whose permission card is still waiting for you at that point is
 handed back the same way: the card stays up, the tool runs once you allow it, and the agent's wait takes its answer.
 A card for a call the agent has stopped waiting on goes away unanswered, so a later yes never runs anything. An agent
-whose clock nobody has measured is handed a call back at 40 seconds. Your
+whose clock nobody has measured is handed a call back at 40 seconds. So is Cursor through its SDK, which ends any call
+at 60 seconds whatever the server says meanwhile: its session is given Filament's `mcp` tool for the wait, beside its
+servers, while Filament's other tools reach it as its own. Your
 own limit still ends a call, handed back or not; where it ends the call before the hand-back would come, the agent
 hears that as the call's answer. Stopping the chat ends the calls it was handed back, and so does its servers being
 let go of. One that no turn of the chat waits for is stopped once the chat has gone unused as long as its servers stay
