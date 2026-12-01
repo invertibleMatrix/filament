@@ -6260,7 +6260,6 @@ export class AcpBridge extends TurnBridge {
     const listed = !listArgs
       ? none
       : await new Promise((resolve) => {
-          const spec = resolveAgentCommand(acp.command || "agent", listArgs);
           let outText = "";
           let done = false;
           const finish = (v) => {
@@ -6270,6 +6269,8 @@ export class AcpBridge extends TurnBridge {
             }
           };
           try {
+            // A command that finds another agent's program is refused as one that can't start is.
+            const spec = resolveAgentCommand(acp.command || "agent", listArgs);
             const child = spawn(spec.file, spec.args, {
               env: agentEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...agentLaunchEnv(upstream) }, acp.envRemove).env,
               stdio: ["ignore", "pipe", "ignore"],

@@ -574,7 +574,8 @@ their chats:
   sound), which Filament kept as a file for that conversation and told their agent the path of: their agent may read
   that one file with its read tool, by its path, and nothing else there. Under
   *auto*, their reads never land in it and their searches leave its files out. What never reaches Filament is not
-  judged: Codex's sandbox and Cursor's own tools read the data folder too, as far as your account can.
+  judged: Codex's sandbox, Cursor's own tools, and the read-only tools and read-only commands Grok Build runs without
+  asking read the data folder too, as far as your account can.
   Its words are read, not run: a program of theirs that makes the name itself, which **Without asking** lets run
   unasked, reads what you can;
 - act as you once **Full control** is on with Agents: the last pill on their device's line, which asks first in
@@ -1271,7 +1272,7 @@ usage windows; each turn's record keeps them.
 
 Fresh installs contain all of them but Antigravity, which Filament downloads itself. Claude Code, Codex and Cursor are
 on where their CLI is found (after installing one, press **Detect installed agents** on the console's Upstreams page,
-or run `filament agents detect`); Qoder and Qoder CN are added off,
+or run `filament agents detect`); Qoder, Qoder CN and Grok Build are added off,
 and **Connect** in Settings → Coding agents turns one on. Of Cursor's two ways in, the CLI (`agent acp`) is the one on
 by default: Cursor's own permission requests come to Filament, and it signs in with `agent login` rather than an API
 key. Its SDK is the second way, behind **Settings › Experimental › Cursor through its SDK**, off by default: see
@@ -1282,8 +1283,19 @@ key. Its SDK is the second way, behind **Settings › Experimental › Cursor th
 | Cursor | `agent acp` | `irm 'https://cursor.com/install?win32=true' \| iex` (PowerShell) | `agent login` (or the Cursor editor being logged in) | `cursor/<id>` from `agent --list-models`, e.g. `cursor/composer-2.5`, `cursor/cursor-grok-4.6-xhigh-fast` |
 | Claude Code | `claude-agent-acp` | `npm i -g @agentclientprotocol/claude-agent-acp` (needs Claude Code) | `claude auth login` | `claude-code/<model>` (the default route; you may have renamed it, for example to `cc/**`): `sonnet`, `opus`, `opus[1m]`, `haiku`, `claude-fable-5-2[1m]` |
 | Codex | `codex app-server` | `npm i -g @openai/codex` | `codex login` | `codex/<model>` and `codex/<model>-<effort>` from Codex's own list, e.g. `codex/gpt-5.3-codex-high` |
+| Grok Build | `grok agent stdio` | `irm https://x.ai/cli/install.ps1 \| iex` (PowerShell), `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login`, or an `XAI_API_KEY` | `grok-build/<model>`, from the ones your account lists, e.g. `grok-build/grok-4.6` |
 | Qoder CLI | `qodercli --acp` | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>` |
 | Antigravity | `agy acp`, Google's agy CLI from Google's own release feed | **Install** on its card in Settings → Coding agents, into Filament's own folder | its card's sign-in: Google, Gemini Enterprise, a Gemini API key or Agent Platform; an added account in a terminal (`agy acp --login`) | `antigravity/<model>`, from the ones it lists once signed in |
+
+Grok Build is xAI's coding agent, on Cursor's agent harness since Cursor became Grok Build's (November 2026), with
+your Grok account or an xAI API key. Its installer puts `grok` in `~/.grok/bin`, which Filament finds without starting
+again, and names it `agent` as well; Cursor's CLI hands its own `agent` and `cursor-agent` names to Grok Build too, with
+`cursor-agent update --channel grok`. Filament's Cursor connection runs Cursor's own build whatever those names start
+now, and Grok Build is a connection of its own. Its sessions open in its ask mode: its edits and commands come to your
+chat's switch, while its read-only tools and its fixed list of read-only commands run without asking, as its own rules
+say. On Windows it runs its commands in Windows PowerShell, and Filament judges them as PowerShell. It reads a folder's
+instruction files only once you trusted the folder in Grok Build itself, so Filament gives them to it. Its model and its
+effort are options of its session, and it reports exact token counts. It updates itself.
 
 Antigravity is Google's coding agent here: Google retired Gemini CLI for it in June 2026. Filament installs Google's
 agy CLI from the release feed Google's own updater reads, checks its SHA-512, and finds a newer release on Refresh
@@ -1328,7 +1340,7 @@ where the registry gives one, and an archive whose entries would land outside th
 link is refused before anything is unpacked. Connect then starts the agent by its full path, and **Update** installs
 the registry's newer version beside it. Where the registry has no build for your computer, its row says so. On macOS and
 Linux, a CLI installed into `~/.local/bin` after Filament started (Cursor's and Claude Code's installers put theirs
-there) is found without starting Filament again.
+there) is found without starting Filament again, as Grok Build's in `~/.grok/bin` is on every system.
 
 Filament's tools — the task graph, memory, its agent tool, the Space and the rest — reach a coding agent as Filament's
 MCP server: over HTTP where the agent takes an MCP server so, and otherwise over stdio, which ACP asks every agent to
@@ -5544,7 +5556,9 @@ so. The card on the timeline says what was looked at: *Read skill file · books 
 Filament's MCP server, or as Cursor's own tool), with the skills named in Filament's context for the session — told apart
 from the agent's own Skill tool. A skill in the agent's own folders is left out of Filament's list, since the agent
 loads it itself: Claude Code's `~/.claude/skills` and the project's `.claude/skills`, Codex's `~/.codex/skills` and
-`.agents/skills`, Cursor's `.cursor/skills`. The skills are read again at each call, so a skill added or switched off
+`.agents/skills`, Cursor's `.cursor/skills`, Grok Build's `~/.grok/skills` and the `.agents`, `.claude` and `.cursor`
+skills of your home folder (a project's it loads only in a folder you trusted in Grok Build, so Filament keeps offering
+those). The skills are read again at each call, so a skill added or switched off
 reaches the next call; a session first given the tool opens again to take it. With Claude Code's client bridge set to
 **native**, its built-in tools stay off but its own **Skill** and **AskUserQuestion** stay on, and a call to either is
 the agent's own, not a leak. Claude Code keeps its own **Skill** beside Filament's `skill` in every chat but another

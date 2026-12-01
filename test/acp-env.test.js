@@ -27,9 +27,9 @@ const withEnv = (vars, fn) => {
 // (fails before: yes — t-claude-home: with each agent's folder variable taken out, Filament and the fakes read the
 // developer's own ~/.claude and ~/.codex, and a developer whose Claude settings set disableAllHooks failed every hook test)
 test("the tests' own environment holds nothing a coding agent's terminal sets; each agent's own folder is the tests' own, empty", () => {
-  assert.deepEqual(AGENT_SET, ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
+  assert.deepEqual(AGENT_SET, ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SSE_PORT", "GROK_HOME", "GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
   for (const name of AGENT_SET.filter((n) => !AGENT_HOMES.includes(n))) assert.ok(!(name in process.env), `${name} reached the tests`);
-  assert.deepEqual(AGENT_HOMES, ["GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
+  assert.deepEqual(AGENT_HOMES, ["GROK_HOME", "GEMINI_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
   for (const name of AGENT_HOMES) {
     const dir = String(process.env[name]);
     assert.ok(dir.startsWith(TEST_HOMES) && existsSync(dir) && readdirSync(dir).length === 0, `${name}: ${dir}`);

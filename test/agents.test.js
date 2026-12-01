@@ -247,15 +247,24 @@ test("/api/acp/detect adds missing agents to an existing config without disablin
 test("Log in opens the agent's own sign-in command with its variables: Qoder CN's site in the window's environment, or in the line", () => {
   const cn = KNOWN_AGENTS.find((a) => a.id === "qoder-cn");
   const win = loginLaunch(cn, "win32");
-  assert.deepEqual([win?.program, win?.args.slice(-3), win?.vars], ["cmd.exe", ["cmd", "/k", "qodercli login"], { QODERCLI_SITE: "cn" }]);
+  assert.deepEqual([win?.program, win?.args, win?.verbatim, win?.vars], ["cmd.exe", ["/c", "start", `"Filament: log in to Qoder CN"`, "cmd", "/k", `"qodercli login"`], true, { QODERCLI_SITE: "cn" }]);
   assert.equal(win?.line, commandLine(["qodercli", "login"], { QODERCLI_SITE: "cn" }, "win32"));
   const mac = loginLaunch(cn, "darwin");
   assert.deepEqual([mac?.program, mac?.vars], ["osascript", {}], "Terminal starts a shell of its own: the site goes in the line");
   assert.match(String(mac?.args[1]), /do script \("QODERCLI_SITE=cn qodercli login"\)$/);
   assert.deepEqual(loginLaunch(cn, "linux"), { program: "", args: [], vars: { QODERCLI_SITE: "cn" }, line: "QODERCLI_SITE=cn qodercli login" });
   const claude = loginLaunch(KNOWN_AGENTS.find((a) => a.id === "claude-code"), "win32");
-  assert.deepEqual([claude?.args.at(-1), claude?.vars, claude?.line], ["claude auth login", {}, "claude auth login"]);
+  assert.deepEqual([claude?.args.at(-1), claude?.vars, claude?.line], [`"claude auth login"`, {}, "claude auth login"]);
   assert.equal(loginLaunch(CURSOR_SDK, "win32"), null, "Cursor's SDK signs in with its key");
+  // (fails before: yes — t-grok-merge: Cursor's sign-in ran `agent login`, which Cursor's switch to Grok Build, or Grok
+  // Build's installer, points at Grok Build's program) The program that runs it, its words quoted for cmd where a space
+  // is in them, and in the line.
+  const cursor = KNOWN_AGENTS.find((a) => a.id === "cursor");
+  const build = ["C:\\Users\\Ann Lee\\AppData\\Local\\cursor-agent\\versions\\2026.11.22-e9042b2\\node.exe", "C:\\Users\\Ann Lee\\AppData\\Local\\cursor-agent\\versions\\2026.11.22-e9042b2\\index.js", "login"];
+  const own = loginLaunch(cursor, "win32", build);
+  assert.equal(own?.args.at(-1), `""${build[0]}" "${build[1]}" login"`);
+  assert.equal(own?.line, commandLine(build, {}, "win32"));
+  assert.match(String(loginLaunch(cursor, "darwin", ["/Users/ann/.local/share/cursor-agent/versions/2026.11.22-e9042b2/cursor-agent", "login"])?.args[1]), /do script \("\/Users\/ann\/\.local\/share\/cursor-agent\/versions\/2026\.11\.22-e9042b2\/cursor-agent login"\)$/);
 });
 
 test("validation refuses cwdAllowlist entries that are not folder paths", () => {

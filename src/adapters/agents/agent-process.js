@@ -7,10 +7,11 @@ import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, readdirSync, statSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, dirname, join, isAbsolute } from "node:path";
+import { delimiter, dirname, join, isAbsolute, relative } from "node:path";
 import { killTree } from "../tools/kill-tree.js";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 import { withEnv } from "../tools/shell.js";
+import { KNOWN_AGENTS, agentTitle } from "../../core/catalogues.js";
 import { LINE_MAX, createLineReader, overFields } from "../../core/lines.js";
 import { newerVersion } from "../../core/util.js";
 
@@ -133,32 +134,102 @@ export function scriptNode({ versions = process.versions, ...o } = {}) {
 // Command resolution
 // ---------------------------------------------------------------------------------------------------
 /**
- * How to start a command. Cursor's Windows installer ships `agent.cmd` -> powershell -> node.exe index.js: spawning
- * the real node binary directly avoids two wrapper processes and makes stdio and process kill reliable. Of its
- * installed versions the newest runs, their numbers read as numbers (`newerVersion`); names it can't tell apart so keep
- * their order as text.
+ * Cursor's own build of its CLI: the newest of the versions its installer keeps (`%LOCALAPPDATA%\cursor-agent\versions`
+ * on Windows, `~/.local/share/cursor-agent/versions` elsewhere), their numbers read as numbers (`newerVersion`); names it
+ * can't tell apart keep their order as text, and a build its updater stages or sets aside (`.new`, `.previous`) is none.
+ * Its names on the PATH may start another program: Cursor's `update --channel grok` and Grok Build's installer point
+ * `agent` and `cursor-agent` at Grok Build's. On Windows its `agent.cmd` runs PowerShell, which runs its node.exe with
+ * index.js: that node is started itself, so stdio and a kill reach it, not two wrappers between. Null where none is kept.
+ * @returns {{ file: string, args: string[], version: string } | null}
+ */
+function cursorBuild() {
+  const win = process.platform === "win32";
+  const base = win ? process.env.LOCALAPPDATA || "" : homedir();
+  if (!base) return null;
+  const root = win ? join(base, "cursor-agent", "versions") : join(base, ".local", "share", "cursor-agent", "versions");
+  if (!existsSync(root)) return null;
+  const files = win ? ["node.exe", "index.js"] : ["cursor-agent"];
+  const versions = readdirSync(root)
+    .filter((d) => {
+      if (/\.(new|previous)$/i.test(d)) return false;
+      try {
+        return statSync(join(root, d)).isDirectory() && files.every((f) => existsSync(join(root, d, f)));
+      } catch {
+        return false;
+      }
+    })
+    .sort((a, b) => (newerVersion(a, b) ? 1 : newerVersion(b, a) ? -1 : a < b ? -1 : a > b ? 1 : 0));
+  const v = versions.at(-1);
+  if (!v) return null;
+  return win ? { file: join(root, v, "node.exe"), args: [join(root, v, "index.js")], version: v } : { file: join(root, v, "cursor-agent"), args: [], version: v };
+}
+
+/**
+ * The build an agent's own name runs, whatever that name starts on the PATH: Cursor's CLI's (`cursorBuild`) for `agent`
+ * and `cursor-agent`. Null for any other name, and where none is kept.
+ * @param {unknown} cmd @returns {{ file: string, args: string[], version: string } | null}
+ */
+export function ownBuild(cmd) {
+  return /^(agent|cursor-agent)(\.cmd|\.ps1)?$/i.test(String(cmd || "").trim()) ? cursorBuild() : null;
+}
+
+/** A known agent's installer's folders (catalogues.js `installDirs`), its `~` the home. @param {{ installDirs?: string[] }} a */
+const dirsOf = (a) => (a.installDirs || []).map((d) => (/^~([\\/]|$)/.test(d) ? join(homedir(), d.slice(1)) : d));
+
+/**
+ * The folders a known agent's installer puts the program `cmd` in beside the PATH: Grok Build's `~/.grok/bin`.
+ * @param {string} cmd @returns {string[]}
+ */
+export function installDirsOf(cmd) {
+  const name = String(cmd || "").toLowerCase();
+  return KNOWN_AGENTS.filter((a) => a.command.toLowerCase() === name).flatMap(dirsOf);
+}
+
+/**
+ * The known agent whose program `file`, found for the name `cmd`, is where that is another agent's: in a folder its
+ * installer keeps its program in (`installDirs`), by the file's own path or the one its link leads to. Grok Build's
+ * installer names its program `agent` too (in ~/.grok/bin, linked from ~/.local/bin off Windows), as Cursor's switch
+ * to it does: an `agent` there is Grok Build's, never Cursor's CLI. Null where it is no other agent's.
+ * @param {string} cmd @param {string} file @returns {import("../../core/catalogues.js").KnownAgent | null}
+ */
+function programOfAnother(cmd, file) {
+  let real = file;
+  try {
+    real = realpathSync(file);
+  } catch {
+    // A link that leads nowhere: its own path says.
+  }
+  const name = cmd.toLowerCase();
+  const inside = (/** @type {string} */ dir, /** @type {string} */ f) => {
+    const r = relative(dir, f);
+    return !!r && !r.startsWith("..") && !isAbsolute(r);
+  };
+  return KNOWN_AGENTS.find((a) => a.command.toLowerCase() !== name && dirsOf(a).some((d) => inside(d, file) || inside(d, real))) || null;
+}
+
+/**
+ * Refused in words where the program found for `cmd` is another agent's (`programOfAnother`): started, it would run that
+ * agent under this one's connection. @param {string} cmd @param {string | null} found
+ */
+function refuseAnother(cmd, found) {
+  const other = found ? programOfAnother(cmd, found) : null;
+  if (!other) return;
+  const mine = KNOWN_AGENTS.find((a) => a.command.toLowerCase() === cmd.toLowerCase());
+  throw new Error(`\`${cmd}\` on this computer is ${agentTitle(other)}'s program (${found}), and ${mine ? `${agentTitle(mine)}'s own` : "this agent's own"} isn't installed here`);
+}
+
+/**
+ * How to start a command. Cursor's CLI by `agent` or `cursor-agent` is Cursor's own build (`ownBuild`), whatever those
+ * names start now. Of the rest, a program the PATH or its installer's folder holds (`installDirsOf`) starts by its whole
+ * path where the PATH Filament read as it started can't find it, and on Windows one that is a program of its own (an
+ * .exe) starts itself, not through cmd.exe. A name that finds another agent's program is refused (`refuseAnother`).
  * @param {unknown} command @param {string[]} [args]
  * @returns {{ file: string, args: string[], resolved: string }}
  */
 export function resolveAgentCommand(command, args = []) {
   const cmd = String(command || "agent").trim();
-  if (process.platform === "win32" && /^(agent|cursor-agent)(\.cmd|\.ps1)?$/i.test(cmd)) {
-    const root = join(process.env.LOCALAPPDATA || "", "cursor-agent", "versions");
-    if (existsSync(root)) {
-      const versions = readdirSync(root)
-        .filter((d) => {
-          try {
-            return statSync(join(root, d)).isDirectory() && existsSync(join(root, d, "node.exe")) && existsSync(join(root, d, "index.js"));
-          } catch {
-            return false;
-          }
-        })
-        .sort((a, b) => (newerVersion(a, b) ? 1 : newerVersion(b, a) ? -1 : a < b ? -1 : a > b ? 1 : 0));
-      const latest = versions.at(-1);
-      if (latest)
-        return { file: join(root, latest, "node.exe"), args: [join(root, latest, "index.js"), ...args], resolved: `cursor-agent ${latest}` };
-    }
-  }
+  const own = ownBuild(cmd);
+  if (own) return { file: own.file, args: [...own.args, ...args], resolved: `cursor-agent ${own.version}` };
   // npm's shims (`qodercli.cmd`, `gemini.cmd`, …) end with `"%dp0%\node_modules\<pkg>\<script>" %*`: run that script
   // with a node of ours (`scriptNode`) instead of cmd.exe -> node, so stdin/stdout and kill() reach the real process. A
   // shim named by its path (an agent Filament installed in a folder of its own, HarnessV3-ACP AC3-8) is read the same
@@ -169,12 +240,19 @@ export function resolveAgentCommand(command, args = []) {
     const shim = shimByPath ? shimScript(cmd) : npmShim(cmd);
     const node = shim ? scriptNode() : null;
     if (shim && node) return { file: node, args: [shim, ...args], resolved: `${cmd} (npm: ${shim.split(/[\\/]/).slice(-3).join("/")})` };
+    // A program of its own (Grok Build's grok.exe), as cmd.exe would find it, or in its installer's folder the PATH
+    // Filament read as it started lacks: started itself, so stdin/stdout and kill() reach it.
+    const found = shimByPath ? null : windowsProgram(cmd);
+    refuseAnother(cmd, found);
+    if (found && /\.(exe|com)$/i.test(found)) return { file: found, args, resolved: `${cmd} (${found})` };
     return { file: "cmd.exe", args: ["/c", cmd, ...args], resolved: `${cmd} (via cmd.exe)` };
   }
-  // A bare name the PATH lacks, found in a folder `unixDirs` adds, starts by its whole path.
-  if (process.platform !== "win32" && !isAbsolute(cmd) && !cmd.includes("/") && !String(process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, cmd)))) {
+  // A bare name the PATH lacks, found in a folder `unixDirs` or its installer adds (`installDirsOf`), starts by its whole
+  // path.
+  if (process.platform !== "win32" && !isAbsolute(cmd) && !cmd.includes("/")) {
     const found = onPath(cmd);
-    if (found) return { file: found, args, resolved: `${cmd} (${found})` };
+    refuseAnother(cmd, found);
+    if (found && !String(process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, cmd)))) return { file: found, args, resolved: `${cmd} (${found})` };
   }
   return { file: cmd, args, resolved: cmd };
 }
@@ -187,6 +265,22 @@ export function resolveAgentCommand(command, args = []) {
  */
 export function unixDirs(env, home) {
   return [...new Set([...String(env.PATH || "").split(":").filter(Boolean), ...(home ? [join(home, ".local", "bin")] : [])])];
+}
+
+/**
+ * The file cmd.exe would start for a bare name on Windows: in each folder of the PATH, then of its installer's
+ * (`installDirsOf`), the first of the endings PATHEXT lists, in its order — in lower case, as programs' files are named
+ * (Windows finds a file whatever the case). Null where there is none.
+ * @param {string} cmd @returns {string | null}
+ */
+function windowsProgram(cmd) {
+  const ends = String(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean);
+  for (const dir of new Set([...String(process.env.PATH || "").split(";").filter(Boolean), ...installDirsOf(cmd)]))
+    for (const end of ends) {
+      const f = join(dir, cmd + end);
+      if (existsSync(f)) return f;
+    }
+  return null;
 }
 
 /** Where npm's shims are on Windows: npm's own folder, then the PATH. */
@@ -214,21 +308,26 @@ export function shimScript(file) {
 }
 /**
  * Is a command runnable here? (PATH lookup with Windows extensions; on Windows npm's own folder too, where the shims'
- * reader finds them; Cursor's private install folder)
+ * reader finds them; its installer's folder, `installDirsOf`; Cursor's own build, `ownBuild`) Not where the name finds
+ * another agent's program (`programOfAnother`).
  * @param {unknown} cmd
  */
 export function commandExists(cmd) {
   if (!cmd) return false;
   const c = String(cmd);
   if (isAbsolute(c)) return existsSync(c);
-  if (process.platform === "win32" && /^(agent|cursor-agent)$/i.test(c) && existsSync(join(process.env.LOCALAPPDATA || "", "cursor-agent", "versions"))) return true;
-  return !!onPath(c);
+  if (ownBuild(c)) return true;
+  const found = onPath(c);
+  return !!found && !programOfAnother(c, found);
 }
-/** A command's file on the PATH (with Windows extensions; on Windows npm's own folder too), or null. @param {string} c */
+/**
+ * A command's file on the PATH (with Windows extensions; on Windows npm's own folder too), then in its installer's folder
+ * (`installDirsOf`), or null. @param {string} c
+ */
 function onPath(c) {
   const win = process.platform === "win32";
   const exts = win ? ["", ".cmd", ".exe", ".bat", ".ps1"] : [""];
-  for (const dir of win ? npmDirs() : unixDirs(process.env, homedir()))
+  for (const dir of new Set([...(win ? npmDirs() : unixDirs(process.env, homedir())), ...installDirsOf(c)]))
     for (const e of exts) if (existsSync(join(dir, c + e))) return join(dir, c + e);
   return null;
 }

@@ -1042,32 +1042,43 @@ function unlistedOf(message, model) {
   return rows.length ? spendOfRows(rows, readResultUsage(message)?.cacheSeen) : null;
 }
 
-// What a turn spent, as the agent counts it: exact tokens instead of the 4-chars-per-token estimate. ACP's `usage`
-// (Claude's adapter, Qoder), else the total on the prompt result's `_meta.quota` (Gemini CLI's, in snake_case). A
-// usage that carried a cache count is marked (`cacheSeen`, core/cache-facts.js): ACP's are optional, and `_meta.quota`
-// has none. `cachedInInput`: the agent's `inputTokens` is its whole prompt, what it read from its cache among them
-// (its card, as a drive saw: `readProfile`), so the input beside the cache is what is left of it. A total that adds up
-// says which it is, whatever the card: Antigravity's older server counted its cache within its input, agy 1.5 counts it
-// beside (read live on 1.5.14: 2,275 input, 7,482 read from its cache, 261 output, 10,018 in all).
+/**
+ * A prompt result's usage in ACP's shape: its `usage` (Claude's adapter, Qoder), else its `_meta.usage` (Grok Build's,
+ * read offline on 1.0.96, its cache write said as `cacheCreationTokens`). Null where neither counts tokens.
+ * @param {any} res @returns {any}
+ */
+const acpUsage = (res) => [res?.usage, res?._meta?.usage].find((u) => u && typeof u === "object" && (typeof u.inputTokens === "number" || typeof u.outputTokens === "number")) || null;
+
+/**
+ * One ACP usage's counts (`acpUsage`'s, or one model's row of Grok Build's), its input beside its cache: where its total
+ * adds up it says whether the input holds what it read from its cache, else the agent's card does (`cachedInInput`).
+ * @param {any} ru @param {{ cachedInInput?: boolean } | null} [how]
+ */
+function acpCounts(ru, how = null) {
+  const cacheRead = ru.cachedReadTokens || ru.cachedInputTokens || 0;
+  const write = ru.cachedWriteTokens || ru.cacheCreationTokens || 0;
+  const [input, output] = [ru.inputTokens || 0, ru.outputTokens || 0];
+  const total = typeof ru.totalTokens === "number" && cacheRead > 0 ? ru.totalTokens : null;
+  const within = total == null ? null : total === input + output || total === input + output + write ? true : total === input + output + cacheRead || total === input + output + cacheRead + write ? false : null;
+  return { input: (within ?? how?.cachedInInput) ? Math.max(0, input - cacheRead) : input, output, cacheRead, cacheWrite: write };
+}
+
+// What a turn spent, as the agent counts it: exact tokens instead of the 4-chars-per-token estimate. ACP's usage
+// (`acpUsage`), else the total on the prompt result's `_meta.quota` (Gemini CLI's, in snake_case). A usage that carried
+// a cache count is marked (`cacheSeen`, core/cache-facts.js): ACP's are optional, and `_meta.quota` has none.
+// `cachedInInput`: the agent's `inputTokens` is its whole prompt, what it read from its cache among them (its card, as a
+// drive saw: `readProfile`), so the input beside the cache is what is left of it. A total that adds up says which it is,
+// whatever the card: Antigravity's older server counted its cache within its input, agy 1.5 counts it beside (read live
+// on 1.5.14: 2,275 input, 7,482 read from its cache, 261 output, 10,018 in all), and Grok Build within (read offline on
+// 1.0.96: 1,200 input, 1,000 of them from its cache, 7 output, 1,207 in all).
 /** @param {any} res @param {{ cachedInInput?: boolean } | null} [how] */
 export function readUsage(res, how = null) {
-  const ru = res?.usage;
-  if (
-    ru &&
-    typeof ru === "object" &&
-    (typeof ru.inputTokens === "number" || typeof ru.outputTokens === "number")
-  ) {
-    const cacheRead = ru.cachedReadTokens || ru.cachedInputTokens || 0;
-    const [input, output, write] = [ru.inputTokens || 0, ru.outputTokens || 0, ru.cachedWriteTokens || 0];
-    const total = typeof ru.totalTokens === "number" && cacheRead > 0 ? ru.totalTokens : null;
-    const within = total == null ? null : total === input + output || total === input + output + write ? true : total === input + output + cacheRead || total === input + output + cacheRead + write ? false : null;
+  const ru = acpUsage(res);
+  if (ru) {
     return {
-      input: (within ?? how?.cachedInInput) ? Math.max(0, input - cacheRead) : input,
-      output: ru.outputTokens || 0,
-      cacheRead,
-      cacheWrite: ru.cachedWriteTokens || 0,
+      ...acpCounts(ru, how),
       total: ru.totalTokens || null,
-      ...seenIf(saysCache(ru.cachedReadTokens, ru.cachedInputTokens, ru.cachedWriteTokens)),
+      ...seenIf(saysCache(ru.cachedReadTokens, ru.cachedInputTokens, ru.cachedWriteTokens, ru.cacheCreationTokens)),
     };
   }
   const tc = res?._meta?.quota?.token_count;
@@ -1111,7 +1122,7 @@ export function turnUsage(results, cycles = [], how = null) {
     }
   };
   for (const res of results) {
-    const mu = readModelUsage(res);
+    const mu = readModelUsage(res, how);
     add(answerUsage(res, mu, how), mu);
   }
   for (const c of cycles) add(c.usage, c.modelUsage);
@@ -1129,13 +1140,25 @@ function answerUsage(res, mu, how = null) {
   if (!mu?.length) return readUsage(res, how);
   const sum = (/** @type {"input" | "output" | "cacheRead" | "cacheWrite"} */ k) => mu.reduce((n, m) => n + (Number(m[k]) || 0), 0);
   const [input, output, cacheRead, cacheWrite] = [sum("input"), sum("output"), sum("cacheRead"), sum("cacheWrite")];
-  const said = readUsage(res)?.cacheSeen || res._meta.quota.model_usage.some((/** @type {any} */ m) => saysCache(m?.token_count?.cachedInputTokens, m?.token_count?.cachedReadTokens, m?.token_count?.cachedWriteTokens));
+  const quota = res?._meta?.quota?.model_usage;
+  const said =
+    readUsage(res)?.cacheSeen ||
+    (Array.isArray(quota) && quota.some((/** @type {any} */ m) => saysCache(m?.token_count?.cachedInputTokens, m?.token_count?.cachedReadTokens, m?.token_count?.cachedWriteTokens)));
   return { input, output, cacheRead, cacheWrite, total: input + output + cacheRead + cacheWrite, ...seenIf(said) };
 }
 
 // Per-model usage on the prompt result's `_meta.quota`: Claude's adapter counts in camelCase (as codex-acp does),
-// Gemini CLI and Qoder in snake_case.
-export function readModelUsage(res) {
+// Gemini CLI and Qoder in snake_case. Else Grok Build's, by model on its `_meta.usage` (`modelUsage`), each row counted
+// as its whole usage is (`acpCounts`, with how the agent counts its input).
+/** @param {any} res @param {{ cachedInInput?: boolean } | null} [how] */
+export function readModelUsage(res, how = null) {
+  const by = res?._meta?.usage?.modelUsage;
+  if (!res?._meta?.quota && by && typeof by === "object" && !Array.isArray(by)) {
+    const rows = Object.entries(by)
+      .filter(([model, t]) => model && t && typeof t === "object" && (typeof t.inputTokens === "number" || typeof t.outputTokens === "number"))
+      .map(([model, t]) => ({ model, ...acpCounts(t, how) }));
+    return rows.length ? rows : null;
+  }
   const mu = res?._meta?.quota?.model_usage;
   if (Array.isArray(mu))
     return mu

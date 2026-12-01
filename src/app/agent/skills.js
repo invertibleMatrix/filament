@@ -307,7 +307,9 @@ const isInside = (folder, path) => {
 /**
  * The folders a coding agent reads skills from by itself (HarnessV4_Skills_Plan S1-3), which its own skill tool loads:
  * Claude Code's (its account's folder, else `~/.claude`, and the project's `.claude`), Codex's (its account's folder,
- * else `~/.codex`, and `.agents` in the home and the project) and Cursor's (`.cursor`, in the home and the project).
+ * else `~/.codex`, and `.agents` in the home and the project), Cursor's (`.cursor`, in the home and the project) and
+ * Grok Build's (its account's folder, else `~/.grok`, and `.agents`, `.claude` and `.cursor` in the home; a project's only
+ * in a folder trusted in Grok Build itself, which Filament can't tell, so those stay in its list).
  * Filament's list leaves the skills of these out, so none is offered twice. None for another agent.
  * @param {{ type?: string, acp?: { command?: string, env?: Record<string, unknown>, home?: string } } | null | undefined} upstream
  * @param {string} cwd  the folder the agent works in
@@ -323,6 +325,7 @@ export function agentSkillFolders(upstream, cwd) {
   if (agent === "claude-code") return [...at(own || join(home, ".claude"), "skills"), ...at(cwd, ".claude", "skills")];
   if (agent === "codex") return [...at(own || join(home, ".codex"), "skills"), ...at(home, ".agents", "skills"), ...at(cwd, ".agents", "skills")];
   if (agent === "cursor") return [...at(home, ".cursor", "skills"), ...at(cwd, ".cursor", "skills")];
+  if (agent === "grok-build") return [...at(own || join(home, ".grok"), "skills"), ...[".agents", ".claude", ".cursor"].flatMap((d) => at(home, d, "skills"))];
   return [];
 }
 

@@ -717,7 +717,7 @@ const TITLE_KEPT = 200;
 
 /**
  * What an agent asks to do, as the loop's calls the session's switch judges (HarnessV3-ACP AC3-2): a command is `bash`
- * (Claude's PowerShell `powershell`); a change — an edit, a deletion, a move — is `edit` of each file it names
+ * (Claude's PowerShell `powershell`, as are Antigravity's and Grok Build's commands on Windows); a change — an edit, a deletion, a move — is `edit` of each file it names
  * (Claude's Write `write`), with what the request shows of it (ACP's `diff`: a text written whole where it replaces
  * nothing, else each text it replaces and its replacement; a deletion as one), for the card to show it as a diff
  * (HarnessV3-ACP, AC3's drive D5); a fetch is `web_fetch` (the host Claude's sandbox asks to reach among them, as
@@ -745,7 +745,9 @@ const TITLE_KEPT = 200;
 export function loopCalls(tc, agent, platform = process.platform, own = null, servers = []) {
   const kind = String(tc?.kind || "").toLowerCase();
   const raw = tc?.rawInput && typeof tc.rawInput === "object" ? tc.rawInput : {};
-  const tool = String([tc?.name, tc?._meta?.claudeCode?.toolName, tc?._meta?.qoder?.toolName, raw._toolName].find((n) => typeof n === "string" && n) || "");
+  // Grok Build's own word on the tool (read offline on 1.0.96): its name, and its namespace, `grok_build`.
+  const grok = tc?._meta?.["x.ai/tool"]?.namespace === "grok_build" ? tc._meta["x.ai/tool"] : null;
+  const tool = String([tc?.name, tc?._meta?.claudeCode?.toolName, tc?._meta?.qoder?.toolName, grok?.name, raw._toolName].find((n) => typeof n === "string" && n) || "");
   const title = String(tc?.title || "").trim();
   if (kind === "switch_mode") return "plan";
   const mcp = mcpCallOf(tc, tool, servers);
@@ -757,6 +759,11 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   // Windows, so read by PowerShell's reader there, in that folder (as Codex's are); elsewhere by bash's, in that folder.
   if (kind === "execute" && typeof raw.CommandLine === "string")
     return [{ name: platform === "win32" ? "powershell" : "bash", input: { command: raw.CommandLine, ...(typeof raw.Cwd === "string" && raw.Cwd ? { cwd: raw.Cwd } : {}) } }];
+  // Grok Build's run_terminal_command, run by Windows PowerShell on Windows (its `$PSVersionTable.PSEdition` said
+  // Desktop, read offline on 1.0.96) whatever its input's `variant` says, so read by PowerShell's reader there; elsewhere
+  // by bash's.
+  if (kind === "execute" && grok?.name === "run_terminal_command" && typeof raw.command === "string")
+    return [{ name: platform === "win32" ? "powershell" : "bash", input: { command: raw.command } }];
   if (kind === "execute" || tool === "Bash")
     return [{ name: "bash", input: { command: typeof raw.command === "string" ? raw.command : title.replace(/^`([\s\S]*)`$/, "$1") } }];
   /** @type {string[]} */
@@ -770,13 +777,15 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   const changeOf = (path) => {
     if (kind === "delete") return { path, deleted: true };
     const own = diffs.filter((d) => d.path === path || slashed(d.path) === slashed(path));
-    if (!own.length) return { path };
+    if (!own.length) return grok?.name === "write" && typeof raw.content === "string" ? { path, content: raw.content } : { path };
     if (own.length === 1 && (own[0].oldText == null || own[0].oldText === "")) return { path, content: String(own[0].newText ?? "") };
     const every = raw.replace_all === true;
     return { path, edits: own.filter((d) => typeof d.oldText === "string" && d.oldText).map((d) => ({ oldText: d.oldText, newText: String(d.newText ?? ""), replaceAll: every })) };
   };
-  // A file written whole: Claude's Write, Antigravity's write_file that adds nothing to one (its hook's, agy-hooks.js).
-  if (kind === "edit" || kind === "delete" || kind === "move") return each(tool === "Write" || (tool === "write_file" && raw.Append !== true) ? "write" : "edit", changeOf);
+  // A file written whole: Claude's Write, Antigravity's write_file that adds nothing to one (its hook's, agy-hooks.js),
+  // Grok Build's write, whose request carries its text and no diff of it.
+  if (kind === "edit" || kind === "delete" || kind === "move")
+    return each(tool === "Write" || (tool === "write_file" && raw.Append !== true) || grok?.name === "write" ? "write" : "edit", changeOf);
   if (kind === "fetch")
     return typeof raw.query === "string" && typeof raw.url !== "string" ? [{ name: "web_search", input: { query: raw.query } }] : [{ name: "web_fetch", input: { url: String(raw.url ?? title) } }];
   if (kind === "read") return each("read");

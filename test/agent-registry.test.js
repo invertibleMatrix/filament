@@ -719,6 +719,7 @@ const registryOf = (v) => ({
     { id: "qoder", name: "Qoder CLI", version: "0.44.1", authors: ["Qoder"], license: "Proprietary", icon: ICON("qoder"), distribution: { npx: { package: "@qoder-ai/qodercli@0.44.1", args: ["--acp"] } } },
     { id: "claude-acp", name: "Claude Agent", version: "0.76.0", authors: ["Anthropic"], icon: ICON("claude-acp"), distribution: { npx: { package: "@agentclientprotocol/claude-agent-acp@0.76.0" } } },
     { id: "cursor", name: "Cursor", version: "2026.10.1", authors: ["Anysphere"], icon: ICON("cursor"), distribution: { npx: { package: "@fake/cursor@2026.10.1", args: ["acp"] } } },
+    { id: "grok-build", name: "Grok Build", version: "1.0.97", authors: ["xAI"], icon: ICON("grok-build"), distribution: { npx: { package: "@xai-official/grok@1.0.97", args: ["agent", "stdio"] } } },
     { id: "Bad Id", name: "Left out", version: "1", distribution: { npx: { package: "x@1" } } },
   ],
 });
@@ -843,7 +844,7 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     root = mkdtempSync(join(tmpdir(), "filament-coding-agents-"));
     bin = join(root, "bin");
     globalDir = join(root, "global");
-    for (const d of [bin, globalDir, join(root, "appdata"), join(root, "localappdata"), join(root, "work")]) mkdirSync(d);
+    for (const d of [bin, globalDir, join(root, "home"), join(root, "appdata"), join(root, "localappdata"), join(root, "work")]) mkdirSync(d);
     NPM_JS = join(bin, "npm.mjs");
     UV_JS = join(bin, "uv.mjs");
     AGENT_JS = join(bin, "agent.mjs");
@@ -851,14 +852,16 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     writeFileSync(UV_JS, `import ${JSON.stringify(pathToFileURL(join(FIXTURES, "fake-uv.mjs")).href)};\n`);
     writeFileSync(AGENT_JS, `import ${JSON.stringify(pathToFileURL(FAKE_ACP_AGENT).href)};\n`);
     // This computer's programs: npm and uv (each its stand-in) and Claude's adapter (the fake agent), and npm's global
-    // folder, where an install for the whole computer goes. Nothing of the computer's own is in reach.
+    // folder, where an install for the whole computer goes. Nothing of the computer's own is in reach: the home folder,
+    // where makers' installers put their programs (~/.grok/bin, ~/.local/bin), is the test's own too.
     for (const [name, js] of [["npm", NPM_JS], ["uv", UV_JS], ["claude-agent-acp", AGENT_JS]]) shimFor(bin, name, js);
-    for (const k of ["PATH", "APPDATA", "LOCALAPPDATA", "FAKE_NPM_PREFIX"]) was[k] = process.env[k];
+    for (const k of ["PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "FAKE_NPM_PREFIX"]) was[k] = process.env[k];
     process.env.PATH = [bin, win ? globalDir : join(globalDir, "bin")].join(delimiter);
+    process.env.HOME = process.env.USERPROFILE = join(root, "home");
     process.env.APPDATA = join(root, "appdata");
     process.env.LOCALAPPDATA = join(root, "localappdata");
     process.env.FAKE_NPM_PREFIX = globalDir;
-    for (const c of ["claude", "codex", "agent", "agy_acp_server", "qodercli", "bin-agent", "path-agent"]) assert.equal(commandExists(c), false, `${c} is out of reach`);
+    for (const c of ["claude", "codex", "agent", "grok", "agy_acp_server", "qodercli", "bin-agent", "path-agent"]) assert.equal(commandExists(c), false, `${c} is out of reach`);
     // The program's two versions: its command (npm's shim on Windows, a script elsewhere) starting the fake agent.
     const launcher = win ? `@ECHO off\r\nnode "%dp0%\\agent.mjs" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/agent.mjs" "$@"\n`;
     for (const v of ["0.3.0", "0.4.0"])
@@ -932,6 +935,7 @@ describe("Settings → Coding agents through the app: listed, installed, updated
       ["codex", "filament", "missing"],
       ["cursor", "filament", "missing"],
       ["cursor-sdk", "filament", findSdkDir() ? "ready" : "missing"],
+      ["grok-build", "filament", "missing"],
       ["antigravity-acp", "filament", "missing"],
       ["qoder", "filament", "missing"],
       ["qoder-cn", "filament", "missing"],
@@ -965,6 +969,10 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     // (fails before: no — a guard the mutation pass asked for: no card wore the mark of a registry entry another
     // card is)
     assert.deepEqual([by("cursor").mark, by("cursor-sdk").mark, by("cursor-sdk").authors], ["cursor", "cursor", ["Anysphere"]], "Cursor's SDK route wears its CLI's mark");
+    // (fails before: yes — Grok Build was the registry's alone, an npx package installed into Filament's folder) It is
+    // the catalogue's: one card, its maker's installer, the registry's makers and mark.
+    const gb = by("grok-build");
+    assert.deepEqual([gb.from, gb.authors, gb.mark, gb.docs, gb.install?.way], ["filament", ["xAI"], "grok-build", "https://docs.grok.com/build/overview", "script"]);
     assert.equal(all.computer, TARGET);
     const icon = await shim.api("/api/coding-agents/icons/npx-agent");
     assert.deepEqual(

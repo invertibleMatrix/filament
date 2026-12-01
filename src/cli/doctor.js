@@ -75,8 +75,16 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
   // ---- agents
   for (const u of acps) {
     const s = section(`Agent: ${u.name || u.id}`); const acp = u.acp || {}; const known = KNOWN_AGENTS.find((a) => a.id === u.id || a.command === acp.command);
-    const spec = resolveAgentCommand(acp.command || "agent", agentArgs(acp));
-    if (!commandExists(acp.command || "agent") && !existsSync(spec.file)) { s.items.push(fail(`command not found: ${acp.command}`, "", known ? (viaRegistry(known) ? "install it again on its card in Settings → Coding agents" : `install it: ${installCommand(known, process.platform)?.line}`) : "install the agent's CLI and make sure it is on PATH")); continue; }
+    const install = known ? (viaRegistry(known) ? "install it again on its card in Settings → Coding agents" : `install it: ${installCommand(known, process.platform)?.line}`) : "install the agent's CLI and make sure it is on PATH";
+    /** @type {{ file: string, args: string[], resolved: string }} */
+    let spec;
+    try {
+      spec = resolveAgentCommand(acp.command || "agent", agentArgs(acp));
+    } catch (/** @type {any} */ e) {
+      s.items.push(fail(e.message, "", install));
+      continue;
+    }
+    if (!commandExists(acp.command || "agent") && !existsSync(spec.file)) { s.items.push(fail(`command not found: ${acp.command}`, "", install)); continue; }
     s.items.push(ok(`command found`, spec.resolved));
     const full = acp.clientBridge === "full" || acp.clientBridge === "native";
     const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: agentLaunchEnv(u), log, clientCapabilities: clientCapabilitiesFor({ full }) }).start();

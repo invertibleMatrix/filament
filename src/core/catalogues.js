@@ -80,6 +80,10 @@
  *   Claude Code, Codex and Cursor's CLI. The others are added off, Settings → Coding agents' Connect away
  * @property {string[]} [programs]  the other names its program goes by on another system (`agentKey`): Antigravity's
  *   `antigravity` off Windows
+ * @property {string[]} [installDirs]  the folders its maker's installer puts its program in beside the PATH (`~/` the
+ *   home), looked in after the PATH (adapters/agents/agent-process.js `commandExists`): a program installed since
+ *   Filament started is found there, where the PATH Filament read as it started lacks the folder the install added to
+ *   it. Grok Build's `~/.grok/bin`
  * @property {string[]} [formerPrograms]  the names of the program it ran until an update (`agentKey`), which took
  *   its account's folder from `home` alone and none of `homeArg`, `folderEnv` and `folderSignIn`: Antigravity's
  *   `agy_acp_server`, until its card's Update
@@ -176,9 +180,10 @@ export const KNOWN_AGENTS = [
     install: { script: { win32: "irm 'https://cursor.com/install?win32=true' | iex", posix: "curl https://cursor.com/install -fsS | bash" } },
     about: "Cursor's coding agent, on your Cursor plan.",
     registry: "cursor",
-    docs: "https://cursor.com/docs/cli/acp",
+    // Cursor's page on its ACP mode leads here now: Cursor is Grok Build's (grok-build below).
+    docs: "https://docs.grok.com/build/cli/headless-scripting#acp",
     notes:
-      "Effort and speed are part of Cursor's model ids (…-xhigh, …-fast). Modes: agent, plan, ask. Signs in with `agent login`, or as whoever is signed in to the Cursor editor.",
+      "Effort and speed are part of Cursor's model ids (…-xhigh, …-fast). Modes: agent, plan, ask. Signs in with `agent login`, or as whoever is signed in to the Cursor editor. Cursor's CLI can hand its `agent` command to Grok Build (`cursor-agent update --channel grok`), and Grok Build's installer takes that name too: this connection runs Cursor's own build either way, and Grok Build is an entry of its own.",
     login: "agent login",
     signIn: ["agent", "login"],
     status: { cmd: "agent", args: ["status", "--format", "json"], parse: "cursor" },
@@ -203,6 +208,46 @@ export const KNOWN_AGENTS = [
         "Cursor lists its chats, so the #id model suffix continues one; Filament otherwise keeps one Cursor session per client chat.",
       tokens:
         "Cursor reports no usage: counts are the local class-weighted estimate and cost shows as “agent”.",
+    },
+  },
+  {
+    // xAI's coding agent on Cursor's agent harness (Cursor is Grok Build's since 2026-11-30): its program `grok`, an ACP
+    // server as `grok agent stdio`, as read offline on 1.0.96. Its installer puts it in ~/.grok/bin under the name
+    // `agent` as well, which Cursor's entry no longer starts (adapters/agents/agent-process.js `cursorBuild`). Its
+    // sessions open in its ask mode, which ACP's modes don't name: its edits and commands come to the chat's switch,
+    // its read-only tools and read-only commands run unasked, as its own rules say. Its model and its effort are options
+    // of its session.
+    id: "grok-build",
+    name: "Grok Build (agent via ACP)",
+    prefix: "grok-build",
+    command: "grok",
+    args: ["agent", "stdio"],
+    installDirs: ["~/.grok/bin"],
+    mode: "agent",
+    modelSelection: "session",
+    // It names no modes over ACP: a session stays in the one it opened in.
+    modeAliases: {},
+    install: { script: { win32: "irm https://x.ai/cli/install.ps1 | iex", posix: "curl -fsSL https://x.ai/cli/install.sh | bash" } },
+    about: "xAI's coding agent on Cursor's agent harness, with your Grok account or an xAI API key.",
+    registry: "grok-build",
+    docs: "https://docs.grok.com/build/overview",
+    notes:
+      "xAI's Grok Build as an ACP server (grok agent stdio). Signs in with `grok login` (your Grok account) or an XAI_API_KEY. Its models are the ones your account lists, each with its reasoning efforts. It asks before its edits and commands, which your chat's switch answers; its read-only tools and read-only commands run without asking. On Windows it runs its commands in Windows PowerShell. It reads a folder's instruction files only once you trusted the folder in Grok Build, so Filament gives them to it. It updates itself.",
+    login: "grok login",
+    signIn: ["grok", "login"],
+    home: "GROK_HOME",
+    // Read offline on 1.0.96 (the request its model was sent): care with actions; of the environment its folder, date and
+    // system, not its model or git.
+    ownContext: { care: true, environment: false },
+    // Its input is its whole prompt, read offline on 1.0.96 (1,200 input, 1,000 of them from its cache, 1,207 in all):
+    // where its total counts more than input and output (its reasoning), this says it.
+    cachedInInput: true,
+    account: "Your Grok account (grok login) or an XAI_API_KEY",
+    guide: {
+      context: "Fixed per model, as Grok Build says it. Grok Build compacts its conversation itself as it fills.",
+      effort: "A session option of the models that offer one (low … xhigh): set it with the client's effort picker or the model suffix.",
+      resume: "Grok Build lists its sessions, so the #id model suffix continues one; Filament otherwise keeps one session per client chat.",
+      tokens: "Exact: input, cached input and output come from Grok Build itself.",
     },
   },
   {
@@ -457,7 +502,7 @@ export const CURSOR_SDK = {
  * SDK among them; `agentCatalogue` is what a config offers of it.
  * @type {readonly (KnownAgent | typeof CURSOR_SDK)[]}
  */
-export const AGENT_CATALOGUE = ["claude-code", "codex", "cursor", "cursor-sdk", "antigravity-acp", "qoder", "qoder-cn"].map(
+export const AGENT_CATALOGUE = ["claude-code", "codex", "cursor", "cursor-sdk", "grok-build", "antigravity-acp", "qoder", "qoder-cn"].map(
   (id) => /** @type {KnownAgent | typeof CURSOR_SDK} */ (id === CURSOR_SDK.id ? CURSOR_SDK : KNOWN_AGENTS.find((a) => a.id === id)),
 );
 /**

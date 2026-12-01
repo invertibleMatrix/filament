@@ -1,9 +1,10 @@
 // Which of the known agents are installed on this machine and, where their CLI or their files can say, signed in — and as
 // whom; and a visible console opened on an agent's login command so the person can follow the browser or code prompts.
 import { spawn } from "node:child_process";
+import { delimiter } from "node:path";
 import { CANNOT_TELL, statusReading } from "../../../core/agent-limits.js";
 import { CURSOR_SDK, KNOWN_AGENTS, agentKey, agentLaunchEnv, agentUpstream, agentRoute, commandLine, seededOn, viaRegistry } from "../../../core/catalogues.js";
-import { agentEnv, commandExists, packageVersion, resolveAgentCommand } from "../agent-process.js";
+import { agentEnv, commandExists, installDirsOf, ownBuild, packageVersion, resolveAgentCommand } from "../agent-process.js";
 import { killTree } from "../../tools/kill-tree.js";
 import { findSdkDir, resetSdkCache } from "../cursor-sdk.js";
 
@@ -133,31 +134,50 @@ export function upstreamLogin(u, o = {}) {
   return readLogin(known, { ...o, env: agentLaunchEnv(u), envRemove: u.acp?.envRemove, command: known.status.cmd === known.command ? u.acp?.command || "" : "" });
 }
 /**
- * How an agent's sign-in opens in a console of its own on `platform`: its catalogue command (`signIn`) with the
- * agent's own variables (Qoder CN's site) — a cmd window on Windows, given them as its environment; Terminal on macOS,
- * which starts its own shell, set in the line —, and the line a person runs in a terminal of their own. No program
- * elsewhere; null where the catalogue names no sign-in command.
- * @param {any} a  a catalogue agent @param {string} platform  `process.platform`
- * @returns {{ program: string, args: string[], vars: Record<string, string>, line: string } | null}
+ * How an agent's sign-in opens in a console of its own on `platform`: its catalogue command (`signIn`), or the program
+ * that runs it where its name may start another's (`run`: Cursor's own build, `ownBuild`), with the agent's own
+ * variables (Qoder CN's site) — a cmd window on Windows, given them as its environment, its words quoted for cmd and
+ * passed as written (`verbatim`: Node's quoting is no cmd's); Terminal on macOS, which starts its own shell, set in the
+ * line —, and the line a person runs in a terminal of their own. No program elsewhere; null where the catalogue names
+ * no sign-in command.
+ * @param {any} a  a catalogue agent @param {string} platform  `process.platform` @param {string[] | null} [run]
+ * @returns {{ program: string, args: string[], verbatim?: boolean, vars: Record<string, string>, line: string } | null}
  */
-export function loginLaunch(a, platform) {
-  const argv = Array.isArray(a?.signIn) ? a.signIn.map(String) : [];
+export function loginLaunch(a, platform, run = null) {
+  const argv = run?.length ? run : Array.isArray(a?.signIn) ? a.signIn.map(String) : [];
   if (!argv.length) return null;
   /** @type {Record<string, string>} */
   const vars = Object.fromEntries(Object.entries(a.env || {}).map(([k, v]) => [k, String(v)]));
   const line = commandLine(argv, vars, platform);
   const title = `Filament: log in to ${String(a.name || a.id).replace(" (agent via ACP)", "")}`;
-  if (platform === "win32") return { program: "cmd.exe", args: ["/c", "start", title, "cmd", "/k", argv.join(" ")], vars, line };
+  // cmd /k takes off the first and last quote of a line that starts with one, and keeps the rest as written.
+  const word = (/** @type {string} */ w) => (/^[\w@+=:,./\\-]+$/.test(w) ? w : `"${w}"`);
+  if (platform === "win32") return { program: "cmd.exe", args: ["/c", "start", `"${title}"`, "cmd", "/k", `"${argv.map(word).join(" ")}"`], verbatim: true, vars, line };
   if (platform === "darwin") return { program: "osascript", args: ["-e", `tell application "Terminal" to activate do script (${JSON.stringify(line)})`], vars: {}, line };
   return { program: "", args: [], vars, line };
 }
+/**
+ * The environment an agent's sign-in console starts with: an agent's (`agentEnv`) with its own variables, its PATH
+ * holding the folders its installer puts its program in (`installDirsOf`), which the PATH Filament read as it started
+ * lacks after an install since. Windows' own name for the PATH may be `Path`: the one there is takes them.
+ * @param {any} a  a catalogue agent @param {Record<string, string>} vars @returns {Record<string, string>}
+ */
+export function loginEnv(a, vars) {
+  const { env } = agentEnv(vars);
+  const dirs = installDirsOf(a?.command);
+  const path = Object.keys(env).find((k) => k.toUpperCase() === "PATH") || "PATH";
+  if (dirs.length) env[path] = [env[path], ...dirs].filter(Boolean).join(delimiter);
+  return env;
+}
 // Open a visible console running the agent's sign-in so the user can follow the browser / code prompts; elsewhere the
-// line is returned for the user to run.
+// line is returned for the user to run. Cursor's sign-in runs Cursor's own build, whatever `agent` starts now.
 export function startAgentLogin(a) {
-  const how = loginLaunch(a, process.platform);
+  const argv = Array.isArray(a?.signIn) ? a.signIn.map(String) : [];
+  const own = argv.length ? ownBuild(argv[0]) : null;
+  const how = loginLaunch(a, process.platform, own ? [own.file, ...own.args, ...argv.slice(1)] : null);
   if (!how) throw new Error(`${a?.id || "agent"} has no login command`);
   if (!how.program) return { ok: false, command: how.line, note: `run this in a terminal yourself: ${how.line}` };
-  const child = spawn(how.program, how.args, { detached: true, stdio: "ignore", windowsHide: false, shell: false, env: agentEnv(how.vars).env });
+  const child = spawn(how.program, how.args, { detached: true, stdio: "ignore", windowsHide: false, shell: false, windowsVerbatimArguments: !!how.verbatim, env: loginEnv(a, how.vars) });
   child.on("error", () => {});
   child.unref();
   return { ok: true, command: how.line };

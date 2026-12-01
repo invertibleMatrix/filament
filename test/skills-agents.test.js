@@ -18,6 +18,13 @@ describe("who has which skills", () => {
     assert.deepEqual(agentSkillFolders({ acp: { command: "claude-agent-acp", home: resolve("/acct/work") } }, cwd)[0], resolve("/acct/work/skills"), "an added account reads its own folder");
     assert.deepEqual(agentSkillFolders({ type: "codex", acp: { command: "codex" } }, cwd), [resolve(process.env.CODEX_HOME || join(homedir(), ".codex"), "skills"), join(homedir(), ".agents", "skills"), join(cwd, ".agents", "skills")]);
     assert.deepEqual(agentSkillFolders({ type: "cursor-sdk" }, cwd), [join(homedir(), ".cursor", "skills"), join(cwd, ".cursor", "skills")]);
+    // (fails before: yes — t-grok-merge: Grok Build was no agent Filament knew, and was offered the skills it loads itself)
+    // Its home's folders, its own by GROK_HOME; a project's it loads only in a folder trusted in Grok Build itself.
+    assert.deepEqual(agentSkillFolders({ acp: { command: "grok" } }, cwd), [
+      resolve(process.env.GROK_HOME || join(homedir(), ".grok"), "skills"),
+      ...[".agents", ".claude", ".cursor"].map((d) => join(homedir(), d, "skills")),
+    ]);
+    assert.equal(agentSkillFolders({ acp: { command: "grok", home: resolve("/acct/grok") } }, cwd)[0], resolve("/acct/grok/skills"), "an added account reads its own folder");
     assert.deepEqual(agentSkillFolders({ acp: { command: "gemini" } }, cwd), [], "an agent whose folders Filament doesn't know keeps the whole list");
     assert.deepEqual(agentSkillFolders(null, cwd), []);
   });
