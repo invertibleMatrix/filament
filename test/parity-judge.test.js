@@ -27,11 +27,12 @@ const codex = traitsOf("codex");
 const marks = (r) => ({ ...r, traits: { ...r?.traits, "tools.upfrontByConfig": undefined } });
 const item = (/** @type {string} */ id) => /** @type {import("../src/core/parity/contract.js").ContractItem} */ (CONTRACT.find((i) => i.id === id));
 
-// (fails before: yes — GLM Agent had no row: nothing scored what its probed record makes Filament do)
-test("the seven agents, each named once, GLM Agent on the plain ACP agent's script; every boundary has a reading", () => {
-  assert.deepEqual(AGENTS.map((a) => a.id), ["native", "claude-code", "codex", "cursor", "antigravity", "glm", "acp"]);
-  assert.deepEqual(AGENTS.map((a) => scriptOf(a.id)), ["native", "claude-code", "codex", "cursor", "antigravity", "acp", "acp"]);
-  assert.ok(traitsOf("glm-acp-agent"), "GLM Agent's record is kept");
+// (fails before: yes — Grok Build, Copilot CLI and GLM Agent had no row: nothing scored what their probed records make
+// Filament do)
+test("the nine agents, each named once, Grok Build, Copilot CLI and GLM Agent on the plain ACP agent's script; every boundary has a reading", () => {
+  assert.deepEqual(AGENTS.map((a) => a.id), ["native", "claude-code", "codex", "cursor", "antigravity", "grok-build", "copilot", "glm", "acp"]);
+  assert.deepEqual(AGENTS.map((a) => scriptOf(a.id)), ["native", "claude-code", "codex", "cursor", "antigravity", "acp", "acp", "acp", "acp"]);
+  for (const a of AGENTS) if (a.traits) assert.ok(traitsOf(a.traits), `${a.name}'s record is kept`);
   for (const b of /** @type {(keyof typeof BOUNDARIES)[]} */ (Object.keys(BOUNDARIES))) {
     const r = readingOf(b, { native: true, record: null, event: "PostToolUse" });
     assert.ok(r.channel, b);

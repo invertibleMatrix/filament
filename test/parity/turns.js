@@ -133,7 +133,7 @@ const holdFile = (stage, agent, step) => join(stage.root, `${agent}-${step}.go`)
  */
 const holding = (stage, agent, step) =>
   ({ "claude-code": "~steerable", codex: "~steer", antigravity: `~agysteer ~agycall tasks ${JSON.stringify({ action: "show" })}`, cursor: "~steps", acp: `~waitfor ${holdFile(stage, agent, step)}` })[
-    /** @type {Exclude<AgentId, "native" | "glm">} */ (scriptOf(agent))
+    /** @type {Exclude<AgentId, "native" | "grok-build" | "copilot" | "glm">} */ (scriptOf(agent))
   ];
 /**
  * A held turn, once its prompt reached the agent: its run, to send words into, and what it left once it ends.

@@ -20,8 +20,8 @@ import { SENDER_NOT_SAID, trait } from "./traits.js";
 /**
  * The agents the harness plays: Filament's own loop, and each kind of coding agent it runs. `traits` names the agent's
  * records in test/fixtures/agent-traits (null: none kept, so its protocol's guarantees alone); `script` the agent whose
- * scripted session it runs, where its fake plays another's (`scriptOf`): GLM Agent takes any other ACP agent's, under its
- * own program's name, judged by its own records.
+ * scripted session it runs, where its fake plays another's (`scriptOf`): Grok Build, Copilot CLI and GLM Agent take any
+ * other ACP agent's, each under its own program's name, judged by its own records.
  * @type {ReadonlyArray<{ id: string, name: string, traits: string | null, script?: string }>}
  */
 export const AGENTS = Object.freeze([
@@ -30,6 +30,8 @@ export const AGENTS = Object.freeze([
   { id: "codex", name: "Codex", traits: "codex" },
   { id: "cursor", name: "Cursor's CLI", traits: "cursor" },
   { id: "antigravity", name: "Antigravity", traits: "antigravity-acp" },
+  { id: "grok-build", name: "Grok Build", traits: "grok-build", script: "acp" },
+  { id: "copilot", name: "Copilot CLI", traits: "github-copilot-cli", script: "acp" },
   { id: "glm", name: "GLM Agent", traits: "glm-acp-agent", script: "acp" },
   { id: "acp", name: "Any other ACP agent", traits: null },
 ]);

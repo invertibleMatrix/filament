@@ -215,7 +215,7 @@ export async function openStage() {
   // Claude's `~queue` calls (q1, q2, end), Codex's and Antigravity's next call (tick), Cursor's `~steps` (step), and
   // Cursor's and the ACP agents' `~mcpgate` call of Filament's tools (mcp).
   const gateOf = (/** @type {string} */ agent) => join(root, "gates", agent);
-  for (const a of ["claude-code", "codex", "cursor", "antigravity", "glm", "acp"]) mkdirSync(gateOf(a), { recursive: true });
+  for (const a of ["claude-code", "codex", "cursor", "antigravity", "grok-build", "copilot", "glm", "acp"]) mkdirSync(gateOf(a), { recursive: true });
   // The person's home stands in while the stage runs: its marketplace holds the plugin a chat turns on, and Claude Code's
   // account folder is its own (st1), so nothing of the stage reads the person's real ~/.claude.
   const home = join(root, "home");
@@ -266,6 +266,8 @@ export async function openStage() {
     codex: { model: "codex/gpt-5.5" },
     cursor: { model: "cursor/fake-a" },
     antigravity: { model: "agy/fake-a" },
+    "grok-build": { model: "grok/fake-a" },
+    copilot: { model: "copilot/fake-a" },
     glm: { model: "glm/fake-a" },
     acp: { model: "acp/fake-a" },
   });
@@ -274,7 +276,10 @@ export async function openStage() {
   const claudeProgram = programNamed(root, "claude-agent-acp");
   const cursorProgram = programNamed(root, "cursor-agent");
   const agyProgram = programNamed(root, "agy");
-  // GLM Agent's under its program's name, as its registry install runs it: the catalogue knows its probed traits by it.
+  // Grok Build's, Copilot CLI's and GLM Agent's under their programs' names, as their installs run them: the catalogue
+  // knows each one's probed traits by it.
+  const grokProgram = programNamed(root, "grok");
+  const copilotProgram = programNamed(root, "copilot");
   const glmProgram = programNamed(root, "glm-acp-agent");
   /** How far ahead the clock runs that what is still open for a chat's agent is weighed by (`stillOpenAhead`). */
   let ahead = 0;
@@ -310,13 +315,15 @@ export async function openStage() {
           { id: "codex", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_SEEN: seenOf("codex"), FAKE_CODEX_CALLS: join(root, "codex-calls.jsonl"), FAKE_CODEX_TICK_DIR: gateOf("codex"), FAKE_CODEX_SERVED: "1", ...clockOf("codex") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "cursor", name: "Cursor", type: "acp", acp: { command: cursorProgram, args: [], env: env("cursor", { FAKE_ACP_CURSOR: "1", FAKE_ACP_STEP_GATE: join(gateOf("cursor"), "step"), FAKE_ACP_MCP_GATE: join(gateOf("cursor"), "mcp"), ...capsOf("cursor"), ...clockOf("cursor") }), ...at } },
           { id: "agy", name: "Antigravity", type: "acp", acp: { command: agyProgram, args: [], env: env("antigravity", { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_TICK_DIR: gateOf("antigravity"), ...capsOf("antigravity-acp"), ...agyHooksOf(), ...clockOf("antigravity-acp") }), ...at } },
+          { id: "grok", name: "Grok Build", type: "acp", acp: { command: grokProgram, args: [], env: env("grok-build", { FAKE_ACP_TICK_DIR: gateOf("grok-build"), FAKE_ACP_MCP_GATE: join(gateOf("grok-build"), "mcp"), ...capsOf("grok-build"), ...clockOf("grok-build") }), ...at } },
+          { id: "copilot", name: "Copilot CLI", type: "acp", acp: { command: copilotProgram, args: [], env: env("copilot", { FAKE_ACP_TICK_DIR: gateOf("copilot"), FAKE_ACP_MCP_GATE: join(gateOf("copilot"), "mcp"), ...capsOf("github-copilot-cli"), ...clockOf("github-copilot-cli") }), ...at } },
           { id: "glm", name: "GLM Agent", type: "acp", acp: { command: glmProgram, args: [], env: env("glm", { FAKE_ACP_TICK_DIR: gateOf("glm"), FAKE_ACP_MCP_GATE: join(gateOf("glm"), "mcp"), ...capsOf("glm-acp-agent"), ...clockOf("glm-acp-agent") }), ...at } },
           { id: "acp", name: "Some agent", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: env("acp", { FAKE_ACP_TICK_DIR: gateOf("acp"), FAKE_ACP_MCP_GATE: join(gateOf("acp"), "mcp") }), ...at } },
           // `brain-plain` takes no tools, as some models a person runs the loop on: a turn on it is offered none.
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "brain-model": { input: 1, output: 1, contextTokens: 200000 }, "brain-plain": { input: 1, output: 1, contextTokens: 200000, tools: false } } },
         ];
         cfg.routes = [
-          ...["claude", "codex", "cursor", "agy", "glm", "acp"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
+          ...["claude", "codex", "cursor", "agy", "grok", "copilot", "glm", "acp"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
           { match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };

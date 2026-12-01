@@ -10,7 +10,7 @@
 // harness printed goes to a log beside the report.
 //
 //   node scripts/parity.mjs [--parts start,turns,midturn,memory,wakes,tools] [--agents native,claude-code,codex,cursor,
-//                           antigravity,glm,acp] [--from <results.json>] [--out <report.json>] [--record]
+//                           antigravity,grok-build,copilot,glm,acp] [--from <results.json>] [--out <report.json>] [--record]
 //
 // --parts and --agents run some alone: held to the baseline on the items they judged, with no score and no --record.
 // --from reads the results a run wrote, or a report this command wrote, instead of running the harness. --record writes
