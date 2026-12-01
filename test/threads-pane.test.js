@@ -3,14 +3,15 @@
 // of 12-02): its threads in words (lib/threads-pane.js) — Needs you, then Working, then Done, each thread's own under it,
 // an archived one left out —, each card's facts, its request answered in place with Allow once or Deny, its Archive where
 // nothing is left to merge; the pane on the stub document (panes/threads-pane.js); and the header's Threads button,
-// shown while the chat has threads and marked while one needs you (panes/pane-buttons.js), as the page wires it (app.js).
+// shown while the chat has threads and marked while one needs you (panes/pane-buttons.js), as the page wires it (app.js),
+// and the Agents tab's line on the same threads.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { readAsks } from "../src/ui/harness/desk-inbox.js";
 import {
-  ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, askShown, lastLetterFrom, mergedOf, nothingToMerge, threadCardFacts, threadsMark, threadsUnder,
+  ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, lastLetterFrom, mergedOf, nothingToMerge, threadCardFacts, threadsLine, threadsMark, threadsUnder,
 } from "../src/ui/harness/lib/threads-pane.js";
 import { runnerWords } from "../src/ui/harness/lib/thread-letters.js";
 import { refreshThreadsPane, renderThreadsPane, threadCardsHeard } from "../src/ui/harness/panes/threads-pane.js";
@@ -145,6 +146,18 @@ test("the Threads button's dot: the thread that needs you by its name, or how ma
   assert.equal(threadsMark([{ title: "Docs", state: "done" }, { title: "Tests", state: "works" }]), null);
   assert.equal(threadsMark([{ title: "Docs", state: "done" }, { title: "Tests", state: "needs" }]), "Tests needs you");
   assert.equal(threadsMark([{ title: "Docs", state: "needs" }, { title: "Tests", state: "needs" }]), "2 threads need you");
+});
+
+// (fails before: yes — the owner's of 12-02: the Agents tab said nothing of the threads the chat started; threadsLine did
+// not exist)
+test("the Agents tab's line on a chat's threads: how many, and how many need you; its tip says what it opens and names the one that waits; none while it has none", () => {
+  assert.equal(threadsLine([]), null);
+  assert.deepEqual(threadsLine([{ title: "Docs", state: "done" }]), { words: "This chat also has 1 thread", title: THREADS_LINE_OPENS });
+  assert.deepEqual(threadsLine([{ title: "Docs", state: "done" }, { title: "Tests", state: "needs" }, { title: "Pairing", state: "works" }]),
+    { words: "This chat also has 3 threads · 1 needs you", title: `${THREADS_LINE_OPENS}. Tests needs you` });
+  assert.deepEqual(threadsLine([{ title: "Docs", state: "needs" }, { title: "Tests", state: "needs" }, { title: "Pairing", state: "failed" }]),
+    { words: "This chat also has 3 threads · 2 need you", title: `${THREADS_LINE_OPENS}. 2 threads need you` });
+  assert.match(THREADS_LINE_OPENS, /^The Threads pane beside the chat/, "its tip says what it opens");
 });
 
 /** A promise and its two hands. */
@@ -472,4 +485,17 @@ test("the page wires the pane and its button: a chat-shown pane, painted with th
   assert.match(app, /!p\.byChat \|\| !!paneButtons\?\.offers\(p\.id\)/, "the command center offers it while its button shows");
   const bar = readFileSync("src/ui/harness/sidebar.js", "utf8");
   assert.match(bar, /\n    chatNow: \(chain\) => \{\n/);
+});
+
+// (fails before: yes — the owner's of 12-02: the page handed the Agents tab nothing of the chat's threads)
+test("the page hands the Agents tab the threads its Threads button counts, paints the tab again as they move, and the tab's line opens the Threads pane", () => {
+  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  const at = app.indexOf("\nfunction paintThreadsButton() {");
+  const paint = app.slice(at, app.indexOf("\n}\n", at) + 3);
+  assert.match(paint, /\n  const line = threadsLine\(under\.map\(\(t\) => now\(t\.id\)\)\);\n/, "the same threads the button counts, by the same chat's facts");
+  assert.match(paint, /\n  if \(lead !== threadsLineOn\.chain \|\| JSON\.stringify\(line\) !== JSON\.stringify\(threadsLineOn\.line\)\) \{\n    threadsLineOn = \{ chain: lead, line \};\n    views\.side\.paint\(\);\n  \}\n/,
+    "painted again where what it says moved, on the signals the button rides (`threadsSoon`): a thread started, archived, brought back, waiting");
+  assert.match(app, /\n    chatThreads: \(\) => \(threadsLineOn\.chain && threadsLineOn\.chain === String\(chatOf\(state\.currentId\)\?\.chainId \|\| ""\) \? threadsLineOn\.line : null\),\n/,
+    "the chat shown's alone: another chat's line never stands in it");
+  assert.match(app, /\n    openChatThreads: \(\) => rail\.openTab\("threads"\),\n/);
 });

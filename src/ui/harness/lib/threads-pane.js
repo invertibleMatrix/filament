@@ -5,7 +5,8 @@
 // each, with its maker's mark and name, the model it runs on and who runs it, its branch — merged, where it is —, its
 // state, the request it waits on you for or else its last letter, how many agents it runs, Open, and Archive for a done
 // one with nothing left to merge. The header's Threads button shows while the chat has threads, a dot on it while one
-// needs you. DOM-free: panes/threads-pane.js draws the cards, the page wires the button (app.js `paintThreadsButton`).
+// needs you, and the Agents tab points to them in a line (`threadsLine`). DOM-free: panes/threads-pane.js draws the
+// cards, the page wires the button and the line (app.js `paintThreadsButton`).
 import { makerOf } from "./makers.js";
 import { branchWords } from "./labels.js";
 import { letterNote, startedRowWords } from "./thread-letters.js";
@@ -207,4 +208,25 @@ export function threadsMark(cards) {
   const waiting = cards.filter((c) => c.state === "needs");
   if (!waiting.length) return null;
   return waiting.length === 1 ? `${waiting[0].title || "A thread"} needs you` : `${waiting.length} threads need you`;
+}
+
+/** What the Agents tab's line on a chat's threads opens, in its tooltip. */
+export const THREADS_LINE_OPENS = "The Threads pane beside the chat: a card for each thread, with its state and its last letter";
+
+/**
+ * The Agents tab's line on a chat's threads (the owner's of 12-02: threads stay chats of their own, and the tab that
+ * lists everyone working for the chat points to them): as many as the Threads button counts — those it started and
+ * theirs, so it says the chat "has" them —, and how many of them need you; its tooltip says what it opens and names the
+ * one that waits, as the button's dot does (`threadsMark`). Null while the chat has none.
+ * @param {readonly { title: string, state: ThreadState }[]} cards
+ * @returns {{ words: string, title: string } | null}
+ */
+export function threadsLine(cards) {
+  if (!cards.length) return null;
+  const waiting = cards.filter((c) => c.state === "needs").length;
+  const mark = threadsMark(cards);
+  return {
+    words: `This chat also has ${count(cards.length, "thread")}${waiting ? ` · ${waiting} ${waiting === 1 ? "needs" : "need"} you` : ""}`,
+    title: mark ? `${THREADS_LINE_OPENS}. ${mark}` : THREADS_LINE_OPENS,
+  };
 }

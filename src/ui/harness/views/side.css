@@ -105,6 +105,17 @@
   border: 0; border-radius: 7px; background: none; cursor: pointer; font: inherit; font-size: var(--text-ui-sm); font-weight: 550; color: var(--inst-label-2);
 }
 .sd-earlier:hover { background: var(--inst-btn); color: var(--inst-label); }
+/* The threads this chat started (lib/threads-pane.js `threadsLine`): a quiet line, no row, as each is a chat of its own;
+   pressed, it opens their Threads pane. */
+.sd-chat-threads {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; max-width: 100%; min-height: 26px; margin: 10px 4px 0; padding: 3px 8px;
+  border: 0; border-radius: 7px; background: none; cursor: pointer; text-align: left; font: inherit; font-size: var(--text-ui-sm); line-height: 1.4; color: var(--inst-label-2);
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.sd-chat-threads:hover { background: var(--inst-btn); color: var(--inst-label); }
+.sd-chat-threads-ic { flex: none; display: inline-flex; color: var(--inst-label-3); }
+.sd-chat-threads-ic svg { width: 13px; height: 13px; }
+.sd-chat-threads-words { min-width: 0; }
 
 /* ---- the gear's sheet (the owner's of 11-05), centred: whom the main agent may ask, who runs on what, then the seat
    (U12-D5): the chip, and a meter of what is in use of it ---- */

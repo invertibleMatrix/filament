@@ -217,6 +217,54 @@ describe("the Agents tab: the list and the pane", () => {
     assert.deepEqual(rows.at(-1), ["radio", "Teams", false]);
     assert.equal(menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Bug Hunter: find bugs in the parser").desc, "on the side · its lead asks you");
   });
+
+  // (fails before: yes — the owner's of 12-02: threads stay chats of their own, and the tab that lists everyone working
+  // for the chat said nothing of the threads its agent started)
+  test("the threads this chat started: a quiet line under the list's words while nobody works here, at the foot after the rows otherwise; pressed, it opens the Threads pane; it follows the page's count and goes with the last thread", () => {
+    const TIP = "The Threads pane beside the chat: a card for each thread, with its state and its last letter";
+    /** @type {{ words: string, title: string } | null} */
+    let line = { words: "This chat also has 3 threads · 1 needs you", title: `${TIP}. Tests needs you` };
+    /** @type {any[]} */
+    let rows = [];
+    /** @type {string[]} */
+    const opened = [];
+    const { view, chat, el, menus } = viewOf({ rows: () => rows, chatThreads: () => line, openChatThreads: () => void opened.push("threads") });
+    /** The list's parts in order: a row by its id, else by its class. */
+    const parts = () => one(el, "sd-groups").kids.map((/** @type {any} */ k) => k.attrs?.["data-id"] || k.attrs?.class);
+    view.paint(chat);
+    assert.deepEqual(parts(), ["sd-none", "sd-chat-threads", TEAM_HOME], "nobody at work here: under the list's words, before the rows at its foot");
+    const pointer = one(el, "sd-chat-threads");
+    assert.deepEqual([pointer.tag, pointer.attrs.type, textOf(pointer), pointer.attrs.title], ["button", "button", "This chat also has 3 threads · 1 needs you", `${TIP}. Tests needs you`],
+      "a line, keyboard-reachable, its tip saying what it opens");
+    pointer.dispatch("click");
+    assert.deepEqual(opened, ["threads"]);
+
+    rows = [agentRow("a1")];
+    line = { words: "This chat also has 4 threads", title: TIP };
+    view.paint(chat);
+    assert.deepEqual(parts(), ["sd-group is-done", "a1", TEAM_HOME, "sd-chat-threads"], "after the rows, the Teams row too");
+    assert.equal(one(el, "sd-chat-threads"), pointer, "the same line, drawn again in place");
+    assert.deepEqual([textOf(pointer), pointer.attrs.title], ["This chat also has 4 threads", TIP]);
+    // Narrow, the list's menu ends with it.
+    one(el, "sd-threads").dispatch("click");
+    assert.deepEqual(menuRows(menus.at(-1)).slice(-2), [["separator", ""], ["item", "This chat also has 4 threads"]]);
+    assert.equal(menus.at(-1).items.at(-1).desc, TIP);
+    menus.at(-1).items.at(-1).onClick();
+    assert.deepEqual(opened, ["threads", "threads"]);
+
+    line = null;
+    view.paint(chat);
+    assert.deepEqual(parts(), ["sd-group is-done", "a1", TEAM_HOME], "its last thread gone, archived or detached: no line");
+    one(el, "sd-threads").dispatch("click");
+    assert.deepEqual(menuRows(menus.at(-1)).at(-1), ["radio", "Teams", false]);
+  });
+
+  // (fails before: no — a host that opens no Threads pane is offered no line, which it never was)
+  test("a host that opens no Threads pane draws no line, whatever it counts", () => {
+    const { view, chat, el } = viewOf({ chatThreads: () => ({ words: "This chat also has 1 thread", title: "" }) });
+    view.paint(chat);
+    assert.equal(one(el, "sd-chat-threads"), undefined);
+  });
 });
 
 describe("a team on the side, alone in its row's pane", () => {

@@ -75,7 +75,7 @@ import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, sho
 import { agentsMark } from "./panes/agents-band.js";
 import { renderOutputs, refreshOutputs } from "./panes/outputs.js";
 import { renderThreadsPane, refreshThreadsPane, threadCardsHeard } from "./panes/threads-pane.js";
-import { threadsMark, threadsUnder } from "./lib/threads-pane.js";
+import { threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
 import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
@@ -675,6 +675,12 @@ function threadArchived(chain) {
 }
 /** A paint of the Threads button asked for, made once for each run of asks (`threadsSoon`). */
 let threadsAsked = false;
+/**
+ * The Agents tab's line on the chat's threads (lib/threads-pane.js `threadsLine`), for the chat the Threads button last
+ * counted them in: the tab reads it at each paint (`chatThreads`), and paints again as it moves.
+ * @type {{ chain: string, line: { words: string, title: string } | null }}
+ */
+let threadsLineOn = { chain: "", line: null };
 /** The Threads button painted once Now's moves, the chat's paint and the list's arrival have settled. */
 function threadsSoon() {
   if (threadsAsked) return;
@@ -685,6 +691,7 @@ function threadsSoon() {
  * The header's Threads button (the owner's answer of 12-02): shown while the chat shown has threads — every one its
  * agent started and theirs, an archived one not (lib/threads-pane.js `threadsUnder`) —, and a dot on it, and on the
  * pane's tab, while one needs you, in words that name it (`threadsMark`); the pane drawn again in place where it shows.
+ * The Agents tab points to the same threads in a line (`threadsLine`), painted again where what it says moved.
  */
 function paintThreadsButton() {
   threadsAsked = false;
@@ -697,6 +704,11 @@ function paintThreadsButton() {
   paneButtons?.mark("threads", words);
   rail.mark("threads", words);
   rail.refreshTab("threads");
+  const line = threadsLine(under.map((t) => now(t.id)));
+  if (lead !== threadsLineOn.chain || JSON.stringify(line) !== JSON.stringify(threadsLineOn.line)) {
+    threadsLineOn = { chain: lead, line };
+    views.side.paint();
+  }
 }
 /** What the Files pane reads beside the host's context: Add to chat, which writes the file's `@path` into the message box. @param {any} ctx */
 function filesCtx(ctx) {
@@ -3361,6 +3373,9 @@ const views = createViews({
     agentsOwn: () => agentsOwnOf(sessionChat()).length > 0,
     resetAgents: () => void resetChatAgents(),
     openLibrary: () => { location.hash = routeFor("library", { page: "agents" }); },
+    // The threads the chat started, as its Threads button counts them (`paintThreadsButton`): the chat shown's alone.
+    chatThreads: () => (threadsLineOn.chain && threadsLineOn.chain === String(chatOf(state.currentId)?.chainId || "") ? threadsLineOn.line : null),
+    openChatThreads: () => rail.openTab("threads"),
     held: heldAsks,
     toast,
     offered: { seen: () => store.get(SIDE_OFFERED) === "on", mark: () => store.set(SIDE_OFFERED, "on") },

@@ -6915,9 +6915,11 @@ is a **thread**; a team is a row with its workers under it.
   work, stopped before it finished, what it found and whether your agent has it); a worker's line opens its
   thread, or a team on the side's board. Pressed, a team's row shows its pane: the team in charge's (see *Teams*),
   with the composer under it, or a team on the side's board or card alone. At the list's foot, **Teams** — *Put one
-  in charge of this chat, or send one on the side* — opens what a team is and every team. In a narrow window the
-  list folds into a menu in the bar over the thread. With nobody yet, the list says *Nobody works for this chat
-  yet*, and what Start… does.
+  in charge of this chat, or send one on the side* — opens what a team is and every team. Where your agent started
+  threads, a quiet line under the list, *This chat also has 3 threads · 1 needs you* (its threads' own among them),
+  opens the Threads pane: a thread is a chat of its own, not a row here (see *Threads*). In a narrow window the list
+  folds into a menu in the bar over the thread. With nobody yet, the list says *Nobody works for this chat yet*, and
+  what Start… does.
 - **Delete, for cleanup.** Right-click a row, or press **Delete** on it, and its menu holds one red item. **Delete
   thread…** takes an agent's thread off the chat: what it was asked and what it answered, a report kept aside for you,
   and its changes not yet applied (the confirm counts them). **Delete team chat…** takes a team on the side off, with
@@ -7756,7 +7758,8 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   your chat's folder, or a branch with no commits of its own — has **Archive**, which archives that thread alone and
   takes it off the pane. An answer from a window that only follows the thread, because it is written in another, is
   refused, and the card says why. The pane's foot says *Threads run with this chat's permissions and write here as
-  letters. Archiving this chat asks whether to archive them too.*
+  letters. Archiving this chat asks whether to archive them too.* The chat's Agents tab points here too, in a line
+  under its list that counts the same threads.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool. Deleting a thread takes its link with it.
 

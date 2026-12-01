@@ -4,7 +4,8 @@
 // one): every agent that works for the session, in one place, and every team — the one in charge of the chat in a
 // part of its own on top, each on its side by what it needs of you and among that part's agents by when it began (the
 // owner's 10-24) — a row with its crew under it, whose pane is the
-// team's board or card (views/team.js, `io.teams`); a Teams row at the list's foot opens what a team is and each one. On the left the session's agents by what they need of you (U12-D3) — Needs you, Working, Done, the older done
+// team's board or card (views/team.js, `io.teams`); a Teams row at the list's foot opens what a team is and each one,
+// and a line under the list the Threads pane, where the chat has threads (chats of their own). On the left the session's agents by what they need of you (U12-D3) — Needs you, Working, Done, the older done
 // under Earlier — each a row: its card's face (U12-D4), its name and a tag of who started it (U12-D2), what it was
 // asked, the one fact that matters now — while it works, the call it is in — its cost and time; with none yet, what a
 // new thread is. The gear beside the list's title opens this chat's own settings for its agents over Library's (the
@@ -126,6 +127,8 @@ import {
  *   lastPicks?: (team: string) => import("../lib/brief.js").Picks | null,
  *   seats?: () => string[],
  *   onPane?: (id: string) => void,
+ *   chatThreads?: () => { words: string, title: string } | null,
+ *   openChatThreads?: () => void,
  *   now?: () => number,
  * }} SideIO  `rows`: the open session's agents; `own`: its coding agents' own agents, rows to read; `cards`, `starts`:
  *   your saved agents and the starts' rows;
@@ -148,7 +151,9 @@ import {
  *   the defaults are; `teams`: the teams' rows and their pane; `teamsList`: the teams Start… offers in its Who;
  *   `brief`: a team's Brief opened, filled with its way and the box's words — Send there starts it; `runsOn`: what a
  *   team would run on now, as its Brief asks; `lastPicks`: its Brief's picks of its last run in this browser; `seats`:
- *   this chat's models for agents, in order; `onPane`: the pane changed to another row's
+ *   this chat's models for agents, in order; `onPane`: the pane changed to another row's; `chatThreads`: the line on the
+ *   threads the open chat started, chats of their own (lib/threads-pane.js `threadsLine`), null while it has none;
+ *   `openChatThreads`: their Threads pane opened beside the chat
  */
 
 const TITLE = "Start…";
@@ -587,11 +592,18 @@ export function createSideView(io, o = {}) {
    */
   const wordsOf = (r, t) => (isGuest(r) ? guestRow(r, t) : sideRow(r, t));
 
-  /** The list as a menu, where the window has no room for the column. @param {any} anchor */
+  /**
+   * The line on the threads this chat started (the owner's of 12-02): they are chats of their own, each with its
+   * transcript, folder and branch, listed in the Threads pane, which the line opens. Null while it has none, or where
+   * nothing opens that pane.
+   */
+  const chatThreadsLine = () => (io.openChatThreads ? io.chatThreads?.() || null : null);
+  /** The list as a menu, where the window has no room for the column; the line on the chat's threads at its foot. @param {any} anchor */
   function openThreads(anchor) {
     const st = stateOf(chat);
     const t = now();
     const work = io.teams?.work?.() || null;
+    const started = chatThreadsLine();
     openMenu([
       { label: "Start…", icon: "plus", onClick: () => fresh() },
       ...groups().flatMap((g) => [{ type: "label", label: g.title },
@@ -607,6 +619,7 @@ export function createSideView(io, o = {}) {
       ...(io.teams?.home() ? [{ type: "separator" }, { type: "radio", label: "Teams", icon: "users", desc: TEAMS_ROW, checked: st.open === TEAM_HOME, onClick: () => open(TEAM_HOME) }] : []),
       ...(io.teams?.flows?.() ? [{ type: "radio", label: "Flows", icon: "waypoints", desc: flowsRow(), checked: st.open === FLOW_HOME, onClick: () => open(FLOW_HOME) }] : []),
       ...(work ? [{ type: "radio", label: WORK_ROW, icon: "waypoints", desc: work, checked: st.open === WORK_ITEM, onClick: () => open(WORK_ITEM) }] : []),
+      ...(started ? [{ type: "separator" }, { label: started.words, icon: "messagesSquare", desc: started.title, onClick: () => io.openChatThreads?.() }] : []),
     ], { anchor, width: 360 });
   }
   /**
@@ -1056,8 +1069,17 @@ export function createSideView(io, o = {}) {
       : null;
     const feet = [...(workEl ? [workEl] : []), ...(homeEl ? [homeEl] : []), ...(flowsEl ? [flowsEl] : [])];
     const footWords = () => (st.open === TEAM_HOME ? "Teams" : st.open === FLOW_HOME ? "Flows" : st.open === WORK_ITEM ? WORK_ROW : "");
+    // The threads this chat started, in a quiet line that opens their pane: no row, as each is a chat of its own.
+    const started = chatThreadsLine();
+    const startedEl = started
+      ? keepNode("chat threads", "button", { class: "sd-chat-threads", type: "button", title: started.title }, () => io.openChatThreads?.(), [started.words], () => [
+          mk("span", { class: "sd-chat-threads-ic", html: ICONS.messagesSquare }),
+          mk("span", { class: "sd-chat-threads-words" }, started.words),
+        ])
+      : null;
     if (!all.some((g) => g.entries.length)) {
-      place(ui.groups, [mk("p", { class: "sd-none" }, NO_THREADS), ...feet]);
+      // With nobody at work here, it stands under the list's words, before the rows at its foot.
+      place(ui.groups, [mk("p", { class: "sd-none" }, NO_THREADS), ...(startedEl ? [startedEl] : []), ...feet]);
       letGoUndrawn();
       ui.threadsWords.replaceChildren(footWords() || "Start…");
       return;
@@ -1081,7 +1103,7 @@ export function createSideView(io, o = {}) {
         ...entries.flatMap((e) => ("item" in e ? teamEl(e.item) : [rowEl(e.row)])),
         ...(toggle ? [toggle] : []),
       ];
-    }), ...feet]));
+    }), ...feet, ...(startedEl ? [startedEl] : [])]));
     letGoUndrawn();
     const openItem = isTeamItem(st.open) ? all.flatMap((g) => g.items).find((x) => x.id === st.open) : null;
     const openRow = st.open && !openItem ? [...io.rows(), ...io.own()].find((r) => r.id === st.open) : null;
