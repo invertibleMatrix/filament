@@ -13,6 +13,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { AGENT_CATALOGUE, KNOWN_AGENTS, agentHomeVar, agentKey, agentUpstream, confirmedOf, entryOf, installCommand } from "../src/core/catalogues.js";
+import { TOOLS_OFF_WORDS } from "../src/core/tools-off.js";
+import { UPDATE_HEAD } from "../src/adapters/agents/context.js";
 import { commandExists, installDirsOf, resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { loginEnv } from "../src/adapters/agents/acp/detect.js";
 import { readModelUsage, readUsage, turnUsage } from "../src/adapters/agents/acp/updates.js";
@@ -20,7 +22,7 @@ import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { GROK_ASK_ANSWER, GROK_ASK_PATH, grokAskAddress, grokAskFiles, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "../src/adapters/agents/acp/grok-ask.js";
 import { askedWhat, loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { grokShell } from "../src/adapters/agents/acp/grok-shell.js";
-import { heldCall } from "../src/adapters/agents/acp/held-calls.js";
+import { grokOffNamed, heldCall } from "../src/adapters/agents/acp/held-calls.js";
 import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
 import { POWERSHELL, callShell } from "../src/adapters/tools/shell.js";
 import { FILAMENT_FOLDER_WORDS, createAgentPermits } from "../src/app/agent-permits.js";
@@ -508,7 +510,7 @@ test("a Grok Build command in any shell it may run in meets every guard by its w
 // its web search, timers, feedback and its own config's MCP servers were asked about as any tool's)
 test("Grok Build's own sub-agents are refused where Filament's agent tool or a sub-agent's run stands in for them; what reaches past its folder, in another machine's agents' chat", () => {
   const grok = { type: "acp", acp: { command: "grok" } };
-  const none = { sub: false, launch: false, agentsChat: false };
+  const none = { sub: false, launch: false, agentsChat: false, wakes: false };
   const at = (/** @type {any} */ tc, /** @type {Partial<typeof none>} */ situ) => heldCall(grok, tc, loopCalls(tc, "grok-build"), { ...none, ...situ });
   const workflow = grokAsk("workflow", "other", { variant: "Workflow", source: { type: "inline" } }, "Workflow");
   for (const tc of [GROK_OWN.spawn, workflow]) {
@@ -530,9 +532,52 @@ test("Grok Build's own sub-agents are refused where Filament's agent tool or a s
   // question in a sub-agent's session, as Claude Code's is opened without its own; anywhere else it is asked.
   assert.equal(at(GROK_OWN.ask, { sub: true })?.text, "Not run: you are a sub-agent, and nobody can answer a question mid-task. Decide what you can, and put the open question in your report.");
   assert.equal(at(GROK_OWN.ask, { launch: true, agentsChat: true }), null);
-  // Its reads and its list of timers anywhere, and another agent's call of a tool so named: never.
+  // Its reads anywhere, its list of timers where come_back stands in for none, and another agent's call of a tool so
+  // named: never.
   for (const tc of [GROK_OWN.read, GROK_OWN.list, GROK_OWN.schedules]) assert.equal(at(tc, { sub: true, launch: true, agentsChat: true }), null, tc.title);
   assert.equal(heldCall({ type: "acp", acp: { command: "claude-agent-acp" } }, GROK_OWN.spawn, loopCalls(GROK_OWN.spawn, "x"), { sub: true, launch: true, agentsChat: true }), null);
+  // (fails before: yes — the review of t-grok-held-for: its own timers stood beside Filament's come_back, and a
+  // sub-agent's set ones nothing waits for) Its timers whole where come_back stands in, as Claude Code's are held back.
+  for (const tc of [GROK_OWN.schedule, GROK_OWN.unschedule, GROK_OWN.schedules]) {
+    assert.equal(at(tc, { launch: true }), null, `${tc.title}: no come_back, its own stay`);
+    assert.equal(at(tc, { launch: true, wakes: true })?.text, "Not run: your own timers are off in this session. Filament's `come_back` brings you back to this chat later: call it directly, by its own name.");
+    assert.equal(at(tc, { sub: true, wakes: true })?.text, "Not run: set no timer of your own — your run ends with your report, and nothing of Filament's waits for it to fire.");
+  }
+});
+
+// (fails before: yes — the review of t-grok-ask: its question reached the person with ask switched off, and its own
+// tools of every kind ran whatever the person switched off)
+test("Grok Build's own tool of a kind the person switched off is refused at its call in the words Filament's own hand's are, and named as not offered; its inner steps never", () => {
+  const grok = { type: "acp", acp: { command: "grok" } };
+  const none = { sub: false, launch: false, agentsChat: false };
+  /** @param {any} tc @param {string[]} off @param {string | null} [shell] */
+  const at = (tc, off, shell = "powershell") => heldCall(grok, tc, loopCalls(tc, "grok-build", "win32", null, [], /** @type {any} */ (shell)), { ...none, off, shell });
+  const write = grokAsk("write", "edit", { variant: "Write", file_path: "C:/w/a.txt", content: "x" }, "Write `C:/w/a.txt`");
+  const edit = grokAsk("search_replace", "edit", { variant: "SearchReplace", file_path: "C:/w/a.txt", old_string: "a", new_string: "b" }, "Edit `C:/w/a.txt`");
+  const command = grokAsk("run_terminal_command", "execute", { variant: "RunTerminalCommand", command: "echo hi" }, "`echo hi`");
+  const background = grokAsk("run_terminal_command", "execute", { variant: "RunTerminalCommand", command: "npm run dev", is_background: true }, "`npm run dev`");
+  for (const [sw, tc] of /** @type {[string, any][]} */ ([["read", GROK_OWN.read], ["write", write], ["edit", edit], ["grep", GROK_OWN.grep], ["glob", GROK_OWN.list], ["ask", GROK_OWN.ask], ["plan", GROK_OWN.todo], ["web_search", GROK_OWN.web]])) {
+    const tool = tc._meta["x.ai/tool"].name;
+    assert.deepEqual(at(tc, [sw]), { tool, why: `the person switched ${sw} off for this chat`, text: `Not run: ${tool} is not offered in this session — the developer switched it off for this chat. Carry on without it.` }, sw);
+    assert.equal(at(tc, []), null, `${sw} on: to the switch as before`);
+  }
+  // Its commands by the shell that runs them, as the switch reads them; in the background by that switch too.
+  assert.ok(at(command, ["powershell"]));
+  assert.equal(at(command, ["bash"]), null, "PowerShell runs them");
+  assert.ok(at(command, ["bash"], "git-bash"));
+  // (fails before: yes — the review of this change: a shell that may be any, which the switch reads as either, went by bash's alone)
+  assert.ok(at(command, ["powershell"], null) && at(command, ["bash"], null), "a shell that may be any: either switch");
+  assert.deepEqual(grokOffNamed(["powershell"], null), ["run_terminal_command", "monitor"]);
+  assert.equal(at(command, ["bash_background"]), null, "in the foreground");
+  assert.equal(at(background, ["bash_background"])?.text, "Not run: commands in the background are not offered in this session — the developer switched them off for this chat. Run the command in the foreground, or carry on without it.");
+  assert.ok(at(GROK_OWN.monitor, ["bash_background"]), "its monitor runs in the background");
+  // Its plan mode, its search of its tools' catalogue and its timers' list: no switch's.
+  for (const tc of [GROK_OWN.enterPlan, GROK_OWN.searchTools, GROK_OWN.schedules, GROK_OWN.output, GROK_OWN.kill]) assert.equal(at(tc, ["plan", "bash", "powershell", "bash_background"]), null, tc.title);
+  // Its standing words name what is refused at every call, and its commands' background apart.
+  assert.deepEqual(grokOffNamed(["ask", "web_search", "read"], "powershell"), ["ask_user_question", "web_search", "read_file"]);
+  assert.deepEqual(grokOffNamed(["powershell"], "powershell"), ["run_terminal_command", "monitor"]);
+  assert.deepEqual(grokOffNamed(["bash_background"], "powershell"), ["monitor", "run_terminal_command's is_background (its background commands)"]);
+  assert.deepEqual(grokOffNamed(["web_fetch", "bash"], "powershell"), [], "none of its own a switch stands for");
 });
 
 // (fails before: yes — its listing and its other inner steps were refused in Read-only and asked in Edit mode)
@@ -836,8 +881,9 @@ describe("a chat on Grok Build", () => {
 describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agent's, and another machine's agents'", () => {
   const root = mkdtempSync(join(tmpdir(), "filament-grok-held-"));
   const projDir = join(root, "project");
-  // What Filament's Grok Build was prompted with, in order.
+  // What Filament's Grok Build was prompted with, in order; what it asked of Filament and how it opened its sessions.
   const prompts = join(root, "prompts.jsonl");
+  const calls = join(root, "calls.jsonl");
   let agentsDevice = "";
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
@@ -853,9 +899,14 @@ describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agen
         const minted = /** @type {any} */ (devices.mintAgents(full.device.id));
         devices.grant(minted.device.id, { codingAgents: true });
         agentsDevice = minted.device.id;
-        const env = { FAKE_ACP_GROK: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_LOG: prompts };
-        cfg.upstreams = [{ id: "grokcli", name: "Grok Build", type: "acp", acp: { command: grok, args: [], cwdDefault: projDir, permissions: "allow-all", hints: false, env } }];
-        cfg.routes = [{ match: "grokcli/*", upstream: "grokcli", upstreamModel: "{1}", enabled: true }];
+        const env = { FAKE_ACP_GROK: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_LOG: prompts, FAKE_ACP_CALLS: calls };
+        const acp = { command: grok, args: [], cwdDefault: projDir, permissions: "allow-all", hints: false };
+        // `grokfails`: one whose every hook of Filament's fails, its calls left to Grok's own rules.
+        cfg.upstreams = [
+          { id: "grokcli", name: "Grok Build", type: "acp", acp: { ...acp, env } },
+          { id: "grokfails", name: "Grok Build", type: "acp", acp: { ...acp, env: { ...env, FAKE_ACP_GROK_HOOK_FAILS: "1" } } },
+        ];
+        cfg.routes = ["grokcli", "grokfails"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
         cfg.memory.autopilot = { enabled: false };
         cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
@@ -867,9 +918,12 @@ describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agen
     await removeDirs(root);
   });
   const MODEL = "grokcli/grok-4.6";
-  /** A new chat on Grok Build; `device`: another machine's agents' device started it. @param {string} [device] */
-  const newChat = async (device) => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: MODEL, preset: "plain", settings: { loop: { permissions: "edit" } } } });
+  /**
+   * A new chat on Grok Build; `device`: another machine's agents' device started it; `loop`: its own loop settings.
+   * @param {string} [device] @param {Record<string, unknown>} [loop] @param {string} [model]
+   */
+  const newChat = async (device, loop = {}, model = MODEL) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { loop: { permissions: "edit", ...loop } } } });
     assert.equal(r.status, 200, await r.clone().text());
     const id = String((await r.json()).id);
     // As http/admin/sessions.js marks a chat another machine's agents' device started.
@@ -877,7 +931,8 @@ describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agen
     return id;
   };
   /**
-   * A harness turn in chat `id`: what it said, the notes on its record, and what Grok Build was prompted with for it.
+   * A harness turn in chat `id`: what it said, the notes on its record, and what Grok Build was prompted with for it —
+   * the words of each prompt, and each whole with the context ahead of them (`whole`).
    * @param {string} id @param {string} content
    */
   const turn = async (id, content) => {
@@ -889,7 +944,8 @@ describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agen
       .map(({ data }) => data.delta?.text ?? "")
       .join("");
     const rec = await shim.record(String(res.headers.get("x-filament-request-id")));
-    return { said, notes: /** @type {string[]} */ (rec.changes || []), prompted: lines(prompts).slice(from).map((p) => String(p.text)) };
+    const sent = lines(prompts).slice(from);
+    return { said, notes: /** @type {string[]} */ (rec.changes || []), prompted: sent.map((p) => String(p.text)), whole: sent.map((p) => String(p.prompt ?? p.text)) };
   };
   const spawn = `~grokcall spawn_subagent {"prompt": "Look around.", "description": "Looks"}`;
   const web = `~grokcall web_search {"query": "filament"}`;
@@ -928,5 +984,50 @@ describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agen
     assert.equal(t.prompted.length, 2, t.prompted.join("\n----\n"));
     assert.ok(t.prompted[1].includes("Not run: this is another machine's agents' chat, which reaches nothing past its folder into what is the person's own here"), t.prompted[1]);
     assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to ") && n.endsWith(" — refused: another machine's agents' chat reaches nothing of the person's past its folder")), t.notes.join("\n"));
+  });
+
+  // (fails before: yes — the review of t-grok-ask: its question reached the person with ask switched off, and its web
+  // search ran with web_search off, neither named as not offered)
+  test("a chat whose person switched ask and web_search off refuses Grok Build's question and web search at its ask, its model told so, and names them as not offered", async () => {
+    const id = await newChat(undefined, { tools: { ask: false, web_search: false } });
+    const t = await turn(id, web);
+    assert.match(t.said, /grokcall: web_search refused/);
+    assert.ok(t.whole[0].includes(`${TOOLS_OFF_WORDS} ask_user_question, web_search.`), t.whole[0]);
+    assert.equal(t.prompted.length, 2, t.prompted.join("\n----\n"));
+    assert.ok(t.prompted[1].includes("Not run: web_search is not offered in this session — the developer switched it off for this chat. Carry on without it."), t.prompted[1]);
+    assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to ") && n.endsWith(" — refused: the person switched web_search off for this chat")), t.notes.join("\n"));
+    const q = { questions: [{ question: "Which one?", options: [{ label: "A", description: "" }, { label: "B", description: "" }] }] };
+    const a = await turn(id, `~grokcall ask_user_question ${JSON.stringify(q)}`);
+    assert.match(a.said, /grokcall: ask_user_question refused/);
+    assert.ok(a.prompted[1]?.includes("Not run: ask_user_question is not offered in this session — the developer switched it off for this chat. Carry on without it."), a.prompted.join("\n----\n"));
+  });
+
+  // (fails before: yes — a switch flipped mid-chat held nothing of Grok's own back, and nothing told its model)
+  test("ask switched off mid-chat: no question, the session stays as it was opened, Grok's question named ahead of the next prompt and refused at its ask", async () => {
+    const id = await newChat();
+    assert.match((await turn(id, web)).said, /grokcall: web_search ran/);
+    const opened = lines(calls).filter((c) => /^session\/(new|load|resume)$/.test(String(c.method))).length;
+    const patched = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { ask: false } } } } });
+    assert.equal(patched.status, 200, await patched.clone().text());
+    const q = { questions: [{ question: "Which one?", options: [{ label: "A", description: "" }, { label: "B", description: "" }] }] };
+    const a = await turn(id, `~grokcall ask_user_question ${JSON.stringify(q)}`);
+    assert.match(a.said, /grokcall: ask_user_question refused/);
+    assert.equal(lines(calls).filter((c) => /^session\/(new|load|resume)$/.test(String(c.method))).length, opened, "the session stays as it was opened");
+    assert.ok(a.whole[0].includes(UPDATE_HEAD) && a.whole[0].includes(`${TOOLS_OFF_WORDS} ask_user_question.`), a.whole[0].slice(0, 2000));
+  });
+
+  // (fails before: yes — the review of t-grok-held-for: where Filament's hook failed, Grok ran its question by its own
+  // rules, and it reached the person with ask switched off)
+  test("its question run unasked where Filament's hook failed is refused with ask switched off, in the refusal's words", async () => {
+    const id = await newChat(undefined, { tools: { ask: false } }, "grokfails/grok-4.6");
+    const from = lines(calls).length;
+    const q = { questions: [{ question: "Which one?", options: [{ label: "A", description: "" }, { label: "B", description: "" }] }] };
+    const t = await turn(id, `~grokcall ask_user_question ${JSON.stringify(q)}`);
+    assert.match(t.said, /grokcall: ask_user_question ran unasked/);
+    assert.deepEqual(
+      lines(calls).slice(from).filter((c) => c.method === "grokask").map((c) => c.error?.message),
+      ["Not run: ask_user_question is not offered in this session — the developer switched it off for this chat. Carry on without it."],
+    );
+    assert.ok(t.notes.includes("permission: Grok Build asked its question unasked by Filament's hook — refused: the person switched ask off for this chat"), t.notes.join("\n"));
   });
 });

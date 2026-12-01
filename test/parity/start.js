@@ -10,7 +10,7 @@ import { instructionsReach } from "../../src/core/parity/harness.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { FIXTURES } from "../helpers/app.js";
 import { PLANTED, brainSays } from "./stage.js";
-import { TOOL_PROBES, heldByConfig } from "./tools.js";
+import { REFUSED_AT_CALL, TOOL_PROBES, heldByConfig, refusedAtCall, splitRefused } from "./tools.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Probe} Probe */
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
@@ -202,6 +202,8 @@ export const probes = (stage) => ({
       const own = [];
       /** The kinds standing that a probe saw no config of the agent's hold back (`tools.held.<kind>` false). @type {string[]} */
       const unheld = [];
+      // Those Filament refuses at each call of a sub-agent's, its program taking no switch that leaves them out (Grok Build's).
+      const refused = refusedAtCall(ctx, o, true);
       for (const [kind, claude] of /** @type {[string, string[]][]} */ ([["ask", ["AskUserQuestion"]], ["checklist", ["TodoWrite"]], ["subagents", ["Agent", "Task"]]])) {
         const has = trait(ctx.record, `tools.own.${kind}`);
         // A kind a probe saw it has no tool of is none left standing.
@@ -217,7 +219,8 @@ export const probes = (stage) => ({
         if (!Array.isArray(has)) own.push(`${kind} (unprobed)`);
         else own.push(...has);
       }
-      const why = `none of Filament's; its own stand: ${own.join(", ")}${unheld.length ? `: a probe saw no config of ${of(ctx)}'s hold back its own ${unheld.join(", ")}` : ""}`;
+      const { stand, at } = splitRefused(own, refused);
+      const why = `none of Filament's; ${[stand.length ? `its own stand: ${stand.join(", ")}` : "", at.length ? `its own ${REFUSED_AT_CALL}: ${at.join(", ")}` : ""].filter(Boolean).join("; ")}${unheld.length ? `: a probe saw no config of ${of(ctx)}'s hold back its own ${unheld.join(", ")}` : ""}`;
       return { met: !own.length, why: own.length ? why : "none of Filament's, and its own held back" };
     },
   },

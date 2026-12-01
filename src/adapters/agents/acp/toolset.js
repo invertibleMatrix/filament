@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentArgs, agentKey, agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
 import { agentSkills } from "./agent-skills.js";
-import { refusesAtCall } from "./held-calls.js";
+import { grokOffNamed, refusesAtCall } from "./held-calls.js";
 import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
@@ -972,12 +972,12 @@ export function planToolset({
     ? Object.fromEntries(/** @type {[string, string][]} */ ([((wantMcp && memoryWanted) || memoryWorks || fenced) && CLAUDE_OFF.memory, ((wantMcp && (teamWanted || launchWanted || subWanted)) || backgroundOff) && CLAUDE_OFF.background, ((wantMcp && artifactsWanted) || fenced) && CLAUDE_OFF.artifact].filter(Boolean)))
     : {};
   // What the session is opened without of what the person switched off, as the agent knows each (k13, SS-28): Claude
-  // Code's own held back and Filament's hands kept from its list (k18) — one name where they share it —, its background
-  // shells where its adapter takes their variable, and Filament's checklist where the task graph would bring it
-  // (agent-tools.js `keepsChecklist`).
+  // Code's own held back and Filament's hands kept from its list (k18) — one name where they share it —, Grok Build's
+  // own that Filament refuses at their call (held-calls.js `grokOffNamed`), its background shells where its adapter
+  // takes their variable, and Filament's checklist where the task graph would bring it (agent-tools.js `keepsChecklist`).
   const checklistOff = switchedOff.has("plan") && wantMcp && graphWanted && !subWanted && !reportWanted && !asksLeadWanted;
   const offNamed = [
-    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...handsOff]),
+    ...new Set([...heldOff.flatMap(([, tools]) => tools), ...(refusesAtCall(upstream) ? grokOffNamed([...switchedOff], proc.commandShell ?? null) : []), ...handsOff]),
     ...(backgroundOff && profile.sessionEnv && !switchedOff.has("bash") ? ["Bash's run_in_background (its background shells)"] : []),
     ...(checklistOff ? ["Filament's checklist"] : []),
   ];

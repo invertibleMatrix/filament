@@ -19,6 +19,7 @@ import { toolLimitsOf } from "../../src/core/tool-limits.js";
 import { resultRef } from "../../src/app/sessions/shapes.js";
 import { toolNameFor } from "../../src/adapters/tools/mcp-client.js";
 import { CLAUDE_LIFT } from "../../src/adapters/agents/acp/toolset.js";
+import { grokRefused } from "../../src/adapters/agents/acp/held-calls.js";
 import { refsWritten } from "../../src/core/tool-shape.js";
 import { partText } from "../../src/core/result-fit.js";
 import { FIXTURES } from "../helpers/app.js";
@@ -276,9 +277,36 @@ const filamentHeld = (r) => {
 };
 
 /**
+ * An agent's own tools that Filament refuses at every call in a session whose options are `facts` (held-calls.js
+ * `grokRefused`), where its program takes no switch that leaves them out of its list — Grok Build's: none of them runs,
+ * but its model still reads them, so they are not held back. `sub`: the session is a sub-agent's; come_back offered
+ * stands in for its timers.
+ * @param {JudgeContext} ctx @param {any} facts @param {boolean} sub @returns {string[]}
+ */
+export const refusedAtCall = (ctx, facts, sub) => (ctx.agent === "grok-build" ? grokRefused({ sub, launch: !!facts?.offered?.includes("agent"), agentsChat: false, wakes: sub || !!facts?.offered?.includes("come_back") }) : []);
+
+/** Words for its own tools refused at their call (`refusedAtCall`). */
+export const REFUSED_AT_CALL = "refused at each call, its program taking no switch that leaves them out of its list";
+
+/**
+ * Its own tools that stand, and those refused at their call, apart. @param {string[]} own @param {string[]} refused
+ * @returns {{ stand: string[], at: string[] }}
+ */
+export const splitRefused = (own, refused) => ({ stand: own.filter((t) => !refused.includes(t)), at: own.filter((t) => refused.includes(t)) });
+
+/**
+ * Its own tools that stand, with those refused at their call (`refusedAtCall`) said apart, in a judge's words.
+ * @param {string[]} own @param {string[]} refused
+ */
+export const standingWords = (own, refused) => {
+  const { stand, at } = splitRefused(own, refused);
+  return [stand.length ? `its own ${stand.join(", ")} stand${stand.length === 1 ? "s" : ""} beside Filament's` : "", at.length ? `its own ${at.join(", ")} ${REFUSED_AT_CALL}` : ""].filter(Boolean).join("; ");
+};
+
+/**
  * An agent's own tool of a kind, held back where Filament's stands in for it: met where the session's options hold it
  * back (Claude's `disallowedTools`, or the variable that turns it off), not applicable where a probe saw the agent has
- * none, and otherwise not met.
+ * none, and otherwise not met — those Filament refuses at their call said apart.
  * @param {string} kind The trait (`tools.own.<kind>`) a probe records: the agent's own tool names of that kind, [] for none.
  * @param {{ names?: string[], env?: string }} held How Claude's sessions hold it back.
  * @returns {Probe}
@@ -296,7 +324,7 @@ const heldBack = (kind, held) => ({
     const byConfig = o.claude ? null : heldByConfig(o, ctx, kind);
     if (byConfig && byConfig.held !== null) return { met: byConfig.held, why: byConfig.why };
     const own = trait(ctx.record, `tools.own.${kind}`);
-    return { met: false, why: off.length ? `held back only ${off.join(", ")}` : Array.isArray(own) ? `its own ${own.join(", ")} stand${own.length === 1 ? "s" : ""} beside Filament's` : `Filament holds nothing back, and no probe recorded whether ${of(ctx)} has a ${kind} tool of its own` };
+    return { met: false, why: off.length ? `held back only ${off.join(", ")}` : Array.isArray(own) ? standingWords(own, refusedAtCall(ctx, o, false)) : `Filament holds nothing back, and no probe recorded whether ${of(ctx)} has a ${kind} tool of its own` };
   },
 });
 

@@ -437,6 +437,26 @@ test("TL-15 says which of a sub-agent's own tools stand because no config of the
   });
 });
 
+// (fails before: yes — t-grok-held-for: TL-08, TL-09 and TL-15 named Grok Build's own sub-agents, timers and question
+// standing where Filament refuses them at each call)
+test("TL-08, TL-09 and TL-15 say which of Grok Build's own tools Filament refuses at each call apart from those that stand, never met while its model still reads them", () => {
+  const grok = traitsOf("grok-build");
+  const opened = [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["agent", "come_back", "background_command"] } }];
+  assert.deepEqual(TOOL_PROBES["TL-08"].test?.(opened, { agent: "grok-build", record: grok }), {
+    met: false,
+    why: "its own kill_command_or_subagent, get_command_or_subagent_output stand beside Filament's; its own spawn_subagent, workflow refused at each call, its program taking no switch that leaves them out of its list",
+  });
+  assert.deepEqual(TOOL_PROBES["TL-09"].test?.(opened, { agent: "grok-build", record: grok }), {
+    met: false,
+    why: "its own scheduler_create, scheduler_delete, scheduler_list refused at each call, its program taking no switch that leaves them out of its list",
+  });
+  const sub = [{ step: "subagent", boundary: /** @type {const} */ ("options"), facts: { offered: ["background_command", "envelope"] } }];
+  assert.deepEqual(startProbes(/** @type {any} */ ({}))["TL-15"].test?.(sub, { agent: "grok-build", record: grok }), {
+    met: false,
+    why: "none of Filament's; its own stand: todo_write, kill_command_or_subagent, get_command_or_subagent_output; its own refused at each call, its program taking no switch that leaves them out of its list: ask_user_question, spawn_subagent, workflow",
+  });
+});
+
 // (fails before: yes — k10: Claude Code 2.1.300 tells most of its models of a quiet stretch by itself, and MT-23 counted
 // Filament's line met beside it, the model told twice)
 test("MT-23 counts Filament's line on Claude only where its session holds Claude Code's own off; an agent no probe found a switch of, by the line alone", () => {

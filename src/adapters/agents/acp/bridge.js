@@ -36,7 +36,7 @@ import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, new
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
 import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
-import { heldCall, refusesAtCall } from "./held-calls.js";
+import { grokRefusal, heldCall, refusesAtCall } from "./held-calls.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode } from "./configure.js";
@@ -1990,9 +1990,21 @@ export class AcpBridge extends TurnBridge {
       // Build's commands are read by the shell this process was started to run them in.
       const calls = turn?.permits && !turn.done ? loopCalls(tc, upstream.id, process.platform, this.ownListed.get(String(turn.conv?.mcpToken || "")), serverNames(turn.conv), p.commandShell) : null;
       // One of its own tools its session goes without, where its program takes no switch that leaves them out
-      // (held-calls.js): its sub-agents beside Filament's, and in another machine's agents' chat what reaches past its
-      // folder.
-      const heldBack = turn ? heldCall(upstream, tc, calls, { sub: !!turn.toolsAt?.by, launch: turn.conv?.toolsTeam === true || !!turn.conv?.toolsLaunch, agentsChat: turn.toolsAt?.agentsChat === true }) : null;
+      // (held-calls.js): its sub-agents beside Filament's, its timers where come_back stands in for them (Filament's agent
+      // tool in the person's own chat, as Claude Code's go: acp/toolset.js) or in a sub-agent, in another machine's agents'
+      // chat what reaches past its folder, and those of a kind the person switched off.
+      const sub = !!turn?.toolsAt?.by;
+      const agentsChat = turn?.toolsAt?.agentsChat === true;
+      const heldBack = turn
+        ? heldCall(upstream, tc, calls, {
+            sub,
+            launch: turn.conv?.toolsTeam === true || !!turn.conv?.toolsLaunch,
+            agentsChat,
+            wakes: sub || (!agentsChat && !!turn.conv?.toolsLaunch && turn.conv?.toolsTeam !== true),
+            off: Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : [],
+            shell: p.commandShell ?? null,
+          })
+        : null;
       if (writing) {
         // Its reject for this once: an "always" would stay in a session the summary leaves behind.
         d = pick(options.find((o) => String(o?.kind || "").toLowerCase() === "reject_once"));
@@ -2167,6 +2179,14 @@ export class AcpBridge extends TurnBridge {
     // words, which Grok tells its model as the client's, never as the person's no.
     p.onRequest("_x.ai/ask_user_question", async (params, { signal }) => {
       const turn = await this.#turnFor(params?.sessionId);
+      // Where nobody is to be asked it — a sub-agent's, or a chat whose person switched ask off — its call is refused at
+      // its ask (held-calls.js), and here too, should Grok run it unasked: its own rules run it where Filament's hook failed
+      // (acp/grok-ask.js). In the refusal's words, which Grok tells its model as the client's failure.
+      const held = turn ? grokRefusal("ask_user_question", params, { sub: !!turn.toolsAt?.by, launch: false, agentsChat: false, off: Array.isArray(turn.toolsAt?.off) ? turn.toolsAt.off : [] }) : null;
+      if (held) {
+        turn?.sayer()({ type: "note", text: `permission: ${agentName} asked its question unasked by Filament's hook — refused: ${held.why}` });
+        throw Object.assign(new Error(held.text), { code: -32000 });
+      }
       const form = fromGrokQuestion(params || {}, { agent: agentName });
       if (typeof form === "string") {
         this.unaskable(turn, "a question", form, "Failed");

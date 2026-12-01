@@ -1612,8 +1612,9 @@ with come_back rather than its `schedule`, and a sub-agent's that it sets no tim
 Filament's.
 
 Their own timers go the same way where Filament's come_back stands in for them, and in a sub-agent, whose run ends
-with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`. A sub-agent goes without its own
-question to the person too — Claude Code's AskUserQuestion, Codex's `request_user_input`, Grok Build's
+with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`, and Grok Build's `scheduler_create`,
+`scheduler_delete` and `scheduler_list`, refused at their call with words that point to come_back. A sub-agent goes
+without its own question to the person too — Claude Code's AskUserQuestion, Codex's `request_user_input`, Grok Build's
 `ask_user_question`, refused at its call with words that send what is open to its report — as Filament's own
 sub-agents have no ask. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
@@ -1621,7 +1622,9 @@ sub-agents have no ask. A Codex sub-agent is served Filament's tools as one on C
 A tool of Filament's you switch off for a chat is named to its agent as off, and Codex's own of the kind goes with it:
 with Filament's question off, its `request_user_input` and `request_user_input_async`; with web search off, its
 `web_search`, each by its thread's config. A thread whose switches moved opens again, its record naming what it holds
-back. Antigravity has no setting that holds its own back, so they stay.
+back. Grok Build's own of each kind you switch off are refused at their call, as its program takes no switch that
+leaves them out, and named to it as off; its session stays as it was. Antigravity has no setting that holds its own
+back, so they stay.
 
 While Filament's co-author line is on (Settings › Agent loop, the default), every agent is asked to end its commits
 with it and to add no line of its own, and Claude Code's own attribution carries it. Qoder writes no line of
@@ -4735,12 +4738,15 @@ The cards, each with its value at its head's end ("9 tools", "On · 3 memories",
 - **Memory**: whether this task uses memory, its switches, and what memory already knows about the project.
 - **Tools**: the permission mode (the same control as the composer's chip) and each tool, on or off. A chat on Claude
   Code goes without Claude Code's own tool that a switch stands for (Read, Write, Edit, Bash and its background shells,
-  PowerShell, Grep, Glob, its question to you, WebFetch, WebSearch, and its todo list and task tools with the plan), and
-  an agent over ACP goes without Filament's checklist when the plan is off; the agent is told which tools it was opened
-  without. Where its coding agent's tool mode gives it Filament's own file tools (native or steering), those stay for
-  now. A switch that changes what the agent's session opens with asks before your next message, as a connected server
-  does: its session opens again with the new tools. Other agents keep their own tools whatever the switches say, and
-  Codex and Cursor keep Filament's checklist. Then the
+  PowerShell, Grep, Glob, its question to you, WebFetch, WebSearch, and its todo list and task tools with the plan), one
+  on Grok Build has its own of such a kind refused at each call, as its program takes no switch that leaves them out
+  (its reads, writes, edits, searches, listing, commands and their background, its question to you, its web search and
+  its todo list), one on Codex goes without its questions to you and its web search, and an agent over ACP goes without
+  Filament's checklist when the plan is off; where its coding agent's tool mode gives it Filament's own file tools
+  (native or steering), those a switch stands for are kept from its list. The agent is told which tools it goes without.
+  A switch that changes what the agent's session opens with asks before your next message, as a connected server does:
+  its session opens again with the new tools. Other agents keep their own tools whatever the switches say, and Codex
+  and Cursor keep Filament's checklist. Then the
   **Connectors** the task starts with, each with a dot for its last test in Library › Plugins & Connectors: green where it
   answered, red where it failed, none where it was never tested. The link under them opens that list. A family of tools you
   changed has its dot and ↺ on its name: ↺ puts that family back as the start has it, and keeps your other changes.

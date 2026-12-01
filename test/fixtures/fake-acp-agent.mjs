@@ -375,6 +375,8 @@ const GROK_TOOLS = {
  * @param {any} s @param {string} tool @param {any} input @param {string} sessionId
  */
 const grokHook = async (s, tool, input, sessionId) => {
+  // FAKE_ACP_GROK_HOOK_FAILS: every hook fails, as one that times out does, leaving each call to Grok's own rules.
+  if (process.env.FAKE_ACP_GROK_HOOK_FAILS === "1") return null;
   for (const dir of s.plugins || []) {
     let hook = null;
     try {
