@@ -20,7 +20,7 @@ import { loginEnv } from "../src/adapters/agents/acp/detect.js";
 import { readModelUsage, readUsage, turnUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { GROK_ASK_ANSWER, GROK_ASK_PATH, grokAskAddress, grokAskFiles, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "../src/adapters/agents/acp/grok-ask.js";
-import { askedWhat, loopCalls } from "../src/adapters/agents/turn-bridge.js";
+import { askedWhat, describeToolCall, loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { grokShell } from "../src/adapters/agents/acp/grok-shell.js";
 import { grokOffNamed, heldCall } from "../src/adapters/agents/acp/held-calls.js";
 import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
@@ -412,6 +412,16 @@ test("Grok Build's own tools are judged as the loop's own call each is: a listin
   assert.deepEqual(map(grokAsk("spawn_subagent", "other", { ...GROK_OWN.spawn.rawInput, isolation: "none", cwd: "" })), [{ name: "agent", input: {} }]);
   // Another agent's tool of one of those names, which Grok's word on it doesn't name: as before.
   assert.notDeepEqual(loopCalls({ ...GROK_OWN.list, _meta: {} }, "some-agent", "win32"), map(GROK_OWN.list));
+});
+
+// (fails before: yes — its web search was said `search Web search: "grok build"`, the verb twice)
+test("a read or a search whose title's label names its verb is said by its title alone; any other as before", () => {
+  assert.equal(askedWhat(/** @type {any} */ (loopCalls(GROK_OWN.web, "grok-build", "win32")), GROK_OWN.web), 'web search: "grok build"');
+  const said = (/** @type {string} */ kind, /** @type {string} */ title) => describeToolCall({ kind, title });
+  assert.deepEqual(
+    [said("search", 'Web search: "x"'), said("read", "Quick read: notes.md"), said("search", "Search *.js"), said("read", "Read src/a.js"), said("search", "Workspace symbols"), said("search", "tabs: spaces"), said("read", "C:\\w\\a.txt"), said("read", "a.js"), said("search", "")],
+    ['web search: "x"', "quick read: notes.md", "search *.js", "read src/a.js", "search Workspace symbols", "search tabs: spaces", "read C:\\w\\a.txt", "read a.js", "search files"],
+  );
 });
 
 // (fails before: yes — every call of an MCP server's tool, Filament's own among them, was Grok's `use_tool`, an unknown

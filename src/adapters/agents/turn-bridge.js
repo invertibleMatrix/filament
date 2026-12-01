@@ -883,7 +883,11 @@ export function describeToolCall(tc) {
   if (kind === "delete") return `delete ${title || "a file"}`;
   if (kind === "move") return `move ${title || "a file"}`;
   if (kind === "fetch") return `fetch ${title || "a URL"}`;
-  if (kind === "read" || kind === "search") return `${kind} ${title || "files"}`;
+  if (kind === "read" || kind === "search") {
+    // A title whose label names the verb already (Grok Build's `Web search: "…"`) says it alone.
+    const label = /^([^:]{1,40}):/.exec(title)?.[1] || "";
+    return new RegExp(`\\b${kind}\\b`, "i").test(label) ? title.charAt(0).toLowerCase() + title.slice(1) : `${kind} ${title || "files"}`;
+  }
   return title || "use a tool";
 }
 
