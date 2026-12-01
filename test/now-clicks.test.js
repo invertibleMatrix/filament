@@ -152,6 +152,40 @@ test("the bar's own Now: a working chat stands here, not while the pointer holds
   assert.equal(now.stands("c1"), false, "opened again, a quiet chat does not rise by itself");
 });
 
+// (fails before: yes — seen on ui-polish's scratch Filament of 12-01: Now folded, its head was drawn "Nothing running"
+// before the runs list came, and stayed so, disabled, up to a minute while chats worked and waited: what folded Now
+// draws holds no row, so the redraw key, read from that, never moved)
+test("folded, the bar's Now's head says what needs you as the runs list moves, and unfolds on a press", async () => {
+  const g = /** @type {any} */ (globalThis);
+  const had = Object.prototype.hasOwnProperty.call(g, "localStorage") ? { v: g.localStorage } : null;
+  /** @type {Map<string, string>} */
+  const stored = new Map([["harness.sidebar.nowOpen", "0"]]);
+  g.localStorage = { getItem: (/** @type {string} */ k) => stored.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => void stored.set(k, v), removeItem() {} };
+  try {
+    const t = Date.now();
+    const run = (/** @type {string} */ id, /** @type {string} */ chain, /** @type {string} */ status) => ({ id, kind: "agent-turn", status, startedAt: t - 60_000, endedAt: null, events: 1, meta: { chain, model: "opus" } });
+    /** @type {Record<string, any>} */
+    const chats = { c1: { title: "Fix the rail", project: "filament", when: t, unread: false }, c2: { title: "Pick the CDN", project: "filament", when: t, unread: false } };
+    const call = async (/** @type {string} */ p) => (p.includes("/runs/r2/") ? { events: [{ n: 1, type: "ask", kind: "question", id: "a1", question: "Which CDN?", ts: t }] } : { events: [] });
+    const now = createNow({
+      h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (call), chats: (c) => chats[c] || null, unread: () => new Set(), holders: () => new Map(),
+      onOpen: () => {}, onSeen: () => {}, current: () => null, place: true, held: () => 0, onMoved: () => {},
+    });
+    const head = () => every(now.el, "now-head")[0];
+    await now.update([]);
+    assert.deepEqual([textOf(head()), head().attrs.disabled], ["Now|Nothing running", ""], "nothing yet: the quiet line");
+    await now.update(/** @type {any} */ ([run("r1", "c1", "running"), run("r2", "c2", "paused")]));
+    assert.equal(String(head().attrs.class).includes("is-quiet"), false, "a chat works and one waits: not quiet");
+    assert.deepEqual([textOf(head()), head().attrs.disabled, head().attrs["aria-expanded"]], ["Now|1", undefined, "false"], "folded, how many need you");
+    assert.deepEqual([now.stands("c1"), now.stands("c2"), every(now.el, "now-row").length], [false, false, 0], "folded, they stay home");
+    head().attrs.onclick();
+    assert.deepEqual([stored.get("harness.sidebar.nowOpen"), every(now.el, "now-row").map((r) => r.attrs["data-chain"]).sort()], ["1", ["c1", "c2"]], "a press unfolds it, its chats in it");
+  } finally {
+    if (had) g.localStorage = had.v;
+    else delete g.localStorage;
+  }
+});
+
 // (fails before: yes — nothing kept which failures were seen)
 test("a failure seen is kept by this browser, by its try: one asked again and failed again is new", async () => {
   /** @type {Map<string, string>} */

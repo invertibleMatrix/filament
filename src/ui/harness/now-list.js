@@ -292,7 +292,9 @@ export function createNow(o) {
     const theirs = [...more.needs, ...more.works, ...more.done];
     const ages = [...view.needs, ...view.works, ...view.done, ...theirs].map((r) => (r.due ? "" : ageOf(r.at, t))).join(",");
     // Earlier pressed too: the other machines' Done past their newest three moves nothing else (the review of s1b).
-    const k = `${nowKey(view)}\0${nowKey(more)}\0${theirs.map((r) => `${r.machine.status}:${r.machine.name}:${r.machine.color}:${r.machine.icon}`).join(",")}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${o.asksKey?.() ?? ""}`;
+    // What its head says too: folded, the bar's Now draws no row, and its head is read from every one (`headOf`).
+    const said = headOf();
+    const k = `${nowKey(view)}\0${nowKey(more)}\0${theirs.map((r) => `${r.machine.status}:${r.machine.name}:${r.machine.color}:${r.machine.icon}`).join(",")}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${o.asksKey?.() ?? ""}\0${said.quiet ? `quiet:${quietWords(groups.done, t)}:${groups.done.length}` : `needs:${said.needing}`}`;
     if (k === drawnKey && Date.now() - drawnAt < 60_000) return;
     drawnKey = k;
     draw();
@@ -539,14 +541,21 @@ export function createNow(o) {
     else paint();
   }
 
-  function paint() {
-    // The bar's Done shows by itself, so its Now is quiet only when it holds nothing at all — another machine's rows none.
+  /**
+   * What Now's head says, read from every row whether Now shows it or not: whether it is quiet — nothing needs you or
+   * works, here or on the other machines; the bar's Done shows by itself, so its Now is quiet only when it holds nothing
+   * at all, another machine's rows none —, and how many need you, here and on the other machines.
+   */
+  function headOf() {
     const theirs = more.needs.length + more.works.length + more.done.length;
     const quiet = o.place
       ? !groups.needs.length && !groups.works.length && !groups.done.length && !view.done.length && !theirs
       : !groups.needs.length && !groups.works.length && !more.needs.length && !more.works.length;
-    /** What needs you, here and on the other machines. */
-    const needing = groups.needs.length + more.needs.length;
+    return { quiet, needing: groups.needs.length + more.needs.length };
+  }
+
+  function paint() {
+    const { quiet, needing } = headOf();
     const chevron = (/** @type {boolean} */ down) => mk("span", { class: "now-chev", html: down ? ICONS.chevronDown : ICONS.chevronRight });
     if (quiet) {
       const words = quietWords(groups.done, Date.now());
