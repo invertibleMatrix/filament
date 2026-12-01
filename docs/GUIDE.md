@@ -574,8 +574,8 @@ their chats:
   sound), which Filament kept as a file for that conversation and told their agent the path of: their agent may read
   that one file with its read tool, by its path, and nothing else there. Under
   *auto*, their reads never land in it and their searches leave its files out. What never reaches Filament is not
-  judged: Codex's sandbox, Cursor's own tools, and the read-only tools and read-only commands Grok Build runs without
-  asking read the data folder too, as far as your account can.
+  judged: Codex's sandbox, Cursor's own tools, and the read-only tools and commands Grok Build runs without asking
+  read the data folder too, as far as your account can.
   Its words are read, not run: a program of theirs that makes the name itself, which **Without asking** lets run
   unasked, reads what you can;
 - act as you once **Full control** is on with Agents: the last pill on their device's line, which asks first in
@@ -1292,8 +1292,8 @@ your Grok account or an xAI API key. Its installer puts `grok` in `~/.grok/bin`,
 again, and names it `agent` as well; Cursor's CLI hands its own `agent` and `cursor-agent` names to Grok Build too, with
 `cursor-agent update --channel grok`. Filament's Cursor connection runs Cursor's own build whatever those names start
 now, and Grok Build is a connection of its own. Its sessions open in its ask mode: its edits and commands come to your
-chat's switch, while its read-only tools and its fixed list of read-only commands run without asking, as its own rules
-say. On Windows it runs its commands in Windows PowerShell, and Filament judges them as PowerShell. It reads a folder's
+chat's switch, while its read-only tools, its fixed list of read-only commands and a bare `mkdir` or `touch` run
+without asking, as its own rules say. On Windows it runs its commands in Windows PowerShell, and Filament judges them as PowerShell. It reads a folder's
 instruction files only once you trusted the folder in Grok Build itself, so Filament gives them to it. Its model and its
 effort are options of its session, and it reports exact token counts. It updates itself.
 
