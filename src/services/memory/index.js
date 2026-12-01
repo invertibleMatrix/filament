@@ -2245,7 +2245,8 @@ export class MemoryService {
    * Open a rewound line as its own session (D11). The archive owns the operation (`archive.forkLine`: the live
    * turns before the line plus the line itself, the mark removed from the copies); this is the door the API and
    * the UI use (Step 3 D19's line-fork route), and it keeps the same record a fork keeps (`forkSession`): the
-   * session lists refreshed and one durable line. → the fork row, or { error }.
+   * session lists refreshed and one durable line. → what the page opens the fork by, as `forkSession` answers it —
+   * never the fork's row, which carries the settings layer copied from its source, opened — or { error }.
    * @param {string} chainId @param {string} line
    */
   forkLine(chainId, line) {
@@ -2262,7 +2263,7 @@ export class MemoryService {
       detail: { chainId: r.forkedFrom, forkId: r.id, atTurn: r.atTurn, line: String(line), ...r.copied },
       ref: { chainId: r.id },
     });
-    return r;
+    return { id: r.id, chainId: r.id, forkedFrom: r.forkedFrom, atTurn: r.atTurn, title: r.title, copied: r.copied };
   }
   /** A wall-clock for the rewind mark (the archive's own injected clock, so tests are deterministic). */
   archiveTurnTime() {

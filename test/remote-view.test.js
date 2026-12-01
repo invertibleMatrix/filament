@@ -157,7 +157,7 @@ test("a view device's read of one chat's page carries what the page shows, never
   }
 });
 
-test("viewFolderRefusal:a chat's folder and inside it; never the data folder, inside or around it, a home folder or what holds it, a drive's root, a share", () => {
+test("viewFolderRefusal: a chat's folder and inside it; never the data folder, inside or around it, a home folder or what holds it, a drive's root, a share", () => {
   const base = mkdtempSync(join(tmpdir(), "filament-view-fence-"));
   try {
     const home = join(base, "home");

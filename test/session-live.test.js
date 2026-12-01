@@ -198,10 +198,17 @@ describe("the stop, and a chat's live news on the events feed alone (D16)", () =
     const marked = archive().getTurns(chainId).filter((t) => t.meta?.rewound);
     assert.ok(marked.length, "a line was marked");
     const line = marked[0].meta.rewound.line;
+    const LICENCE = "lsp-licence-4b1e77";
+    archive().setChainSettings(chainId, { lsp: { servers: [{ name: "fake", command: "node", extensionToLanguage: { ".js": "javascript" }, settings: { licenceKey: LICENCE } }] } });
     const fork = await shim.api(`/api/sessions/${encodeURIComponent(chainId)}/lines/${encodeURIComponent(line)}/fork`, { method: "POST" });
     assert.equal(fork.status, 200);
     const body = await fork.json();
     assert.ok(body.id && body.id !== chainId, "the fork is its own session");
+    // (fails before: yes — the answer was the fork's row whole, the settings layer it copied from its source opened, a
+    // language server's licence key in it and in the stored `settings_json`)
+    assert.deepEqual(Object.keys(body).sort(), ["atTurn", "chainId", "copied", "forkedFrom", "id", "title"]);
+    assert.deepEqual([body.chainId, body.forkedFrom, JSON.stringify(body).includes(LICENCE)], [body.id, chainId, false]);
+    assert.equal(archive().chainSettings(body.id).lsp.servers[0].settings.licenceKey, LICENCE, "the fork works under its source's settings");
     // (fails before: yes — the route recorded under an operation kind that does not exist, so the log dropped it)
     const ops = await (await shim.api("/api/ops?kinds=archive&limit=50")).json();
     const line_op = ops.ops.find((o) => o.sub === "fork" && o.ref?.chainId === body.id);
