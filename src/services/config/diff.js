@@ -3,11 +3,12 @@
 // masked by path (never shown, but a change to one is visible in a review). Pure — no I/O, no config store.
 // The composition root re-exports it for the tests that import it from server.js.
 
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+
 export function describeDiff(a, b) {
   const out = [];
   const walk = (x, y, path) => {
     if (JSON.stringify(x) === JSON.stringify(y)) return;
-    const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
     // an added or removed subtree is reported leaf by leaf, so a credential inside it is still masked by its path
     if ((isObj(x) || isObj(y)) && (x == null || isObj(x)) && (y == null || isObj(y))) {
       for (const k of new Set([...Object.keys(x || {}), ...Object.keys(y || {})]))
@@ -64,7 +65,24 @@ export function describeDiff(a, b) {
   };
   const mask = (v) =>
     v == null || v === "" ? v : Array.isArray(v) ? `[${v.length} secret value(s)]` : "••••••";
+  // A list is one leaf, and its path names no credential: each item is walked by the same rule, an item by its index,
+  // so a credential an item holds — an MCP server's env in `sessions.defaults.plugins.mcp` or an agent's
+  // `acp.mcpServers` — is masked before anything shows or cuts the list's text.
+  const maskedIn = (v, path) =>
+    isObj(v)
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskedIn(x, `${path}.${k}`)]))
+      : isSecretPath(path)
+        ? mask(v)
+        : Array.isArray(v)
+          ? v.map((x, i) => maskedIn(x, `${path}.${i}`))
+          : v;
   return out
     .filter((d) => d.path)
-    .map((d) => (isSecretPath(d.path) ? { ...d, from: mask(d.from), to: mask(d.to), secret: true } : d));
+    .map((d) => {
+      if (isSecretPath(d.path)) return { ...d, from: mask(d.from), to: mask(d.to), secret: true };
+      const from = maskedIn(d.from, d.path),
+        to = maskedIn(d.to, d.path);
+      // A list whose items differ in a credential alone reads the same masked on both sides: said as a secret's change.
+      return JSON.stringify(from) === JSON.stringify(to) ? { ...d, from, to, secret: true } : { ...d, from, to };
+    });
 }

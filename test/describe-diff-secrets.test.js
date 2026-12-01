@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { describeDiff } from "../src/server.js";
+import { changeLines } from "../src/app/config-change.js";
 
 const base = {
   rules: {}, server: {}, observability: {}, pricing: {},
@@ -64,4 +65,38 @@ test("describeDiff walks every section, so an assistant apply cannot hide as 0 c
     ["agentLoop.permissions", "edit", "auto"],
     ["sessions.resumeAfterRestart", true, false],
   ]);
+});
+
+// (fails before: yes — a list was one leaf, masked by its own path alone, which names no credential: each server's env
+// and header values were in the diff's `to` whole, and in the head of its line)
+test("a credential inside a list's items is masked by the same rule: an agent's MCP servers and your defaults', both spellings", () => {
+  const a = { rules: {}, server: {}, sessions: { defaults: {} }, upstreams: [{ id: "agent", acp: { mcpServers: [] } }], routes: [] };
+  const b = structuredClone(a);
+  b.upstreams[0].acp.mcpServers = [{ name: "z", command: "npx", env: { Z_AI_API_KEY: "zai-secret-1" }, headers: { Authorization: "Basic hdr-secret-2" } }];
+  b.sessions.defaults = {
+    plugins: { mcp: [{ env: { Z_AI_API_KEY: "zzz-secret-3" }, name: "x", command: "y" }] },
+    "plugins.mcp": [{ name: "h", url: "https://mcp.example", headers: { "x-api-key": "hdr-secret-4" } }],
+  };
+  const d = describeDiff(a, b);
+  const said = `${JSON.stringify(d)}\n${changeLines(d).join("\n")}`;
+  for (const v of ["zai-secret-1", "hdr-secret-2", "zzz-secret-3", "hdr-secret-4"]) assert.ok(!said.includes(v), `${v} is masked: ${said}`);
+  const at = (/** @type {string} */ path) => d.filter((x) => x.path === path).map((x) => x.to);
+  assert.deepEqual(at("upstreams.agent.acp.mcpServers"), [[{ name: "z", command: "npx", env: { Z_AI_API_KEY: "••••••" }, headers: { Authorization: "••••••" } }]], "what is no credential still shows");
+  assert.deepEqual(at("sessions.defaults.plugins.mcp"), [
+    [{ env: { Z_AI_API_KEY: "••••••" }, name: "x", command: "y" }],
+    [{ name: "h", url: "https://mcp.example", headers: { "x-api-key": "••••••" } }],
+  ]);
+  assert.ok(d.every((x) => !x.secret), "each list changed more than a credential, so each is said as it is");
+});
+
+// (fails before: yes — both sides were the list's JSON whole, so its line held the old key and the new one)
+test("a list whose items change in a credential alone is said as a secret's change", () => {
+  const a = { sessions: { defaults: { plugins: { mcp: [{ name: "x", command: "y", env: { Z_AI_API_KEY: "zzz-old-key" } }] } } }, upstreams: [], routes: [] };
+  const b = structuredClone(a);
+  b.sessions.defaults.plugins.mcp[0].env.Z_AI_API_KEY = "zzz-new-key";
+  const d = describeDiff(a, b);
+  assert.equal(d.length, 1);
+  assert.equal(d[0].secret, true);
+  assert.deepEqual(changeLines(d), ["sessions.defaults.plugins.mcp: •••• (secret)"]);
+  assert.ok(!JSON.stringify(d).includes("zzz-"), JSON.stringify(d));
 });

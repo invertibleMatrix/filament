@@ -201,6 +201,56 @@ test("a credential in a custom HEADER is masked too — the shape redactSecrets 
   assert.ok(!/YWxhZGRpbjpvcGVuc2VzYW1l/.test(onDisk) && !/hexfeed1234567890/.test(onDisk), "and neither reached ops.jsonl, which is the part that persists");
 });
 
+/** Your defaults' MCP servers saved whole, as the console's Save sends them; what the save answers. @param {any} cur @param {any[]} mcp */
+const saveMcp = (cur, mcp) => {
+  const next = JSON.parse(JSON.stringify(cur));
+  next.sessions = { ...next.sessions, defaults: { ...next.sessions?.defaults, plugins: { mcp } } };
+  return fetch(`http://127.0.0.1:${port}/api/config`, { method: "PUT", headers: { ...H, "x-filament-ui": "1" }, body: JSON.stringify(next) });
+};
+const putBack = (/** @type {any} */ cur) => fetch(`http://127.0.0.1:${port}/api/config`, { method: "PUT", headers: { ...H, "x-filament-ui": "1" }, body: JSON.stringify(cur) });
+
+// (fails before: yes — a list is one leaf of the diff and its path names no credential, so its line was the head of the
+// list's JSON: the console's bar (GET /config/changes) read the env value, which has no secret shape, in plain)
+test("a credential inside a changed list — an MCP server's env — is in no change line, the op's or the console bar's", async () => {
+  const cur = (await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: H })).json()).config;
+  const before = (await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=-1`, { headers: H })).json()).version;
+  try {
+    const r = await saveMcp(cur, [{ name: "x", command: "y", env: { Z_AI_API_KEY: "zzz-secret-marker" } }]);
+    assert.equal(r.status, 200, await r.text());
+    await new Promise((res) => setTimeout(res, 120));
+    const changes = (await getOps("limit=50&kinds=config")).ops.filter((o) => o.sub === "save")[0]?.detail?.changes || [];
+    assert.ok(changes.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.plugins.mcp: – → ")), `the list's change is still visible: ${JSON.stringify(changes)}`);
+    assert.ok(!/zzz-secret/.test(JSON.stringify(changes)), `the env value is not in the operation: ${JSON.stringify(changes)}`);
+    const bar = await (await fetch(`http://127.0.0.1:${port}/api/config/changes?since=${before}`, { headers: H })).json();
+    assert.ok(bar.changes?.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.plugins.mcp: – → ")), `the bar names the list: ${JSON.stringify(bar)}`);
+    assert.ok(!/zzz-secret/.test(JSON.stringify(bar.changes)), `nor in the lines the console's bar reads: ${JSON.stringify(bar.changes)}`);
+    await app.ops.flush();
+    const onDisk = existsSync(join(dataDir, "ops.jsonl")) ? readFileSync(join(dataDir, "ops.jsonl"), "utf8") : "";
+    assert.ok(!/zzz-secret/.test(onDisk), "and not in ops.jsonl, which is the part that persists");
+  } finally {
+    assert.equal((await putBack(cur)).status, 200);
+  }
+});
+
+// (fails before: yes — a server written with its env first has its credential inside the 60 characters the op log keeps
+// of a line, so the op and ops.jsonl held its head: `[{"env":{"KEY":"qqq-secon`)
+test("an MCP server written env first leaves no part of its credential in ops.jsonl", async () => {
+  const cur = (await (await fetch(`http://127.0.0.1:${port}/api/state`, { headers: H })).json()).config;
+  try {
+    const r = await saveMcp(cur, [{ env: { KEY: "qqq-second-marker" }, name: "w", command: "v" }]);
+    assert.equal(r.status, 200, await r.text());
+    await new Promise((res) => setTimeout(res, 120));
+    const changes = (await getOps("limit=50&kinds=config")).ops.filter((o) => o.sub === "save")[0]?.detail?.changes || [];
+    assert.ok(changes.some((/** @type {string} */ c) => c.startsWith("sessions.defaults.plugins.mcp: – → ")), `the list's change is still visible: ${JSON.stringify(changes)}`);
+    assert.ok(!/qqq/.test(JSON.stringify(changes)), `no part of the env value is in the operation: ${JSON.stringify(changes)}`);
+    await app.ops.flush();
+    const onDisk = existsSync(join(dataDir, "ops.jsonl")) ? readFileSync(join(dataDir, "ops.jsonl"), "utf8") : "";
+    assert.ok(!/qqq/.test(onDisk), "nor in ops.jsonl");
+  } finally {
+    assert.equal((await putBack(cur)).status, 200);
+  }
+});
+
 test("a non-secret path is NOT masked, so the trail stays useful", async () => {
   // Over-masking is its own failure: an audit trail of •••• everywhere tells you nothing. `sliceSummaryTokens`
   // contains the substring "token", which is exactly why the mask tests whole path segments rather than substrings.
