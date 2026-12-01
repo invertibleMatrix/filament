@@ -83,7 +83,7 @@ import { parseAgentCommand, slashWordOf } from "../commands/acp.js";
 import { renewOnWrite } from "../../services/session-turns.js";
 import { cancelComeBack, comeBackOf, dropIdleNotes, peekShellExits, runningShellsOf, tellShellExits, untellShellExits, wakeDue, wakeKindOf } from "../../adapters/tools/hands.js";
 import { commandsOf } from "../agent/commands.js";
-import { IDLE_BESIDE_WAKE_LINE, LETTER_WAKE_LINE, WAKE_HELD, WAKE_ROOM, isWakeMessage, wakeLineFor } from "./wake.js";
+import { IDLE_BESIDE_WAKE_LINE, LETTER_WAKE_LINE, WAKE_HELD, WAKE_ROOM, WORD_ABOUTS, isWakeMessage, wakeLineFor } from "./wake.js";
 import { DRIVE_MS, afterTurn, driveOf, goalRoundLine, goalRoundOf, haltLine, wordsOf } from "../../core/goal-drive.js";
 import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
 import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.js";
@@ -4471,7 +4471,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A waiting message's facts beside its words, as the registry gave them or the session kept them: its kind and what
    * that kind carries, the files it wrote, and its envelope where it came sealed — who sent it, and whether its chat is
-   * still owed a wake (`wakes`) or the telling of it (`fresh`). Its subject goes with its words, archived.
+   * still owed a wake (`wakes`), the words that wake says (`about`: a check's verdict, not another agent's report) or
+   * the telling of it (`fresh`). Its subject goes with its words, archived.
    * @param {any} d @returns {Omit<import("../agent/subagents.js").SavedDelivery, "text" | "subject">}
    */
   const queueFacts = (d) => ({
@@ -4491,6 +4492,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     ...(QUEUE_VIA.includes(d.via) ? { via: d.via } : {}),
     ...(Number.isInteger(d.envelope) && d.envelope > 0 ? { envelope: d.envelope } : {}),
     ...(d.wakes ? { wakes: true } : {}),
+    ...(WORD_ABOUTS.includes(d.about) ? { about: d.about } : {}),
     ...(d.fresh ? { fresh: true } : {}),
   });
 

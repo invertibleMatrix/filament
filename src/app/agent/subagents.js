@@ -102,6 +102,7 @@ import { answeredAs } from "../../core/answering-model.js";
 import { countedAs } from "../../services/token-calib.js";
 import { convoChars, registryCensus } from "../../services/memory-log.js";
 import { ONE_AT_A_TIME_WORDS, createHolds, heldWords } from "./held-launch.js";
+import { WORD_ABOUTS } from "../sessions/wake.js";
 import { listOf } from "../../core/lists.js";
 
 /** A message's exchange, kept when it names one. @param {{ exchange?: number }} d */
@@ -118,7 +119,7 @@ const envelopeOf = (d) => ({
  * What a waiting message's chat still owes it, kept across a restart: a wake (`wakes`) and the words it says (`about`),
  * the telling of a letter (`fresh`). @param {Partial<Delivery>} d
  */
-const owedOf = (d) => ({ ...(d.wakes ? { wakes: true } : {}), ...(d.about === "check" || d.about === "command" || d.about === "merge" || d.about === "card" ? { about: d.about } : {}), ...(d.fresh ? { fresh: true } : {}) });
+const owedOf = (d) => ({ ...(d.wakes ? { wakes: true } : {}), ...(d.about && WORD_ABOUTS.includes(d.about) ? { about: d.about } : {}), ...(d.fresh ? { fresh: true } : {}) });
 // An envelope's words (HarnessV4_Envelopes_Plan): kept in envelopes.js, which the loop reads too.
 export { SUBJECT_CHARS, envelopeLine, sealedListText, subjectOf } from "./envelopes.js";
 /** Characters of a task and of a report the page's cards and the registry's views carry (models get them whole). */

@@ -56,6 +56,12 @@ const idleWakeLine = (alone) =>
 export const IDLE_WAKE_LINE = idleWakeLine(true);
 export const IDLE_BESIDE_WAKE_LINE = idleWakeLine(false);
 const WAKE_LINES = new Set([WAKE_LINE, WATCH_WAKE_LINE, TIME_WAKE_LINE, REPORT_WAKE_LINE, CHECK_WAKE_LINE, COMMAND_WAKE_LINE, MERGE_WAKE_LINE, CARD_WAKE_LINE, ANY_WAKE_LINE, LETTER_WAKE_LINE, IDLE_WAKE_LINE, IDLE_BESIDE_WAKE_LINE]);
+/**
+ * What a graph's word may be about (subagents.js `Delivery.about`), each said by a wake line of its own: a check's
+ * verdict, a command task's end, an apply's verdict, the person's answer to the side-by-side card. A waiting message
+ * keeps it across a restart (subagents.js `owedOf`, service.js `queueFacts`).
+ */
+export const WORD_ABOUTS = Object.freeze(["check", "command", "merge", "card"]);
 /** The lines of what came from the agents' side, by what the queued message is about (subagents.js `dueKinds`). */
 const AGENTS_WAKE_LINES = /** @type {Record<string, string>} */ ({ report: REPORT_WAKE_LINE, check: CHECK_WAKE_LINE, command: COMMAND_WAKE_LINE, merge: MERGE_WAKE_LINE, card: CARD_WAKE_LINE });
 

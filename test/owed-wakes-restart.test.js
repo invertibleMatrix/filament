@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
-import { ANY_WAKE_LINE, LETTER_WAKE_LINE, REPORT_WAKE_LINE, TIME_WAKE_LINE, WAKE_LINE } from "../src/app/sessions/wake.js";
+import { ANY_WAKE_LINE, CHECK_WAKE_LINE, LETTER_WAKE_LINE, REPORT_WAKE_LINE, TIME_WAKE_LINE, WAKE_LINE } from "../src/app/sessions/wake.js";
 import { FLOW_WAITS, RESUME_LINE, TEAM_WAITS } from "../src/app/sessions/resume-cut.js";
 import { tellLater } from "../src/adapters/tools/hands.js";
 import { newGoal } from "../src/services/memory/goal.js";
@@ -805,6 +805,29 @@ test("a routine's run a restart cut is gone on with as any cut turn is, its repo
     assert.match(JSON.stringify(tr.turns[1].final), /WENT ON/);
     await sleepMs(1500);
     assert.deepEqual([(await r.transcript(run)).turns.length, await r.queued(run)], [2, 0], "no wake's turn after it, and nothing left waiting");
+  } finally {
+    await r.close();
+  }
+});
+
+// (fails before: yes — a waiting message's `about` was not kept across a restart (sessions/service.js `queueFacts`), so a
+// check's verdict woke its chat after the restart in the words of another agent's report)
+test("a check's verdict that waited across a restart wakes its chat as a check's verdict, not another agent's report", async () => {
+  const r = await restartRig();
+  try {
+    const id = await r.chat();
+    await r.send(id, "hello.");
+    await r.turnsDone(id, 1);
+    // The graph's word on a check, owed a wake, as the runner tells one (graph-runner.js): its queue keeps it.
+    const verdict = "[Filament: the check of task t1 failed:]\n\nCHECK FAILED: 2 tests fail.";
+    r.shim.app.sessions.saveSubagentQueue(id, [/** @type {any} */ ({ text: verdict, from: "", description: "the task graph", kind: "report", about: "check", wakes: true })]);
+    await r.again();
+    const t = await r.turnsDone(id, 2);
+    assert.equal(t.turns[1].woke, true, "a turn of Filament's");
+    const said = JSON.stringify(t.turns[1].user);
+    assert.ok(said.includes("CHECK FAILED") && said.includes(JSON.stringify(CHECK_WAKE_LINE).slice(1, 61)), said);
+    assert.ok(!said.includes(REPORT_WAKE_LINE.slice(0, 60)), said);
+    assert.equal(await r.queued(id), 0);
   } finally {
     await r.close();
   }
