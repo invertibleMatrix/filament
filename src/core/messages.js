@@ -235,13 +235,24 @@ export function callsMade(convo) {
   return uses.map((u) => ({ name: String(u.name || "?"), input: u.input, ok: !failed.has(String(u.id)) }));
 }
 /**
+ * Memory's own tools: Filament's (`filament_memory_*`, `filament_recall`, bare or under an MCP server's name) and
+ * `/mcp/memory`'s, as an outside agent names them under the server it gave memory (`mcp__filament-memory__search`).
+ */
+const MEMORY_CALL = /(?:^|__)filament_(?:memory_\w+|recall)$|^mcp__.*(?:filament|memory).*__(?:brief|search|claim|history|pitfalls|questions|sessions|load|remember|correct|close|confirm|forget)$/i;
+/** Whether a call is of memory's own tools (`MEMORY_CALL`). @param {string} name */
+export const isMemoryCall = (name) => MEMORY_CALL.test(String(name ?? ""));
+/**
  * The calls an agent's conversation made, as memory reads them (HarnessV3-Memory M7-D18, M7-D26, M7-D29): each tool, its
- * input in brief with secrets redacted, and whether its result was an error, oldest first (`callsMade`).
+ * input in brief with secrets redacted, and whether its result was an error, oldest first (`callsMade`). Memory's own
+ * calls are left out (`isMemoryCall`): what one kept memory filed as it ran, and what one read is memory's, not the
+ * project's — a turn of Filament's own loop answers them in its rounds, so its conversation holds them.
  * @param {any[] | null | undefined} convo  the conversation (its messages)
  * @returns {{ tool: string, input: string, ok: boolean }[]}
  */
 export function callLog(convo) {
-  return callsMade(convo).map((c) => ({ tool: c.name, input: cut(redactSecrets(JSON.stringify(inBrief(c.name, c.input) ?? {})), CALL_INPUT_CHARS), ok: c.ok }));
+  return callsMade(convo)
+    .filter((c) => !isMemoryCall(c.name))
+    .map((c) => ({ tool: c.name, input: cut(redactSecrets(JSON.stringify(inBrief(c.name, c.input) ?? {})), CALL_INPUT_CHARS), ok: c.ok }));
 }
 /** A call's arguments as OpenAI sends them, a JSON string: the value it holds, else the string itself. @param {unknown} a */
 function argsOf(a) {

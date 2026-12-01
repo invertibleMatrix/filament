@@ -596,7 +596,8 @@ owner's of 11-09; `subagents.memory`, M7-D11, is gone, and a session that still 
   task, report, calls }` onto the observation bus, `turn` being the launching turn (`turnOfRequest`); the project is
   the session's, read from its chain.
   `calls` is `callLog(convo)` (`core/messages.js`): each tool use, its input JSON redacted and cut to 200 characters, and `ok: false` for a
-  result that was an error. A `reported` that throws is logged and never fails the exchange.
+  result that was an error; memory's own calls left out (`isMemoryCall`: a remember is filed as it runs). A `reported`
+  that throws is logged and never fails the exchange.
 - **The line (M7-D17):** the bus's observer hands the event to `learner.findings(e)` and does not wait on it, since the
   bus awaits its observers. The learner reads reports one at a time on a promise chain; `settled()` resolves when
   every report handed over has been read.
@@ -922,8 +923,9 @@ found*): what it establishes is the sub-agent's finding (origin `subagent`), nev
   landed stays, the totals return with `error`. The ops: one start (door, passes, left), a milestone per pass, one end
   (advanced, door, passes, passedOver, left); `meta.lastLearn` carries passes and through.
 - **The calls (M7-D29):** each turn reads with its newest 40 calls (`callLog`: Anthropic `tool_use`, OpenAI
-  `tool_calls`, Responses `function_call`; `is_error` marks a failure), through `callsRead`, between the person's words
-  and the answer. `LEARN_PROMPT`'s rules for calls and for the end state say how to read them.
+  `tool_calls`, Responses `function_call`; `is_error` marks a failure; memory's own left out, `isMemoryCall`), through
+  `callsRead`, between the person's words and the answer. `LEARN_PROMPT`'s rules for calls and for the end state say how
+  to read them.
 - **One run a session (M7-D30):** a compaction's run that comes while one is going (`running`) waits in `#again` and
   starts when that one ends; any other gets `{ skipped: "running" }`. `settled()` waits for the findings line and
   every run.

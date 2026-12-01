@@ -23,7 +23,7 @@ import { readFileSync, statSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { clip } from "../../core/text.js";
-import { textOfMessage } from "../../core/messages.js";
+import { isMemoryCall, textOfMessage } from "../../core/messages.js";
 import { redactSecrets, redactUnterminatedSecretTail } from "../../core/redact.js";
 import { NO_PROJECT_ID } from "../../core/project-id.js";
 import { slotOf, slotNorm, holdsValue, USER_SLOT, aboutUser } from "./slots.js";
@@ -101,12 +101,6 @@ const GROUND_RESULT_CHARS = 300;
 const GROUND_ANSWER_CHARS = 700;
 const GROUND_ANSWER_MORE = 150;
 const GROUND_ANSWER_MOST = 1200;
-/**
- * Memory's own tools, a note the agent kept or read through them being no proof of itself: Filament's (`filament_memory_*`,
- * `filament_recall`, bare or under an MCP server's name) and `/mcp/memory`'s, as an outside agent names them under the
- * server it gave memory (`mcp__filament-memory__search`).
- */
-const MEMORY_TOOL = /(?:^|__)filament_(?:memory_\w+|recall)$|^mcp__.*(?:filament|memory).*__(?:brief|search|claim|history|pitfalls|questions|sessions|load|remember|correct|close|confirm|forget)$/i;
 /**
  * What Filament set on a call's result (loop.js): memory's reminder (`[memory i12 · …] …`) and Filament's notices
  * (`[Filament: …]`) - what they said, not what the call returned.
@@ -1435,8 +1429,9 @@ export class MemoryCurator {
     } catch {}
     const words = said ? part(said, GROUND_USER_CHARS) : "(no words of their own)";
     const opener = t.meta?.own ? "No user message: the assistant went on by itself." : agents ? `${AGENTS_SAID} ${words}` : `User: ${words}`;
+    // A note the agent kept or read through memory's own tools is no proof of itself.
     const calls = callsWithResults(body.work)
-      .filter((c) => !MEMORY_TOOL.test(c.name))
+      .filter((c) => !isMemoryCall(c.name))
       .map((c) => ({ ...c, result: c.result.replace(REMINDER_LINE, "").trim() }));
     const hitsIn = (/** @type {string} */ text) => {
       const lower = text.toLowerCase();

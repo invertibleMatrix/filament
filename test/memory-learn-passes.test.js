@@ -186,6 +186,20 @@ test("callLog: the newest of many calls, with the count; an OpenAI or Responses 
   assert.deepEqual(callLog([{ role: "assistant", tool_calls: [{ id: "x", function: { name: "f", arguments: "not json" } }] }, { role: "tool", tool_call_id: "x", content: "Error" }]), [{ tool: "f", input: '"not json"', ok: true }]);
 });
 
+// (fails before: yes — since 4840f8b70 Filament's own loop answers memory's calls in its rounds, so a sub-agent's
+// remember stood in the calls its findings were read with, beside the finding memory had filed from it)
+test("callLog leaves out memory's own calls, in every name an agent calls them by, in each wire shape; every other call stays, in its order", () => {
+  const ours = ["filament_memory_remember", "filament_memory_search", "filament_recall", "mcp__filament__filament_memory_load", "mcp__filament-memory__search", "mcp__filament-memory__remember"];
+  const others = ["read", "bash", "mcp__github__search", "mcp__filament__tasks", "filament_notes"];
+  const blocks = [...ours, ...others].map((name, i) => ({ type: "tool_use", id: `c${i}`, name, input: { i } }));
+  const anthropic = [{ role: "assistant", content: blocks.filter((_, i) => i % 2 === 0) }, { role: "assistant", content: blocks.filter((_, i) => i % 2 === 1) }];
+  assert.deepEqual(callLog(anthropic).map((c) => c.tool), ["read", "mcp__github__search", "filament_notes", "bash", "mcp__filament__tasks"]);
+  const openai = [{ role: "assistant", tool_calls: [...ours, ...others].map((name, i) => ({ id: `o${i}`, function: { name, arguments: "{}" } })) }];
+  assert.deepEqual(callLog(openai).map((c) => c.tool), others);
+  const responses = [...ours, ...others].map((name, i) => ({ type: "function_call", call_id: `r${i}`, name, arguments: "{}" }));
+  assert.deepEqual(callLog(responses).map((c) => c.tool), others);
+});
+
 test("a pass the model cannot answer is split, and a single turn it still cannot answer is passed over, named; a model that never answered stops the run and leaves the cursor", async () => {
   /** @type {"prose" | "poison"} */
   let mode = "prose";
