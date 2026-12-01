@@ -75,7 +75,7 @@ import {
   sliceConfigOf,
   unflatten,
 } from "../session-settings.js";
-import { MCP_KNOB, maskList } from "../mcp-servers.js";
+import { maskKnob } from "../mcp-servers.js";
 import { sha256 } from "../../core/hash.js";
 import { sessionTruth } from "./truth.js";
 import { memoryHandle } from "./port.js";
@@ -145,11 +145,11 @@ const changeTitle = (changes) => {
   return [set.length ? `${set.join(", ")} changed` : "", reset.length ? `${reset.join(", ")} reset` : ""].filter(Boolean).join("; ");
 };
 /**
- * One line per change, the value as JSON or "inherits again"; an MCP server's credentials as the placeholder, since the
- * log is read back on pages (HarnessV4_Settings_Plan HS-D8).
+ * One line per change, the value as JSON or "inherits again"; an MCP server's credentials as the placeholder, and a
+ * language server's, since the log is read back on pages (HarnessV4_Settings_Plan HS-D8).
  * @param {{ path: string, to?: any }[]} changes
  */
-const changeLines = (changes) => changes.map((c) => `${c.path}: ${c.to === undefined ? "inherits again" : JSON.stringify(c.path === MCP_KNOB ? maskList(c.to) : c.to)}`);
+const changeLines = (changes) => changes.map((c) => `${c.path}: ${c.to === undefined ? "inherits again" : JSON.stringify(maskKnob(c.path, c.to))}`);
 /**
  * A refusal its callers tell apart by its code, never by its words: `not-found` (no such session or project) or
  * `invalid` (a name or value the request got wrong). The sessions service answers the code as

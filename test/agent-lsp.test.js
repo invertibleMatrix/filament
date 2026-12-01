@@ -6,11 +6,12 @@
 // again for it. Claude-shaped fake: fixtures/fake-acp-agent.mjs `~mcpcall`; the chat's server, fixtures/fake-lsp.mjs.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { randomBytes } from "node:crypto";
 import { FAKE_ACP_AGENT, FIXTURES, startApp } from "./helpers/app.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { createAgentTurns } from "../src/app/agent-inbox.js";
 import { createLspPool } from "../src/adapters/lsp/pool.js";
@@ -143,5 +144,23 @@ describe("a Claude Code chat's lsp tool", () => {
     assert.equal(patched.status, 200, await patched.clone().text());
     assert.match(await turn(id, ask({ action: "diagnostics", path: "bad.js" })), /mcp:error:Not run: the developer switched the lsp tool off for this chat\. Use grep and read instead\./);
     assert.equal(opens(), was, "its tools as it opened: no question, no session opened again");
+  });
+
+  // (fails before: yes — the chat's settings kept the server's licence key in plain text in the archive)
+  test("a credential in the chat's language server's options and settings is sealed at rest, and the server is started with it as it is", async () => {
+    const log = join(logs, "licensed-lsp.jsonl");
+    const licence = `lic-${randomBytes(12).toString("hex")}`;
+    const server = { ...LSP.servers[0], name: "licensed", args: [join(FIXTURES, "fake-lsp.mjs"), `--log=${log}`], initializationOptions: { licenceKey: licence }, settings: { fake: { lint: { licenceKey: licence } } } };
+    const id = await chat({ lsp: { servers: [server] } });
+    assert.match(await turn(id, ask({ action: "diagnostics", path: "bad.js" })), /mcp:.*error: bad is not defined/s);
+    const told = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    await until(() => told().some((t) => "answer" in t && Array.isArray(t.result)), "its configuration asked for and answered");
+    assert.deepEqual(told().find((t) => t.method === "initialize")?.options, { licenceKey: licence }, "its initializationOptions");
+    assert.deepEqual(told().find((t) => "answer" in t && Array.isArray(t.result))?.result[0], { licenceKey: licence }, "its settings, by their section");
+    /** @param {string} d @returns {string[]} */
+    const files = (d) => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? files(join(d, n)) : [join(d, n)]));
+    const archive = files(shim.dataDir).filter((f) => /archive\.db/.test(f));
+    assert.ok(archive.length, "the archive was read");
+    assert.deepEqual(archive.filter((f) => readFileSync(f).toString("latin1").includes(licence)), [], "no archive file holds it in plain");
   });
 });

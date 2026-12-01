@@ -8,7 +8,8 @@
 // has characters of more than one byte, so a message's length is its bytes'. FAKE_LSP_CRASH=1 ends it at its first open.
 // FAKE_LSP_LOWER_DRIVE=1 spells a drive in the addresses it sends as rust-analyzer does: `file:///c%3A/`.
 // FAKE_LSP_ELSEWHERE names a file outside its folder it knows too, as a library's; FAKE_LSP_INIT_MS answers its
-// initialize that late. Its log's initialize line names its process (`pid`).
+// initialize that late. Its log's initialize line names its process (`pid`) and the options it was started with
+// (`options`, its initializationOptions).
 import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -80,7 +81,7 @@ const handle = (/** @type {any} */ msg) => {
   if (method !== "initialize" && method !== "initialized") note({ method, params });
   if (method === "initialize") {
     root = fileURLToPath(params.rootUri);
-    note({ method, root, folders: params.workspaceFolders, capabilities: !!params.capabilities?.textDocument?.publishDiagnostics, pid: process.pid });
+    note({ method, root, folders: params.workspaceFolders, capabilities: !!params.capabilities?.textDocument?.publishDiagnostics, pid: process.pid, options: params.initializationOptions });
     const answer = () => send({ id, result: { capabilities: { textDocumentSync: 1, definitionProvider: true, referencesProvider: true, hoverProvider: true, documentSymbolProvider: true, workspaceSymbolProvider: true }, serverInfo: { name: "fake-lsp" } } });
     return void (INIT_MS ? setTimeout(answer, INIT_MS) : answer());
   }

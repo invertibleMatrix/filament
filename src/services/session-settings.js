@@ -17,8 +17,8 @@ import { SUBAGENT_EFFORTS, isAgentUpstream } from "../core/schema.js";
 import { modelKeepsThinking } from "../core/routing.js";
 import { sessionWindowFor } from "../core/model-families.js";
 import { COPY_MAX, copyPathProblem } from "../core/worktree-copy.js";
-import { LOADS, MCP_KNOB, NOTE_MAX, SECRET_MARK, isPick, isSwitch, maskList, mergeServers, restoreList, serversOn, startsServer } from "./mcp-servers.js";
-import { SECRET_ENV_RE, keysSentTo } from "./config/secrets.js";
+import { LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
+import { keysSentTo } from "./config/secrets.js";
 import { loopbackHost } from "./config/store.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT } from "../core/oauth.js";
 import { EXTENSION_RE } from "../core/plugin-parts.js";
@@ -187,25 +187,11 @@ export function mergeSkillsOn(lists) {
   return [...out.values()].filter((s) => s.on).map(({ name }) => ({ name }));
 }
 
-/** The setting whose language servers add up by name across the layers (the owner's LSP of 11-04). */
-export const LSP_KNOB = "lsp.servers";
+// The setting whose language servers add up by name across the layers (the owner's LSP of 11-04): named in
+// services/mcp-servers.js, which keeps its servers' credentials as it keeps the MCP servers'.
+export { LSP_KNOB };
 /** The most language servers one layer's `lsp.servers` names. */
 const LSP_SERVERS_MAX = 32;
-
-/** A value with each string under a name that reads as a credential, at any depth, as the placeholder. @param {unknown} v @returns {unknown} */
-const credentialsMasked = (v) =>
-  Array.isArray(v) ? v.map(credentialsMasked)
-  : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_ENV_RE.test(k) && typeof x === "string" && x ? SECRET_MARK : credentialsMasked(x)]))
-  : v;
-/**
- * A language servers' list with what a server's options and settings hold under a credential's name as the placeholder,
- * as an MCP server's environment is (`maskList`): what a transcript may carry. Anything else as it is.
- * @param {unknown} list
- */
-const lspMasked = (list) =>
-  Array.isArray(list)
-    ? list.map((e) => (e && typeof e === "object" && !Array.isArray(e) ? { ...e, ...("initializationOptions" in e ? { initializationOptions: credentialsMasked(e.initializationOptions) } : {}), ...("settings" in e ? { settings: credentialsMasked(e.settings) } : {}) } : e))
-    : list;
 
 /**
  * What is wrong with one entry of a layer's `lsp.servers`, in words, or null: a server of your own, as Claude Code's
@@ -443,7 +429,7 @@ export function settingsChangeCard(before, after, o) {
   const sourceOf = (/** @type {any} */ state, /** @type {string} */ path) => String(state.sources?.[path] || "default");
   // The card lands in the transcript: an MCP server's credentials ride it as the placeholder (HS-D8), and so do those in a
   // language server's options.
-  const shown = (/** @type {string} */ path, /** @type {any} */ v) => (v === undefined ? null : path === MCP_KNOB ? maskList(v) : path === LSP_KNOB ? lspMasked(v) : v);
+  const shown = (/** @type {string} */ path, /** @type {any} */ v) => (v === undefined ? null : maskKnob(path, v));
   const changes = (o.changes || []).map((c) => ({
     path: c.path,
     from: shown(c.path, before.flat?.[c.path]),
@@ -1313,10 +1299,12 @@ export function applyPatch(layer, { patch = {}, unset = [] } = {}, { at } = {}) 
   const { flat: add, errors } = validateLayer(patch, at ? { at } : {});
   for (const u of unset) if (!knobOf(u)) errors.push(`unknown setting "${u}"`);
   // A page sees an MCP server's credentials as the placeholder and sends it back unchanged: the layer's own value
-  // stands for it (HarnessV4_Settings_Plan HS-D8). The patch's own key alone (`flatten`'s keys are its own).
-  if (Object.hasOwn(add, MCP_KNOB)) {
-    const r = restoreList(add[MCP_KNOB], [cur[MCP_KNOB]]);
-    add[MCP_KNOB] = r.list;
+  // stands for it (HarnessV4_Settings_Plan HS-D8). The patch's own key alone (`flatten`'s keys are its own). A
+  // language server's likewise.
+  for (const [knob, restore] of /** @type {const} */ ([[MCP_KNOB, restoreList], [LSP_KNOB, restoreLspList]])) {
+    if (!Object.hasOwn(add, knob)) continue;
+    const r = restore(add[knob], [cur[knob]]);
+    add[knob] = r.list;
     errors.push(...r.errors);
   }
   if (errors.length) return { layer: unflatten(cur), changes: [], errors };

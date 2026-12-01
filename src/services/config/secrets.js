@@ -15,6 +15,30 @@ const PREFIX = "enc:v1:";
 // treated as secrets: sealed on disk, masked in the UI and the assistant.
 // A header's rule is core's `SECRET_HEADER_RE`, which the record's masking reads too.
 export const SECRET_ENV_RE = /key|token|secret|password|passwd|credential|auth/i;
+/** The fields of a language server's entry (`lsp.servers`) that are free-form, and so can hold a credential. */
+const LSP_SECRET_FIELDS = Object.freeze(["initializationOptions", "settings"]);
+/**
+ * The credential slots of one language server's entry (`lsp.servers`): each string its options and settings hold, at
+ * any depth, under a name that reads as a credential (`SECRET_ENV_RE`) or within one (`auth: { bearer }`, a list of
+ * keys). The one rule of what of a language server is sealed at rest, shown as the placeholder and put back from the
+ * kept value. Each slot is the object or list that holds the string, its key there, and its way from the entry, a step
+ * a key.
+ * @param {unknown} e @returns {[any, string | number, (string | number)[]][]}
+ */
+export function lspSecretSlots(e) {
+  /** @type {[any, string | number, (string | number)[]][]} */
+  const out = [];
+  /** @param {any} held @param {string | number} k @param {(string | number)[]} way @param {boolean} under */
+  const walk = (held, k, way, under) => {
+    const v = held[k];
+    if (typeof v === "string") {
+      if (under) out.push([held, k, way]);
+    } else if (Array.isArray(v)) v.forEach((_, i) => walk(v, i, [...way, i], under));
+    else if (v && typeof v === "object") for (const n of Object.keys(v)) walk(v, n, [...way, n], under || SECRET_ENV_RE.test(n));
+  };
+  if (e && typeof e === "object" && !Array.isArray(e)) for (const field of LSP_SECRET_FIELDS) if (Object.hasOwn(e, field)) walk(e, field, [field], false);
+  return out;
+}
 /**
  * Each slot's place names its upstream by its id — or by `idOf`: a page's draft names an upstream it renamed by the id
  * it was read under (mergeSecrets) — and its route by its match, a second route with the same match `#2`, so a route
@@ -89,6 +113,17 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
         if (map && typeof map === "object")
           for (const k of Object.keys(map)) if (re.test(k)) out.push([map, k, `${at}.${field}.${k}`]);
       }
+    }
+  // Your language servers for all chats likewise (`lsp.servers`): what each one's options and settings hold under a
+  // credential's name (`lspSecretSlots`), by its name and its way there.
+  /** @type {Map<string, number>} */
+  const servers = new Map();
+  for (const list of [defaults?.lsp?.servers, defaults?.["lsp.servers"]])
+    for (const e of Array.isArray(list) ? list : []) {
+      if (!e || typeof e !== "object" || typeof e.name !== "string") continue;
+      const n = (servers.get(e.name) || 0) + 1;
+      servers.set(e.name, n);
+      for (const [held, k, way] of lspSecretSlots(e)) out.push([held, k, `sessions.defaults.lsp.servers.${e.name}${n > 1 ? `#${n}` : ""}.${way.join(".")}`]);
     }
   return out;
 }

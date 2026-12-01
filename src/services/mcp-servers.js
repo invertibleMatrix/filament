@@ -9,12 +9,16 @@
 // are the merged list's that are on.
 // A server's credentials — an env value or a header whose NAME looks like one, the rule provider env and headers use —
 // never travel back to a page or into a log (HS-D8): every answer shows them as the placeholder, a write that sends
-// the placeholder back keeps the stored value, and at rest they are sealed (config.json, the archive's layers).
-import { SECRET_ENV_RE, seal, open, isSealed } from "./config/secrets.js";
+// the placeholder back keeps the stored value, and at rest they are sealed (config.json, the archive's layers). A
+// language server's (`lsp.servers`) are kept the same way: what its options and settings hold under a credential's
+// name, at any depth (secrets.js `lspSecretSlots`).
+import { SECRET_ENV_RE, seal, open, isSealed, lspSecretSlots } from "./config/secrets.js";
 import { SECRET_HEADER_RE } from "../core/redact.js";
 import { accountOf } from "../core/oauth.js";
 
 export const MCP_KNOB = "plugins.mcp";
+/** The setting whose language servers add up by name across the layers (the owner's LSP of 11-04). */
+export const LSP_KNOB = "lsp.servers";
 /** What a page sees in place of a credential, and sends back to keep it: the config's own placeholder. */
 export const SECRET_MARK = "__SECRET__";
 
@@ -155,19 +159,57 @@ export function maskEntry(e) {
 /** A list with every entry's credentials as the placeholder; anything else as it is. @param {unknown} list */
 export const maskList = (list) => (Array.isArray(list) ? list.map(maskEntry) : list);
 
-/** A list masked as `maskList` masks it, or the list itself where no entry holds a credential. @param {unknown} list */
-const listMasked = (list) => {
+/**
+ * A list masked entry by entry with `mask` (`maskEntry`, an MCP server's), or the list itself where no entry holds a
+ * credential. @param {unknown} list @param {(e: unknown) => unknown} [mask]
+ */
+const listMasked = (list, mask = maskEntry) => {
   if (!Array.isArray(list)) return list;
-  const out = list.map(maskEntry);
+  const out = list.map(mask);
   return out.every((e, i) => e === list[i]) ? list : out;
 };
 
 /**
- * An answer with every value of the knob masked, wherever it sits: a flat document's `"plugins.mcp"`, a nested one's
- * `plugins.mcp`, and a change row's `from` and `to` (`{ path: "plugins.mcp", … }`). Everything else is as it is: an
- * object or a list is copied only where something inside it is masked, so an answer with no credential in it (a
- * transcript, most of all) is written as it came, never copied whole first. The one walk every page answer of a
- * session's, a project's or your defaults' settings goes through.
+ * A copy of a language server's entry whose options and settings are copies to any depth: its credentials can be
+ * changed without touching it.
+ * @param {Record<string, any>} e @returns {Record<string, any>}
+ */
+const lspCopyOf = (e) => ({
+  ...e,
+  ...(Object.hasOwn(e, "initializationOptions") ? { initializationOptions: structuredClone(e.initializationOptions) } : {}),
+  ...(Object.hasOwn(e, "settings") ? { settings: structuredClone(e.settings) } : {}),
+});
+
+/** One language server's entry with its credentials (`lspSecretSlots`) as the placeholder. @param {unknown} e */
+export function maskLspEntry(e) {
+  if (!isObject(e) || !lspSecretSlots(e).some(([held, k]) => held[k])) return e;
+  const out = lspCopyOf(e);
+  for (const [held, k] of lspSecretSlots(out)) if (held[k]) held[k] = SECRET_MARK;
+  return out;
+}
+
+/** Each setting whose entries can hold a credential, with how one entry is masked. */
+const ENTRY_MASKS = new Map([[MCP_KNOB, maskEntry], [LSP_KNOB, maskLspEntry]]);
+/** The same, by the section a nested document keeps each under: its key there, how one entry is masked. */
+const NESTED_MASKS = new Map([...ENTRY_MASKS].map(([knob, mask]) => [knob.split(".")[0], { key: knob.split(".")[1], mask }]));
+
+/**
+ * A setting's value with its entries' credentials as the placeholder — your MCP servers', your language servers' —, or
+ * the value itself where it holds none or is another setting's: what a log line of a change, or a card in the
+ * transcript, carries of it.
+ * @param {string} path @param {unknown} v
+ */
+export function maskKnob(path, v) {
+  const mask = ENTRY_MASKS.get(path);
+  return mask ? listMasked(v, mask) : v;
+}
+
+/**
+ * An answer with every value of the knobs masked, wherever it sits: a flat document's `"plugins.mcp"` and
+ * `"lsp.servers"`, a nested one's `plugins.mcp` and `lsp.servers`, and a change row's `from` and `to` (`{ path:
+ * "plugins.mcp", … }`). Everything else is as it is: an object or a list is copied only where something inside it is
+ * masked, so an answer with no credential in it (a transcript, most of all) is written as it came, never copied whole
+ * first. The one walk every page answer of a session's, a project's or your defaults' settings goes through.
  * @param {any} x
  * @returns {any}
  */
@@ -187,7 +229,7 @@ export function maskAnswer(x) {
   if (proto !== Object.prototype && proto !== null) return x;
   /** @type {Record<string, any> | null} */
   let out = null;
-  const change = x.path === MCP_KNOB;
+  const change = ENTRY_MASKS.get(x.path);
   const keys = Object.keys(x);
   /** Each value as it was read, so a copy begun part way takes the ones before it unread again. @type {any[]} */
   const seen = [];
@@ -196,10 +238,12 @@ export function maskAnswer(x) {
     const v = x[k];
     /** @type {any} */
     let m;
-    if (k === MCP_KNOB || (change && (k === "from" || k === "to" || k === "value"))) m = listMasked(v);
-    else if (k === "plugins" && isObject(v) && Array.isArray(v.mcp)) {
-      const inner = maskAnswer(v), mcp = listMasked(v.mcp);
-      m = inner === v && mcp === v.mcp ? v : { ...inner, mcp };
+    const own = ENTRY_MASKS.get(k), nested = NESTED_MASKS.get(k);
+    if (own) m = listMasked(v, own);
+    else if (change && (k === "from" || k === "to" || k === "value")) m = listMasked(v, change);
+    else if (nested && isObject(v) && Array.isArray(v[nested.key])) {
+      const inner = maskAnswer(v), list = listMasked(v[nested.key], nested.mask);
+      m = inner === v && list === v[nested.key] ? v : { ...inner, [nested.key]: list };
     } else m = maskAnswer(v);
     if (!out && m !== v) {
       out = {};
@@ -248,6 +292,43 @@ export function restoreList(next, sources) {
 }
 
 /**
+ * What `v` holds at `way`, a step a key, through its own keys alone; undefined where it holds nothing there.
+ * @param {unknown} v @param {(string | number)[]} way
+ */
+const valueAt = (v, way) => way.reduce((/** @type {any} */ at, step) => (at && typeof at === "object" && Object.hasOwn(at, step) ? at[step] : undefined), v);
+
+/**
+ * A language servers' list a writer was handed, with each placeholder among a server's credentials (`lspSecretSlots`)
+ * put back as `restoreList` puts an MCP server's back: to the value at the same place in the stored entry of the same
+ * name in `sources`, the nearest first. A placeholder nothing stands behind is refused in words: its value has to be
+ * typed.
+ * @param {unknown} next @param {unknown[]} sources  lists, nearest first
+ * @returns {{ list: any, errors: string[] }}
+ */
+export function restoreLspList(next, sources) {
+  if (!Array.isArray(next)) return { list: next, errors: [] };
+  /** @type {string[]} */
+  const errors = [];
+  const list = next.map((e) => {
+    if (!isObject(e) || !lspSecretSlots(e).some(([held, k]) => held[k] === SECRET_MARK)) return e;
+    const out = lspCopyOf(e);
+    for (const [held, k, way] of lspSecretSlots(out)) {
+      if (held[k] !== SECRET_MARK) continue;
+      const kept = sources
+        .map((l) => (Array.isArray(l) ? valueAt(l.find((s) => isObject(s) && s.name === e.name), way) : undefined))
+        .find((s) => typeof s === "string" && s && s !== SECRET_MARK);
+      if (kept === undefined) {
+        errors.push(`"${LSP_KNOB}" server ${e.name}: the value of ${way.join(".")} is hidden and none is kept to stand for it — type its value`);
+        continue;
+      }
+      held[k] = kept;
+    }
+    return out;
+  });
+  return { list, errors };
+}
+
+/**
  * A list with its credentials sealed (`seal`) or opened (`open`) with `key`: what the archive keeps of a layer.
  * A value that cannot be opened becomes "" — the key is not this one — so the server is offered without it.
  * @param {unknown} list @param {Buffer} key @param {"seal" | "open"} way
@@ -274,21 +355,45 @@ function cryptList(list, key, way) {
 }
 
 /**
- * A stored settings layer (nested or dotted) with its MCP servers' credentials sealed or opened: the archive's
- * `settings_json` of a chat or a project. Nothing else in the layer is touched.
+ * A language servers' list with their credentials (`lspSecretSlots`) sealed or opened, as `cryptList` does an MCP
+ * servers'. A value that cannot be opened becomes "", and a value stored in plain is read as it is.
+ * @param {unknown} list @param {Buffer} key @param {"seal" | "open"} way
+ */
+function cryptLspList(list, key, way) {
+  if (!Array.isArray(list)) return list;
+  return list.map((e) => {
+    if (!isObject(e) || !lspSecretSlots(e).some(([held, k]) => held[k])) return e;
+    const out = lspCopyOf(e);
+    for (const [held, k] of lspSecretSlots(out)) {
+      const v = held[k];
+      if (way === "seal") held[k] = seal(v, key);
+      else if (isSealed(v))
+        try {
+          held[k] = open(v, key);
+        } catch {
+          held[k] = "";
+        }
+    }
+    return out;
+  });
+}
+
+/**
+ * A stored settings layer (nested or dotted) with its MCP servers' and its language servers' credentials sealed or
+ * opened: the archive's `settings_json` of a chat or a project. Nothing else in the layer is touched.
  * @param {any} layer @param {Buffer | null} key  none: the archive is kept in plain text, and so is this
  * @param {"seal" | "open"} way
  */
 export function cryptLayer(layer, key, way) {
   if (!key || !isObject(layer)) return layer;
-  const nested = isObject(layer.plugins) && Array.isArray(layer.plugins.mcp);
-  const dotted = Array.isArray(layer[MCP_KNOB]);
-  if (!nested && !dotted) return layer;
-  return {
-    ...layer,
-    ...(nested ? { plugins: { ...layer.plugins, mcp: cryptList(layer.plugins.mcp, key, way) } } : {}),
-    ...(dotted ? { [MCP_KNOB]: cryptList(layer[MCP_KNOB], key, way) } : {}),
-  };
+  let out = layer;
+  for (const [knob, crypt] of /** @type {const} */ ([[MCP_KNOB, cryptList], [LSP_KNOB, cryptLspList]])) {
+    const [section, name] = knob.split(".");
+    const inner = out[section];
+    if (isObject(inner) && Array.isArray(inner[name])) out = { ...out, [section]: { ...inner, [name]: crypt(inner[name], key, way) } };
+    if (Array.isArray(out[knob])) out = { ...out, [knob]: crypt(out[knob], key, way) };
+  }
+  return out;
 }
 
 /**

@@ -594,7 +594,7 @@ export function redactConfig(cfg, { masked = true, unreadable = [] } = {}) {
     c.server.inboundKeys = c.server.inboundKeys.map(() => "__SECRET__");
   }
   for (const [obj, k, where] of secretSlots(c))
-    if (/\.env\.|\.headers\./.test(where) && typeof obj[k] === "string" && obj[k]) obj[k] = "__SECRET__";
+    if (/\.env\.|\.headers\.|^sessions\.defaults\.lsp\.servers\./.test(where) && typeof obj[k] === "string" && obj[k]) obj[k] = "__SECRET__";
   if (unreadable.length) {
     const lost = new Set(unreadable);
     for (const [obj, k, where] of secretSlots(c)) if (lost.has(where) && (obj[k] == null || obj[k] === "")) obj[k] = "__SECRET__";

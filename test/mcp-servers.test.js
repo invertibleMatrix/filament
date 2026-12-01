@@ -5,7 +5,7 @@
 // can act on (HC-7 to HC-11), and the New Task board's dots (HC-26). The page half is in mcp-servers-ui.test.js.
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,8 +32,13 @@ const TOKEN = `ghp_${randomBytes(12).toString("hex")}`;
 const BEARER = `Bearer lin_${randomBytes(12).toString("hex")}`;
 const CHAT_KEY = `sk-${randomBytes(12).toString("hex")}`;
 
+const LICENCE = `lic-${randomBytes(12).toString("hex")}`;
+const BEARER_LSP = `lsp-${randomBytes(12).toString("hex")}`;
+
 const github = { name: "github", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"], env: { GITHUB_TOKEN: TOKEN, LOG_LEVEL: "info" } };
 const linear = { name: "linear", url: "https://mcp.linear.app/mcp", headers: { Authorization: BEARER, Accept: "application/json" } };
+/** A language server whose options and settings hold credentials: under a credential's name, and within one. */
+const zls = { name: "zls", command: "zls", extensionToLanguage: { ".zig": "zig" }, initializationOptions: { licenceKey: LICENCE, auth: { bearer: BEARER_LSP }, depth: 2, plain: "x" }, settings: { zls: { licenceKey: LICENCE, style: "on" } } };
 
 describe("the merge (HS-D7)", () => {
   // (fails before: yes — the narrowest layer's list replaced the others whole, and a switch entry was refused)
@@ -163,6 +168,85 @@ describe("credentials (HS-D8)", () => {
       assert.equal(isSealed(raw.projectSettings(project.id)["plugins.mcp"][0].headers.Authorization), true);
       raw.close();
       a.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — a language server's options and settings went out in plain in every settings answer)
+  test("a language server's credentials, under a credential's name or within one: masked wherever the knob sits — flat, nested, a change row —, the rest as written", () => {
+    const out = maskAnswer({
+      flat: { "lsp.servers": [zls] },
+      layers: { session: { lsp: { servers: [zls], timeoutMs: 5000 } } },
+      changes: [{ path: "lsp.servers", from: [], to: [zls] }],
+    });
+    const text = JSON.stringify(out);
+    assert.equal(text.includes(LICENCE) || text.includes(BEARER_LSP), false, text);
+    const masked = { ...zls, initializationOptions: { licenceKey: SECRET_MARK, auth: { bearer: SECRET_MARK }, depth: 2, plain: "x" }, settings: { zls: { licenceKey: SECRET_MARK, style: "on" } } };
+    assert.deepEqual([out.flat["lsp.servers"], out.layers.session.lsp.servers, out.changes[0].to], [[masked], [masked], [masked]]);
+    assert.equal(out.layers.session.lsp.timeoutMs, 5000);
+    assert.equal(zls.initializationOptions.auth.bearer, BEARER_LSP, "the entry itself is not touched");
+  });
+
+  // (fails before: yes — a placeholder sent back for a language server's credential was written over the key)
+  test("a placeholder sent back for a language server's credential keeps the layer's value, nested or dotted; one nothing stands behind is refused in words", () => {
+    const shown = maskAnswer({ "lsp.servers": [zls] })["lsp.servers"][0];
+    const r = applyPatch({ lsp: { servers: [zls] } }, { patch: { lsp: { servers: [{ ...shown, args: ["--stdio"], enabled: false }] } } }, { at: "session" });
+    assert.deepEqual([r.errors, r.layer.lsp.servers], [[], [{ ...zls, args: ["--stdio"], enabled: false }]]);
+    const dotted = applyPatch({ "lsp.servers": [zls] }, { patch: { "lsp.servers": [shown] } }, { at: "project" });
+    assert.deepEqual([dotted.errors, dotted.changes], [[], []], "sent back as it was read: nothing changed");
+    const none = applyPatch({ lsp: { servers: [zls] } }, { patch: { lsp: { servers: [{ ...shown, name: "zig" }] } } }, { at: "session" });
+    assert.deepEqual(none.errors, ["initializationOptions.licenceKey", "initializationOptions.auth.bearer", "settings.zls.licenceKey"].map((at) => `"lsp.servers" server zig: the value of ${at} is hidden and none is kept to stand for it — type its value`));
+  });
+
+  // (fails before: yes — a language server's credentials were kept in plain text in a stored layer and in config.json)
+  test("a language server's credentials sealed in a stored layer, nested or dotted, and in config.json's defaults; opened with the same key; the dashboard's answer masked", () => {
+    const key = randomBytes(32);
+    const sealed = cryptLayer({ lsp: { servers: [zls] }, "lsp.servers": [zls], model: { name: "m" } }, key, "seal");
+    for (const e of [sealed.lsp.servers[0], sealed["lsp.servers"][0]]) {
+      assert.deepEqual([e.initializationOptions.licenceKey, e.initializationOptions.auth.bearer, e.settings.zls.licenceKey].map(isSealed), [true, true, true]);
+      assert.deepEqual([e.initializationOptions.depth, e.initializationOptions.plain, e.settings.zls.style], [2, "x", "on"]);
+    }
+    assert.deepEqual(sealed.model, { name: "m" });
+    assert.deepEqual(cryptLayer(sealed, key, "open")["lsp.servers"], [zls]);
+    assert.equal(cryptLayer(sealed, randomBytes(32), "open").lsp.servers[0].settings.zls.licenceKey, "");
+    const cfg = { sessions: { defaults: { lsp: { servers: [zls] }, "lsp.servers": [{ ...zls, name: "zig" }] } }, upstreams: [] };
+    const c = sealConfig(cfg, key);
+    const text = JSON.stringify(c);
+    assert.equal(text.includes(LICENCE) || text.includes(BEARER_LSP), false, text);
+    assert.deepEqual(openConfig(c, key).config, cfg);
+    const shown = redactConfig(cfg);
+    assert.equal(JSON.stringify(shown).includes(LICENCE) || JSON.stringify(shown).includes(BEARER_LSP), false);
+    assert.deepEqual(mergeSecrets(shown, cfg).sessions.defaults, cfg.sessions.defaults, "its placeholders kept by where they sit");
+  });
+
+  // (fails before: yes — the archive and config.json kept them in plain text, and went on doing so at every write)
+  test("a language server's credentials kept in plain before: read as they were, and sealed at the next write — the archive's layers, config.json", () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-lsp-secrets-"));
+    try {
+      const file = join(dir, "archive.db");
+      const before = new Archive({ file, key: null, secretKey: null });
+      const project = before.ensureProject(dir);
+      const chain = before.chainForKey("h:lsps", { project: project.id, cwd: dir, client: "harness" });
+      before.setChainSettings(chain.id, { lsp: { servers: [zls] } });
+      before.setProjectSettings(project.id, { "lsp.servers": [zls] });
+      before.close();
+      const a = new Archive({ file, key: null, secretKey: randomBytes(32) });
+      assert.deepEqual([a.chainSettings(chain.id).lsp.servers, a.projectSettings(project.id)["lsp.servers"]], [[zls], [zls]], "read as they were kept");
+      a.setChainSettings(chain.id, a.chainSettings(chain.id));
+      a.setProjectSettings(project.id, { model: { name: "m" } });
+      assert.deepEqual([a.chainSettings(chain.id).lsp.servers, a.projectSettings(project.id)["lsp.servers"]], [[zls], [zls]]);
+      const raw = new Archive({ file, key: null, secretKey: null });
+      assert.deepEqual([raw.chainSettings(chain.id).lsp.servers[0].settings.zls.licenceKey, raw.projectSettings(project.id)["lsp.servers"][0].initializationOptions.auth.bearer].map(isSealed), [true, true], "sealed at the next write");
+      raw.close();
+      a.close();
+      // A config.json written in plain (by hand, or before this): read as it is, and sealed as it is loaded.
+      const data = mkdtempSync(join(dir, "data-"));
+      writeFileSync(join(data, "config.json"), JSON.stringify({ sessions: { defaults: { lsp: { servers: [zls] } } } }));
+      const config = createConfigStore({ dataDir: data });
+      assert.deepEqual(config.get().sessions.defaults.lsp.servers, [zls]);
+      const onDisk = readFileSync(join(data, "config.json"), "utf8");
+      assert.equal(onDisk.includes(LICENCE) || onDisk.includes(BEARER_LSP), false, onDisk);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -439,14 +523,27 @@ describe("one place's list, through the admin rows", () => {
     assert.equal(!missing.ok && missing.error, "nope is no MCP server of this Space's chats (its Connectors, or Library › Plugins & Connectors for all chats)");
   });
 
-  // (fails before: yes — the sessions and memory areas answered a chat's settings and its row with the credentials)
+  // (fails before: yes — the sessions and memory areas answered a chat's settings and its row with the credentials; a
+  // language server's were answered, logged and kept at rest in plain, and a page's placeholder was written over its key)
   test("the sweep: no answer of the sessions, memory or MCP areas, no ops line, no file under the data folder holds a credential", async () => {
     await call("PUT", `/mcp-servers/${enc(chatScope)}/notes`, { command: "node", env: { API_KEY: CHAT_KEY } });
     await call("PATCH", `/sessions/${chat.id}/settings`, { patch: { plugins: { mcp: [{ name: "notes", command: "node", args: ["v2"], env: { API_KEY: SECRET_MARK } }] } } });
     assert.equal(archive.chainSettings(chat.id).plugins.mcp[0].env.API_KEY, CHAT_KEY, "the JSON row's placeholder kept the key");
+    // A language server with a licence key for all chats, for the project and for the chat (a project's dotted).
+    for (const [method, path, patch] of /** @type {const} */ ([["PATCH", "/defaults/settings", { lsp: { servers: [zls] } }], ["POST", `/projects/${chat.projectId}/settings`, { "lsp.servers": [{ ...zls, name: "zls-project" }] }], ["PATCH", `/sessions/${chat.id}/settings`, { lsp: { servers: [{ ...zls, name: "zls-chat" }] } }]]))
+      assert.equal((await call(method, path, { patch })).status, 200, path);
+    // Each written back as a page reads it, its credentials the placeholder: the keys are kept.
+    const shownChat = (await call("GET", `/sessions/${chat.id}/settings`)).body.layers.session.lsp.servers[0];
+    assert.equal(shownChat.initializationOptions.licenceKey, SECRET_MARK);
+    await call("PATCH", `/sessions/${chat.id}/settings`, { patch: { lsp: { servers: [{ ...shownChat, args: ["--stdio"] }] } } });
+    assert.deepEqual(archive.chainSettings(chat.id).lsp.servers, [{ ...zls, name: "zls-chat", args: ["--stdio"] }]);
+    const shownAll = (await call("GET", "/defaults/settings")).body.layer.lsp.servers[0];
+    await call("PATCH", "/defaults/settings", { patch: { lsp: { servers: [{ ...shownAll, enabled: false }] } } });
+    assert.deepEqual(config.get().sessions.defaults.lsp.servers, [{ ...zls, enabled: false }]);
+    assert.equal(sessions.settingsOf(chat.id).effective.lsp.servers.find((/** @type {any} */ s) => s.name === "zls-project").settings.zls.licenceKey, LICENCE, "the chat runs them with the real keys");
     for (const path of [`/sessions/${chat.id}/settings`, `/sessions/${chat.id}/settings/history`, `/defaults/settings`, `/projects/${chat.projectId}/settings`, `/memory/sessions/${chat.id}`, `/memory/sessions`, `/mcp-servers?scope=${enc(chatScope)}`])
       assert.equal((await call("GET", path)).status, 200, path);
-    const secrets = [TOKEN, BEARER, CHAT_KEY];
+    const secrets = [TOKEN, BEARER, CHAT_KEY, LICENCE, BEARER_LSP];
     const leaks = (/** @type {string} */ text) => secrets.filter((s) => text.includes(s));
     assert.deepEqual(answers.flatMap(leaks), [], "no answer");
     assert.deepEqual(leaks(JSON.stringify(ops)), [], "no ops line");
