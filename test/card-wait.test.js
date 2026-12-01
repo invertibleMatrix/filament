@@ -281,12 +281,19 @@ describe("cards nobody answers, through a running Filament", () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // (fails before: yes — the turn refused Filament's no, its folder gone; its end watched the card again at once, and
-  // Filament said no again and again until the card's six hours were out)
+  // Filament said no again and again until the card's six hours were out; and, under load, the folder could not be
+  // removed while Still open's read of it ran on, or was removed only after Filament's no had gone)
   test("a no the turn refuses — the chat's folder gone — is said once: the card waits for the person", async () => {
     const folder = join(root, "gone-soon");
     mkdirSync(folder);
-    const id = await paused({ cardWait: 0.01 }, folder);
+    // The card waits its ten minutes: the folder goes before Filament's no can come.
+    const id = await paused({}, folder);
+    // Still open's read of the chat's folder, which its turn began and did not wait for, has landed: on Windows a folder
+    // a process works in cannot be removed, and its git works there.
+    await shim.app.stillOpen.refresh(id);
     rmSync(folder, { recursive: true, force: true });
+    keptAsked(id, 11 * MINUTE);
+    assert.ok(shim.app.sessions.watchCardWaits() >= 1, "its wait is over");
     const nos = async () => ((await transcript(id)).turns || []).filter((/** @type {any} */ x) => x.by === "unanswered").length;
     await until(async () => (await nos()) > 0 || null, "Filament's no", { timeoutMs: 10_000 });
     await sleep(1500);

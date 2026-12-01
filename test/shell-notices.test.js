@@ -637,10 +637,22 @@ after(async () => {
   await removeDirs(root);
 });
 
+/**
+ * A chat of the folder's project, archived as the left bar's menu does it: Filament starts no turn of its own in its
+ * chats (sessions/service.js `notByItself`), while the person's messages there are taken as in any chat. So what a shell
+ * that ended while no turn ran owes the agent waits for the person's next message, however slow the machine — elsewhere
+ * Filament wakes the chat for it by itself (wake.js), a moment after the end, and its turn can take the chat first.
+ * (fails before: yes — under load, Filament's own wake took the exit, and a message sent while it ran was refused 409)
+ */
 const newSession = async () => {
   const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain" } });
   assert.equal(r.status, 200, await r.clone().text());
-  return String((await r.json()).id);
+  const id = String((await r.json()).id);
+  const project = String(shim.app.memory.archive?.getChain(id)?.project_id || "");
+  assert.ok(project, "the chat is of its folder's project");
+  const archived = await shim.api(`/api/memory/projects/${encodeURIComponent(project)}/archive`, { method: "POST", body: { archived: true } });
+  assert.equal(archived.status, 200, await archived.clone().text());
+  return id;
 };
 /** One harness turn; its reply's words. @param {string} id @param {string} content */
 const turn = async (id, content) => {

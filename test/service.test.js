@@ -644,9 +644,14 @@ function fakeFilament(require) {
           res.statusCode = 409;
           return void res.end(JSON.stringify({ ok: false, turns: 1, note: "not stopped: 1 turn running in “Fix the build”" }));
         }
+        // It ends as Filament's stop ends it (server.js `stop`): its listening.json gone, then its listener closed and
+        // the connections it holds idle ended, then its process. A process that ends holding a connection has Windows
+        // reset it, and a reset that comes before the CLI has read the answer takes the answer with it.
+        // (fails before: yes — under load the CLI read "fetch failed" where its stop had been answered)
         return void res.end(JSON.stringify({ ok: true, inflight: 0, note: "stopping now" }), () => {
           fs.rmSync(listening, { force: true });
-          process.exit(0);
+          server.close(() => process.exit(0));
+          server.closeIdleConnections();
         });
       }
       res.statusCode = 404;

@@ -510,7 +510,8 @@ describe("through the app", () => {
   });
 
   // (fails before: yes — the review of 11-28: the agent's failure was kept before its route's backup took the turn, so
-  // the turn the backup served was told, after, that it had failed)
+  // the turn the backup served was told, after, that it had failed; and, under load, the backup's newest prompt was the
+  // `/usage` that read its plan after the turn, taken for the turn's own)
   test("a coding agent's turn its route's backup served after it failed is no failed turn", async () => {
     const { id } = await launched();
     const moved = await onAgent(id, "backed/sonnet");
@@ -519,8 +520,10 @@ describe("through the app", () => {
     const r = await onAgent(id, "backed/sonnet", `${WALLED}: go on`);
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal((await shim.record(String(r.headers.get("x-filament-request-id"))))?.upstream, "served", "its plan ran out: the backup served it");
-    const told = promptsOf("served").at(-1) || "";
-    assert.ok(told.includes(`${WALLED}: go on`), told);
+    // The prompt that carried the turn's words, wherever it stands in the agent's log: Filament reads a Claude login's
+    // plan with a prompt of its own while and after a turn (acp/bridge.js `/usage`), which the log can hold after it.
+    const told = promptsOf("served").findLast((p) => p.includes(`${WALLED}: go on`)) || "";
+    assert.ok(told, promptsOf("served").join("\n---\n"));
     // Its first agent's failure, which the backup took the turn from, is no failure of the turn's.
     assert.doesNotMatch(told, /5-hour limit/, "the turn it serves failed nowhere");
     assert.equal(keptOf(id), null, "nothing kept of a failure");
