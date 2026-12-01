@@ -543,8 +543,10 @@ export function gitRoutes(a) {
         const b = await r.json();
         const f = await allowedFolderSoon(config.get(), b?.cwd);
         if (!f.ok) return sendJson(r.res, f.status, { error: f.error });
-        const rec = removed.get(String(b?.id || ""));
         const wt = await worktreesOf(f.root);
+        // Read after the listing, with nothing awaited before `moving` holds it: a put back of the same removal that
+        // ended meanwhile has taken it, and one under way holds it.
+        const rec = removed.get(String(b?.id || ""));
         if (!rec)
           return sendJson(r.res, 404, { error: "Filament does not know that removal: it restarted since, or it was another repository's. A branch removed with its worktree is made again at the commit Filament's log names for it; any other stays." });
         if (!wt.ok || normalizeCwd(wt.common) !== rec.repo)
