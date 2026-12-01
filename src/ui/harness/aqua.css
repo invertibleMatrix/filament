@@ -1091,6 +1091,16 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .brief-fact { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
 .brief-fact-ic { flex: none; display: inline-flex; }
 .brief-fact-ic svg { width: 12px; height: 12px; }
+/* When the brief came, at its head's end (the owner's design of 11-30, screen 7). */
+.brief-time { flex: none; margin-left: auto; color: var(--aq-label-3); font-variant-numeric: tabular-nums; }
+/* A thread's cards between turns (conversation/thread-cards.js) on the card a brief has: a received letter's rule a
+   thread's indigo, a written one's the hairline. */
+.lt-card, .tc-card { background: var(--aq-card); border-color: var(--aq-hairline); }
+.lt-card { border-left-color: var(--color-sys-indigo); }
+.lt-card.out { border-left-color: var(--aq-hairline-strong); }
+.lt-head, .threads-wait, .tc-sub, .lt-note { color: var(--aq-label-2); }
+.lt-time, .tc-mode, .lt-more { color: var(--aq-label-3); }
+.lt-text, .tc-head, .lt-more:hover, .lt-head > .ref-chip.lt-name, .tc-row > .ref-chip.tc-name { color: var(--aq-label); }
 /* A watcher in the transcript (the plan of 11-11, its w8), in one teal wherever it shows: the capsule of the turn it
    woke and of the turn its guidance began, their words wrapping inside the pill as a compaction's do — a wake names a
    chat, whose name is a link in the sentence, not a chip in it. */

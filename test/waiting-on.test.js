@@ -70,7 +70,7 @@ test("the page says it after the last turn, from the status's facts, and takes i
   assert.match(paint, /transcript\.waitingOn\(chat\?\.chainId \? waitingOn\(\{\s+phase: model\.turn\?\.phase \|\| "none",\s+compacting: !!model\.compacting,\s+commands: model\.commands \|\| \[\],/);
   assert.match(paint, /stopped: newest\?\.status === "stopped" \|\| !!newest\?\.stopped,/, "a Stop, live or read from the session");
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
-  assert.match(timeline, /const tail = h\("div", \{ class: "transcript-tail" \}, liveLine\.el, compactSlot, waitSlot\);/);
+  assert.match(timeline, /const tail = h\("div", \{ class: "transcript-tail" \}, liveLine\.el, compactSlot, waitSlot, threadsSlot\);/);
   const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
-  assert.match(css, /\.transcript-tail:has\(> \.turn-live\.hidden\):has\(> \.transcript-compacting:empty\):has\(> \.transcript-waiting:empty\) \{ display: none; \}/, "the tail shows while the line does");
+  assert.match(css, /\.transcript-tail:has\(> \.turn-live\.hidden\):has\(> \.transcript-compacting:empty\):has\(> \.transcript-waiting:empty\):has\(> \.transcript-threads-wait:empty\) \{ display: none; \}/, "the tail shows while the line does, or the threads' line");
 });

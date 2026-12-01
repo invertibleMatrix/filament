@@ -1845,7 +1845,8 @@ export class MemoryService {
   }
   /**
    * Bring a chain's privacy flags in line with its effective document: meta.noLearn (the learner's guard) and the
-   * search index (meta.noIndex, rows out or back in). Called by the session writer, the project writer and the harness
+   * search index (meta.noIndex, rows out or back in) — and, as either comes on, the words of its letters with its
+   * threads (`dropLetterWords`). Called by the session writer, the project writer and the harness
    * turn — the effective value may come from a layer no session-level mirror sees change. Writes only on a difference,
    * so the index is never rebuilt for nothing.
    * @param {string} chainId @param {{ learn?: boolean, index?: boolean }} [which]
@@ -1861,6 +1862,9 @@ export class MemoryService {
       const noIndex = eff.memory?.index === false || eff.privacy?.index === false;
       if (learn && !!meta.noLearn !== noLearn) a.mergeMeta(String(chainId), { noLearn: noLearn ? true : undefined });
       if (index && !!meta.noIndex !== noIndex) a.setChainIndexed(String(chainId), !noIndex);
+      // A chat that came to keep its words out of memory keeps none in its letters with its threads either (archive.js
+      // `keepLetter`): those kept before go now.
+      if ((learn && noLearn && !meta.noLearn) || (index && noIndex && !meta.noIndex)) a.dropLetterWords(String(chainId));
     } catch (/** @type {any} */ e) {
       this.log("warn", `memory: ${chainId} privacy flags could not be asserted: ${e.message}`);
     }

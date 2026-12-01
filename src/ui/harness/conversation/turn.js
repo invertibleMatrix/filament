@@ -25,6 +25,8 @@ import { WATCH_PRESS } from "./watch-line.js";
 import { listOf } from "../../lib/lists.js";
 import { state } from "../state.js";
 import { teamsOn } from "../../lib/teams-on.js";
+import { agoWords } from "../lib/your-space.js";
+import { exactWords } from "../lib/thread-letters.js";
 
 /** The working-timer idiom: mutate textContent on one shared interval, never re-render the row — each element its
  * words for the time since its start. Guarded so the module stays importable where the page does not run — the
@@ -51,6 +53,12 @@ export function ticking(el, t0, say) {
   timers.set(el, say);
   return el;
 }
+
+/**
+ * When something went, as a card's head says it ("12 min ago"; lib/your-space.js `agoWords`), said again as the clock
+ * moves while it is on the page, the moment exactly in its hover. @param {number} at @param {string} cls
+ */
+export const agoEl = (at, cls) => ticking(h("span", { class: cls, title: exactWords(at) }), at, (ms) => agoWords(at, at + ms));
 
 /**
  * A tagged chat's chip in the bubble (the Designer's of 10-26): its title under the chats' mark, the chat's link — a
@@ -725,15 +733,17 @@ export function guidedRow(turn) {
  * A thread's first message, its brief (core/threads.js), in the message's place: the words its starter's agent wrote for
  * this chat, as a card of their own across the column, under who wrote them and the way to that chat — never drawn as
  * the person's: Copy, no Rewind. Its words read as a reply's do (an agent writes them, lists and code among them), and
- * a long one clamps as a long message does, its chevron opening it. `foot`: the thread's facts under it (header.js
+ * a long one clamps as a long message does, its chevron opening it. At the head's end, when it came ("22 min ago", the
+ * owner's design of 11-30, screen 7), said again as the clock moves. `foot`: the thread's facts under it (header.js
  * `briefFoot`: how it asks, its branch, its letters), one element the header keeps current, which the newest drawing of
  * the row wears.
- * @param {{ brief?: { from: string | null, title: string, text: string } }} turn
+ * @param {{ brief?: { from: string | null, title: string, text: string }, startedAt?: number | null }} turn
  * @param {{ onCopy: () => void, foot?: HTMLElement | null }} cb
  */
 export function briefRow(turn, cb) {
   const b = turn?.brief || { from: null, title: "", text: "" };
   const named = b.title || "another chat";
+  const at = Number(turn?.startedAt) || 0;
   const text = h("div", { class: "brief-text a-md" });
   setHtml(text, mdChat(b.text || "", null).out);
   const clamp = h("button", {
@@ -746,7 +756,8 @@ export function briefRow(turn, cb) {
       h("div", { class: "brief-head" },
         h("span", { class: "brief-ic", html: ICONS.messagesSquare }),
         h("span", { class: "brief-who" }, BRIEF_WORDS),
-        b.from ? chatLinkEl(named, b.from) : h("span", { class: "brief-named" }, named)),
+        b.from ? chatLinkEl(named, b.from) : h("span", { class: "brief-named" }, named),
+        at ? agoEl(at, "brief-time") : null),
       h("div", { class: "brief-wrap" }, text, clamp),
       cb.foot || null),
     h("div", { class: "u-meta" },

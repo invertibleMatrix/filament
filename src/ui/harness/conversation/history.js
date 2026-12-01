@@ -945,8 +945,9 @@ export function meterTurnOf(turns, heldOf) {
 
 /**
  * Boundary rows onto the turns: a settings change sits before the first turn that ran under the new document; a
- * compaction, a move to another place, the developer's sub-agent sent off or back between turns, and the side-by-side
- * card (Phase 5), sit after the turn they follow (before the next one when there is one).
+ * compaction, a move to another place, the developer's sub-agent sent off or back between turns, the side-by-side
+ * card (Phase 5), and a thread's letter and the card of the threads a turn started, sit after the turn they follow
+ * (before the next one when there is one).
  * @param {any[]} turns @param {any[]} boundaries
  */
 export function placeBoundaries(turns, boundaries) {
@@ -965,7 +966,21 @@ export function placeBoundary(turns, b) {
     t?.boundaries.push(b);
     return t;
   }
-  if (b.type !== "compaction" && b.type !== "subagent" && b.type !== "moved" && b.type !== "copied" && b.type !== "team" && b.type !== "side" && b.type !== "held") return null;
+  if (b.type !== "compaction" && b.type !== "subagent" && b.type !== "moved" && b.type !== "copied" && b.type !== "team" && b.type !== "side" && b.type !== "held" && b.type !== "letter" && b.type !== "threads") return null;
+  // A thread's cards (the owner's design of 11-30), once each — a letter by its id, the threads a turn started by that
+  // turn —: the transcript's read and the read the feed asks for both carry them, and one that changed since (a thread
+  // more, its words no longer kept) takes the place of the one drawn.
+  if (b.type === "letter" || b.type === "threads") {
+    const same = (/** @type {any} */ x) => x.type === b.type && (b.type === "letter" ? x.id === b.id : Number(x.afterTurn) === Number(b.afterTurn));
+    for (const t of turns)
+      for (const list of [t.boundaries, t.boundariesAfter]) {
+        const i = list?.findIndex(same) ?? -1;
+        if (i < 0) continue;
+        if (JSON.stringify(list[i]) === JSON.stringify(b)) return null;
+        list[i] = b;
+        return t;
+      }
+  }
   if (b.type === "team") {
     const same = (/** @type {any} */ x) => x.type === "team" && x.id === b.id && x.event === b.event;
     if (turns.some((t) => t.boundaries?.some(same) || t.boundariesAfter?.some(same))) return null;

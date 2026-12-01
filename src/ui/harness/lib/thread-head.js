@@ -32,12 +32,18 @@ export const THREAD_LETTERS = "Writes to the lead by letter";
 const MODE_WORDS = Object.freeze({ "read-only": "Read-only", ask: "Ask", edit: "Edit", auto: "Full access" });
 
 /**
+ * A permission mode in a word, as a thread's brief's foot and the card of the threads a turn started name it; "" for
+ * a mode not known. @param {string | null | undefined} mode
+ */
+export const modeWord = (mode) => (mode ? /** @type {Record<string, string>} */ (MODE_WORDS)[mode] || "" : "");
+
+/**
  * How a thread asks, at its brief's foot: its mode in a word, and "same as its lead" where its lead's mode in force is
  * the same ("Edit, same as its lead"); the word alone where its lead's differs or is not known; "" for a mode not known.
  * @param {string | null | undefined} mode  the thread's `loop.permissions` in force @param {string | null | undefined} lead  its lead's
  */
 export function threadAsksWords(mode, lead) {
-  const word = mode ? /** @type {Record<string, string>} */ (MODE_WORDS)[mode] || "" : "";
+  const word = modeWord(mode);
   return word && mode === lead ? `${word}, same as its lead` : word;
 }
 

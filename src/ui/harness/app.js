@@ -91,6 +91,7 @@ import { sessionStartBody, chipStanding } from "./session-start.js";
 import { dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
 import { threadHeadOf } from "./lib/thread-head.js";
+import { threadsWaiting } from "./lib/thread-letters.js";
 import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, letGoOfLog, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
@@ -1015,6 +1016,39 @@ function setIdleWake(chainId, wake) {
   if (JSON.stringify(w) !== was) sidebar.refreshNow();
   const chat = chatOf(state.currentId);
   if (chat?.chainId === chainId) paintStatus(chat);
+}
+/**
+ * The threads a chat waits on while it rests, as the server says them (sessions/service.js `threadsWaited`; the owner's
+ * design of 11-30, screen 6), none for no list: kept, and the open chat's line after its last turn drawn again.
+ * @param {string} chainId @param {unknown} waits
+ */
+function setThreadWaits(chainId, waits) {
+  const ids = Array.isArray(waits) ? waits.map(String) : [];
+  if (ids.length) state.threadWaits.set(chainId, ids);
+  else state.threadWaits.delete(chainId);
+  const chat = chatOf(state.currentId);
+  if (chat?.chainId === chainId) paintStatus(chat);
+}
+/**
+ * A chat's cards of its threads read again (sessions/service.js `threadCards`), as the feed says a letter of its was
+ * kept or its agent started a thread: each placed where it stands among its turns, once — one that stands already and
+ * is the same draws nothing (history.js `placeBoundary`) —, and drawn where its turn is. A chat with no turn yet has
+ * nowhere to place them: its first read of its transcript brings them.
+ * @param {any} chat
+ */
+async function readThreadCards(chat) {
+  if (!chat?.chainId || !chat.turns?.length) return;
+  /** @type {any} */
+  let cards;
+  try {
+    cards = await api(`/sessions/${encodeURIComponent(String(chat.chainId))}/thread-cards`);
+  } catch {
+    return;
+  }
+  for (const b of [...(cards?.started || []), ...(cards?.letters || [])]) {
+    const home = placeBoundary(chat.turns, b);
+    if (home) transcript.drawBoundaries(home);
+  }
 }
 /**
  * A chat's coding agent's own tasks as the server says them (HarnessV4_Tasks U1), the whole list at every change, on the
@@ -5491,6 +5525,8 @@ async function hydrate(chat, { whole = false } = {}) {
   chat.helpersMade = Array.isArray(tr.helpersMade) ? tr.helpersMade : [];
   // The chats linked to it as threads, named (core/threads.js): the header's chip reads them (`paintThreads`).
   chat.threads = tr.threads || null;
+  // …and those it waits on while it rests (the owner's design of 11-30): the feed says each change after.
+  setThreadWaits(String(chat.chainId), tr.waits);
   // The agents asked in a session that has no turn yet (AG-24): with a turn, the turns hold their marks.
   chat.asked = turns.length ? [] : (Array.isArray(tr.boundaries) ? tr.boundaries : []).filter((/** @type {any} */ b) => b?.type === "subagent");
   // The cards for sub-agents that change files, as the read says them, where the feed said nothing later.
@@ -5882,6 +5918,13 @@ onBus((msg) => {
 onBus((msg) => {
   if (msg?.type === "come-back" && msg.chainId) setComeBack(String(msg.chainId), msg.comeBack);
   if (msg?.type === "idle-wake" && msg.chainId) setIdleWake(String(msg.chainId), msg.idleWake);
+});
+// A chat's threads (the owner's design of 11-30): the ones it waits on, as a turn of it or of one of them takes or lets
+// go of its chat; and a letter kept between a thread and its lead, or a thread started, read again for each chat of the
+// two the page holds.
+onBus((msg) => {
+  if (msg?.type === "waits" && msg.chainId) setThreadWaits(String(msg.chainId), msg.waits);
+  if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) for (const id of new Set(msg.chainIds.map(String))) void readThreadCards(chatByChain(id));
 });
 // A chat named by the side model (Settings › Experimental): its name now, which the header writes in where it shows.
 onBus((msg) => {
@@ -9376,6 +9419,14 @@ function paintStatus(chat) {
     comeBack: model.comeBack || null,
     stopped: newest?.status === "stopped" || !!newest?.stopped,
   }) : null, { onStop: (id, command) => void stopCommand(id, command) });
+  // …and the threads its agent started that it waits on while it rests (the owner's design of 11-30, screen 6): a letter
+  // of theirs wakes it.
+  transcript.threadsWaiting(chat?.chainId ? threadsWaiting({
+    phase: model.turn?.phase || "none",
+    compacting: !!model.compacting,
+    stopped: newest?.status === "stopped" || !!newest?.stopped,
+    waits: state.threadWaits.get(String(chat.chainId)),
+  }) : 0);
 }
 
 /** The status panel for a chat, and the looks that keep it true. @param {any} chat */

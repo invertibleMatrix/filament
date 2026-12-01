@@ -34,6 +34,7 @@ import { takeWork, heldWords, endedCompactions, composedCompactions, isOwnDuring
 import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
 import { waitingOnRow } from "./waiting-on.js";
+import { letterCard, startCard, threadsWaitRow } from "./thread-cards.js";
 import { createLiveLine } from "./live-line.js";
 import { memoryNoteEl } from "./cards.js";
 import { filesRewoundRow, rewoundRow } from "./rewound.js";
@@ -1011,7 +1012,9 @@ export function createTimeline(host, cb) {
   const compactSlot = h("div", { class: "transcript-compacting" });
   // …and, once the turn is over, what its work still runs on (waiting-on.js): the chat is not done.
   const waitSlot = h("div", { class: "transcript-waiting" });
-  const tail = h("div", { class: "transcript-tail" }, liveLine.el, compactSlot, waitSlot);
+  // …and the threads it waits on while it rests (the owner's design of 11-30, screen 6): a letter of theirs wakes it.
+  const threadsSlot = h("div", { class: "transcript-threads-wait" });
+  const tail = h("div", { class: "transcript-tail" }, liveLine.el, compactSlot, waitSlot, threadsSlot);
   /** The live line, from the chat shown's running turn; none once no turn runs. */
   const paintLive = () => {
     const turn = chat?.live?.turn;
@@ -1664,6 +1667,9 @@ export function createTimeline(host, cb) {
     if (b.type === "side") return chat?.chainId ? sideOfferRow(b, String(chat.chainId)) : null;
     // The card for sub-agents that change files, while Parallelize tasks is off: its Accept and One at a time are the chat's.
     if (b.type === "held") return chat?.chainId ? heldLaunchRow(b, String(chat.chainId)) : null;
+    // A letter with a thread or with the lead, and the threads a turn started (the owner's design of 11-30): their cards.
+    if (b.type === "letter") return h("div", { class: "thread-card-row is-letter" }, letterCard(b));
+    if (b.type === "threads") return b.threads?.length ? h("div", { class: "thread-card-row is-started" }, startCard(b)) : null;
     // A switch of who answers: the engine's divider says it (engineDividers), never a row of its own.
     if (b.type === "engine") return null;
     if (b.type === "compaction") {
@@ -3089,6 +3095,16 @@ export function createTimeline(host, cb) {
         followSoon();
       }
       waitingNow.set(w);
+    },
+
+    /** How many threads the chat shown waits on while it rests (lib/thread-letters.js `threadsWaiting`): the line after
+     *  the last turn; 0 takes it away. @param {number} n */
+    threadsWaiting(n) {
+      const was = Number(threadsSlot.firstElementChild?.getAttribute("data-threads")) || 0;
+      if (n === was) return;
+      if (!n) return void threadsSlot.replaceChildren();
+      threadsSlot.replaceChildren(threadsWaitRow(n));
+      followSoon();
     },
 
     pause(turn) {

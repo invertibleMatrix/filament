@@ -311,12 +311,13 @@ export const SEARCH_KINDS = Object.freeze(["interactive", "fork", "subagent"]);
 // chats, and each one's meta grows with it.
 const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "craft", "beside", "ranOn"]);
 /**
- * The model a chat's newest turn ran on, as its row sends it (ui-marks): as its meta keeps it (memory/index.js
+ * The model a chat's newest turn ran on, as its row sends it (ui-marks) and the card of the threads a turn started
+ * names each (sessions/service.js `threadsStartedRows`): as its meta keeps it (memory/index.js
  * `turnFactsAdd`), each part text; a chat no turn has said so of yet, the model it names. Null for neither.
  * @param {any} kept @param {unknown} named
  * @returns {{ model: string | null, upstream?: string, agentModel?: string, agent?: string } | null}
  */
-const ranOnRow = (kept, named) => {
+export const ranOnRow = (kept, named) => {
   const text = (/** @type {unknown} */ v) => (typeof v === "string" && v ? v : null);
   if (kept && typeof kept === "object" && (text(kept.model) || text(kept.upstream))) {
     const [upstream, agentModel, agent] = [text(kept.upstream), text(kept.agentModel), text(kept.agent)];

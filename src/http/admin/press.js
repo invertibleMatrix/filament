@@ -387,6 +387,7 @@ export const PRESS_TABLE = [
   ["POST /sessions/:id/subagents/:sid/rebase", CHAT],
   ["GET /sessions/:id/subagents/:sid/calls/:call/change", READS],
   ["GET /sessions/:id/transcript", READS],
+  ["GET /sessions/:id/thread-cards", READS],
   ["GET /sessions/:id/turns/:n/work", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/change", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/result", READS],

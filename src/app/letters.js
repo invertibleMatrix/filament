@@ -10,7 +10,9 @@
 // while its person says nothing in it — a thread's person is its starter's too —, so two agents never write each other
 // on and on. What the rules read is kept on each chat's meta (`letters`): the chats its person tagged, the chats
 // that wrote to it, its letters since its person last wrote, and the letters to it that wait for its reply. Whether a
-// letter waits sealed is the registry's to say, from its chat's agent and settings.
+// letter waits sealed is the registry's to say, from its chat's agent and settings. A letter between a thread and the
+// chat whose agent started it is kept too — its time, its writer, its words, a long one's head — for the cards both
+// chats draw (archive.js `keepLetter`; the owner's design of 11-30).
 // Inside a chat (the owner's of 11-04: "main agent and sub agent can talk to each other based on the problem and
 // scenario"), its agent writes a sub-agent of its own that runs, by its id — the letter reaches it whole at its next
 // step, as a message does — and a sub-agent writes the agent that launched it, `lead`, which finds it sealed among its
@@ -93,11 +95,12 @@ const nameOf = (c) => {
 };
 
 /**
- * @param {{ archive: () => any, registry: () => any, guides?: (from: string, to: string) => boolean, log?: (level: string, msg: string) => void, now?: () => number, newId?: () => string }} deps
- *   `archive`: memory's, read at each call (chains' meta and titles); `registry`: the sub-agents' registry, which
- *   delivers (subagents.js `letter`, and `message` to a sub-agent) and knows a chat's sub-agents (`get`); `guides`:
- *   whether `from` is the chat a watcher wakes, or a run of it, and `to` the chat that watcher may guide now
- *   (app/watchers/guidance.js `mayWrite`)
+ * @param {{ archive: () => any, registry: () => any, guides?: (from: string, to: string) => boolean, kept?: (l: { id: string, from: string, to: string }) => void, log?: (level: string, msg: string) => void, now?: () => number, newId?: () => string }} deps
+ *   `archive`: memory's, read at each call (chains' meta and titles), which keeps the letters on a thread's link;
+ *   `registry`: the sub-agents' registry, which delivers (subagents.js `letter`, and `message` to a sub-agent) and knows
+ *   a chat's sub-agents (`get`); `guides`: whether `from` is the chat a watcher wakes, or a run of it, and `to` the chat
+ *   that watcher may guide now (app/watchers/guidance.js `mayWrite`); `kept`: a letter on a thread's link was kept, for
+ *   the pages that show either chat
  */
 export function createLetters(deps) {
   const now = deps.now || Date.now;
@@ -143,9 +146,25 @@ export function createLetters(deps) {
   };
 
   /**
+   * A letter between a thread and the chat whose agent started it (core/threads.js), kept for both chats' cards
+   * (archive.js `keepLetter`): its writer's words, without Filament's line under them, and `kept` told. Bookkeeping: the
+   * letter went whatever becomes of it, and a failure is logged.
+   * @param {{ id: string, from: string, to: string, subject: string, body: string }} l
+   */
+  const keepOnLink = (l) => {
+    if (!linked(l.from, l.to)) return;
+    try {
+      const k = deps.archive()?.keepLetter?.({ id: l.id, from: l.from, to: l.to, at: now(), subject: l.subject, text: l.body });
+      if (k?.kept) deps.kept?.({ id: l.id, from: l.from, to: l.to });
+    } catch (/** @type {any} */ e) {
+      log("warn", `letters: letter ${l.id} from ${l.from} to ${l.to} went, and was not kept for their cards (${e?.message || e})`);
+    }
+  };
+  /**
    * One letter delivered: as the registry takes it, and recorded on the chat it went to — who wrote, and whether it
-   * waits for a reply.
-   * @param {{ id: string, from: string, to: string, subject: string, text: string, reply: boolean }} l
+   * waits for a reply —, and kept for the cards where a thread links the two (`keepOnLink`). `body`: the writer's words
+   * alone, `text` with Filament's line under them.
+   * @param {{ id: string, from: string, to: string, subject: string, text: string, body: string, reply: boolean }} l
    */
   const deliver = (l) => {
     const sender = chatWords(l.from, chainOf(l.from)?.title || "");
@@ -155,6 +174,7 @@ export function createLetters(deps) {
       r.wrote = withNewest(r.wrote, l.from);
       if (l.reply) keepAsk(r, l.id, { from: l.from, subject: l.subject, at: now() });
     });
+    keepOnLink(l);
     // A chat that has had no turn is woken by nothing (sessions/service.js): its first turn finds the letter.
     if (got.at !== "turn" && !(Number(deps.archive()?.newestTurnN?.(l.to)) > 0)) return "unstarted";
     return /** @type {"turn" | "sealed" | "queue"} */ (got.at);
@@ -331,7 +351,7 @@ export function createLetters(deps) {
     const footer = reply
       ? `[Filament: letter ${id}, from ${chatWords(from, chainOf(from)?.title || "")}. It asks for a reply: once you have one, send it with Filament's envelope tool — answer: "${id}", text: your reply. Your reply goes back to that chat as a letter.]`
       : `[Filament: letter ${id}, from ${chatWords(from, chainOf(from)?.title || "")}. It asks for no reply.]`;
-    const at = deliver({ id, from, to, subject, text: `${body}\n\n${footer}`, reply });
+    const at = deliver({ id, from, to, subject, text: `${body}\n\n${footer}`, body, reply });
     if (!at) return { ok: false, text: `Not sent: Filament is stopping, and ${chatWords(to, target.title)} takes no letter now.` };
     update(from, (r) => {
       r.alone += 1;
@@ -390,7 +410,7 @@ export function createLetters(deps) {
     }
     const target = chainOf(asked.from);
     if (!target) return { ok: false, text: `Not sent: the chat that wrote letter ${id} is gone.` };
-    const at = deliver({ id: newId(), from, to: asked.from, subject, text: signed(chatWords(from, chainOf(from)?.title || "")), reply: false });
+    const at = deliver({ id: newId(), from, to: asked.from, subject, text: signed(chatWords(from, chainOf(from)?.title || "")), body, reply: false });
     if (!at) return { ok: false, text: `Not sent: Filament is stopping, and ${chatWords(asked.from, target.title)} takes no letter now.` };
     answered();
     log("info", `letters: chat ${from} answered letter ${id} to ${asked.from} (${at})`);

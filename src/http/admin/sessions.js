@@ -1494,6 +1494,10 @@ export function sessionRoutes(a) {
         return sendJson(r.res, 200, { ...t, ...(made.length ? { artifacts: made } : {}), ...(helpers.length ? { helpersMade: helpers } : {}) });
       }),
     ],
+    // A chat's cards of its threads, as its transcript's rows say them (the owner's design of 11-30): its letters with its
+    // threads and the chat whose agent started it, and the threads its agent started — what a page reads again as the
+    // `turns` topic says a letter was kept or a thread started.
+    ["GET", "/sessions/:id/thread-cards", guard((r) => sendJson(r.res, 200, native().threadCards(r.params.id)))],
     [
       "GET",
       "/sessions/:id/turns/:n/work",

@@ -1425,6 +1425,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const turnChats = new Map();
   /** A turn took a chat: the start's hold on it goes (`heldAtStart`). Set once the hold stands, below; none is before. */
   let turnTook = (/** @type {string} */ _chainId) => {};
+  /**
+   * A turn of a chat took or let go of it: the threads its lead waits on, and those it waits on itself, said again
+   * (sessions/service.js `threadsWaited`). Set once the sessions stand, below; none is before.
+   */
+  let threadWaitsMoved = (/** @type {string} */ _chainId) => {};
   sessionTurns.onHolder = (key, holder) => {
     const chainId = memory.archive?.chainIdForKey?.(key);
     const of = chainId || turnChats.get(key);
@@ -1453,6 +1458,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // carries it beside records and ops, for the sidebar and the chat a page shows. The lock's key is the chain KEY; a
     // session with no chain yet has no id to name, so its holder changes go unsaid.
     events.publish("turns", { type: "turn", chainId, holder });
+    threadWaitsMoved(chainId);
   };
   // A client's chat ends a turn (memory's word: no lock holds a client's chat): its project's What happened reads it,
   // and the `turns` topic says it as a lock letting go says it, with no holder — the sidebar reads its list again, and a
@@ -1466,6 +1472,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Its watchers hear it, as a harness chat's turn (the plan of 11-11): no rounds of Filament's, so no files.
     watchEvents?.turnEnded(chainId, { turn, failed });
     events.publish("turns", { type: "turn", chainId, holder: null });
+    threadWaitsMoved(chainId);
   };
   // Chats named by the side model (Settings › Experimental, the owner's of 11-05): a turn's reply archived, for every
   // client and engine, its chat named once where Filament named it from its first message; the name on the `turns`
@@ -2111,7 +2118,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let cardUnanswered = async (_chainId) => ({ status: 503, body: { error: "Filament is starting" } });
   // Letters between chats (the owner's of 11-04): a chat's agent writes another chat with its envelope tool, and the
   // registry delivers it sealed — into that chat's running turn, or woken for it.
-  const letters = createLetters({ archive: () => memory?.archive ?? null, registry: () => subagents, guides: (from, to) => !!guidance?.mayWrite(from, to), log });
+  // One between a thread and its lead is kept for both chats' cards, and the `turns` topic says so: a page showing either
+  // reads its cards of its threads again (sessions/service.js `threadCards`).
+  const letters = createLetters({
+    archive: () => memory?.archive ?? null,
+    registry: () => subagents,
+    guides: (from, to) => !!guidance?.mayWrite(from, to),
+    kept: (l) => events.publish("turns", { type: "thread-cards", chainIds: [l.from, l.to] }),
+    log,
+  });
   // The idle wake (sessions/idle-wake.js, the owner's of 11-08: "so that you are not stuck forever"): a chat's agent that
   // ended its turn while a background command of its own runs — a shell its main agent started or the person sent to the
   // background, or its coding agent's own background shell — is told after `sessions.idleWakeMinutes` that the command
@@ -2311,6 +2326,18 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   );
   // A chat deleted lets go of the copy it was bound to: the person's (Run on) is no one's own then.
   remoteCopies.setChatThere((chat) => memory.archive?.hasChain?.(chat) !== false);
+  // The threads a chat waits on (the owner's design of 11-30, screen 6), said on the `turns` topic as a turn of it or of
+  // one of its threads takes or lets go of its chat: for the chat whose agent started it, and for it where its own agent
+  // started any. The line after its last turn follows them.
+  threadWaitsMoved = (chainId) => {
+    try {
+      const link = memory.archive?.threadsOf?.(chainId);
+      if (!link) return;
+      for (const id of [link.from, link.started.length ? chainId : null]) if (id) events.publish("turns", { type: "waits", chainId: id, waits: sessions.threadsWaited(id) });
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: what chat ${chainId}'s lead waits on was not said again (${e?.message || e})`);
+    }
+  };
   // Late-bound on purpose: the service takes the pipeline, the pipeline's commands take the service — a cycle
   // resolved by reading the property at call time (the /autofit command), never at wiring time.
   deps.sessions = sessions;
@@ -2970,6 +2997,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     chatEffortOf: (model, wanted, asked) => chatEffortOf(model, wanted, { cfg: config.get(), families: modelBook.now()?.families || [] }, { asked }),
     postTurn: postOwnTurn,
     letters,
+    // A thread started: a page showing its starter reads its cards of its threads again, the card of the threads its
+    // turn started among them (the owner's design of 11-30, screen 6).
+    started: (starterId) => events.publish("turns", { type: "thread-cards", chainIds: [starterId] }),
     remove: (chainId) => memory.deleteSession(chainId),
     folderOk: (folder) => folderVerdict(config.get(), folder),
     modeOf: (model) => agentModeOf(config.get(), model),

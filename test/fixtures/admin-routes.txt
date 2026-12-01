@@ -192,6 +192,7 @@ GET /api/sessions/*/subagents/*/calls/*/change
 GET /api/sessions/*/subagents/*/changes
 GET /api/sessions/*/subagents/*/end
 GET /api/sessions/*/subagents/views
+GET /api/sessions/*/thread-cards
 GET /api/sessions/*/transcript
 GET /api/sessions/*/turns/*/calls/*/change
 GET /api/sessions/*/turns/*/calls/*/result

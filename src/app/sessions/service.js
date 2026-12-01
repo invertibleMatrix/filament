@@ -28,7 +28,7 @@ import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
 import { sessionWindowFor } from "../../core/model-families.js";
 import { modelCapsFor, placeOfName, turnModelName } from "../../core/model-caps.js";
 import { exactRowKey } from "../../core/pricing.js";
-import { capturedOut, clientLabel, personTextAt, projectOf } from "../../services/memory/brain.js";
+import { capturedOut, clientLabel, personTextAt, projectOf, ranOnRow } from "../../services/memory/brain.js";
 import { calibFactor } from "../../services/token-calib.js";
 import { pinHashOf } from "../../core/fold.js";
 import { textOfMessage, askLine, useLine, withoutAskLine, ownTurnText } from "../../core/messages.js";
@@ -4943,6 +4943,119 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * The turn a moment falls in or after, as a row of the transcript placed by it stands (`afterTurn`): the newest of
+   * the chat's turns begun at or before it; 0 before its first.
+   * @param {readonly { n: number, startedAt: number }[]} all  its turns in outline, in order @param {number} at
+   */
+  const turnBegunBy = (all, at) => {
+    let n = 0;
+    for (const t of all) if ((Number(t.startedAt) || 0) <= at) n = Number(t.n) || n;
+    return n;
+  };
+
+  /**
+   * A chat's letters with its threads and with the chat whose agent started it (archive.js `lettersOf`), each as the
+   * transcript's row of it (the owner's design of 11-30, screens 6 and 7): after the turn begun last before it went
+   * (`turnBegunBy`); `way` "in" for one to this chat, "out" for one it wrote; the other chat by its id and its name as
+   * the sessions list names it, `lead` where it is the one whose agent started this chat; its subject and text as kept
+   * — "" where its words were not (`words` false) — and the text's whole length (`chars`).
+   * @param {string} chainId @param {readonly { n: number, startedAt: number }[]} all  its turns in outline
+   */
+  function letterRows(chainId, all) {
+    const a = archive();
+    const kept = a.lettersOf?.(chainId) || [];
+    if (!kept.length) return [];
+    const otherOf = (/** @type {{ from: string, to: string }} */ l) => (l.to === chainId ? l.from : l.to);
+    const others = [...new Set(kept.map(otherOf))];
+    const names = new Map(a.listChains({ ids: others, archived: "all", limit: others.length }).map((/** @type {any} */ c) => [String(c.id), String(c.title || c.preview || "")]));
+    const lead = a.threadsOf?.(chainId)?.from ?? null;
+    return kept.map((/** @type {any} */ l) => {
+      const other = otherOf(l);
+      return {
+        type: "letter", id: l.id, at: l.at, afterTurn: turnBegunBy(all, l.at), way: l.to === chainId ? "in" : "out",
+        with: { id: other, title: names.get(other) ?? "", lead: other === lead },
+        subject: l.subject, text: l.text, chars: l.chars, words: l.words,
+      };
+    });
+  }
+
+  /**
+   * The threads a chat's agent started (archive.js `startedThreads`), as the transcript's rows: one per turn that
+   * started any (the owner's design of 11-30, screen 6: "Started 3 threads with this chat's permissions: Edit"), after
+   * it (`turnBegunBy`), each thread named as the sessions list names it, with what it runs on as its row says
+   * (brain.js `ranOnRow`), its effort, and the permission mode in force in it — set from this chat's as it started
+   * (app/threads.js) —; `mode` the one they share, null where they differ. A thread deleted since is left out.
+   * @param {string} chainId @param {readonly { n: number, startedAt: number }[]} all  its turns in outline
+   */
+  function threadsStartedRows(chainId, all) {
+    const a = archive();
+    const starts = a.startedThreads?.(chainId) || [];
+    if (!starts.length) return [];
+    const rows = new Map(a.listChains({ ids: starts.map((/** @type {any} */ s) => s.id), archived: "all", limit: starts.length, keys: ["ranOn"] }).map((/** @type {any} */ c) => [String(c.id), c]));
+    /** @type {Map<number, { at: number, threads: { id: string, title: string, on: any, effort: string | null, mode: string | null }[] }>} */
+    const byTurn = new Map();
+    for (const s of starts) {
+      const c = rows.get(s.id);
+      if (!c) continue;
+      /** @type {any} */
+      let eff = null;
+      try {
+        eff = effectiveOf(s.id);
+      } catch {}
+      const n = turnBegunBy(all, s.at);
+      const row = byTurn.get(n) || { at: s.at, threads: /** @type {{ id: string, title: string, on: any, effort: string | null, mode: string | null }[]} */ ([]) };
+      row.threads.push({
+        id: s.id,
+        title: String(c.title || c.preview || ""),
+        on: ranOnRow(c.meta?.ranOn, c.model),
+        effort: typeof eff?.model?.effort === "string" && eff.model.effort ? eff.model.effort : null,
+        mode: typeof eff?.loop?.permissions === "string" && eff.loop.permissions ? eff.loop.permissions : null,
+      });
+      byTurn.set(n, row);
+    }
+    return [...byTurn].map(([n, r]) => {
+      const modes = new Set(r.threads.map((t) => t.mode));
+      return { type: "threads", afterTurn: n, at: r.at, mode: modes.size === 1 ? [...modes][0] : null, threads: r.threads };
+    });
+  }
+
+  /**
+   * The threads a chat waits on (the owner's design of 11-30, screen 6: "Waiting for 2 threads. It continues when one
+   * of them writes."): those its own agent started that are at work — a turn of theirs runs, or a question of theirs
+   * waits for the person — while the chat itself rests where a letter of theirs wakes it: no turn of its own runs, no
+   * question of its own waits, the person did not stop its newest turn (FO-D50) and nothing holds it from going on by
+   * itself (`notByItself`). Their ids, the newest started first; none for a chat that waits on none.
+   * @param {string} chainId @returns {string[]}
+   */
+  function threadsWaited(chainId) {
+    const a = archive();
+    const started = a.threadsOf?.(String(chainId))?.started || [];
+    if (!started.length) return [];
+    const head = a.chainHead(String(chainId));
+    if (!head) return [];
+    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", "archived"]) || {} };
+    if (liveOf(chain) || waitingNow(chain) || stoppedSince(chain) || notByItself(chain)) return [];
+    return started.filter((/** @type {string} */ id) => {
+      const t = a.chainHead(id);
+      if (!t) return false;
+      const thread = { ...t, meta: a.metaOf(t.id, ["paused"]) || {} };
+      return !!liveOf(thread) || !!waitingNow(thread);
+    });
+  }
+
+  /**
+   * A chat's cards of its threads as the transcript's rows say them: its letters with its threads and its lead
+   * (`letterRows`) and the threads its agent started (`threadsStartedRows`) — what a page reads again as a letter is
+   * kept or a thread starts (the `turns` topic's `thread-cards`).
+   * @param {string} id
+   */
+  function threadCards(id) {
+    const chain = chainOf(id);
+    const all = archive().turnOutline(chain.id);
+    return { chainId: chain.id, letters: letterRows(chain.id, all), started: threadsStartedRows(chain.id, all) };
+  }
+
+  /**
    * The transcript for rendering: turns with their messages, the settings in force, the boundaries (a settings hash
    * that changed between two turns; a compaction; the developer's sub-agent sent off or back between turns), the live
    * turn when one runs, the parked question when one waits.
@@ -5022,6 +5135,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // The cards for sub-agents that change files, held while Parallelize tasks is off (held-launch.js): the one waiting
     // and the newest answered, each after the turn it was held in — a page loaded anew draws them as the feed did.
     for (const h of subagents?.held?.(chain.id) || []) boundaries.push({ ...h, type: "held", afterTurn: h.turn ?? turnsNow });
+    // The threads its agent started, a card per turn that started any, and its letters with its threads and its lead,
+    // each after the turn begun last before it (the owner's design of 11-30): read whole at each reading, as every row
+    // here is.
+    boundaries.push(...threadsStartedRows(chain.id, all), ...letterRows(chain.id, all));
     // A kept report still waiting to be sent on: its arrival row keeps its Send after a restart too.
     const subagentHeld = (Array.isArray(chain.meta?.subagentHeld) ? chain.meta.subagentHeld : []).map((/** @type {any} */ e) => `${e.agentId}:${Number(e.exchange) || 0}`);
     // The chats linked to it as threads (core/threads.js): the one whose agent started it and those its own agent
@@ -5266,6 +5383,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       subagentOverruled,
       // The chats linked to it as threads, named (`threadsNamed`): the header's chip.
       ...(threads.from || threads.started.length ? { threads } : {}),
+      // The threads it waits on now (`threadsWaited`): the line after its last turn; the `turns` topic says them again as
+      // a turn of it or of one of them takes or lets go of its chat.
+      ...(threads.started.length ? { waits: threadsWaited(chain.id) } : {}),
       // The visuals the session keeps itself (HarnessV4_Visuals_Plan VS-D48): a helper's that no turn launched, each by
       // who drew it and in which exchange; the page fetches one's code as it draws it (`sessionVisual`).
       ...(Array.isArray(chain.meta?.visuals) && chain.meta.visuals.length ? { visuals: chain.meta.visuals.map(({ hash: _hash, ...v }) => v) } : {}),
@@ -7121,6 +7241,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     skipWait,
     ownTurn,
     transcript,
+    threadCards,
+    threadsWaited,
     turnWork,
     callChange,
     callResult,

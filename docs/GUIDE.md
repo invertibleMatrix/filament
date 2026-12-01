@@ -7694,10 +7694,24 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
 - **Inside a thread** its header tags it *Thread* after its name, and at its end says the model it runs on with its
   effort and, on a coding agent's account, that account's fullest window (*Codex · 5h 22%*); pressed, each opens the
-  box's own control for it, the model picker or the Account instrument. Its brief's card ends with
-  how it asks (*Edit, same as its lead* while your chat's mode is the same), its branch and *Writes to the lead by
-  letter*; while nothing runs, its box says *Write in this thread. What you write counts before the lead's brief.* A
-  chat that is no thread says none of it.
+  box's own control for it, the model picker or the Account instrument. Its brief's card says at its head when it came
+  (*22 min ago*) and ends with how it asks (*Edit, same as its lead* while your chat's mode is the same), its branch and
+  *Writes to the lead by letter*; while nothing runs, its box says *Write in this thread. What you write counts before
+  the lead's brief.* A chat that is no thread says none of it.
+- **Their letters, in both chats.** Each letter between a thread and the chat that started it stands as a card between
+  the turns, after the turn that had begun last when it went: *From Owner gate · 12 min ago* in your chat (a thread's
+  indigo rule on its left; one your chat wrote, *To Owner gate*, a neutral one), *To the lead* and *From the lead* in
+  the thread. Its text is plain text, six lines of a long one until **Show all**; the other chat's name opens it, and
+  the head's hover says its subject. Filament keeps a letter's first 2,000 characters for its card, which says how long
+  it was. Where either chat keeps its words from memory (privacy's learn or index off), the card says only when it went
+  and with whom, and that its words are not kept; a chat that turns private drops the words of those kept before.
+  Deleting either chat takes its letters with it.
+- **What your chat started and waits on.** A turn that started threads has a card after it, *Started 3 threads with
+  this chat's permissions: Edit* (the mode left out where they differ), each thread by its model's mark, its name
+  (pressed, it opens it) and what it runs on (*GPT-5.5 · high · Codex*, *GLM-5.3 · Filament's agent*). While your
+  chat rests and threads it started are at work or wait for your answer, the line after its last turn says *Waiting
+  for 2 threads. It continues when one of them writes.* It goes as a turn of your chat starts — the one a letter wakes
+  it to — and says nothing after you press Stop, which nothing wakes, or in an archived chat or project.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool. Deleting a thread takes its link with it.
 

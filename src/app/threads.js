@@ -75,6 +75,7 @@ const tooDeep = (from) =>
  *   chatEffortOf: (model: string, wanted: string, asked: boolean) => { name: string, effort: string | null },
  *   postTurn: (chainId: string, body: any) => Promise<{ status: number, body: any }>,
  *   letters: { threadsAlone: (chainId: string) => number, threadStarted: (chainId: string, most: number) => boolean, threadDropped: (chainId: string) => void, send: (from: string, input: any) => { ok: boolean, text: string } },
+ *   started?: (starterId: string, threadId: string) => void,
  *   remove: (chainId: string) => Promise<unknown>,
  *   folderOk: (folder: string) => { ok: boolean, why: string | null },
  *   modeOf?: (model: string) => string | null,
@@ -84,7 +85,8 @@ const tooDeep = (from) =>
  *   wait?: (ms: number) => Promise<void>,
  * }} deps
  *   `folderOk`: whether a folder is one chats may work in (agent/turn.js `folderVerdict`): `why` "missing" for one not
- *   there. `modeOf`: the mode a turn on a model sets its coding agent to, its route's own included (engine.js
+ *   there. `started`: a thread started, its brief's post taken — the pages showing its starter draw it on their card.
+ *   `modeOf`: the mode a turn on a model sets its coding agent to, its route's own included (engine.js
  *   `agentModeOf`), null for none. `places`: a thread's own worktree made (`own`, as a team's flow box's: under the
  *   folders Filament may work in; `outside` where its folder is in no repository, or one with no commit yet; `cannot`,
  *   a refusal no git puts right), taken back, its project's template copied in and that copy ended; none (a test's), a
@@ -572,6 +574,7 @@ export function createThreads(deps) {
         // Its call answers that it started: from here a restart that finds no turn of it posts its brief again.
         kept = { ...kept, answered: true };
         keepStart(chat.id, kept);
+        deps.started?.(starter.id, chat.id);
         // A post refused past its wait takes the thread back and tells its starter (`briefLost`); one refused as
         // Filament stops, or one cut by it, stays kept for the next start.
         const late = (/** @type {{ status: number, body: any }} */ r) => {

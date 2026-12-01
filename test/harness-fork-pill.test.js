@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { turnNow } from "../src/ui/harness/lib/overview.js";
 import { waitingOn } from "../src/ui/harness/conversation/waiting-on.js";
+import { threadsWaiting } from "../src/ui/harness/lib/thread-letters.js";
 import * as history from "../src/ui/harness/conversation/history.js";
 
 const src = readFileSync("src/ui/harness/app.js", "utf8");
@@ -19,18 +20,20 @@ function painter(/** @type {Map<string, any>} */ chats, /** @type {{ currentId: 
   const body = src.slice(start, src.indexOf("\n}\n", start) + 2);
   /** @type {any[]} */
   const painted = [];
-  const state = { ...at, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map() };
+  const state = { ...at, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), threadWaits: new Map() };
   const sink = { set: (/** @type {any} */ m) => painted.push(m) };
   /** What the waiting line after the last turn was handed (conversation/waiting-on.js). @type {any[]} */
   const waits = [];
+  /** How many threads the line after it said the chat waits on (lib/thread-letters.js). @type {number[]} */
+  const threads = [];
   const paint = new Function(
-    "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent",
+    "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting",
     `${body}\nreturn paintStatus;`,
   )(
     (/** @type {string | null} */ id) => (id ? chats.get(id) || null : null), state, () => ({ plan: [] }), () => null, () => "",
-    { rows: () => [], queued: () => 0 }, turnNow, sink, sink, () => "", { waitingOn: (/** @type {any} */ w) => waits.push(w) }, waitingOn, () => {}, history.unsent,
+    { rows: () => [], queued: () => 0 }, turnNow, sink, sink, () => "", { waitingOn: (/** @type {any} */ w) => waits.push(w), threadsWaiting: (/** @type {number} */ n) => threads.push(n) }, waitingOn, () => {}, history.unsent, threadsWaiting,
   );
-  return { paint, painted, state, waits };
+  return { paint, painted, state, waits, threads };
 }
 
 /** A chat whose page-run turn is at its 42nd step. @type {any} */
@@ -59,6 +62,24 @@ test("the open chat's turn over, its agent's command still running: the waiting 
   paint(fork);
   assert.equal(waits.at(-1)?.stopped, true, "the person stopped the newest turn: nothing wakes the chat");
   fork.turns.pop();
+});
+
+// (fails before: yes — the owner's design of 11-30: nothing said a chat resting on its threads waited for them)
+test("the open chat's turn over, threads it started at work: the line after it says how many; its turn running or stopped, none", () => {
+  const { paint, state, threads } = painter(new Map([[fork.id, fork], [source.id, source]]), { currentId: fork.id });
+  paint(fork);
+  state.threadWaits.set("s-fork", ["t1", "t2"]);
+  paint(fork);
+  assert.deepEqual(threads, [0, 2]);
+  fork.turns.push({ n: 2, facts: { startedAt: 3, endedAt: 4 }, toolLegs: 0, status: "stopped" });
+  paint(fork);
+  assert.equal(threads.at(-1), 0, "the person stopped it: nothing wakes it");
+  fork.turns.pop();
+  state.currentId = source.id;
+  state.threadWaits.set("s-src", ["t3"]);
+  paint(source);
+  assert.equal(threads.at(-1), 0, "a turn of its own runs: a letter woke it");
+  state.threadWaits.clear();
 });
 
 test("the open chat's own running turn still paints its step", () => {

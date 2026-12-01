@@ -178,9 +178,15 @@ of the person's.
   last commit lacks. The tool's answer says which; git's own failure refuses the start. The call's row names the
   branch (or the folder).
 - **Inside it**, the header says *Thread*, its model and its account's fullest window (each pill opens the box's model
-  picker or Account instrument); the brief's card ends with how it
-  asks (*Edit, same as its lead*), its branch and *Writes to the lead by letter*; the box says the person's words count
-  before the brief.
+  picker or Account instrument); the brief's card says when it came and ends with how it asks (*Edit, same as its
+  lead*), its branch and *Writes to the lead by letter*; the box says the person's words count before the brief.
+- **Letters in both transcripts**: each letter between a thread and its lead is a card after the turn begun last
+  before it went: *From Owner gate · 12 min ago*, *To the lead*, its plain text held to six lines until **Show all**.
+  Filament keeps a letter's first 2,000 characters for it; none of its words where either chat keeps words from memory
+  (privacy's learn or index off); deleting either chat takes its letters.
+- **In the lead**, a turn that started threads has a card after it (*Started 3 threads with this chat's permissions:
+  Edit*, each by its name and what it runs on); resting while threads it started are at work or ask, its last line
+  says *Waiting for 2 threads. It continues when one of them writes.*, gone once a letter wakes it or the person stops it.
 
 ## Flows
 

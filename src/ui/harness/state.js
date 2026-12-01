@@ -152,6 +152,10 @@ export const state = {
    *  11-08): the `turns` topic's `idle-wake` keeps it current, the transcript and the holders route's read correct it.
    *  @type {Map<string, import("./lib/come-back.js").IdleWake>} */
   idleWakes: new Map(),
+  /** chainId → the threads its agent started that it waits on while it rests (sessions/service.js `threadsWaited`; the
+   *  owner's design of 11-30, screen 6): the `turns` topic's `waits` keeps it current, the transcript corrects it.
+   *  @type {Map<string, string[]>} */
+  threadWaits: new Map(),
   /** chainId → its work stretch while it goes on (sessions/stretch.js; the owner's of 11-03: Now counts the chat's time
    *  from its start, across the turns what its agent waited on woke) — its start, and between its turns what it waits
    *  for: the feed's `stretch` keeps it current, the holders route's 5-second read corrects it.

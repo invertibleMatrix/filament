@@ -14,7 +14,7 @@ import { sha256 } from "../../core/hash.js";
 import { lazy } from "../../core/lazy.js";
 import { listOf } from "../../core/lists.js";
 import { pinHashOf } from "../../core/fold.js";
-import { tallyOfWork } from "../../core/tool-vocab.js";
+import { RESULT_PREVIEW_CHARS, tallyOfWork } from "../../core/tool-vocab.js";
 import { tokensForChars } from "../../core/tokens.js";
 import { headChars, tailChars } from "../../core/text.js";
 import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.js";
@@ -118,6 +118,9 @@ CREATE INDEX IF NOT EXISTS round_changes_place ON round_changes (place, at);
 CREATE TABLE IF NOT EXISTS gone_chains (id TEXT PRIMARY KEY, helpers_json TEXT NOT NULL DEFAULT '[]', at INT) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS turn_legs (turn_id INTEGER PRIMARY KEY, names TEXT NOT NULL, n INT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS turn_legs_gone AFTER DELETE ON turns BEGIN DELETE FROM turn_legs WHERE turn_id = OLD.id; END;
+CREATE TABLE IF NOT EXISTS letters (id TEXT PRIMARY KEY, from_chain TEXT NOT NULL, to_chain TEXT NOT NULL, at INT NOT NULL, words BLOB, chars INT NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS letters_from ON letters (from_chain, at);
+CREATE INDEX IF NOT EXISTS letters_to ON letters (to_chain, at);
 CREATE INDEX IF NOT EXISTS items_dedup ON items (project_id, kind, text_norm);
 CREATE INDEX IF NOT EXISTS items_slot ON items (project_id, slot);
 CREATE INDEX IF NOT EXISTS chains_kind_last ON chains (kind, last_at);
@@ -1497,6 +1500,7 @@ export class Archive {
       this.#q("DELETE FROM local_texts WHERE chain_id = ?").run(ch.id);
       this.#q("DELETE FROM outcomes WHERE chain_id = ?").run(ch.id); // how its work went is the session's record (M7-D51)
       this.#q("DELETE FROM round_changes WHERE chain_id = ?").run(ch.id); // what its turns changed, the same
+      this.#q("DELETE FROM letters WHERE from_chain = ? OR to_chain = ?").run(ch.id, ch.id); // its thread letters go with its links
       this.#q("DELETE FROM injection_ids WHERE injection_id NOT IN (SELECT id FROM injections)").run();
       this.#q("DELETE FROM fts_text WHERE chain_id = ?").run(ch.id); // the search index would otherwise grow forever on deleted chains
       this.#q("DELETE FROM fts_tri WHERE chain_id = ?").run(ch.id);
@@ -1532,6 +1536,7 @@ export class Archive {
       this.#q(`DELETE FROM local_texts WHERE chain_id ${IN_LIST}`).run(ids);
       this.#q(`DELETE FROM outcomes WHERE chain_id ${IN_LIST}`).run(ids); // same reason as deleteChain
       this.#q(`DELETE FROM round_changes WHERE chain_id ${IN_LIST}`).run(ids); // same reason as deleteChain
+      this.#q(`DELETE FROM letters WHERE from_chain ${IN_LIST} OR to_chain ${IN_LIST}`).run(ids, ids); // same reason as deleteChain
       this.#q("DELETE FROM injection_ids WHERE injection_id NOT IN (SELECT id FROM injections)").run();
       this.#q(`DELETE FROM fts_text WHERE chain_id ${IN_LIST}`).run(ids); // same reason as deleteChain: the index must not outlive the rows
       this.#q(`DELETE FROM fts_tri WHERE chain_id ${IN_LIST}`).run(ids);
@@ -4263,6 +4268,65 @@ export class Archive {
     for (const r of this.#q(`SELECT src, dst FROM links WHERE type = 'thread' AND src ${IN_LIST} ORDER BY created_at, rowid`).all(listParam(list)))
       m.set(String(r.src), String(r.dst));
     return m;
+  }
+  /**
+   * The threads a chat's own agent started (core/threads.js), each with when its link was made, the oldest first: the
+   * transcript's card of the threads a turn started reads which turn that was.
+   * @param {string} id @returns {{ id: string, at: number }[]}
+   */
+  startedThreads(id) {
+    return this.#q("SELECT src, created_at FROM links WHERE dst = ? AND type = 'thread' ORDER BY created_at, rowid")
+      .all(String(id))
+      .map((r) => ({ id: String(r.src), at: Number(r.created_at) || 0 }));
+  }
+
+  // ---- letters between a thread and its lead ---------------------------------------------------------------------
+  /**
+   * Whether either of these chats keeps its words out of memory: the learner may not read it (`meta.noLearn`) or its
+   * text is out of the search index (`meta.noIndex`) — the flags memory's `assertPrivacy` keeps. @param {string[]} ids
+   */
+  #wordsPrivate(ids) {
+    return !!this.#q(`SELECT 1 AS x FROM chains WHERE id ${IN_LIST} AND (${jsonAt("meta_json", "noLearn")} OR ${jsonAt("meta_json", "noIndex")}) LIMIT 1`).get(listParam(ids));
+  }
+  /**
+   * A letter between a thread and the chat whose agent started it (core/threads.js; app/letters.js), kept once by its
+   * id: when it went, which chat wrote it to which, and its words — its subject and its text, the text's first
+   * RESULT_PREVIEW_CHARS as the transcript carries a long result's head (core/tool-vocab.js), its whole length beside
+   * it (`chars`) — sealed as a message's body is. Where either chat keeps its words out of memory (`#wordsPrivate`), no
+   * words are kept: the letter's time and its two chats alone. → whether it was kept new, and whether its words were.
+   * @param {{ id: string, from: string, to: string, at?: number, subject: string, text: string }} l
+   * @returns {{ kept: boolean, words: boolean }}
+   */
+  keepLetter(l) {
+    const from = String(l.from), to = String(l.to);
+    const text = String(l.text ?? "");
+    const words = this.#wordsPrivate([from, to]) ? null : this.#seal(JSON.stringify({ subject: String(l.subject ?? ""), text: text.length > RESULT_PREVIEW_CHARS ? headChars(text, RESULT_PREVIEW_CHARS) : text }));
+    const r = this.#q("INSERT OR IGNORE INTO letters (id, from_chain, to_chain, at, words, chars) VALUES (?, ?, ?, ?, ?, ?)").run(String(l.id), from, to, Number(l.at) || this.now(), words, text.length);
+    return { kept: r.changes > 0, words: r.changes > 0 && words != null };
+  }
+  /**
+   * A chat's letters with its threads and the chat whose agent started it, the oldest first, each opened: its subject
+   * and text "" where its words were not kept (`words` false), `chars` the text's whole length.
+   * @param {string} chainId
+   * @returns {{ id: string, from: string, to: string, at: number, subject: string, text: string, chars: number, words: boolean }[]}
+   */
+  lettersOf(chainId) {
+    const id = String(chainId);
+    return this.#q("SELECT id, from_chain, to_chain, at, words, chars FROM letters WHERE from_chain = ? OR to_chain = ? ORDER BY at, id")
+      .all(id, id)
+      .map((r) => {
+        const w = r.words == null ? null : parseJson(this.#open(r.words, String(r.id)), null);
+        return { id: String(r.id), from: String(r.from_chain), to: String(r.to_chain), at: Number(r.at) || 0, subject: String(w?.subject ?? ""), text: String(w?.text ?? ""), chars: Number(r.chars) || 0, words: w != null };
+      });
+  }
+  /**
+   * The words of a chat's letters dropped, as the chat comes to keep its words out of memory (memory's
+   * `assertPrivacy`): their times and chats stay. → how many letters lost their words.
+   * @param {string} chainId
+   */
+  dropLetterWords(chainId) {
+    const id = String(chainId);
+    return this.#q("UPDATE letters SET words = NULL WHERE (from_chain = ? OR to_chain = ?) AND words IS NOT NULL").run(id, id).changes;
   }
   /** The chat a team's chat runs beside, or null. @param {string} teamId @returns {string | null} */
   mainOf(teamId) {

@@ -1206,10 +1206,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 }
 .transcript-inner.draft { max-width: 1024px; }
 @media (min-width: 768px) { .transcript-inner { padding: 24px; } }
-/* After the last turn, in the transcript's column, close under its last row: the live line (proposal_ux §4.3) and the
-   Compacting row's place (U3-5); gone while neither shows. */
+/* After the last turn, in the transcript's column, close under its last row: the live line (proposal_ux §4.3), the
+   Compacting row's place (U3-5), the waiting line and the threads the chat waits on; gone while none shows. */
 .transcript-tail { max-width: 896px; margin: -8px auto 0; padding: 0 16px 16px; }
-.transcript-tail:has(> .turn-live.hidden):has(> .transcript-compacting:empty):has(> .transcript-waiting:empty) { display: none; }
+.transcript-tail:has(> .turn-live.hidden):has(> .transcript-compacting:empty):has(> .transcript-waiting:empty):has(> .transcript-threads-wait:empty) { display: none; }
 @media (min-width: 768px) { .transcript-tail { margin-top: -12px; padding: 0 24px 24px; } }
 /* The compaction card `/compaction` brought up (10-18), in the same column, over the Compacting row's place. */
 .transcript-summoned { max-width: 896px; margin: -8px auto 0; padding: 0 16px 16px; }
@@ -3273,6 +3273,36 @@ textarea.zc-input { height: auto; padding: 8px; }
 .boundary-row .boundary-label { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .boundary-row code { font-size: var(--text-ui-caption); color: var(--color-foreground-subtle); }
 .boundary { display: flex; flex-direction: column; gap: 6px; }
+/* A thread's cards between turns (the owner's design of 11-30, screens 6 and 7; conversation/thread-cards.js): a letter
+   with a thread or the lead — one the chat received behind a thread's indigo rule, one it wrote behind a neutral one —,
+   its text plain and held to six lines until Show all, as a long message is held; and the threads a turn started, a row
+   each. The line after the last turn while the chat waits on its threads reads as the waiting line does. */
+.thread-card-row { padding: 4px 0; }
+.lt-card, .tc-card { background: var(--color-card); border: 1px solid var(--color-card-border); border-radius: 12px; }
+.lt-card { padding: 9px 12px; border-left: 3px solid var(--color-sys-indigo); }
+.lt-card.out { border-left-color: var(--color-border-hover); }
+.lt-head { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: 3px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.lt-ic, .tc-ic, .threads-wait-ic { flex: none; display: inline-flex; }
+.lt-ic svg, .tc-ic svg, .threads-wait-ic svg { width: 14px; height: 14px; }
+.lt-way { flex: none; }
+.lt-head > .ref-chip.lt-name, .tc-row > .ref-chip.tc-name { display: inline-block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; font-size: inherit; color: var(--color-foreground); }
+.lt-head > .ref-chip.lt-name { font-weight: 600; }
+.lt-name .ref-ic, .tc-name .ref-ic { display: none; }
+.lt-time { flex: none; margin-left: auto; color: var(--color-foreground-subtlest); font-variant-numeric: tabular-nums; }
+.lt-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-ui-base); line-height: 1.55; color: var(--color-foreground); display: -webkit-box; -webkit-line-clamp: var(--lt-lines, 6); -webkit-box-orient: vertical; overflow: hidden; }
+.lt-text.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.lt-more { margin-top: 2px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); cursor: pointer; text-decoration: underline dotted; }
+.lt-more:hover { color: var(--color-foreground); }
+.lt-note { margin-top: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.tc-card { padding: 10px 12px; }
+.tc-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; font-size: var(--text-ui-base); color: var(--color-foreground); }
+.tc-ic { color: var(--color-sys-indigo-text); }
+.tc-count { font-weight: 600; }
+.tc-mode { color: var(--color-foreground-subtlest); }
+.tc-row { display: flex; align-items: center; gap: 9px; min-width: 0; height: 28px; font-size: var(--text-ui-base); }
+.tc-row > .now-tile { margin-top: 0; }
+.tc-sub { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtle); }
+.threads-wait { display: flex; align-items: center; gap: 9px; padding: 2px 0 6px; font-size: var(--text-ui-base); color: var(--color-foreground-subtle); }
 /* A coding agent's own compaction where it happened (10-18): its row stands in the turn's work, and between the folds
    of a settled turn's work, closer to them than the turn's other pieces stand. */
 .assistant-turn > .boundary.is-here { margin: -8px 0; }
