@@ -6,7 +6,8 @@
 // with the envelope tool, no tag needed; nothing comes back by itself unless `notify` asks for the thread's first reply.
 // One tool of Filament's own, the same for both engines: the loop offers it, and a coding agent reaches it over Filament's
 // MCP server or as Cursor's custom tools (agent-tools.js). Offered to a harness chat's own agent while its
-// `loop.tools.thread` switch is on — never to a team's chat, a sub-agent, nor a chat of another machine's agents.
+// `loop.tools.thread` switch is on, which a thread at the deepest level is started with off (app/threads.js) — never to
+// a team's chat, a sub-agent, nor a chat of another machine's agents.
 import { THREAD_LIMITS } from "../../core/threads.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { fromJudged } from "../../adapters/agents/asks.js";
@@ -26,7 +27,8 @@ export const THREAD_TOOL = Object.freeze({
     "It works on a branch of its own, in a git worktree made from this folder's last commit, so two threads never edit the same files and what is not committed here is not there; one that may only read works in this folder as it is. folder runs it in another folder, or in this one itself to share its files. " +
     "notify sends its first finished reply back to you as a letter; otherwise nothing comes back unless it writes. " +
     "For a workstream (work that needs its own sub-agents, this chat's full permissions, its own model, many steps, or the person's attention along the way), not for a bounded job that ends in one answer (agent: a review, a search, one build step), nor for a large job a team does (team). " +
-    `Start only as many as you can keep track of, ${THREAD_LIMITS.perMessage} per message of the person's at most.`,
+    `Start only as many as you can keep track of, ${THREAD_LIMITS.perMessage} per message of the person's at most. ` +
+    `Threads go ${THREAD_LIMITS.depth} levels deep: a thread may start threads of its own, and a thread's thread starts none. A thread the person has not written in counts its starts in its lead's ${THREAD_LIMITS.perMessage}; one they wrote in counts its own.`,
   input_schema: {
     type: "object",
     required: ["brief"],

@@ -330,20 +330,32 @@ describe("threads at work in a running Filament", () => {
     await removeDirs(root);
   });
 
-  // (fails before: yes — a thread's agent started threads of its own from its brief's turn, each counting its five from
-  // none, with nobody's word between them; and a routine's run did)
-  test("a thread starts none of its own until its person writes in it; a routine's run starts none", async () => {
+  // (fails before: yes — a thread's agent was refused any start from its brief's turn, whatever its lead's allowance
+  // left; and nothing kept a thread of a thread from starting more once its person wrote in it. A routine's run
+  // starting none is a guard)
+  test("a thread nobody wrote in starts one on its lead's count; that thread of a thread is offered no thread tool, and a start from it is refused in words; a routine's run starts none", async () => {
     const id = chat();
     await turn(id, "START A THREAD THAT STARTS ONE");
     const [t] = threadsOf(id);
     assert.ok(t, "the chat's own thread started");
-    await until(() => { const f = app().sessions.besideFacts(t); return !f.busy && !!f.last?.text; }, "the thread's first turn");
-    assert.deepEqual(threadsOf(t), [], "its brief's turn started none");
-    const why = handed("a thread starts none of its own until its person writes in it");
+    const deep = String(await until(() => threadsOf(t)[0] || null, "its brief's turn starting a thread of its own"));
+    assert.equal(Number(app().memory.archive.metaOf(id, ["letters"])?.letters?.threads), 2, "both starts counted on the lead's");
+    assert.equal(Number(app().memory.archive.metaOf(t, ["letters"])?.letters?.threads) || 0, 0, "none on the thread's own");
+    await until(() => { const f = app().sessions.besideFacts(deep); return !f.busy && !!f.last?.text; }, "the thread of a thread's first turn");
+    const first = calls.find((c) => c.first.includes(BRIEF_HEAD) && c.first.includes("Review each diff I send you, and remember every review."));
+    assert.ok(first, "the thread of a thread's brief reached its model");
+    assert.ok(!first.tools.includes("thread"), first.tools.join(", "));
+    assert.ok(!first.system.includes(PROMPT.threadOrAgent), "nor the rule that names it");
+    assert.ok(first.tools.includes("envelope"), "it writes its lead by letter");
+    // Its switch turned on by hand, and its person's word in it, sent as it is past the question the changed tools ask:
+    // a start from it is refused all the same.
+    const on = await shim.api(`${S(deep)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: true } } } } });
+    assert.equal(on.status, 200, await on.clone().text());
+    await turn(deep, "START A THREAD", { sendAsIs: true });
+    assert.deepEqual(threadsOf(deep), [], "it started none");
+    const why = handed("a thread of a thread starts none of its own");
     assert.equal(why.length, 1, JSON.stringify(calls.map((c) => c.results)));
-    assert.ok(why[0].includes(`or ask your starter for it in a letter (Filament's envelope tool, to: "${id}")`), why[0]);
-    await turn(t, "START A THREAD");
-    assert.equal(threadsOf(t).length, 1, "its person's word in it lets it start one");
+    assert.ok(why[0].includes(`or ask your lead for it in a letter (Filament's envelope tool, to: "${t}")`), why[0]);
 
     const run = chat();
     app().memory.archive.mergeMeta(run, { routine: { id: "r1", name: "Nightly" } });
@@ -525,9 +537,9 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
     assert.ok(now.includes("team"), now.join(", "));
   });
 
-  // (fails before: yes — no test started a thread from a coding agent's session; and a thread's agent started threads of
-  // its own from its brief's turn)
-  test("a coding agent's call over Filament's MCP server starts a linked chat, its first turn the brief; that thread starts none until its person writes in it", async () => {
+  // (fails before: yes — no test started a thread from a coding agent's session; and a thread's agent was refused any
+  // start from its brief's turn, and its threads took its thread tool on)
+  test("a coding agent's call over Filament's MCP server starts a linked chat, its first turn the brief; that thread starts one on its lead's count, its own thread tool off", async () => {
     const id = await chat();
     const nested = `~mcpcall thread ${JSON.stringify({ title: "Deeper", brief: "Review the reviews." })}`;
     const said = await turn(id, `~mcpcall thread ${JSON.stringify({ title: "Advisor", brief: `Review each diff I send you. ${nested}` })}`);
@@ -537,11 +549,12 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
     const first = await firstTurn(t);
     assert.deepEqual(first.brief, { from: id }, "its first turn is the starter's brief");
     assert.equal(first.user.content.filter((/** @type {any} */ b) => b?.type === "text" && String(b.text).includes("Review each diff I send you.")).length, 1, "one block, the words after its head");
-    assert.match(textOf(first.final), /mcp:error:Not started: a thread starts none of its own until its person writes in it/, "its own call from the brief's turn is refused in words");
-    assert.deepEqual(threadsOf(t), []);
-    const mine = await turn(t, nested);
-    assert.match(textOf(mine), /mcp:Started the thread "Deeper"/, "its person's word in it lets it start one");
-    assert.equal(threadsOf(t).length, 1);
+    assert.match(textOf(first.final), /mcp:Started the thread "Deeper"/, "its own call from the brief's turn starts one");
+    const [deeper] = threadsOf(t);
+    assert.ok(deeper);
+    const archive = /** @type {any} */ (shim.app).memory.archive;
+    assert.equal(Number(archive.metaOf(id, ["letters"])?.letters?.threads), 2, "counted on its lead's");
+    assert.equal(/** @type {any} */ (shim.app).sessions.effectiveOf(deeper)?.loop?.tools?.thread, false, "a thread of a thread starts with its thread tool off");
   });
 
   // (fails before: yes — a coding agent's call was judged as a write in the folder: Edit runs one inside the chat's

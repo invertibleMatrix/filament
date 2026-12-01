@@ -7673,8 +7673,12 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   may work is refused unasked. A start that would be refused whatever you answer — a model that cannot run, the limit
   reached — is refused before you are asked.
 - **Its limits.** At most five threads per message of yours: a chat's agent starts five while you say nothing in that
-  chat, and counts from none when you write in it again. A thread starts none of its own until you have written in
-  it, and a routine's run starts none: each is told to say which thread it would start instead. A brief of 20,000
+  chat, and counts from none when you write in it again. Threads go two levels deep: a thread may start threads of
+  its own, as it starts sub-agents, and a thread of a thread starts none — its Threads switch starts off, and a start
+  from it is refused even where you turn the switch on, told to say which thread it would start or ask its lead by
+  letter. A thread you have not written in starts threads on its lead's five, so one message of yours allows five
+  starts across the chat and its threads together; once you write in a thread, it counts its own five from your
+  message there. A routine's run starts none: it is told to say which thread it would start instead. A brief of 20,000
   characters, a title of 120. Never started from a team's chat, by a sub-agent or by another machine's agents; a model
   that cannot run now, or one named with its coding agent's mode or whose route sets one, is refused in words, and a
   thread whose model fails at once is taken back — its worktree and branch with it —, as is one a restart caught

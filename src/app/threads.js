@@ -6,9 +6,10 @@
 // works on a branch of its own, in a git worktree made from that folder's last commit (the owner's design of 11-30).
 // The thread may no more than its starter (its asking settings, tool switches and privacy copied whole); a model named
 // with its coding agent's mode, or whose route sets one, is refused. Its first message is the starter's brief, posted as Filament's own turn; with `notify`, its first finished
-// reply comes back to the starter as a letter, owed across a restart (`threadStart` on its chat, `reconcile`). A chat's
-// agent starts at most THREAD_LIMITS.perMessage threads while its person says nothing; a thread starts none of its own
-// until its person wrote in it; a routine's run, a chat of another machine's agents, a team's, and a sub-agent start
+// reply comes back to the starter as a letter, owed across a restart (`threadStart` on its chat, `reconcile`). Threads
+// go THREAD_LIMITS.depth levels deep: a thread starts threads, one at the deepest level none (`standingOf`). One message
+// of the person's allows THREAD_LIMITS.perMessage starts, counted on the chat it was written in: a thread they never
+// wrote in starts on its lead's; a routine's run, a chat of another machine's agents, a team's, and a sub-agent start
 // none.
 import { mkdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -26,6 +27,11 @@ const refused = (status, message) => Object.assign(new Error(message), { status 
 const STARTS_MS = 1500;
 /** What a start past its starter's limit is told. */
 const PAST_LIMIT = `this chat's agent started ${THREAD_LIMITS.perMessage} threads since the person last wrote, the most it starts without them: say what you would start, and wait for their word`;
+/** …and a start of a thread the person never wrote in, past its lead's limit, which it counts in. */
+const PAST_LEAD_LIMIT = `this thread starts threads on its lead's limit until the person writes in it, and its lead and its threads started ${THREAD_LIMITS.perMessage} since the person last wrote there, the most they start without them: say what you would start, and wait for their word`;
+/** What a start from a thread at the deepest level is told. @param {string} from  the chat that started it */
+const tooDeep = (from) =>
+  `a thread of a thread starts none of its own, as threads go ${THREAD_LIMITS.depth} levels deep: say in your reply which thread you would start and why, or ask your lead for it in a letter (Filament's envelope tool, to: "${from}")`;
 
 /**
  * What a start asks for: its title, model and who serves it, effort, folder, brief, and whether its first reply comes
@@ -92,10 +98,12 @@ export function createThreads(deps) {
    * What a chat may do as it stands, to set on its thread: its mode, rules, commands refused, second look and the
    * folders added to its own for reading (`loop.addedFolders`),
    * its tool switches, and what of it memory may learn, index and must redact — each from where its document takes it,
-   * so the thread may no more than its starter whatever its own project says.
-   * @param {string} id
+   * so the thread may no more than its starter whatever its own project says. `deepest`: the thread is at the deepest
+   * level threads go, so it starts none: its thread tool is off, and its agent is never offered it, nor the prompt's
+   * words that name it.
+   * @param {string} id @param {boolean} deepest
    */
-  const askingOf = (id) => {
+  const askingOf = (id, deepest) => {
     const eff = deps.sessions.settingsOf(id)?.effective || {};
     const loop = eff.loop || {};
     const privacy = eff.privacy || {};
@@ -105,6 +113,7 @@ export function createThreads(deps) {
       ...(privacy.index != null ? { index: privacy.index } : {}),
       ...(privacy.redact != null ? { redact: privacy.redact } : {}),
     };
+    const tools = deepest ? { ...(loop.tools && typeof loop.tools === "object" ? loop.tools : {}), thread: false } : loop.tools;
     return {
       loop: {
         ...(loop.permissions != null ? { permissions: loop.permissions } : {}),
@@ -112,10 +121,40 @@ export function createThreads(deps) {
         ...(loop.secondLook != null ? { secondLook: loop.secondLook } : {}),
         // Its starter's layers add up; one layer holds so many, and the thread's own takes the first of them.
         ...(Array.isArray(loop.addedFolders) ? { addedFolders: loop.addedFolders.slice(0, ADDED_FOLDERS_MAX) } : {}),
-        ...(loop.tools != null ? { tools: loop.tools } : {}),
+        ...(tools != null ? { tools } : {}),
       },
       ...(Object.keys(kept).length ? { privacy: kept } : {}),
     };
+  };
+
+  /**
+   * Where a chat stands among the threads' links (the archive's `threadsOf(...).from`), walked up from it: how many
+   * levels of threads deep it is (`depth`: 0 for a chat that is no thread, 1 for a thread, 2 for a thread's thread), the
+   * chat that started it (`from`), and the chat whose person's word its starts rest on (`rests`), whose
+   * THREAD_LIMITS.perMessage per message of theirs they count in: itself where it is no thread or its person wrote in
+   * it, else the nearest chat up its links whose person did, or the one no thread is of. A link back to a chat the walk
+   * passed, a loop only a broken archive holds, ends it: no chat of the person's is above such a chat, so it counts as
+   * deeper than threads go and starts none, its count never read.
+   * @param {any} a  the archive @param {string} id
+   * @returns {{ depth: number, from: string | null, rests: string }}
+   */
+  const standingOf = (a, id) => {
+    const fromOf = (/** @type {string} */ x) => a.threadsOf?.(x)?.from ?? null;
+    const from = fromOf(id);
+    const passed = new Set([id]);
+    /** @type {string | null} */
+    let rests = null;
+    let depth = 0;
+    for (let at = id, up = from; ; at = up, up = fromOf(at)) {
+      if (!rests && (!up || a.metaOf?.(at, ["personAt"])?.personAt)) rests = at;
+      if (!up) return { depth, from, rests: rests ?? id };
+      if (passed.has(up)) {
+        log("warn", `threads: the links above chat ${id} lead back to chat ${up}; it starts no thread`);
+        return { depth: Infinity, from, rests: id };
+      }
+      passed.add(up);
+      depth++;
+    }
   };
 
   /** The folder a start names, whole; "" for none. @param {unknown} v */
@@ -327,7 +366,8 @@ export function createThreads(deps) {
 
   /**
    * What a start needs, read and judged before anyone is asked and anything is made: its starter, brief, model and
-   * effort, title and place — or the refusal, in words. Counts nothing: `start` takes the starter's slot.
+   * effort, title, place and where its starter stands among the links (`standingOf`) — or the refusal, in words.
+   * Counts nothing: `start` takes the slot on the chat its start rests on.
    * @param {string} starterId @param {ThreadStart} input
    */
   const checked = async (starterId, input) => {
@@ -335,15 +375,19 @@ export function createThreads(deps) {
     const starter = a?.getChain?.(String(starterId || ""));
     if (!starter) throw refused(404, "no such session");
     if (starter.kind === "team") throw refused(400, "a team's chat starts no thread: its main chat's agent does");
-    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine", "personAt"]) || {};
+    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine"]) || {};
     if (typeof theirs.agentDevice === "string") throw refused(403, "a chat of another machine's agents starts no thread on this machine");
-    // A routine's run is nobody's chat to answer in, and a thread no person wrote in is Filament's turns alone: each
-    // would start threads with nobody's word between them, the limit counted anew in every one.
+    // A routine's run is nobody's chat to answer in: it would start threads with nobody's word between them.
     if (theirs.routine) throw refused(403, "a routine's run starts no thread: say in your reply which thread you would start and why, for its person to read");
-    const from = a.threadsOf?.(starter.id)?.from ?? null;
-    if (from && !theirs.personAt)
-      throw refused(403, `a thread starts none of its own until its person writes in it: say in your reply which thread you would start and why, or ask your starter for it in a letter (Filament's envelope tool, to: "${from}")`);
-    if (deps.letters.threadsAlone(starter.id) >= THREAD_LIMITS.perMessage) throw refused(429, PAST_LIMIT);
+    // Threads go THREAD_LIMITS.depth levels deep, as sub-agents go one under a chat: a thread hands parts of its
+    // workstream to threads of its own, and one at the deepest level starts none, so no chain of chats grows with nobody
+    // there to follow it. Each start counts on the chat whose person's word it rests on (`standingOf`): a thread nobody
+    // wrote in starts on its lead's count, so one message of the person's allows THREAD_LIMITS.perMessage starts across
+    // the lead and its threads together, never that many anew in each; a thread they wrote in counts its own, from
+    // their word there.
+    const stands = standingOf(a, starter.id);
+    if (stands.depth >= THREAD_LIMITS.depth) throw refused(403, tooDeep(String(stands.from)));
+    if (deps.letters.threadsAlone(stands.rests) >= THREAD_LIMITS.perMessage) throw refused(429, stands.rests === starter.id ? PAST_LIMIT : PAST_LEAD_LIMIT);
     const problem = briefProblem(input.brief);
     if (problem) throw refused(400, problem);
     const brief = String(input.brief).replace(/\r\n?/g, "\n").trim();
@@ -368,7 +412,7 @@ export function createThreads(deps) {
     const lead = wanted && wanted !== "model" ? deps.chatEffortOf(model, wanted, true) : { name: model, effort: null };
     const place = placeOf(info, input);
     const title = String(input.title ?? "").replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title) || brief.split("\n")[0].replace(/\s+/g, " ").slice(0, THREAD_LIMITS.title);
-    return { starter, brief, lead, place, title };
+    return { starter, brief, lead, place, title, stands };
   };
 
   return {
@@ -442,17 +486,18 @@ export function createThreads(deps) {
     },
     /**
      * A thread started by a chat's agent, or refused in words: what refuses it whatever the person answers first
-     * (`checked`), then its starter's slot, then the person's yes for its folder, then the chat and its brief.
+     * (`checked`), then its slot on the chat it rests on, then the person's yes for its folder, then the chat and its
+     * brief.
      * @param {string} starterId @param {ThreadStart} input @param {ThreadCtx} [ctx]
      * @returns {Promise<ThreadStarted>}
      */
     async start(starterId, input, ctx = {}) {
-      const { starter, brief, lead, place, title } = await checked(starterId, input || {});
+      const { starter, brief, lead, place, title, stands } = await checked(starterId, input || {});
       const { folder, there } = place;
-      // Its slot among the threads its starter starts while its person says nothing, taken in one step with the count
-      // before anyone is asked: starts that run side by side pass none over the limit. Given back where this one is
-      // refused or fails.
-      if (!deps.letters.threadStarted(starter.id, THREAD_LIMITS.perMessage)) throw refused(429, PAST_LIMIT);
+      // Its slot among the starts the person's last message allows, on the chat it rests on, taken in one step with the
+      // count before anyone is asked: starts that run side by side, from the lead and its threads alike, pass none over
+      // the limit. Given back where this one is refused or fails.
+      if (!deps.letters.threadStarted(stands.rests, THREAD_LIMITS.perMessage)) throw refused(429, stands.rests === starter.id ? PAST_LIMIT : PAST_LEAD_LIMIT);
       try {
         // Its folder: the starter's, unless it names one. One no project holds yet becomes one only on the person's
         // yes, Full access aside; another project's is asked for as a write there would be. One that is not there is
@@ -472,7 +517,7 @@ export function createThreads(deps) {
           mkdirSync(folder, { recursive: true });
           made = true;
         }
-        const asking = askingOf(starter.id);
+        const asking = askingOf(starter.id, stands.depth + 1 >= THREAD_LIMITS.depth);
         // Its starter's turn held to reading holds the thread so (`ThreadCtx.mode`), over the chat's own mode.
         const loop = ctx.mode?.() === "read-only" ? { ...asking.loop, permissions: "read-only" } : asking.loop;
         const settings = { ...asking, loop, ...(lead.effort ? { model: { effort: lead.effort } } : {}) };
@@ -559,7 +604,7 @@ export function createThreads(deps) {
         log("info", `threads: ${starter.id} started thread ${chat.id} on ${lead.name} in ${cwd}${made ? " (made)" : ""}${tree ? ` on its branch ${tree.branch}` : ""}`);
         return { id: chat.id, title, model: lead.name, effort: lead.effort, folder: cwd, branch: tree?.branch ?? null, shares, made: made || !place.known, asked, notify };
       } catch (e) {
-        deps.letters.threadDropped(starter.id);
+        deps.letters.threadDropped(stands.rests);
         throw e;
       }
     },

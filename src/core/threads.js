@@ -11,10 +11,11 @@
 export const THREAD_LINK = "thread";
 
 /**
- * How much a thread holds: a brief's characters, a title's, and the most threads a chat's agent starts while its person
- * says nothing in it.
+ * How much a thread holds: a brief's characters, a title's, the most threads started on one message of the person's
+ * (app/threads.js: a chat's, and its threads' nobody wrote in), and how many levels of threads go under a chat that is
+ * no thread — a thread starts threads, a thread at the deepest level starts none.
  */
-export const THREAD_LIMITS = Object.freeze({ brief: 20_000, title: 120, perMessage: 5 });
+export const THREAD_LIMITS = Object.freeze({ brief: 20_000, title: 120, perMessage: 5, depth: 2 });
 
 /**
  * The branch a thread works on in a git worktree of its own (app/threads.js): `thread/` and its title's words, in small

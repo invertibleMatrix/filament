@@ -35,7 +35,8 @@ const KEPT = 100;
  * A chat's record, as its meta keeps it. A letter that waits for a reply (`asks`) names the chat that wrote it; one
  * written inside the chat names its writer (`by`) and whom it went to (`for`), each a sub-agent's id — none for the
  * chat's own agent.
- * `threads`: the threads its agent started since its person last wrote in it (core/threads.js `THREAD_LIMITS`).
+ * `threads`: the threads started on its count since its person last wrote in it: its agent's, and those its threads
+ * nobody wrote in started (app/threads.js `standingOf`; core/threads.js `THREAD_LIMITS`).
  * `guides`: the guidance its watchers sent it since its person last wrote in it (core/watchers.js `GUIDES_PER_MESSAGE`).
  * @typedef {{ from: string, subject: string, at: number, by?: string, for?: string }} Ask
  * @typedef {{ tagged: string[], wrote: string[], alone: number, threads: number, guides: number, asks: Record<string, Ask> }} LetterRecord
@@ -400,7 +401,7 @@ export function createLetters(deps) {
     /**
      * A message of the person's reached their chat — one that begins a turn, or one steered into a turn that runs: the
      * chats it tags are the agent's to write to, and its letters since they last wrote start again from none — as do
-     * the threads its agent started and the guidance its watchers sent it.
+     * the threads started on its count and the guidance its watchers sent it.
      * @param {string} chainId @param {unknown} typed
      */
     heard(chainId, typed) {
@@ -420,12 +421,12 @@ export function createLetters(deps) {
         x.guides = 0;
       });
     },
-    /** The threads a chat's agent started since its person last wrote in it. @param {string} chainId */
+    /** The threads started on a chat's count since its person last wrote in it (`LetterRecord.threads`). @param {string} chainId */
     threadsAlone: (chainId) => read(chainId).threads,
     /**
-     * A thread its agent starts, counted until its person writes again — where it has started fewer than `most` since
-     * they last did: looked at and counted in one step, so starts that run side by side take a slot each and none past
-     * the last. False where none is left: nothing is counted.
+     * A thread started on a chat's count, by its agent or a thread of it nobody wrote in, counted until its person
+     * writes again — where fewer than `most` were since they last did: looked at and counted in one step, so starts that
+     * run side by side take a slot each and none past the last. False where none is left: nothing is counted.
      * @param {string} chainId @param {number} most
      */
     threadStarted(chainId, most) {

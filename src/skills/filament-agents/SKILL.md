@@ -160,6 +160,11 @@ that owns a part, a project in another folder. Its first message is your `brief`
 `title`, `model`, `provider`, `effort`, `folder`, `notify`. The two write each other letters. At most 5 per message
 of the person's.
 
+- **Two levels deep**: a thread may start threads of its own; a thread of a thread starts none (its `thread` switch
+  starts off, and a start from it is refused: say which thread you would start, or ask your lead by letter). A thread
+  the person never wrote in starts on its lead's 5, so one message of theirs allows 5 starts across the lead and its
+  threads together; one they wrote in counts its own 5 from their message there.
+
 - **Thread or sub-agent** (the agent's rule, on every engine): a sub-agent for a bounded job that ends in one answer
   (a review, a search, one build step); a thread for a workstream: work that needs its own sub-agents, the chat's full
   permissions, its own model, many steps, or the person's attention along the way. Each thread its own files and
