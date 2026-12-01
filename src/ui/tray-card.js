@@ -108,7 +108,7 @@ export function chatFactsOf(list) {
   return (chain) => {
     const s = by.get(chain);
     if (!s) return null;
-    return { title: String(s.title || s.preview || "untitled"), project: placeName(String(s.projectName || s.cwd || "")) || "", when: rowMoment(s), unread: !!s.unread };
+    return { title: String(s.title || s.preview || "untitled"), project: placeName(String(s.projectName || s.cwd || "")) || "", when: rowMoment(s), unread: !!s.unread, ranOn: s.ranOn && typeof s.ranOn === "object" ? s.ranOn : null };
   };
 }
 /** Who holds each session's turn, as `/sessions/holders` says. @param {any} r @returns {Map<string, any>} */

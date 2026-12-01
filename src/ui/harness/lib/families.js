@@ -71,28 +71,55 @@ export function familyName(f) {
 }
 
 /**
+ * Each company whose models a catalogue id names, by its key: its name, its letter and its hue — and `other`, the hue
+ * of a model of none of them.
+ * @type {Readonly<Record<string, { name: string, mark: string, hue: string }>>}
+ */
+export const VENDORS = Object.freeze({
+  anthropic: { name: "Anthropic", mark: "A", hue: "#d97757" },
+  openai: { name: "OpenAI", mark: "O", hue: "#10a37f" },
+  xai: { name: "xAI", mark: "X", hue: "#6e7a8a" },
+  google: { name: "Google", mark: "G", hue: "#4285f4" },
+  moonshot: { name: "Moonshot", mark: "K", hue: "#0ea5e9" },
+  zhipu: { name: "Zhipu", mark: "Z", hue: "#3858f6" },
+  qwen: { name: "Qwen", mark: "Q", hue: "#615ced" },
+  deepseek: { name: "DeepSeek", mark: "D", hue: "#4d6bfe" },
+  cursor: { name: "Cursor", mark: "C", hue: "#48484a" },
+  nvidia: { name: "NVIDIA", mark: "N", hue: "#76b900" },
+  meta: { name: "Meta", mark: "M", hue: "#0866ff" },
+  mistral: { name: "Mistral", mark: "M", hue: "#fa520f" },
+  minimax: { name: "MiniMax", mark: "M", hue: "#e2336b" },
+  other: { name: "", mark: "?", hue: "#8e8e93" },
+});
+
+/** Each company's ids, in the order they are tried. @type {readonly [string, RegExp][]} */
+const VENDOR_IDS = [
+  ["anthropic", /claude|^opus|^sonnet|^haiku|fable|mythos/],
+  ["openai", /^gpt|^o\d|codex|^chatgpt/],
+  ["xai", /^grok/],
+  ["google", /^gemini|^gemma/],
+  ["moonshot", /^kimi|moonshot|^k\d/],
+  ["zhipu", /^glm|zhipu|z-ai/],
+  ["qwen", /^qwen|^qwq|^qmodel|^q\d/],
+  ["deepseek", /deepseek|^dmodel|^dfmodel/],
+  ["cursor", /^composer|^auto|^default/],
+  ["nvidia", /nemotron|nvidia/],
+  ["meta", /llama|^meta/],
+  ["mistral", /mistral|mixtral|codestral/],
+  ["minimax", /minimax|^mmodel/],
+];
+
+/**
  * Whose model a catalogue id is, for its tile: a mark and a hue.
  * @param {unknown} id
  * @returns {{ key: string, name: string, mark: string, hue: string }}
  */
 export function vendorOf(id) {
   const s = (String(id || "").split("/").pop() || "").toLowerCase().replace(/^cursor-/, "");
-  const is = (/** @type {RegExp} */ r) => r.test(s);
-  if (is(/claude|^opus|^sonnet|^haiku|fable|mythos/)) return { key: "anthropic", name: "Anthropic", mark: "A", hue: "#d97757" };
-  if (is(/^gpt|^o\d|codex|^chatgpt/)) return { key: "openai", name: "OpenAI", mark: "O", hue: "#10a37f" };
-  if (is(/^grok/)) return { key: "xai", name: "xAI", mark: "X", hue: "#6e7a8a" };
-  if (is(/^gemini|^gemma/)) return { key: "google", name: "Google", mark: "G", hue: "#4285f4" };
-  if (is(/^kimi|moonshot|^k\d/)) return { key: "moonshot", name: "Moonshot", mark: "K", hue: "#0ea5e9" };
-  if (is(/^glm|zhipu|z-ai/)) return { key: "zhipu", name: "Zhipu", mark: "Z", hue: "#3858f6" };
-  if (is(/^qwen|^qwq|^qmodel|^q\d/)) return { key: "qwen", name: "Qwen", mark: "Q", hue: "#615ced" };
-  if (is(/deepseek|^dmodel|^dfmodel/)) return { key: "deepseek", name: "DeepSeek", mark: "D", hue: "#4d6bfe" };
-  if (is(/^composer|^auto|^default/)) return { key: "cursor", name: "Cursor", mark: "C", hue: "#48484a" };
-  if (is(/nemotron|nvidia/)) return { key: "nvidia", name: "NVIDIA", mark: "N", hue: "#76b900" };
-  if (is(/llama|^meta/)) return { key: "meta", name: "Meta", mark: "M", hue: "#0866ff" };
-  if (is(/mistral|mixtral|codestral/)) return { key: "mistral", name: "Mistral", mark: "M", hue: "#fa520f" };
-  if (is(/minimax|^mmodel/)) return { key: "minimax", name: "MiniMax", mark: "M", hue: "#e2336b" };
+  const key = VENDOR_IDS.find(([, r]) => r.test(s))?.[0];
+  if (key) return { key, ...VENDORS[key] };
   const first = prettyModel(id).replace(/[^A-Za-z0-9]/g, "")[0] || "?";
-  return { key: "other", name: "", mark: first.toUpperCase(), hue: "#8e8e93" };
+  return { key: "other", ...VENDORS.other, mark: first.toUpperCase() };
 }
 
 /**

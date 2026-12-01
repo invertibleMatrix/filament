@@ -331,9 +331,9 @@ describe("the harness, watched", () => {
     let t = 50_000_000;
     const { f, call } = fake();
     f.chats = /** @type {any} */ ([
-      { id: "c1", title: "Parser refactor", cwd: "H:\\work\\shop-api", project: "p1", lastAt: t - 5000, when: "2026-11-22", pinned: true, remoteKey: "github.com/o/shop-api" },
+      { id: "c1", title: "Parser refactor", cwd: "H:\\work\\shop-api", project: "p1", lastAt: t - 5000, when: "2026-11-22", pinned: true, remoteKey: "github.com/o/shop-api", ranOn: { model: "opus-xhigh", agent: "claude-code" } },
       { id: "c2", title: "Release notes", projectName: "site", project: "p2", lastAt: t - 1000, unread: true, remoteKey: null },
-      { id: "c3", preview: "fix the build", cwd: "/home/kai/app", lastAt: t - 9000, threadOf: "c1", fromAgents: { name: "Laptop" }, remoteKey: 7 },
+      { id: "c3", preview: "fix the build", cwd: "/home/kai/app", lastAt: t - 9000, threadOf: "c1", fromAgents: { name: "Laptop" }, remoteKey: 7, ranOn: "claude" },
       { id: "c4", title: "Old", archived: true, lastAt: t },
       { title: "no id" },
     ]);
@@ -344,10 +344,13 @@ describe("the harness, watched", () => {
     assert.deepEqual(l.rows.done.map((/** @type {any} */ r) => [r.key, r.fact]), [["chat:c2", "finished"]], "its unread mark: under Done, as the harness has it");
     assert.deepEqual(l.rows.needs, []);
     assert.deepEqual(l.recent, [
-      { chain: "c2", title: "Release notes", project: "site", projectId: "p2", cwd: "", when: t - 1000, unread: true, pinned: false, threadOf: null, from: "", remoteKey: null, kind: "interactive" },
-      { chain: "c1", title: "Parser refactor", project: "shop-api", projectId: "p1", cwd: "H:\\work\\shop-api", when: t - 5000, unread: false, pinned: true, threadOf: null, from: "", remoteKey: "github.com/o/shop-api", kind: "interactive" },
-      { chain: "c3", title: "fix the build", project: "app", projectId: "", cwd: "/home/kai/app", when: t - 9000, unread: false, pinned: false, threadOf: "c1", from: "Laptop", remoteKey: null, kind: "interactive" },
-    ], "the newest first; an archived chat and a row with no id none; a remote's key that is no string none");
+      { chain: "c2", title: "Release notes", project: "site", projectId: "p2", cwd: "", when: t - 1000, unread: true, pinned: false, threadOf: null, from: "", remoteKey: null, ranOn: null, kind: "interactive" },
+      { chain: "c1", title: "Parser refactor", project: "shop-api", projectId: "p1", cwd: "H:\\work\\shop-api", when: t - 5000, unread: false, pinned: true, threadOf: null, from: "", remoteKey: "github.com/o/shop-api", ranOn: { model: "opus-xhigh", agent: "claude-code" }, kind: "interactive" },
+      { chain: "c3", title: "fix the build", project: "app", projectId: "", cwd: "/home/kai/app", when: t - 9000, unread: false, pinned: false, threadOf: "c1", from: "Laptop", remoteKey: null, ranOn: null, kind: "interactive" },
+    ], "the newest first; an archived chat and a row with no id none; a remote's key that is no string none; what a chat ran on where its list says it as an object (ui-marks)");
+    // (fails before: yes — ui-marks: a working row carried nothing of whose model it runs on)
+    assert.deepEqual(l.rows.works[0].ranOn, { model: "m" }, "the row of a chat at work carries what its turn's run was sent to, not what its last turn ran on");
+    assert.equal(l.rows.done[0].ranOn, null, "a finished one's, as its list says it: none here");
     assert.ok(f.asked.includes("/memory/sessions?limit=200&kind=interactive,fork,team&remotes=1"), "its chats asked with their remotes' keys");
     assert.equal(l.needs, 0, "the tray's count: what asks you, nothing more");
     // (fails before: yes — the review of s1a) A Done row whose run the list no longer holds: at its chat's whole moment,

@@ -309,7 +309,21 @@ export const LISTED_KINDS = Object.freeze(["interactive", "fork"]);
 export const SEARCH_KINDS = Object.freeze(["interactive", "fork", "subagent"]);
 // The keys of a chat's meta its row in the session list reads (`sessions`), each taken out alone: a list reads fifty
 // chats, and each one's meta grows with it.
-const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "craft", "beside"]);
+const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "craft", "beside", "ranOn"]);
+/**
+ * The model a chat's newest turn ran on, as its row sends it (ui-marks): as its meta keeps it (memory/index.js
+ * `turnFactsAdd`), each part text; a chat no turn has said so of yet, the model it names. Null for neither.
+ * @param {any} kept @param {unknown} named
+ * @returns {{ model: string | null, upstream?: string, agentModel?: string, agent?: string } | null}
+ */
+const ranOnRow = (kept, named) => {
+  const text = (/** @type {unknown} */ v) => (typeof v === "string" && v ? v : null);
+  if (kept && typeof kept === "object" && (text(kept.model) || text(kept.upstream))) {
+    const [upstream, agentModel, agent] = [text(kept.upstream), text(kept.agentModel), text(kept.agent)];
+    return { model: text(kept.model), ...(upstream ? { upstream } : {}), ...(agentModel ? { agentModel } : {}), ...(agent ? { agent } : {}) };
+  }
+  return text(named) ? { model: String(named) } : null;
+};
 // What recall quotes as words from a past session (HarnessV3-Memory M7-3): a person's own sessions and their forks. A
 // tick's are Filament's words, and an imported sub-agent's are the words of the agent that briefed it: none of them is
 // what the user typed.
@@ -5364,6 +5378,8 @@ export class MemoryBrain {
         pinned: !!ch.meta?.pinned,
         archived: !!ch.meta?.archived,
         unread: !!ch.meta?.unread,
+        // The model its newest turn ran on, whose maker's mark leads its row (ui-marks).
+        ranOn: ranOnRow(ch.meta?.ranOn, ch.model),
         fork: ch.meta?.fork ? { from: ch.meta.fork.from, atTurn: ch.meta.fork.atTurn } : null,
         // A thread (core/threads.js): the chat whose agent started it, which the sidebar draws it under.
         ...(starters.has(ch.id) ? { threadOf: starters.get(ch.id) } : {}),

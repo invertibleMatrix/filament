@@ -24,6 +24,7 @@ import { LEADS_APPLY, isGuest, leadApplies, needsYou, rowIcon, sideRow } from ".
 import { commandsCount, commandsFact, commandsWaited } from "./commands.js";
 import { comeBackFact, idleWakeFact } from "./come-back.js";
 import { workerCalled } from "./team.js";
+import { onKey, runOn, subagentOn } from "./makers.js";
 
 /**
  * The runs list's row (GET /api/runs; services/runs.js RunMeta).
@@ -51,13 +52,16 @@ import { workerCalled } from "./team.js";
  * `where`: where its chat works beside its project, when that is anywhere but a repository's main folder (a worktree's
  * branch, the sidebar's `whereLine`), so three chats of one project tell apart (the owner's of 10-31); `apart`: what that
  * place holds not on main yet (labels.js `apartMark`), its mark. `from`: whose agents started its chat here, where another
- * machine's did (labels.js `fromAgentsWords`), as its row under Projects says it.
+ * machine's did (labels.js `fromAgentsWords`), as its row under Projects says it. `ranOn`: what the chat's or the
+ * agent's newest turn ran on, whose maker's tile the row wears in place of its `icon` (lib/makers.js) — null for a row
+ * about no chat's model (a flow's ask, a Space's button).
  * @typedef {{ key: string, chain: string, thread: string | null, group: "needs" | "works" | "done", title: string,
  *   project: string, fact: string, tone: "asks" | "error" | "", icon: string, tile: "needs" | "model" | "agent" | "lead" | "done",
  *   model: string, at: number, under: NowLine[], team: string, step: string, stay?: boolean,
  *   due?: import("./come-back.js").ComeBack, space?: { project: string, name: string }, where?: PlaceWords | null,
- *   apart?: PlaceWords | null, from?: string }} NowRow
+ *   apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null }} NowRow
  */
+/** @typedef {import("./makers.js").RanOn} RanOn */
 /**
  * A chat's place in words, as its row says it and its hover says it whole.
  * @typedef {{ text: string, title: string }} PlaceWords
@@ -70,8 +74,9 @@ import { workerCalled } from "./team.js";
 
 /**
  * A line under a chat's row: an agent's thread (`thread`), or a team on the side, whose own chat it opens (`chain`,
- * `thread` null). `yours`: an agent you started, which the line marks.
- * @typedef {{ key: string, thread: string | null, name: string, at: number, yours?: boolean, chain?: string }} NowLine
+ * `thread` null). `yours`: an agent you started, which the line marks. `ranOn`: an agent's, what it runs on, its maker's
+ * mark leading the line; `waits`: a worker that finished, its change waiting for its lead.
+ * @typedef {{ key: string, thread: string | null, name: string, at: number, yours?: boolean, chain?: string, ranOn?: RanOn, waits?: boolean }} NowLine
  */
 /**
  * A chat's work stretch while it goes on, as the server says it (sessions/stretch.js): its start, and between its turns
@@ -264,8 +269,9 @@ export async function readInTurns(items, read, n) {
 
 /**
  * A chat as Now names it: its title, its project, where it works beside it and what that place holds not on main yet
- * (`NowRow`'s `where` and `apart`), whose agents started it where another machine's did (`from`), its newest activity.
- * @typedef {{ title: string, project: string, when: number, unread: boolean, where?: PlaceWords | null, apart?: PlaceWords | null, from?: string }} ChatFacts
+ * (`NowRow`'s `where` and `apart`), whose agents started it where another machine's did (`from`), its newest activity,
+ * and what its newest turn ran on (`ranOn`).
+ * @typedef {{ title: string, project: string, when: number, unread: boolean, where?: PlaceWords | null, apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null }} ChatFacts
  */
 
 /**
@@ -311,10 +317,10 @@ export function nowRows(o) {
   const facts = (/** @type {string} */ chain) => o.chats(chain) || { title: "a chat", project: "", when: 0, unread: false };
   /**
    * A row of the chat's. A thread's — a sub-agent's, which may work in a copy of its own — says no place: where the chat
-   * works and what it holds apart are its chat's row's.
+   * works and what it holds apart are its chat's row's; what it runs on is its own (`ranOn`, given with it).
    * @param {string} chain @param {Partial<NowRow>} r @returns {NowRow}
    */
-  const row = (chain, r) => ({ key: `chat:${chain}`, chain, thread: null, group: "works", title: facts(chain).title, project: facts(chain).project, where: (!r.thread && facts(chain).where) || null, apart: (!r.thread && facts(chain).apart) || null, from: (!r.thread && facts(chain).from) || "", fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", at: 0, under: [], team: "", step: "", ...r });
+  const row = (chain, r) => ({ key: `chat:${chain}`, chain, thread: null, group: "works", title: facts(chain).title, project: facts(chain).project, where: (!r.thread && facts(chain).where) || null, apart: (!r.thread && facts(chain).apart) || null, from: (!r.thread && facts(chain).from) || "", fact: "", tone: "", icon: "messageSquare", tile: "model", model: "", at: 0, under: [], team: "", step: "", ranOn: facts(chain).ranOn || null, ...r });
 
   // The chats whose newest turn is at work, or waits on you in its middle: where a team leads one, its lead holds it.
   /** @type {Set<string>} */
@@ -339,7 +345,7 @@ export function nowRows(o) {
   /** @param {string} chain */
   const flowsGoing = (chain) => (o.flows?.get(chain) || []).filter((x) => !x.asks);
   for (const [chain, list] of o.flows || []) {
-    for (const x of list) if (x.asks) needs.push(row(chain, { key: `flow:${x.id}`, group: "needs", fact: x.line, tone: "asks", tile: "needs", icon: "waypoints", at: Number(x.at) || o.now }));
+    for (const x of list) if (x.asks) needs.push(row(chain, { key: `flow:${x.id}`, group: "needs", fact: x.line, tone: "asks", tile: "needs", icon: "waypoints", ranOn: null, at: Number(x.at) || o.now }));
   }
   for (const [chain, list] of o.threads) {
     const crew = { team: "", workers: /** @type {any[]} */ ([]), waits: /** @type {any[]} */ ([]), helpers: 0, agents: /** @type {any[]} */ ([]) };
@@ -348,7 +354,7 @@ export function nowRows(o) {
     /** A thread's row under Needs you. @param {any} r */
     const needsRow = (r) => {
       const w = sideRow(r, o.now);
-      return row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, icon: rowIcon(r), model: String(r.model || ""), group: "needs", fact: w.fact, tone: "asks", tile: "needs", at: askedAt(r) });
+      return row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: w.fact, tone: "asks", tile: "needs", at: askedAt(r) });
     };
     for (const r of list) {
       if (isGuest(r)) continue;
@@ -364,7 +370,7 @@ export function nowRows(o) {
       const failed = agentFailure(r);
       if (failed && !o.seen?.(r)) {
         const w = sideRow(r, o.now);
-        needs.push(row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, icon: rowIcon(r), model: String(r.model || ""), group: "needs", fact: failed, tone: "error", tile: "agent", at: Number(r.exchanges?.at(-1)?.endedAt) || Number(r.startedAt) || 0 }));
+        needs.push(row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: failed, tone: "error", tile: "agent", at: Number(r.exchanges?.at(-1)?.endedAt) || Number(r.startedAt) || 0 }));
       }
       if (!needsYou(r) || !(mine || r.team)) continue;
       if (leads.has(String(r.id))) crew.waits.push(r);
@@ -418,8 +424,10 @@ export function nowRows(o) {
     const crew = crews.get(chain);
     const model = modelOf(r);
     if (asLines.has(chain)) continue;
+    // A turn that goes runs on what its run was sent to, which the chat's newest finished turn may not have.
+    const on = runOn(r) || facts(chain).ranOn || null;
     if (r.status === "paused" || (goes(r) && f?.ask)) {
-      needs.push(row(chain, { group: "needs", fact: f?.ask ? askLine(f.ask) : "waits for your yes", tone: "asks", tile: "needs", icon: "hand", model, at: f?.ask?.at || Number(r.endedAt) || r.startedAt }));
+      needs.push(row(chain, { group: "needs", fact: f?.ask ? askLine(f.ask) : "waits for your yes", tone: "asks", tile: "needs", icon: "hand", model, ranOn: on, at: f?.ask?.at || Number(r.endedAt) || r.startedAt }));
     } else if (goes(r)) {
       const lead = !!crew?.team;
       const others = atWorkWords(crew?.helpers || 0, sides.get(chain)?.length || 0);
@@ -433,6 +441,7 @@ export function nowRows(o) {
         team: lead ? String(crew?.team || "") : "",
         step: foldLine(f),
         model,
+        ranOn: on,
         // From its work stretch's start where the turn goes on with one: the turns before it and the waits between count.
         at: o.stretches?.get(chain)?.since || r.startedAt,
         under: lead ? crewLines(crew) : [],
@@ -543,7 +552,7 @@ export function nowRows(o) {
     if (!agents.length && !teams.length) continue;
     /** @type {{ start: number, line: NowLine }[]} */
     const lines = [
-      ...agents.map((a) => ({ start: Number(a.startedAt) || 0, line: { key: `thread:${a.id}`, thread: String(a.id), name: agentName(a), at: Number(a.exchanges?.at(-1)?.startedAt ?? a.startedAt) || 0, ...(a.origin === "agent" ? {} : { yours: true }) } })),
+      ...agents.map((a) => ({ start: Number(a.startedAt) || 0, line: { key: `thread:${a.id}`, thread: String(a.id), name: agentName(a), at: Number(a.exchanges?.at(-1)?.startedAt ?? a.startedAt) || 0, ranOn: subagentOn(a), ...(a.origin === "agent" ? {} : { yours: true }) } })),
       ...teams.map((t) => ({ start: Number(t.at) || 0, line: { key: `chat:${t.chain}`, thread: null, chain: t.chain, name: t.name, at: Number(t.at) || 0 } })),
     ];
     r.under = [...r.under, ...lines.sort((a, b) => a.start - b.start).map((x) => x.line)];
@@ -618,8 +627,8 @@ export function agentFailure(r) {
  */
 function crewLines(crew) {
   return [
-    ...(crew?.workers || []).map((w) => ({ key: `thread:${w.id}`, thread: String(w.id), name: workerName(w), at: Number(w.exchanges?.at(-1)?.startedAt ?? w.startedAt) || 0 })),
-    ...(crew?.waits || []).map((w) => ({ key: `thread:${w.id}`, thread: String(w.id), name: `${workerName(w)} · ${counted(Number(w.work?.pending) || 0, "file", "files")} ${LEADS_APPLY}`, at: askedAt(w) })),
+    ...(crew?.workers || []).map((w) => ({ key: `thread:${w.id}`, thread: String(w.id), name: workerName(w), at: Number(w.exchanges?.at(-1)?.startedAt ?? w.startedAt) || 0, ranOn: subagentOn(w) })),
+    ...(crew?.waits || []).map((w) => ({ key: `thread:${w.id}`, thread: String(w.id), name: `${workerName(w)} · ${counted(Number(w.work?.pending) || 0, "file", "files")} ${LEADS_APPLY}`, at: askedAt(w), ranOn: subagentOn(w), waits: true })),
   ];
 }
 
@@ -726,11 +735,11 @@ export function stayRow(chain, since, o) {
   const failed = !working && (status === "error" || status === "failed");
   const fact = working ? "working" : status === "stopped" || status === "aborted" ? "stopped" : failed ? failedWords(last) : "finished";
   const at = Number.isFinite(since) && since > 0 ? since : Number(last?.endedAt) || facts.when;
-  return { key: `chat:${chain}`, chain, thread: null, group: working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", fact, tone: failed ? "error" : "", icon: working ? "messageSquare" : failed ? "circleAlert" : "check", tile: working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true };
+  return { key: `chat:${chain}`, chain, thread: null, group: working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", fact, tone: failed ? "error" : "", icon: working ? "messageSquare" : failed ? "circleAlert" : "check", tile: working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true, ranOn: facts.ranOn || null };
 }
 
 /**
  * What a row is for its signature: a draw is skipped while nothing a row shows moved.
  * @param {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} g
  */
-export const nowKey = (g) => JSON.stringify([g.needs, g.works, g.done].map((rows) => rows.map((r) => [r.key, r.title, r.project, r.where?.text || "", r.where?.title || "", r.apart?.text || "", r.apart?.title || "", r.from || "", r.fact, r.tone, r.tile, r.model, r.icon, r.under.map((u) => u.name), r.stay ? 1 : 0])));
+export const nowKey = (g) => JSON.stringify([g.needs, g.works, g.done].map((rows) => rows.map((r) => [r.key, r.title, r.project, r.where?.text || "", r.where?.title || "", r.apart?.text || "", r.apart?.title || "", r.from || "", r.fact, r.tone, r.tile, r.model, r.icon, onKey(r.ranOn), r.under.map((u) => [u.name, onKey(u.ranOn), u.waits ? 1 : 0]), r.stay ? 1 : 0])));

@@ -20,6 +20,7 @@ import { api } from "./lib/api.js";
 import { ICONS, glyphOf } from "./lib/icons.js";
 import { awayWords } from "./lib/desk.js";
 import { vendorOf } from "./lib/families.js";
+import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
 import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow } from "./lib/now.js";
 import { failureSeen } from "./lib/failures-seen.js";
 import { comeBackInShort } from "./lib/come-back.js";
@@ -387,11 +388,16 @@ export function createNow(o) {
     // answer, and a press opens it there — no menu, no Delete, no mark of this computer's.
     const there = /** @type {any} */ (r).machine ? /** @type {DeskRow} */ (r) : null;
     const away = there ? awayWords(there.machine) : "";
-    const tile = mk("span", {
-      class: `now-tile t-${r.tile}`,
-      ...(r.tile === "model" ? { style: `--tile:${vendorOf(r.model).hue}` } : {}),
-      html: /** @type {any} */ (ICONS)[r.icon] || ICONS.messageSquare,
-    });
+    // Whose model its chat or its agent runs on, its maker's tile (ui-marks; its group's head says what it needs); a row
+    // about no chat's model, or one nothing names the model of, its glyph's.
+    const maker = r.ranOn ? makerOf(r.ranOn) : null;
+    const tile = maker && makerNamed(maker)
+      ? makerTile(mk, maker)
+      : mk("span", {
+        class: `now-tile t-${r.tile}`,
+        ...(r.tile === "model" ? { style: `--tile:${vendorOf(r.model).hue}` } : {}),
+        html: /** @type {any} */ (ICONS)[r.icon] || ICONS.messageSquare,
+      });
     const line = mk("span", { class: "now-line" },
       there
         ? mk("span", { class: `now-machine c-${there.machine.color}`, title: away || `On ${there.machine.name}` },
@@ -461,7 +467,11 @@ export function createNow(o) {
           if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
         },
       },
-        mk("span", { class: "now-under-spin", html: ICONS.loader }),
+        // An agent's maker's mark, turning in its ring while it works — a worker whose change waits for its lead has
+        // finished —; a team on the side's turn, its spinner.
+        u.ranOn
+          ? makerMark(mk, makerOf(u.ranOn), u.waits ? { small: true, badge: "done" } : { small: true, run: true })
+          : mk("span", { class: "now-under-spin", html: ICONS.loader }),
         mk("span", { class: "now-under-name" }, u.name),
         // Between the name and the age, so a cut name never hides it (the Designer's answer of 10-27).
         u.yours ? mk("span", { class: "now-under-tag" }, "yours") : null,

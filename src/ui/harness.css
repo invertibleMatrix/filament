@@ -826,14 +826,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .live-spin { width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtle); animation: spin 1s steps(30) infinite; }
 .live-spin svg { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .live-spin { animation: none; } }
-.sess-row .pin {
-  opacity: 0; transition: opacity var(--t-fast) var(--ease);
-  width: 22px; height: 22px; padding: 3px; display: grid; place-items: center;
-}
-.sess-row .pin svg { width: 14px; height: 14px; }
-.sess-row:hover .pin, .sess-row .pin.on { opacity: 1; }
 .sess-row:hover .sess-age { display: none; }
-.sess-row .pin.on { color: var(--color-foreground); opacity: 1; }
 
 /* The left bar's sections (proposal_ux §3.2, §4.1): Now, Projects and the Library under one small capitalised name. */
 .lb-sec { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 6px 0 10px; border: 0; background: none; font: inherit; color: var(--color-foreground-subtlest); text-align: left; }
@@ -866,6 +859,8 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .now-row:focus-visible { outline: 2px solid color-mix(in oklab, var(--color-sys-blue) 60%, transparent); outline-offset: -2px; }
 .now-tile { width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; display: grid; place-items: center; flex: none; color: var(--color-on-accent); background: var(--tile, var(--color-sys-blue)); }
 .now-tile svg { width: 11px; height: 11px; }
+/* Its maker's (lib/makers.js `makerTile`): the mark in white on the maker's hue, or its letter. */
+.now-tile.ltr { font-size: var(--text-ui-sm); font-weight: 700; line-height: 1; }
 .now-tile.t-needs { background: var(--color-sys-orange); }
 .now-tile.t-agent { background: var(--color-sys-blue); }
 .now-tile.t-lead { background: var(--color-sys-indigo); }
@@ -2975,17 +2970,54 @@ textarea.zc-input { height: auto; padding: 8px; }
 
 .sess-row .row-lead { position: relative; width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .row-dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--color-border); }
-.row-dot.unread { background: var(--color-dot-unread); }
-.row-dot.err { background: var(--color-destructive); }
+/* A row's Pin at its end, where its age is, under the pointer alone: the lead is its maker's mark. */
 .sess-row .row-act {
-  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0;
+  width: 22px; height: 22px; padding: 3px; flex: none;
   display: none; place-items: center;
   color: var(--color-foreground-subtle); border: 0; background: none; border-radius: 6px;
 }
 .sess-row .row-act svg { width: 14px; height: 14px; }
-.sess-row:hover .row-lead .row-act { display: grid; }
+.sess-row:hover .row-act, .sess-row:focus-visible .row-act, .sess-row .row-act:focus-visible { display: grid; }
 .sess-row .row-act:hover { color: var(--color-foreground); background: var(--color-surface-hover); }
-.sess-row .row-act.pin.on { display: grid; color: var(--color-foreground); }
+.sess-row .row-act.pin.on { color: var(--color-foreground); }
+.sess-row.unr .sess-title { font-weight: 600; }
+
+/* Whose model a chat or a sub-agent runs on (ui-marks, lib/makers.js): its maker's mark in one tone, the row's — full on
+   the chat shown and under the pointer —, its letter in a frame where Filament has none of its maker's, the chat's glyph
+   where nothing names a model. At work it shrinks into a ring that turns (only while motion is full); one badge in its
+   corner says what it waits on — you, a failure, an end you have not seen —, or that it finished, its mark faded. The
+   mark is cut away around the badge (`--mk-bx`, `--mk-by`: the badge's centre over the glyph), so the gap is whatever
+   ground the row stands on — the bar, a row's tint, a popover's glass. */
+.mk { position: relative; width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtle); --mk-bx: 14.5px; --mk-by: 0.5px; }
+.mk-g { display: grid; place-items: center; width: 14px; height: 14px; }
+.mk-g svg { display: block; width: 100%; height: 100%; }
+.sess-row.current .mk, .sess-row:hover .mk { color: var(--color-foreground); }
+.mk.run .mk-g { width: 10px; height: 10px; }
+.mk.run::after {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  border: 1.5px solid color-mix(in oklab, currentColor 22%, transparent); border-top-color: currentColor; border-right-color: currentColor;
+  animation: spin 1.1s steps(33) infinite;
+}
+[data-motion="reduced"] .mk.run::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .mk.run::after { animation: none; } }
+.mk[data-b]::before { content: ""; position: absolute; top: -2px; right: -3px; z-index: 1; width: 7px; height: 7px; border-radius: 50%; }
+.mk[data-b] .mk-g {
+  -webkit-mask: radial-gradient(circle at var(--mk-bx) var(--mk-by), transparent 5.5px, currentColor 5.5px);
+  mask: radial-gradient(circle at var(--mk-bx) var(--mk-by), transparent 5.5px, currentColor 5.5px);
+}
+.mk[data-b="needs"]::before { background: var(--color-sys-orange); }
+.mk[data-b="err"]::before { background: var(--color-destructive); }
+.mk[data-b="unr"]::before { background: var(--color-dot-unread); }
+.mk[data-b="done"]::before { background: var(--color-sys-green); }
+.mk[data-b="done"] .mk-g { opacity: 0.5; }
+.mk.ltr .mk-g { box-sizing: border-box; border: 1.5px solid currentColor; border-radius: 4px; font-size: var(--text-ui-xs); font-weight: 700; line-height: 1; }
+.mk.run.ltr .mk-g { font-size: calc(var(--text-ui-2xs) - 1px); border-width: 1px; border-radius: 3px; }
+/* A line's under Now's row: smaller. */
+.mk.sm { width: 14px; height: 14px; --mk-bx: 12.5px; }
+.mk.sm .mk-g { width: 12px; height: 12px; }
+.mk.sm.run .mk-g { width: 9px; height: 9px; }
+.mk.sm.run::after { inset: -2px; }
+.mk.sm.ltr .mk-g { font-size: var(--text-ui-2xs); }
 .sess-row .sess-title { flex: 0 1 auto; min-width: 0; }
 .row-title-line { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; height: 24px; }
 .row-title-line .sess-title { flex: 0 1 auto; }

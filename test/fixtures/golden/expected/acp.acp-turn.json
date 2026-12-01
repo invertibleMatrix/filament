@@ -55,6 +55,7 @@
     "records": [
       {
         "acp": {
+          "agent": "node",
           "bridge": "prompts",
           "configuredBridge": "prompts",
           "cwd": "<dataDir>",
@@ -491,6 +492,7 @@
     "records": [
       {
         "acp": {
+          "agent": "node",
           "bridge": "prompts",
           "configuredBridge": "prompts",
           "cwd": "<dataDir>",
@@ -822,6 +824,7 @@
     "records": [
       {
         "acp": {
+          "agent": "node",
           "bridge": "prompts",
           "configuredBridge": "prompts",
           "cwd": "<dataDir>",

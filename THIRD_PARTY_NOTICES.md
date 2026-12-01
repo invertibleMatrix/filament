@@ -184,6 +184,16 @@ so `qr/LICENSE` is that licence's text under the module's copyright line.
 |---|---|---|---|---|---|
 | qrcode-generator | 2.0.4 | src/ui/harness/vendor/qr/qrcode.mjs | MIT | Copyright (c) 2009 Kazuhiko Arase | <https://github.com/kazuhikoarase/qrcode-generator> |
 
+### Maker marks: `makers/marks.mjs`
+
+The path data of thirteen of the package's one-tone icons, each checked and copied by `scripts/vendor-makers.mjs`. The
+package ships no LICENSE file, so `makers/LICENSE` is the MIT licence its package.json names, under the copyright line
+its README says. Each mark is its company's trademark, shown only to say whose model a chat or a sub-agent runs on.
+
+| Component | Version | Where | Licence | Copyright | Link |
+|---|---|---|---|---|---|
+| @lobehub/icons-static-svg | 1.107.0 | src/ui/harness/vendor/makers/marks.mjs | MIT | Copyright (c) 2023 LobeHub | <https://github.com/lobehub/lobe-icons> |
+
 ### The shelf: `shelf/`
 
 The libraries every artifact's address serves at `/_filament/lib/`, each folder with its `LICENSE.txt`. d3's rows list
@@ -940,6 +950,32 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### MIT: @lobehub/icons-static-svg 1.107.0
+
+```text
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### MIT: @mermaid-js/parser 1.2.1

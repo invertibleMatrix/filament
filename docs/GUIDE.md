@@ -3305,10 +3305,16 @@ under the session's settings.
 ### A task, a session
 
 The left bar lists your projects and their chats; **New chat** starts one. Before the first message you pick the
-folder the agent works in, the model and the permission mode, and change what it starts with. A chat's row shows a
-spinner while a turn runs in it — this tab's, another tab's, its coding agent's own (an outside client's chat shows
-none: its client's requests hold no chat) — a blue dot when it finished since you looked, a red dot when its last turn
-failed, or an orange dot when it waits for you (its hover says on what). **Ctrl+K** searches chats and actions —
+folder the agent works in, the model and the permission mode, and change what it starts with. A chat's row leads with
+the mark of the company whose model it runs on: the model its turn at work was sent to, else the one its last turn ran
+on — a backup that took the turn over shows its own; a coding agent's, the model it said answered, or where it names
+none ("default", "auto") the agent's own maker; a model of a maker Filament has no mark for, its first letter in a
+frame. Its hover names the model. The mark turns in a ring while a turn runs in it — this tab's, another tab's, its
+coding agent's own (an outside client's chat shows none: its client's requests hold no chat) — and one dot in its corner
+says it finished since you looked (blue, its name in bold), its last turn failed (red) or it waits for you (orange; its
+hover says on what). **Pin** stands at the row's end in its age's place, under the pointer. In **Now**, a row wears its
+maker's mark on a tile in the maker's colour, and each agent at work for the chat its own smaller mark, turning, on a
+line under it. **Ctrl+K** searches chats and actions —
 in the desktop app, the chats of every other machine the left bar lists too, each under **On** its name as that
 machine answers, below what is shown, a line naming those still searching; Enter opens it on that machine —, and changes the open chat's settings in words: type `line 70`, `1m`, `ask`, `max`, a model's name (`sonnet`), `mem off`
 or `may product`, and a row under **This chat** says where it stands now and what the change does — Enter

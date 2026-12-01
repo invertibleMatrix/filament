@@ -46,10 +46,11 @@ const SPACE_PATH = "/your-space?glance=0";
  * @typedef {import("../../src/ui/harness/lib/now.js").NowRow} NowRow
  * @typedef {{ project: string, count: number }} SpaceNew  how many rows came to Your Space since the last read, of one
  *   project, by its name
- * @typedef {{ chain: string, title: string, project: string, projectId: string, cwd: string, when: number, unread: boolean, pinned: boolean, threadOf: string | null, from: string, remoteKey: string | null, kind: "interactive" | "fork" | "team" }} DeskChat
+ * @typedef {{ chain: string, title: string, project: string, projectId: string, cwd: string, when: number, unread: boolean, pinned: boolean, threadOf: string | null, from: string, remoteKey: string | null, ranOn: object | null, kind: "interactive" | "fork" | "team" }} DeskChat
  *   a chat of the machine's as the desk lists it (the remote desk of 11-22): its title, its project's name and id, its
  *   folder, its newest moment (ms), its marks, the chat a thread of it is under, whose agents started it (another
- *   machine's, by name), its repository's remote's key (null: none, or not known yet), and its kind (`team`: a team's
+ *   machine's, by name), its repository's remote's key (null: none, or not known yet), what its newest turn ran on as
+ *   its list says it (the page reads each part, src/ui/harness/lib/desk.js), and its kind (`team`: a team's
  *   on a chat's side)
  * @typedef {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} NowGroups  Now's three groups, as the harness's left bar has them
  * @typedef {{ needs: number, works: number, needsNew: NowRow[], ended: Ended[], spaceNew: SpaceNew[], rows: NowGroups, recent: DeskChat[], flags: string[] }} Look
@@ -73,6 +74,8 @@ export const chatRoute = (r) => `#/task/${encodeURIComponent(r.chain)}${r.thread
 
 /** A list row's newest moment: its whole one (`lastAt`), else its day. @param {any} s */
 const whenOf = (s) => Number(s.lastAt) || Date.parse(String(s.when || "")) || 0;
+/** What a list row says its newest turn ran on, where it says it as an object: its maker's mark leads its row. @param {any} s */
+const ranOnSaid = (s) => (s.ranOn && typeof s.ranOn === "object" && !Array.isArray(s.ranOn) ? s.ranOn : null);
 
 /**
  * The chats as the desk lists them, the newest first: what a row of the sidebar names, nothing more — another
@@ -93,6 +96,7 @@ export const deskChats = (sessions) =>
       threadOf: typeof s.threadOf === "string" && s.threadOf ? s.threadOf : null,
       from: typeof s.fromAgents?.name === "string" ? s.fromAgents.name : "",
       remoteKey: typeof s.remoteKey === "string" && s.remoteKey ? s.remoteKey : null,
+      ranOn: ranOnSaid(s),
       // A team's on a chat's side stands under that chat there, as a thread does: the desk lists neither on its own.
       kind: s.kind === "team" || s.kind === "fork" ? s.kind : "interactive",
     }))
@@ -173,7 +177,7 @@ export function createWatch({ call, now = () => Date.now(), outageMs = OUTAGE_MS
   /** @param {string} chain @returns {import("../../src/ui/harness/lib/now.js").ChatFacts | null} */
   const facts = (chain) => {
     const s = chats.get(chain);
-    return s ? { title: String(s.title || s.preview || "untitled"), project: placeName(String(s.projectName || s.cwd || "")) || "", when: whenOf(s), unread: !!s.unread } : null;
+    return s ? { title: String(s.title || s.preview || "untitled"), project: placeName(String(s.projectName || s.cwd || "")) || "", when: whenOf(s), unread: !!s.unread, ranOn: ranOnSaid(s) } : null;
   };
   /** @param {any} r */
   async function readFold(r) {

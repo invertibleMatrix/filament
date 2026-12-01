@@ -25,7 +25,7 @@ import {
   messageHash,
 } from "./brain.js";
 import { pinHashOf } from "../../core/fold.js";
-import { booksOnSession, foldTurnFacts, lineageParentOf } from "../../core/turn-facts.js";
+import { booksOnSession, foldTurnFacts, lineageParentOf, ranOnOf } from "../../core/turn-facts.js";
 import { cacheSaid, promptOf, saysCache, seenPrompt } from "../../core/cache-facts.js";
 import { NO_PROJECT_ID, normalizeCwd } from "../../core/project-id.js";
 import { projectFolderOf } from "../project-folder.js";
@@ -82,8 +82,10 @@ import { memoryHandle } from "./port.js";
 import { OUTCOME_DAYS, callsIn, didOf, outcomeTable } from "./outcomes.js";
 import { METRIC_DAYS } from "./metrics.js";
 import { createSseFold, droppedLines } from "../../core/wire/sse.js";
-import { callRoom } from "../../core/routing.js";
+import { callRoom, findRoute, findUpstream } from "../../core/routing.js";
 import { turnModelName } from "../../core/model-caps.js";
+import { agentKey } from "../../core/catalogues.js";
+import { isAgentUpstream } from "../../core/schema.js";
 import { chooseMemoryModel, memoryEffort, plainModelOf, whyNoModelWords } from "./model-choice.js";
 
 const SIDECAR = fileURLToPath(new URL("../../../sidecar/mnemosyne_sidecar.py", import.meta.url));
@@ -220,6 +222,19 @@ const endsClientTurn = (rec) =>
   !rec.agentOf &&
   !rec.subagentOf &&
   (rec.status !== "ok" || !!rec.error || !(rec._toolCalls > 0 || /tool_use|tool_calls|function_call|pause_turn/.test(String(rec.stopReason || ""))));
+
+/**
+ * What a chat ran on as its row sends it (brain.js `ranOnRow`), with the coding agent that runs it where nothing kept
+ * says which: a turn refused before its agent answered, one kept before records named their agent, a chat no turn has
+ * finished in, whose model alone is known — the agent its upstream is, or its model's route goes to, as the
+ * configuration has it now. Its row's mark is that agent's maker where the model names none ("default", "auto").
+ * @param {any} cfg @param {{ model: string | null, upstream?: string, agentModel?: string, agent?: string }} on
+ */
+const ranOnWithAgent = (cfg, on) => {
+  const upstream = on.upstream || (on.model ? findRoute(cfg, on.model)?.upstream : null) || null;
+  const u = upstream ? findUpstream(cfg, upstream) : null;
+  return isAgentUpstream(u) ? { ...on, upstream: String(upstream), agent: agentKey(u) } : on;
+};
 
 export class MemoryService {
   /** What hears that the claims feed may have grown (M7-D35): each stream's "read again". @type {Set<() => void>} */
@@ -1388,8 +1403,13 @@ export class MemoryService {
       if (turnId == null) return;
       const prev = a.turnMeta(turnId)?.facts || null;
       const parent = lineageParentOf(rec);
+      const as = { own: !parent, round: !!parent && rec.agentOf === root.id };
       // A round of the turn's own loop brings its notes to the turn's Details (F2 item 14); a sub-agent's do not.
-      a.mergeTurnMeta(turnId, { facts: foldTurnFacts(prev, rec, { own: !parent, round: !!parent && rec.agentOf === root.id }) });
+      a.mergeTurnMeta(turnId, { facts: foldTurnFacts(prev, rec, as) });
+      // The model the chat's newest turn ran on, for its row's mark (ui-marks): records fold as each finishes, so the
+      // newest written is the newest that served; one that says the same is not written again.
+      const ranOn = ranOnOf(rec, as);
+      if (ranOn && root.memory?.chain) a.mergeMeta(String(root.memory.chain), { ranOn });
     } catch (e) {
       this.log("warn", `records: ${rec.id}'s facts were not written (${e?.message || e})`);
     }
@@ -3214,7 +3234,9 @@ export class MemoryService {
   }
   sessions(query, opts) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    return this.brain.sessions(query, opts);
+    const rows = this.brain.sessions(query, opts);
+    const cfg = this.getConfig?.();
+    return cfg ? rows.map((r) => (r.ranOn && !r.ranOn.agent ? { ...r, ranOn: ranOnWithAgent(cfg, r.ranOn) } : r)) : rows;
   }
   projects() {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);

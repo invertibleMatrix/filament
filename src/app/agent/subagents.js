@@ -70,7 +70,8 @@ import { newWatchState, uncheckedAt, watchStep } from "../../core/watch.js";
 import { MERGE_RETURNS, commandPassed } from "../../core/task-graph.js";
 import { byCardProblem, byTeamProblem, poolName, poolNote, poolOf, poolProblem, poolRoom, poolTotal, seatFree, seatsOf, slotsBusy, takeSeat, waitSeat } from "../../core/pool.js";
 import { slotFree, slotOf, slotWords, slotsOf } from "../../core/slots.js";
-import { SUBAGENT_EFFORTS } from "../../core/schema.js";
+import { SUBAGENT_EFFORTS, isAgentUpstream } from "../../core/schema.js";
+import { agentKey } from "../../core/catalogues.js";
 import { changeSource } from "../sessions/changes-view.js";
 import { sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
@@ -3921,6 +3922,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const on = sa.remote ? null : sa.callsOn;
     const up = on ? findUpstream(config(), on.provider) : null;
     const at = on ? { upstream: on.provider, model: on.model, name: String(up?.name || on.provider) } : sa.remote ? null : ctx?.modelFacts?.(sa.model)?.at ?? null;
+    // The coding agent it runs on, where its provider is one (core/catalogues.js `agentKey`): whose maker a model it
+    // names none of is, for the mark its line wears (ui-marks).
+    const runsOn = up ?? (at?.upstream ? findUpstream(config(), at.upstream) : null);
+    const agent = isAgentUpstream(runsOn) ? agentKey(runsOn) : null;
+    // The answer of its newest exchange, once that one has finished on a coding agent: while one runs its calls may go
+    // elsewhere than the last one's did, and an exchange a backup took over names none.
+    const answered = agent && last?.outcome ? last.outcome.agentModel || null : null;
     return {
       id: sa.id,
       chainId: sa.chainId,
@@ -3951,6 +3959,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // a failed turn's Still open says which of those at work run where it failed (still-open.js `failedWhere`).
       upstream: at?.upstream ?? null,
       upstreamModel: at?.model ?? null,
+      // That coding agent, and the model it said answered.
+      ...(agent ? { agent } : {}),
+      ...(answered ? { agentModel: String(answered) } : {}),
       seat: sa.seat,
       // Its card's models, where it runs on one of a list (the owner's 10-19 list): those passed and those failed.
       models: sa.models ? { list: [...sa.models.list], passed: sa.models.passed.map((p) => ({ ...p })), failed: sa.models.failed.map((f) => ({ ...f })) } : null,

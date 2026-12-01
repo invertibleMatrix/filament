@@ -177,6 +177,31 @@ const OWN_AT = Symbol("ownAt");
 /** How much of what a failure said under its words a turn keeps: an agent's stderr tail, for the card's fold. */
 const ERROR_DETAIL_CHARS = 4000;
 
+/** The upstream Filament's own agent loop's own request names (app/agent/turn.js): its rounds name the model. */
+const LOOP_UPSTREAM = "agent-loop";
+
+/**
+ * The model a chat's newest turn ran on, as one of its finished records says it (ui-marks: its maker's mark leads the
+ * chat's row): a turn's own request's — a backup that took it over serves the same record —, with the model its coding
+ * agent said answered and which agent that is; or a round of its own agent loop's, whose own request names the loop,
+ * not a model. Null for any other record (a sub-agent's call, memory's own) and for one that names neither.
+ * @param {any} rec @param {{ own?: boolean, round?: boolean }} [o]  as `foldTurnFacts` takes them
+ * @returns {{ model: string | null, upstream: string | null, agentModel?: string, agent?: string } | null}
+ */
+export function ranOnOf(rec, { own = false, round = false } = {}) {
+  if (!rec || !(own || round) || !booksOnSession(rec)) return null;
+  if (own && rec.upstream === LOOP_UPSTREAM) return null;
+  const model = String(rec.upstreamModel || rec.model || "") || null;
+  const upstream = rec.upstream ? String(rec.upstream) : null;
+  if (!model && !upstream) return null;
+  return {
+    model,
+    upstream,
+    ...(rec.acp?.agentModel ? { agentModel: String(rec.acp.agentModel) } : {}),
+    ...(rec.acp?.agent ? { agent: String(rec.acp.agent) } : {}),
+  };
+}
+
 /**
  * Fold one record into a turn's facts. `own` marks one of the turn's own requests (a root); everything else folds
  * as a call that billed. Every summed and selected field is order-free — "the newest own request" is picked by

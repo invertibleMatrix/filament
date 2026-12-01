@@ -9,6 +9,7 @@
 // remote that is a folder says nothing across machines. Nothing here asks a machine anything.
 
 import { ICONS } from "./icons.js";
+import { onKey } from "./makers.js";
 
 /** The colours a machine wears (desktop/lib/machines.js MACHINE_COLORS). */
 export const MACHINE_COLORS = Object.freeze(["blue", "orange", "green", "purple", "teal", "pink", "indigo", "yellow"]);
@@ -42,8 +43,10 @@ const NAME_MOST = 80;
  * newest moment, its marks, whose agents started it, its repository's remote's key and the key it stands with others by
  * (`mergeKey`); keyed by its machine as a row is. `aside`: a thread of another chat, or a team's on a chat's side —
  * its machine's own bar draws it under that chat, so the desk's projects list it not at all.
+ * `ranOn`: what its newest turn ran on, whose maker's mark leads its row (lib/makers.js).
  * @typedef {{ key: string, chain: string, title: string, project: string, projectId: string, cwd: string, when: number,
- *   unread: boolean, pinned: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean, machine: DeskMachine, there: There }} DeskChat
+ *   unread: boolean, pinned: boolean, from: string, remoteKey: string | null, merge: string | null, aside: boolean,
+ *   ranOn: import("./makers.js").RanOn | null, machine: DeskMachine, there: There }} DeskChat
  */
 /**
  * @typedef {{ needs: DeskRow[], works: DeskRow[], done: DeskRow[] }} DeskGroups
@@ -62,6 +65,15 @@ const idOf = (v) => (typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}
 const moment = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 && Number(v) <= 8.64e15 ? Number(v) : 0);
 /** One of `allowed`, else `or`. @template {string} T @param {unknown} v @param {readonly T[]} allowed @param {T} or @returns {T} */
 const oneOf = (v, allowed, or) => (allowed.includes(/** @type {any} */ (v)) ? /** @type {T} */ (v) : or);
+/**
+ * What a chat's newest turn ran on, as kept (lib/makers.js `RanOn`): each part a name's words, those that say nothing
+ * dropped; null where none is left. @param {unknown} v @returns {import("./makers.js").RanOn | null}
+ */
+const ranOnOf = (v) => {
+  const o = v && typeof v === "object" ? /** @type {Record<string, unknown>} */ (v) : {};
+  const on = Object.fromEntries(["model", "agentModel", "agent", "upstream"].map((k) => [k, words(o[k], NAME_MOST)]).filter(([, w]) => w));
+  return Object.keys(on).length ? on : null;
+};
 
 /**
  * The key a chat's project stands with others' by: its repository's remote's key (inspect.js `remoteKey`) where it names
@@ -121,6 +133,7 @@ function rowOf(r, m, group) {
     team: words(r.team, NAME_MOST),
     step: words(r.step, NAME_MOST),
     ...(typeof r.from === "string" && r.from ? { from: words(r.from, NAME_MOST) } : {}),
+    ranOn: ranOnOf(r.ranOn),
     machine: m,
     there: { chain, thread },
   };
@@ -146,6 +159,7 @@ function chatOf(c, m) {
     remoteKey,
     merge: mergeKey(remoteKey),
     aside: !!idOf(c.threadOf) || c.kind === "team",
+    ranOn: ranOnOf(c.ranOn),
     machine: m,
     there: { chain, thread: null },
   };
@@ -267,7 +281,7 @@ export function ownKeysOf(projects) {
  */
 export function deskListKey(desk, inNow, marks) {
   return JSON.stringify([
-    (desk?.machines || []).map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.map((c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.merge, c.aside, c.from])]),
+    (desk?.machines || []).map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.map((c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.merge, c.aside, c.from, onKey(c.ranOn)])]),
     [...inNow].sort(),
     [...marks].sort(),
   ]);

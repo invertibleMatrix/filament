@@ -33,6 +33,7 @@ import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute,
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, teamLine } from "./lib/now.js";
+import { makerMark, makerOf, runOn } from "./lib/makers.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
 import { agentsCount } from "./lib/agent-cards.js";
@@ -517,7 +518,9 @@ export function createSidebar(host, cb, rail = null) {
     // A fork is named as its row under the project names it, so the row reads the same in either place.
     // Whose agents started it, where another machine's did: a working one stands under Now alone (the s-ui hunt's).
     const from = fromAgentsWords(s);
-    return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain) };
+    // What its newest turn ran on, as its row under Projects has it: a chat no list names yet, the model it names.
+    const ranOn = s?.ranOn || (c?.model ? { model: String(c.model) } : null);
+    return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn };
   }
 
   /** A row of Now opened: its chat, and a thread's thread in Sub Agents. @param {import("./lib/now.js").NowRow} r */
@@ -1703,20 +1706,21 @@ export function createSidebar(host, cb, rail = null) {
     const failed = state.erroredChains?.has(s.id);
     if (paused) factsSaid.set(String(s.id), now.factOf(s.id) || "");
     else factsSaid.delete(String(s.id));
-    // A chat that waits for you wears Now's orange dot (proposal_ux §4.1), what it waits on in its hover.
-    const lead = paused && !current
-      ? { dot: "needs", title: now.factOf(s.id) || "waits for you" }
-      : holder && !current
-        ? { spin: true, title: workingWords(holder) }
-        : running
-          ? { spin: true }
-          : failed
-            ? { dot: "err", title: "the last run failed" }
-            : unread
-              ? { dot: "unread" }
-              : o.timeline && !s.pinned
-                ? { dot: "" }
-                : null;
+    // Its maker's mark leads it (ui-marks): whose model its turn at work runs on, as its run says, else its newest
+    // finished turn ran on — a chat no turn has said so of yet, the model it names. At work, it turns in its ring; else
+    // one badge: it waits for you (Now's orange, proposal_ux §4.1, what on in its hover), its last run failed, or it
+    // finished since you looked.
+    const waits = paused && !current;
+    const works = !waits && ((!!holder && !current) || running);
+    /** @type {import("./lib/makers.js").Badge | null} */
+    const badge = waits ? "needs" : works ? null : failed ? "err" : unread ? "unr" : null;
+    const turnRun = busy || paused ? (state.runs || []).find((/** @type {any} */ r) => (r.kind === "agent-turn" || r.kind === "coding-agent") && r.meta?.chain === s.id && r.endedAt == null) : null;
+    const mark = {
+      on: (turnRun && runOn(turnRun)) || s.ranOn || (chat?.model ? { model: String(chat.model) } : null),
+      run: works,
+      badge,
+      title: waits ? now.factOf(s.id) || "" : works && holder ? workingWords(holder) : badge === "err" ? "the last run failed" : "",
+    };
     // The archive's label (title, else the first message) names an opened session; only a chat that started here
     // and has no row yet is labelled by what was typed into it.
     const label = s.title || (chat && chat.kind !== "open" ? typedTitle(chat) : "") || s.preview || (chat ? typedTitle(chat) : "") || "untitled";
@@ -1730,7 +1734,7 @@ export function createSidebar(host, cb, rail = null) {
       id: String(s.id),
       current,
       paused,
-      lead,
+      mark,
       pinned: !!s.pinned,
       // No Pin on a view-only device's page: it writes the chat's settings.
       pin: !cb.viewOnly?.(),
@@ -1759,11 +1763,8 @@ export function createSidebar(host, cb, rail = null) {
   function rowFrom(f) {
     /** The chat as the bar has it now: a row kept from an earlier draw acts on the newest (`rowSessions`). */
     const sOf = () => rowSessions.get(f.id) || null;
-    const lead = !f.lead
-      ? null
-      : f.lead.spin
-        ? h("span", { class: "live-spin", html: ICONS.loader, title: f.lead.title })
-        : h("span", { class: `row-dot${f.lead.dot ? ` ${f.lead.dot}` : ""}`, title: f.lead.title });
+    const lead = makerMark(h, makerOf(f.mark.on), { run: f.mark.run, badge: f.mark.badge, title: f.mark.title });
+    // Its Pin at its end, in its age's place, under the pointer: the lead is its mark's.
     const pin = h("button", {
       class: `ghost icon row-act pin ${f.pinned ? "on" : ""}`,
       type: "button",
@@ -1782,7 +1783,7 @@ export function createSidebar(host, cb, rail = null) {
         }
       },
     });
-    const leadSlot = h("span", { class: "row-lead" }, lead, f.pin ? pin : null);
+    const leadSlot = h("span", { class: "row-lead" }, lead);
     const title = h("span", { class: `sess-title${f.named ? " is-named" : ""}` },
       f.depth ? h("span", { class: "row-thread-ic", role: "img", "aria-label": "Thread", html: ICONS.messagesSquare, title: "A thread: the chat above's agent started it" }) : null,
       f.fork ? "⑂ " : "", f.label);
@@ -1816,7 +1817,7 @@ export function createSidebar(host, cb, rail = null) {
     const age = f.timeline ? null : ageEl(f.when);
 
     return h("div", {
-      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.depth ? " is-thread" : ""}`,
+      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.depth ? " is-thread" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
       ...(f.depth ? { style: `--thread-depth: ${f.depth}` } : {}),
       role: "button",
       tabindex: "0",
@@ -1845,7 +1846,7 @@ export function createSidebar(host, cb, rail = null) {
         const s = sOf();
         if (s) chatMenu(s, /** @type {HTMLElement} */ (e.currentTarget));
       },
-    }, leadSlot, body, age);
+    }, leadSlot, body, age, f.pin ? pin : null);
   }
 
   /**
@@ -1857,13 +1858,15 @@ export function createSidebar(host, cb, rail = null) {
     const s = x.s;
     const chat = [...state.chats.values()].find((c) => c.chainId === s.id) || null;
     const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;
-    const lead = x.state === "works"
-      ? h("span", { class: "live-spin", html: ICONS.loader })
+    // Its lead's maker's mark, as a chat's row wears its own: at work, its ring; else its lead asks you, its last turn
+    // failed, or it finished.
+    const lead = makerMark(h, makerOf(s.ranOn), x.state === "works"
+      ? { run: true }
       : x.state === "asks"
-        ? h("span", { class: "row-dot needs", title: "its lead asks you" })
+        ? { badge: "needs", title: "its lead asks you" }
         : x.state === "stopped"
-          ? h("span", { class: "row-dot err", title: "its last turn failed" })
-          : h("span", { class: "row-ic", html: ICONS.circleCheck });
+          ? { badge: "err", title: "its last turn failed" }
+          : { badge: "done" });
     return h("div", {
       class: `sess-row sess-side is-${x.state}${current ? " current" : ""}`,
       role: "button",
@@ -2435,15 +2438,15 @@ export function createSidebar(host, cb, rail = null) {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
       },
     },
-      // Its mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), unread.
+      // Its maker's mark as its row under its own machine's projects wears it: waiting on you, at work (Now folded), unread.
       h("span", { class: "row-lead" },
-        deskMarked.get(c.key) === "needs"
-          ? h("span", { class: "row-dot needs", title: "waits for you" })
+        makerMark(h, makerOf(c.ranOn), deskMarked.get(c.key) === "needs"
+          ? { badge: "needs" }
           : deskMarked.get(c.key) === "works"
-            ? h("span", { class: "live-spin", html: ICONS.loader })
+            ? { run: true }
             : c.unread
-              ? h("span", { class: "row-dot unread" })
-              : null),
+              ? { badge: "unr" }
+              : {})),
       h("span", { class: "sess-main" },
         h("span", { class: "row-title-line" }, h("span", { class: "sess-title" }, c.title)),
         h("span", { class: `row-from desk-on c-${c.machine.color}` },

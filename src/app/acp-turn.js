@@ -55,7 +55,7 @@ import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
+import { agentKey, agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
@@ -3691,8 +3691,9 @@ export function createAcpTurn(deps) {
         // note waits behind. `agent`: its name, for the words of a note sent to it ("Queued at Claude Code…").
         // `vetoes`: the person's objection refuses the calls the agent proposed, at its hook before its next one (k2).
         // `weighs`: a fork of the agent's session weighs the person's note aside first, where they ask or the chat's
-        // switch says so (k16), as the loop's turn's does.
-        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : leadTeam ? "next" : steer && waitingOf(steer) ? "tail" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
+        // switch says so (k16), as the loop's turn's does. `agentKey`: which agent it is (core/catalogues.js), whose maker
+        // a model it names none of is, for the mark its chat's row wears while it works (ui-marks).
+        meta: { engine: upstream.type, upstream: upstream.id, agent: agentName, model: modelId, ...(agentKey(upstream) ? { agentKey: agentKey(upstream) } : {}), root: cwd, session: sessionId, chain: (host ? chainRef : memChain) || null, steer: steer && steer.at !== "none" ? steer.at : leadTeam ? "next" : steer && waitingOf(steer) ? "tail" : "queue", ...(steer?.at === "none" && waitingOf(steer) ? { tail: true } : {}), ...(steer?.interrupt ? { interrupts: true } : {}), ...(holds(steer) ? { holds: true } : {}), ...(steer?.images ? { steerImages: true } : {}), ...(steer?.vetoes ? { vetoes: true } : {}), ...(forkOf(steer) ? { weighs: true } : {}), ...(ownCycle ? { own: { agent: agentName } } : {}), ...(host ? { subagent: host.id, card: host.card.tag } : {}) },
         ...(host?.brief ? { brief: host.brief } : {}),
       });
       liveWords?.start(rec.id);
@@ -4622,6 +4623,8 @@ export function createAcpTurn(deps) {
       linesAdded: r.linesAdded || 0,
       linesRemoved: r.linesRemoved || 0,
       agentModel: r.agentModel || undefined,
+      // Which coding agent ran it (core/catalogues.js `agentKey`): whose maker a model it names none of is (ui-marks).
+      agent: agentKey(upstream),
       // Where that is not the model the turn asked for (`weighModel`): both names, and the words said under the turn.
       otherModel: otherNow ? { chosen: otherNow.chosen, answered: otherNow.answered, ...(otherNow.said ? { said: otherNow.said } : {}) } : undefined,
       title: r.title || undefined,

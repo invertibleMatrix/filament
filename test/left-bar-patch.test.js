@@ -41,7 +41,7 @@ test("a turn that begins or ends in a chat that stays home draws its row and its
   g.localStorage = { getItem: (/** @type {string} */ k) => (k === "harness.sidebar.nowOpen" ? "0" : null), setItem() {}, removeItem() {} };
   const at = new Date(Date.now() - 5 * 60_000).toISOString();
   const sessions = [
-    { id: "c1", title: "First chat", when: at, project: "p1", cwd: "/x" },
+    { id: "c1", title: "First chat", when: at, project: "p1", cwd: "/x", ranOn: { model: "opus-xhigh", agentModel: "claude-opus-5-5", agent: "claude-code" } },
     { id: "c2", title: "Second chat", when: at, project: "p1", cwd: "/x" },
   ];
   /** The teams' chats on a chat's side, as `kind=team` lists them. @type {any[]} */
@@ -92,7 +92,9 @@ test("a turn that begins or ends in a chat that stays home draws its row and its
     assert.equal(second.textContent, untouched);
     // Drawn again in place (the owner's of 11-01: a row made anew under a resting pointer blinked, and lost its press).
     assert.equal(rowOf(host, "c1"), first, "the chat that works is drawn again, in the row that stood");
-    assert.equal(all(rowOf(host, "c1"), "live-spin").length, 1, "…with its spinner");
+    // (fails before: yes — ui-marks: a spinner stood in its lead, which names whose model it runs on)
+    const marks = (/** @type {any} */ row) => all(row, "mk").map((m) => [m.getAttribute("data-maker"), m.classList.contains("run")]);
+    assert.deepEqual(marks(rowOf(host, "c1")), [["anthropic", true]], "…its maker's mark in its turning ring");
     assert.equal(all(head, "proj-live").length, 1, "its project's head marks it");
     assert.match(String(head.getAttribute("aria-label")), /1 working in it$/);
     assert.equal(atWork, 1);
@@ -100,7 +102,7 @@ test("a turn that begins or ends in a chat that stays home draws its row and its
     const reads = listReads;
     feed.onmessage({ data: JSON.stringify({ type: "turn", chainId: "c1", holder: null }) });
     assert.equal(rowOf(host, "c2"), second);
-    assert.equal(all(rowOf(host, "c1"), "live-spin").length, 0);
+    assert.deepEqual(marks(rowOf(host, "c1")), [["anthropic", false]]);
     assert.equal(all(head, "proj-live").length, 0);
     // A turn let go reads its chat again a moment later (its title may have moved), alone, and that draws the bar once.
     // (fails before: yes — the performance pass of 11-30: each turn's end anywhere read every chat, project and team's

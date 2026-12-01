@@ -253,8 +253,10 @@ describe("the tray's card", () => {
   });
 
   test("the chats' facts and who holds a turn, as the harness names them", () => {
-    const f = chatFactsOf([{ id: "c1", title: "", preview: "fix the parser", cwd: "H:\\work\\shop-api\\", when: "2026-10-22T10:00:00Z", unread: true }]);
-    assert.deepEqual(f("c1"), { title: "fix the parser", project: "shop-api", when: Date.parse("2026-10-22T10:00:00Z"), unread: true });
+    const f = chatFactsOf([{ id: "c1", title: "", preview: "fix the parser", cwd: "H:\\work\\shop-api\\", when: "2026-10-22T10:00:00Z", unread: true }, { id: "c2", title: "Docs", ranOn: { model: "glm-5.3" } }]);
+    assert.deepEqual(f("c1"), { title: "fix the parser", project: "shop-api", when: Date.parse("2026-10-22T10:00:00Z"), unread: true, ranOn: null });
+    // (fails before: yes — ui-marks: the card's rows said nothing of whose model a chat ran on)
+    assert.deepEqual(f("c2")?.ranOn, { model: "glm-5.3" }, "what its newest turn ran on, its row's maker tile");
     assert.equal(f("nope"), null);
     assert.deepEqual([...holdersOf({ holders: [{ chainId: "c1", window: "w", client: "Claude Code", label: "x", since: 5 }] })], [["c1", { window: "w", client: "Claude Code", label: "x", since: 5, own: null }]]);
   });
