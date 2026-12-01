@@ -36,6 +36,7 @@ import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, new
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
 import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
 import { ownAgentsOff, ownOffAtStart } from "./own-agents.js";
+import { heldCall, refusesAtCall } from "./held-calls.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode } from "./configure.js";
@@ -1988,6 +1989,10 @@ export class AcpBridge extends TurnBridge {
       // Filament's own hand is what its server listed at the session's own address, never a server's name alone. Grok
       // Build's commands are read by the shell this process was started to run them in.
       const calls = turn?.permits && !turn.done ? loopCalls(tc, upstream.id, process.platform, this.ownListed.get(String(turn.conv?.mcpToken || "")), serverNames(turn.conv), p.commandShell) : null;
+      // One of its own tools its session goes without, where its program takes no switch that leaves them out
+      // (held-calls.js): its sub-agents beside Filament's, and in another machine's agents' chat what reaches past its
+      // folder.
+      const heldBack = turn ? heldCall(upstream, tc, calls, { sub: !!turn.toolsAt?.by, launch: turn.conv?.toolsTeam === true || !!turn.conv?.toolsLaunch, agentsChat: turn.toolsAt?.agentsChat === true }) : null;
       if (writing) {
         // Its reject for this once: an "always" would stay in a session the summary leaves behind.
         d = pick(options.find((o) => String(o?.kind || "").toLowerCase() === "reject_once"));
@@ -2004,6 +2009,14 @@ export class AcpBridge extends TurnBridge {
         // Filament's own tool judges each call where it acts, so an "always" the agent keeps grants it nothing past that.
         d = pick(optionFor(options, true) || (onlyAlways ? alwaysOf(options) : null));
         how = "the session's switch: Filament's own hand, judged where it acts";
+      } else if (heldBack) {
+        // Refused here, the switch not asked: kept from running as a refusal is below, and the words reach its model in
+        // the prompt that carries its turn on (`untold`). The record says it as the switch's verdicts are said.
+        d = { outcome: { outcome: "cancelled" } };
+        how = `refused: ${heldBack.why} (${heldBack.tool})`;
+        kept = { how: "refused", why: `Filament, as ${heldBack.why}` };
+        refusedText = heldBack.text;
+        turn?.sayer()({ type: "note", text: `permission: ${agentName} asked to ${Array.isArray(calls) ? askedWhat(calls, tc) : describeToolCall(tc)} — refused: ${heldBack.why}` });
       } else if (calls && calls !== "plan" && callId && (ruled = await this.#askRuled(turn, calls, callId, (h) => (ruledHeard = h)))) {
         // The turn's own rules refused it at its agent's ask (`#askRuled`): their words are the refusal's, the switch not
         // asked. Kept from running as a refusal is below: its reject for this once, else the request failing; the words
@@ -3947,12 +3960,13 @@ export class AcpBridge extends TurnBridge {
 
   /**
    * Whether the upstream's agent goes without its own sub-agent tool beside Filament's: Claude's adapter, whose session
-   * options carry the tools it blocks (toolset.js `CLAUDE_OWN_AGENTS`), and an agent whose process started with it off
-   * (`procOff`, own-agents.js).
+   * options carry the tools it blocks (toolset.js `CLAUDE_OWN_AGENTS`), an agent whose process started with it off
+   * (`procOff`, own-agents.js), and one whose every call of it is refused (held-calls.js `refusesAtCall`: Grok Build's).
    * @param {string | null | undefined} upstreamId @param {boolean | undefined} procOff
    */
   #ownHeld(upstreamId, procOff) {
-    return this.profiles.all()[String(upstreamId || "")]?.rawMessages === true || procOff === true;
+    const id = String(upstreamId || "");
+    return this.profiles.all()[id]?.rawMessages === true || procOff === true || refusesAtCall({ id, acp: this.latestAcp.get(id) || {} });
   }
   /**
    * The MCP toolset (src/http/mcp.js) finds the conversation behind a token here.

@@ -1301,6 +1301,12 @@ Build's shared leader, which takes no such plugin, whatever your `[cli] use_lead
 another folder or a worktree of its own, and a timer it sets or takes away, are asked about as its other tools are.
 Where the plugin can't be written, or its hook goes unanswered, Grok Build goes on as its own rules say; a plugin
 Filament could not write is said on the chat's record.
+Its own sub-agents — `spawn_subagent`, and `workflow`, which runs many of them as one background job — take no switch
+over ACP that leaves them out of its tools, so where Filament's `agent` tool or a team stands in for them, and in a
+sub-agent's own session, each call of them is refused at its ask, its model told to launch with Filament's `agent`
+tool (a sub-agent: to do the work itself). In another machine's agents' chat what reaches past its folder into what is
+yours is refused the same way: its web search, the timers it sets or takes away, its feedback to xAI, the pictures and
+videos it makes on your account, and the MCP servers of its own config.
 On Windows Filament starts it with `GROK_SHELL` naming the PowerShell it would find itself — `pwsh` where it is on
 the PATH, else Windows PowerShell —, so it runs its commands there whatever it would fall back to, and Filament judges
 them as PowerShell. A `GROK_SHELL` of yours is kept, and its commands are read as that shell's: a PowerShell's as
@@ -1310,9 +1316,9 @@ only reads, so each is asked about unless Auto or a rule allows it, and refused 
 PowerShell's alike, none as only reading, and asked about each time: no allow rule, learned yes or command kept allowed
 lifts one, and a yes to one is not learned. The chat's record says either once. In any of them every command meets the
 switch's guards by its words: your rules (a `powershell` rule too, where it may be PowerShell), a link made into the
-folder, Filament's data folder. It reads a folder's
-instruction files only once you trusted the folder in Grok Build itself, so Filament gives them to it. Its model and its
-effort are options of its session, and it reports exact token counts. It updates itself.
+folder, Filament's data folder. It reads a folder's instruction files only once you trusted the folder in Grok Build
+itself, so Filament gives them to it. Its model and its effort are options of its session, and it reports exact token
+counts. It updates itself.
 
 Antigravity is Google's coding agent here: Google retired Gemini CLI for it in June 2026. Filament installs Google's
 agy CLI from the release feed Google's own updater reads, checks its SHA-512, and finds a newer release on Refresh

@@ -16,6 +16,11 @@
  * a custom main agent's `tools` list leaves them out, and that agent stands in for Antigravity's own — its identity and
  * five more sections of its system prompt go, and it is a process's (`--agent`, which its program says it ignores for a
  * conversation it resumes) — so Filament gives none.
+ *
+ * Grok Build (probed offline on 1.0.96) takes no switch over ACP either: its `--disallowed-tools` is refused after
+ * `agent`, and before it, as its CLI_DISALLOWED_TOOLS, leaves out nothing (its model was sent all 26 of its tools under
+ * each). But every call it makes comes to the chat's switch, by Filament's hook (grok-ask.js), so each call of its own
+ * sub-agent tools is refused there, in words its model reads (held-calls.js).
  */
 import { agentKey } from "../../../core/catalogues.js";
 

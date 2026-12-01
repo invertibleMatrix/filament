@@ -365,6 +365,7 @@ const GROK_TOOLS = {
   todo_write: { kind: "think", own: "plan", ro: true, title: () => "Updating plan" },
   run_terminal_command: { kind: "execute", own: "execute", ro: false, title: (i) => `Execute \`${i.command}\`` },
   use_tool: { kind: "other", own: "use_tool", ro: false, title: (i) => String(i.tool_name) },
+  spawn_subagent: { kind: "other", own: "spawn_subagent", ro: false, title: (i) => `Task: ${i.description}` },
 };
 /**
  * The first HTTP hook before a call among the plugins a Grok session was opened with (`hooks/hooks.json` in each),

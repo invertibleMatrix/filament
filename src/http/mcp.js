@@ -176,7 +176,7 @@ export const serverInstructions = (ctx) => {
     : "Filament is the harness the person works with you through. While the person has memory on, its memory tools search and keep what the person and earlier sessions learned, and what you learn goes there, not into a memory of your client's own. Its `tasks` keeps this session's task graph.";
   const hands = ctx.native === false ? "" : " Its file and shell tools run through the person's chat client, with its permission prompts, or on their machine; their paths are absolute.";
   // A plain chat given Filament's agent tool (HarnessV4_Tasks E12 step 2): told from the agent's own as it connects;
-  // where Filament holds that one back (`held`: Claude Code's, Codex's, Qoder's, Cursor's SDK's), said plainly
+  // where Filament holds that one back (`held`: Claude Code's, Codex's, Qoder's, Cursor's SDK's, Grok Build's), said plainly
   // (the owner's prompt pass of 11-08); where it can't (Cursor's CLI), asked in place of the agent's own (11-10).
   const launch =
     ctx.launch !== true || ctx.team === true

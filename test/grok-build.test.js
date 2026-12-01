@@ -20,10 +20,12 @@ import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { GROK_ASK_ANSWER, GROK_ASK_PATH, grokAskAddress, grokAskFiles, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "../src/adapters/agents/acp/grok-ask.js";
 import { askedWhat, loopCalls } from "../src/adapters/agents/turn-bridge.js";
 import { grokShell } from "../src/adapters/agents/acp/grok-shell.js";
+import { heldCall } from "../src/adapters/agents/acp/held-calls.js";
 import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
 import { POWERSHELL, callShell } from "../src/adapters/tools/shell.js";
 import { FILAMENT_FOLDER_WORDS, createAgentPermits } from "../src/app/agent-permits.js";
 import { describeKeptEnd } from "../src/app/acp-render.js";
+import { createDevices } from "../src/services/devices.js";
 import { workerStatus } from "../src/app/agent-worker.js";
 import { FIXTURES, copyFakeAcp, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -491,6 +493,33 @@ test("a Grok Build command in any shell it may run in meets every guard by its w
   }
 });
 
+// (fails before: yes — its own sub-agent tools ran beside Filament's agent tool, and in another machine's agents' chat
+// its web search, timers, feedback and its own config's MCP servers were asked about as any tool's)
+test("Grok Build's own sub-agents are refused where Filament's agent tool or a sub-agent's run stands in for them; what reaches past its folder, in another machine's agents' chat", () => {
+  const grok = { type: "acp", acp: { command: "grok" } };
+  const none = { sub: false, launch: false, agentsChat: false };
+  const at = (/** @type {any} */ tc, /** @type {Partial<typeof none>} */ situ) => heldCall(grok, tc, loopCalls(tc, "grok-build"), { ...none, ...situ });
+  const workflow = grokAsk("workflow", "other", { variant: "Workflow", source: { type: "inline" } }, "Workflow");
+  for (const tc of [GROK_OWN.spawn, workflow]) {
+    assert.equal(at(tc, {}), null, "no agent tool of Filament's: its own stays");
+    assert.equal(at(tc, { launch: true })?.text, "Not run: your own sub-agent tools are off in this session. Filament's `agent` tool launches sub-agents here: call it directly, by its own name.");
+    assert.equal(at(tc, { sub: true })?.text, "Not run: a sub-agent launches none of its own — do the work yourself.");
+  }
+  for (const tc of [GROK_OWN.web, GROK_OWN.schedule, GROK_OWN.unschedule, GROK_OWN.feedback]) {
+    assert.equal(at(tc, { launch: true }), null, tc.title);
+    assert.match(String(at(tc, { agentsChat: true })?.text), /^Not run: this is another machine's agents' chat/, tc.title);
+  }
+  // A server of its own config's there, never Filament's own hand.
+  const theirs = grokAsk("use_tool", "other", { variant: "UseTool", tool_name: "notion__search", tool_input: {} }, "notion__search");
+  assert.ok(at(theirs, { agentsChat: true }));
+  assert.equal(at(theirs, { launch: true }), null);
+  const hand = grokAsk("use_tool", "other", { variant: "UseTool", tool_name: "filament__agent", tool_input: {} }, "filament__agent");
+  assert.equal(heldCall(grok, hand, loopCalls(hand, "grok-build", "win32", { has: (t) => t === "agent" }, ["filament"]), { ...none, agentsChat: true }), null);
+  // Its reads and its list of timers anywhere, and another agent's call of a tool so named: never.
+  for (const tc of [GROK_OWN.read, GROK_OWN.list, GROK_OWN.schedules]) assert.equal(at(tc, { sub: true, launch: true, agentsChat: true }), null, tc.title);
+  assert.equal(heldCall({ type: "acp", acp: { command: "claude-agent-acp" } }, GROK_OWN.spawn, loopCalls(GROK_OWN.spawn, "x"), { sub: true, launch: true, agentsChat: true }), null);
+});
+
 // (fails before: yes — its listing and its other inner steps were refused in Read-only and asked in Edit mode)
 test("the switch runs Grok Build's reads, searches, plan and sub-agent in Read-only, and asks of its monitor's command, its timers, a sub-agent elsewhere and its other tools as of the loop's", () => {
   const root = mkdtempSync(join(tmpdir(), "filament-grok-judged-"));
@@ -737,5 +766,105 @@ describe("a chat on Grok Build", () => {
     assert.equal(get.headers.get("allow"), "POST");
     const page = await fetch(at, { method: "POST", headers: { origin: "https://evil.example" }, body: "{}" });
     assert.equal(page.status, 403);
+  });
+});
+
+// Chats on the fake as Grok Build where Filament holds back tools of its own (held-calls.js): memory on, so a chat's
+// agent is given Filament's agent tool, and another machine's agents' device paired here with Coding agents on.
+describe("a chat on Grok Build where Filament's agent tool stands in, a sub-agent's, and another machine's agents'", () => {
+  const root = mkdtempSync(join(tmpdir(), "filament-grok-held-"));
+  const projDir = join(root, "project");
+  // What Filament's Grok Build was prompted with, in order.
+  const prompts = join(root, "prompts.jsonl");
+  let agentsDevice = "";
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  before(async () => {
+    mkdirSync(projDir);
+    const grok = programNamed(root, "grok");
+    shim = await startApp({
+      memory: true,
+      configure: (cfg, { dataDir }) => {
+        // As Settings › Remote access keeps it: a laptop paired whole, its machine's agents' device, Coding agents on.
+        const devices = createDevices({ dataDir });
+        const full = /** @type {any} */ (devices.claim(devices.startPairing({ scope: "full" }).code, { name: "Laptop" }));
+        const minted = /** @type {any} */ (devices.mintAgents(full.device.id));
+        devices.grant(minted.device.id, { codingAgents: true });
+        agentsDevice = minted.device.id;
+        const env = { FAKE_ACP_GROK: "1", FAKE_ACP_MCP_CAPS: "http", FAKE_ACP_LOG: prompts };
+        cfg.upstreams = [{ id: "grokcli", name: "Grok Build", type: "acp", acp: { command: grok, args: [], cwdDefault: projDir, permissions: "allow-all", hints: false, env } }];
+        cfg.routes = [{ match: "grokcli/*", upstream: "grokcli", upstreamModel: "{1}", enabled: true }];
+        cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
+        cfg.memory.autopilot = { enabled: false };
+        cfg.memory.engine = { ...(cfg.memory.engine || {}), autoInstall: false };
+      },
+    });
+  });
+  after(async () => {
+    await shim?.stop();
+    await removeDirs(root);
+  });
+  const MODEL = "grokcli/grok-4.6";
+  /** A new chat on Grok Build; `device`: another machine's agents' device started it. @param {string} [device] */
+  const newChat = async (device) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: MODEL, preset: "plain", settings: { loop: { permissions: "edit" } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const id = String((await r.json()).id);
+    // As http/admin/sessions.js marks a chat another machine's agents' device started.
+    if (device) /** @type {any} */ (shim.app).memory.archive.mergeMeta(id, { agentDevice: device });
+    return id;
+  };
+  /**
+   * A harness turn in chat `id`: what it said, the notes on its record, and what Grok Build was prompted with for it.
+   * @param {string} id @param {string} content
+   */
+  const turn = async (id, content) => {
+    const from = lines(prompts).length;
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const said = parseSse(await res.text())
+      .filter(({ event, data }) => event !== "filament_run" && data?.type === "content_block_delta")
+      .map(({ data }) => data.delta?.text ?? "")
+      .join("");
+    const rec = await shim.record(String(res.headers.get("x-filament-request-id")));
+    return { said, notes: /** @type {string[]} */ (rec.changes || []), prompted: lines(prompts).slice(from).map((p) => String(p.text)) };
+  };
+  const spawn = `~grokcall spawn_subagent {"prompt": "Look around.", "description": "Looks"}`;
+  const web = `~grokcall web_search {"query": "filament"}`;
+
+  // (fails before: yes — Grok Build's own sub-agent ran beside Filament's agent tool: a helper no page or wait of
+  // Filament's knew, its work in no copy)
+  test("its own sub-agent is refused at its ask where Filament's agent tool is given, its model told to launch with Filament's; its web search runs in the person's chat", async () => {
+    const id = await newChat();
+    const t = await turn(id, spawn);
+    assert.match(t.said, /grokcall: spawn_subagent refused/);
+    assert.equal(t.prompted.length, 2, t.prompted.join("\n----\n"));
+    assert.ok(t.prompted[1].includes("Not run: your own sub-agent tools are off in this session. Filament's `agent` tool launches sub-agents here: call it directly, by its own name."), t.prompted[1]);
+    assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to ") && n.endsWith(" — refused: its own sub-agents are off in this session")), t.notes.join("\n"));
+    const w = await turn(id, web);
+    assert.match(w.said, /grokcall: web_search ran/);
+  });
+
+  // (fails before: yes — a sub-agent of Filament's on Grok Build launched helpers of its own)
+  test("a sub-agent of Filament's on Grok Build launches none of its own: refused, its model told to do the work itself", async () => {
+    const id = await newChat();
+    const from = lines(prompts).length;
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`, { method: "POST", body: { prompt: spawn, description: "Look", model: MODEL, deliver: false } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const subs = async () => (await (await shim.api(`/api/sessions/${encodeURIComponent(id)}/subagents`)).json()).subagents;
+    await until(async () => (await subs()).find((/** @type {any} */ s) => s.status !== "running") || null, "the sub-agent to end");
+    const prompted = lines(prompts).slice(from).map((p) => String(p.text));
+    assert.ok(prompted.some((p) => p.includes("Not run: a sub-agent launches none of its own — do the work yourself.")), prompted.join("\n----\n"));
+  });
+
+  // (fails before: yes — another machine's agents' chat on Grok Build searched the web, set timers and reached the MCP
+  // servers of the person's own Grok config)
+  test("another machine's agents' chat on Grok Build is refused its web search at its ask, its model told why", async () => {
+    const id = await newChat(agentsDevice);
+    const t = await turn(id, web);
+    assert.match(t.said, /grokcall: web_search refused/);
+    assert.equal(t.prompted.length, 2, t.prompted.join("\n----\n"));
+    assert.ok(t.prompted[1].includes("Not run: this is another machine's agents' chat, which reaches nothing past its folder into what is the person's own here"), t.prompted[1]);
+    assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to ") && n.endsWith(" — refused: another machine's agents' chat reaches nothing of the person's past its folder")), t.notes.join("\n"));
   });
 });

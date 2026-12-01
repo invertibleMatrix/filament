@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentArgs, agentKey, agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
 import { agentSkills } from "./agent-skills.js";
+import { refusesAtCall } from "./held-calls.js";
 import { FILAMENT_PR_LINE, FILAMENT_TRAILER } from "../../../core/schema.js";
 import { ADDS_HEADER, ADDS_NOTHING_LINE } from "../../../core/conversation.js";
 import { filamentsOwn } from "../../../core/browser.js";
@@ -980,7 +981,10 @@ export function planToolset({
     ...(backgroundOff && profile.sessionEnv && !switchedOff.has("bash") ? ["Bash's run_in_background (its background shells)"] : []),
     ...(checklistOff ? ["Filament's checklist"] : []),
   ];
-  if (fenced && !profile.rawMessages)
+  // One whose calls of them Filament refuses (held-calls.js) keeps only its skills.
+  if (fenced && !profile.rawMessages && refusesAtCall(upstream))
+    notes.push(`acp: ${title} takes none of Claude Code's session options, so its own skills stay in another machine's agents' chat; its web search, timers, pictures and the MCP servers of its own config are refused at each call`);
+  else if (fenced && !profile.rawMessages)
     notes.push(`acp: ${title} takes none of Claude Code's session options, so what its own files give it (MCP servers, skills, the web) stays in another machine's agents' chat`);
   else if (fenced && !profile.sessionEnv)
     notes.push(`acp: ${title}'s adapter takes no variables of a session's own (before 0.93.0), so its own artifacts and auto memory stay on in another machine's agents' chat`);
