@@ -1,0 +1,211 @@
+{
+  "agent": "grok-build",
+  "version": "1.0.96",
+  "model": "grok-4.6",
+  "probedAt": "2026-12-01",
+  "traits": {
+    "acp.sessionCapabilities": {
+      "value": [
+        "close",
+        "list",
+        "resume"
+      ],
+      "probe": "init",
+      "at": "2026-12-01"
+    },
+    "acp.mcpCapabilities": {
+      "value": [
+        "http",
+        "sse"
+      ],
+      "probe": "init",
+      "at": "2026-12-01"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 27,
+          "50": 57,
+          "53": 60,
+          "54": 61,
+          "55": 62,
+          "60": 67,
+          "63": 70,
+          "64": 71,
+          "65": 72,
+          "100": 107,
+          "116": 123,
+          "117": 124,
+          "118": 125,
+          "119": 126,
+          "128": 135,
+          "129": 136,
+          "200": 207
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "whole",
+          "60": "whole",
+          "63": "whole",
+          "64": "whole",
+          "65": "whole",
+          "100": "whole",
+          "116": "whole",
+          "117": "whole",
+          "118": "whole",
+          "119": "whole",
+          "128": "whole",
+          "129": "whole",
+          "200": "whole"
+        },
+        "odd": {
+          "probe.dotted.name": null,
+          "probe-hyphen-name": "probe__probe-hyphen-name",
+          "Probe_Mixed_Case": "probe__Probe_Mixed_Case"
+        },
+        "max": 207,
+        "prefix": "<server>__",
+        "past": "whole",
+        "chars": {
+          ".": "left out",
+          "-": "kept",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "probe__probe-hyphen-name, probe__Probe_Mixed_Case, probe__probe_n100_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n116_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n117_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n118_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n119_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n128_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n129_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n200_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n20_xxxxxxxxxx, probe__probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n55_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n60_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, probe__probe_n65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "at": "2026-12-01"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 2046,
+        "cut": "tail cut",
+        "marks": [
+          0,
+          1024,
+          2000
+        ],
+        "kept": 2033
+      },
+      "probe": "limits",
+      "seen": "PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P … arity probe filler. Parity probe filler. Parity probe filler. Parity probePROBE-DESC-AT-2000 Parity probe f… [truncated]",
+      "at": "2026-12-01"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "$defs",
+          "const",
+          "enum",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "additionalProperties",
+          "examples",
+          "title",
+          "required",
+          "typeList"
+        ],
+        "dropped": []
+      },
+      "probe": "limits",
+      "seen": "{\"type\":\"object\",\"$defs\":{\"item\":{\"type\":\"string\",\"description\":\"PROBE-SCHEMA-DEFS\"}},\"properties\":{\"one\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"all\":{\"allOf\":[{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}]},\"ref\":{\"$ref\":\"#/$defs/item\"},\"fixed\":{\"type\":\"string\",\"const\":\"PROBE-SCHEMA-CONST\"},\"choice\":{\"type\":\"string\",\"enum\":[\"PROBE-SCHEMA-ENUM-A\",\"PROBE-SCHEMA-ENUM-B\"]},\"when\":{\"type\":\"string\",\"format\":\"date-time\"},\"code\":{\"type\":\"string\",\"pattern\":\"^[A-Z]+$\"},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9,\"default\":3},\"list\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"uniqueItems\":true},\"open\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"either\":{\"type\":[\"string\",\"number\"]},\"sample\":{\"type\":\"string\",\"examples\":[\"PROBE-SCHEMA-EXAMPLE\"]},\"titled\":{\"type\":\"string\",\"title\":\"PROBE-SCHEMA-TITLE\"}},\"required\":[\"fixed\"]}",
+      "at": "2026-12-01"
+    },
+    "results.text": {
+      "value": {
+        "chars": 20547,
+        "cut": "tail cut",
+        "kept": [
+          0,
+          16000
+        ],
+        "file": true
+      },
+      "probe": "limits",
+      "seen": "PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f … lament-scratch%5C403180-S574T3%5Cfilament-parity-PROBE-FOLDER-5eWPpA\\01a22fc2-10e4-7aa0-8f2e-ed695e217867\\mcp\\call_probe_4.txt. The full output has a very long line, so grep/read_file are ineffective on it — use `run_terminal_command` to slice/search the saved file (e.g. `python`, `sed`, or `cut`).] | file: [MCP output truncated: showing first 19.5 KB of 195.3 KB. Full output written to: <path>",
+      "at": "2026-12-01"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT",
+          "PROBE-BINARY-RESOURCE-TEXT"
+        ],
+        "parts": [
+          "input_text"
+        ],
+        "reaches": {
+          "image": "text",
+          "audio": "dropped",
+          "pdf": "text",
+          "blob": "text"
+        }
+      },
+      "probe": "limits",
+      "seen": "PROBE-BINARY-TEXT\ndata:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==\n{\"resource\":{\"uri\":\"probe://first.pdf\",\"mimeType\":\"application/pdf\",\"blob\":\"JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTAwXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA0MyA+PgpzdHJlYW0KQlQgL0YxIDE | parts: input_text | each alone: image: text (words alone: \"PROBE-BINARY-IMAGE\\ndata:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==\"); audio: dropped (words alone: \"PROBE-BINARY-AUDIO\"); pdf: text (words alone: \"PROBE-BINARY-PDF\\n{\\\"resource\\\":{\\\"uri\\\":\\\"probe://first.pdf\\\",\\\"mimeType\\\":\\\"application/pdf\\\",\\\"blob\\\":\\\"JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4\"); blob: text (words alone: \"PROBE-BINARY-BLOB\\n{\\\"resource\\\":{\\\"uri\\\":\\\"probe://blob.bin\\\",\\\"mimeType\\\":\\\"application/octet-stream\\\",\\\"blob\\\":\\\"UFJPQkUtQklOQVJZLUJMT0I=\\\"}}\")",
+      "at": "2026-12-01"
+    },
+    "results.wholeUpTo": {
+      "value": {
+        "chars": 20000,
+        "cutFrom": 20313,
+        "past": "saved to a file",
+        "shown": 20547
+      },
+      "probe": "limits",
+      "seen": "200000: saved to a file (20547 back), 5000: whole (5000 back), 10000: whole (10000 back), 20000: whole (20000 back), 30000: saved to a file (20547 back), 25000: saved to a file (20547 back), 22500: saved to a file (20547 back), 21250: saved to a file (20547 back), 20625: saved to a file (20547 back), 20313: saved to a file (20547 back)",
+      "at": "2026-12-01"
+    },
+    "tools.searchWhole": {
+      "value": {
+        "deferred": true,
+        "via": "search_tool",
+        "whole": false,
+        "chars": 2046,
+        "kept": 2033,
+        "withInstructions": true
+      },
+      "probe": "limits",
+      "seen": "none of the probe server's tools among the request's own; search_tool listed 24; as the server connected its model read \"MCP server connected:\\n- probe (24 tools): Code word: PROBE-MCP-INSTRUCTIONS.\\n\\nCall `search_tool` to get a tool's input schema before you call `use_tool`.\\nFor large MCP arguments, write one complete UTF-8 JSON file with tool_name and a tool_input object. Then call `use_tool` with {\\\"file\\\":\\\"/tmp/mcp-ca\"",
+      "at": "2026-12-01"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": null,
+        "upTo": 953863,
+        "past": null
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): whole, 16000 properties (953863 bytes): whole",
+      "at": "2026-12-01"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": null,
+        "progress": null,
+        "wholeUpTo": {
+          "silent": 630000,
+          "progress": 630000
+        },
+        "asksProgress": true,
+        "progressHolds": false,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: whole after 90 s; 90 s with progress: whole after 90 s; 330 s without progress: whole after 330 s; 330 s with progress: whole after 330 s; 630 s without progress: whole after 630 s; 630 s with progress: whole after 630 s",
+      "at": "2026-12-01"
+    }
+  }
+}

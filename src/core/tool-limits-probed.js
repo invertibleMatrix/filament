@@ -247,5 +247,58 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
         }
       }
     }
+  ],
+  "grok-build": [
+    {
+      "version": "1.0.96",
+      "limits": {
+        "names": {
+          "max": 207,
+          "prefix": "<server>__",
+          "past": "whole",
+          "chars": {
+            ".": "left out",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": 2033,
+          "deferredMax": 2033,
+          "past": "tail cut",
+          "liftedBy": null
+        },
+        "schema": {
+          "drops": [],
+          "wholeUpTo": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "deferral": {
+          "via": "search_tool",
+          "whole": false
+        },
+        "budget": null,
+        "results": {
+          "wholeUpTo": 20000,
+          "past": "saved to a file",
+          "liftedBy": null
+        },
+        "binary": {
+          "image": "text",
+          "audio": "dropped",
+          "pdf": "text",
+          "blob": "text"
+        },
+        "calls": {
+          "silentMs": null,
+          "progressMs": null,
+          "asksProgress": true,
+          "progressHolds": false,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
+    }
   ]
 });

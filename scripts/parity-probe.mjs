@@ -67,11 +67,13 @@ const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 /**
  * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
  * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, mode?: string, homeVar?: string, env?: Record<string, string>,
- *   acpOnly?: boolean, ownHome?: boolean }} AgentSpec
+ *   acpOnly?: boolean, ownHome?: boolean, standIn?: boolean }} AgentSpec
  * `ownHome`: its program reads the person's own settings from their home folder by no variable of its own (Cursor's CLI
  * its hooks from ~/.cursor/hooks.json and Claude Code's ~/.claude/settings.json, its servers, rules and permissions from
  * ~/.cursor), so its probes run with the home folder (USERPROFILE, HOME) at one of the probe's own, where its sign-in
  * carries there: a probe measures the agent, not this machine's settings.
+ * `standIn`: every session of it runs on a stand-in for its model's API and a home of the probe's own (Grok Build's,
+ * `grokOpen`), the version's session too: nothing of the person's sign-in, settings or plan reaches it.
  */
 
 /** Filament's own copy of Antigravity's program (it is never on PATH: Filament downloads it), its newest version. */
@@ -91,13 +93,20 @@ function agyProgram() {
 function programVersion(agent) {
   // A program run only as ACP's agent (Antigravity: outside `acp` agy updates itself over Filament's copy) says none.
   if (agent.acpOnly) return "unknown";
+  // One of `standIn`'s runs the copy its sessions ran (none before they did), in a home of the probe's own; its line
+  // names the program before the version (Grok Build's "grok 1.0.96 (<build>)"), so its version is the number in it.
+  if (agent.standIn && !grokCopy) return "unknown";
+  const home = agent.standIn ? scratch({}, "filament-parity-grok-home-") : null;
   try {
     // Started as Filament starts it: Cursor's installer's own node on Windows, an npm shim's script with a node.
-    const run = resolveAgentCommand(agent.command, ["--version"]);
-    const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 30_000, env: envOf(agent), windowsHide: true });
-    return (out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "unknown").replace(/[^\w.-]/g, "_");
+    const run = resolveAgentCommand(home ? String(grokCopy) : agent.command, ["--version"]);
+    const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 30_000, env: { ...envOf(agent), ...(home ? grokEnv(home) : {}) }, windowsHide: true });
+    const line = out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "unknown";
+    return ((home && /\d+(?:\.\d+)+/.exec(line)?.[0]) || line).replace(/[^\w.-]/g, "_");
   } catch {
     return "unknown";
+  } finally {
+    if (home) drop(home);
   }
 }
 
@@ -114,6 +123,8 @@ const AGENTS = {
   // never its .cmd, whose wrappers outlive the kill of a probe's session.
   cursor: { command: "agent", args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i, mode: "agent", ownHome: true },
   "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, acpOnly: true },
+  // Every session of it on a stand-in for xAI's API (`grokOpen`), never on the person's sign-in, its updater off.
+  "grok-build": { command: "grok", args: ["agent"], model: /grok/i, env: { GROK_AUTO_UPDATE: "0" }, standIn: true },
 };
 
 /** The pattern of an agent's cheapest model where no spec here names the agent: its fast or small one, else its default. */
@@ -233,6 +244,17 @@ function scratch(files = {}, prefix = "filament-parity-") {
   return dir;
 }
 
+/**
+ * `dir` made a git repository's root, for an agent that looks for instructions and skills in every folder from its own
+ * up to its project's root (Grok Build 1.0.96 and Copilot CLI 1.0.114, read offline): outside a repository it climbs
+ * past the probe's folder, which on Windows lies under the person's home (%TEMP%), into the person's own (their
+ * ~/.claude/skills). @param {string} dir
+ */
+function gitRoot(dir) {
+  if (!existsSync(join(dir, ".git"))) execFileSync("git", ["init", "-q", dir], { stdio: "ignore", timeout: 30_000, windowsHide: true });
+  return dir;
+}
+
 /** Removes a throwaway folder; never throws, so a probe's own error is the one said. @param {string} dir */
 function drop(dir) {
   try {
@@ -252,10 +274,11 @@ const probeServer = (called) => ({ name: "probe", command: process.execPath, arg
  * kept as the session's `hookTrust`. For an ACP agent: `args` after its own, `env` over its environment, `unset` the
  * variables of the probe's own it starts without (the person's sign-in, where it runs on a stand-in), `auth` the
  * sign-in method it authenticates with before its session, `params` more of its `session/new`'s. `promptMs`: how long a
- * turn may run, PROMPT_MS unless a probe's turns run longer (`slow`).
+ * turn may run, PROMPT_MS unless a probe's turns run longer (`slow`). `base`: for an agent of `standIn`, the stand-in
+ * its session runs on (one that answers "ok" where none is named).
  * @typedef {{ cwd: string, meta?: any, mcpServers?: any[], onPermission?: (p: any) => Answer | Promise<Answer>, onUpdate?: (u: any) => void,
  *   home?: string, thread?: Record<string, unknown>, hooked?: boolean, args?: string[], env?: Record<string, string>, unset?: string[], auth?: string,
- *   params?: Record<string, unknown>, promptMs?: number }} OpenOptions
+ *   params?: Record<string, unknown>, promptMs?: number, base?: string }} OpenOptions
  * @typedef {{ init: any, model: string, offered?: string[], asked: string[], prompt: (text: string) => Promise<any>, said: () => string, close: () => Promise<unknown>,
  *   proc?: AcpProcess | CodexProcess, sessionId?: string, threadId?: string, hookTrust?: import("../src/adapters/agents/codex/hooks.js").HookTrust | { why: string },
  *   modes?: { opened: string | null, now: string | null } }} Session  `modes`: an ACP session's, the mode it opened in and the one it runs in
@@ -312,7 +335,7 @@ const ended = (proc) =>
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : openAcp(agent, o));
+const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : agent.standIn ? grokOpen(agent, o) : openAcp(agent, o));
 
 /**
  * Codex's app-server (src/adapters/agents/codex): a thread that asks before it writes, approvals answered from
@@ -2093,6 +2116,22 @@ function limitsShape(decls, probe) {
   };
 }
 
+/**
+ * The probe server in its limits mode as ACP names a stdio server, `bulk` more tools of `chars` characters each, their
+ * schema `props` properties more, those alone where `only`. @param {number} [bulk] @param {number} [chars]
+ * @param {{ only?: boolean, props?: number }} [o]
+ */
+const limitsServer = (bulk = 0, chars = 500, { only = false, props = 0 } = {}) => ({
+  ...probeServer(""),
+  env: [
+    { name: "PROBE_MCP_LIMITS", value: "1" },
+    { name: "PROBE_MCP_BULK", value: String(bulk) },
+    { name: "PROBE_MCP_BULK_CHARS", value: String(chars) },
+    { name: "PROBE_MCP_BULK_ONLY", value: only ? "1" : "0" },
+    { name: "PROBE_MCP_BULK_PROPS", value: String(props) },
+  ],
+});
+
 /** The long description as the probe server serves it. */
 const LONG_DESCRIPTION = String(limitTools().find((t) => t.name === "probe_long_description")?.description);
 /**
@@ -2145,7 +2184,8 @@ function resultSweep() {
   /** What a result came back as. @param {string} text @param {number} chars */
   const asOf = (text, chars) => {
     if (wholeAt(text, chars)) return "whole";
-    if (/<persisted-output>|saved to|offloaded to|full output in a file/i.test(text)) return "saved to a file";
+    // Grok Build's: "[MCP output truncated: showing first 19.5 KB of … Full output written to: <path>…]".
+    if (/<persisted-output>|saved to|offloaded to|full output written to|full output in a file/i.test(text)) return "saved to a file";
     if (/OUTPUT TRUNCATED/.test(text)) return "truncated";
     const marks = marksIn(text, RESULT_MARKS.filter((m) => m + resultMark(m).length < chars), resultMark);
     return marks.includes(0) && marks.includes(Math.max(...RESULT_MARKS.filter((m) => m + resultMark(m).length < chars))) ? "middle cut" : "cut";
@@ -3061,20 +3101,7 @@ const AGY = {
     const homes = [];
     /** @type {string[]} */
     const cwds = [];
-    /**
-     * The server in its limits mode, `bulk` more tools of `chars` characters each, their schema `props` properties more,
-     * those alone where `only`. @param {number} bulk @param {number} chars @param {{ only?: boolean, props?: number }} [o]
-     */
-    const server = (bulk = 0, chars = 500, { only = false, props = 0 } = {}) => ({
-      ...probeServer(""),
-      env: [
-        { name: "PROBE_MCP_LIMITS", value: "1" },
-        { name: "PROBE_MCP_BULK", value: String(bulk) },
-        { name: "PROBE_MCP_BULK_CHARS", value: String(chars) },
-        { name: "PROBE_MCP_BULK_ONLY", value: only ? "1" : "0" },
-        { name: "PROBE_MCP_BULK_PROPS", value: String(props) },
-      ],
-    });
+    const server = limitsServer;
     /** The probe server's tools a request declared, each as its model reads it. @param {any} body */
     const probeDecls = (body) =>
       (Array.isArray(body?.tools) ? body.tools : [])
@@ -5186,8 +5213,343 @@ async function filesProbe(agent) {
   };
 }
 
+/** The model the stand-in for xAI's API lists, which Grok Build's sessions then offer. */
+const XAI_STAND_IN_MODEL = "grok-4.6";
+
+/**
+ * A stand-in on this machine for xAI's API, which Grok Build calls where its command line names one
+ * (`--xai-api-base-url`, read on 1.0.96): its models listed (GET …/models), each Responses request kept whole with the
+ * moment it came and answered with the output items `reply` gives — a call (`standInCalls`) or words (`standInSays`) —,
+ * streamed whole as the API streams them: Grok reads each event's response whole, and refuses a stream of finished
+ * items alone ("missing field `created_at`"). A request that offers its model none of its tools (a title's) is answered
+ * "ok" without `reply`. No model is called, nothing of the person's plan spent.
+ * @param {(body: any, n: number) => any[] | Promise<any[]>} reply  the answer to the `n`th request
+ */
+async function xaiStandIn(reply) {
+  /** @type {any[]} */
+  const requests = [];
+  /** @type {number[]} */
+  const times = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", async () => {
+      if (req.method === "GET" && /\/models$/.test(String(req.url))) {
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ object: "list", data: [{ id: XAI_STAND_IN_MODEL, object: "model", owned_by: "xai" }] }));
+      }
+      if (req.method !== "POST" || !/\/responses$/.test(String(req.url))) {
+        res.writeHead(404);
+        return res.end();
+      }
+      /** @type {any} */
+      let body = {};
+      try {
+        body = JSON.parse(raw);
+      } catch {}
+      requests.push(body);
+      times.push(Date.now());
+      const n = requests.length;
+      /** @type {any[]} */
+      let items;
+      try {
+        items = (Array.isArray(body?.tools) ? body.tools.length : 0) > 1 ? await reply(body, n) : [standInSays("ok", n)];
+      } catch (/** @type {any} */ e) {
+        // The probe's own fault ends the turn as the model's words, and is said.
+        say(`the stand-in could not answer request ${n}: ${e?.message || e}`);
+        items = [standInSays("ok", n)];
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      let seq = 0;
+      const event = (/** @type {string} */ type, /** @type {Record<string, unknown>} */ o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o, sequence_number: seq++ })}\n\n`);
+      const response = { id: `resp_probe_${n}`, object: "response", created_at: Math.floor(Date.now() / 1000), model: String(body?.model || XAI_STAND_IN_MODEL), status: "in_progress", output: [] };
+      event("response.created", { response });
+      event("response.in_progress", { response });
+      /** Each item as it ends: a message's words a part of the API's own. */
+      const whole = items.map((item) => (item.type === "message" ? { ...item, status: "completed", content: [{ type: "output_text", text: item.content.map((/** @type {any} */ c) => String(c.text)).join(""), annotations: [] }] } : { ...item, status: "completed" }));
+      whole.forEach((item, i) => {
+        if (item.type === "function_call") {
+          event("response.output_item.added", { output_index: i, item: { ...item, status: "in_progress", arguments: "" } });
+          event("response.function_call_arguments.delta", { item_id: item.id, output_index: i, delta: item.arguments });
+          event("response.function_call_arguments.done", { item_id: item.id, output_index: i, arguments: item.arguments });
+        } else {
+          const part = item.content[0];
+          event("response.output_item.added", { output_index: i, item: { ...item, status: "in_progress", content: [] } });
+          event("response.content_part.added", { item_id: item.id, output_index: i, content_index: 0, part: { ...part, text: "" } });
+          event("response.output_text.delta", { item_id: item.id, output_index: i, content_index: 0, delta: part.text });
+          event("response.output_text.done", { item_id: item.id, output_index: i, content_index: 0, text: part.text });
+          event("response.content_part.done", { item_id: item.id, output_index: i, content_index: 0, part });
+        }
+        event("response.output_item.done", { output_index: i, item });
+      });
+      const usage = { input_tokens: 0, input_tokens_details: { cached_tokens: 0 }, output_tokens: 0, output_tokens_details: { reasoning_tokens: 0 }, total_tokens: 0 };
+      event("response.completed", { response: { ...response, status: "completed", output: whole, usage } });
+      res.end();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+  const port = /** @type {any} */ (server.address()).port;
+  return { base: `http://127.0.0.1:${port}/v1`, requests, times, close: () => server.close() };
+}
+
+/** The stand-in model's call of a tool of its own by `name` (a function of the Responses API). @param {string} name @param {Record<string, unknown>} args @param {number} n */
+const standInCalls = (name, args, n) => ({ type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name, arguments: JSON.stringify(args) });
+
+/** The copy of Grok Build's program its sessions here run (`grokOpen`), made once a run; null until then. @type {string | null} */
+let grokCopy = null;
+
+/**
+ * The variables Grok Build runs with in `home`, a folder of the probe's own: its home, AppData and GROK_HOME there, and
+ * a key that is none. Its folders are made. @param {string} home
+ */
+function grokEnv(home) {
+  for (const d of [".grok", "AppData/Roaming", "AppData/Local"]) mkdirSync(join(home, d), { recursive: true });
+  return { ...homeAt(home), APPDATA: join(home, "AppData", "Roaming"), LOCALAPPDATA: join(home, "AppData", "Local"), GROK_HOME: join(home, ".grok"), XAI_API_KEY: "xai-probe-not-a-key" };
+}
+
+/**
+ * A session of Grok Build's (`standIn`): a copy of the program Filament starts (on the PATH, or in its installer's
+ * folder, as agent-process.js finds it), so that nothing it does on its own — its updater, off besides — touches the
+ * person's; in a home of the probe's own (HOME, USERPROFILE, APPDATA, LOCALAPPDATA and GROK_HOME there), with a key that
+ * is none, its model the stand-in for xAI's API at `o.base`, else one of its own that answers "ok", closed with it. Its
+ * folder is a repository's root (`gitRoot`).
+ * @param {AgentSpec} agent @param {OpenOptions} o @returns {Promise<Session>}
+ */
+async function grokOpen(agent, o) {
+  gitRoot(o.cwd);
+  if (!grokCopy) {
+    const file = resolveAgentCommand(agent.command, []).file;
+    const copy = join(scratch({}, "filament-parity-grok-program-"), basename(file));
+    copyFileSync(file, copy);
+    grokCopy = copy;
+  }
+  const own = o.base ? null : await xaiStandIn(() => [standInSays("ok", 0)]);
+  const home = scratch({}, "filament-parity-grok-home-");
+  try {
+    const s = await openAcp({ ...agent, command: grokCopy }, { ...o, args: ["--xai-api-base-url", o.base || String(own?.base), "stdio"], env: { ...grokEnv(home), ...o.env } });
+    return {
+      ...s,
+      close: async () => {
+        try {
+          return await s.close();
+        } finally {
+          own?.close();
+          drop(home);
+        }
+      },
+    };
+  } catch (e) {
+    own?.close();
+    drop(home);
+    throw e;
+  }
+}
+
+/**
+ * What came back of each of its model's calls, in a request of Grok Build's, in order: the call's id, its words, and
+ * the kind of each part of it and of what Grok put beside it before the model's next item (a message's parts).
+ * @typedef {Back & { id: string }} GrokBack
+ * @param {any} body @returns {GrokBack[]}
+ */
+function grokOutputs(body) {
+  const input = Array.isArray(body?.input) ? body.input : [];
+  return input.flatMap((/** @type {any} */ item, /** @type {number} */ at) => {
+    if (item?.type !== "function_call_output") return [];
+    const parts = typeof item.output === "string" ? [{ type: "input_text", text: item.output }] : Array.isArray(item.output) ? item.output : [];
+    /** @type {any[]} */
+    const beside = [];
+    for (const next of input.slice(at + 1)) {
+      if (next?.type !== "message") break;
+      beside.push(...(Array.isArray(next.content) ? next.content : []));
+    }
+    return [
+      {
+        id: String(item.call_id),
+        text: parts
+          .filter((/** @type {any} */ p) => /text$/.test(String(p?.type)))
+          .map((/** @type {any} */ p) => String(p.text ?? ""))
+          .join("\n"),
+        parts: [...parts, ...beside].map((/** @type {any} */ p) => String(p?.type || "?")),
+      },
+    ];
+  });
+}
+
+/**
+ * The probe server's tools a `search_tool` output of Grok Build's lists (`{ results: [{ server, tools: [{ tool_name,
+ * description, input_schema }] }], status }`, read on 1.0.96), each as its model reads it; null while its servers are
+ * still connecting (`status: "partial"`) or where the output is no such list. @param {string} text
+ */
+function grokFound(text) {
+  /** @type {any} */
+  let j;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (j?.status !== "ready" || !Array.isArray(j.results)) return null;
+  return j.results
+    .filter((/** @type {any} */ r) => r?.server === "probe")
+    .flatMap((/** @type {any} */ r) => (Array.isArray(r.tools) ? r.tools : []))
+    .map((/** @type {any} */ t) => ({ name: String(t.tool_name), description: String(t.description || ""), schema: t.input_schema ?? {} }));
+}
+
+/**
+ * What Grok Build told its model as a server connected (its "MCP server connected:" reminder, a message whose content
+ * is its words or their parts), "" where none came. @param {any} body
+ */
+const grokConnected = (body) => {
+  for (const item of Array.isArray(body?.input) ? body.input : [])
+    for (const c of typeof item?.content === "string" ? [{ text: item.content }] : Array.isArray(item?.content) ? item.content : []) {
+      const text = String(c?.text ?? "");
+      const at = text.indexOf("MCP server connected:");
+      if (at >= 0) return text.slice(at, at + 600);
+    }
+  return "";
+};
+
+/**
+ * One turn of Grok Build's on the stand-in, its session given `mcpServers`: its model searches its tools for the probe
+ * server's (`search_tool`, as many as it lists) until its servers have connected, hands them to `found`, then calls
+ * through `use_tool` what `found` and `back` say in turn — the probe server's tool and its arguments, null to end the
+ * turn —, `back` hearing what came back of each. A request Grok sends again is answered as it was.
+ * @param {AgentSpec} agent @param {any[]} mcpServers
+ * @param {{ found: (decls: { name: string, description: string, schema: unknown }[], body: any) => { tool: string, args: Record<string, unknown> } | null,
+ *   back?: (b: GrokBack, body: any) => { tool: string, args: Record<string, unknown> } | null, promptMs?: number }} o
+ * @returns {Promise<{ decls: { name: string, description: string, schema: unknown }[] | null, requests: any[] }>}
+ */
+async function grokTurn(agent, mcpServers, { found, back = () => null, promptMs }) {
+  /** @type {{ name: string, description: string, schema: unknown }[] | null} */
+  let decls = null;
+  /** The stand-in's calls by their ids: a search, or a use of the probe server's tool. @type {Map<string, "search" | "use">} */
+  const made = new Map();
+  let answered = -1;
+  /** @type {any[] | null} */
+  let answer = null;
+  let searches = 0;
+  /** The model's call of the probe server's tool `c` by its name as Grok lists it, its words where none. @param {{ tool: string, args: Record<string, unknown> } | null} c @param {number} n */
+  const use = (c, n) => {
+    if (!c) return [standInSays("PROBE-DONE", n)];
+    const decl = (decls || []).find((d) => d.name.endsWith(`__${c.tool}`));
+    const item = standInCalls("use_tool", { tool_name: decl?.name || `probe__${c.tool}`, tool_input: c.args }, n);
+    made.set(item.call_id, "use");
+    return [item];
+  };
+  const stand = await xaiStandIn(async (body, n) => {
+    const outs = grokOutputs(body);
+    if (outs.length === answered && answer) return answer;
+    const last = outs.at(-1);
+    /** @type {any[]} */
+    let items;
+    if (!decls && (!last || made.get(last.id) === "search")) {
+      const got = last ? grokFound(last.text) : null;
+      if (got) {
+        decls = got;
+        items = use(found(got, body), n);
+      } else if (searches >= 60) items = [standInSays("PROBE-NO-SERVER", n)];
+      else {
+        // Its servers still connecting: a moment, then the search again.
+        if (last) await new Promise((r) => setTimeout(r, 500));
+        searches++;
+        const item = standInCalls("search_tool", { query: "probe", limit: 255 }, n);
+        made.set(item.call_id, "search");
+        items = [item];
+      }
+    } else if (decls && last && made.get(last.id) === "use") items = use(back(last, body), n);
+    else items = [standInSays("PROBE-DONE", n)];
+    answered = outs.length;
+    answer = items;
+    return items;
+  });
+  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  try {
+    const s = await open(agent, { cwd, base: stand.base, mcpServers, ...(promptMs ? { promptMs } : {}) });
+    try {
+      await s.prompt("PROBE");
+    } finally {
+      await s.close();
+    }
+  } finally {
+    stand.close();
+    drop(cwd);
+  }
+  return { decls, requests: stand.requests };
+}
+
+/** Grok Build's own probes, its model the stand-in for xAI's API (`xaiStandIn`): no model called, no sign-in used. @type {Record<string, Probe>} */
+const GROK = {
+  // Offline (s6 g-probe-others): what Grok Build's own program hands its model of a server's tools and their results,
+  // read off its requests. It declares none of a server's tools up front: its model finds them with its search_tool,
+  // whose output lists each one's name, description and schema as the model reads them (`tools.names`,
+  // `tools.description`, `tools.schema`), and calls them through its use_tool, whose outputs are the results as they
+  // reach it (`limitsCalls`: the long result, the binary result whole and each kind alone, the lengths of the sweep).
+  // Then its cap on a tool's schema as search_tool lists it (`schemaSweep`), the bulk tool alone.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async limits(agent) {
+    const probe = "limits";
+    const plan = limitsCalls();
+    /** @type {Record<string, Trait>} */
+    let shaped = {};
+    let connected = "";
+    /** The probe server's tools the request declared up front, beside search_tool. @type {string[]} */
+    let upFront = [];
+    const turn = await grokTurn(agent, [limitsServer()], {
+      found: (decls, body) => {
+        shaped = limitsShape(decls, probe);
+        connected = grokConnected(body);
+        upFront = (Array.isArray(body?.tools) ? body.tools : []).map((/** @type {any} */ t) => String(t?.name || "")).filter((n) => /probe_/.test(n));
+        return plan.next(null);
+      },
+      back: (b) => plan.next({ text: b.text, parts: b.parts }),
+    });
+    if (!turn.decls) throw new Error(`Grok Build's search_tool never listed the probe server's tools (${turn.requests.length} requests)`);
+    const desc = /** @type {any} */ (shaped["tools.description"]?.value);
+    /** @type {Record<string, Trait>} */
+    const out = { ...shaped, ...plan.traits(probe) };
+    out["tools.searchWhole"] = {
+      value: { deferred: !upFront.length, via: "search_tool", whole: desc?.cut === "whole", chars: desc?.chars ?? null, kept: desc?.kept ?? null, withInstructions: connected.includes("PROBE-MCP-INSTRUCTIONS") },
+      probe,
+      seen: `${upFront.length ? `declared up front: ${upFront.join(", ")}` : "none of the probe server's tools among the request's own"}; search_tool listed ${turn.decls.length}; as the server connected its model read ${JSON.stringify(connected.slice(0, 300))}`,
+    };
+    const { trait } = await schemaSweep(async (props) => {
+      const t = await grokTurn(agent, [limitsServer(1, 100, { only: true, props })], { found: () => null });
+      if (!t.decls) throw new Error(`Grok Build's search_tool never listed the probe server's tools (${t.requests.length} requests)`);
+      const d = t.decls.find((x) => x.name.endsWith("__probe_bulk_0"));
+      return schemaSeen(props, d ? JSON.stringify(d.schema) : null);
+    }, probe);
+    out["tools.schemaWholeUpTo"] = trait;
+    return out;
+  },
+
+  // Offline (s6 g-probe-others): the clocks Grok Build's own program keeps on an MCP call (`slowCalls`), each call in a
+  // session of its own on the probe server over streamable HTTP, as Filament's door is given it: its model finds the
+  // probe server's probe_slow with search_tool and calls it through use_tool, and what came back is its next request's.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async slow(agent) {
+    return slowCalls(
+      async (step, url, promptMs) => {
+        /** @type {SlowBack} */
+        const got = { back: null, backAt: null };
+        const t = await grokTurn(agent, [{ type: "http", name: "probe", url, headers: [] }], {
+          found: () => ({ tool: "probe_slow", args: step }),
+          back: (b) => {
+            if (got.backAt === null) Object.assign(got, { back: b.text, backAt: Date.now() });
+            return null;
+          },
+          promptMs,
+        });
+        if (!t.decls) got.fault = "its search_tool never listed the probe server's tools";
+        return got;
+      },
+      "slow",
+      "streamable HTTP",
+    );
+  },
+};
+
 /** @type {Record<string, Record<string, Probe>>} */
-const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY } };
+const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK };
 
 async function main() {
   const rest = process.argv.slice(2);
@@ -5248,6 +5610,7 @@ async function main() {
     }
   }
   if (probeHome) drop(probeHome);
+  if (grokCopy) drop(dirname(grokCopy));
   // The day as the person's calendar has it (en-CA writes it YYYY-MM-DD); each trait probed now says it.
   const today = new Date().toLocaleDateString("en-CA");
   for (const t of Object.values(traits)) t.at = today;
