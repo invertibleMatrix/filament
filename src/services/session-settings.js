@@ -17,7 +17,7 @@ import { SUBAGENT_EFFORTS, isAgentUpstream } from "../core/schema.js";
 import { modelKeepsThinking } from "../core/routing.js";
 import { sessionWindowFor } from "../core/model-families.js";
 import { COPY_MAX, copyPathProblem } from "../core/worktree-copy.js";
-import { LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
+import { LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, holdsCredentials, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
 import { keysSentTo } from "./config/secrets.js";
 import { loopbackHost } from "./config/store.js";
 import { ACCOUNT_RE, MAIN_ACCOUNT } from "../core/oauth.js";
@@ -1290,20 +1290,22 @@ export function settingsHash(flat) {
  * Apply a patch to a layer: `patch` sets keys (nested or dotted; a value of null sets an explicit null where the knob
  * allows it), `unset` removes keys so the layer inherits again. Returns the new layer and what changed. `{ at }` is
  * the layer being written (validateLayer's rule); every writer passes it, so a layer never receives a knob it may not
- * hold.
- * @param {any} layer @param {{ patch?: any, unset?: string[] }} change @param {{ at?: "session" | "project" | "global" }} [o]
+ * hold. `{ beneath }`: the layers beneath it that reach its chats, as `resolveSettings` takes them — where a placeholder
+ * written finds its value once the layer itself keeps none (`keptBeneath`).
+ * @param {any} layer @param {{ patch?: any, unset?: string[] }} change
+ * @param {{ at?: "session" | "project" | "global", beneath?: { global?: any, space?: any, project?: any } | null }} [o]
  * @returns {{ layer: any, changes: { path: string, from: any, to: any, live: boolean }[], errors: string[] }}
  */
-export function applyPatch(layer, { patch = {}, unset = [] } = {}, { at } = {}) {
+export function applyPatch(layer, { patch = {}, unset = [] } = {}, { at, beneath = null } = {}) {
   const cur = flatten(layer);
   const { flat: add, errors } = validateLayer(patch, at ? { at } : {});
   for (const u of unset) if (!knobOf(u)) errors.push(`unknown setting "${u}"`);
   // A page sees an MCP server's credentials as the placeholder and sends it back unchanged: the layer's own value
-  // stands for it (HarnessV4_Settings_Plan HS-D8). The patch's own key alone (`flatten`'s keys are its own). A
-  // language server's likewise.
+  // stands for it (HarnessV4_Settings_Plan HS-D8), then the one of the server it replaces beneath. The patch's own key
+  // alone (`flatten`'s keys are its own). A language server's likewise.
   for (const [knob, restore] of /** @type {const} */ ([[MCP_KNOB, restoreList], [LSP_KNOB, restoreLspList]])) {
     if (!Object.hasOwn(add, knob)) continue;
-    const r = restore(add[knob], [cur[knob]]);
+    const r = restore(add[knob], [cur[knob], ...keptBeneath(beneath, knob)]);
     add[knob] = r.list;
     errors.push(...r.errors);
   }
@@ -1320,6 +1322,23 @@ export function applyPatch(layer, { patch = {}, unset = [] } = {}, { at } = {}) 
     delete cur[path];
   }
   return { layer: unflatten(cur), changes, errors: [] };
+}
+
+/**
+ * A knob's lists in the layers beneath the one written, nearest first, read as the chats' document reads them
+ * (`resolveSettings`): the project's, the Space's (what it passes down alone, `SPACE_KNOBS`), your defaults'. A list's
+ * entries add up by name (HS-D7), so the entry of a placeholder's server's name there is the server the written one
+ * replaces — the one whose value `/settings` or a page showed —, as app/sessions/mcp-servers.js `put` finds it.
+ * @param {{ global?: any, space?: any, project?: any } | null} beneath @param {string} knob
+ * @returns {unknown[]}
+ */
+function keptBeneath(beneath, knob) {
+  if (!beneath) return [];
+  return [
+    readLayer(beneath.project || {}, "project")[knob],
+    SPACE_KNOBS.includes(knob) ? readLayer(beneath.space || {}, "project")[knob] : undefined,
+    readLayer(beneath.global || {}, "global")[knob],
+  ];
 }
 
 /**
@@ -1381,15 +1400,24 @@ export function resolveChainSettings(archive, cfg, chainId) {
   if (!chain) return null;
   const own = archive.chainSettings(chain.id);
   const session = archive.fenced?.(chain.id) ? { ...own, memory: { ...(own?.memory && typeof own.memory === "object" ? own.memory : {}), enabled: false, tools: false, briefing: false } } : own;
-  const resolved = resolveSettings({
+  const resolved = resolveSettings({ ...chainBeneath(archive, cfg, chain), session });
+  return derivedFor(resolved, cfg, { model: chain.model });
+}
+
+/**
+ * The layers beneath a chain's own, as `resolveSettings` takes them: what its document is resolved over, and where a
+ * write of its own layer finds the value a placeholder stands for (`applyPatch`'s `beneath`).
+ * @param {{ projectSettings: (id: string) => any, spaceOf?: (projectId: string) => string | null }} archive
+ * @param {any} cfg @param {{ project_id: string | null, native: boolean }} chain  its head (`archive.chainHead`)
+ */
+export function chainBeneath(archive, cfg, chain) {
+  return {
     // A session the harness made takes your defaults; an outside client's — one the harness has typed into as well —
     // stays on the dashboard's rules.
     global: chain.native ? harnessGlobalLayer(cfg) : globalLayer(cfg),
     space: spaceLayerOf(archive, chain.project_id),
     project: chain.project_id ? archive.projectSettings(chain.project_id) : {},
-    session,
-  });
-  return derivedFor(resolved, cfg, { model: chain.model });
+  };
 }
 
 /**
@@ -1460,6 +1488,8 @@ function knobExample(path, k) {
  * multiplier, numbers with an optional leading `$`, enums in any case, strings as the rest of the line (one pair of
  * surrounding quotes removed), `null`/`none` as an explicit null where the knob allows it, lists and JSON objects as
  * JSON only. The error is a whole sentence: the path, the expected form with bounds, what was typed, and an example.
+ * What was typed for a knob whose entries hold credentials (mcp-servers.js `holdsCredentials`) is never said back: the
+ * error says it is not that form, and the reply and the transcript keep no key of it.
  * @param {string} path @param {string} text
  * @returns {{ value: any } | { error: string }}
  */
@@ -1467,7 +1497,8 @@ export function parseKnobText(path, text) {
   const k = knobOf(path);
   if (!k) return { error: `There is no setting called "${path}". /settings all lists every setting.` };
   const raw = String(text ?? "").trim();
-  const fail = () => `${path} takes ${knobFormText(path)} (you typed "${raw.slice(0, 60)}"). For example: /set ${path} ${knobExample(path, k)}.`;
+  const typed = holdsCredentials(path) ? (raw ? "what you typed is not one, and is not said back: a server's credentials may be in it" : "you typed no value") : `you typed "${raw.slice(0, 60)}"`;
+  const fail = () => `${path} takes ${knobFormText(path)} (${typed}). For example: /set ${path} ${knobExample(path, k)}.`;
   const check = (v) => (problemWith(path, v) ? { error: fail() } : { value: v });
   if (!raw) return { error: fail() };
   if (/^(null|none)$/i.test(raw)) return k.nullable || k.default === null ? { value: null } : { error: `${path} cannot be null; /unset ${path} returns it to the layers below.` };
@@ -1529,6 +1560,23 @@ export function formatKnobText(path, value) {
     case "json": return JSON.stringify(value);
     default: return String(value);
   }
+}
+
+/** What a transcript keeps of a value typed for a knob that holds credentials, where its knob does not take it. */
+export const UNREAD_VALUE = "(a value it did not take, not kept: a server's credentials may be in it)";
+
+/**
+ * A value typed in chat as the chat's transcript keeps it (HS-D8): for a knob whose entries hold credentials
+ * (mcp-servers.js `holdsCredentials`), the value `/set` reads (`parseKnobText`) with each credential its rule finds as
+ * the placeholder (`maskKnob`), in `/settings`' form — or, where the knob does not take it whole (`valueProblems`),
+ * `UNREAD_VALUE`, never what was typed; any other knob's as typed.
+ * @param {string} path @param {string} text
+ */
+export function keptKnobText(path, text) {
+  if (!holdsCredentials(path)) return String(text ?? "");
+  const parsed = parseKnobText(path, text);
+  if ("error" in parsed || valueProblems(path, parsed.value).length) return UNREAD_VALUE;
+  return formatKnobText(path, maskKnob(path, parsed.value));
 }
 
 /**

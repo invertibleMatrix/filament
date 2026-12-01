@@ -194,6 +194,12 @@ const ENTRY_MASKS = new Map([[MCP_KNOB, maskEntry], [LSP_KNOB, maskLspEntry]]);
 const NESTED_MASKS = new Map([...ENTRY_MASKS].map(([knob, mask]) => [knob.split(".")[0], { key: knob.split(".")[1], mask }]));
 
 /**
+ * Whether a setting's entries can hold a credential — your MCP servers', your language servers' (`maskKnob` masks
+ * them): what is typed for one is never said back as typed. @param {string} path
+ */
+export const holdsCredentials = (path) => ENTRY_MASKS.has(path);
+
+/**
  * A setting's value with its entries' credentials as the placeholder — your MCP servers', your language servers' —, or
  * the value itself where it holds none or is another setting's: what a log line of a change, or a card in the
  * transcript, carries of it.

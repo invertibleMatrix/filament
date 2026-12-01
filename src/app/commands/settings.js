@@ -9,6 +9,7 @@ import {
   asksLess,
   flatten,
   formatKnobText,
+  keptKnobText,
   knobByName,
   knobFormText,
   parseKnobText,
@@ -16,7 +17,7 @@ import {
   scopeOf,
   sessionEngineOf,
 } from "../../services/session-settings.js";
-import { maskKnob } from "../../services/mcp-servers.js";
+import { holdsCredentials, maskKnob } from "../../services/mcp-servers.js";
 
 /**
  * A value as the replies and the card show it, both of which land in the chat's transcript: an MCP server's credentials,
@@ -99,6 +100,20 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
     chainId,
     card: r.card,
   };
+}
+
+/**
+ * A `/set` as the chat's transcript keeps it, or null where the transcript keeps what was typed: for a setting whose
+ * entries hold credentials (mcp-servers.js `holdsCredentials`), the command rebuilt from its name and its value as
+ * `keptKnobText` keeps it (each credential the placeholder, or a value it did not take said in words) — its first line
+ * alone, which is all the command reads, so a value typed on over more lines is not kept either. Every other command
+ * as typed. @param {{ verb: string, name: string, valueText: string }} cmd
+ */
+export function keptSetText(cmd) {
+  if (cmd.verb !== "set") return null;
+  const found = knobByName(cmd.name);
+  if (!("path" in found) || !holdsCredentials(found.path)) return null;
+  return `/set ${cmd.name} ${keptKnobText(found.path, cmd.valueText)}`;
 }
 
 /**
@@ -264,5 +279,6 @@ export function answerSettingsCommand(ctx, deps, cmd) {
     changes: [`settings command (${cmd.verb}) answered by Filament, upstream not called`],
     local: true,
     card: r.card,
+    said: keptSetText(cmd),
   });
 }

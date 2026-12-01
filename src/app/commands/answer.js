@@ -82,16 +82,18 @@ export function attachCard(deps, rec, res, card) {
  * @param {AppDeps} deps
  * @param {any} rec
  * @param {string} text
- * @param {{ changes?: string[], local?: boolean, card?: any }} [opts]  `local` marks the record as answered by Filament
+ * @param {{ changes?: string[], local?: boolean, card?: any, said?: string | null }} [opts]  `local` marks the record
+ *   as answered by Filament · `said`: the command as the transcript keeps it, where that is not what was typed
+ *   (commands/settings.js `keptSetText`: a server's credentials typed in it)
  */
-export function answerWith(ctx, deps, rec, text, { changes = [], local = false, card = null } = {}) {
+export function answerWith(ctx, deps, rec, text, { changes = [], local = false, card = null, said = null } = {}) {
   const { res, format, body } = ctx;
   card = attachCard(deps, rec, res, card);
   const msg = localReply(format, { model: body.model, text, now: Date.now() });
   deps.usage.firstByte(rec);
   recordLocalText(ctx, deps, text);
   replyLocally(res, { format, stream: body.stream === true, requestId: rec.id, msg });
-  closeAnswer(ctx, deps, rec, text, { changes, local, card });
+  closeAnswer(ctx, deps, rec, text, { changes, local, card, said });
 }
 
 /**
@@ -147,16 +149,16 @@ export const commandSit = (ctx) => ctx.memory?.sit || ctx.memory?.kept || null;
 
 /**
  * After the reply went out: in a native session the exchange is a turn of the transcript too (the reload would
- * otherwise lose it), the card on the turn's meta (Facade D4) so a reloaded harness draws it again; then the record
- * closes with no tokens and no cost.
+ * otherwise lose it), the card on the turn's meta (Facade D4) so a reloaded harness draws it again — the command as
+ * typed, or as `said` keeps it; then the record closes with no tokens and no cost.
  * @param {RequestContext} ctx @param {AppDeps} deps @param {any} rec @param {string} text
- * @param {{ changes: string[], local: boolean, card: any }} o
+ * @param {{ changes: string[], local: boolean, card: any, said?: string | null }} o
  */
-function closeAnswer(ctx, { memory, finish, config }, rec, text, { changes, local, card }) {
+function closeAnswer(ctx, { memory, finish, config }, rec, text, { changes, local, card, said = null }) {
   const { format, body } = ctx;
   const sit = commandSit(ctx);
   if (sit?.chainRef && memory?.recordCommandTurn) {
-    const userText = sit.newest || newestUserText(format, body);
+    const userText = said || sit.newest || newestUserText(format, body);
     const t = memory.recordCommandTurn(sit, { requestId: rec.id, model: body.model, userText, answerText: text, card });
     if (t) rec.memory = { ...(rec.memory || {}), chain: sit.chainRef, turn: t.n, turnId: t.turnId, command: true };
   }

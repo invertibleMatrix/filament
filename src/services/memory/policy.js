@@ -3,7 +3,7 @@
 // resolve the same three layers, so a command typed in any chat, the dashboard and the facade all change the same
 // knob. With no chain (memory off, or a global-only read) the document is the global layer alone, and the reads return
 // the global answers. The goal stays on the chain's meta: it is state about the session, not a setting.
-import { applyPatch, flatten, globalLayer, resolveChainSettings, resolveSettings } from "../session-settings.js";
+import { applyPatch, chainBeneath, flatten, globalLayer, resolveChainSettings, resolveSettings } from "../session-settings.js";
 
 /**
  * @param {{
@@ -34,7 +34,9 @@ export class SessionPolicies {
    * The one writer: change the session's own layer of the settings document. `patch` sets knobs (nested or dotted),
    * `unset` returns them to the layers below. Validation problems come back as `errors` naming the offending keys
    * and nothing is written; only a missing archive or chain throws. Validation knows the layer (HarnessV3 Step 2
-   * D3): a session's own layer accepts every knob.
+   * D3): a session's own layer accepts every knob. A server's credential written as the placeholder keeps the value
+   * the session's own layer holds for it, else the one of the layers beneath that the session's document reads
+   * (`chainBeneath`): what `/settings` and the pages showed of it.
    * @param {string} chainId @param {{ patch?: any, unset?: string[] }} change
    * @returns {{ layer: any, changes: { path: string, from: any, to: any, live: boolean }[], errors: string[] }}
    */
@@ -42,7 +44,9 @@ export class SessionPolicies {
     if (!this.archive()) throw new Error(`no archive: ${this.archiveWhy()}`);
     const ch = this.archive().getChain(String(chainId || ""));
     if (!ch) throw new Error("no such session");
-    const r = applyPatch(this.archive().chainSettings(ch.id) || {}, { patch, unset }, { at: "session" });
+    const head = this.archive().chainHead(ch.id);
+    const beneath = head ? chainBeneath(this.archive(), this.config(), head) : null;
+    const r = applyPatch(this.archive().chainSettings(ch.id) || {}, { patch, unset }, { at: "session", beneath });
     if (!r.errors.length && r.changes.length)
       this.archive().setChainSettings(ch.id, r.layer && Object.keys(flatten(r.layer)).length ? r.layer : null);
     return r;

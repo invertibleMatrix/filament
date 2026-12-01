@@ -1,8 +1,9 @@
 // @ts-check
 // `/set`, `/unset` and `/settings` keep a server's credentials as every other settings answer does (HS-D8): an MCP
 // server's env and headers, and what a language server's options and settings hold under a credential's name, are the
-// placeholder in the reply, on its card and in the chat's transcript; a `/set` that sends the placeholder back keeps the
-// value it stands for, which the chat's servers still start with. Through the real pipeline, in a harness chat.
+// placeholder in the reply, on its card and in the chat's transcript — the command typed included, as the transcript
+// keeps it; a `/set` that sends the placeholder back keeps the value it stands for, in the chat's own layer or beneath
+// it, which the chat's servers still start with. Through the real pipeline, in a harness chat.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,14 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { SECRET_MARK } from "../src/services/mcp-servers.js";
+import { UNREAD_VALUE } from "../src/services/session-settings.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 
-// Credentials no reply, card or turn may ever hold in the clear.
+// Credentials no reply, card, turn, search or model request may ever hold in the clear.
 const TOKEN = `ghp_${randomBytes(12).toString("hex")}`;
 const TYPED = `ghp_${randomBytes(12).toString("hex")}`;
 const BEARER = `Bearer lin_${randomBytes(12).toString("hex")}`;
 const LICENCE = `lic-${randomBytes(12).toString("hex")}`;
-const SECRETS = [TOKEN, TYPED, BEARER, LICENCE];
+const TYPED_LICENCE = `lic-${randomBytes(12).toString("hex")}`;
+const SECRETS = [TOKEN, TYPED, BEARER, LICENCE, TYPED_LICENCE];
 /** Which of the credentials `x` holds, written as JSON. @param {unknown} x */
 const leaks = (x) => SECRETS.filter((s) => JSON.stringify(x ?? null).includes(s));
 
@@ -67,6 +70,10 @@ describe("/set, /unset and /settings keep a server's credentials (HS-D8)", () =>
   const archive = () => /** @type {any} */ (shim.app.memory.archive);
   /** The chat's own layer as each test starts: its MCP server and its language server, with their keys. */
   const fresh = () => assert.deepEqual(shim.app.memory.patchSessionSettings(id, { patch: { plugins: { mcp: [github] }, lsp: { servers: [zls] } } }).errors, []);
+  /** The person's message of each turn the transcript keeps past the first `from`, as the archive holds it. @param {number} from */
+  const typedSince = (from) => archive().turnBodies(id, { after: from }).map((/** @type {any} */ t) => t.user?.content);
+  /** What a search of the chat's words finds of each credential: recall quotes what it finds to a model. */
+  const found = () => SECRETS.flatMap((s) => archive().searchInputs(s));
 
   // (fails before: yes — `/settings`'s reply held the chat's MCP key, the defaults' bearer and the language server's
   // licence key in plain; its card's rows carried the same values)
@@ -118,7 +125,7 @@ describe("/set, /unset and /settings keep a server's credentials (HS-D8)", () =>
 
   // (fails before: yes — /settings showed the chat's key in plain, so what it showed held no placeholder to send back;
   // the write's own restore, the one writer's `applyPatch`, kept a placeholder's value already)
-  test("a /set that sends back what /settings showed keeps the kept credentials, which the chat's servers start with; a placeholder nothing stands behind is refused and nothing is written", async () => {
+  test("a /set that sends back what /settings showed keeps the kept credentials, which the chat's servers start with", async () => {
     fresh();
     const mcp = JSON.parse(/^- layers: session (.*) · project — · global /m.exec((await said("/settings plugins.mcp")).text)?.[1] || "null");
     assert.deepEqual(mcp, [{ ...github, env: { GITHUB_TOKEN: SECRET_MARK, LOG_LEVEL: "info" } }], "the chat's own list, as /settings showed it");
@@ -131,11 +138,85 @@ describe("/set, /unset and /settings keep a server's credentials (HS-D8)", () =>
     await said(`/set lsp.servers ${JSON.stringify([{ ...lsp[0], args: ["--stdio"] }])}`);
     assert.deepEqual(archive().chainSettings(id).lsp.servers, [{ ...zls, args: ["--stdio"] }]);
     assert.equal(effective().lsp.servers[0].settings.zls.licenceKey, LICENCE, "the language server starts with it");
-    // The defaults' server, its bearer the placeholder, written as the chat's own: no value of the chat's stands behind it.
+  });
+
+  // (fails before: yes — the write restored a placeholder from the chat's own layer alone, so the defaults' server
+  // written as the chat's own was refused: "the value of the header Authorization is hidden and none is kept")
+  test("a /set of a server the chat has from your defaults, its credential the placeholder, keeps the one kept for that server; a placeholder of a server no layer keeps one for is refused and nothing is written", async () => {
+    fresh();
+    const shown = JSON.parse(/^- layers: session .* · project — · global (.*) · default /m.exec((await said("/settings plugins.mcp")).text)?.[1] || "null");
     const linearShown = { ...linear, headers: { Authorization: SECRET_MARK, Accept: "application/json" } };
-    const refused = await said(`/set plugins.mcp ${JSON.stringify([linearShown])}`);
-    assert.equal(refused.text, 'Memory command failed: "plugins.mcp" server linear: the value of the header Authorization is hidden and none is kept to stand for it — type its value');
-    assert.deepEqual(archive().chainSettings(id).plugins.mcp, [{ ...github, env: { GITHUB_TOKEN: TOKEN, LOG_LEVEL: "debug" } }], "nothing written");
-    assert.equal(effective().plugins.mcp.find((/** @type {any} */ s) => s.name === "linear").headers.Authorization, BEARER, "the defaults' server keeps its own");
+    assert.deepEqual(shown, [linearShown], "the defaults' list, as /settings showed it");
+    const set = await said(`/set plugins.mcp ${JSON.stringify(shown)}`);
+    assert.match(set.text, /^`plugins\.mcp` is \[.*"Authorization":"__SECRET__".*\] for this session/);
+    assert.deepEqual(archive().chainSettings(id).plugins.mcp, [linear], "the chat's own, with the bearer your defaults keep for it");
+    assert.equal(effective().plugins.mcp.find((/** @type {any} */ s) => s.name === "linear").headers.Authorization, BEARER, "the server starts with it");
+    // A server of another name finds nothing kept for it: the defaults' bearer is linear's alone.
+    const jira = { name: "jira", url: "https://127.0.0.1:9/jira", headers: { Authorization: SECRET_MARK } };
+    const refused = await said(`/set plugins.mcp ${JSON.stringify([linearShown, jira])}`);
+    assert.equal(refused.text, 'Memory command failed: "plugins.mcp" server jira: the value of the header Authorization is hidden and none is kept to stand for it — type its value');
+    assert.deepEqual(archive().chainSettings(id).plugins.mcp, [linear], "nothing written");
+    assert.deepEqual([leaks(set.text), leaks(set.rec), leaks(refused.text), leaks(refused.rec)], [[], [], [], []]);
+  });
+
+  // (fails before: yes — the transcript kept each `/set` as typed: the MCP server's key and the language server's licence
+  // keys stood in the archived command turns, and a search of the chat's words found them. The next turn's model
+  // request held none before either: command turns are left out of every model request, `modelTurnsOf`)
+  test("a /set of an MCP server's or a language server's key is archived with each key the placeholder, which no search finds and no model request of the next turn holds; the servers start with the keys; another setting's /set is archived as typed", async () => {
+    fresh();
+    const from = archive().getTurns(id).length;
+    const mcp = [{ ...github, env: { GITHUB_TOKEN: TYPED, LOG_LEVEL: "info" } }];
+    const lsp = [{ ...zls, initializationOptions: { licenceKey: TYPED_LICENCE, plain: "x" } }];
+    const setMcp = await said(`/set plugins.mcp ${JSON.stringify(mcp)}`);
+    const setLsp = await said(`/set lsp.servers ${JSON.stringify(lsp)}`);
+    await said("/set model.maxTokens 4,096");
+    assert.deepEqual([leaks(setMcp.text), leaks(setMcp.rec), leaks(setLsp.text), leaks(setLsp.rec)], [[], [], [], []]);
+    assert.deepEqual(found(), [], "a search of the chat's words");
+    assert.deepEqual(typedSince(from), [
+      `/set plugins.mcp ${JSON.stringify([{ ...github, env: { GITHUB_TOKEN: SECRET_MARK, LOG_LEVEL: "info" } }])}`,
+      `/set lsp.servers ${JSON.stringify([{ ...zls, initializationOptions: { licenceKey: SECRET_MARK, plain: "x" }, settings: { zls: { licenceKey: SECRET_MARK, style: "on" } } }])}`,
+      "/set model.maxTokens 4,096",
+    ]);
+    assert.equal(effective().plugins.mcp.find((/** @type {any} */ s) => s.name === "github").env.GITHUB_TOKEN, TYPED, "the MCP server starts with the key typed");
+    assert.equal(effective().lsp.servers[0].initializationOptions.licenceKey, TYPED_LICENCE, "the language server too");
+    up.reset();
+    const next = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: "Which servers does this chat have?", stream: false } });
+    assert.equal(next.status, 200, await next.clone().text());
+    assert.ok(up.received.some((c) => c.kind === "anthropic"), "the next turn asked the model");
+    assert.deepEqual(leaks(up.received.map((c) => c.body)), [], "the next turn's model requests");
+  });
+
+  // (fails before: yes — the refusal said what was typed back (`you typed "ghp_…"`), and the transcript kept each command
+  // as typed, the key in it, a value typed on over two lines whole)
+  test("a /set of an MCP server or a language server its setting does not take is refused without saying what was typed, archived with its value in words, and writes nothing; another setting's refusal says what was typed", async () => {
+    fresh();
+    const was = archive().chainSettings(id);
+    const from = archive().getTurns(id).length;
+    const refusals = [];
+    for (const words of [
+      `/set plugins.mcp ${TYPED}`,
+      `/set plugins.mcp [{"name":"github","command":"x","env":{"GITHUB_TOKEN":"${TYPED}"}`,
+      `/set plugins.mcp [{"name":"github","env":{"GITHUB_TOKEN":"${TYPED}"}}]`,
+      `/set lsp.servers [{"name":"zls","command":"x",\n"extensionToLanguage":{".zig":"zig"},"initializationOptions":{"licenceKey":"${TYPED_LICENCE}"}}]`,
+    ]) {
+      const { text, rec } = await said(words);
+      assert.deepEqual([leaks(text), leaks(rec)], [[], []], `${words}: its reply\n${text}`);
+      refusals.push(text);
+    }
+    assert.match(refusals[0], /^plugins\.mcp takes a JSON list, e\.g\. .* \(what you typed is not one, and is not said back: a server's credentials may be in it\)\. For example: /);
+    assert.match(refusals[1], /\(what you typed is not one, and is not said back/);
+    assert.equal(refusals[2], 'Memory command failed: "plugins.mcp[0]" needs a command (stdio) or an http(s) url (streamable HTTP)');
+    assert.match(refusals[3], /^lsp\.servers takes a JSON list, e\.g\. .* \(what you typed is not one, and is not said back/);
+    const other = await said("/set model.maxTokens lots");
+    assert.match(other.text, /^model\.maxTokens takes a whole number of at least 1 \(you typed "lots"\)\./);
+    assert.deepEqual(found(), [], "a search of the chat's words");
+    assert.deepEqual(typedSince(from), [
+      `/set plugins.mcp ${UNREAD_VALUE}`,
+      `/set plugins.mcp ${UNREAD_VALUE}`,
+      `/set plugins.mcp ${UNREAD_VALUE}`,
+      `/set lsp.servers ${UNREAD_VALUE}`,
+      "/set model.maxTokens lots",
+    ]);
+    assert.deepEqual(archive().chainSettings(id), was, "nothing written");
   });
 });
