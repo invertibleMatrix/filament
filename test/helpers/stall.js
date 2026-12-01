@@ -30,10 +30,12 @@ function leftOpen(before, now) {
 
 /**
  * The file's timers that may still run, each with its delay and where it was made: those fired or cleared are let go
- * of as more are made (`room`). @type {Map<NodeJS.Timeout, { ms: number, repeats: boolean, made: Error }>}
+ * of as more are made (`room`). Each is held weakly, and where it was made as text: a fired timer still holds what its
+ * callback does, and a file that measures its heap (turn-freed.test.js) would read what this held as its own.
+ * @type {Map<WeakRef<NodeJS.Timeout>, { ms: number, repeats: boolean, stack: string }>}
  */
 const made = new Map();
-/** How many timers `made` holds before the fired and cleared are let go of. */
+/** How many timers `made` holds before the fired, cleared and collected are let go of. */
 let room = 256;
 /** Whether a timer has fired for good, or was cleared: Node's own mark, which it has no public word for. @param {any} timer */
 const over = (timer) => timer._destroyed === true;
@@ -46,9 +48,12 @@ function keptBy(make, repeats) {
   /** @this {any} @param {any[]} a */
   const own = function (...a) {
     const timer = make.apply(this, a);
-    made.set(timer, { ms: Number(a[1]) || 0, repeats, made: new Error() });
+    made.set(new WeakRef(timer), { ms: Number(a[1]) || 0, repeats, stack: String(new Error().stack) });
     if (made.size > room) {
-      for (const t of made.keys()) if (over(t)) made.delete(t);
+      for (const r of made.keys()) {
+        const t = r.deref();
+        if (!t || over(t)) made.delete(r);
+      }
       room = Math.max(256, made.size * 2);
     }
     return timer;
@@ -63,10 +68,10 @@ const placeOf = (frame) => /\(([^()]*)\)$/.exec(frame)?.[1] ?? frame;
 
 /**
  * Where a timer was made: the frames of its stack outside Node's own and this file, three at most, each place's file
- * from the project's folder — "connectStdio (src\adapters\tools\mcp-client.js:334:15) ← …". @param {Error} e
+ * from the project's folder — "connectStdio (src\adapters\tools\mcp-client.js:334:15) ← …". @param {string} stack
  */
-function madeAt(e) {
-  const frames = String(e.stack)
+function madeAt(stack) {
+  const frames = stack
     .split("\n")
     .slice(1)
     .map((l) => l.trim().replace(/^at /, ""))
@@ -84,8 +89,11 @@ function madeAt(e) {
 
 /** The file's timers that hold its process, a line each: its delay and where it was made. @returns {string[]} */
 function heldBy() {
-  const held = [...made].filter(([t]) => !over(t) && t.hasRef());
-  const lines = held.slice(0, 8).map(([, w]) => `${w.repeats ? "an interval" : "a timer"} of ${w.ms} ms, made at ${madeAt(w.made)}`);
+  const held = [...made].filter(([r]) => {
+    const t = r.deref();
+    return t && !over(t) && t.hasRef();
+  });
+  const lines = held.slice(0, 8).map(([, w]) => `${w.repeats ? "an interval" : "a timer"} of ${w.ms} ms, made at ${madeAt(w.stack)}`);
   if (held.length > 8) lines.push(`and ${held.length - 8} more`);
   return lines;
 }
