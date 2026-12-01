@@ -248,6 +248,69 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
       }
     }
   ],
+  "github-copilot-cli": [
+    {
+      "version": "1.0.114",
+      "limits": {
+        "names": {
+          "max": 64,
+          "prefix": "<server>-",
+          "past": "cut",
+          "chars": {
+            ".": "changed",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": null,
+          "deferredMax": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "schema": {
+          "drops": [
+            "format",
+            "pattern",
+            "minimum",
+            "maximum",
+            "minItems",
+            "uniqueItems"
+          ],
+          "wholeUpTo": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "deferral": {
+          "via": "tool_search",
+          "whole": true
+        },
+        "budget": null,
+        "results": {
+          "wholeUpTo": 20313,
+          "past": "saved to a file",
+          "liftedBy": [
+            "threshold",
+            "thresholdAndMax"
+          ]
+        },
+        "binary": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "inline",
+          "blob": "dropped"
+        },
+        "calls": {
+          "silentMs": 180000,
+          "progressMs": null,
+          "asksProgress": true,
+          "progressHolds": true,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
+    }
+  ],
   "grok-build": [
     {
       "version": "1.0.96",

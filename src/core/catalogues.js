@@ -491,6 +491,11 @@ export const PROBED_AGENTS = Object.freeze([
     // No question tool of its own, so Filament's ask is served it.
     servedAsk: true,
   },
+  {
+    // GitHub Copilot CLI, probed offline on 1.0.114: its tool limits alone (scripts/parity-probe.mjs `COPILOT`).
+    id: "github-copilot-cli",
+    program: "copilot",
+  },
 ]);
 
 /**
@@ -752,13 +757,17 @@ function folderVars(u) {
  * program's), and whether such a refusal ends it as ACP's `cancelled` (`refusalCancelsTurn`, the same program's), and
  * the version from which its session runs an added folder's hooks before its tool calls (`toolHooksFrom`, the same
  * program's), and whether its sessions take Filament's plugin whose hook asks before every call (`askPlugin`) — an
- * agent over ACP that the catalogue knows, by its command.
+ * agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
+ * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
  * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean }}
  */
 export function confirmedOf(u) {
-  const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
+  const acp = (u?.type || "acp") === "acp";
+  const known = acp ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
   const now = known && currentAgent(u);
+  /** A registry agent probed, where the catalogue knows none. */
+  const probed = acp && !known ? currentAgent(u) : null;
   return {
     cancelKeepsWork: known?.cancelKeepsWork === true,
     thinkingDisplayFrom: known?.thinkingDisplayFrom || null,
@@ -768,7 +777,7 @@ export function confirmedOf(u) {
     promptSteersFrom: (now && now.promptSteersFrom) || null,
     googleQuotaFrom: (now && now.googleQuotaFrom) || null,
     // Only the program its probes ran: a former program's versions are another program's numbers.
-    toolLimitsOf: now ? now.id : null,
+    toolLimitsOf: (now || probed)?.id || null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,
     refusalCancelsTurn: !!now && now.refusalCancelsTurn === true,
     toolHooksFrom: (now && now.toolHooksFrom) || null,

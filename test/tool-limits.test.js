@@ -5,6 +5,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { confirmedOf } from "../src/core/catalogues.js";
 import { limitsKey, limitsNamed, toolLimitsAt, toolLimitsOf } from "../src/core/tool-limits.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 import { probedTable, tableSource, TABLE_FILE } from "../scripts/tool-limits.mjs";
@@ -87,8 +88,24 @@ describe("the table Filament ships", () => {
     assert.equal(readFileSync(TABLE_FILE, "utf8").replace(/\r\n/g, "\n"), tableSource(probedTable()), "run node scripts/tool-limits.mjs --write");
     assert.deepEqual(PROBED_TOOL_LIMITS, probedTable());
   });
-  test("holds Claude Code, Codex and Antigravity, each as probed", () => {
-    for (const agent of ["claude-code", "codex", "antigravity-acp"]) assert.ok(PROBED_TOOL_LIMITS[agent]?.length, `${agent} was probed`);
+  // (fails before: yes — Grok Build's and Copilot CLI's limits were never probed: s6 g-probe-others)
+  test("holds Claude Code, Codex, Antigravity, Grok Build and Copilot CLI, each as probed", () => {
+    for (const agent of ["claude-code", "codex", "antigravity-acp", "grok-build", "github-copilot-cli"]) assert.ok(PROBED_TOOL_LIMITS[agent]?.length, `${agent} was probed`);
+  });
+});
+
+describe("whose tool limits act", () => {
+  // (fails before: yes — only an agent the catalogue knows had its probed limits read: Copilot CLI, a registry agent
+  // probed, reached Filament as one no probe had measured)
+  test("an agent the catalogue knows, by its command; a registry agent probed, by its program wherever Filament installed it; none for one never probed or not over ACP", () => {
+    /** @param {string} command @param {string} [type] */
+    const of = (command, type = "acp") => confirmedOf({ type, acp: { command } }).toolLimitsOf;
+    assert.equal(of("grok"), "grok-build");
+    assert.equal(of(["C:", "Users", "x", "AppData", "Roaming", "Filament", "agents", "installed", "github-copilot-cli", "1.0.114", "copilot.cmd"].join("\\")), "github-copilot-cli");
+    assert.equal(of("/home/x/.config/filament/agents/installed/github-copilot-cli/1.0.114/copilot"), "github-copilot-cli");
+    assert.ok(toolLimitsAt("github-copilot-cli", "1.0.114"), "and its record's limits are there to act on");
+    assert.equal(of("some-agent"), null);
+    assert.equal(of("copilot", "openai"), null);
   });
 });
 

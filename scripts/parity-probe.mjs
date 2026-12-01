@@ -25,13 +25,14 @@ import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync, existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
 import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
+import { createInstalls } from "../src/adapters/agents/installs.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
 import { CodexProcess } from "../src/adapters/agents/codex/app-server.js";
 import { CODEX_HELD_FOR, CODEX_HOLDS, CODEX_UPFRONT } from "../src/adapters/agents/codex/bridge.js";
@@ -67,13 +68,14 @@ const say = (line) => process.stderr.write(`parity-probe: ${line}\n`);
 /**
  * @typedef {{ value: unknown, probe: string, seen?: string, at?: string }} Trait
  * @typedef {{ kind?: "acp" | "codex", command: string, args: string[], model: RegExp, mode?: string, homeVar?: string, env?: Record<string, string>,
- *   acpOnly?: boolean, ownHome?: boolean, standIn?: boolean }} AgentSpec
+ *   acpOnly?: boolean, ownHome?: boolean, standIn?: (agent: AgentSpec, o: OpenOptions) => Promise<Session>, version?: (agent: AgentSpec) => string }} AgentSpec
  * `ownHome`: its program reads the person's own settings from their home folder by no variable of its own (Cursor's CLI
  * its hooks from ~/.cursor/hooks.json and Claude Code's ~/.claude/settings.json, its servers, rules and permissions from
  * ~/.cursor), so its probes run with the home folder (USERPROFILE, HOME) at one of the probe's own, where its sign-in
  * carries there: a probe measures the agent, not this machine's settings.
- * `standIn`: every session of it runs on a stand-in for its model's API and a home of the probe's own (Grok Build's,
- * `grokOpen`), the version's session too: nothing of the person's sign-in, settings or plan reaches it.
+ * `standIn`: the opener of every session of it, the version's too, each on a stand-in for its model's API and in a home
+ * of the probe's own (Grok Build's `grokOpen`, Copilot CLI's `copilotOpen`): nothing of the person's sign-in, settings or
+ * plan reaches it. `version`: its version, where its initialize names none and its program says it only as it runs.
  */
 
 /** Filament's own copy of Antigravity's program (it is never on PATH: Filament downloads it), its newest version. */
@@ -86,6 +88,15 @@ function agyProgram() {
 }
 
 /**
+ * The command Filament starts a registry agent it installed by (`id`), as the agent's install receipt in Filament's
+ * data folder names it (installs.js `receipt`, its command checked to be inside Filament's folder); `fallback`, found
+ * on the PATH, where Filament installed none. @param {string} id @param {string} fallback
+ */
+function installedCommand(id, fallback) {
+  return createInstalls({ dir: join(appDataDir(), "agents", "installed") }).receipt(id)?.command || fallback;
+}
+
+/**
  * The agent's version as its program says it (`--version`, its first line), where its initialize names none (Cursor's
  * CLI): kept as a file's name, so anything but letters, digits, `.`, `_` and `-` is `_`. "unknown" where it says none.
  * @param {AgentSpec} agent
@@ -93,20 +104,14 @@ function agyProgram() {
 function programVersion(agent) {
   // A program run only as ACP's agent (Antigravity: outside `acp` agy updates itself over Filament's copy) says none.
   if (agent.acpOnly) return "unknown";
-  // One of `standIn`'s runs the copy its sessions ran (none before they did), in a home of the probe's own; its line
-  // names the program before the version (Grok Build's "grok 1.0.96 (<build>)"), so its version is the number in it.
-  if (agent.standIn && !grokCopy) return "unknown";
-  const home = agent.standIn ? scratch({}, "filament-parity-grok-home-") : null;
+  if (agent.version) return agent.version(agent).replace(/[^\w.-]/g, "_");
   try {
     // Started as Filament starts it: Cursor's installer's own node on Windows, an npm shim's script with a node.
-    const run = resolveAgentCommand(home ? String(grokCopy) : agent.command, ["--version"]);
-    const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 30_000, env: { ...envOf(agent), ...(home ? grokEnv(home) : {}) }, windowsHide: true });
-    const line = out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "unknown";
-    return ((home && /\d+(?:\.\d+)+/.exec(line)?.[0]) || line).replace(/[^\w.-]/g, "_");
+    const run = resolveAgentCommand(agent.command, ["--version"]);
+    const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 30_000, env: envOf(agent), windowsHide: true });
+    return (out.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "unknown").replace(/[^\w.-]/g, "_");
   } catch {
     return "unknown";
-  } finally {
-    if (home) drop(home);
   }
 }
 
@@ -124,7 +129,13 @@ const AGENTS = {
   cursor: { command: "agent", args: ["acp"], model: /^(auto|composer[^ ]*|.*mini.*)$/i, mode: "agent", ownHome: true },
   "antigravity-acp": { command: agyProgram(), args: ["acp", "--app-data-dir", "antigravity-acp"], model: /flash/i, env: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" }, acpOnly: true },
   // Every session of it on a stand-in for xAI's API (`grokOpen`), never on the person's sign-in, its updater off.
-  "grok-build": { command: "grok", args: ["agent"], model: /grok/i, env: { GROK_AUTO_UPDATE: "0" }, standIn: true },
+  "grok-build": { command: "grok", args: ["agent"], model: /grok/i, env: { GROK_AUTO_UPDATE: "0" }, standIn: grokOpen, version: grokVersion },
+  // Filament's own install of it, a registry agent (its receipt's command), every session of it on a stand-in for
+  // OpenAI's API as its own provider (`copilotOpen`), never on the person's sign-in.
+  "github-copilot-cli": { command: installedCommand("github-copilot-cli", "copilot"), args: ["--acp"], model: /gpt/i, standIn: copilotOpen },
+  // Filament's own install of it, a registry agent, every session of it on a stand-in for Z.AI's API (`glmOpen`), never
+  // on the person's key. As an upstream (`--upstream`), it runs as Filament's configuration starts it.
+  "glm-acp-agent": { command: installedCommand("glm-acp-agent", "glm-acp-agent"), args: [], model: /flash/i, standIn: glmOpen },
 };
 
 /** The pattern of an agent's cheapest model where no spec here names the agent: its fast or small one, else its default. */
@@ -148,7 +159,9 @@ function agentOfUpstream(id, dataDir) {
   const lost = unreadable.filter((where) => where.startsWith(`upstreams.${id}.`));
   if (lost.length) throw new Error(`upstream ${id}'s sealed values cannot be opened with ${dataDir}'s key: ${lost.join(", ")}`);
   const env = u.acp.env && typeof u.acp.env === "object" ? Object.fromEntries(Object.entries(u.acp.env).map(([k, v]) => [k, String(v ?? "")])) : {};
-  return { ...(AGENTS[id] || { model: CHEAP_MODEL }), command: u.acp.command, args: (Array.isArray(u.acp.args) ? u.acp.args : []).map(String), env };
+  // Started as configured: never on a stand-in of the probe's own (`standIn`), whose opener sets its program and model.
+  const { standIn: _standIn, version: _version, ...spec } = AGENTS[id] || { model: CHEAP_MODEL };
+  return { ...spec, command: u.acp.command, args: (Array.isArray(u.acp.args) ? u.acp.args : []).map(String), env };
 }
 
 /** The instruction files the files probe lays out, each with the marker the model is asked to find. */
@@ -335,7 +348,7 @@ const ended = (proc) =>
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : agent.standIn ? grokOpen(agent, o) : openAcp(agent, o));
+const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : agent.standIn ? agent.standIn(agent, o) : openAcp(agent, o));
 
 /**
  * Codex's app-server (src/adapters/agents/codex): a thread that asks before it writes, approvals answered from
@@ -2123,13 +2136,20 @@ function limitsShape(decls, probe) {
  */
 const limitsServer = (bulk = 0, chars = 500, { only = false, props = 0 } = {}) => ({
   ...probeServer(""),
-  env: [
-    { name: "PROBE_MCP_LIMITS", value: "1" },
-    { name: "PROBE_MCP_BULK", value: String(bulk) },
-    { name: "PROBE_MCP_BULK_CHARS", value: String(chars) },
-    { name: "PROBE_MCP_BULK_ONLY", value: only ? "1" : "0" },
-    { name: "PROBE_MCP_BULK_PROPS", value: String(props) },
-  ],
+  env: Object.entries(limitsEnv(bulk, chars, { only, props })).map(([name, value]) => ({ name, value })),
+});
+
+/**
+ * The variables of the probe server in its limits mode, `bulk` more tools of `chars` characters each, their schema
+ * `props` properties more, those alone where `only`. @param {number} [bulk] @param {number} [chars]
+ * @param {{ only?: boolean, props?: number }} [o] @returns {Record<string, string>}
+ */
+const limitsEnv = (bulk = 0, chars = 500, { only = false, props = 0 } = {}) => ({
+  PROBE_MCP_LIMITS: "1",
+  PROBE_MCP_BULK: String(bulk),
+  PROBE_MCP_BULK_CHARS: String(chars),
+  PROBE_MCP_BULK_ONLY: only ? "1" : "0",
+  PROBE_MCP_BULK_PROPS: String(props),
 });
 
 /** The long description as the probe server serves it. */
@@ -2405,12 +2425,12 @@ const SLOW_MARGIN_MS = 180_000;
 
 /**
  * The probe server in its limits mode over streamable HTTP, as Filament's MCP door speaks to an agent (parity-probe-mcp.mjs
- * PROBE_MCP_HTTP), on a port of this machine's: its address, what befell each slow call (its events file, in `dir`),
- * its stop. @param {string} dir
+ * PROBE_MCP_HTTP), on a port of this machine's, `env` its limits mode's variables (`limitsEnv`): its address, what
+ * befell each slow call (its events file, in `dir`), its stop. @param {string} dir @param {Record<string, string>} [env]
  */
-async function httpProbe(dir) {
+async function httpProbe(dir, env = limitsEnv()) {
   const file = join(dir, "probe-events.jsonl");
-  const proc = spawn(process.execPath, [PROBE_MCP], { env: { ...process.env, PROBE_MCP_LIMITS: "1", PROBE_MCP_HTTP: "1", PROBE_MCP_EVENTS: file }, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  const proc = spawn(process.execPath, [PROBE_MCP], { env: { ...process.env, ...env, PROBE_MCP_HTTP: "1", PROBE_MCP_EVENTS: file }, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   /** @type {number} */
   const port = await new Promise((resolve, reject) => {
     let out = "";
@@ -5217,15 +5237,17 @@ async function filesProbe(agent) {
 const XAI_STAND_IN_MODEL = "grok-4.6";
 
 /**
- * A stand-in on this machine for xAI's API, which Grok Build calls where its command line names one
- * (`--xai-api-base-url`, read on 1.0.96): its models listed (GET …/models), each Responses request kept whole with the
- * moment it came and answered with the output items `reply` gives — a call (`standInCalls`) or words (`standInSays`) —,
- * streamed whole as the API streams them: Grok reads each event's response whole, and refuses a stream of finished
- * items alone ("missing field `created_at`"). A request that offers its model none of its tools (a title's) is answered
- * "ok" without `reply`. No model is called, nothing of the person's plan spent.
+ * A stand-in on this machine for a Responses API: xAI's, which Grok Build calls where its command line names one
+ * (`--xai-api-base-url`, read on 1.0.96), and OpenAI's, which Copilot CLI calls as its own provider
+ * (COPILOT_PROVIDER_BASE_URL, read on 1.0.114). `model` listed (GET …/models), each Responses request kept whole with
+ * the moment it came and answered with the output items `reply` gives — a call (`standInCalls`) or words
+ * (`standInSays`) —, streamed whole as the API streams them: Grok reads each event's response whole, and refuses a
+ * stream of finished items alone ("missing field `created_at`"). A request that offers its model none of its tools (a
+ * title's) is answered "ok" without `reply`. No model is called, nothing of the person's plan spent.
  * @param {(body: any, n: number) => any[] | Promise<any[]>} reply  the answer to the `n`th request
+ * @param {string} [model]
  */
-async function xaiStandIn(reply) {
+async function responsesStandIn(reply, model = XAI_STAND_IN_MODEL) {
   /** @type {any[]} */
   const requests = [];
   /** @type {number[]} */
@@ -5236,7 +5258,7 @@ async function xaiStandIn(reply) {
     req.on("end", async () => {
       if (req.method === "GET" && /\/models$/.test(String(req.url))) {
         res.writeHead(200, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ object: "list", data: [{ id: XAI_STAND_IN_MODEL, object: "model", owned_by: "xai" }] }));
+        return res.end(JSON.stringify({ object: "list", data: [{ id: model, object: "model", owned_by: "probe" }] }));
       }
       if (req.method !== "POST" || !/\/responses$/.test(String(req.url))) {
         res.writeHead(404);
@@ -5262,7 +5284,7 @@ async function xaiStandIn(reply) {
       res.writeHead(200, { "content-type": "text/event-stream" });
       let seq = 0;
       const event = (/** @type {string} */ type, /** @type {Record<string, unknown>} */ o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o, sequence_number: seq++ })}\n\n`);
-      const response = { id: `resp_probe_${n}`, object: "response", created_at: Math.floor(Date.now() / 1000), model: String(body?.model || XAI_STAND_IN_MODEL), status: "in_progress", output: [] };
+      const response = { id: `resp_probe_${n}`, object: "response", created_at: Math.floor(Date.now() / 1000), model: String(body?.model || model), status: "in_progress", output: [] };
       event("response.created", { response });
       event("response.in_progress", { response });
       /** Each item as it ends: a message's words a part of the API's own. */
@@ -5292,6 +5314,73 @@ async function xaiStandIn(reply) {
   return { base: `http://127.0.0.1:${port}/v1`, requests, times, close: () => server.close() };
 }
 
+/**
+ * A stand-in on this machine for a Chat Completions API: Z.AI's, which GLM Agent calls where ACP_GLM_BASE_URL names
+ * one (read on 1.17.1). `model` listed (GET …/models), each request (POST …/chat/completions) kept whole with the moment
+ * it came and answered with the items `reply` gives, as `responsesStandIn` takes them — calls (`standInCalls`) or words
+ * (`standInSays`) —, streamed as the API streams its reply: the message's role and words, each call's id and name then
+ * its arguments, why it ended, its usage. A request that offers its model none of its tools (a title's) is answered
+ * "ok" without `reply`. No model is called, nothing of the person's plan spent.
+ * @param {(body: any, n: number) => any[] | Promise<any[]>} reply @param {string} model
+ */
+async function chatStandIn(reply, model) {
+  /** @type {any[]} */
+  const requests = [];
+  /** @type {number[]} */
+  const times = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", async () => {
+      if (req.method === "GET" && /\/models$/.test(String(req.url))) {
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({ object: "list", data: [{ id: model, object: "model", owned_by: "probe" }] }));
+      }
+      if (req.method !== "POST" || !/\/chat\/completions$/.test(String(req.url))) {
+        res.writeHead(404);
+        return res.end();
+      }
+      /** @type {any} */
+      let body = {};
+      try {
+        body = JSON.parse(raw);
+      } catch {}
+      requests.push(body);
+      times.push(Date.now());
+      const n = requests.length;
+      /** @type {any[]} */
+      let items;
+      try {
+        items = (Array.isArray(body?.tools) ? body.tools.length : 0) > 1 ? await reply(body, n) : [standInSays("ok", n)];
+      } catch (/** @type {any} */ e) {
+        // The probe's own fault ends the turn as the model's words, and is said.
+        say(`the stand-in could not answer request ${n}: ${e?.message || e}`);
+        items = [standInSays("ok", n)];
+      }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const head = { id: `chatcmpl_probe_${n}`, object: "chat.completion.chunk", created: Math.floor(Date.now() / 1000), model: String(body?.model || model) };
+      const chunk = (/** @type {any} */ delta, /** @type {string | null} */ finish = null) => res.write(`data: ${JSON.stringify({ ...head, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
+      const calls = items.filter((i) => i.type === "function_call");
+      const words = items
+        .filter((i) => i.type === "message")
+        .flatMap((m) => m.content.map((/** @type {any} */ c) => String(c.text)))
+        .join("");
+      chunk({ role: "assistant", content: words });
+      calls.forEach((c, i) => {
+        chunk({ tool_calls: [{ index: i, id: c.call_id, type: "function", function: { name: c.name, arguments: "" } }] });
+        chunk({ tool_calls: [{ index: i, function: { arguments: c.arguments } }] });
+      });
+      chunk({}, calls.length ? "tool_calls" : "stop");
+      res.write(`data: ${JSON.stringify({ ...head, choices: [], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } })}\n\n`);
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+  const port = /** @type {any} */ (server.address()).port;
+  return { base: `http://127.0.0.1:${port}/v1`, requests, times, close: () => server.close() };
+}
+
 /** The stand-in model's call of a tool of its own by `name` (a function of the Responses API). @param {string} name @param {Record<string, unknown>} args @param {number} n */
 const standInCalls = (name, args, n) => ({ type: "function_call", id: `fc_probe_${n}`, call_id: `call_probe_${n}`, name, arguments: JSON.stringify(args) });
 
@@ -5308,25 +5397,20 @@ function grokEnv(home) {
 }
 
 /**
- * A session of Grok Build's (`standIn`): a copy of the program Filament starts (on the PATH, or in its installer's
- * folder, as agent-process.js finds it), so that nothing it does on its own — its updater, off besides — touches the
- * person's; in a home of the probe's own (HOME, USERPROFILE, APPDATA, LOCALAPPDATA and GROK_HOME there), with a key that
- * is none, its model the stand-in for xAI's API at `o.base`, else one of its own that answers "ok", closed with it. Its
- * folder is a repository's root (`gitRoot`).
- * @param {AgentSpec} agent @param {OpenOptions} o @returns {Promise<Session>}
+ * A session of an agent of `standIn`'s, started as `how.way` says for a home of the probe's own (a folder named after
+ * `how.home`, dropped as it closes) and its stand-in at `o.base`, else one of its own that answers "ok" (listing
+ * `how.model`, of Chat Completions where `how.chat`), closed with it. Its folder is a repository's root (`gitRoot`).
+ * @param {AgentSpec} agent @param {OpenOptions} o
+ * @param {{ model: string, home: string, chat?: boolean, way: (home: string, base: string) => { command?: string, args: string[], env: Record<string, string>, unset?: string[] } }} how
+ * @returns {Promise<Session>}
  */
-async function grokOpen(agent, o) {
+async function standInSession(agent, o, how) {
   gitRoot(o.cwd);
-  if (!grokCopy) {
-    const file = resolveAgentCommand(agent.command, []).file;
-    const copy = join(scratch({}, "filament-parity-grok-program-"), basename(file));
-    copyFileSync(file, copy);
-    grokCopy = copy;
-  }
-  const own = o.base ? null : await xaiStandIn(() => [standInSays("ok", 0)]);
-  const home = scratch({}, "filament-parity-grok-home-");
+  const own = o.base ? null : await (how.chat ? chatStandIn : responsesStandIn)(() => [standInSays("ok", 0)], how.model);
+  const home = scratch({}, how.home);
   try {
-    const s = await openAcp({ ...agent, command: grokCopy }, { ...o, args: ["--xai-api-base-url", o.base || String(own?.base), "stdio"], env: { ...grokEnv(home), ...o.env } });
+    const w = how.way(home, o.base || String(own?.base));
+    const s = await openAcp({ ...agent, command: w.command || agent.command }, { ...o, args: w.args, env: { ...w.env, ...o.env }, unset: [...(w.unset || []), ...(o.unset || [])] });
     return {
       ...s,
       close: async () => {
@@ -5346,12 +5430,56 @@ async function grokOpen(agent, o) {
 }
 
 /**
- * What came back of each of its model's calls, in a request of Grok Build's, in order: the call's id, its words, and
- * the kind of each part of it and of what Grok put beside it before the model's next item (a message's parts).
- * @typedef {Back & { id: string }} GrokBack
- * @param {any} body @returns {GrokBack[]}
+ * A session of Grok Build's (`standIn`): a copy of the program Filament starts (`grokProgram`), in a home of the
+ * probe's own (HOME, USERPROFILE, APPDATA, LOCALAPPDATA and GROK_HOME there), with a key that is none, its model the
+ * stand-in for xAI's API (`--xai-api-base-url`). @param {AgentSpec} agent @param {OpenOptions} o @returns {Promise<Session>}
  */
-function grokOutputs(body) {
+function grokOpen(agent, o) {
+  return standInSession(agent, o, { model: XAI_STAND_IN_MODEL, home: "filament-parity-grok-home-", way: (home, base) => ({ command: grokProgram(agent), args: ["--xai-api-base-url", base, "stdio"], env: grokEnv(home) }) });
+}
+
+/**
+ * The copy of Grok Build's program its sessions here run, made once a run from the one Filament starts (on the PATH,
+ * or in its installer's folder, as agent-process.js finds it), so that nothing it does on its own — its updater, off
+ * besides — touches the person's. @param {AgentSpec} agent
+ */
+function grokProgram(agent) {
+  if (!grokCopy) {
+    const file = resolveAgentCommand(agent.command, []).file;
+    const copy = join(scratch({}, "filament-parity-grok-program-"), basename(file));
+    copyFileSync(file, copy);
+    grokCopy = copy;
+  }
+  return grokCopy;
+}
+
+/**
+ * Grok Build's version, which its initialize names none of: the number in the line the copy its sessions ran says
+ * (`--version`: "grok 1.0.96 (<build>)"), run in a home of the probe's own; "unknown" before any session ran.
+ * @param {AgentSpec} agent
+ */
+function grokVersion(agent) {
+  if (!grokCopy) return "unknown";
+  const home = scratch({}, "filament-parity-grok-home-");
+  try {
+    const run = resolveAgentCommand(grokCopy, ["--version"]);
+    const out = execFileSync(run.file, run.args, { encoding: "utf8", timeout: 30_000, env: { ...envOf(agent), ...grokEnv(home) }, windowsHide: true });
+    return /\d+(?:\.\d+)+/.exec(out)?.[0] || "unknown";
+  } catch {
+    return "unknown";
+  } finally {
+    drop(home);
+  }
+}
+
+/**
+ * What came back of each of its model's calls, in a Responses request of an agent's on the stand-in, in order: the
+ * call's id, its words, and the kind of each part of it and of what the agent put beside it before the model's next item
+ * (a message's parts).
+ * @typedef {Back & { id: string }} ResponsesBack
+ * @param {any} body @returns {ResponsesBack[]}
+ */
+function responsesOutputs(body) {
   const input = Array.isArray(body?.input) ? body.input : [];
   return input.flatMap((/** @type {any} */ item, /** @type {number} */ at) => {
     if (item?.type !== "function_call_output") return [];
@@ -5365,6 +5493,35 @@ function grokOutputs(body) {
     return [
       {
         id: String(item.call_id),
+        text: parts
+          .filter((/** @type {any} */ p) => /text$/.test(String(p?.type)))
+          .map((/** @type {any} */ p) => String(p.text ?? ""))
+          .join("\n"),
+        parts: [...parts, ...beside].map((/** @type {any} */ p) => String(p?.type || "?")),
+      },
+    ];
+  });
+}
+
+/**
+ * What came back of each of its model's calls, in a Chat Completions request of an agent's on the stand-in, in order:
+ * the call's id, its words, and the kind of each part of it and of what the agent put beside it before the model's next
+ * message (a user message's parts). @param {any} body @returns {ResponsesBack[]}
+ */
+function chatOutputs(body) {
+  const messages = Array.isArray(body?.messages) ? body.messages : [];
+  return messages.flatMap((/** @type {any} */ m, /** @type {number} */ at) => {
+    if (m?.role !== "tool") return [];
+    const parts = typeof m.content === "string" ? [{ type: "text", text: m.content }] : Array.isArray(m.content) ? m.content : [];
+    /** @type {any[]} */
+    const beside = [];
+    for (const next of messages.slice(at + 1)) {
+      if (next?.role !== "user") break;
+      beside.push(...(typeof next.content === "string" ? [{ type: "text", text: next.content }] : Array.isArray(next.content) ? next.content : []));
+    }
+    return [
+      {
+        id: String(m.tool_call_id),
         text: parts
           .filter((/** @type {any} */ p) => /text$/.test(String(p?.type)))
           .map((/** @type {any} */ p) => String(p.text ?? ""))
@@ -5410,61 +5567,83 @@ const grokConnected = (body) => {
 };
 
 /**
- * One turn of Grok Build's on the stand-in, its session given `mcpServers`: its model searches its tools for the probe
- * server's (`search_tool`, as many as it lists) until its servers have connected, hands them to `found`, then calls
- * through `use_tool` what `found` and `back` say in turn — the probe server's tool and its arguments, null to end the
- * turn —, `back` hearing what came back of each. A request Grok sends again is answered as it was.
- * @param {AgentSpec} agent @param {any[]} mcpServers
- * @param {{ found: (decls: { name: string, description: string, schema: unknown }[], body: any) => { tool: string, args: Record<string, unknown> } | null,
- *   back?: (b: GrokBack, body: any) => { tool: string, args: Record<string, unknown> } | null, promptMs?: number }} o
- * @returns {Promise<{ decls: { name: string, description: string, schema: unknown }[] | null, requests: any[] }>}
+ * A server's tool as an agent's request declares it to its model. `deferred`: left to a search (defer_loading).
+ * @typedef {{ name: string, description: string, schema: unknown, deferred?: boolean }} Decl
  */
-async function grokTurn(agent, mcpServers, { found, back = () => null, promptMs }) {
-  /** @type {{ name: string, description: string, schema: unknown }[] | null} */
+/**
+ * How the stand-in's model reaches the probe server's tools in one agent's requests (`standInTurn`). `model`: the one
+ * the stand-in lists. `found`: the server's tools as its model reads them, from a request and what came back of the
+ * stand-in's last call (`waited`: whether that was its `wait`), null while they are not there (its servers still
+ * connecting). `wait`: the call that waits a moment for them. `call`: the model's call of one by its declared name.
+ * `named`: a tool's name as the agent declares it, where none was found. `serve`: the probe server with `env`
+ * (`limitsEnv`), as the agent's sessions are given it. `deferral`: how its model reaches a tool it declares none of up
+ * front (`tools.searchWhole`), from the tools found, the request they were found in, and the long description's trait.
+ * `lifts`: the ways of setting its sessions found to lift a cut of its results, by name, each its variables
+ * (`results.limitLifted`). `missing`: what is said where the tools never came. `api`: the API its model speaks, the
+ * Responses API (`responsesStandIn`) where none is named, else Chat Completions (`chatStandIn`).
+ * @typedef {{ api?: "chat", model: string, found: (body: any, last: ResponsesBack | undefined, waited: boolean) => Decl[] | null, wait: (n: number) => any,
+ *   call: (name: string, args: Record<string, unknown>, n: number) => any, named: (tool: string) => string,
+ *   serve: (env: Record<string, string>) => Promise<{ servers: any[], close: () => void }>,
+ *   deferral: (decls: Decl[], body: any, desc: any) => { value: unknown, seen: string }, lifts?: Record<string, Record<string, string>>, missing: string }} StandInWay
+ */
+
+/**
+ * One turn of an agent's on the stand-in, its session given `mcpServers` and `env` over its own variables: its model
+ * waits until the probe server's tools are there (`way`), hands them to `found`, then calls what `found` and `back` say
+ * in turn — the probe server's tool and its arguments, null to end the turn —, `back` hearing what came back of each. A
+ * request the agent sends again is answered as it was.
+ * @param {AgentSpec} agent @param {any[]} mcpServers @param {StandInWay} way
+ * @param {{ found: (decls: Decl[], body: any) => { tool: string, args: Record<string, unknown> } | null,
+ *   back?: (b: ResponsesBack, body: any) => { tool: string, args: Record<string, unknown> } | null, promptMs?: number, env?: Record<string, string> }} o
+ * @returns {Promise<{ decls: Decl[] | null, requests: any[] }>}
+ */
+async function standInTurn(agent, mcpServers, way, { found, back = () => null, promptMs, env }) {
+  /** @type {Decl[] | null} */
   let decls = null;
-  /** The stand-in's calls by their ids: a search, or a use of the probe server's tool. @type {Map<string, "search" | "use">} */
+  /** The stand-in's calls by their ids: a wait, or a use of the probe server's tool. @type {Map<string, "wait" | "use">} */
   const made = new Map();
   let answered = -1;
   /** @type {any[] | null} */
   let answer = null;
-  let searches = 0;
-  /** The model's call of the probe server's tool `c` by its name as Grok lists it, its words where none. @param {{ tool: string, args: Record<string, unknown> } | null} c @param {number} n */
+  let waits = 0;
+  /** The model's call of the probe server's tool `c` by its name as the agent declares it, its words where none. @param {{ tool: string, args: Record<string, unknown> } | null} c @param {number} n */
   const use = (c, n) => {
     if (!c) return [standInSays("PROBE-DONE", n)];
-    const decl = (decls || []).find((d) => d.name.endsWith(`__${c.tool}`));
-    const item = standInCalls("use_tool", { tool_name: decl?.name || `probe__${c.tool}`, tool_input: c.args }, n);
+    const decl = (decls || []).find((d) => d.name.endsWith(c.tool));
+    const item = way.call(decl?.name || way.named(c.tool), c.args, n);
     made.set(item.call_id, "use");
     return [item];
   };
-  const stand = await xaiStandIn(async (body, n) => {
-    const outs = grokOutputs(body);
+  const chat = way.api === "chat";
+  const stand = await (chat ? chatStandIn : responsesStandIn)(async (body, n) => {
+    const outs = chat ? chatOutputs(body) : responsesOutputs(body);
     if (outs.length === answered && answer) return answer;
     const last = outs.at(-1);
     /** @type {any[]} */
     let items;
-    if (!decls && (!last || made.get(last.id) === "search")) {
-      const got = last ? grokFound(last.text) : null;
+    if (!decls) {
+      const got = way.found(body, last, !!last && made.get(last.id) === "wait");
       if (got) {
         decls = got;
         items = use(found(got, body), n);
-      } else if (searches >= 60) items = [standInSays("PROBE-NO-SERVER", n)];
+      } else if (waits >= 60) items = [standInSays("PROBE-NO-SERVER", n)];
       else {
-        // Its servers still connecting: a moment, then the search again.
+        // Its servers still connecting: a moment, then the wait again.
         if (last) await new Promise((r) => setTimeout(r, 500));
-        searches++;
-        const item = standInCalls("search_tool", { query: "probe", limit: 255 }, n);
-        made.set(item.call_id, "search");
+        waits++;
+        const item = way.wait(n);
+        made.set(item.call_id, "wait");
         items = [item];
       }
-    } else if (decls && last && made.get(last.id) === "use") items = use(back(last, body), n);
+    } else if (last && made.get(last.id) === "use") items = use(back(last, body), n);
     else items = [standInSays("PROBE-DONE", n)];
     answered = outs.length;
     answer = items;
     return items;
-  });
+  }, way.model);
   const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
   try {
-    const s = await open(agent, { cwd, base: stand.base, mcpServers, ...(promptMs ? { promptMs } : {}) });
+    const s = await open(agent, { cwd, base: stand.base, mcpServers, ...(promptMs ? { promptMs } : {}), ...(env ? { env } : {}) });
     try {
       await s.prompt("PROBE");
     } finally {
@@ -5477,79 +5656,374 @@ async function grokTurn(agent, mcpServers, { found, back = () => null, promptMs 
   return { decls, requests: stand.requests };
 }
 
-/** Grok Build's own probes, its model the stand-in for xAI's API (`xaiStandIn`): no model called, no sign-in used. @type {Record<string, Probe>} */
-const GROK = {
-  // Offline (s6 g-probe-others): what Grok Build's own program hands its model of a server's tools and their results,
-  // read off its requests. It declares none of a server's tools up front: its model finds them with its search_tool,
-  // whose output lists each one's name, description and schema as the model reads them (`tools.names`,
-  // `tools.description`, `tools.schema`), and calls them through its use_tool, whose outputs are the results as they
-  // reach it (`limitsCalls`: the long result, the binary result whole and each kind alone, the lengths of the sweep).
-  // Then its cap on a tool's schema as search_tool lists it (`schemaSweep`), the bulk tool alone.
-  /** @returns {Promise<Record<string, Trait>>} */
-  async limits(agent) {
-    const probe = "limits";
-    const plan = limitsCalls();
-    /** @type {Record<string, Trait>} */
-    let shaped = {};
-    let connected = "";
-    /** The probe server's tools the request declared up front, beside search_tool. @type {string[]} */
-    let upFront = [];
-    const turn = await grokTurn(agent, [limitsServer()], {
+/**
+ * What an agent on the stand-in hands its model of a server's tools and their results, read off its requests (s6
+ * g-probe-others): each tool's name, description and schema as its model reads them (`limitsShape`), then the results
+ * of its calls as they reach it (`limitsCalls`: the long result, the binary result whole and each kind alone, the
+ * lengths of the sweep), how its model reaches the tools it defers (`way.deferral`), its cap on a tool's schema, the bulk
+ * tool alone (`schemaSweep`), and the long result again under each way of `way.lifts`.
+ * @param {AgentSpec} agent @param {StandInWay} way @returns {Promise<Record<string, Trait>>}
+ */
+async function standInLimits(agent, way) {
+  const probe = "limits";
+  const plan = limitsCalls();
+  /** @type {Record<string, Trait>} */
+  let shaped = {};
+  /** @type {any} */
+  let first = null;
+  const served = await way.serve(limitsEnv());
+  /** @type {{ decls: Decl[] | null, requests: any[] }} */
+  let turn;
+  try {
+    turn = await standInTurn(agent, served.servers, way, {
       found: (decls, body) => {
         shaped = limitsShape(decls, probe);
-        connected = grokConnected(body);
-        upFront = (Array.isArray(body?.tools) ? body.tools : []).map((/** @type {any} */ t) => String(t?.name || "")).filter((n) => /probe_/.test(n));
+        first = body;
         return plan.next(null);
       },
       back: (b) => plan.next({ text: b.text, parts: b.parts }),
     });
-    if (!turn.decls) throw new Error(`Grok Build's search_tool never listed the probe server's tools (${turn.requests.length} requests)`);
-    const desc = /** @type {any} */ (shaped["tools.description"]?.value);
-    /** @type {Record<string, Trait>} */
-    const out = { ...shaped, ...plan.traits(probe) };
-    out["tools.searchWhole"] = {
-      value: { deferred: !upFront.length, via: "search_tool", whole: desc?.cut === "whole", chars: desc?.chars ?? null, kept: desc?.kept ?? null, withInstructions: connected.includes("PROBE-MCP-INSTRUCTIONS") },
-      probe,
-      seen: `${upFront.length ? `declared up front: ${upFront.join(", ")}` : "none of the probe server's tools among the request's own"}; search_tool listed ${turn.decls.length}; as the server connected its model read ${JSON.stringify(connected.slice(0, 300))}`,
-    };
-    const { trait } = await schemaSweep(async (props) => {
-      const t = await grokTurn(agent, [limitsServer(1, 100, { only: true, props })], { found: () => null });
-      if (!t.decls) throw new Error(`Grok Build's search_tool never listed the probe server's tools (${t.requests.length} requests)`);
-      const d = t.decls.find((x) => x.name.endsWith("__probe_bulk_0"));
+  } finally {
+    served.close();
+  }
+  if (!turn.decls) throw new Error(`${way.missing} (${turn.requests.length} requests)`);
+  /** @type {Record<string, Trait>} */
+  const out = { ...shaped, ...plan.traits(probe) };
+  out["tools.searchWhole"] = { ...way.deferral(turn.decls, first, shaped["tools.description"]?.value), probe };
+  const { trait } = await schemaSweep(async (props) => {
+    const s = await way.serve(limitsEnv(1, 100, { only: true, props }));
+    try {
+      const t = await standInTurn(agent, s.servers, way, { found: () => null });
+      if (!t.decls) throw new Error(`${way.missing} (${t.requests.length} requests)`);
+      const d = t.decls.find((x) => x.name.endsWith("probe_bulk_0"));
       return schemaSeen(props, d ? JSON.stringify(d.schema) : null);
-    }, probe);
-    out["tools.schemaWholeUpTo"] = trait;
-    return out;
-  },
+    } finally {
+      s.close();
+    }
+  }, probe);
+  out["tools.schemaWholeUpTo"] = trait;
+  if (way.lifts) {
+    /** What came back of the long result under each way, null where it was not called. @type {Record<string, string | null>} */
+    const ways = {};
+    for (const [name, env] of Object.entries(way.lifts)) {
+      const s = await way.serve(limitsEnv());
+      try {
+        /** @type {string | null} */
+        let back = null;
+        await standInTurn(agent, s.servers, way, { found: () => ({ tool: "probe_long_result", args: {} }), back: (b) => ((back = b.text), null), env });
+        ways[name] = back;
+      } finally {
+        s.close();
+      }
+    }
+    out["results.limitLifted"] = {
+      value: Object.fromEntries(Object.entries(ways).map(([k, v]) => [k, v !== null && resultWhole(v, LONG_RESULT_CHARS)])),
+      probe,
+      seen: `the long result (${LONG_RESULT_CHARS} characters): ${Object.entries(ways)
+        .map(([k, v]) => `${k} (${Object.entries(way.lifts?.[k] || {}).map(([n, x]) => `${n}=${x}`).join(", ")}): ${v === null ? "not called" : `${v.length} back, ${JSON.stringify(unpathed(v.slice(0, 120)))}`}`)
+        .join("; ")}`,
+    };
+  }
+  return out;
+}
 
-  // Offline (s6 g-probe-others): the clocks Grok Build's own program keeps on an MCP call (`slowCalls`), each call in a
-  // session of its own on the probe server over streamable HTTP, as Filament's door is given it: its model finds the
-  // probe server's probe_slow with search_tool and calls it through use_tool, and what came back is its next request's.
-  /** @returns {Promise<Record<string, Trait>>} */
-  async slow(agent) {
-    return slowCalls(
-      async (step, url, promptMs) => {
-        /** @type {SlowBack} */
-        const got = { back: null, backAt: null };
-        const t = await grokTurn(agent, [{ type: "http", name: "probe", url, headers: [] }], {
-          found: () => ({ tool: "probe_slow", args: step }),
-          back: (b) => {
-            if (got.backAt === null) Object.assign(got, { back: b.text, backAt: Date.now() });
-            return null;
-          },
-          promptMs,
-        });
-        if (!t.decls) got.fault = "its search_tool never listed the probe server's tools";
-        return got;
+/**
+ * The clocks an agent on the stand-in keeps on an MCP call (`slowCalls`), each call in a session of its own on the probe
+ * server over streamable HTTP, as Filament's door is given it: its model finds the probe server's probe_slow as `way`
+ * says and calls it, and what came back is its next request's. @param {AgentSpec} agent @param {StandInWay} way
+ * @returns {Promise<Record<string, Trait>>}
+ */
+function standInSlow(agent, way) {
+  return slowCalls(
+    async (step, url, promptMs) => {
+      /** @type {SlowBack} */
+      const got = { back: null, backAt: null };
+      const t = await standInTurn(agent, [{ type: "http", name: "probe", url, headers: [] }], way, {
+        found: () => ({ tool: "probe_slow", args: step }),
+        back: (b) => {
+          if (got.backAt === null) Object.assign(got, { back: b.text, backAt: Date.now() });
+          return null;
+        },
+        promptMs,
+      });
+      if (!t.decls) got.fault = way.missing;
+      return got;
+    },
+    "slow",
+    "streamable HTTP",
+  );
+}
+
+/**
+ * The probe server with `env` (`limitsEnv`) over streamable HTTP (`httpProbe`), as an agent's session is given it: its
+ * entry, and its stop. @param {Record<string, string>} env
+ */
+async function httpServe(env) {
+  const dir = scratch({}, "filament-parity-mcp-");
+  try {
+    const h = await httpProbe(dir, env);
+    return {
+      servers: [{ type: "http", name: "probe", url: h.url, headers: [] }],
+      close: () => {
+        h.close();
+        drop(dir);
       },
-      "slow",
-      "streamable HTTP",
-    );
+    };
+  } catch (e) {
+    drop(dir);
+    throw e;
+  }
+}
+
+/**
+ * Grok Build's way on the stand-in (read on 1.0.96): it declares none of a server's tools up front; its model finds them
+ * with its search_tool, whose output lists each one's name, description and schema as the model reads them, searching
+ * again while its servers connect (`status: "partial"`), and calls them through its use_tool. Its servers over stdio.
+ * @type {StandInWay}
+ */
+const GROK_WAY = {
+  model: XAI_STAND_IN_MODEL,
+  found: (body, last, waited) => (last && waited ? grokFound(last.text) : null),
+  wait: (n) => standInCalls("search_tool", { query: "probe", limit: 255 }, n),
+  call: (name, args, n) => standInCalls("use_tool", { tool_name: name, tool_input: args }, n),
+  named: (tool) => `probe__${tool}`,
+  serve: async (env) => ({ servers: [{ ...probeServer(""), env: Object.entries(env).map(([name, value]) => ({ name, value })) }], close: () => {} }),
+  deferral: (decls, body, desc) => {
+    const connected = grokConnected(body);
+    /** The probe server's tools the request declared up front, beside search_tool. */
+    const upFront = (Array.isArray(body?.tools) ? body.tools : []).map((/** @type {any} */ t) => String(t?.name || "")).filter((n) => /probe_/.test(n));
+    return {
+      value: { deferred: !upFront.length, via: "search_tool", whole: desc?.cut === "whole", chars: desc?.chars ?? null, kept: desc?.kept ?? null, withInstructions: connected.includes("PROBE-MCP-INSTRUCTIONS") },
+      seen: `${upFront.length ? `declared up front: ${upFront.join(", ")}` : "none of the probe server's tools among the request's own"}; search_tool listed ${decls.length}; as the server connected its model read ${JSON.stringify(connected.slice(0, 300))}`,
+    };
   },
+  missing: "Grok Build's search_tool never listed the probe server's tools",
 };
 
+/** Grok Build's own probes, offline (s6 g-probe-others), its model the stand-in for xAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
+const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY) };
+
+/** The model Copilot CLI's own provider names on the stand-in (COPILOT_MODEL): one of OpenAI's it knows, spoken to as OpenAI is. */
+const COPILOT_STAND_IN_MODEL = "gpt-5.4";
+/** The variables naming a GitHub token, which Copilot CLI would sign in with (read on 1.0.114): none reaches it. */
+const COPILOT_TOKENS = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GITHUB_COPILOT_API_TOKEN", "COPILOT_API_TOKEN", "COPILOT_SDK_AUTH_TOKEN"];
+/** The call a stand-in model waits with while its agent's servers connect: a tool that is none, which the agent answers at once. */
+const STAND_IN_WAIT_TOOL = "probe_wait_for_servers";
+/** A proxy that is none, which whatever of an agent's would leave this machine goes to; its stand-in and servers here are reached as they are. */
+const NO_WAY_OUT = Object.freeze({ HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1,localhost" });
+
+/** A folder of `home`'s, made. @param {string} home @param {string} dir */
+const homeDir = (home, dir) => (mkdirSync(join(home, dir), { recursive: true }), join(home, dir));
+/** The variables a program finds its home, AppData and TEMP by, all in `home`, a folder of the probe's own. @param {string} home */
+function homeVars(home) {
+  const tmp = homeDir(home, "tmp");
+  return { ...homeAt(home), APPDATA: homeDir(home, "AppData/Roaming"), LOCALAPPDATA: homeDir(home, "AppData/Local"), TEMP: tmp, TMP: tmp, TMPDIR: tmp };
+}
+/**
+ * The variables of this process an agent's session starts without: each of `gone`, in any case, and each other case of
+ * a name `env` gives a value (Windows reads them as one, the person's beside the probe's). @param {Record<string, string>} env
+ * @param {string[]} gone
+ */
+function startsWithout(env, gone) {
+  const named = new Set(Object.keys(env).map((k) => k.toUpperCase()));
+  const off = new Set(gone.map((k) => k.toUpperCase()));
+  return [...new Set([...gone, ...Object.keys(process.env).filter((k) => off.has(k.toUpperCase()) || (named.has(k.toUpperCase()) && !Object.hasOwn(env, k)))])];
+}
+/** The folder Copilot CLI's program unpacks itself into (COPILOT_PKG_CACHE_HOME, some 270 MB), one a run for its sessions here; null until the first. @type {string | null} */
+let copilotPackages = null;
+
+/**
+ * The variables Copilot CLI runs with on the stand-in at `base`, in `home`, a folder of the probe's own (read offline on
+ * 1.0.114): its own provider OpenAI's Responses API there with a key that is none, pictures let through (its own
+ * provider takes words alone otherwise); offline, never updating; its home, caches, AppData and TEMP there. And none of
+ * the person's sign-ins, which it looks for even offline with a provider of its own: its keychain off
+ * (COPILOT_DISABLE_KEYTAR: it read the person's login from Windows' credential store), Windows' account broker off, the
+ * GitHub CLI's settings there and its folder off the PATH (it asks `gh auth token`, which reads the person's token from
+ * the credential store whatever its settings say), its telemetry off, and whatever would still leave this machine sent
+ * to a proxy that is none (its offline switch kept none of it home). The variables of COPILOT_TOKENS go (`copilotOpen`).
+ * @param {string} home @param {string} base @returns {Record<string, string>}
+ */
+function copilotEnv(home, base) {
+  copilotPackages ??= scratch({}, "filament-parity-copilot-packages-");
+  const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") || "PATH";
+  const gh = process.platform === "win32" ? "gh.exe" : "gh";
+  return {
+    ...homeVars(home),
+    COPILOT_HOME: homeDir(home, ".copilot"),
+    COPILOT_CACHE_HOME: homeDir(home, "cache"),
+    COPILOT_PKG_CACHE_HOME: copilotPackages,
+    COPILOT_AUTO_UPDATE: "false",
+    COPILOT_OFFLINE: "1",
+    COPILOT_PROVIDER_TYPE: "openai",
+    COPILOT_PROVIDER_WIRE_API: "responses",
+    COPILOT_PROVIDER_BASE_URL: base,
+    COPILOT_PROVIDER_API_KEY: "probe-not-a-key",
+    COPILOT_PROVIDER_VISION: "true",
+    COPILOT_MODEL: COPILOT_STAND_IN_MODEL,
+    COPILOT_DISABLE_KEYTAR: "1",
+    COPILOT_ENTRA_DISABLE_ONEAUTH: "1",
+    GH_CONFIG_DIR: homeDir(home, "gh"),
+    COPILOT_TELEMETRY_DISABLED: "1",
+    COPILOT_GITHUB_TELEMETRY_DISABLED: "1",
+    ...NO_WAY_OUT,
+    [pathKey]: String(process.env[pathKey] || "")
+      .split(delimiter)
+      .filter((d) => d && !existsSync(join(d, gh)))
+      .join(delimiter),
+  };
+}
+
+/**
+ * A session of Copilot CLI's (`standIn`): the command Filament starts it by, in a home of the probe's own
+ * (`copilotEnv`), its own provider the stand-in for OpenAI's API, without the variables of COPILOT_TOKENS.
+ * @param {AgentSpec} agent @param {OpenOptions} o @returns {Promise<Session>}
+ */
+function copilotOpen(agent, o) {
+  return standInSession(agent, o, {
+    model: COPILOT_STAND_IN_MODEL,
+    home: "filament-parity-copilot-home-",
+    way: (home, base) => {
+      const env = copilotEnv(home, base);
+      return { args: [], env, unset: startsWithout(env, COPILOT_TOKENS) };
+    },
+  });
+}
+
+/**
+ * The probe server's tools as a request of Copilot CLI's declares them (read on 1.0.114): each a function in a
+ * namespace of the server's (the Responses API's `namespace` tool), left to a search (defer_loading) beside the API's own
+ * `tool_search`; one declared up front, a function of the request's own of the server's name. Null where none is there.
+ * @param {any} body @returns {Decl[] | null}
+ */
+function copilotDecls(body) {
+  /** @param {any} t @returns {Decl} */
+  const decl = (t) => ({ name: String(t.name), description: String(t.description || ""), schema: t.parameters ?? {}, deferred: t.defer_loading === true });
+  const decls = (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) =>
+    t?.type === "namespace" && /probe/.test(String(t.name)) ? (Array.isArray(t.tools) ? t.tools : []).map(decl) : t?.type === "function" && /^probe[-_]/.test(String(t.name)) ? [decl(t)] : [],
+  );
+  return decls.length ? decls : null;
+}
+
+/**
+ * Copilot CLI's way on the stand-in (read on 1.0.114): it declares a server's tools as `copilotDecls` reads them,
+ * named `<server>-<tool>`, and runs its model's call of one by that name; while its servers connect, its model's call of
+ * a tool that is none is answered at once. Its servers over HTTP alone: it refuses one over stdio ("Rejecting
+ * non-http/sse MCP server"). Its long result's cut may be lifted by its variable for it
+ * (COPILOT_LARGE_OUTPUT_THRESHOLD_BYTES), and the one for the most it keeps besides.
+ * @type {StandInWay}
+ */
+const COPILOT_WAY = {
+  model: COPILOT_STAND_IN_MODEL,
+  found: (body) => copilotDecls(body),
+  wait: (n) => standInCalls(STAND_IN_WAIT_TOOL, {}, n),
+  call: (name, args, n) => standInCalls(name, args, n),
+  named: (tool) => `probe-${tool}`,
+  serve: httpServe,
+  deferral: (decls, body, desc) => {
+    const deferred = decls.filter((d) => d.deferred).length;
+    const search = (Array.isArray(body?.tools) ? body.tools : []).find((/** @type {any} */ t) => t?.type === "tool_search");
+    const told = JSON.stringify(body?.input ?? []);
+    const at = told.indexOf("mcp_server_id");
+    return {
+      value: {
+        deferred: !!decls.length && deferred === decls.length,
+        via: search ? "tool_search" : null,
+        whole: desc?.cut === "whole",
+        chars: desc?.chars ?? null,
+        kept: desc?.kept ?? null,
+        withInstructions: `${told}${String(body?.instructions ?? "")}`.includes("PROBE-MCP-INSTRUCTIONS"),
+      },
+      seen: `${deferred} of the probe server's ${decls.length} tools left to a search (defer_loading) beside ${search ? JSON.stringify(search) : "no tool_search"}; its model told of them as ${JSON.stringify(at < 0 ? "nothing" : told.slice(at, at + 300))}`,
+    };
+  },
+  lifts: {
+    threshold: { COPILOT_LARGE_OUTPUT_THRESHOLD_BYTES: "100000000" },
+    thresholdAndMax: { COPILOT_LARGE_OUTPUT_THRESHOLD_BYTES: "100000000", COPILOT_LARGE_OUTPUT_MAX_BYTES: "100000000" },
+  },
+  missing: "Copilot CLI's requests never declared the probe server's tools",
+};
+
+/** Copilot CLI's own probes, offline (s6 g-probe-others), its model the stand-in for OpenAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
+const COPILOT = { limits: (agent) => standInLimits(agent, COPILOT_WAY), slow: (agent) => standInSlow(agent, COPILOT_WAY) };
+
+/** The model GLM Agent's stand-in lists: its fast one of those it offers (read on 1.17.1). */
+const GLM_STAND_IN_MODEL = "glm-5.3-flash";
+
+/**
+ * The variables GLM Agent runs with on the stand-in at `base`, in `home`, a folder of the probe's own (read on 1.17.1):
+ * its API there (ACP_GLM_BASE_URL, which its quota's reading follows too) with a key that is none (Z_AI_API_KEY, over
+ * the credentials file it otherwise reads from its config folder); its home, config and state folders (XDG_CONFIG_HOME,
+ * XDG_STATE_HOME), sessions, AppData and TEMP there; and whatever of Node's would leave this machine sent to a proxy
+ * that is none (NODE_USE_ENV_PROXY). @param {string} home @param {string} base @returns {Record<string, string>}
+ */
+function glmEnv(home, base) {
+  return {
+    ...homeVars(home),
+    XDG_CONFIG_HOME: homeDir(home, ".config"),
+    XDG_STATE_HOME: homeDir(home, ".local/state"),
+    ACP_GLM_SESSION_DIR: homeDir(home, "sessions"),
+    ACP_GLM_BASE_URL: base,
+    Z_AI_API_KEY: "probe-not-a-key",
+    NODE_USE_ENV_PROXY: "1",
+    ...NO_WAY_OUT,
+  };
+}
+
+/**
+ * A session of GLM Agent's (`standIn`): the command Filament starts it by, in a home of the probe's own (`glmEnv`),
+ * its model the stand-in for Z.AI's Chat Completions API, without the person's own settings of it (ACP_GLM_*, Z_AI_*).
+ * @param {AgentSpec} agent @param {OpenOptions} o @returns {Promise<Session>}
+ */
+function glmOpen(agent, o) {
+  return standInSession(agent, o, {
+    model: GLM_STAND_IN_MODEL,
+    home: "filament-parity-glm-home-",
+    chat: true,
+    way: (home, base) => {
+      const env = glmEnv(home, base);
+      return { args: [], env, unset: startsWithout(env, Object.keys(process.env).filter((k) => /^(ACP_GLM_|Z_AI_)/i.test(k) && !Object.hasOwn(env, k))) };
+    },
+  });
+}
+
+/**
+ * The probe server's tools as a request of GLM Agent's declares them (read on 1.17.1): up front, each a function of the
+ * request's own by the tool's own name (any character but a letter, a digit, `_` or `-` made `_`). Null where none is
+ * there. @param {any} body @returns {Decl[] | null}
+ */
+function glmDecls(body) {
+  const decls = (Array.isArray(body?.tools) ? body.tools : [])
+    .filter((/** @type {any} */ t) => t?.type === "function" && /probe/i.test(String(t.function?.name)))
+    .map((/** @type {any} */ t) => ({ name: String(t.function.name), description: String(t.function.description || ""), schema: t.function.parameters ?? {}, deferred: false }));
+  return decls.length ? decls : null;
+}
+
+/**
+ * GLM Agent's way on the stand-in (read on 1.17.1): it declares a server's tools up front as `glmDecls` reads them, and
+ * runs its model's call of one by that name; while its servers connect, its model's call of a tool that is none is
+ * answered at once. Its servers over HTTP, as Filament's door is given it (it takes stdio too).
+ * @type {StandInWay}
+ */
+const GLM_WAY = {
+  api: "chat",
+  model: GLM_STAND_IN_MODEL,
+  found: (body) => glmDecls(body),
+  wait: (n) => standInCalls(STAND_IN_WAIT_TOOL, {}, n),
+  call: (name, args, n) => standInCalls(name, args, n),
+  named: (tool) => tool,
+  serve: httpServe,
+  deferral: (decls, body, desc) => ({
+    value: { deferred: false, via: null, whole: desc?.cut === "whole", chars: desc?.chars ?? null, kept: desc?.kept ?? null, withInstructions: JSON.stringify(body?.messages ?? []).includes("PROBE-MCP-INSTRUCTIONS") },
+    seen: `the probe server's ${decls.length} tools declared up front, functions of the request's own`,
+  }),
+  missing: "GLM Agent's requests never declared the probe server's tools",
+};
+
+/** GLM Agent's own probes, offline (s6 g-probe-others), its model the stand-in for Z.AI's API: no model called, no key used. @type {Record<string, Probe>} */
+const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY) };
+
 /** @type {Record<string, Record<string, Probe>>} */
-const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK };
+const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK, "github-copilot-cli": COPILOT, "glm-acp-agent": GLM };
 
 async function main() {
   const rest = process.argv.slice(2);
@@ -5560,7 +6034,8 @@ async function main() {
   const upstream = option("--upstream");
   const id = upstream || rest[0];
   const agent = upstream ? agentOfUpstream(upstream, option("--data") || appDataDir()) : id ? AGENTS[id] : undefined;
-  const probes = upstream ? PROBES[upstream] || GENERIC : id ? PROBES[id] : undefined;
+  // An agent whose own probes run on a stand-in (`standIn`) takes the generic ones as an upstream, run as configured.
+  const probes = upstream ? (AGENTS[upstream]?.standIn ? GENERIC : PROBES[upstream] || GENERIC) : id ? PROBES[id] : undefined;
   if (!id || !agent || !probes) {
     say(`usage: node scripts/parity-probe.mjs <${Object.keys(AGENTS).join("|")}> [--only a,b] [--write], or --upstream <id> [--data <folder>] [--only a,b] [--write]`);
     process.exit(2);
@@ -5611,6 +6086,7 @@ async function main() {
   }
   if (probeHome) drop(probeHome);
   if (grokCopy) drop(dirname(grokCopy));
+  if (copilotPackages) drop(copilotPackages);
   // The day as the person's calendar has it (en-CA writes it YYYY-MM-DD); each trait probed now says it.
   const today = new Date().toLocaleDateString("en-CA");
   for (const t of Object.values(traits)) t.at = today;
