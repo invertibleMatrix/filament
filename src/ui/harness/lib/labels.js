@@ -2545,8 +2545,9 @@ export function threadsBelow(id, under) {
  * Where each thread `threadsNested` put under a chat stands in the left bar (the owner's design of 11-30, "Left bar,
  * limits and threads", screen 8): its lead — the row that stands in the list at the head of its threads, which folds
  * them —, its step in — one under its lead, two under a thread of it, never more (`THREAD_STEPS`) —, and `deep` where it
- * stands further down than it is drawn, so its byline says whose thread it is (`threadOfWords`).
- * @template {{ id: string }} T
+ * stands further down than it is drawn, or under another chat than the one that started it (`threadsFinished`), so its
+ * byline says whose thread it is (`threadOfWords`).
+ * @template {{ id: string, threadOf?: string | null }} T
  * @param {T[]} top @param {Map<string, T[]>} under
  * @returns {Map<string, { lead: string, step: number, deep: boolean }>}
  */
@@ -2556,12 +2557,67 @@ export function threadPlaces(top, under) {
   /** @param {string} lead @param {string} id @param {number} depth */
   const walk = (lead, id, depth) => {
     for (const t of under.get(id) || []) {
-      at.set(String(t.id), { lead, step: Math.min(depth, THREAD_STEPS), deep: depth > THREAD_STEPS });
+      at.set(String(t.id), { lead, step: Math.min(depth, THREAD_STEPS), deep: depth > THREAD_STEPS || (t.threadOf != null && String(t.threadOf) !== id) });
       walk(lead, String(t.id), depth + 1);
     }
   };
   for (const s of top) walk(String(s.id), String(s.id), 1);
   return at;
+}
+
+/**
+ * A lead's threads with those finished and seen folded behind one line after the rest (the owner's of 12-02: in a long
+ * session an opened lead drew every thread its agent ever started, a line each): `lines` the lead's threads that stand
+ * as lines — at work, waiting for you, failed, finished since you looked —; `heads` its threads behind the line, the first
+ * of each finished branch; `under` each of them's own threads as drawn; `behind` every thread the line holds, theirs
+ * among them, in the list's order. Each thread stands under the nearest chat above it on its own side of the line, the
+ * lead for the first: a thread that stands takes its own that stand, and one finished under a thread that stands goes
+ * behind its lead's line — one line a lead, never one a step. The left bar's opened lead draws by it.
+ * @template {{ id: string }} T
+ * @param {string} id  the lead's
+ * @param {Map<string, T[]>} under  each chat's threads (`threadsNested`)
+ * @param {(t: T) => boolean} settled  whether a thread finished and has been seen
+ * @returns {{ lines: T[], heads: T[], under: Map<string, T[]>, behind: T[] }}
+ */
+export function threadsFinished(id, under, settled) {
+  const lead = String(id);
+  /** @type {T[]} */
+  const lines = [];
+  /** @type {T[]} */
+  const heads = [];
+  /** @type {T[]} */
+  const behind = [];
+  /** @type {Map<string, T[]>} */
+  const drawn = new Map();
+  /** @param {string} at @param {T} t */
+  const put = (at, t) => {
+    const list = drawn.get(at);
+    if (list) list.push(t);
+    else drawn.set(at, [t]);
+  };
+  /** @param {string} from @param {string} stands  the nearest chat above that stands @param {string} folds  the nearest above behind the line, "" for none */
+  const walk = (from, stands, folds) => {
+    for (const t of under.get(from) || []) {
+      const at = String(t.id);
+      if (settled(t)) {
+        behind.push(t);
+        if (folds) put(folds, t);
+        else heads.push(t);
+        walk(at, stands, at);
+      } else {
+        if (stands === lead) lines.push(t);
+        else put(stands, t);
+        walk(at, at, folds);
+      }
+    }
+  };
+  walk(lead, lead, "");
+  return { lines, heads, under: drawn, behind };
+}
+
+/** A lead's finished line's words (`threadsFinished`; Now's group too): "12 finished", "1 finished". @param {number} n */
+export function finishedWords(n) {
+  return `${n} finished`;
 }
 
 /**

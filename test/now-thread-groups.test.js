@@ -96,6 +96,9 @@ test("quiet, the group stays its minute as one, under Done, then goes home as on
     await now.update(/** @type {any} */ (ended));
     assert.deepEqual(every(now.el, "now-group").map((g) => textOf(g)), ["Done|Clear"]);
     assert.deepEqual(every(now.el, "now-row").map((r) => [r.attrs["data-chain"], String(r.attrs.class).includes("is-stay")]).sort(), [["lead", true], ["other", true]], "one row the group, the lead's, seen");
+    // Its threads with it, finished and seen: behind its finished line, which opens them.
+    assert.deepEqual([every(now.el, "now-thread").length, textOf(one(now.el, "now-done"))], [0, "2 finished"]);
+    one(now.el, "now-done").dispatch("click");
     assert.deepEqual(every(now.el, "now-thread").map((l) => [l.attrs["data-chain"], one(l, "mk").attrs["data-b"]]).sort(), [["th1", "done"], ["th2", "done"]], "its threads with it");
     Date.now = () => t + 30_000;
     now.refresh();
@@ -107,6 +110,85 @@ test("quiet, the group stays its minute as one, under Done, then goes home as on
   } finally {
     Date.now = real;
   }
+});
+
+/** The ten threads finished in `crowdNow`, newest first. */
+const FINISHED = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"];
+
+/**
+ * Now over a fake Filament whose lead "Ship remote access v2" started thirteen threads: "w1" and "w2" at work, "a1"
+ * asking to run a build, and ten finished (`FINISHED`), seen but those `unread` holds.
+ * @param {{ unread?: Set<string>, finished?: { open: (lead: string) => boolean, fold: (lead: string) => void } }} [o]
+ */
+async function crowdNow(o = {}) {
+  const t = Date.now();
+  /** @param {string} id @param {string} chain @param {string} status @param {number} ago */
+  const turn = (id, chain, status, ago) => ({ id, kind: "agent-turn", status, startedAt: t - ago, endedAt: status === "running" || status === "paused" ? null : t - ago + 1000, events: 1, meta: { chain, model: "gpt-5.5" } });
+  /** @param {string} p */
+  const call = async (p) => (p.includes("/runs/ra/") ? { events: [{ n: 1, type: "ask", kind: "permission", id: "q1", question: "npm run build:desktop", ts: t - 60_000 }] } : { events: [] });
+  /** @type {Record<string, any>} */
+  const chats = { lead: { title: "Ship remote access v2", project: "llmshim", when: t - 900_000, unread: false, threads: ["w1", "w2", "a1", ...FINISHED] } };
+  for (const c of ["w1", "w2", "a1", ...FINISHED]) chats[c] = { title: `Thread ${c}`, project: "llmshim", when: t, unread: false, threadOf: "lead", threads: [] };
+  const unread = o.unread || new Set();
+  const now = createNow({
+    h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (call), chats: (c) => chats[c] || null, unread: () => unread, holders: () => new Map(),
+    onOpen: () => {}, onSeen: () => {}, place: true, held: () => 0, onMoved: () => {}, ...(o.finished ? { finished: o.finished } : {}),
+  });
+  const runs = [turn("ra", "a1", "paused", 60_000), turn("rw1", "w1", "running", 120_000), turn("rw2", "w2", "running", 180_000), ...FINISHED.map((c, i) => turn(`r${c}`, c, "done", 300_000 + i * 60_000))];
+  await now.update(/** @type {any} */ (runs));
+  return { now, unread };
+}
+/** A group's lines under its lead's row, each by its key, its finished line's too. @param {any} now */
+const linesOf = (now) => one(now.el, "now-threads").kids.map((/** @type {any} */ k) => k.attrs["data-key"]);
+const SHUT = ["chat:a1", "chat:w1", "chat:w2", "finished:lead"];
+const WHOLE = [...SHUT, ...FINISHED.map((c) => `chat:${c}`)];
+
+// (fails before: yes — a lead's group drew every thread its agent started, a line each, its ten finished and seen among
+// them; the owner's of 12-02: in a long session the bar bloated)
+test("a lead's group draws its threads at work and asking, then one line for the ten finished and seen, which opens them in place and folds them again", async () => {
+  const { now } = await crowdNow();
+  assert.deepEqual(every(now.el, "now-group").map((g) => textOf(g)), ["Needs you"]);
+  assert.deepEqual(linesOf(now), SHUT, "three lines, then the finished line");
+  const line = () => one(now.el, "now-done");
+  assert.deepEqual([textOf(line()), line().attrs["aria-expanded"], every(now.el, "now-thread").length], ["10 finished", "false", 3]);
+  assert.equal(textOf(one(now.el, "now-row")).split("|")[2], "13 threads", "the lead's line counts every thread");
+  // A press opens them in place, under the line; a second press folds them.
+  line().dispatch("click");
+  assert.deepEqual([linesOf(now), line().attrs["aria-expanded"], every(now.el, "now-thread").length], [WHOLE, "true", 13]);
+  assert.deepEqual(every(now.el, "now-thread").slice(3).map((l) => one(l, "mk").attrs["data-b"]), FINISHED.map(() => "done"), "each finished, its badge");
+  line().dispatch("click");
+  assert.deepEqual(linesOf(now), SHUT);
+  // Its own control the same, never the line's press as well; Enter too.
+  const chevron = () => one(line(), "now-done-fold");
+  chevron().dispatch("click");
+  assert.deepEqual([linesOf(now), chevron().attrs["aria-expanded"]], [WHOLE, "true"]);
+  chevron().dispatch("click");
+  assert.deepEqual(linesOf(now), SHUT);
+  line().dispatch("keydown", { key: "Enter" });
+  assert.deepEqual(linesOf(now), WHOLE);
+});
+
+// (fails before: yes — every thread of a lead's group was a line of its own, seen or not)
+test("a thread finished but not seen stands as a line in its lead's group until it is seen, then goes behind the finished line", async () => {
+  const { now, unread } = await crowdNow({ unread: new Set(["f3"]) });
+  assert.deepEqual([linesOf(now), textOf(one(now.el, "now-done"))], [["chat:a1", "chat:w1", "chat:w2", "chat:f3", "finished:lead"], "9 finished"]);
+  unread.delete("f3");
+  now.refresh();
+  assert.deepEqual([linesOf(now), textOf(one(now.el, "now-done"))], [SHUT, "10 finished"], "seen: behind the line");
+});
+
+// (fails before: yes — Now had no finished line, nor any word from the left bar of one)
+test("a lead's finished line stands open or folded as its host keeps it, and a press is its host's to keep", async () => {
+  const open = new Set(["lead"]);
+  /** @type {string[]} */
+  const folds = [];
+  const { now } = await crowdNow({ finished: { open: (lead) => open.has(lead), fold: (lead) => void folds.push(lead) } });
+  assert.deepEqual(linesOf(now), WHOLE, "open as the left bar keeps it");
+  one(now.el, "now-done").dispatch("click");
+  assert.deepEqual([folds, linesOf(now)], [["lead"], WHOLE], "the press goes to its host, which draws Now again");
+  open.delete("lead");
+  now.refresh();
+  assert.deepEqual(linesOf(now), SHUT, "folded by its host");
 });
 
 // (fails before: yes — no thread was a line of its lead's, and Now's head and the rail counted a row a chat: two threads

@@ -797,6 +797,15 @@ export function threadsLed(lead, chats) {
 /** An agent's row of a thread's (`thread`) as a line under the thread in its lead's group, in its row's words. @param {NowRow} r @returns {NowLine} */
 const agentLine = (r) => ({ key: r.key, thread: r.thread, name: r.agent || r.title, at: r.at, ...(r.ranOn ? { ranOn: r.ranOn } : {}), fact: r.fact, tone: r.tone });
 
+/**
+ * Whether a thread's line in its lead's group (`withThreads`) finished and was seen, so its lead's finished line holds it
+ * (labels.js `finishedWords`; the owner's of 12-02): nothing of it at work or waiting for you, and no failure — a row
+ * `made` for it, which stays seen (`stayRow`), not one finished since you looked —, and no agent of it that asks you or
+ * failed under it.
+ * @param {NowRow} t
+ */
+export const threadSettled = (t) => t.group === "done" && !!t.stay && t.tone !== "error" && !t.under.length;
+
 /** When a row stands among its group's rows, newest first: a lead's group at its newest, the lead or a thread. @param {NowRow} r */
 export const groupAt = (r) => Math.max(r.at, ...(r.threads || []).map((t) => t.at));
 

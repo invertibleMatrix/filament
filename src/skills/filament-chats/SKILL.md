@@ -26,7 +26,8 @@ each conversation: its archive is the transcript, and every request is built fro
   its round, its agents), **Done** (the newest three, **Earlier**, **Clear**). Alt+N opens the first that needs you.
   Rows only open things: nothing in the bar answers or sends. A row wears its maker's mark on a tile in the maker's
   colour; each agent at work for the chat has its own small turning mark on a line under it. A chat and its threads
-  are one group: its threads one step in under its row, the group under the highest of them, counted once. Now's head
+  are one group: its threads one step in under its row, the group under the highest of them, counted once; those
+  finished and seen fold into one line after the rest (*12 finished*), which a press opens and folds. Now's head
   folds it (kept across reloads): folded, it says how many need you and every chat stays in its project with its mark.
   With nothing running or waiting it is one line ("Nothing running · 2 finished today").
 - **Pinned**, then **Projects** (the **+** adds one; the filter groups by project or time: *Now on top*, *Show
@@ -35,6 +36,9 @@ each conversation: its archive is the transcript, and every request is built fro
   one dot in its corner: waits for you (orange), its last turn failed (red), finished since you looked (blue, its name
   bold). **Pin** sits at the row's end under the pointer. A chat with threads is one row, its threads' marks and how
   many; its chevron or → on its row opens them, ← folds them (kept across reloads), one step in, their threads a second step, never deeper.
+  Opened, those finished and seen (threads of threads too) fold into one line after the rest, *12 finished*: a press,
+  its chevron, → or ← opens and folds it, kept across reloads, as in Now. At work, waiting, failed or not yet seen: a
+  line of its own.
 - Resting the pointer on a chat's row (Projects, Pinned or Now) half a second opens its card: the model and what ran
   it, the account that turn spent and its fullest window, where it works, who started it, what it does now, and what
   it ended with as memory summed it up. A folded project's head shows the marks of its chats that wait for you, then

@@ -312,8 +312,9 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     // A laptop that drives a workstation and has no project of its own lists the workstation's.
     assert.match(bar, /\[\.\.\.state\.chats\.values\(\)\]\.some\(\(c\) => c\.cwd\)\) \|\| deskOn\(\);/);
     assert.match(bar, /\[\.\.\.state\.chats\.values\(\)\]\.some\(\(c\) => c\.cwd\) \|\| deskListed\(\);/);
-    // Ctrl+Shift+[ and ]: every chat the bar lists, another machine's shown in place — not one of a machine that does not answer.
-    assert.ok(bar.includes('const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away)")];'));
+    // Ctrl+Shift+[ and ]: every chat the bar lists, another machine's shown in place — not one of a machine that does not
+    // answer, nor a lead's finished line, which is no chat.
+    assert.ok(bar.includes('const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away):not(.row-done)")];'));
     assert.match(bar, /const deskOn = \(\) => !!desk\?\.machines\.length && allMachines;/);
     assert.match(bar, /const g = deskGroups\(desk, hiddenMachines\);/);
     assert.match(bar, /allMachines = localStorage\.getItem\(MACHINES_KEY\) !== "here";/, "every machine's by default");

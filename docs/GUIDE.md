@@ -3361,7 +3361,10 @@ Now* under background commands); each line goes as its agent or team finishes. O
 of yours that asks you leaves the lines for a row of its own under Needs you until you answer it, and so does a team
 on the side whose lead asks you (*BugHunters team · for Fix the login bug*). A chat and the threads its agent started
 are one group: the chat's row first (*3 threads working*), each thread a line one step in under it, and each thread's
-agents at work one step further. The group stands under the highest of them — Needs you, then Working, then Done —, a
+agents at work one step further. Threads that finished and that you have seen fold into one line after the rest,
+*12 finished*: press it, or its chevron, to see them under it, and again to fold them; it stays as you leave it, here and
+under Projects alike, across reloads. One at work, waiting for you, failed or finished since you looked keeps a line of
+its own. The group stands under the highest of them — Needs you, then Working, then Done —, a
 thread that needs you has its words in orange, and the group comes into Now and goes home as one; Now's count counts it
 once. **Done**: what finished since you looked; the newest
 three show, the rest fold under **Earlier**, and **Clear** marks them seen. A row only opens what it names: the chat,
@@ -3382,7 +3385,11 @@ wide window) each chat gets a second line: its branch or folder, and what it doe
 threads is one row, here as under Pinned or by time: its threads' marks — a badge on one that waits for you or
 failed, a ring round one at work — and how many. Its chevron opens it, as → does on its row and ← folds it (it stays open across reloads): each thread a
 step under it, joined by a thin line, a thread's threads a second step in and never deeper — one further down says
-*Thread of …* under its name.
+*Thread of …* under its name. Those that finished and that you have seen, a thread's threads among them, fold into one
+line after the rest, *12 finished*, as in Now: press it, or its chevron (→ and ← too), to see them under it, and again
+to fold them; it stays as you leave it across reloads. A thread at work, waiting for you, failed or finished since you
+looked stands as its own line — under its lead, saying *Thread of …*, where the thread that started it went into that
+line.
 
 **The Library** sits at the foot of the bar: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**
 (one row, counting both) and **Artifacts**, each with its count, then **Accounts & limits**, which in place of a count
@@ -7691,7 +7698,9 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
 - **In the left bar** a thread stands a step under the chat that started it, folded into that chat's row until its
   chevron opens it, and a thread of a thread a second step in (never deeper); one listed apart from it (pinned, say)
-  says *Thread of …* under its name. The header's
+  says *Thread of …* under its name. However many it started, those that finished and that you have seen fold into one
+  line after the rest, *12 finished*, which opens them in place — under Projects and in Now alike; one at work, waiting
+  for you, failed or not yet seen stands on its own. The header's
   chip after the tabs names the linked chats — *Thread of Build the login flow*, *2 threads* — and its menu opens each;
   in a narrow window it keeps its glyph alone. In your chat, the call's row says *Started a thread* with the thread's
   name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.

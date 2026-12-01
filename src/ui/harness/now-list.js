@@ -17,15 +17,17 @@
 // under it. The rail's Now (sidebar.js) lists the same rows in a popover.
 // A lead and the chats its agent started as threads are one group here (`withThreads`): the lead's row, each thread a
 // line one step in under it, each thread's agents at work one step further; the group stands under the highest of
-// them, comes and goes as one, and counts once in Now's head and on the rail. What Now hands its other readers — Your
+// them, comes and goes as one, and counts once in Now's head and on the rail. Its threads finished and seen fold into
+// one line after the rest, as an opened lead's do in the list (`threadLines`). What Now hands its other readers — Your
 // Space, a Space's lanes, Accounts & limits, Alt+N — stays a row a chat.
 import { h, morphChildren, on } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { ICONS, glyphOf } from "./lib/icons.js";
 import { awayWords } from "./lib/desk.js";
 import { vendorOf } from "./lib/families.js";
+import { finishedWords } from "./lib/labels.js";
 import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
-import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, groupAt, leadOf, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, threadsLed, withThreads } from "./lib/now.js";
+import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, groupAt, leadOf, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, threadSettled, threadsLed, withThreads } from "./lib/now.js";
 import { failureSeen } from "./lib/failures-seen.js";
 import { comeBackInShort } from "./lib/come-back.js";
 import { readAgents } from "./lib/agents-since.js";
@@ -70,9 +72,12 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   named?: (chain: string, title: string) => number | null, card?: (el: HTMLElement, row: NowRow) => void,
  *   more?: () => import("./lib/desk.js").DeskGroups | null, onOpenMore?: (row: DeskRow) => void, onSeenMore?: (rows: DeskRow[]) => void,
  *   askCards?: (row: DeskRow, mk: any, w: { away: string, onOpen: () => void }) => any[], asksKey?: () => string,
- *   hearsProgress?: boolean }} o
+ *   hearsProgress?: boolean, finished?: { open: (lead: string) => boolean, fold: (lead: string) => void } }} o
  *   `hearsProgress`: its host hands it the feed's threads' progress (`progressHeard`), so a thread's run's newest event
  *   asks for no read of its threads (the left bar's; the tray's card reads at its ticks alone);
+ *   `finished`: whether a lead's finished line stands open, and its press, kept by its host with the lead's line in its
+ *   list (the left bar's, sidebar.js `foldFinished`), which draws this Now again — without it, a line opens in this
+ *   Now alone until the page goes;
  *   `more`: the other machines' Now (the remote desk of 11-22, lib/desk.js `deskGroups`), drawn among its own rows, each
  *   with its machine's chip and greyed while that machine does not answer — never placed, never this Now's count to the
  *   rail —; `onOpenMore`: one of them pressed; `onSeenMore`: Done's Clear, theirs; `askCards`: the cards of one of
@@ -147,6 +152,19 @@ export function createNow(o) {
   let quietOpen = false;
   /** Earlier pressed open: every Done row. */
   let earlier = false;
+  /** The leads whose finished line stands open in this Now alone, where its host keeps none (`o.finished`). @type {Set<string>} */
+  const finishedHere = new Set();
+  /** Whether a lead's finished line stands open (`threadLines`). @param {string} lead */
+  const finishedOpen = (lead) => (o.finished ? o.finished.open(lead) : finishedHere.has(lead));
+  /** A lead's finished line pressed: opened or folded — by its host, which draws this Now again —, and drawn. @param {string} lead */
+  const foldFinished = (lead) => {
+    if (o.finished) {
+      o.finished.fold(lead);
+      return;
+    }
+    if (!finishedHere.delete(lead)) finishedHere.add(lead);
+    refresh();
+  };
   let open = true;
   try { open = localStorage.getItem(OPEN_KEY) !== "0"; } catch {}
 
@@ -306,7 +324,9 @@ export function createNow(o) {
     // Earlier pressed too: the other machines' Done past their newest three moves nothing else (the review of s1b).
     // What its head says too: folded, the bar's Now draws no row, and its head is read from every one (`headOf`).
     const said = headOf();
-    const k = `${nowKey(view)}\0${nowKey(more)}\0${theirs.map((r) => `${r.machine.status}:${r.machine.name}:${r.machine.color}:${r.machine.icon}`).join(",")}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${o.asksKey?.() ?? ""}\0${said.quiet ? `quiet:${quietWords(grouped.done, t)}:${grouped.done.length}` : `needs:${said.needing}`}`;
+    // Which leads' finished lines stand open, its own or its host's press (`finishedOpen`).
+    const opened = [...view.needs, ...view.works, ...view.done, ...grouped.needs, ...grouped.works, ...grouped.done].filter((r) => r.threads?.length && finishedOpen(r.chain)).map((r) => r.chain).join(",");
+    const k = `${nowKey(view)}\0${nowKey(more)}\0${theirs.map((r) => `${r.machine.status}:${r.machine.name}:${r.machine.color}:${r.machine.icon}`).join(",")}\0${ages}\0${marked() || ""}\0${open}\0${earlier}\0${opened}\0${o.asksKey?.() ?? ""}\0${said.quiet ? `quiet:${quietWords(grouped.done, t)}:${grouped.done.length}` : `needs:${said.needing}`}`;
     if (k === drawnKey && Date.now() - drawnAt < 60_000) return;
     drawnKey = k;
     draw();
@@ -497,9 +517,9 @@ export function createNow(o) {
     const cards = there && bar && o.askCards ? o.askCards(there, mk, { away, onOpen: go }) : [];
     if (cards.length) return mk("div", { class: "now-crew now-asks", "data-key": `crew:${flip}` }, row, ...cards);
     // A lead's threads one step in, joined by a thin line, each with its agents one step further (the owner's design of
-    // 11-30, screen 8); its own agents first, under its row as any chat's.
+    // 11-30, screen 8), those finished and seen behind one line; its own agents first, under its row as any chat's.
     const led = r.threads?.length
-      ? mk("div", { class: "now-threads", "data-key": `threads:${flip}` }, ...r.threads.flatMap((t) => [threadEl(t, now), ...t.under.map((u) => lineEl(u, t, now, true))]))
+      ? mk("div", { class: "now-threads", "data-key": `threads:${flip}` }, ...threadLines(r, now))
       : null;
     if (!r.under.length && !led) return row;
     return mk("div", { class: "now-crew", "data-key": `crew:${flip}` }, row, ...r.under.map((u) => lineEl(u, r, now)), led);
@@ -569,6 +589,57 @@ export function createNow(o) {
       });
     }
     return line;
+  }
+
+  /**
+   * A lead's threads in its group, each with its agents under it (the owner's of 12-02): those that stand as lines — at
+   * work, waiting for you, failed, finished since you looked —, then those finished and seen folded into one line
+   * (`threadSettled`), which opens them under it, as an opened lead's in the list (sidebar.js `finishedRows`).
+   * @param {NowRow} r @param {number} now
+   */
+  function threadLines(r, now) {
+    const threads = r.threads || [];
+    const lineOf = (/** @type {NowRow} */ t) => [threadEl(t, now), ...t.under.map((u) => lineEl(u, t, now, true))];
+    const behind = threads.filter(threadSettled);
+    if (!behind.length) return threads.flatMap(lineOf);
+    const opened = finishedOpen(r.chain);
+    return [...threads.filter((t) => !threadSettled(t)).flatMap(lineOf), finishedEl(r.chain, behind.length, opened), ...(opened ? behind.flatMap(lineOf) : [])];
+  }
+
+  /**
+   * A lead's finished line in its group: "12 finished" (labels.js `finishedWords`), a check where a thread's mark stands;
+   * a press on it, or on its chevron, opens them under it and folds them again (`foldFinished`).
+   * @param {string} lead @param {number} n @param {boolean} opened
+   */
+  function finishedEl(lead, n, opened) {
+    const press = () => foldFinished(lead);
+    return mk("div", {
+      class: "now-under now-done",
+      role: "button",
+      tabindex: "0",
+      "aria-expanded": String(opened),
+      "data-key": `finished:${lead}`,
+      "data-flip": `finished:${lead}`,
+      onclick: press,
+      onkeydown: (/** @type {KeyboardEvent} */ e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); press(); }
+      },
+    },
+      mk("span", { class: "now-done-ic", html: ICONS.check }),
+      mk("span", { class: "now-under-name" }, finishedWords(n)),
+      mk("button", {
+        class: "now-done-fold",
+        type: "button",
+        title: opened ? "Fold its finished threads" : "Show its finished threads",
+        "aria-expanded": String(opened),
+        html: opened ? ICONS.chevronDown : ICONS.chevronRight,
+        onclick: (/** @type {Event} */ e) => {
+          e.stopPropagation();
+          press();
+        },
+        // Its own press, not the line's.
+        onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); },
+      }));
   }
 
   /** A group's head: its mark, its name, and Done's Clear. @param {"needs" | "works" | "done"} g */

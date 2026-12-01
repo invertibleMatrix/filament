@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
-import { THREAD_STEPS, threadPlaces, threadsBelow, threadsFolded, threadsNested } from "../src/ui/harness/lib/labels.js";
+import { THREAD_STEPS, finishedWords, threadPlaces, threadsBelow, threadsFinished, threadsFolded, threadsNested } from "../src/ui/harness/lib/labels.js";
 
 const ids = (/** @type {any[]} */ rows) => rows.map((r) => r.id);
 /** Every element under `el` that wears the class, in order. @param {any} el @param {string} cls @returns {any[]} */
@@ -58,6 +58,37 @@ test("a folded lead marks three of its threads at most — those that wait for y
   assert.equal(threadsFolded([m(null, false, "a")], 3).said, "1 thread");
 });
 
+// (fails before: yes — labels.js had no threadsFinished nor finishedWords: an opened lead drew every thread it ever
+// started, a line each, those finished and seen among them)
+test("a lead's threads finished and seen go behind one line after the rest, one line a lead, each else under its nearest that stands", () => {
+  const rows = [
+    { id: "lead" },
+    { id: "w1", threadOf: "lead" },
+    { id: "f1", threadOf: "lead" },
+    { id: "f1a", threadOf: "f1" },
+    { id: "ask", threadOf: "lead" },
+    { id: "ask1", threadOf: "ask" },
+    { id: "f2", threadOf: "lead" },
+    { id: "f2a", threadOf: "f2" },
+  ];
+  const { top, under } = threadsNested(rows);
+  const stand = new Set(["w1", "ask", "f2a"]);
+  const done = threadsFinished("lead", under, (t) => !stand.has(t.id));
+  assert.deepEqual(ids(done.lines), ["w1", "ask", "f2a"], "those that stand, a thread's that stands under a finished one among them");
+  assert.deepEqual(ids(done.heads), ["f1", "ask1", "f2"], "behind the line: the first of each finished branch, a finished thread of one that stands too");
+  assert.deepEqual([...done.under].map(([k, v]) => [k, ids(v)]), [["f1", ["f1a"]]], "a finished branch keeps its own");
+  assert.deepEqual(ids(done.behind), ["f1", "f1a", "ask1", "f2"], "the line holds them all, theirs among them");
+  assert.deepEqual([finishedWords(done.behind.length), finishedWords(1)], ["4 finished", "1 finished"]);
+  // Drawn by it: a thread under another chat than its starter says whose; a finished branch's own stands a step under it.
+  const at = threadPlaces(top, new Map([["lead", [...done.lines, ...done.heads]], ...done.under]));
+  assert.deepEqual(["w1", "ask", "f2a", "f1", "f1a", "ask1", "f2"].map((id) => [id, at.get(id)?.step, at.get(id)?.deep]), [
+    ["w1", 1, false], ["ask", 1, false], ["f2a", 1, true], ["f1", 1, false], ["f1a", 2, false], ["ask1", 1, true], ["f2", 1, false],
+  ]);
+  const quiet = threadsFinished("lead", under, () => false);
+  assert.deepEqual([ids(quiet.lines), quiet.heads.length, quiet.behind.length], [["w1", "f1", "ask", "f2"], 0, 0], "none finished: each as it stands");
+  assert.deepEqual(ids(quiet.under.get("f1") || []), ["f1a"]);
+});
+
 // (fails before: yes — every thread was drawn under its lead, always open, a step further for each, and a thread's
 // move drew its own row alone)
 test("the bar folds a lead's threads into its row, marks them as they move, opens them two steps deep, and keeps the fold", async () => {
@@ -86,12 +117,15 @@ test("the bar folds a lead's threads into its row, marks them as they move, open
   g.localStorage = { getItem: (/** @type {string} */ k) => (k === "harness.sidebar.nowOpen" ? "0" : kept.get(k) ?? null), setItem: (/** @type {string} */ k, /** @type {string} */ v) => void kept.set(k, String(v)), removeItem() {} };
   const ago = (/** @type {number} */ min) => new Date(Date.now() - min * 60_000).toISOString();
   const chat = (/** @type {string} */ id, /** @type {string} */ title, /** @type {number} */ min, /** @type {string | null} */ threadOf = null) => ({ id, title, when: ago(min), project: "p1", cwd: "/x", ...(threadOf ? { threadOf } : {}) });
+  // The quiet threads finished since you looked: each stands as a line of its own (one finished and seen goes behind its
+  // lead's finished line, the test after this one).
+  const unseen = (/** @type {any} */ s) => ({ ...s, unread: true });
   const sessions = [
     chat("lead", "Ship remote access v2", 1),
-    chat("t1", "Owner gate on every path", 2, "lead"),
+    unseen(chat("t1", "Owner gate on every path", 2, "lead")),
     chat("t2", "Pairing sheet UI", 3, "lead"),
-    chat("t2a", "Pairing: icon set", 4, "t2"),
-    chat("t2b", "Icon set: the tray's", 5, "t2a"),
+    unseen(chat("t2a", "Pairing: icon set", 4, "t2")),
+    unseen(chat("t2b", "Icon set: the tray's", 5, "t2a")),
     chat("t3", "Docs: remote access guide", 6, "lead"),
     chat("other", "Antigravity quota bars", 7),
   ];
@@ -183,6 +217,109 @@ test("the bar folds a lead's threads into its row, marks them as they move, open
   } finally {
     state.pausedChains.delete("t2");
     state.erroredChains.delete("t3");
+    for (const [k, v] of Object.entries(had)) {
+      if (v === undefined) delete g[k];
+      else g[k] = v;
+    }
+    doc.restore();
+  }
+});
+
+// (fails before: yes — an opened lead drew all thirteen of its threads, a line each, its ten finished and seen among
+// them; the owner's of 12-02: in a long session the bar bloated)
+test("an opened lead folds its threads finished and seen into one line after the rest, opened in place and folded again, kept", async () => {
+  const doc = stubDocument();
+  const g = /** @type {any} */ (globalThis);
+  const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
+  const d = /** @type {any} */ (document);
+  d.addEventListener = () => {};
+  d.removeEventListener = () => {};
+  g.EventSource = class {
+    addEventListener() {}
+    close() {}
+  };
+  g.addEventListener = () => {};
+  g.removeEventListener = () => {};
+  // Now folded, every chat in its project; the lead opened.
+  const kept = new Map([["harness.sidebar.leadsOpen", JSON.stringify(["lead"])]]);
+  g.localStorage = { getItem: (/** @type {string} */ k) => (k === "harness.sidebar.nowOpen" ? "0" : kept.get(k) ?? null), setItem: (/** @type {string} */ k, /** @type {string} */ v) => void kept.set(k, String(v)), removeItem() {} };
+  const ago = (/** @type {number} */ min) => new Date(Date.now() - min * 60_000).toISOString();
+  const chat = (/** @type {string} */ id, /** @type {number} */ min, /** @type {string | null} */ threadOf = "lead") => ({ id, title: `Chat ${id}`, when: ago(min), project: "p1", cwd: "/x", ...(threadOf ? { threadOf } : {}) });
+  // Two at work, one asking, ten finished and seen, the finished ones among the rest in the list's order.
+  const finished = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10"];
+  const sessions = [chat("lead", 1, null), chat("w1", 2), chat("f1", 3), chat("f2", 4), chat("a1", 5), chat("f3", 6), chat("w2", 7), ...finished.slice(3).map((id, i) => chat(id, 8 + i))];
+  /** Who holds each chat's turn, as the holders read says it (`loadHolders`, the tick's resync of the feed's word). @type {any[]} */
+  let holders = [];
+  g.fetch = async (/** @type {string} */ url) => ({
+    ok: true,
+    status: 200,
+    json: async () => (String(url).includes("/sessions/holders") ? { holders } : { sessions: [...sessions], projects: [{ id: "p1", name: "/x" }], runs: [] }),
+  });
+  const { state } = await import("../src/ui/harness/state.js");
+  try {
+    const { createSidebar } = await import("../src/ui/harness/sidebar.js");
+    const cb = { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {} };
+    state.runningChains.add("w1");
+    state.runningChains.add("w2");
+    state.pausedChains.add("a1");
+    const host = document.createElement("div");
+    const sb = createSidebar(/** @type {any} */ (host), cb);
+    await sb.load();
+    /** The lead's opened threads, each a row's key, its finished line's too. @param {any} [where] */
+    const drawn = (where = host) => [...(all(where, "row-threads").find((w) => w.getAttribute("data-key") === "threads:lead")?.children || [])].map((k) => k.getAttribute("data-key"));
+    const line = (where = host) => all(where, "row-done")[0];
+    const words = () => all(line(), "sess-title")[0]?.textContent;
+    const shut = ["chat:w1", "chat:a1", "chat:w2", "finished:lead"];
+    const whole = [...shut, ...finished.map((id) => `chat:${id}`)];
+    assert.deepEqual(drawn(), shut, "three threads stand, then one line for the ten finished");
+    assert.deepEqual([words(), line().getAttribute("aria-expanded")], ["10 finished", "false"]);
+    assert.deepEqual(finished.filter((c) => rowOf(host, c)), [], "no finished one has a row of its own");
+    assert.equal(all(rowOf(host, "lead"), "row-stack").length, 0, "the lead open, no marks of its own");
+    // A press opens them in place, under the line; a second press folds them again.
+    line().dispatch("click");
+    assert.deepEqual(drawn(), whole, "all thirteen, the finished ones under the line");
+    assert.deepEqual([line().getAttribute("aria-expanded"), JSON.parse(kept.get("harness.sidebar.finishedOpen") || "[]")], ["true", ["lead"]]);
+    line().dispatch("click");
+    assert.deepEqual([drawn(), JSON.parse(kept.get("harness.sidebar.finishedOpen") || "[]")], [shut, []]);
+    // Its own control the same, never the line's press as well; Enter, → and ← on the line too.
+    const chevron = () => all(line(), "row-fold")[0];
+    chevron().dispatch("click");
+    assert.deepEqual([drawn(), chevron().getAttribute("aria-expanded")], [whole, "true"]);
+    chevron().dispatch("click");
+    assert.deepEqual(drawn(), shut);
+    line().dispatch("keydown", { key: "Enter" });
+    assert.deepEqual(drawn(), whole);
+    line().dispatch("keydown", { key: "ArrowRight" });
+    assert.deepEqual(drawn(), whole, "→ on an open line: still open");
+    line().dispatch("keydown", { key: "ArrowLeft" });
+    assert.deepEqual(drawn(), shut, "← folds it");
+    line().dispatch("keydown", { key: "ArrowRight" });
+    assert.deepEqual(drawn(), whole, "→ opens it");
+    // Kept across a reload as the lead's own fold is.
+    const again = document.createElement("div");
+    await createSidebar(/** @type {any} */ (again), cb).load();
+    assert.deepEqual(drawn(again), whole, "open after a reload");
+    line().dispatch("click");
+    // A finished thread whose turn begins — another window's, as the holders read says it — comes out from behind the
+    // line at once, where it stands in the list; ended, it stands until it is seen.
+    holders = [{ chainId: "f3", window: "w2", client: "opencode", label: "OpenCode" }];
+    await sb.loadHolders();
+    assert.deepEqual([drawn(), words()], [["chat:w1", "chat:a1", "chat:f3", "chat:w2", "finished:lead"], "9 finished"], "at work, it stands in its place");
+    // Its turn ended while you were elsewhere: it took its dot (the runs list's read, `markFinished`).
+    state.unreadChains.add("f3");
+    holders = [];
+    await sb.loadHolders();
+    assert.deepEqual([drawn(), words()], [["chat:w1", "chat:a1", "chat:f3", "chat:w2", "finished:lead"], "9 finished"], "finished, not seen: it stands");
+    assert.ok(rowOf(host, "f3").classList.contains("unr"));
+    // Seen: opened from its row, as the page draws the bar again when it shows the chat — it joins the line.
+    rowOf(host, "f3").dispatch("click");
+    sb.drawOpen();
+    assert.deepEqual([drawn(), words()], [shut, "10 finished"], "seen, behind the line");
+  } finally {
+    for (const c of ["w1", "w2"]) state.runningChains.delete(c);
+    state.pausedChains.delete("a1");
+    state.unreadChains.delete("f3");
+    state.holders.delete("f3");
     for (const [k, v] of Object.entries(had)) {
       if (v === undefined) delete g[k];
       else g[k] = v;

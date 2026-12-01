@@ -1378,6 +1378,12 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
 .sess-row .row-fold:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 .row-threads > .sess-row.is-thread:not(.tl)::after { top: 15px; }
 .row-threads > .sess-row.is-thread:not(.tl):not(:has(~ .is-thread))::before { bottom: calc(100% - 15px); }
+/* A lead's finished line, in the list and in Now's group (sidebar.js `finishedRows`, now-list.js `finishedEl`). */
+.sess-row.row-done .row-lead, .now-done-ic { color: var(--aq-label-3); }
+.sess-row.row-done .sess-title { font-size: 12px; color: var(--aq-label-2); }
+.sess-row.row-done:hover .sess-title { color: var(--aq-label); }
+.now-done-fold { color: var(--aq-label-3); }
+.now-done-fold:hover { background: var(--aq-control-hover); color: var(--aq-label); }
 
 /* The left bar's sections and Now, as the mock draws them: small capitals, the rows' two lines, the Library's
    quiet glyphs, the rail's count. */

@@ -937,7 +937,15 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .now-threads { position: relative; }
 .now-threads::before { content: ""; position: absolute; left: 19px; top: -2px; bottom: 13px; border-left: 1px solid var(--color-border-hover); }
 .now-under.now-thread { position: relative; font-size: var(--text-ui-caption); color: var(--color-foreground); }
-.now-under.now-thread::before { content: ""; position: absolute; left: 19px; top: 50%; width: 12px; border-top: 1px solid var(--color-border-hover); }
+.now-under.now-thread::before, .now-under.now-done::before { content: ""; position: absolute; left: 19px; top: 50%; width: 12px; border-top: 1px solid var(--color-border-hover); }
+/* A lead's finished line in its group (now-list.js `finishedEl`; the owner's of 12-02): its threads finished and seen as
+   one quiet line after the rest, joined as a thread's line is, a check in a mark's place, its chevron at its end. */
+.now-under.now-done { position: relative; }
+.now-done-ic { width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--color-foreground-subtlest); }
+.now-done-ic svg { width: 12px; height: 12px; }
+.now-done-fold { width: 20px; height: 20px; padding: 3px; flex: none; display: grid; place-items: center; border: 0; background: none; border-radius: 6px; color: var(--color-foreground-subtlest); cursor: pointer; }
+.now-done-fold svg { width: 12px; height: 12px; }
+.now-done-fold:hover { color: var(--color-foreground); background: var(--color-surface-hover); }
 .now-under.is-current { background: var(--color-selected); }
 .now-under.is-current .mk { color: var(--color-foreground); }
 .now-under.is-sub { height: 24px; padding-left: 60px; }
@@ -3175,6 +3183,13 @@ textarea.zc-input { height: auto; padding: 8px; }
 .row-threads > .sess-row.is-thread::after { content: ""; position: absolute; left: 18px; top: 16px; width: 9px; border-top: 1px solid var(--color-border-hover); }
 .row-threads > .sess-row.is-thread.tl::after { top: 18px; }
 .row-threads.is-step2 > .sess-row::before, .row-threads.is-step2 > .sess-row::after { left: 40px; }
+/* An opened lead's finished line (sidebar.js `finishedRows`; the owner's of 12-02): its threads finished and seen folded
+   into one quiet line after the rest, joined as a thread's row is, a check in a mark's place, its chevron at its end;
+   opened, they stand under it a step in. */
+.sess-row.row-done .row-lead { color: var(--color-foreground-subtlest); }
+.sess-row.row-done .row-lead svg { width: 14px; height: 14px; }
+.sess-row.row-done .sess-title { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.sess-row.row-done:hover .sess-title { color: var(--color-foreground); }
 .row-side { flex: none; padding: 0 5px; border-radius: 4px; font-size: var(--text-ui-2xs); font-weight: 600; line-height: 16px;
   background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); color: color-mix(in oklab, var(--color-sys-blue-text) 72%, var(--color-foreground)); }
 
