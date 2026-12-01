@@ -20,6 +20,8 @@ body.filament-type { background: var(--color-background); color: var(--text); fo
   opacity: 0; transition: opacity 0.15s;
 }
 .filament-type pre:hover .copy, .filament-type .copy:focus-visible { opacity: 1; }
+/* Not copied: why, in its place until it goes, the pointer gone or not; a sentence may wrap. */
+.filament-type .copy.refused { opacity: 1; max-width: calc(100% - 16px); border-radius: var(--r-sm); color: var(--red); text-align: left; }
 .filament-type blockquote { margin: 1em 0; padding: 0.1em 0 0.1em 1em; border-left: 3px solid var(--line-strong); color: var(--text-muted); }
 .filament-type hr { margin: 2em 0; border: 0; border-top: 1px solid var(--line); }
 .filament-type img { max-width: 100%; height: auto; border-radius: var(--r-sm); }

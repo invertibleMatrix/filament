@@ -5,6 +5,7 @@
 // (AFC-110); Copy on each code fence; a link to a heading going to it.
 import { mdDoc } from "../lib/md.js";
 import { setHtml } from "../lib/dom.js";
+import { putOnClipboard } from "../lib/clipboard.js";
 import { darkNow, pageContent } from "./type-page.js";
 
 /** The diagram library's name on the page's window, where a page that opens alone holds it (core's MERMAID_GLOBAL). */
@@ -81,13 +82,15 @@ export function copyButtons(root) {
     b.type = "button";
     b.className = "copy";
     b.textContent = "Copy";
-    b.addEventListener("click", () => {
-      const text = pre.querySelector("code")?.textContent || "";
-      const said = (/** @type {string} */ w) => {
-        b.textContent = w;
-        setTimeout(() => (b.textContent = "Copy"), 1500);
-      };
-      navigator.clipboard?.writeText(text).then(() => said("Copied"), () => said("Not copied"));
+    b.addEventListener("click", async () => {
+      // Not copied, it says why in its place, long enough to read (ui/lib/clipboard.js).
+      const why = await putOnClipboard(pre.querySelector("code")?.textContent || "");
+      b.textContent = why ? `Not copied: ${why}` : "Copied";
+      b.classList.toggle("refused", !!why);
+      setTimeout(() => {
+        b.textContent = "Copy";
+        b.classList.remove("refused");
+      }, why ? 5000 : 1500);
     });
     pre.append(b);
   }

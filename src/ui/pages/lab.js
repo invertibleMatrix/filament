@@ -39,7 +39,7 @@ export function playground() {
   const {
     state, render, go, goto, toast, api,
     intro, empty, schemaForm, markDirty, setReqFilter, REQ_FILTER_DEFAULTS,
-    HOME_PANES, HUBS, PAGES, copyline, secretLine, upLabel,
+    HOME_PANES, HUBS, PAGES, copyBtn, copyline, secretLine, upLabel,
     upDisplay, removeUpstream, routeMeaning, routeTester,
     modelCatalog, failoverRows, failoverSentence, flowDiagram, cmpTable,
     section, bridgeModes, BRIDGE_HINT, FAIL_CAUSES, STRATEGIES,
@@ -192,6 +192,6 @@ export function playground() {
           isModels ? null : h("div", {}, h("h4", {}, isEmb ? "Text to embed" : "Message"), promptTa, isEmb ? null : h("div", {}, h("h4", {}, "System prompt (optional)"), sysTa, h("h4", {}, "Image (optional)"), h("div", { class: "row", style: "margin:0;align-items:center" }, imgIn, imgInfo, P.image ? clearImg : null))),
           h("div", { class: "row", style: "margin-top:14px" }, sendBtn, stopBtn),
           h("h4", {}, "Exactly what will be sent"), previewBox,
-          h("div", { class: "row", style: "margin:6px 0 4px;align-items:center" }, h("h4", { style: "margin:0" }, "Same request from a terminal"), curlSeg, h("span", { class: "grow" }), h("button", { class: "sm ghost", onclick: (e) => { navigator.clipboard?.writeText(curlBox.textContent).then(() => { e.target.textContent = "Copied"; setTimeout(() => (e.target.textContent = "Copy"), 1200); }, () => toast("Clipboard blocked by the browser", "err")); } }, "Copy")), curlBox),
+          h("div", { class: "row", style: "margin:6px 0 4px;align-items:center" }, h("h4", { style: "margin:0" }, "Same request from a terminal"), curlSeg, h("span", { class: "grow" }), copyBtn(() => curlBox.textContent || "")), curlBox),
         h("section", { class: "panel pg-res" }, h("h2", {}, "Response"), out)));
 }

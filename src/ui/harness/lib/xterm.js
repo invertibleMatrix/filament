@@ -7,7 +7,8 @@
 // globals are read when a terminal is shown.
 import { api, pressBridge } from "../../lib/api.js";
 import { holdWhileShown } from "../../lib/put-away.js";
-import { clipboardText, copyText } from "./clipboard.js";
+import { clipboardText } from "../../lib/clipboard.js";
+import { copyText } from "./clipboard.js";
 
 /** The least a shell is given, as the server holds it (services/terminal.js `resize`). */
 const LEAST_COLS = 20;

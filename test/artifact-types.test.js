@@ -117,7 +117,8 @@ describe("the page Filament draws them with (AF-D11, AFC-109, AFC-118)", () => {
     assert.deepEqual(typeServed("slides"), { head: `<link rel="stylesheet" href="${OWN_UI}${TYPE_STYLE}">`, body: `<script type="module" src="${OWN_UI}artifacts/slides.js"></script>` });
   });
 
-  // (fails before: yes — the same)
+  // (fails before: yes — the same; and lib/clipboard.js among the files served: yes — a Doc's, a deck's and a
+  // Dashboard's page wrote to the clipboard themselves, with no fallback and no reason, GitHub #19)
   test("each type's modules, in their order, each importing only those before it; joined, one script with no name twice", () => {
     for (const [type, mods] of Object.entries(TYPE_MODULES)) {
       const texts = mods.map(uiText);
@@ -138,7 +139,7 @@ describe("the page Filament draws them with (AF-D11, AFC-109, AFC-118)", () => {
     for (const f of OWN_UI_FILES) assert.ok(existsSync(join(UI, ...f.split("/"))), f);
     assert.deepEqual([...OWN_UI_FILES].sort(), [
       "artifacts/charts.js", "artifacts/dashboard.js", "artifacts/deck.js", "artifacts/design.js", "artifacts/doc.js", "artifacts/markdown-page.js",
-      "artifacts/slides.js", "artifacts/type-page.js", "artifacts/types.css", MERMAID_MODULE, "lib/dom.js", "lib/md.js",
+      "artifacts/slides.js", "artifacts/type-page.js", "artifacts/types.css", MERMAID_MODULE, "lib/clipboard.js", "lib/dom.js", "lib/md.js",
     ].sort());
   });
 

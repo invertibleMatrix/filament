@@ -14,6 +14,7 @@
 // tile names — which only ask: the harness draws Filament's sheet, in its Space's tab alone — off, each saying why, where
 // they may not press; and a ⋯ with Ask an agent about this… and Copy row.
 import { setHtml } from "../lib/dom.js";
+import { putOnClipboard } from "../lib/clipboard.js";
 import { FILL_MARK, LEAVE_MARK, framed, fullScreen, pageContent, part, still, tell } from "./type-page.js";
 import { barChart, formatValue, lineChart, numberOf } from "./charts.js";
 
@@ -725,14 +726,11 @@ function rowMenu(anchor, t, r, cols, press) {
       close(true);
       tell({ kind: "ask", text: `About a row of “${t.title}” in the dashboard “${press.title}”: ${words.join(", ")}. ` });
     });
-  item("Copy row", (b) => {
-    void navigator.clipboard?.writeText(words.join("\n")).then(
-      () => {
-        b.textContent = "Copied";
-        setTimeout(() => close(true), 600);
-      },
-      () => void (b.textContent = "Couldn't copy: the browser said no"),
-    );
+  item("Copy row", async (b) => {
+    const why = await putOnClipboard(words.join("\n"));
+    if (why) return void (b.textContent = `Couldn't copy: ${why}`);
+    b.textContent = "Copied";
+    setTimeout(() => close(true), 600);
   });
   document.body.append(box);
   const at = anchor.getBoundingClientRect();

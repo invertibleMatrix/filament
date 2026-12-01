@@ -23,7 +23,7 @@ import { followAccounts } from "./lib/accounts.js";
 import { isAgentUp } from "./lib/upstream-kinds.js";
 import { state, bindUi, setReqFilter, REQ_FILTER_DEFAULTS } from "./runtime.js";
 import { PAGES, HOME_PANES, HOME_SUB, HUBS, TAB_ALIAS, CONFIG_TABS, navId, parseHash, formatHash, palettePages } from "./nav.js";
-import { copyline, secretLine, CHROME } from "./copy.js";
+import { copyBtn, copyline, copySaid, secretLine, CHROME } from "./copy.js";
 import { concepts, guide, docs } from "./pages/docs.js";
 import { overview } from "./pages/home.js";
 import { usage } from "./pages/usage.js";
@@ -1175,8 +1175,8 @@ function paletteCommands() {
   }));
   cmds.push(
     { id: "docs:commands", label: "Docs → Commands", hint: "Everything you can type into a chat", run: () => { (state.docs ||= { file: "GUIDE.md", q: "", cache: {} }).file = "COMMANDS"; go("docs"); } },
-    { id: "copy-url", label: "Copy base URL", hint: base ? `${base}/v1` : "", run: () => { if (base) navigator.clipboard?.writeText(`${base}/v1`).then(() => toast("Copied base URL")); } },
-    { id: "copy-key", label: "Copy inbound API key", hint: "Current key", run: () => { const k = state.keys?.[0]; if (k) navigator.clipboard?.writeText(k).then(() => toast("Copied inbound key")); else toast(state.keysWhy || "No inbound key", "err"); } },
+    { id: "copy-url", label: "Copy base URL", hint: base ? `${base}/v1` : "", run: () => { if (base) void copySaid(`${base}/v1`, "base URL"); } },
+    { id: "copy-key", label: "Copy inbound API key", hint: "Current key", run: () => { const k = state.keys?.[0]; if (k) void copySaid(k, "inbound key"); else toast(state.keysWhy || "No inbound key", "err"); } },
     { id: "last-error", label: "Open last failed request", hint: "Traffic drawer", run: () => { const r = state.requests.find((x) => x.status === "error"); if (r) openRequest(r.id); else toast("No failed requests in memory", "err"); } },
     { id: "failover", label: "Toggle failover", hint: c?.rules?.resilience?.failover === true ? "currently on" : "currently off", run: async () => { try { const on = c?.rules?.resilience?.failover === true; await api("/failover", { method: "POST", body: { enabled: !on } }); toast(!on ? "Failover on" : "Failover off"); await loadAll({ force: true }); } catch (e) { toast(e.message, "err"); } } },
     { id: "theme-dark", label: "Theme: Slate", hint: "Dark", run: () => applyTheme("dark") },
@@ -1431,7 +1431,7 @@ function connectEvents() {
 
 bindUi({
   state, render, go, goto, toast, api, intro, empty, schemaForm, markDirty, setReqFilter,
-  REQ_FILTER_DEFAULTS, HOME_PANES, HUBS, PAGES, copyline, secretLine, upLabel, upDisplay,
+  REQ_FILTER_DEFAULTS, HOME_PANES, HUBS, PAGES, copyBtn, copyline, secretLine, upLabel, upDisplay,
   removeUpstream, routeMeaning, routeTester, modelCatalog,
   failoverRows, failoverSentence, flowDiagram, cmpTable, section, bridgeModes, BRIDGE_HINT,
   FAIL_CAUSES, STRATEGIES, qs, rx, bare, setStatus, loadAll, loadSavedAndGo,

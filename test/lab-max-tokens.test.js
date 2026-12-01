@@ -29,6 +29,7 @@ describe("the Lab's max_tokens (decision 12)", () => {
     bindUi({
       h: fakeH, fmt, toast() {}, render() {}, openRequest() {},
       intro: (/** @type {string} */ _id, /** @type {any[]} */ ...k) => fakeH("div", {}, ...k),
+      copyBtn: () => fakeH("button", {}, "Copy"),
       upLabel: (/** @type {any} */ u) => u?.name || "",
       api: async (/** @type {string} */ path) =>
         path === "/models"

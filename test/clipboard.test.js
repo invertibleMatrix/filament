@@ -1,36 +1,49 @@
 // @ts-check
-// The harness's one way onto the clipboard (lib/clipboard.js, GitHub #19): every copy in the page says how it went —
-// the icon button pressed shows a check, then its own icon again; any other copy a toast naming what it copied; a copy
-// that failed a toast that says why —, never throws, and no other harness file touches the browser's clipboard.
-// Drawn on the stub document, the browser's clipboard a stand-in.
+// The pages' one way onto the clipboard (ui/lib/clipboard.js, GitHub #19), the copy itself with its fallback and its
+// reasons, and each page's way of saying how it went on top: the harness's (harness/lib/clipboard.js — the icon button
+// pressed shows a check, then its own icon again; any other copy a toast naming what it copied; a copy that failed a
+// toast that says why), the console's (copy.js — "Copied" on the button, a toast for the palette, a refusal's why in a
+// toast) and Filament's own artifact pages' (their words in place). None throws, and no other file of src/ui touches
+// the browser's clipboard. Drawn on the stub document, the browser's clipboard a stand-in.
 import { test, describe, before, after, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { h } from "../src/ui/lib/dom.js";
+import { clipboardText } from "../src/ui/lib/clipboard.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { CHECK_MS, clipboardText, copyText } from "../src/ui/harness/lib/clipboard.js";
+import { CHECK_MS, copyText } from "../src/ui/harness/lib/clipboard.js";
+import { copyBtn, copySaid } from "../src/ui/copy.js";
+import { bindUi, ui } from "../src/ui/runtime.js";
+import { copyButtons } from "../src/ui/artifacts/markdown-page.js";
+import { TYPE_MODULES, joinModules } from "../src/core/artifacts.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const HARNESS = join(ROOT, "src", "ui", "harness");
+const UI = join(ROOT, "src", "ui");
 const g = /** @type {any} */ (globalThis);
+/** Whatever is waiting on a promise settled. */
+const settled = () => new Promise((r) => setImmediate(r));
+const NOT_ALLOWED = () => Object.assign(new Error("Write permission denied."), { name: "NotAllowedError" });
 
 describe("one way onto the clipboard", () => {
   // (fails before: yes — 32 harness files wrote to navigator.clipboard themselves, nine through a wrapper of their own,
-  // most of them saying nothing either way)
-  test("no harness file but lib/clipboard.js touches the browser's clipboard (vendored code aside)", () => {
+  // most of them saying nothing either way; and outside the harness the console's copy.js, its palette in app.js, the
+  // Lab's curl Copy, a Dashboard's Copy row and a Doc's code Copy each wrote on their own, with no fallback)
+  test("no file of src/ui but lib/clipboard.js touches the browser's clipboard (vendored code aside)", () => {
     /** @type {string[]} */
     const files = [];
     /** @param {string} p */
     const walk = (p) => {
       if (statSync(p).isDirectory()) { if (!p.endsWith("vendor")) for (const f of readdirSync(p)) walk(join(p, f)); }
-      else if (/\.m?js$/.test(p)) files.push(p);
+      else if (/\.(m?js|html)$/.test(p)) files.push(p);
     };
-    walk(HARNESS);
-    const own = join(HARNESS, "lib", "clipboard.js");
-    assert.ok(files.includes(own), "the helper is where the walk looks");
+    walk(UI);
+    const own = join(UI, "lib", "clipboard.js");
+    assert.ok(files.includes(own), "the shared module is where the walk looks");
+    assert.ok(files.includes(join(UI, "harness", "lib", "clipboard.js")), "the harness's files are walked too");
     const touching = files
       .filter((f) => f !== own && /navigator\s*\??\.\s*clipboard|writeText\s*\(/.test(readFileSync(f, "utf8")))
       .map((f) => relative(ROOT, f).replace(/\\/g, "/"));
@@ -201,5 +214,129 @@ describe("copyText says how each copy went", () => {
     assert.equal(await clipboardText(), "");
     clipboard(null);
     assert.equal(await clipboardText(), "");
+  });
+});
+
+describe("the console and Filament's own artifact pages say it their own way, over the same copy", () => {
+  /** @type {ReturnType<typeof stubDocument>} */
+  let doc;
+  /** @type {PropertyDescriptor | undefined} */
+  let hadNavigator;
+  /** What the stand-in clipboard was handed. @type {string[]} */
+  const written = [];
+  /** The console's toasts. @type {[string, string | undefined][]} */
+  const said = [];
+  /** @param {((text: string) => Promise<void>) | null} write */
+  const clipboard = (write) => {
+    Object.defineProperty(g, "navigator", { value: write ? { clipboard: { writeText: write } } : {}, configurable: true });
+  };
+
+  before(() => {
+    hadNavigator = Object.getOwnPropertyDescriptor(g, "navigator");
+    doc = stubDocument();
+    bindUi({ toast: (/** @type {string} */ msg, /** @type {string} */ kind) => void said.push([msg, kind]) });
+  });
+  after(() => {
+    doc.restore();
+    if (hadNavigator) Object.defineProperty(g, "navigator", hadNavigator);
+    else delete g.navigator;
+    delete ui.toast;
+  });
+  beforeEach(() => {
+    written.length = 0;
+    said.length = 0;
+    doc.document.body.replaceChildren();
+    clipboard(async (t) => void written.push(t));
+    mock.timers.enable({ apis: ["setTimeout"] });
+  });
+  afterEach(() => mock.timers.reset());
+
+  // (fails before: yes — refused for any cause it said "Clipboard blocked by the browser", and on a page given no
+  // clipboard it said nothing at all; the Lab's Copy, its own button then, read its text the same way)
+  test("the console's Copy: \"Copied\" in its place for a moment; not copied, a toast says why; its text read at the press", async () => {
+    let curl = "curl http://127.0.0.1:7878/v1/models";
+    const b = /** @type {any} */ (copyBtn(() => curl));
+    doc.document.body.append(b);
+    curl = "curl http://127.0.0.1:7878/v1/chat/completions";
+    b.dispatch("click");
+    await settled();
+    assert.deepEqual([written, b.textContent, said], [["curl http://127.0.0.1:7878/v1/chat/completions"], "Copied", []]);
+    mock.timers.tick(1200);
+    assert.equal(b.textContent, "Copy");
+    clipboard(async () => { throw NOT_ALLOWED(); });
+    b.dispatch("click");
+    await settled();
+    clipboard(null);
+    b.dispatch("click");
+    await settled();
+    assert.equal(b.textContent, "Copy", "nothing said on the button where it was not copied");
+    assert.deepEqual(said, [["Could not copy: the browser did not allow it", "err"], ["Could not copy: this browser gives the page no clipboard", "err"]]);
+  });
+
+  // (fails before: yes — the palette's Copy base URL and Copy inbound API key said "Copied" when the copy worked and
+  // nothing when it did not; there was no copySaid)
+  test("the console palette's copies: a toast names what was copied, never the text, or says why not", async () => {
+    await copySaid("http://127.0.0.1:7878/v1", "base URL");
+    clipboard(async () => { throw new Error("Document is not focused."); });
+    await copySaid("sk-filament-secret", "inbound key");
+    assert.deepEqual(written, ["http://127.0.0.1:7878/v1"]);
+    assert.deepEqual(said, [["Copied base URL", undefined], ["Could not copy inbound key: Document is not focused", "err"]]);
+    assert.ok(said.every(([m]) => !m.includes("sk-filament")), "the key stays off the screen");
+  });
+
+  // (fails before: yes — refused it said "Not copied" with no why, and on a page given no clipboard nothing at all)
+  test("a Doc's code Copy: \"Copied\" in its place; not copied, why, there, long enough to read", async () => {
+    const root = h("div", {}, h("pre", {}, h("code", {}, "npm test")), h("pre", { "data-lang": "mermaid" }, h("code", {}, "graph TD")));
+    copyButtons(/** @type {any} */ (root));
+    const b = /** @type {any} */ (root).querySelectorAll("button.copy");
+    assert.equal(b.length, 1, "a diagram's fence has none");
+    b[0].dispatch("click");
+    await settled();
+    assert.deepEqual([written, b[0].textContent], [["npm test"], "Copied"]);
+    mock.timers.tick(1500);
+    assert.equal(b[0].textContent, "Copy");
+    clipboard(null);
+    b[0].dispatch("click");
+    await settled();
+    assert.deepEqual([b[0].textContent, b[0].classList.contains("refused")], ["Not copied: this browser gives the page no clipboard", true]);
+    mock.timers.tick(4999);
+    assert.ok(b[0].classList.contains("refused"), "the reason stays to be read");
+    mock.timers.tick(1);
+    assert.deepEqual([b[0].textContent, b[0].classList.contains("refused")], ["Copy", false]);
+  });
+
+  // (fails before: yes — refused for any cause it said "Couldn't copy: the browser said no", and on a page given no
+  // clipboard nothing at all)
+  test("a Dashboard's Copy row, as its download joins the page: \"Copied\", then the menu closes; not copied, why, in its place", async () => {
+    const UI_TEXT = (/** @type {string} */ p) => readFileSync(join(UI, ...p.split("/")), "utf8");
+    const joined = joinModules(TYPE_MODULES.dashboard.map(UI_TEXT)).replace(/\nstartDashboard\(\);\s*$/, "\n");
+    /** The page's clocks, held: what each would run. @type {[() => void, number][]} */
+    const clocks = [];
+    /** @type {any} */
+    const page = { document: doc.document, setTimeout: (/** @type {() => void} */ f, /** @type {number} */ ms) => clocks.push([f, ms]), addEventListener() {}, removeEventListener() {}, innerHeight: 800, innerWidth: 1200 };
+    page.window = page;
+    page.parent = page;
+    const { rowMenu } = vm.runInNewContext(`${joined}\n;({ rowMenu })`, page);
+    /** The row's menu opened over a row whose deploy is c1, and its Copy row pressed. */
+    const pressCopyRow = async () => {
+      const anchor = h("button", {}, "⋯");
+      doc.document.body.append(anchor);
+      rowMenu(anchor, { title: "Deploys" }, { service: "api", version: "c1" }, ["service", "version"], { title: "Status" });
+      const item = /** @type {any} */ (doc.document.body.querySelector(".row-menu")).querySelectorAll("button").find((/** @type {any} */ x) => x.textContent === "Copy row");
+      item.dispatch("click");
+      await settled();
+      return item;
+    };
+    page.navigator = { clipboard: { writeText: async (/** @type {string} */ t) => void written.push(t) } };
+    const copied = await pressCopyRow();
+    assert.deepEqual([written, copied.textContent, clocks.map(([, ms]) => ms)], [["service: api\nversion: c1"], "Copied", [600]]);
+    clocks[0][0]();
+    assert.equal(doc.document.body.querySelector(".row-menu"), null, "closed once it said so");
+    page.navigator = { clipboard: { writeText: async () => { throw NOT_ALLOWED(); } } };
+    assert.equal((await pressCopyRow()).textContent, "Couldn't copy: the browser did not allow it");
+    page.navigator = {};
+    assert.equal((await pressCopyRow()).textContent, "Couldn't copy: this browser gives the page no clipboard");
+    assert.ok(doc.document.body.querySelector(".row-menu"), "the menu stays open with the reason in it");
+    assert.equal(clocks.length, 1, "no clock closes it");
   });
 });

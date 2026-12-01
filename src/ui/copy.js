@@ -1,13 +1,14 @@
 // @ts-check
 // Clipboard and secret-display widgets. Shared by Settings, Setup, Destinations.
 
+import { putOnClipboard } from "./lib/clipboard.js";
 import { h } from "./lib/dom.js";
 import { ui } from "./runtime.js";
 
 const COPY = {
   copy: "Copy",
   copied: "Copied",
-  blocked: "Clipboard blocked by the browser",
+  notCopied: "Could not copy",
   show: "Show the key",
   hide: "Hide the key",
 };
@@ -25,24 +26,37 @@ export const CHROME = {
   expandNav: "Expand sidebar",
 };
 
+/**
+ * A Copy button (ui/lib/clipboard.js): copied, it says so in place for a moment; not copied, a toast says why.
+ * @param {string | (() => string)} text  what it copies, or what reads it at the press
+ * @param {string} [label]
+ */
 export function copyBtn(text, label = COPY.copy) {
   return h(
     "button",
     {
       class: "sm ghost",
       title: "Copy to clipboard",
-      onclick: (e) => {
-        navigator.clipboard?.writeText(text).then(
-          () => {
-            e.target.textContent = COPY.copied;
-            setTimeout(() => (e.target.textContent = label), 1200);
-          },
-          () => ui.toast(COPY.blocked, "err"),
-        );
+      onclick: async (/** @type {MouseEvent} */ e) => {
+        const b = /** @type {HTMLElement} */ (e.currentTarget);
+        const why = await putOnClipboard(typeof text === "function" ? text() : text);
+        if (why) return void ui.toast(`${COPY.notCopied}: ${why}`, "err");
+        b.textContent = COPY.copied;
+        setTimeout(() => (b.textContent = label), 1200);
       },
     },
     label,
   );
+}
+
+/**
+ * Text a command copies, with no button to show it (the palette's Copy base URL): a toast says it, naming what — never
+ * the text, a key among them — or why it was not copied. @param {string} text @param {string} what  "base URL"
+ */
+export async function copySaid(text, what) {
+  const why = await putOnClipboard(text);
+  if (why) ui.toast(`${COPY.notCopied} ${what}: ${why}`, "err");
+  else ui.toast(`${COPY.copied} ${what}`);
 }
 
 export function copyline(text, cls = "") {

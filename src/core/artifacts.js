@@ -67,9 +67,9 @@ export const OWN_UI = `/${OWN_PREFIX}/ui/`;
  * order a download joins them in (AFC-118).
  */
 export const TYPE_MODULES = Object.freeze({
-  doc: Object.freeze(["lib/md.js", "lib/dom.js", "artifacts/type-page.js", "artifacts/markdown-page.js", "artifacts/doc.js"]),
-  slides: Object.freeze(["lib/md.js", "lib/dom.js", "artifacts/type-page.js", "artifacts/markdown-page.js", "artifacts/deck.js", "artifacts/slides.js"]),
-  dashboard: Object.freeze(["lib/dom.js", "artifacts/type-page.js", "artifacts/charts.js", "artifacts/dashboard.js"]),
+  doc: Object.freeze(["lib/md.js", "lib/dom.js", "lib/clipboard.js", "artifacts/type-page.js", "artifacts/markdown-page.js", "artifacts/doc.js"]),
+  slides: Object.freeze(["lib/md.js", "lib/dom.js", "lib/clipboard.js", "artifacts/type-page.js", "artifacts/markdown-page.js", "artifacts/deck.js", "artifacts/slides.js"]),
+  dashboard: Object.freeze(["lib/dom.js", "lib/clipboard.js", "artifacts/type-page.js", "artifacts/charts.js", "artifacts/dashboard.js"]),
   design: Object.freeze(["lib/dom.js", "artifacts/type-page.js", "artifacts/design.js"]),
 });
 /** The sheet every type's page draws with, under `src/ui`. */
