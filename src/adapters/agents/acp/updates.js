@@ -72,12 +72,30 @@ function agyServerOf(joined, servers) {
   return i > 0 && i < joined.length - 1 ? { server: joined.slice(0, i), tool: joined.slice(i + 1) } : null;
 }
 
+/**
+ * The server and tool a Grok Build call of its `use_tool` names, and its arguments: the tool by its catalogue key,
+ * `<server>__<tool>`, which Grok admits with one `__` alone (its docs, Tool Naming), its arguments its `tool_input`
+ * (read offline on 1.0.96: the call as the model gave it, and its ask with Grok's own `variant` beside them). Arguments
+ * Grok reads from a file (`tool_input_file`) are that file's, named. Null for any other call, and for one whose target is
+ * in a file of its own (`file`), which names none.
+ * @param {any} tc @returns {{ server: string, tool: string, input: any } | null}
+ */
+function grokToolCall(tc) {
+  const said = tc?._meta?.["x.ai/tool"];
+  const raw = tc?.rawInput;
+  if (said?.namespace !== "grok_build" || said.name !== "use_tool" || !raw || typeof raw !== "object" || typeof raw.tool_name !== "string") return null;
+  const parts = raw.tool_name.split("__");
+  if (parts.length !== 2 || !parts[0] || !parts[1] || raw.tool_name.includes("___")) return null;
+  const input = raw.tool_input && typeof raw.tool_input === "object" && !Array.isArray(raw.tool_input) ? raw.tool_input : typeof raw.tool_input_file === "string" ? { tool_input_file: raw.tool_input_file } : {};
+  return { server: parts[0], tool: parts[1], input };
+}
+
 /** The MCP servers a session was opened with, by name, Filament's own among them where it was. @param {any} conv @returns {string[]} */
 export const serverNames = (conv) => (Array.isArray(conv?.opened?.mcpServers) ? conv.opened.mcpServers.map((/** @type {any} */ s) => String(s?.name || "")).filter(Boolean) : []);
 
 /**
  * A call to an MCP server's tool, as each agent says one (HarnessV3-ACP, AC4's drive D2): Cursor by its input for it;
- * Claude by the tool's own name, `mcp__<server>__<tool>`; Antigravity by its `_meta.mcp` (read in 1.4.5, signed in: its
+ * Grok Build by the tool its `use_tool` names (`grokToolCall`); Claude by the tool's own name, `mcp__<server>__<tool>`; Antigravity by its `_meta.mcp` (read in 1.4.5, signed in: its
  * title runs server and tool together with `_`, and its input holds the arguments under `arguments` and again beside
  * them), and from 1.5 by its name alone (read live on 1.5.14: `mcp_<server>_<tool>`, titled "Run mcp_<server>_<tool>",
  * of no kind of its own, its input the arguments with agy's own `toolSummary` beside them, which the server never
@@ -93,6 +111,8 @@ export function mcpCallOf(tc, name, servers = []) {
   const raw = tc?.rawInput;
   if (raw && typeof raw === "object" && typeof raw.providerIdentifier === "string" && typeof raw.toolName === "string" && Object.keys(raw).every((k) => CURSOR_MCP_INPUT.has(k)))
     return { server: raw.providerIdentifier, tool: raw.toolName, input: raw.args };
+  const grok = grokToolCall(tc);
+  if (grok) return grok;
   const own = /^mcp__(.+?)__(.+)$/.exec(name);
   if (own) return { server: own[1], tool: own[2], input: raw };
   const agy = tc?._meta?.is_mcp_tool_call === true ? tc._meta.mcp : null;

@@ -15,6 +15,7 @@ import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, han
 import { claudeCall } from "../../../core/plugin-hooks.js";
 import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, writeAgyHooks } from "./agy-hooks.js";
+import { grokAskAddress, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "./grok-ask.js";
 import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
 import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
@@ -119,6 +120,11 @@ const dirsOf = (opened) => {
  * @param {any} opened  the conversation's `opened` @param {string | null} folder
  */
 const hooksHeld = (opened, folder) => !!folder && Array.isArray(opened?.sessionMeta?.additionalDirectories) && opened.sessionMeta.additionalDirectories.includes(folder);
+/**
+ * Whether a session was opened with Filament's plugin before Grok Build's calls (grok-ask.js) among its plugins.
+ * @param {any} opened  the conversation's `opened` @param {string | null} folder
+ */
+const asksHeld = (opened, folder) => !!folder && Array.isArray(opened?.sessionMeta?._meta?.pluginDirs) && opened.sessionMeta._meta.pluginDirs.includes(folder);
 /**
  * The hooks folder of Filament's a session was opened with, among its folders: one directly under `root` (the
  * bridge's `hooksDir`), or null.
@@ -2106,7 +2112,8 @@ export class AcpBridge extends TurnBridge {
       if (failing && end) throw Object.assign(new Error(words ?? "Not run: the person declined it."), { code: -32000 });
       return d;
     };
-    p.onRequest("session/request_permission", (/** @type {any} */ params, /** @type {{ signal: AbortSignal }} */ ctx) => this.#answering(params?.sessionId, () => permission(params, ctx)));
+    // Asked as the agent would ask it without Filament's own hook's words (Grok Build's, grok-ask.js).
+    p.onRequest("session/request_permission", (/** @type {any} */ params, /** @type {{ signal: AbortSignal }} */ ctx) => this.#answering(params?.sessionId, () => permission(withoutOwnAsk(params), ctx)));
     for (const method of [
       "fs/read_text_file",
       "fs/write_text_file",
@@ -3461,6 +3468,15 @@ export class AcpBridge extends TurnBridge {
     // Its adapter's idle compaction off where the adapter opening it takes that (`idleOff`), whichever wrote the record.
     if (conv.opened.sessionMeta) {
       const own = conv.opened.mcpServers?.find((/** @type {any} */ s) => s?.name === "filament" && typeof s.url === "string")?.url ?? null;
+      // Filament's plugin before Grok Build's calls, where it was opened with it: at the server's address now.
+      const asks = this.hooksDir ? grokAskFolder(this.hooksDir) : null;
+      const base = own && own.includes("/mcp/") ? own.slice(0, own.indexOf("/mcp/")) : null;
+      if (asks && base && conv.opened.sessionMeta._meta?.pluginDirs?.includes?.(asks))
+        try {
+          writeGrokAsk(asks, grokAskAddress(base));
+        } catch (/** @type {any} */ e) {
+          this.log("warn", `[acp] Filament's hook for session ${String(conv.sessionId).slice(0, 8)} could not be written as it opens again (${e?.message || e}): what its own rules run unasked goes judged by nobody until its next turn`);
+        }
       const profile = readProfile(proc.initResult, confirmedOf(upstream));
       const hooked = own && profile.hooks ? own : null;
       let sessionMeta = withSettingsHooks(withSettingsIdle(conv.opened.sessionMeta, profile.idleOff), hooked);
@@ -4207,13 +4223,34 @@ export class AcpBridge extends TurnBridge {
     try {
       if (!this.#hooksPruned) {
         this.#hooksPruned = true;
-        const gone = pruneAgyHooks(this.hooksDir, new Set([folder, ...[...this.convs.keys()].map((k) => agyHooksFolder(/** @type {string} */ (this.hooksDir), String(k)))]));
+        const gone = pruneAgyHooks(this.hooksDir, new Set([folder, grokAskFolder(this.hooksDir), ...[...this.convs.keys()].map((k) => agyHooksFolder(/** @type {string} */ (this.hooksDir), String(k)))]));
         if (gone.length) this.log("debug", `[acp] let go of ${gone.length} folder(s) of Filament's hooks no conversation holds`);
       }
       writeAgyHooks(folder, { address: mcpAddress(/** @type {string} */ (mcpBase), plan.mcpToken) });
       return folder;
     } catch (/** @type {any} */ e) {
       notes.push(`acp: ${title}'s own file tools (write_file, edit_file, read_file) go judged by nobody in this turn: Filament's hooks before its calls could not be written (${String(e?.message || e).slice(0, 200)})`);
+      return null;
+    }
+  }
+  /**
+   * The plugin folder of Filament's hook before Grok Build's calls (grok-ask.js `writeGrokAsk`: one for every session,
+   * its hook at Filament's server), written as it should stand now, or null where its session takes none: an agent the
+   * catalogue gives none (`askPlugin`), a turn no chat's switch judges (an outside client's: its upstream's policy answers
+   * what its agent asks, and the rest its own rules run), Filament's server not over HTTP, which the hook posts to.
+   * Written where it cannot be, said on the record, and none: what Grok Build's own rules run unasked then goes judged
+   * by nobody.
+   * @param {{ can: import("./profile.js").AgentProfile, turn: LiveTurn, mcpBase: unknown, title: string, notes: string[] }} o
+   * @returns {string | null}
+   */
+  #grokAskFor({ can, turn, mcpBase, title, notes }) {
+    if (!this.hooksDir || !can.askPlugin || !turn.permits || !/^https?:\/\//i.test(String(mcpBase || ""))) return null;
+    const folder = grokAskFolder(this.hooksDir);
+    try {
+      writeGrokAsk(folder, grokAskAddress(String(mcpBase)));
+      return folder;
+    } catch (/** @type {any} */ e) {
+      notes.push(`acp: what ${title}'s own rules run without asking (its read-only tools and commands) goes judged by nobody in this turn: Filament's hook before its calls could not be written (${String(e?.message || e).slice(0, 200)})`);
       return null;
     }
   }
@@ -5349,13 +5386,16 @@ export class AcpBridge extends TurnBridge {
     // What the session opens with besides its folder and its servers: Filament's `_meta`, and the folders it may read
     // (`additionalDirectories`, OV-D23), which every open carries whole — a load or resume without them has none.
     const folders = [...plan.dirs, ...(hooksAt ? [hooksAt] : [])];
-    const sessionMeta = {
+    const opens = {
       // Antigravity's own channel takes no `snapshot`: an append a session opens again with replaces the one it kept.
       ...(can.systemPrompt
         ? withPrompt(plan.sessionMeta, { ...(opening.length ? { append: standingText(opening) } : {}), ...(can.systemPromptAt === "antigravity" ? {} : { snapshot: false }) }, can.systemPromptAt)
         : plan.sessionMeta),
       ...(folders.length ? { additionalDirectories: folders } : {}),
     };
+    // Filament's plugin before Grok Build's calls (grok-ask.js), which every open carries in its `_meta`.
+    const askAt = this.#grokAskFor({ can, turn, mcpBase, title: agentTitle(upstream), notes });
+    const sessionMeta = askAt ? { ...opens, _meta: { .../** @type {any} */ (opens)._meta, pluginDirs: [askAt] } } : opens;
     const mode = modeOverride || acp.mode || "agent";
 
     const established = await this.#establish({
@@ -5399,6 +5439,13 @@ export class AcpBridge extends TurnBridge {
     else if (hooksAt && !offeredNow && !hooksHeld(conv.opened, hooksAt) && !conv.hooksOwed) {
       conv.hooksOwed = true;
       notes.push(`acp: session ${conv.sessionId.slice(0, 8)} was opened before Filament judged ${agentTitle(upstream)}'s own file tools (write_file, edit_file, read_file): they run as its own settings let them until it is next opened, which gives it Filament's hooks before its calls`);
+    }
+    // So does one opened without Filament's plugin before Grok Build's calls, which could not be written then: said once
+    // till it is opened again.
+    if (offeredNow) delete conv.asksOwed;
+    else if (askAt && !asksHeld(conv.opened, askAt) && !conv.asksOwed) {
+      conv.asksOwed = true;
+      notes.push(`acp: session ${conv.sessionId.slice(0, 8)} was opened without Filament's hook before ${agentTitle(upstream)}'s calls: what its own rules run without asking (its read-only tools and commands) goes judged by nobody until it is next opened, which gives it the hook`);
     }
     // A process let go of while the session opened (`letGo`) holds it for this turn only: the chat opens it in the
     // next one, as a chat whose turn runs when its process is let go of does (the bug report's H11).

@@ -73,6 +73,9 @@
  *   `.agents/hooks.json` — as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `agyHooks`): a deny keeps its turn
  *   going, its model reading the reason; an allow leaves its own ask standing. Filament's own folder judges every call
  *   by the chat's switch, its own file tools among them
+ * @property {boolean} [askPlugin]  its sessions take a plugin folder of Filament's (`_meta.pluginDirs`) whose hook before
+ *   every call answers `ask`, so each call comes to the chat's switch, those its own rules run unasked among them:
+ *   Grok Build's (acp/grok-ask.js)
  * @property {boolean} [cachedInInput]  the input tokens it reports for a prompt are the whole prompt, what it read
  *   from its cache among them, as its records showed (the owner's chat of 11-11: a second prompt twenty seconds after
  *   a first of 17,096 said 17,273 input and 15,217 cached): its input beside the cache is what is left of them
@@ -242,6 +245,8 @@ export const KNOWN_AGENTS = [
     // Its input is its whole prompt, read offline on 1.0.96 (1,200 input, 1,000 of them from its cache, 1,207 in all):
     // where its total counts more than input and output (its reasoning), this says it.
     cachedInInput: true,
+    // Its read-only tools and commands, and a bare mkdir or touch, ask too, by Filament's hook (probed offline on 1.0.96).
+    askPlugin: true,
     account: "Your Grok account (grok login) or an XAI_API_KEY",
     guide: {
       context: "Fixed per model, as Grok Build says it. Grok Build compacts its conversation itself as it fills.",
@@ -737,9 +742,10 @@ function folderVars(u) {
  * probed tool limits hold for it (`toolLimitsOf`, its catalogue id: core/tool-limits.js reads them by its program's
  * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
  * program's), and the version from which its session runs an added folder's hooks before its tool calls
- * (`toolHooksFrom`, the same program's) — an agent over ACP that the catalogue knows, by its command.
+ * (`toolHooksFrom`, the same program's), and whether its sessions take Filament's plugin whose hook asks before every
+ * call (`askPlugin`) — an agent over ACP that the catalogue knows, by its command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null, askPlugin: boolean }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -756,6 +762,7 @@ export function confirmedOf(u) {
     toolLimitsOf: now ? now.id : null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,
     toolHooksFrom: (now && now.toolHooksFrom) || null,
+    askPlugin: known?.askPlugin === true,
   };
 }
 /**

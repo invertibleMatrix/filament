@@ -574,8 +574,7 @@ their chats:
   sound), which Filament kept as a file for that conversation and told their agent the path of: their agent may read
   that one file with its read tool, by its path, and nothing else there. Under
   *auto*, their reads never land in it and their searches leave its files out. What never reaches Filament is not
-  judged: Codex's sandbox, Cursor's own tools, and the read-only tools and commands Grok Build runs without asking
-  read the data folder too, as far as your account can.
+  judged: Codex's sandbox and Cursor's own tools read the data folder too, as far as your account can.
   Its words are read, not run: a program of theirs that makes the name itself, which **Without asking** lets run
   unasked, reads what you can;
 - act as you once **Full control** is on with Agents: the last pill on their device's line, which asks first in
@@ -1291,9 +1290,15 @@ Grok Build is xAI's coding agent, on Cursor's agent harness since Cursor became 
 your Grok account or an xAI API key. Its installer puts `grok` in `~/.grok/bin`, which Filament finds without starting
 again, and names it `agent` as well; Cursor's CLI hands its own `agent` and `cursor-agent` names to Grok Build too, with
 `cursor-agent update --channel grok`. Filament's Cursor connection runs Cursor's own build whatever those names start
-now, and Grok Build is a connection of its own. Its sessions open in its ask mode: its edits and commands come to your
-chat's switch, while its read-only tools, its fixed list of read-only commands and a bare `mkdir` or `touch` run
-without asking, as its own rules say. On Windows it runs its commands in Windows PowerShell, and Filament judges them as PowerShell. It reads a folder's
+now, and Grok Build is a connection of its own. Its sessions open in its ask mode with a plugin of Filament's, a hook
+before each of its calls that sends the call to its ask, so every call comes to your chat's switch: those its own
+rules run without asking too (its read-only tools, its list of read-only commands, a bare `mkdir` or `touch`). Each of
+its own tools is judged as Filament's own call of its kind: a folder's listing as a search there, its `monitor` as a
+command, its sub-agent as a sub-agent, whose calls come to the switch as its own do, its to-do list, plan mode and
+timers as its inner steps, an MCP server's tool by the tool it names. The plugin is Filament's, kept in its data
+folder: your own Grok Build settings are left as they are. Where the plugin can't be written, or its hook goes
+unanswered, Grok Build goes on as its own rules say; a plugin Filament could not write is said on the chat's record.
+On Windows it runs its commands in Windows PowerShell, and Filament judges them as PowerShell. It reads a folder's
 instruction files only once you trusted the folder in Grok Build itself, so Filament gives them to it. Its model and its
 effort are options of its session, and it reports exact token counts. It updates itself.
 

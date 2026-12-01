@@ -22,6 +22,7 @@ import { versionFrom } from "../../../core/util.js";
  *   toolLimits: (import("../../../core/tool-limits.js").ToolLimits & { agent: string, probedOn: string }) | null,
  *   refusalEndsTurn: boolean,
  *   toolHooks: boolean,
+ *   askPlugin: boolean,
  *   cancelKeepsWork: boolean,
  *   cachedInInput: boolean,
  *   promptQueueing: boolean,
@@ -172,12 +173,13 @@ export const takesHttpMcp = (p) => !p || p.mcp?.http === true || p.mcp?.declared
  * refused at its ask ends its turn there, its model told nothing of Filament's reason (`refusalEndsTurn`, probed
  * offline on agy 1.5.15), and the version from which its session runs the hooks
  * before its tool calls that a folder it is opened with holds (`toolHooks`, probed offline on agy 1.5.15:
- * agy-hooks.js). `compactWindow`: its sessions take the chat's
+ * agy-hooks.js), and whether its sessions take Filament's plugin whose hook sends every call to its ask (`askPlugin`, the
+ * catalogue's word: Grok Build's, grok-ask.js). `compactWindow`: its sessions take the chat's
  * compaction line as Claude Code's auto-compact window (`COMPACT_WINDOW_FROM`); `sessionEnv`: its sessions take
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, toolHooksFrom?: string | null }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, googleQuotaFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, toolHooksFrom?: string | null, askPlugin?: boolean }} [confirmed]
  * @returns {AgentProfile}
  */
 export function readProfile(init, confirmed = {}) {
@@ -209,6 +211,7 @@ export function readProfile(init, confirmed = {}) {
     toolLimits: confirmed.toolLimitsOf ? toolLimitsAt(confirmed.toolLimitsOf, info?.version) : null,
     refusalEndsTurn: versionFrom(info?.version, confirmed.refusalEndsTurnFrom),
     toolHooks: versionFrom(info?.version, confirmed.toolHooksFrom),
+    askPlugin: confirmed.askPlugin === true,
     cancelKeepsWork: confirmed.cancelKeepsWork === true,
     cachedInInput: confirmed.cachedInInput === true,
     promptQueueing: caps._meta?.claudeCode?.promptQueueing === true || caps._meta?.qoder?.promptQueueing === true,

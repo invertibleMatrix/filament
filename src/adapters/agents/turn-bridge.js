@@ -715,6 +715,21 @@ export function choosePermission(policy, params) {
 /** The longest title `describeToolCall` keeps, in characters. */
 const TITLE_KEPT = 200;
 
+/** Grok Build's own tools by its name for them, each the call of the loop's it is judged as (`loopCalls`). */
+const GROK_OWN_CALLS = new Map([
+  ["list_dir", "glob"],
+  ["web_search", "web_search"],
+  ["spawn_subagent", "agent"],
+  ["get_command_or_subagent_output", "bash_output"],
+  ["kill_command_or_subagent", "bash_kill"],
+  ["todo_write", "plan"],
+  ["enter_plan_mode", "plan"],
+  ["search_tool", "plan"],
+  ["scheduler_create", "plan"],
+  ["scheduler_list", "plan"],
+  ["scheduler_delete", "plan"],
+]);
+
 /**
  * What an agent asks to do, as the loop's calls the session's switch judges (HarnessV3-ACP AC3-2): a command is `bash`
  * (Claude's PowerShell `powershell`, as are Antigravity's and Grok Build's commands on Windows); a change — an edit, a deletion, a move — is `edit` of each file it names
@@ -723,7 +738,8 @@ const TITLE_KEPT = 200;
  * (HarnessV3-ACP, AC3's drive D5); a fetch is `web_fetch` (the host Claude's sandbox asks to reach among them, as
  * Codex's), a web search `web_search`; a read is `read`, a search `grep` (Claude's Glob `glob`), with the folder it
  * searches where it names one, as the loop's own hands take it; Claude's sub-agent is
- * `agent` and its other inner steps `plan` — entering its plan mode among them, which only narrows what it does. A
+ * `agent` and its other inner steps `plan` — entering its plan mode among them, which only narrows what it does —, and
+ * Grok Build's own tools are judged by its own name for them (`GROK_OWN_CALLS`), its monitor as its commands are. A
  * call to an MCP server's tool, however the agent says it (`mcpCallOf`), is judged by its name as Claude says one,
  * with its arguments, and as reading where its kind says it reads (`reads`); anything else as an MCP call is, by its
  * tool's own name — an agent's own tool as one of the agent's server's (`mcp__claude-code__Skill`), never reading. Not
@@ -764,10 +780,15 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   // by bash's.
   if (kind === "execute" && grok?.name === "run_terminal_command" && typeof raw.command === "string")
     return [{ name: platform === "win32" ? "powershell" : "bash", input: { command: raw.command } }];
+  // Its monitor runs a command as its run_terminal_command does, and streams what it prints (its docs).
+  if (grok?.name === "monitor" && typeof raw.command === "string") return [{ name: platform === "win32" ? "powershell" : "bash", input: { command: raw.command } }];
   if (kind === "execute" || tool === "Bash")
     return [{ name: "bash", input: { command: typeof raw.command === "string" ? raw.command : title.replace(/^`([\s\S]*)`$/, "$1") } }];
+  // Grok Build names a read's file and a listing's folder in its own word on the call (`input.path`), and in its input
+  // as `target_file` and `target_directory` (read offline on 1.0.96): never only its title, which the fence can't read.
+  const grokPaths = grok ? [grok.input?.path, raw.target_file, raw.target_directory] : [];
   /** @type {string[]} */
-  const paths = [...new Set([...(Array.isArray(tc?.locations) ? tc.locations.map((/** @type {any} */ l) => l?.path) : []), raw.file_path, raw.path, raw.notebook_path].filter((p) => typeof p === "string" && p))];
+  const paths = [...new Set([...(Array.isArray(tc?.locations) ? tc.locations.map((/** @type {any} */ l) => l?.path) : []), raw.file_path, raw.path, raw.notebook_path, ...grokPaths].filter((p) => typeof p === "string" && p))];
   /** @param {string} name @param {(path: string) => any} [input] */
   const each = (name, input = (path) => ({ path })) => (paths.length ? paths : [title]).map((path) => ({ name, input: input(path) }));
   /** @type {any[]} */
@@ -782,6 +803,15 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
     const every = raw.replace_all === true;
     return { path, edits: own.filter((d) => typeof d.oldText === "string" && d.oldText).map((d) => ({ oldText: d.oldText, newText: String(d.newText ?? ""), replaceAll: every })) };
   };
+  // Grok Build's own tools whose ACP kind says less than its own word on them (read offline on 1.0.96, each asked through
+  // Filament's hook, acp/grok-ask.js): its listing of a folder lists it as a glob of everything there does; its web
+  // search, said as a search, searches the web; its sub-agent is `agent`, whose calls are asked on its parent's session
+  // as the parent's own are; reading and stopping its background work are the loop's own `bash_output` and `bash_kill`;
+  // its plan mode, its search of its tools' catalogue and its own timers are inner steps, `plan`.
+  const grokOwn = grok ? GROK_OWN_CALLS.get(String(grok.name)) : undefined;
+  if (grokOwn === "glob") return (paths.length ? paths : [title]).map((path) => ({ name: "glob", input: { pattern: "*", path } }));
+  if (grokOwn === "web_search") return [{ name: "web_search", input: { query: String(raw.query ?? title) } }];
+  if (grokOwn) return [{ name: grokOwn, input: grokOwn === "bash_output" || grokOwn === "bash_kill" ? raw : {} }];
   // A file written whole: Claude's Write, Antigravity's write_file that adds nothing to one (its hook's, agy-hooks.js),
   // Grok Build's write, whose request carries its text and no diff of it.
   if (kind === "edit" || kind === "delete" || kind === "move")

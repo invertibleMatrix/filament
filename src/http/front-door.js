@@ -23,6 +23,7 @@ import { serveStatic, serveDoc } from "./static.js";
 import { artifactNameOfHost, isArtifactOrigin, passHidden, stillNameOfHost } from "../core/artifacts.js";
 import { MACHINE_PROTOCOL, MACHINE_PROTOCOL_LOWEST } from "../services/machine.js";
 import { CONVERSATION_HEADERS } from "../core/conversation.js";
+import { GROK_ASK_ANSWER, GROK_ASK_PATH } from "../adapters/agents/acp/grok-ask.js";
 
 /** The model endpoints' paths, the memory engine's door to them included: their answers bear no `FILAMENT_MARK`. */
 const MODEL_PATH = /^\/(v1\/|memory-engine\/|(messages|chat\/completions|responses|embeddings|models)\/*$)/;
@@ -435,6 +436,14 @@ export function createFrontDoor({
         // refuses one; a token that names no session is answered before its body is read; a body past the cap is a 413.
         const origin = lowerHeaders(req.headers).origin;
         if (!originAllowed(origin, config.get().server)) return sendJson(res, 403, { error: `a page at ${String(origin).slice(0, 80)} may not reach an agent's tools` });
+        // Grok Build's hook before its calls (grok-ask.js): every call to its permission prompt, which is the chat's
+        // switch. The same answer whoever asks, so it names no session, and its payload goes unread.
+        if (p === GROK_ASK_PATH) {
+          req.resume();
+          if (req.method === "POST") return sendJson(res, 200, GROK_ASK_ANSWER);
+          res.setHeader("allow", "POST");
+          return sendJson(res, 405, { error: "a hook takes a POST" });
+        }
         const connector = p.startsWith("/mcp/c/") && connectors;
         const token = p.slice(5).split("/")[0];
         // An agent's hook (the hook door, agent-hooks.js), under its session's own door and its token: its own guards

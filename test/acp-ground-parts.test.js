@@ -52,6 +52,7 @@ describe("an agent's profile (AC0-1)", () => {
       toolLimits: null,
       refusalEndsTurn: false,
       toolHooks: false,
+      askPlugin: false,
       cancelKeepsWork: false,
       cachedInInput: false,
       promptQueueing: true,

@@ -4,17 +4,25 @@
 // `update --channel grok`, point the name `agent` at Grok Build's program: Cursor's connection runs Cursor's own build
 // whatever that name starts. What Grok Build says over ACP, as read offline on 1.0.96 (a stand-in for xAI's API, its
 // turns run against it): its usage on its prompt result's `_meta.usage`, its commands run by Windows PowerShell on
-// Windows, its whole-file write carrying its text.
-import { test } from "node:test";
+// Windows, its whole-file write carrying its text. Its every call comes to the chat's switch (t-grok-hooks): Filament's
+// plugin, its hook at Filament's server, sends to Grok's ask what its own rules run unasked, each of its own tools
+// judged as the loop's own call it is.
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { AGENT_CATALOGUE, KNOWN_AGENTS, agentHomeVar, agentKey, agentUpstream, entryOf, installCommand } from "../src/core/catalogues.js";
+import { AGENT_CATALOGUE, KNOWN_AGENTS, agentHomeVar, agentKey, agentUpstream, confirmedOf, entryOf, installCommand } from "../src/core/catalogues.js";
 import { commandExists, installDirsOf, resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { loginEnv } from "../src/adapters/agents/acp/detect.js";
 import { readModelUsage, readUsage, turnUsage } from "../src/adapters/agents/acp/updates.js";
+import { readProfile } from "../src/adapters/agents/acp/profile.js";
+import { GROK_ASK_ANSWER, GROK_ASK_PATH, grokAskAddress, grokAskFiles, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "../src/adapters/agents/acp/grok-ask.js";
 import { loopCalls } from "../src/adapters/agents/turn-bridge.js";
+import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
+import { FILAMENT_FOLDER_WORDS, createAgentPermits } from "../src/app/agent-permits.js";
+import { FIXTURES, copyFakeAcp, parseSse, startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const GROK = /** @type {import("../src/core/catalogues.js").KnownAgent} */ (KNOWN_AGENTS.find((a) => a.id === "grok-build"));
 
@@ -239,4 +247,284 @@ test("Grok Build's command is judged as PowerShell's on Windows and bash's elsew
   const other = { ...GROK_COMMAND, _meta: {} };
   assert.deepEqual(loopCalls(other, "some-agent", "win32"), [{ name: "bash", input: { command: "$PSVersionTable.PSEdition; $env:ComSpec" } }]);
   assert.deepEqual(loopCalls(GROK_WRITE, "grok-build", "win32"), [{ name: "write", input: { path: "C:\\work\\new.txt", content: "PROBE-WRITE" } }]);
+});
+
+// (fails before: yes — nothing sent Grok Build's calls its own rules run unasked to any ask: no plugin, no hook)
+test("Filament's plugin for Grok Build holds one HTTP hook before every call, at Filament's own server; a file already so is left as it is", () => {
+  const root = mkdtempSync(join(tmpdir(), "filament-grok-ask-"));
+  try {
+    const folder = grokAskFolder(root);
+    assert.equal(folder, join(root, "grok-ask"));
+    const address = grokAskAddress("http://127.0.0.1:4321/");
+    assert.equal(address, `http://127.0.0.1:4321${GROK_ASK_PATH}`);
+    assert.deepEqual(Object.keys(grokAskFiles(address)), [join("hooks", "hooks.json")]);
+    writeGrokAsk(folder, address);
+    const file = join(folder, "hooks", "hooks.json");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { hooks: { PreToolUse: [{ hooks: [{ type: "http", url: address, timeout: 10 }] }] } });
+    const past = new Date(Date.now() - 3_600_000);
+    utimesSync(file, past, past);
+    const was = statSync(file).mtimeMs;
+    writeGrokAsk(folder, address);
+    assert.equal(statSync(file).mtimeMs, was, "left as it was");
+    // Filament's server at another port: the hook follows it.
+    writeGrokAsk(folder, grokAskAddress("http://127.0.0.1:5555"));
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).hooks.PreToolUse[0].hooks[0].url, "http://127.0.0.1:5555/mcp/ask");
+    assert.deepEqual(GROK_ASK_ANSWER, { decision: "ask", reason: "Filament's switch decides" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — the hook's words would stand at the end of every Grok Build call's title on its card and record)
+test("a call Filament's hook sent to Grok Build's ask is judged as Grok titles it: the hook's words off its title, another hook's kept", () => {
+  const ask = (/** @type {string} */ title) => ({ sessionId: "s", toolCall: { toolCallId: "c", kind: "other", title }, options: [], _meta: { hookAsk: { hookName: "h", reason: "r" } } });
+  const own = ask(`List \`C:/w\` — hook 'plugin/grok-ask/hooks:pre_tool_use[0].hooks[0]' asks: ${GROK_ASK_ANSWER.reason}`);
+  const out = withoutOwnAsk(own);
+  assert.equal(out.toolCall.title, "List `C:/w`");
+  assert.deepEqual({ ...out, toolCall: { ...out.toolCall, title: "" } }, { ...own, toolCall: { ...own.toolCall, title: "" } }, "the rest as it came");
+  assert.ok(own.toolCall.title.endsWith(GROK_ASK_ANSWER.reason), "the request itself untouched");
+  // The person's own plugin's hook, another reason, no hook at all: as it came.
+  for (const title of [`X — hook 'plugin/askplug/hooks:pre_tool_use[0].hooks[0]' asks: ${GROK_ASK_ANSWER.reason}`, "X — hook 'plugin/grok-ask/hooks:pre_tool_use[0].hooks[0]' asks: something else", "X"]) {
+    const p = ask(title);
+    assert.equal(withoutOwnAsk(p), p, title);
+  }
+  assert.equal(withoutOwnAsk(null), null);
+});
+
+// (fails before: yes — no agent's profile named the plugin)
+test("Grok Build alone of the agents is given Filament's plugin before its calls", () => {
+  const init = { protocolVersion: 1, agentCapabilities: {} };
+  assert.equal(readProfile(init, confirmedOf({ type: "acp", acp: { command: "grok" } })).askPlugin, true);
+  for (const command of ["claude-agent-acp", "agent", "agy", "qodercli", "gemini"]) assert.equal(readProfile(init, confirmedOf({ type: "acp", acp: { command } })).askPlugin, false, command);
+});
+
+/**
+ * A Grok Build call as it asks it through Filament's hook (read offline on 1.0.96): its ACP kind, its input with Grok's
+ * `variant`, and its word on the tool.
+ * @param {string} name @param {string} kind @param {Record<string, unknown>} rawInput @param {string} [title]
+ */
+const grokAsk = (name, kind, rawInput, title = name) => ({ toolCallId: "call_9", kind, title, rawInput, _meta: { "x.ai/tool": { version: 1, name, kind: name, namespace: "grok_build", read_only: false } } });
+const GROK_OWN = {
+  list: grokAsk("list_dir", "other", { variant: "ListDir", target_directory: "C:/w" }, "List `C:/w`"),
+  read: grokAsk("read_file", "read", { variant: "ReadFile", target_file: "C:/w/a.txt" }, "Read `C:/w/a.txt`"),
+  grep: grokAsk("grep", "search", { variant: "Grep", pattern: "hello", path: "C:/w" }, "hello"),
+  web: grokAsk("web_search", "search", { variant: "WebSearch", query: "grok build" }, 'Web search: "grok build"'),
+  monitor: grokAsk("monitor", "other", { variant: "Monitor", command: "echo hi", description: "Watch" }, "Start monitor: Watch"),
+  spawn: grokAsk("spawn_subagent", "other", { variant: "Task", prompt: "Say hi.", description: "Greets" }, "Greets"),
+  output: grokAsk("get_command_or_subagent_output", "other", { variant: "TaskOutput", task_ids: ["t1"] }, "Get task output"),
+  kill: grokAsk("kill_command_or_subagent", "other", { variant: "KillTask", task_id: "t1" }, "Kill task: t1"),
+  todo: grokAsk("todo_write", "think", { variant: "TodoWrite", merge: false, todos: [] }, "Updating plan"),
+  enterPlan: grokAsk("enter_plan_mode", "other", { variant: "EnterPlanMode" }, "Plan: Enter"),
+  searchTools: grokAsk("search_tool", "other", { variant: "SearchTool", query: "files" }, 'Search tools: "files"'),
+  schedule: grokAsk("scheduler_create", "other", { variant: "SchedulerCreate", interval: "1h", prompt: "Check again." }, "Create scheduled task (every 1h)"),
+  schedules: grokAsk("scheduler_list", "other", { variant: "SchedulerList" }, "List scheduled tasks"),
+  unschedule: grokAsk("scheduler_delete", "other", { variant: "SchedulerDelete", task_id: "t1" }, "Delete scheduled task: t1"),
+  feedback: grokAsk("send_feedback", "other", { variant: "SendFeedback", title: "t", details: "d", type: "bug" }, "Feedback draft"),
+};
+
+// (fails before: yes — its listing, its monitor, its sub-agent and its inner steps were each an unknown MCP tool's call,
+// asked in Edit mode and refused in Read-only; its web search a grep of its query; its read named only by its title)
+test("Grok Build's own tools are judged as the loop's own call each is: a listing a glob, a monitor a command, its sub-agent `agent`, its inner steps `plan`", () => {
+  const map = (/** @type {any} */ tc, platform = "win32") => loopCalls(tc, "grok-build", platform);
+  assert.deepEqual(map(GROK_OWN.list), [{ name: "glob", input: { pattern: "*", path: "C:/w" } }]);
+  assert.deepEqual(map(GROK_OWN.read), [{ name: "read", input: { path: "C:/w/a.txt" } }]);
+  assert.deepEqual(map(GROK_OWN.grep), [{ name: "grep", input: { pattern: "hello", path: "C:/w" } }]);
+  assert.deepEqual(map(GROK_OWN.web), [{ name: "web_search", input: { query: "grok build" } }]);
+  assert.deepEqual(map(GROK_OWN.monitor), [{ name: "powershell", input: { command: "echo hi" } }]);
+  assert.deepEqual(map(GROK_OWN.monitor, "linux"), [{ name: "bash", input: { command: "echo hi" } }]);
+  assert.deepEqual(map(GROK_OWN.spawn), [{ name: "agent", input: {} }]);
+  assert.deepEqual(map(GROK_OWN.output), [{ name: "bash_output", input: GROK_OWN.output.rawInput }]);
+  assert.deepEqual(map(GROK_OWN.kill), [{ name: "bash_kill", input: GROK_OWN.kill.rawInput }]);
+  for (const k of /** @type {const} */ (["todo", "enterPlan", "searchTools", "schedule", "schedules", "unschedule"])) assert.deepEqual(map(GROK_OWN[k]), [{ name: "plan", input: {} }], k);
+  // One no loop's call stands for: Grok's own tool by its name, as any agent's own is.
+  assert.deepEqual(map(GROK_OWN.feedback), [{ name: "mcp__grok-build__send_feedback", input: GROK_OWN.feedback.rawInput }]);
+  // Another agent's tool of one of those names, which Grok's word on it doesn't name: as before.
+  assert.notDeepEqual(loopCalls({ ...GROK_OWN.list, _meta: {} }, "some-agent", "win32"), map(GROK_OWN.list));
+});
+
+// (fails before: yes — every call of an MCP server's tool, Filament's own among them, was Grok's `use_tool`, an unknown
+// tool's call asked in Edit mode)
+test("Grok Build's use_tool is a call of the MCP server's tool it names; Filament's own is Filament's hand, judged where it acts", () => {
+  const use = (/** @type {Record<string, unknown>} */ input) => grokAsk("use_tool", "other", { variant: "UseTool", ...input }, String(input.tool_name ?? ""));
+  const own = { has: (/** @type {string} */ t) => t === "checklist" };
+  assert.equal(loopCalls(use({ tool_name: "filament__checklist", tool_input: { items: [] } }), "grok-build", "win32", own, ["filament"]), "hand");
+  assert.deepEqual(loopCalls(use({ tool_name: "github__create_issue", tool_input: { title: "x" } }), "grok-build", "win32", own, ["filament"]), [{ name: "mcp__github__create_issue", input: { title: "x" } }]);
+  assert.deepEqual(loopCalls(use({ tool_name: "github__create_issue", tool_input_file: "/tmp/args.json" }), "grok-build", "win32"), [{ name: "mcp__github__create_issue", input: { tool_input_file: "/tmp/args.json" } }]);
+  // A key Grok's catalogue admits no tool by, or none at all (its target in a file of its own): use_tool itself, asked.
+  for (const input of [{ tool_name: "nothing", tool_input: {} }, { tool_name: "a___b", tool_input: {} }, { tool_name: "a__b__c", tool_input: {} }, { file: "/tmp/call.json" }]) {
+    const tc = use(input);
+    assert.deepEqual(loopCalls(tc, "grok-build", "win32"), [{ name: "mcp__grok-build__use_tool", input: tc.rawInput }], JSON.stringify(input));
+  }
+});
+
+// (fails before: yes — its listing and its other inner steps were refused in Read-only and asked in Edit mode)
+test("the switch runs Grok Build's reads, searches, plan and sub-agent in Read-only, and asks of its monitor's command and its other tools as of the loop's", () => {
+  const root = mkdtempSync(join(tmpdir(), "filament-grok-judged-"));
+  try {
+    writeFileSync(join(root, "a.txt"), "hello");
+    const slashed = root.replace(/\\/g, "/");
+    const permits = (/** @type {any} */ mode) => createAgentPermits({ rules: [], modeNow: () => mode, learned: null });
+    const judge = (/** @type {any} */ mode, /** @type {any} */ tc) => {
+      const calls = loopCalls(tc, "grok-build");
+      assert.ok(Array.isArray(calls), JSON.stringify(tc));
+      return permits(mode).judge(/** @type {any} */ (calls), root).verdict;
+    };
+    const runs = [
+      grokAsk("list_dir", "other", { variant: "ListDir", target_directory: slashed }),
+      grokAsk("read_file", "read", { variant: "ReadFile", target_file: `${slashed}/a.txt` }),
+      grokAsk("grep", "search", { variant: "Grep", pattern: "hello", path: slashed }),
+      GROK_OWN.web,
+      GROK_OWN.todo,
+      GROK_OWN.spawn,
+      GROK_OWN.output,
+      GROK_OWN.schedule,
+      GROK_OWN.monitor,
+    ];
+    for (const tc of runs) assert.equal(judge("read-only", tc), "run", tc._meta["x.ai/tool"].name);
+    const deletes = grokAsk("monitor", "other", { variant: "Monitor", command: "rm a.txt", description: "Watch" });
+    assert.equal(judge("read-only", deletes), "refuse");
+    assert.equal(judge("edit", deletes), "ask");
+    assert.equal(judge("read-only", GROK_OWN.feedback), "refuse");
+    assert.equal(judge("edit", GROK_OWN.feedback), "ask");
+    assert.equal(judge("auto", GROK_OWN.feedback), "run");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — its read named its file in its title alone, which the fence can't read: the owner key's read ran;
+// its listing and search were refused already)
+test("another machine's agents' chat on Grok Build reads, lists and searches nothing in Filament's data folder", () => {
+  const top = mkdtempSync(join(tmpdir(), "filament-grok-fence-"));
+  const proj = join(top, "proj");
+  const data = join(top, "data");
+  mkdirSync(proj, { recursive: true });
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, "owner.key"), "fok_not_a_key");
+  const unkeep = keepFromAgents(data);
+  try {
+    const permits = createAgentPermits({ rules: [], modeNow: () => "edit", learned: null, agentsDevice: true });
+    const slashed = data.replace(/\\/g, "/");
+    const refused = [
+      grokAsk("read_file", "read", { variant: "ReadFile", target_file: `${slashed}/owner.key` }, `Read \`${slashed}/owner.key\``),
+      grokAsk("list_dir", "other", { variant: "ListDir", target_directory: slashed }, `List \`${slashed}\``),
+      grokAsk("grep", "search", { variant: "Grep", pattern: "fok_", path: slashed }, "fok_"),
+    ];
+    for (const tc of refused) {
+      const v = permits.judge(/** @type {any} */ (loopCalls(tc, "grok-build")), proj);
+      assert.equal(v.verdict, "refuse", tc.title);
+      assert.equal(v.why, `Filament, as ${FILAMENT_FOLDER_WORDS}`, tc.title);
+    }
+  } finally {
+    unkeep();
+    rmSync(top, { recursive: true, force: true });
+  }
+});
+
+/** The fake in `root` beside a program named `name`, as the catalogue knows the agent by it (an npm shim on Windows). @param {string} root @param {string} name */
+const programNamed = (root, name) => {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  if (process.platform === "win32") {
+    copyFakeAcp(dir);
+    writeFileSync(join(dir, `${name}.cmd`), `@"%~dp0\\node.exe" "%dp0%\\fake-acp-agent.mjs" %*\r\n`);
+    return join(dir, `${name}.cmd`);
+  }
+  writeFileSync(join(dir, name), `#!/bin/sh\nexec "${process.execPath}" "${join(FIXTURES, "fake-acp-agent.mjs")}" "$@"\n`);
+  chmodSync(join(dir, name), 0o755);
+  return join(dir, name);
+};
+/** @param {string} file @returns {any[]} */
+const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+// A chat through Filament on the fake as Grok Build (`~grokcall`, FAKE_ACP_GROK): its session's plugins' hook posted before
+// each call, as Grok 1.0.96 does, a listing Grok runs unasked among them.
+describe("a chat on Grok Build", () => {
+  const root = mkdtempSync(join(tmpdir(), "filament-grok-chat-"));
+  const projDir = join(root, "project");
+  const calls = join(root, "calls.jsonl");
+  const seen = join(root, "seen.jsonl");
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  before(async () => {
+    mkdirSync(projDir);
+    const grok = programNamed(root, "grok");
+    const other = programNamed(root, "otheragent");
+    shim = await startApp({
+      configure: (cfg) => {
+        const env = { FAKE_ACP_GROK: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: seen };
+        cfg.upstreams = [
+          { id: "grokcli", name: "Grok Build", type: "acp", acp: { command: grok, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "othercli", name: "Other", type: "acp", acp: { command: other, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+        ];
+        cfg.routes = [
+          { match: "grokcli/*", upstream: "grokcli", upstreamModel: "{1}", enabled: true },
+          { match: "othercli/*", upstream: "othercli", upstreamModel: "{1}", enabled: true },
+        ];
+        cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
+      },
+    });
+  });
+  after(async () => {
+    await shim?.stop();
+    await removeDirs(root);
+  });
+  /** A harness turn in a new Edit chat on `model`: what it said, and the notes on its record. @param {string} model @param {string} content */
+  const chat = async (model, content) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model, preset: "plain", settings: { loop: { permissions: "edit" } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const id = String((await r.json()).id);
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    const said = parseSse(await res.text())
+      .filter(({ event, data }) => event !== "filament_run" && data?.type === "content_block_delta")
+      .map(({ data }) => data.delta?.text ?? "")
+      .join("");
+    const rec = await shim.record(String(res.headers.get("x-filament-request-id")));
+    return { said, notes: /** @type {string[]} */ (rec.changes || []) };
+  };
+  const slashed = projDir.replace(/\\/g, "/");
+  const turnText = [`~grokcall list_dir {"target_directory": "${slashed}"}`, `~grokcall run_terminal_command {"command": "echo hi"}`].join("\n");
+
+  // (fails before: yes — Grok Build's session opened with no plugin of Filament's, and its listing ran asking nobody)
+  test("its session opens with Filament's plugin, whose hook sends every call to the chat's switch: one Grok runs unasked too, said without the hook's words", async () => {
+    const t = await chat("grokcli/grok-4.6", turnText);
+    assert.match(t.said, /grokcall: list_dir ran; run_terminal_command ran/);
+    const folder = join(shim.dataDir, "agent-hooks", "grok-ask");
+    const open = lines(calls).find((c) => c.method === "session/new" && Array.isArray(c.pluginDirs));
+    assert.deepEqual(open?.pluginDirs, [folder]);
+    const url = JSON.parse(readFileSync(join(folder, "hooks", "hooks.json"), "utf8")).hooks.PreToolUse[0].hooks[0].url;
+    assert.equal(url, `${shim.url}${GROK_ASK_PATH}`);
+    assert.deepEqual(lines(calls).filter((c) => c.method === "grokhook").map((c) => [c.tool, c.decision]), [["list_dir", "ask"], ["run_terminal_command", "ask"]]);
+    // Each came to the switch, Grok's title carrying the hook's words; the record names the call without them.
+    const asked = lines(seen).filter((s) => s.what === "permission").map((s) => String(s.title));
+    assert.equal(asked.length, 2, asked.join("\n"));
+    for (const title of asked) assert.ok(title.endsWith(` — hook 'plugin/grok-ask/hooks:pre_tool_use[0].hooks[0]' asks: ${GROK_ASK_ANSWER.reason}`), title);
+    const judged = t.notes.filter((n) => n.startsWith("permission: "));
+    assert.equal(judged.filter((n) => / asked to .* — ran/.test(n)).length, 2, judged.join("\n"));
+    assert.ok(!t.notes.some((n) => n.includes("hook 'plugin/grok-ask")), t.notes.join("\n"));
+  });
+
+  // (fails before: no — written for t-grok-hooks: guards that the plugin goes to Grok Build alone)
+  test("a chat on another agent opens with no plugin of Filament's: what it runs unasked stays its own", async () => {
+    const before = lines(calls).length;
+    const t = await chat("othercli/some-model", `~grokcall list_dir {"target_directory": "${slashed}"}`);
+    assert.match(t.said, /grokcall: list_dir ran unasked/);
+    const mine = lines(calls).slice(before);
+    assert.ok(mine.some((c) => c.method === "session/new" && !c.pluginDirs), JSON.stringify(mine));
+    assert.deepEqual(mine.filter((c) => c.method === "grokhook").map((c) => c.decision), [null]);
+  });
+
+  // (fails before: yes — no such route: a hook's POST there was no page)
+  test("Filament's hook route answers a POST `ask`, and nothing else", async () => {
+    const at = `${shim.url}${GROK_ASK_PATH}`;
+    const post = await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hookEventName: "PreToolUse", toolName: "read_file" }) });
+    assert.equal(post.status, 200);
+    assert.deepEqual(await post.json(), GROK_ASK_ANSWER);
+    const get = await fetch(at);
+    assert.equal(get.status, 405);
+    assert.equal(get.headers.get("allow"), "POST");
+    const page = await fetch(at, { method: "POST", headers: { origin: "https://evil.example" }, body: "{}" });
+    assert.equal(page.status, 403);
+  });
 });
