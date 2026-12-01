@@ -8,7 +8,9 @@ import { randomBytes } from "node:crypto";
 import { loadKey, seal, open, sealConfig, openConfig, isSealed } from "../src/secrets.js";
 import { defaultConfig, saveConfig, loadConfig, redactConfig, mergeSecrets, normalizeConfig } from "../src/config.js";
 import { TEMPLATES, getTemplate, applyTemplate } from "../src/services/config/templates.js";
-import { startApp } from "./helpers/app.js";
+import { configuredMcpServers } from "../src/adapters/agents/acp/toolset.js";
+import { upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
+import { FAKE_ACP_AGENT, startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 
 test("seal/open round-trip, idempotent sealing, wrong key detected", () => {
@@ -60,6 +62,79 @@ test("a coding agent's MCP servers' env credentials are secrets: sealed on disk,
   const back = mergeSecrets(shown, loaded);
   assert.deepEqual(back.upstreams[0].acp.mcpServers.map((/** @type {any} */ m) => m.env), [{ GITHUB_TOKEN: "ghp-secret-1", LOG_LEVEL: "info" }, { API_KEY: "ak-2" }]);
   rmSync(dir, { recursive: true, force: true });
+});
+
+/** A coding agent's MCP servers whose env is ACP's own list (`[{ name, value }]`), as a config.json written by hand holds them. */
+const listEnvServers = () => [
+  { name: "github", command: "npx", args: ["gh-mcp"], env: [{ name: "GITHUB_TOKEN", value: "ghp-list-secret-1" }, { name: "LOG_LEVEL", value: "info" }] },
+  { name: "twice", command: "uvx", env: [{ name: "API_KEY", value: "ak-list-first" }, { name: "API_KEY", value: "ak-list-second" }] },
+];
+/** Each of a config's coding agent's MCP servers' env. @param {any} c */
+const envsOf = (c) => c.upstreams.find((/** @type {any} */ u) => u.id === "cur").acp.mcpServers.map((/** @type {any} */ m) => m.env);
+
+// (fails before: yes — an env in ACP's list form found its credentials by the list's positions, which name none: the
+// value stayed plain text in config.json and in redactConfig's output)
+test("a coding agent's MCP server's env written as ACP's list is kept as the map is: sealed on disk, masked for the page and the assistant, a placeholder written back keeps each value, and the agent is given the real one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-sec-list-"));
+  const cfg = defaultConfig();
+  cfg.upstreams = [{ id: "cur", type: "acp", acp: { command: "cursor-agent", mcpServers: listEnvServers() } }];
+  saveConfig(dir, cfg);
+  const onDisk = readFileSync(join(dir, "config.json"), "utf8");
+  for (const secret of ["ghp-list-secret-1", "ak-list-first", "ak-list-second"]) assert.ok(!onDisk.includes(secret), `${secret} sealed on disk`);
+  assert.ok(onDisk.includes('"value": "info"'), "a value that names no credential stays as written");
+  const loaded = loadConfig(dir).config;
+  const real = listEnvServers().map((m) => m.env);
+  assert.deepEqual(envsOf(loaded), real);
+  const placeheld = [[{ name: "GITHUB_TOKEN", value: "__SECRET__" }, { name: "LOG_LEVEL", value: "info" }], [{ name: "API_KEY", value: "__SECRET__" }, { name: "API_KEY", value: "__SECRET__" }]];
+  assert.deepEqual(envsOf(redactConfig(loaded)), placeheld, "the page's view");
+  assert.deepEqual(envsOf(redactConfig(loaded, { masked: false })), placeheld, "the assistant's view");
+  assert.deepEqual(envsOf(mergeSecrets(redactConfig(loaded), loaded)), real, "each placeholder back to its own value, two by one name each their own");
+  // What the agent is given: its session's servers (ACP's list) and its own servers at Filament's door (a map, the last
+  // value of a name, as the agent's process takes its environment).
+  assert.deepEqual(configuredMcpServers(loaded.upstreams[0].acp).map((/** @type {any} */ s) => s.env), [real[0], [{ name: "API_KEY", value: "ak-list-second" }]]);
+  assert.deepEqual(upstreamServersOf(loaded.upstreams[0].acp).map((s) => s.env), [{ GITHUB_TOKEN: "ghp-list-secret-1", LOG_LEVEL: "info" }, { API_KEY: "ak-list-second" }]);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// (fails before: yes — a config.json written by hand with an agent's MCP server's env as ACP's list kept the value in
+// plain on disk after Filament started; redactConfig, which /api/state answers with, passed it through as well)
+test("a config.json written by hand with an agent's MCP server's env as ACP's list: sealed as Filament starts, in no answer of /api/state nor of a save, kept through a save that sends its placeholder back", async () => {
+  const shim = await startApp({
+    keep: true,
+    configure: (cfg) => {
+      cfg.upstreams.push({ id: "cur", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], mcpServers: listEnvServers() } });
+    },
+  });
+  const secrets = ["ghp-list-secret-1", "ak-list-first", "ak-list-second"];
+  /** @param {string} text @param {string} what */
+  const holdsNone = (text, what) => {
+    for (const secret of secrets) assert.ok(!text.includes(secret), `${secret} not in ${what}`);
+  };
+  const disk = () => readFileSync(join(shim.dataDir, "config.json"), "utf8");
+  try {
+    holdsNone(disk(), "config.json as Filament started");
+    const stateText = await (await shim.api("/api/state")).text();
+    holdsNone(stateText, "/api/state");
+    const st = JSON.parse(stateText);
+    assert.deepEqual(envsOf(st.config)[0], [{ name: "GITHUB_TOKEN", value: "__SECRET__" }, { name: "LOG_LEVEL", value: "info" }]);
+    // The page's copy sent back whole, its placeholders with it, and another field changed.
+    st.config.server.logLevel = "debug";
+    const saved = await shim.api(`/api/config?base=${st.configVersion}&read=${st.configVersion}`, { method: "PUT", body: st.config });
+    const savedText = await saved.text();
+    assert.equal(saved.status, 200, savedText);
+    holdsNone(savedText, "the save's answer");
+    holdsNone(disk(), "config.json after the save");
+  } finally {
+    await shim.stop();
+  }
+  try {
+    const loaded = loadConfig(shim.dataDir).config;
+    assert.equal(loaded.server.logLevel, "debug", "the save went through");
+    assert.deepEqual(envsOf(loaded), listEnvServers().map((m) => m.env), "each value kept through the save");
+    assert.deepEqual(configuredMcpServers(loaded.upstreams.find((/** @type {any} */ u) => u.id === "cur").acp)[0].env, [{ name: "GITHUB_TOKEN", value: "ghp-list-secret-1" }, { name: "LOG_LEVEL", value: "info" }], "the agent is given the real value");
+  } finally {
+    await removeDirs(shim.dataDir);
+  }
 });
 
 // (fails before: yes — the bug hunt of 10-30, SEC-1: config.json brought back without its secret.key — Filament made a

@@ -40,6 +40,28 @@ export function lspSecretSlots(e) {
   return out;
 }
 /**
+ * The credential slots of a coding agent's MCP server's env, which may be a map (`{ NAME: value }`) or ACP's own list
+ * (`[{ name, value }]`, as the agent is given it: adapters/agents/chat-servers.js `mapOf`): each value whose variable's
+ * name reads as a credential (`SECRET_ENV_RE`), at `<at>.<name>` in either form, so one written in the other keeps its
+ * place; a second item by one name in the list `#2`, so two never share a secret.
+ * @param {unknown} env @param {string} at @returns {[any, string, string][]}
+ */
+function envSlots(env, at) {
+  /** @type {[any, string, string][]} */
+  const out = [];
+  if (Array.isArray(env)) {
+    /** @type {Map<string, number>} */
+    const names = new Map();
+    for (const e of env) {
+      if (!e || typeof e !== "object" || typeof e.name !== "string") continue;
+      const n = (names.get(e.name) || 0) + 1;
+      names.set(e.name, n);
+      if (SECRET_ENV_RE.test(e.name)) out.push([e, "value", `${at}.${e.name}${n > 1 ? `#${n}` : ""}`]);
+    }
+  } else if (env && typeof env === "object") for (const k of Object.keys(env)) if (SECRET_ENV_RE.test(k)) out.push([env, k, `${at}.${k}`]);
+  return out;
+}
+/**
  * Each slot's place names its upstream by its id — or by `idOf`: a page's draft names an upstream it renamed by the id
  * it was read under (mergeSecrets) — and its route by its match, a second route with the same match `#2`, so a route
  * added above another, or moved, never takes that one's secrets.
@@ -64,8 +86,9 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
     if (u.acp?.env && typeof u.acp.env === "object")
       for (const k of Object.keys(u.acp.env))
         if (SECRET_ENV_RE.test(k)) out.push([u.acp.env, k, `upstreams.${id}.acp.env.${k}`]);
-    // The MCP servers a coding agent connects to (`acp.mcpServers`): each one's env, by its name — its command where
-    // it has none, as the agent's session names it; a second one by the same name `#2`, so two never share a secret.
+    // The MCP servers a coding agent connects to (`acp.mcpServers`): each one's env (`envSlots`, a map or ACP's list),
+    // by its name — its command where it has none, as the agent's session names it; a second one by the same name `#2`,
+    // so two never share a secret.
     /** @type {Map<string, number>} */
     const names = new Map();
     for (const m of Array.isArray(u.acp?.mcpServers) ? u.acp.mcpServers : []) {
@@ -73,9 +96,7 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       if (!name) continue;
       const n = (names.get(name) || 0) + 1;
       names.set(name, n);
-      if (!m.env || typeof m.env !== "object") continue;
-      for (const k of Object.keys(m.env))
-        if (SECRET_ENV_RE.test(k)) out.push([m.env, k, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}.env.${k}`]);
+      out.push(...envSlots(m.env, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}.env`));
     }
     if (u.headers && typeof u.headers === "object")
       for (const k of Object.keys(u.headers))
