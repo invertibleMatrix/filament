@@ -39,7 +39,9 @@ minutes fails too ([scripts/test.mjs](scripts/test.mjs)).
 
 `npm run test:covering` lists the test files that cover what you changed (the working tree, files git does not know
 yet among them; `--since <ref>`, `--commit <ref>` or the files named), and `npm run test:covering -- --run` runs the
-typecheck and then those files alone ([scripts/covering-tests.mjs](scripts/covering-tests.mjs)).
+typecheck and then those files alone ([scripts/covering-tests.mjs](scripts/covering-tests.mjs)). A test covers what it
+or its helpers import, name, read or walk, and code whose words a capture it reads holds: test/golden.test.js covers
+the agent's prompt and tools, which its captures hold as the app composes them.
 
 ## Be decent
 

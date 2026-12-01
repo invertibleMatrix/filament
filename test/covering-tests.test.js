@@ -106,3 +106,49 @@ test("a change of a style sheet: the tests that read it", () => {
   assert.deepEqual(missed, []);
   assert.ok(covers.has("test/left-bar.test.js") && covers.has("test/css-has.test.js"), [...covers.keys()].join(" "));
 });
+
+// (fails before: yes — g.test.js covered none of the code, its captures read by no rule, and reached them only as files
+// of the folder FIXTURES names: "walked through test/helpers/h.js")
+test("a test covers the code whose words a capture it reads holds, in a folder it builds on a helper's place; not one of a folder that holds code, nor a phrase too short to be the code's own", () => {
+  const said = "Ask the person for a secret on a card that keeps it where it belongs.";
+  const root = project({
+    "src/tool.js": `export const TOOL = { name: "secret", description: ${JSON.stringify(said)} };\n`,
+    "src/words.js": "export const words = (n) => `${n} words the template says around its value, held whole`;\n",
+    "src/short.js": 'export const short = "the person\'s message";\n',
+    "src/loose.js": 'export const loose = "A sentence of six words or more that a loose fixture holds";\n',
+    "src/unsaid.js": 'export const unsaid = "A sentence of six words or more that no capture holds";\n',
+    "test/helpers/h.js": [
+      'import { dirname, join } from "node:path";',
+      'import { fileURLToPath } from "node:url";',
+      'export const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures");',
+      "",
+    ].join("\n"),
+    "test/fixtures/fake.mjs": "// a fake\n",
+    "test/fixtures/loose.json": JSON.stringify({ said: "A sentence of six words or more that a loose fixture holds" }),
+    "test/fixtures/caps/expected/one.json": JSON.stringify({ body: JSON.stringify({ tools: [{ name: "secret", description: said }] }), note: "the person's message" }, null, 2),
+    "test/fixtures/caps/expected/two.jsonl": `${JSON.stringify({ system: "7 words the template says around its value, held whole" })}\n`,
+    "test/g.test.js": 'import { join } from "node:path";\nimport { FIXTURES } from "./helpers/h.js";\nconst EXPECTED = join(FIXTURES, "caps", "expected");\n',
+  });
+  const run = (/** @type {string[]} */ changed) => Object.fromEntries(coveringTests(changed, { root }));
+  assert.deepEqual(run(["src/tool.js"]), { "test/g.test.js": ["src/tool.js (its words in test/fixtures/caps/expected/one.json)"] }, "a request's body within the capture");
+  assert.deepEqual(run(["src/words.js"]), { "test/g.test.js": ["src/words.js (its words in test/fixtures/caps/expected/two.jsonl)"] }, "a template's text around its value");
+  assert.deepEqual(run(["src/short.js", "src/unsaid.js"]), {});
+  assert.deepEqual(run(["src/loose.js"]), {}, "test/fixtures holds code: a test names it to reach a file of it");
+  assert.deepEqual(run(["test/fixtures/caps/expected/one.json"]), { "test/g.test.js": ["test/fixtures/caps/expected/one.json (walked)"] }, "a place built on a helper's is the test's own");
+});
+
+// (fails before: yes — golden.test.js was in none of these runs: it reaches the prompt and the tools only through the
+// app it starts, and 456bc3d7e's and 5a5d0dcc2's covering runs left its session capture behind)
+test("golden.test.js covers the agent's prompt and tools by the words its captures hold: prompt.js, the tools' files, and the files of 456bc3d7e and 5a5d0dcc2", () => {
+  const golden = (/** @type {string[]} */ changed) => coveringTests(changed).get("test/golden.test.js") || [];
+  assert.match(golden(["src/app/agent/prompt.js"]).join("\n"), /^src\/app\/agent\/prompt\.js \(its words in test\/fixtures\/golden\/expected\/[\w.-]+\.json\)$/);
+  const tools = ["src/app/agent/tools.js", "src/app/agent/secret-tool.js", "src/app/agent/come-back.js", "src/app/memory-tools.js"];
+  const commits = {
+    "456bc3d7e": ["src/adapters/agents/turn-bridge.js", "src/adapters/tools/mcp-client.js", "src/app/agent-permits.js", "src/app/agent/hooks.js", "src/app/agent/loop.js", "src/app/agent/prompt.js", "src/app/agent/rules.js", "src/app/agent/space-dashboard.js", "src/app/agent/subagents.js", "src/app/agent/system.js", "src/app/agent/turn.js", "src/app/memory-tools.js", "src/app/space-tools.js", "src/core/mcp-door.js", "src/core/model-caps.js", "src/core/routines.js", "src/core/tool-limits.js", "src/core/tool-shape.js", "src/core/watchers.js", "src/services/session-settings.js"],
+    "5a5d0dcc2": ["src/adapters/tools/fs-fence.js", "src/adapters/tools/patch-hands.js", "src/app/acp-turn.js", "src/app/agent/instructions.js", "src/app/agent/turn.js", "src/services/runs.js", "src/services/session-settings.js"],
+  };
+  const why = golden([...new Set([...tools, ...Object.values(commits).flat()])]);
+  const covered = (/** @type {string} */ file) => why.some((w) => w.startsWith(`${file} (its words in test/fixtures/golden/expected/`));
+  for (const file of tools) assert.ok(covered(file), file);
+  for (const [commit, files] of Object.entries(commits)) assert.ok(files.some(covered), commit);
+});
