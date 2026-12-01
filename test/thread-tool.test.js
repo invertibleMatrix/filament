@@ -5,15 +5,18 @@
 // more than its starter; its first message the brief, posted as Filament's own turn; with notify, its first reply back
 // as a letter, owed across a restart. At most THREAD_LIMITS.perMessage per message of the person's; none from a thread
 // its person has not written in, a routine's run, a team's chat or another machine's agents'.
-import { describe, test, after } from "node:test";
+import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createThreads } from "../src/app/threads.js";
+import { ownWorktree, takeBack } from "../src/adapters/git/places.js";
+import { until } from "./helpers/wait.js";
 import { LETTER_CHARS, createLetters } from "../src/app/letters.js";
 import { THREAD_SWITCHED_OFF, THREAD_TOOL, folderAskOf, folderVerdict, threadAskWords, threadAtOf, threadCall, threadCtxOf } from "../src/app/agent/thread-tool.js";
-import { BRIEF_END, BRIEF_HEAD, THREAD_LIMITS } from "../src/core/threads.js";
+import { BRIEF_END, BRIEF_HEAD, THREAD_LIMITS, threadBranch } from "../src/core/threads.js";
 import { agentModeOf } from "../src/app/engine.js";
 import { normalizeConfig } from "../src/services/config/store.js";
 
@@ -74,9 +77,12 @@ function archiveOn(starter) {
  * are projects already; `turn`: how a brief's turn answers; `facts`: how each chat's turn stands, as the sessions
  * service reads it (`besideFacts`), changed by the test; `meta`: the starter's; `threadOf`: the chat that started it;
  * `effective`: its settings; `archive`: one kept from an earlier runner, as a restart finds it.
- * `modeOf`: the mode a turn on a model sets its coding agent to (engine.js `agentModeOf`).
+ * `modeOf`: the mode a turn on a model sets its coding agent to (engine.js `agentModeOf`). `cwd`: the starter's folder;
+ * `places`: what makes a thread's own worktree, as the server wires it; `hold`: the start's wait never ends, as a stop
+ * cuts a call before it answered.
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
- *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null }} [o]
+ *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
+ *   cwd?: string, places?: any, hold?: boolean }} [o]
  */
 function rig(o = {}) {
   /** @type {any[]} */
@@ -112,7 +118,7 @@ function rig(o = {}) {
         if (args.thread) archive.links.set(id, args.thread);
         return { id };
       },
-      launchInfo: () => ({ cwd: here, model: "sonnet", full: "claude-code/sonnet" }),
+      launchInfo: () => ({ cwd: o.cwd ?? here, model: "sonnet", full: "claude-code/sonnet" }),
       settingsOf: () => ({ effective: o.effective ?? { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }], secondLook: true }, privacy: { bashDeny: ["rm -rf"] }, model: { name: "x" } } }),
       folderProject: (cwd) => ({ home: cwd, projectId: "p", known: known.has(cwd) }),
       besideFacts: (id) => o.facts?.get(id) ?? { busy: false, last: null },
@@ -144,7 +150,8 @@ function rig(o = {}) {
     },
     folderOk: (f) => (existsSync(f) ? { ok: true, why: null } : { ok: false, why: f.startsWith(root) ? "missing" : "outside" }),
     ...(o.modeOf ? { modeOf: o.modeOf } : {}),
-    wait: () => Promise.resolve(),
+    ...(o.places ? { places: o.places } : {}),
+    wait: o.hold ? () => new Promise(() => {}) : () => Promise.resolve(),
   });
   /** @type {any[]} */
   const asked = [];
@@ -171,16 +178,17 @@ describe("the thread tool", () => {
     assert.match(THREAD_TOOL.description, new RegExp(`At most ${THREAD_LIMITS.perMessage} threads per message of the person's`));
     assert.doesNotMatch(THREAD_TOOL.description, /—|--/, "a tool's words keep to plain punctuation");
     // (fails before: yes — version 120: the words had a folder that is no project yet wait for the person in every mode,
-    // where Full access makes it unasked, and said nothing of another project's folder, which asks as a write there does)
-    assert.match(THREAD_TOOL.description, / folder runs it in another folder\. notify /);
-    assert.equal(THREAD_TOOL.input_schema.properties.folder.description, "The whole path of the folder it works in. Left out: this chat's folder. Another folder is judged as a write there would be; one that is no project yet, or is not there, asks the person first, Full access aside.");
+    // where Full access makes it unasked, and said nothing of another project's folder, which asks as a write there does;
+    // and, before th-worktree, a thread shared this chat's files whatever it did)
+    assert.match(THREAD_TOOL.description, / It works on a branch of its own, in a git worktree made from this folder's last commit, so two threads never edit the same files and what is not committed here is not there; one that may only read works in this folder as it is\. folder runs it in another folder, or in this one itself to share its files\. notify /);
+    assert.equal(THREAD_TOOL.input_schema.properties.folder.description, "The whole path of the folder it works in. Left out: a git worktree of its own beside this chat's folder, on the branch thread/<its title>, or this chat's folder where it is in no git repository. This chat's own folder: its files as they are, shared with this chat. Another folder is judged as a write there would be; one that is no project yet, or is not there, asks the person first, Full access aside.");
   });
 
   // (fails before: yes — threads are new)
   test("a start in this chat's folder: on the model named at the effort asked, asking as its starter does; its brief posted as Filament's own turn, one block", async () => {
     const r = rig({ models: { opus: "claude-code/opus" } });
     const t = await r.threads.start("s1", { title: "Advisor", brief: "Review each diff I send you.", model: "opus", effort: "high" });
-    assert.deepEqual(t, { id: "t1", title: "Advisor", model: "claude-code/opus", effort: "high", folder: here, made: false, asked: false, notify: false });
+    assert.deepEqual(t, { id: "t1", title: "Advisor", model: "claude-code/opus", effort: "high", folder: here, branch: null, shares: "reads", made: false, asked: false, notify: false });
     assert.deepEqual(r.made[0], {
       cwd: here, model: "claude-code/opus", title: "Advisor", thread: "s1",
       settings: { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }], secondLook: true }, privacy: { bashDeny: ["rm -rf"] }, model: { effort: "high" } },
@@ -390,7 +398,7 @@ describe("the thread tool", () => {
     // The tool hands the runner its turn's mode, from either door: a coding agent's turn through its context.
     /** @type {any[]} */
     const got = [];
-    const at = { start: async (/** @type {any} */ _input, /** @type {any} */ ctx) => (got.push(ctx.mode?.()), { id: "t1", title: "T", model: "m", effort: null, folder: "f", made: false, asked: false, notify: false }) };
+    const at = { start: async (/** @type {any} */ _input, /** @type {any} */ ctx) => (got.push(ctx.mode?.()), { id: "t1", title: "T", model: "m", effort: null, folder: "f", branch: null, shares: "reads", made: false, asked: false, notify: false }) };
     await threadCall({ brief: "Review." }, /** @type {any} */ (at), threadCtxOf({ modeNow: () => "read-only" }, {}));
     assert.deepEqual(got, ["read-only"]);
   });
@@ -521,7 +529,9 @@ describe("the thread tool", () => {
     /** @type {ReturnType<typeof rig>} */
     const first = rig({ turn: async () => ((atPost = structuredClone(first.archive.meta.get("t1")?.threadStart)), { status: 200, body: null }) });
     await first.threads.start("s1", { title: "Advisor", brief: "Review.", notify: true });
-    assert.deepEqual(atPost, { starter: "s1", title: "Advisor", notify: true }, "on the chat as its brief is posted");
+    const { content: keptBrief, ...keptStart } = atPost;
+    assert.deepEqual(keptStart, { starter: "s1", title: "Advisor", notify: true }, "on the chat as its brief is posted");
+    assert.deepEqual(keptBrief, first.posted[0].body.content, "with the brief as posted, for a restart to post again");
     first.archive.turns.set("t1", 1);
     const later = new Map();
     const again = rig({ archive: first.archive, facts: later });
@@ -546,7 +556,7 @@ describe("the thread tool", () => {
     await broke.threads.start("s1", { title: "Broke", brief: "Review.", notify: true });
     await new Promise((res) => setImmediate(res));
     await new Promise((res) => setImmediate(res));
-    assert.deepEqual(broke.archive.meta.get("t1")?.threadStart, { starter: "s1", title: "Broke", notify: false });
+    assert.deepEqual(broke.archive.meta.get("t1")?.threadStart, { starter: "s1", title: "Broke", notify: false, content: broke.posted[0].body.content, answered: true });
     broke.archive.turns.set("t1", 1);
     const after = rig({ archive: broke.archive, facts: new Map([["t1", { busy: false, asking: false, last: { n: 1, text: "", why: "the turn broke", failed: true, stopped: false, endedAt: null } }]]) });
     assert.deepEqual(after.threads.reconcile(), { back: 0, owes: 0 });
@@ -556,12 +566,12 @@ describe("the thread tool", () => {
 
   // (fails before: yes — a stop between the chat made and its brief posted left an empty chat linked to its starter for good)
   test("a thread whose brief never became a turn is taken back as Filament starts; one whose turn began is settled", async () => {
-    // The post never answered, and Filament stopped: the chat is there, marked, with no turn.
-    const cut = rig();
+    // The post never answered, nor the call, and Filament stopped: the chat is there, marked, with no turn.
+    const cut = rig({ hold: true });
     void cut.threads.start("s1", { title: "Never briefed", brief: "Review." });
     await new Promise((res) => setImmediate(res));
     assert.deepEqual([...cut.archive.chains.keys()], ["s1", "t1"]);
-    assert.deepEqual(cut.archive.meta.get("t1")?.threadStart, { starter: "s1", title: "Never briefed", notify: false });
+    assert.deepEqual(cut.archive.meta.get("t1")?.threadStart, { starter: "s1", title: "Never briefed", notify: false, content: cut.posted[0].body.content });
     const up = rig({ archive: cut.archive });
     assert.deepEqual(up.threads.reconcile(), { back: 1, owes: 0 });
     await new Promise((res) => setImmediate(res));
@@ -575,6 +585,43 @@ describe("the thread tool", () => {
     assert.deepEqual(rig({ archive: ok.archive }).threads.reconcile(), { back: 0, owes: 0 });
   });
 
+  // (fails before: yes — th-worktree's review: a start whose call answered "Started", its turn waiting on its worktree's
+  // template as Filament stopped, was taken back as Filament started, its starter never told; and a brief refused past
+  // the start's wait left an empty chat its starter took for a running thread)
+  test("a thread its starter was told started gets its brief again as Filament starts; a brief refused after the call answered takes it back and tells its starter", async () => {
+    // Answered, its turn not begun as Filament stopped: posted again, its first reply owed again.
+    const cut = rig();
+    await cut.threads.start("s1", { title: "Copying", brief: "Review.", notify: true });
+    assert.equal(cut.archive.meta.get("t1")?.threadStart?.answered, true);
+    const up = rig({ archive: cut.archive, turn: async () => ({ status: 200, body: null }) });
+    assert.deepEqual(up.threads.reconcile(), { back: 0, owes: 1 });
+    assert.deepEqual(up.posted.map((p) => [p.id, p.body.by]), [["t1", "thread"]]);
+    assert.deepEqual(up.posted[0].body.content, cut.posted[0].body.content, "the brief as it was posted");
+    assert.deepEqual(up.removed, []);
+    // Refused as it is posted again: taken back, and its starter told.
+    const lost = rig();
+    await lost.threads.start("s1", { title: "Refused later", brief: "Review." });
+    const down = rig({ archive: lost.archive, turn: async () => ({ status: 400, body: { error: "no such model" } }) });
+    assert.deepEqual(down.threads.reconcile(), { back: 0, owes: 0 });
+    await until(() => (down.removed.length ? true : null), "the thread taken back");
+    assert.deepEqual(down.removed, ["t1"]);
+    assert.deepEqual(lettersOf(down), [
+      { from: "t1", input: { to: "s1", subject: "Refused later: it did not start", text: 'The thread "Refused later" (t1) did not start after all: its first turn was refused (no such model). Filament took it back. Start it again, on another model if that was why.' } },
+    ]);
+    // Refused past the start's wait, in the same run: the same.
+    const late = rig({ turn: () => new Promise((res) => setImmediate(() => res({ status: 400, body: { error: "the model cannot answer" } }))) });
+    const t = await late.threads.start("s1", { title: "Late", brief: "Review.", notify: true });
+    assert.equal(t.id, "t1", "its call answered that it started");
+    await until(() => (late.removed.length ? true : null), "the thread taken back");
+    assert.deepEqual(lettersOf(late).map((x) => x.input.subject), ["Late: it did not start"], "told once, never as its first reply");
+    // Refused as Filament stops: kept, for the next start to post again.
+    const stopping = rig({ turn: () => new Promise((res) => setImmediate(() => res({ status: 503, body: { restarting: true } }))) });
+    await stopping.threads.start("s1", { title: "Stopping", brief: "Review." });
+    await new Promise((res) => setImmediate(res));
+    await new Promise((res) => setImmediate(res));
+    assert.deepEqual([stopping.removed, stopping.archive.meta.get("t1")?.threadStart?.answered], [[], true]);
+  });
+
   // (fails before: yes — threads are new; and the answer said "a new project the person allowed" of one nobody was asked for)
   test("the call: its answer names the thread, how to write it and what comes back, and says of its folder what happened; switched off, or refused, in words", async () => {
     const r = rig();
@@ -582,7 +629,7 @@ describe("the thread tool", () => {
     assert.ok(at);
     const ok = await threadCall({ title: "Advisor", brief: "Review." }, /** @type {any} */ (at));
     assert.equal(ok.ok, true);
-    assert.equal(ok.ok && ok.text, `Started the thread "Advisor" (t1) on claude-code/sonnet in ${here}: it reads your brief now. Write it with Filament's envelope tool, to: "t1". Nothing comes back by itself: it writes you when its brief says to. Go on with your work.`);
+    assert.equal(ok.ok && ok.text, `Started the thread "Advisor" (t1) on claude-code/sonnet in ${here}, sharing this chat's files as it may only read: it reads your brief now. Write it with Filament's envelope tool, to: "t1". Nothing comes back by itself: it writes you when its brief says to. Go on with your work.`);
     const asked = join(root, "asked-app");
     const yes = await threadCall({ title: "Site", brief: "Build." , folder: asked }, /** @type {any} */ (at), { folder: async () => ({ asked: true }) });
     assert.match(String(yes.ok && yes.text), /^Started the thread "Site" \(t2\) on claude-code\/sonnet in .*asked-app, a new project the person allowed: it reads your brief now\./);
@@ -599,5 +646,130 @@ describe("the thread tool", () => {
     assert.deepEqual(no, { ok: false, error: "Not started: say what the thread is to do: its brief is its first message." });
     const shut = await threadCall({ brief: "x", folder: join(root, "shut-app") }, /** @type {any} */ (at), { folder: async () => Promise.reject(new Error("read-only mode refused it")) });
     assert.match(String(!shut.ok && shut.error), /^Not started: the thread did not start in .*shut-app: read-only mode refused it\.$/);
+  });
+});
+
+// A thread's own branch (th-worktree; the owner's design of 11-30: "Each thread works on its own branch with its lead's
+// permissions"): in its starter's folder, a thread that may write works in a git worktree of its own, made by the
+// places the server wires (places.js `ownWorktree`, `takeBack`) in a throwaway repository under the test's folder.
+describe("a thread's own branch", () => {
+  const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  /** @param {string} cwd @param {string[]} args */
+  const git = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", env: GIT_ENV, windowsHide: true }).trim();
+  const repo = join(root, "repo");
+  const EDIT = { loop: { permissions: "edit" } };
+  before(() => {
+    mkdirSync(repo);
+    git(repo, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-q", "-m", "init"]);
+    // What the lead has not committed stays with it.
+    writeFileSync(join(repo, "mine.txt"), "not committed\n");
+  });
+  /** The places as the server wires them, the template's copies and their ends kept. */
+  const placesOf = () => {
+    /** @type {[string, string][]} */
+    const templated = [];
+    /** @type {[string, string][]} */
+    const untemplated = [];
+    const places = {
+      own: (/** @type {string} */ cwd, /** @type {string} */ name) => ownWorktree(cwd, name),
+      takeBack,
+      template: (/** @type {string} */ id, /** @type {any} */ made) => void templated.push([id, made.branch]),
+      untemplate: (/** @type {string} */ id, /** @type {string} */ why) => void untemplated.push([id, why]),
+    };
+    return { places, templated, untemplated };
+  };
+  /** The branches of the repository named so. @param {string} name */
+  const branched = (name) => git(repo, ["branch", "--list", "--format=%(refname:short)", name]);
+
+  // (fails before: yes — a thread worked in its starter's folder, on the same files, whatever it did)
+  test("in a git folder, a thread that may write works in a worktree of its own on thread/<its title>, made from the last commit; the next of that title on the next free name", async () => {
+    const p = placesOf();
+    const r = rig({ cwd: repo, known: [repo], effective: EDIT, places: p.places });
+    const t = await r.threads.start("s1", { title: "Owner gate on every path", brief: "Gate them." });
+    assert.deepEqual([t.branch, t.shares], ["thread/owner-gate-on-every-path", null]);
+    assert.notEqual(t.folder, repo);
+    assert.equal(r.made[0].cwd, t.folder, "its chat works there");
+    assert.equal(git(t.folder, ["rev-parse", "--abbrev-ref", "HEAD"]), "thread/owner-gate-on-every-path");
+    assert.equal(git(t.folder, ["rev-parse", "HEAD"]), git(repo, ["rev-parse", "HEAD"]), "made from the folder's last commit");
+    assert.ok(existsSync(join(t.folder, "a.txt")));
+    assert.equal(existsSync(join(t.folder, "mine.txt")), false, "what the lead has not committed stays with it");
+    assert.deepEqual(p.templated, [["t1", "thread/owner-gate-on-every-path"]], "its project's template copied in");
+    assert.equal(r.archive.meta.get("t1")?.threadStart?.tree?.branch, "thread/owner-gate-on-every-path", "kept for a restart");
+    const again = await r.threads.start("s1", { title: "Owner gate on every path", brief: "Again." });
+    assert.equal(again.branch, "thread/owner-gate-on-every-path-2");
+    // Its answer says where it works, and the page reads it back (thread-ui.test.js).
+    const at = threadAtOf({ start: (chain, input, ctx) => r.threads.start(chain, input, ctx), starts: () => true, on: () => true }, "s1");
+    const said = await threadCall({ title: "Docs guide", brief: "Write it." }, /** @type {any} */ (at));
+    assert.match(String(said.ok && said.text), /^Started the thread "Docs guide" \(t3\) on claude-code\/sonnet in .+docs-guide, on its own branch thread\/docs-guide made from this folder's last commit: it reads your brief now\./);
+  });
+
+  // (fails before: yes — th-worktree is new)
+  test("it shares its starter's folder where it may only read, where the start names that folder, and where the folder is in no git repository", async () => {
+    const p = placesOf();
+    const reader = await rig({ cwd: repo, known: [repo], places: p.places }).threads.start("s1", { title: "Reviewer", brief: "Read." });
+    assert.deepEqual([reader.folder, reader.branch, reader.shares], [repo, null, "reads"]);
+    const named = await rig({ cwd: repo, known: [repo], effective: EDIT, places: p.places }).threads.start("s1", { title: "Pair", brief: "Work beside me.", folder: repo });
+    assert.deepEqual([named.folder, named.branch, named.shares], [repo, null, "named"]);
+    const plain = await rig({ effective: EDIT, places: p.places }).threads.start("s1", { title: "Notes", brief: "Write." });
+    assert.deepEqual([plain.folder, plain.branch, plain.shares], [here, null, "it is not in a git repository"]);
+    assert.deepEqual([branched("thread/reviewer"), branched("thread/pair"), p.templated], ["", "", []], "nothing made for them");
+  });
+
+  // (fails before: yes — th-worktree is new)
+  test("a worktree its thread will not use goes back: its brief refused at once, its start never briefed by a restart; one git cannot make refuses the start in words", async () => {
+    const p = placesOf();
+    const refusedAtOnce = rig({ cwd: repo, known: [repo], effective: EDIT, places: p.places, turn: async () => ({ status: 400, body: { error: "no such model" } }) });
+    await assert.rejects(refusedAtOnce.threads.start("s1", { title: "Refused one", brief: "x" }), /the thread could not start: no such model/);
+    assert.deepEqual(refusedAtOnce.removed, ["t1"]);
+    assert.deepEqual(p.untemplated, [["t1", "its thread could not start"]], "its template's copy ended first");
+    assert.equal(branched("thread/refused-one"), "", "its branch deleted");
+    assert.doesNotMatch(git(repo, ["worktree", "list"]), /refused-one/, "its worktree removed");
+    assert.equal(refusedAtOnce.starts(), 0, "its slot given back");
+    // A stop before its call answered: the restart takes its chat back, and then its worktree.
+    const cut = rig({ cwd: repo, known: [repo], effective: EDIT, places: p.places, hold: true });
+    void cut.threads.start("s1", { title: "Never briefed", brief: "x" });
+    await until(() => (cut.archive.meta.get("t1")?.threadStart?.tree ? true : null), "its start kept with its worktree");
+    assert.equal(branched("thread/never-briefed"), "thread/never-briefed");
+    const up = rig({ archive: cut.archive, places: p.places });
+    assert.deepEqual(up.threads.reconcile(), { back: 1, owes: 0 });
+    await until(() => (branched("thread/never-briefed") === "" ? true : null), "the never-briefed thread's branch deleted");
+    assert.doesNotMatch(git(repo, ["worktree", "list"]), /never-briefed/);
+    // git refusing for any other reason refuses the start: a thread meant to keep apart never shares quietly.
+    const broken = rig({ cwd: repo, known: [repo], effective: EDIT, places: { ...p.places, own: async () => ({ ok: false, error: "git did not make the branch thread/x: boom" }) } });
+    await assert.rejects(broken.threads.start("s1", { title: "X", brief: "x" }), (/** @type {any} */ e) => {
+      assert.equal(e.status, 409);
+      assert.equal(e.message, `its worktree could not be made (git did not make the branch thread/x: boom): put right what git says, or name this chat's folder (folder: "${repo}") for it to work on this chat's files`);
+      return true;
+    });
+    assert.deepEqual([broken.made, broken.starts()], [[], 0], "no chat made, its slot given back");
+  });
+
+  // (fails before: yes — th-worktree's review: a folder beside the repository outside agentLoop.roots, or a chat in a
+  // folder its last commit lacks, refused every writing thread as git's failure; two starts of one title side by side
+  // both planned the same free name, and git refused the second; a template that threw left a chat no restart found)
+  test("where no worktree can be for Filament's own reasons it shares the folder and says why; starts of one title side by side each get a name; a template that throws starts it all the same", async () => {
+    const p = placesOf();
+    const rooted = await rig({ cwd: repo, known: [repo], effective: EDIT, places: { ...p.places, own: (/** @type {string} */ cwd, /** @type {string} */ name) => ownWorktree(cwd, name, { refuse: () => "outside the roots" }) } })
+      .threads.start("s1", { title: "Rooted", brief: "x" });
+    assert.deepEqual([rooted.folder, rooted.branch, rooted.shares], [repo, null, "a folder beside it would be under no folder Filament may work in"]);
+    const loose = join(repo, "loose");
+    mkdirSync(loose);
+    writeFileSync(join(loose, "f.txt"), "not in a commit\n");
+    const lacking = await rig({ cwd: loose, known: [loose], effective: EDIT, places: p.places }).threads.start("s1", { title: "Lacking", brief: "x" });
+    assert.deepEqual([lacking.folder, lacking.branch, lacking.shares], [loose, null, "its last commit lacks the folder this chat works in"]);
+    assert.deepEqual([branched("thread/rooted"), branched("thread/lacking")], ["", ""]);
+    const twins = rig({ cwd: repo, known: [repo], effective: EDIT, places: p.places });
+    const both = await Promise.all([twins.threads.start("s1", { title: "Twin", brief: "a" }), twins.threads.start("s1", { title: "Twin", brief: "b" })]);
+    assert.deepEqual(both.map((t) => t.branch).sort(), ["thread/twin", "thread/twin-2"]);
+    const thrown = rig({ cwd: repo, known: [repo], effective: EDIT, places: { ...p.places, template: () => { throw new Error("no template here"); } } });
+    const t = await thrown.threads.start("s1", { title: "Untemplated", brief: "x" });
+    assert.equal(t.branch, "thread/untemplated");
+    assert.equal(thrown.archive.meta.get("t1")?.threadStart?.tree?.branch, "thread/untemplated", "kept before the template, for a restart");
+    // A title with no letters of its own in a branch's: named by when it starts.
+    assert.equal(threadBranch("修复登录", new Date(2026, 11, 1, 9, 5).getTime()), "thread/1201-0905");
+    assert.equal(threadBranch(`Owner gate: ${"every path ".repeat(8)}`, 0), "thread/owner-gate-every-path-every-path-every-p", "40 of its letters at most");
   });
 });

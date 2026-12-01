@@ -2973,6 +2973,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remove: (chainId) => memory.deleteSession(chainId),
     folderOk: (folder) => folderVerdict(config.get(), folder),
     modeOf: (model) => agentModeOf(config.get(), model),
+    // A thread's own worktree (the owner's design of 11-30), made as a flow's team box's is, its project's template
+    // copied in.
+    places: {
+      own: (cwd, name) => ownWorktree(cwd, name, { refuse: (x) => newFolderRefusal(config.get(), x, { from: cwd }) }),
+      takeBack,
+      template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
+      untemplate: (chatId, why) => copies.stop(chatId, why),
+    },
     log,
   });
   // Teams beside a chat (team_v2_plan §5.3, §5.4): each a chat of its own whose lead starts from the main chat's record;

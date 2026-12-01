@@ -529,8 +529,9 @@ export async function planWorktree(folder, name, { refuse = () => null } = {}) {
 
 /**
  * @typedef {{ ok: true, name: string, branch: string, folder: string, cwd: string, main: string, commit: string,
- *   place: string } | { ok: false, error: string, free?: string | null }} MadeWorktree  `place`: the one it was made
- *   from (`WorktreePlan`'s)
+ *   place: string } | { ok: false, error: string, free?: string | null, cannot?: "roots" | "lacks" }} MadeWorktree
+ *   `place`: the one it was made from (`WorktreePlan`'s). `cannot`: a refusal no git can put right — the new folder
+ *   would be under no folder Filament may work in (`roots`), or the commit lacks the subfolder it would work in (`lacks`)
  */
 
 /**
@@ -553,8 +554,8 @@ export async function makeWorktree(folder, name, { refuse = () => null, orFree =
     const what = plan.taken === "folder" ? `the folder ${plan.folder}` : `the branch ${name}`;
     return { ok: false, error: `${what} is there already${plan.free ? `; ${plan.free} is free` : ""}`, free: plan.free };
   }
-  if (plan.refused) return { ok: false, error: plan.refused };
-  if (plan.lacks) return { ok: false, error: lacksWords(plan.lacks) };
+  if (plan.refused) return { ok: false, error: plan.refused, cannot: "roots" };
+  if (plan.lacks) return { ok: false, error: lacksWords(plan.lacks), cannot: "lacks" };
   const branch = await gitWithoutHooks(["branch", name, plan.commit], { cwd: plan.main });
   if (branch.code !== 0) return { ok: false, error: `git did not make the branch ${name}: ${firstLine(branch.err || branch.out || branch.error)}` };
   const add = await gitWithoutHooks(["worktree", "add", plan.folder, name], { cwd: plan.main, timeoutMs: CHECKOUT_MS });

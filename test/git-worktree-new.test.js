@@ -278,11 +278,12 @@ describe("makeWorktree and takeBack", { skip: !hasGit && "git is not on PATH" },
     const bad = await makeWorktree(repo, "-x");
     assert.deepEqual(bad, { ok: false, error: "“-x” is no branch name: it cannot start with “-”" });
     const refused = await makeWorktree(repo, "out", { refuse: () => "not under the roots" });
-    assert.deepEqual(refused, { ok: false, error: "not under the roots" });
+    // (th-worktree: `cannot` names a refusal no git puts right, so a thread shares its folder and says why)
+    assert.deepEqual(refused, { ok: false, error: "not under the roots", cannot: "roots" });
     mkdirSync(join(repo, "scratch"));
     try {
       const lacking = await makeWorktree(join(repo, "scratch"), "lacking");
-      assert.deepEqual(lacking, { ok: false, error: "scratch is not in the commit the new worktree starts at, so it would not have that folder" });
+      assert.deepEqual(lacking, { ok: false, error: "scratch is not in the commit the new worktree starts at, so it would not have that folder", cannot: "lacks" });
     } finally {
       rmSync(join(repo, "scratch"), { recursive: true });
     }

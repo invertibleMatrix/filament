@@ -212,6 +212,16 @@ describe("the thread call's row", () => {
       const link = row.querySelector("a.ref-chip");
       assert.deepEqual([link?.getAttribute("data-chat"), link?.textContent], ["b1lcicap", "Advisor: login reviews"]);
       assert.match(text, /agent\/brain-opus · high effort · in site/);
+      // (fails before: yes — th-worktree: a thread on a branch of its own, or sharing the chat's files, said more than the
+      // row read, and it drew no model, no place, no link)
+      const onBranch = said.replace("in C:\\work\\site:", "in C:\\work\\site-thread-advisor-login-reviews, on its own branch thread/advisor-login-reviews made from this folder's last commit:");
+      const own = /** @type {any} */ (threadRow({ name: "thread", state: "done", preview: onBranch, args: "Advisor: login reviews" }, base, {}, ""));
+      assert.equal(own.querySelector("a.ref-chip")?.getAttribute("data-chat"), "b1lcicap");
+      assert.match(String(own.textContent), /agent\/brain-opus · high effort · on thread\/advisor-login-reviews/, "the branch says where it works");
+      const sharing = said.replace("in C:\\work\\site:", "in C:\\work\\site, sharing this chat's files as it is not in a git repository:");
+      const shared = /** @type {any} */ (threadRow({ name: "thread", state: "done", preview: sharing, args: "Advisor: login reviews" }, base, {}, ""));
+      assert.equal(shared.querySelector("a.ref-chip")?.getAttribute("data-chat"), "b1lcicap");
+      assert.match(String(shared.textContent), /agent\/brain-opus · high effort · in site/);
       const no = /** @type {any} */ (threadRow({ name: "thread", state: "failed", preview: "Not started: the model can't run here.", args: "Advisor" }, base, {}, ""));
       assert.match(String(no.textContent), /Thread not started/);
       assert.match(String(no.textContent), /the model can't run here/);

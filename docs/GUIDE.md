@@ -7640,7 +7640,16 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   `notify`, the thread's first finished reply comes back to your agent as a letter — once its first turn has ended,
   never a question it stops on for you; a reply longer than a letter holds comes as its beginning, saying that the rest
   is in the thread; and it is still owed after Filament restarts. Otherwise nothing comes back unless it writes.
-- **What it runs on and where.** Left out, your chat's model and folder. It asks as your chat does: its permissions,
+- **What it runs on and where.** Left out, your chat's model. In your chat's folder it works on a **branch of its
+  own**: a git worktree beside the folder, on `thread/<its title>` (the next free name where that one is taken), made
+  from the folder's last commit, with the project's worktree template copied in — so two threads never edit the same
+  files, and what you have not committed is not in it. Its branch stays when it is done, to merge. A thread that may
+  only read works in your folder as it is, and so does one where no worktree can be: the folder is in no git
+  repository or one with no commit yet, a folder beside it would be outside `agentLoop.roots`, or your chat works in a
+  subfolder the last commit lacks — the tool's answer says which. A folder your agent names is worked in as named —
+  your chat's own, to share its files. Where git itself fails to make the worktree, the start is refused in words.
+  Threads of one title get the next free name (`-2`, `-3`); a title with no letters a branch takes is named by when
+  it starts (`thread/1201-0905`). It asks as your chat does: its permissions,
   rules, second look, folders and the commands you denied; a tool you switched off for your chat is off in it, and
   memory learns, indexes and redacts in it as in yours. A folder no project holds yet is asked for whatever a write
   there would do: your agent asks you first, in the thread's words, a yes making the project (and the folder, where
@@ -7653,13 +7662,16 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   it, and a routine's run starts none: each is told to say which thread it would start instead. A brief of 20,000
   characters, a title of 120. Never started from a team's chat, by a sub-agent or by another machine's agents; a model
   that cannot run now, or one named with its coding agent's mode or whose route sets one, is refused in words, and a
-  thread whose model fails at once is taken back, as is one a restart caught before its brief was posted. The
+  thread whose model fails at once is taken back — its worktree and branch with it —, as is one a restart caught
+  before the tool answered. One your agent was told started gets its brief again after a restart that came before its
+  first turn began (its worktree's template still copying in, say); one whose brief is refused after the tool answered
+  is taken back, and your agent gets a letter saying why. The
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
 - **In the left bar** a thread stands a step under the chat that started it, its glyph before its name, and a thread
   of a thread a step further; one listed apart from it (pinned, say) says *Thread of …* under its name. The header's
   chip after the tabs names the linked chats — *Thread of Build the login flow*, *2 threads* — and its menu opens each;
   in a narrow window it keeps its glyph alone. In your chat, the call's row says *Started a thread* with the thread's
-  name (pressed, it opens it), its model, effort and folder, or why it was not started.
+  name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool. Deleting a thread takes its link with it.
 

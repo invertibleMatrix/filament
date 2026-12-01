@@ -1331,8 +1331,9 @@ function stubOf(t, o = {}) {
 export function threadRow(t, base, a, facts) {
   const said = String(t.preview || "");
   // Where it works, then how its folder came to it, as the tool says it (thread-tool.js `whereWords`): a new project —
-  // the person allowed, or made unasked —, or another folder the person allowed.
-  const m = /^Started the thread "(.*)" \(([A-Za-z0-9_-]{1,64})\) on (\S+)(?: at (\S+) effort)?(?: in (.+?)(, a new project(?: the person allowed| made unasked as this chat's mode lets it))?(?:, which the person allowed)?)?: it reads your brief now\./.exec(said);
+  // the person allowed, or made unasked —, or another folder the person allowed; then its own branch, or why it shares
+  // the chat's files.
+  const m = /^Started the thread "(.*)" \(([A-Za-z0-9_-]{1,64})\) on (\S+)(?: at (\S+) effort)?(?: in (.+?)(, a new project(?: the person allowed| made unasked as this chat's mode lets it))?(?:, which the person allowed)?(?:, on its own branch (\S+) made from this folder's last commit|, sharing this chat's files [^:]*)?)?: it reads your brief now\./.exec(said);
   // A refusal as the loop hands it back ("Error: Not started: …") or as the tool says it.
   const why = said.replace(/^Error: /, "").replace(/^Not started: /, "");
   const refused = t.state === "failed" || why !== said;
@@ -1342,7 +1343,8 @@ export function threadRow(t, base, a, facts) {
   const open = m ? chatLinkEl(title || "the thread", m[2]) : null;
   open?.addEventListener("click", (e) => e.stopPropagation());
   const leaf = m?.[5] ? String(m[5]).split(/[\\/]/).filter(Boolean).pop() || m[5] : "";
-  const where = m ? [m[3], m[4] ? `${m[4]} effort` : "", leaf ? `in ${leaf}${m[6] ? ", a new project" : ""}` : ""].filter(Boolean).join(" · ") : "";
+  // On a branch of its own, the branch says where: its worktree's folder is the repository's name and the branch again.
+  const where = m ? [m[3], m[4] ? `${m[4]} effort` : "", m[7] ? `on ${m[7]}` : leaf ? `in ${leaf}${m[6] ? ", a new project" : ""}` : ""].filter(Boolean).join(" · ") : "";
   const brief = typeof a.brief === "string" && a.brief.trim() ? a.brief.trim() : "";
   const body = said || brief
     ? h("div", { class: "term-card" },

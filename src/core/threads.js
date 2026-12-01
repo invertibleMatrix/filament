@@ -16,6 +16,20 @@ export const THREAD_LINK = "thread";
  */
 export const THREAD_LIMITS = Object.freeze({ brief: 20_000, title: 120, perMessage: 5 });
 
+/**
+ * The branch a thread works on in a git worktree of its own (app/threads.js): `thread/` and its title's words, in small
+ * letters joined by "-", 40 characters at most; a title with none of those letters, by when it starts (`MMDD-HHMM`,
+ * local time) — the first free name from it is made.
+ * @param {string} title @param {number} at
+ */
+export function threadBranch(title, at) {
+  const words = String(title).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+  if (words) return `thread/${words}`;
+  const d = new Date(at);
+  const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
+  return `thread/${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}`;
+}
+
 /** What a thread's first message begins with: the page draws that turn as the starter's agent's brief. */
 export const BRIEF_HEAD = "[Filament: a thread started by the agent of the chat";
 /** …and what its head ends with, the brief's words after it in the same block; a title holds no `]` (`briefBlock`), so the block's first is the head's own. */

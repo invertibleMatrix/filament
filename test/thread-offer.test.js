@@ -6,7 +6,8 @@
 // of the loop's agent starts a linked chat whose first turn is its brief.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, FIXTURES, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
@@ -402,7 +403,9 @@ describe("threads across a restart", () => {
       assert.equal(r.status, 200, await r.clone().text());
       const t = String(app().memory.archive.threadsOf(id).started[0]);
       await until(() => app().sessions.besideFacts(t).asking === true, "the thread's first turn asking the person");
-      assert.deepEqual(app().memory.archive.metaOf(t, ["threadStart"])?.threadStart, { starter: id, title: "Advisor", notify: true }, "the reply owed is kept on the thread's chat");
+      const { content: keptBrief, ...keptStart } = app().memory.archive.metaOf(t, ["threadStart"])?.threadStart || {};
+      assert.deepEqual(keptStart, { starter: id, title: "Advisor", notify: true, answered: true }, "the reply owed is kept on the thread's chat");
+      assert.match(String(keptBrief?.[0]?.text), /FIRST WRITE .* then say BACK-AFTER-RESTART\.$/, "with its brief, for a restart before its turn began");
       // A chat made for a thread and marked as `start` marks one before it posts the brief: where a stop leaves it.
       const empty = String(app().sessions.create({ cwd: work, model: "agent/m-1", title: "Never briefed", preset: "plain", thread: id }).id);
       app().memory.archive.mergeMeta(empty, { threadStart: { starter: id, title: "Never briefed", notify: false } });
@@ -458,9 +461,9 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
     await up?.close();
     await removeDirs(root, shim?.dataDir);
   });
-  /** A harness chat on a coding agent. @param {string} [model] */
-  const chat = async (model = "coder/fake-a") => {
-    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: project, model, preset: "plain" } });
+  /** A harness chat on a coding agent. @param {string} [model] @param {string} [cwd] */
+  const chat = async (model = "coder/fake-a", cwd = project) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd, model, preset: "plain" } });
     assert.equal(r.status, 200, await r.clone().text());
     return String((await r.json()).id);
   };
@@ -508,7 +511,7 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
     const id = await chat();
     const nested = `~mcpcall thread ${JSON.stringify({ title: "Deeper", brief: "Review the reviews." })}`;
     const said = await turn(id, `~mcpcall thread ${JSON.stringify({ title: "Advisor", brief: `Review each diff I send you. ${nested}` })}`);
-    assert.match(textOf(said), /mcp:Started the thread "Advisor" \(\w+\) on \S+ in \S+: it reads your brief now\./);
+    assert.match(textOf(said), /mcp:Started the thread "Advisor" \(\w+\) on \S+ in \S+, sharing this chat's files as it is not in a git repository: it reads your brief now\./);
     const [t] = threadsOf(id);
     assert.ok(t, "linked to its starter");
     const first = await firstTurn(t);
@@ -545,10 +548,33 @@ describe("the thread tool in a running Filament: a coding agent's session", () =
   test("Codex's call starts a linked chat too, its first turn the brief", async () => {
     const id = await chat("cx/gpt-5.5");
     const said = await turn(id, `~mcpcall thread ${JSON.stringify({ title: "Advisor", brief: "Review each diff I send you." })}`);
-    assert.match(textOf(said), /mcp:Started the thread "Advisor" \(\w+\) on \S+ in \S+: it reads your brief now\./);
+    assert.match(textOf(said), /mcp:Started the thread "Advisor" \(\w+\) on \S+ in \S+, sharing this chat's files as it is not in a git repository: it reads your brief now\./);
     const [t] = threadsOf(id);
     assert.ok(t, "linked to its starter");
     assert.deepEqual((await firstTurn(t)).brief, { from: id });
+  });
+
+  // (fails before: yes — th-worktree: a thread shared its starter's folder, on the same files, whatever it did)
+  test("in a git folder, a thread works in a worktree of its own beside it, on thread/<its title>, filed under its starter's project", async () => {
+    const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const git = (/** @type {string} */ cwd, /** @type {string[]} */ args) => execFileSync("git", args, { cwd, encoding: "utf8", env, windowsHide: true }).trim();
+    const repo = join(root, "repo");
+    mkdirSync(repo);
+    git(repo, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-q", "-m", "init"]);
+    const id = await chat("coder/fake-a", repo);
+    const said = await turn(id, `~mcpcall thread ${JSON.stringify({ title: "Gate work", brief: "Gate the paths." })}`);
+    assert.match(textOf(said), /mcp:Started the thread "Gate work" \(\w+\) on \S+ in .+repo-thread-gate-work, on its own branch thread\/gate-work made from this folder's last commit: it reads your brief now\./);
+    const [t] = threadsOf(id);
+    assert.ok(t, "linked to its starter");
+    const a = /** @type {any} */ (shim.app).memory.archive;
+    const cwd = String(a.metaOf(t, ["cwd"])?.cwd || "");
+    assert.match(cwd, /repo-thread-gate-work$/, "its chat works in the worktree");
+    assert.equal(git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]), "thread/gate-work");
+    assert.equal(a.getChain(t)?.project_id, a.getChain(id)?.project_id, "filed under its starter's project");
+    assert.deepEqual((await firstTurn(t)).brief, { from: id }, "its brief's turn ran there");
   });
 });
 

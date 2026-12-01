@@ -1,7 +1,8 @@
 // @ts-check
 // The main agent's `thread` tool (core/threads.js, app/threads.js; the owner's of 11-09 and 11-11): it starts a chat of
 // its own, linked to this one — an advisor it writes for reviews, a worker it hands a part to —, on the model, provider
-// and effort it names, in this folder or another, its first message the agent's brief. The two write each other letters
+// and effort it names, on a branch of its own beside this folder or in another folder, its first message the agent's
+// brief. The two write each other letters
 // with the envelope tool, no tag needed; nothing comes back by itself unless `notify` asks for the thread's first reply.
 // One tool of Filament's own, the same for both engines: the loop offers it, and a coding agent reaches it over Filament's
 // MCP server or as Cursor's custom tools (agent-tools.js). Offered to a harness chat's own agent while its
@@ -21,7 +22,8 @@ export const THREAD_TOOL = Object.freeze({
   description:
     "Start a chat of its own linked to this one, for work that should stand apart and keep its own record: an advisor that reviews what you send it and remembers every earlier review, a worker that owns a part on another model, a project of its own in another folder. " +
     "Its first message is your brief (brief): say who leads, what it does, and when it writes back. The two of you write each other letters with Filament's envelope tool, no tag needed; the person sees both chats and may write in either. " +
-    "model, provider and effort pick what it runs on, as you would say them; left out, this chat's model. folder runs it in another folder. " +
+    "model, provider and effort pick what it runs on, as you would say them; left out, this chat's model. " +
+    "It works on a branch of its own, in a git worktree made from this folder's last commit, so two threads never edit the same files and what is not committed here is not there; one that may only read works in this folder as it is. folder runs it in another folder, or in this one itself to share its files. " +
     "notify sends its first finished reply back to you as a letter; otherwise nothing comes back unless it writes. " +
     `Not for a quick piece of work you would wait for (agent), nor for a large job a team does (team). At most ${THREAD_LIMITS.perMessage} threads per message of the person's.`,
   input_schema: {
@@ -33,7 +35,7 @@ export const THREAD_TOOL = Object.freeze({
       model: { type: "string", description: "The model it runs on, as you'd say it. Left out: this chat's model." },
       provider: { type: "string", description: "Who serves that model (a provider or a coding agent), where several do." },
       effort: { type: "string", enum: [...SUBAGENT_EFFORTS], description: "How hard it thinks (the highest level its model takes at or below it); model: its model's own." },
-      folder: { type: "string", description: "The whole path of the folder it works in. Left out: this chat's folder. Another folder is judged as a write there would be; one that is no project yet, or is not there, asks the person first, Full access aside." },
+      folder: { type: "string", description: "The whole path of the folder it works in. Left out: a git worktree of its own beside this chat's folder, on the branch thread/<its title>, or this chat's folder where it is in no git repository. This chat's own folder: its files as they are, shared with this chat. Another folder is judged as a write there would be; one that is no project yet, or is not there, asks the person first, Full access aside." },
       notify: { type: "boolean", description: "true: its first finished reply comes back to you as a letter." },
     },
   },
@@ -146,12 +148,18 @@ export const threadCtxOf = (turn, input) => ({ folder: folderAskOf(turn, input),
 /** @param {string} error @returns {{ ok: false, error: string }} */
 const no = (error) => ({ ok: false, error });
 
+/** Why a thread shares this chat's files, as its answer says it (`ThreadStarted.shares`). @param {string} why */
+const sharesWords = (why) => (why === "named" ? "as you named this folder" : why === "reads" ? "as it may only read" : `as ${why}`);
+
 /**
  * Where a thread started, as its answer says it, from what happened: a folder that became a project — on the person's
- * yes, or unasked where the chat's mode runs it —, another folder the person allowed, else the folder alone.
+ * yes, or unasked where the chat's mode runs it —, another folder the person allowed, else the folder alone; then its
+ * own branch, or why it shares this chat's files. The page reads the same words back (render.js `threadRow`).
  * @param {import("../threads.js").ThreadStarted} t
  */
-const whereWords = (t) => ` in ${t.folder}${t.made ? (t.asked ? ", a new project the person allowed" : ", a new project made unasked as this chat's mode lets it") : t.asked ? ", which the person allowed" : ""}`;
+const whereWords = (t) =>
+  ` in ${t.folder}${t.made ? (t.asked ? ", a new project the person allowed" : ", a new project made unasked as this chat's mode lets it") : t.asked ? ", which the person allowed" : ""}` +
+  (t.branch ? `, on its own branch ${t.branch} made from this folder's last commit` : t.shares ? `, sharing this chat's files ${sharesWords(t.shares)}` : "");
 
 /**
  * One call of the tool, its answer in words, or its refusal; the runner's refusals in their own words.
