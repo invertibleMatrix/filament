@@ -27,6 +27,7 @@
     "test": "node scripts/test.mjs",
     "test:golden": "node scripts/test.mjs test/golden.test.js",
     "test:ratchets": "node scripts/test.mjs test/ratchets.test.js",
+    "test:covering": "node scripts/covering-tests.mjs",
     "parity": "node scripts/parity.mjs",
     "typecheck": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
     "format": "prettier --write .",

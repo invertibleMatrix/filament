@@ -37,6 +37,10 @@ after its tests ended is held by something it left open (a server with a request
 process): it fails, naming what holds it, so close that in the test's own teardown. A test or hook that runs past five
 minutes fails too ([scripts/test.mjs](scripts/test.mjs)).
 
+`npm run test:covering` lists the test files that cover what you changed (the working tree, files git does not know
+yet among them; `--since <ref>`, `--commit <ref>` or the files named), and `npm run test:covering -- --run` runs the
+typecheck and then those files alone ([scripts/covering-tests.mjs](scripts/covering-tests.mjs)).
+
 ## Be decent
 
 Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
