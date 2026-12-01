@@ -2,9 +2,11 @@
 // Who works on a session, in the words the Team view, the dock, the Team widget and the conversation share
 // (HarnessV3-Views V3): the team that leads or your agent alone, each sub-agent's and worker's card in its order, the
 // tab's badge, why a switch must wait and what it costs, where the conversation's engine changes, the lead's orders
-// under its reply, and the graph's tasks not started yet, as the Team view's waiting cards (G3-7). Pure: the surfaces
+// under its reply, the graph's tasks not started yet, as the Team view's waiting cards (G3-7), and what a team runs on,
+// seat by seat, before the first send and at work. Pure: the surfaces
 // draw what these say; tested in test/team-view.test.js.
 import { possessive, splitNote } from "./labels.js";
+import { prettyModel } from "./families.js";
 import { unsent } from "../conversation/history.js";
 
 /** The glyph of each worker that ships, on the team's purple tile (VW-D9): a member wears its place's. */
@@ -208,6 +210,75 @@ export const runByLine = (team) => `${runByWords(team)}.${team.line ? ` ${senten
 
 /** A team on its card (AG-175): "Builders leads Scout, Builder, Tester, Reviewer". @param {Pick<Leading, "lead" | "members">} team */
 export const leadsWords = (team) => `${team.lead.name} leads ${memberNames(team)}`;
+
+/**
+ * Whose model a team's worker runs on where its lead names none at its launch, as the server says it (`who.seats`,
+ * app/agent/subagents.js `seatsOf`, core/worker-model.js's order): a few words for its row, and the whole for its hover.
+ */
+export const SEAT_FROM = Object.freeze({
+  seat: { tag: "Team seat", says: "the model its team names for this seat" },
+  brief: { tag: "The Brief's pick", says: "the model the Brief picked for the team's workers" },
+  chat: { tag: "This chat's rows", says: "this chat's own models for the team's workers, under Who runs on what" },
+  team: { tag: "Team default", says: "the team's model for its workers, where a seat names none" },
+  "chat-card": { tag: "This chat, for its card", says: "this chat's own models for its card, under Who runs on what" },
+  card: { tag: "Its card", says: "its card's model in Library, where its team names none" },
+  list: { tag: "Chat's list", says: "this chat's list for its agents, the first that can run: its team and its card name none" },
+  lead: { tag: "Chat's model", says: "the chat's model: its team, its card and this chat's list name no other" },
+});
+/** What stands under the team's rows: a launch may name a model, which comes before every row's. */
+export const LEAD_MAY_PICK = "Its lead may choose another model for a worker as it runs.";
+
+/**
+ * @typedef {{ id: string, kind: "lead" | "worker" | "default", name: string, part: string, model: string, tag: string,
+ *   says: string }} SeatRow  a row of what a team runs on: who, its model, and whose that is in a few words and whole
+ */
+
+/**
+ * What the team that would lead a chat runs on, as the Start lists it before the first send (GitHub issue #4): its lead,
+ * the chat's own agent on the chat's model; each worker by the name its team gives it, with the model it runs on and
+ * whose that is (`seats`, the server's word); and the team's own models for its workers, where it names some — what a
+ * seat that names none takes, unless the Brief's pick or this chat's rows come first. Null where the answer holds none.
+ * @param {Pick<Leading, "lead" | "members">} team
+ * @param {any} seats  the answer's `who.seats`: `{ lead: { model }, crew, members: [{ tag, model, from }] }`
+ * @param {readonly string[]} [defaults]  the team's own models for its workers, in order
+ * @returns {SeatRow[] | null}
+ */
+export function seatRows(team, seats, defaults = []) {
+  if (!seats || !Array.isArray(seats.members)) return null;
+  /** @type {SeatRow[]} */
+  const rows = [{ id: "lead", kind: "lead", name: team.lead.name, part: "Lead", model: String(seats.lead?.model || ""), tag: SEAT_FROM.lead.tag, says: "it leads as this chat's own agent, on the chat's model" }];
+  for (const m of team.members) {
+    const s = seats.members.find((/** @type {any} */ x) => x?.tag === m.tag);
+    if (!s) continue;
+    const from = Object.hasOwn(SEAT_FROM, s.from) ? SEAT_FROM[/** @type {keyof typeof SEAT_FROM} */ (s.from)] : null;
+    rows.push({ id: m.tag, kind: "worker", name: m.name, part: "", model: String(s.model || ""), tag: from?.tag || "", says: from?.says || "" });
+  }
+  const named = defaults.filter(Boolean);
+  if (named.length) {
+    const crew = String(seats.crew || "");
+    // What stands before it, where something does, in its row's words and whole.
+    const [aside, says] = crew === "team" ? ["", "what each seat that names none runs on, the first that can run"]
+      : crew === "brief" ? ["Not used: the Brief's pick comes first", "set aside here: the Brief's pick comes before it"]
+      : crew === "chat" ? ["Not used: this chat's rows come first", "set aside here: this chat's rows for its workers come before it"]
+      : ["None can run now", "none of them can run now"];
+    const then = named.length > 1 ? `Then ${named.slice(1).map((x) => prettyModel(x)).join(", then ")}` : "";
+    rows.push({ id: "default", kind: "default", name: SEAT_FROM.team.tag, part: "", model: named[0], tag: [then, aside].filter(Boolean).join(" · "), says });
+  }
+  return rows;
+}
+
+/**
+ * What a team's worker at work says beside its model where the model its seat names is not the one it runs on — its
+ * lead named another at its launch, or a failure moved it down its list: "configured Kimi K3". "" where its seat names
+ * none, or the same.
+ * @param {any} row  the worker, as the page's list carries it (`team.model`: its seat's model as it was launched)
+ */
+export function configuredWords(row) {
+  const seat = String(row?.team?.model || "").trim();
+  const on = String(row?.model || "").trim();
+  const key = (/** @type {string} */ m) => m.replace(/^agent\//, "").toLowerCase();
+  return seat && on && key(seat) !== key(on) ? `configured ${prettyModel(seat)}` : "";
+}
 
 /**
  * The lead's card's head: "Builders lead" where the team bears its lead's name, else both — "PM · Docs lead".

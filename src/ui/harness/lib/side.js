@@ -15,7 +15,7 @@ import { levelWords, prettyModel } from "./families.js";
 import { formatWorkedFor, toolLabel } from "./labels.js";
 import { contextGauge, effortAt, machineWords } from "./subagents.js";
 import { cardIcon, handedWords, MAY_WORDS } from "./agent-cards.js";
-import { askWords, cardState, teamWords, whoOf, yourAsk } from "./team.js";
+import { askWords, cardState, configuredWords, teamWords, whoOf, yourAsk } from "./team.js";
 import { framesOf } from "./boards.js";
 import { CHECKING_WORDS, findingChips, notifiedWords, workersWords } from "./beside.js";
 import { changesFiles, usualWay } from "./brief.js";
@@ -555,9 +555,10 @@ const lineOf = (s, n) => {
  * work — the files it changed, the call it is in — and its newest words, what it asks you, and its foot's figures:
  * its rounds and what its context holds, with the share of its window where one is known (`tip`: the whole of that,
  * with where it compacts, lib/subagents.js `contextGauge`). A coding agent's own says what its agent told it, its
- * calls and tokens.
+ * calls and tokens. `modelTip`: a team's worker whose seat names another model than the one it runs on, that one
+ * (`configuredWords`).
  * @param {SubagentRow | GuestRow} r @param {number} now
- * @returns {{ name: string, model: string, took: string, ask: (ReturnType<typeof askWords> & { question: boolean }) | null,
+ * @returns {{ name: string, model: string, modelTip?: string, took: string, ask: (ReturnType<typeof askWords> & { question: boolean }) | null,
  *   work: { label: string, text: string, mono: boolean }[], words: string, figures: string, tip: string, own: boolean }}
  */
 export function tileWords(r, now) {
@@ -591,9 +592,11 @@ export function tileWords(r, now) {
   // What its context holds, with the share of its window where one is known; where it compacts is its thread's head's,
   // and the figures' tooltip here.
   const gauge = contextGauge(p);
+  const configured = configuredWords(s);
   return {
     name: s.card?.name || s.description,
     model: s.model ? `${prettyModel(s.model)}${effortAt(s.effort)}` : "",
+    ...(s.model && configured ? { modelTip: `${s.model} · ${configured}` } : {}),
     took: formatWorkedFor(Math.max(0, now - Number(last?.startedAt ?? s.startedAt))),
     // A question a sub-agent's chat on another machine asks is its own words (`question`).
     ask: asking ? { ...askWords(asking), question: asking.kind === "question" } : null,

@@ -13,7 +13,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { anatomy, standing, engineWords, environmentWords, markOf, fromWords, knowsWords, headWords, sameValue, toolsAfter, whoRuns, createStartBoard, PARTS } from "../src/ui/harness/conversation/start-board.js";
+import { anatomy, standing, engineWords, environmentWords, markOf, fromWords, knowsWords, headWords, sameValue, toolsAfter, whoRuns, teamSeats, createStartBoard, PARTS } from "../src/ui/harness/conversation/start-board.js";
+import { LEAD_MAY_PICK } from "../src/ui/harness/lib/team.js";
+import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { poolChips } from "./helpers/team-view.js";
 
@@ -878,6 +880,55 @@ test("a team that changes no file chosen to run the chat: the line under the row
   assert.deepEqual([textOf(row.querySelector(".nt-who-by")), textOf(why)], ["Run by Product, with Reviewer", ""]);
   board.paint(led(null));
   assert.equal(textOf(why), "");
+});
+
+// (fails before: yes — GitHub issue #4: with a team chosen, the Sub-agents card said "They run on" the chat's model, as
+// though every worker ran on it, where its seats named models of their own; nothing said whose a worker's model was)
+test("a team chosen to run the chat: a row for its lead and each worker with its model and whose it is, the team's default, and that its lead may choose another as it runs; the chat's list is everyone else's", () => {
+  const teams = [WHO_TEAMS[0], { ...WHO_TEAMS[1], models: ["gpt-6.2-sol", "kimi-k3"] }];
+  // The server's word (`who.seats`, app/agent/subagents.js `seatsOf`).
+  const seats = { lead: { model: "claude-opus-5-5" }, crew: "team", members: [{ tag: "builder", model: "claude-sonnet-5-5", from: "seat" }, { tag: "translator", model: "gpt-6.2-sol", from: "team" }] };
+  const docs = answer({ engine: { kind: "team", model: "claude-opus-5-5", team: { key: "docs", name: "Docs" } }, who: who({ teams, asked: true, team: "docs", seats }) });
+  assert.deepEqual(teamSeats(docs)?.rows.map((r) => [r.kind, r.name, r.part, r.model, r.tag]), [
+    ["lead", "PM", "Lead", "claude-opus-5-5", "Chat's model"],
+    ["worker", "Builder", "", "claude-sonnet-5-5", "Team seat"],
+    ["worker", "Translator", "", "gpt-6.2-sol", "Team default"],
+    ["default", "Team default", "", "gpt-6.2-sol", `Then ${prettyModel("kimi-k3")}`],
+  ]);
+  const { board, card } = boardWith({ held: { "engine.mode": "team", "engine.team": "docs" } });
+  board.paint(docs);
+  const subs = card("subagents");
+  const part = subs.querySelector(".nt-seats");
+  assert.deepEqual([part.attrs.role, part.attrs["aria-label"]], ["group", "What the Docs team runs on"]);
+  const rows = allWith(part, "nt-seat");
+  // Each row reads as who, whose and what: its maker's mark is hidden from a screen reader, which reads the model's name.
+  assert.deepEqual(rows.map((r) => [textOf(r.querySelector(".inst-row-label")), textOf(r.querySelector(".inst-row-sub")), textOf(r.querySelector(".nt-seat-model"))]), [
+    ["PM", "Lead · Chat's model", prettyModel("claude-opus-5-5")],
+    ["Builder", "Team seat", prettyModel("claude-sonnet-5-5")],
+    ["Translator", "Team default", prettyModel("gpt-6.2-sol")],
+    ["Team default", `Then ${prettyModel("kimi-k3")}`, prettyModel("gpt-6.2-sol")],
+  ]);
+  assert.deepEqual(allWith(part, "nt-seat-mk").map((m) => m.attrs["aria-hidden"]), ["true", "true", "true", "true"]);
+  assert.equal(rows[1].attrs.title, `Builder: ${prettyModel("claude-sonnet-5-5")} — the model its team names for this seat`);
+  assert.equal(rows[0].attrs.title, `PM (lead): ${prettyModel("claude-opus-5-5")} — it leads as this chat's own agent, on the chat's model`);
+  assert.equal(textOf(part.querySelector(".inst-note")), LEAD_MAY_PICK);
+  /** The labels of the card's rows. */
+  const labels = () => allWith(card("subagents"), "inst-row-label").map((l) => textOf(l));
+  assert.ok(labels().includes("Everyone else runs on") && !labels().includes("They run on"), labels().join(" | "));
+  // Its head says what the workers run on, not the chat's list.
+  assert.deepEqual([headWords(docs, { permission: "edit", main: "claude-opus-5-5", held: {} }).subagents.value, textOf(subs.querySelector(".nt-card-tag"))], ["2 models", "2 models"]);
+  // The agent itself runs it: no team's rows, and the list's row as ever.
+  board.paint(answer({ who: who({ teams }) }));
+  assert.equal(card("subagents").querySelector(".nt-seats"), null);
+  assert.ok(labels().includes("They run on") && !labels().includes("Everyone else runs on"));
+  // An answer that holds no seats draws none: the list's row as ever.
+  assert.equal(teamSeats(answer({ who: who({ teams, asked: true, team: "docs" }) })), null);
+  // The Brief's pick before the team's default: its row says it is not used, and the workers say whose they run on.
+  const picked = { ...seats, crew: "brief", members: [{ tag: "builder", model: "claude-sonnet-5-5", from: "seat" }, { tag: "translator", model: "kimi-k3", from: "brief" }] };
+  assert.deepEqual(teamSeats(answer({ who: who({ teams, asked: true, team: "docs", seats: picked }) }))?.rows.slice(2).map((r) => [r.name, r.tag, r.says]), [
+    ["Translator", "The Brief's pick", "the model the Brief picked for the team's workers"],
+    ["Team default", `Then ${prettyModel("kimi-k3")} · Not used: the Brief's pick comes first`, "set aside here: the Brief's pick comes before it"],
+  ]);
 });
 
 // ---- the host's wiring ---------------------------------------------------------------------------------------------

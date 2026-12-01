@@ -34,7 +34,7 @@ import { backCostWords, leadLook } from "../lib/brief.js";
 import { ago, gaugeSvg, inlineMarks, kids, ringSvg, segmented, stateColor, usd } from "../widgets/kit.js";
 import { accountName, fullestOf, gaugeOf, glanceOf, readsAs, summaryWords } from "../../lib/accounts.js";
 import {
-  STATE_WORDS, askWords, asksYou, callLine, cardFigures, checkLine, cardOrder, cardState, compactionCount, crewOf, leadAskLine, leadWord, leaderState,
+  STATE_WORDS, askWords, asksYou, callLine, cardFigures, checkLine, cardOrder, cardState, compactionCount, configuredWords, crewOf, leadAskLine, leadWord, leaderState,
   leaderWaits, leadingSince, leadingTeam, newestWords, orderRows, plansOf, readAlongLine, repeatWords, runByLine, sendBackTitles,
   switchWait, attemptBadge, attemptTries, taskTries, teamWork, timesWords, waitingTasks, whoOf, whoOfTask, ownLast,
 } from "../lib/team.js";
@@ -121,10 +121,10 @@ export function createTeamView(io, o = {}) {
   const later = o.later || ((fn, ms) => { setTimeout(fn, ms); });
   /** @param {string} name @param {string} [cls] */
   const glyph = (name, cls = "inst-ic") => mk("span", { class: cls, html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" });
-  /** A model's tile and name. @param {string} id */
-  const modelTag = (id) => {
+  /** A model's tile and name; `also`, a word after its id in its hover. @param {string} id @param {string} [also] */
+  const modelTag = (id, also = "") => {
     const v = vendorOf(id);
-    return mk("span", { class: "ag-model", title: id }, mk("span", { class: "mp-tile is-sm", style: `--tile:${v.hue}`, "aria-hidden": "true" }, v.mark), prettyModel(id));
+    return mk("span", { class: "ag-model", title: also ? `${id} · ${also}` : id }, mk("span", { class: "mp-tile is-sm", style: `--tile:${v.hue}`, "aria-hidden": "true" }, v.mark), prettyModel(id));
   };
   /** A figure: its glyph, its text, and what it is. @param {any} lead @param {string} text @param {string} title */
   const fig = (lead, text, title) => mk("span", { class: "ag-fig", title }, lead, text);
@@ -552,7 +552,8 @@ export function createTeamView(io, o = {}) {
       f.rounds != null ? fig(glyph("repeat", "ag-fig-ic"), String(f.rounds), `${f.rounds} ${f.rounds === 1 ? "round" : "rounds"}`) : null,
       f.spent != null ? fig(null, usd(f.spent), live ? "Spent so far" : "Spent") : null,
       f.ms != null ? fig(glyph("timer", "ag-fig-ic"), formatWorkedFor(f.ms), live ? "Running for" : "Took") : null,
-      row.model ? modelTag(String(row.model)) : null,
+      // A worker whose seat names another model than the one it runs on says that one too (GitHub issue #4).
+      row.model ? modelTag(String(row.model), configuredWords(row)) : null,
     ]));
     // Its running exchange's compactions: how often, the newest's when and how.
     const folds = live ? row.progress?.compactions || [] : [];

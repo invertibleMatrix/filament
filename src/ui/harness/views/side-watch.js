@@ -56,7 +56,7 @@ export function createWatchAll(io, o = {}) {
       glyph(rowIcon(r), `sw-av${isGuest(r) ? " is-own" : ""}`),
       mk("button", { class: "sw-name", type: "button", title: "Open its thread", onclick: () => io.open(id) }, w.name),
       mk("span", { class: "sw-tag" }, whoTag(r)),
-      w.model ? mk("span", { class: "sw-model" }, w.model) : null,
+      w.model ? mk("span", { class: "sw-model", ...(w.modelTip ? { title: w.modelTip } : {}) }, w.model) : null,
       mk("span", { class: "sw-sp" }),
       state,
       stop);
@@ -97,7 +97,7 @@ export function createWatchAll(io, o = {}) {
       for (const id of [...tiles.keys()]) if (!ids.has(id)) tiles.delete(id);
       drawIn(grid, live.map((r) => {
         const w = tileWords(r, now);
-        const key = JSON.stringify([w.name, w.model, w.ask, w.work, w.words, w.figures, w.tip, whoTag(r), rowIcon(r)]);
+        const key = JSON.stringify([w.name, w.model, w.modelTip, w.ask, w.work, w.words, w.figures, w.tip, whoTag(r), rowIcon(r)]);
         let tile = tiles.get(r.id);
         if (!tile || tile.key !== key) {
           tile = { ...make(r, w), key };

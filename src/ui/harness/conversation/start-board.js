@@ -23,8 +23,9 @@ import { WAYS, methodOf, methodName, roomWords, wayName } from "../../lib/contex
 import { METHODS, LINE_MIN, LINE_MAX } from "../widgets/compaction.js";
 import { cap } from "../../lib/accounts.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
-import { leadsWords, readsOnly, readsOnlyAhead, runByWords, teamOf } from "../lib/team.js";
+import { LEAD_MAY_PICK, leadsWords, readsOnly, readsOnlyAhead, runByWords, seatRows, teamOf, teamWords } from "../lib/team.js";
 import { prettyModel } from "../lib/families.js";
+import { makerMark, makerOf } from "../lib/makers.js";
 import { placeName } from "../lib/labels.js";
 import { isBuildTeam } from "../lib/agent-cards.js";
 
@@ -205,6 +206,21 @@ export function whoRuns(d) {
 }
 
 /**
+ * What the team that would lead the chat runs on, row by row (GitHub issue #4; lib/team.js `seatRows`): its lead, each
+ * worker with its model and whose that is, the team's own models for its workers. Null where no team leads, or the
+ * answer holds no seats.
+ * @param {any} d  the draft-start answer
+ * @returns {{ name: string, rows: import("../lib/team.js").SeatRow[] } | null}
+ */
+export function teamSeats(d) {
+  const w = whoRuns(d);
+  if (!w.team) return null;
+  const row = (d?.who?.teams || []).find((/** @type {any} */ t) => t.key === w.team?.key);
+  const rows = seatRows(w.team, d?.who?.seats, Array.isArray(row?.models) ? row.models.map(String) : []);
+  return rows ? { name: w.team.name, rows } : null;
+}
+
+/**
  * Where a value comes from, as the board marks it (NT-D2): "changed here" for what this task holds over its start,
  * "this project" for the project's — and nothing for the dashboard's own value or the built-in default, which is what
  * an unmarked value means.
@@ -319,11 +335,16 @@ export function headWords(d, o) {
   const carries = "each sees its task alone";
   const pool = (/** @type {import("../lib/pool.js").PoolRow[]} */ list) =>
     list.length === 1 ? prettyModel(list[0].model || o.main) : `${list.length} models, first with room`;
+  // A team that would lead the chat: what its workers run on, seat by seat (GitHub issue #4), not the chat's list.
+  const seats = teamSeats(d);
+  const workers = [...new Set((seats?.rows || []).filter((r) => r.kind === "worker" && r.model).map((r) => r.model))];
   const subagents = !launches(e)
     ? { value: "None", sub: "plain chat launches none", dim: true, why: plainWhy }
     : loop && (t.off || []).includes("agent")
       ? { value: "Off", sub: "the agent tool is off", tone: /** @type {"warn"} */ ("warn") }
-      : { value: pool(rows), sub: carries };
+      : seats && workers.length
+        ? { value: workers.length === 1 ? prettyModel(workers[0]) : `${workers.length} models`, sub: `the ${teamWords(seats.name)}'s workers, seat by seat · ${carries}` }
+        : { value: pool(rows), sub: carries };
 
   const s = d?.skills || {};
   // A coding agent is offered them too, through Filament's skill tool (HarnessV4_Skills_Plan S1-1); plain chat none.
@@ -897,9 +918,9 @@ export function createStartBoard(io, o = {}) {
 
   /**
    * The pool the task's agents on the side run on (HarnessV4_Tasks E15 step 8): its chip, whose editor's list is held
-   * like every other change until the first send.
+   * like every other change until the first send. `label`: its row's — "Everyone else runs on" beside a team's rows.
    */
-  const poolRow = () => {
+  const poolRow = (label = "They run on") => {
     const rows = poolRows(flat("subagents.pool"));
     const chip = poolChip({
       rows: () => flat("subagents.pool"),
@@ -914,7 +935,29 @@ export function createStartBoard(io, o = {}) {
       defaultWords: "Drop this chat's own list: its agents run on its model, as its main agent does",
     });
     chip.paint();
-    return row(mk, { label: "They run on", sub: [poolSub(rows), mark("subagents.pool")].filter(Boolean).join(" · "), trailing: chip.el });
+    return row(mk, { label, sub: [poolSub(rows), mark("subagents.pool")].filter(Boolean).join(" · "), trailing: chip.el });
+  };
+
+  /**
+   * What the team that would lead the chat runs on (GitHub issue #4; `teamSeats`): a row each — its lead, each worker by
+   * its seat's name, the team's own models — with the model under its maker's mark and whose it is, the whole in its
+   * hover; then that its lead may choose another as it runs.
+   * @param {NonNullable<ReturnType<typeof teamSeats>>} seats
+   */
+  const seatsPart = (seats) => {
+    /** A model under its maker's mark, which its name beside it says to a screen reader. @param {string} model */
+    const modelOf = (model) => mk("span", { class: "nt-seat-model" },
+      mk("span", { class: "nt-seat-mk", "aria-hidden": "true" }, makerMark(mk, makerOf(model), { small: true, tip: false })),
+      prettyModel(model) || modelWords() || "the chat's model");
+    return mk("div", { class: "nt-seats", role: "group", "aria-label": `What the ${teamWords(seats.name)} runs on` },
+      group(mk, ...seats.rows.map((r) => row(mk, {
+        label: r.name,
+        sub: [r.part, r.tag].filter(Boolean).join(" · "),
+        value: modelOf(r.model),
+        cls: `nt-seat is-${r.kind}`,
+        title: `${r.name}${r.part ? ` (${r.part.toLowerCase()})` : ""}: ${prettyModel(r.model) || "the chat's model"} — ${r.says}`,
+      }))),
+      note(mk, LEAD_MAY_PICK));
   };
 
   /** Who runs on what, painted with this answer. */
@@ -957,9 +1000,14 @@ export function createStartBoard(io, o = {}) {
       ariaLabel: "Where they edit",
     });
     const whereWords = WORKSPACE_SEG.find(([id]) => id === whereNow())?.[2] || "";
+    // A team that would lead the chat: its rows, seat by seat, in the list's place — which the agents it asks, and a
+    // worker its team and card name no model for, run on (GitHub issue #4).
+    const seats = teamSeats(d);
+    const listLabel = seats ? "Everyone else runs on" : "They run on";
     const body = [
       group(mk, owned(askRow, "Your agent may use", ["subagents.ask"])),
-      group(mk, owned(poolRow(), "They run on", ["subagents.pool"])),
+      seats ? seatsPart(seats) : null,
+      group(mk, owned(poolRow(listLabel), listLabel, ["subagents.pool"])),
       owned(paintedRuns(), "Who runs on what", ["subagents.byCard", "subagents.byTeam"]),
       owned(section(mk, "Where they edit", mk("div", { class: "nt-perm" }, whereSeg.el), note(mk, mark("subagents.workspace") || mark("subagents.worktree") || whereWords)), "Where they edit", ["subagents.workspace", "subagents.worktree"]),
     ];

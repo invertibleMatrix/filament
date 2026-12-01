@@ -775,6 +775,12 @@ label.inst-set-row { cursor: pointer; }
 .nt-who-why { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--inst-label-3); }
 .nt-who-why:empty { display: none; }
 .nt-who-why.is-warn { color: var(--color-sys-orange-text); }
+/* What a team that would lead runs on, seat by seat (GitHub issue #4): each model under its maker's mark. */
+.nt-seats { display: flex; flex-direction: column; gap: 6px; }
+.nt-seats > .inst-note { margin: 0 4px; }
+.nt-seat-model { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.nt-seat-mk { display: inline-flex; }
+.nt-seat.is-default .inst-row-label { color: var(--inst-label-2); }
 
 
 /* The Memory instrument (HarnessV3-Memory M6-4). A dot on the glyph: memory spoke at one of the turn's calls (its

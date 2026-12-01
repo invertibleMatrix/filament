@@ -4831,8 +4831,13 @@ Builders, with Scout, Builder, Tester, Reviewer"); its lead launches, steers and
 once, and nothing is committed (see Teams, below). A team you chose
 here has the row's dot, and its **↺** gives the chat back to who the start says. Its workers run on a worker's own
 model where the team names one, else the Brief's pick, this chat's rows for its workers or the team's models for them,
-else each worker's card's, else the chat's list on the Sub-agents card, below — as hard as its lead where a row says
-nothing. Where
+else this chat's rows for each worker's card, else its card's, else the chat's list on the Sub-agents card, below — as
+hard as its lead where a row says nothing. The Sub-agents card says it row by row, as Filament will run it: the lead,
+on the chat's model (*Chat's model*); each worker by its seat's name, its model under its maker's mark and whose it is
+(*Team seat*, *The Brief's pick*, *This chat's rows*, *Team default*, *This chat, for its card*, *Its card*, *Chat's
+list*, *Chat's model*), the whole in its hover; and the team's own models for its workers (**Team default**), where it
+names some, with whether a pick or this chat's rows come first. Under them: its lead may choose another model for a
+worker as it runs. Where
 no team can lead the task — no model chosen yet, a model Filament's loop does not run (its provider switched off), or
 the agent tool off on the Tools card — the second choice is off, and a line under the row says why. A start that asks for a team which cannot answer,
 a team you deleted meanwhile for instance, says so in orange, and the agent itself answers.
@@ -4866,7 +4871,9 @@ The cards, each with its value at its head's end ("9 tools", "On · 3 memories",
 - **Sub-agents**: whom the main agent may ask, which saved agents run by themselves in this task, the
   models they and a team's workers run on (**They run on**: this chat's list, in your order, each row a model, its
   account and how hard it thinks — the first with room under its model's limit taking the next agent; to start with,
-  one row, *Your chat's model*, at the main agent's effort), **Who runs on what** (each agent's and each team's lead's
+  one row, *Your chat's model*, at the main agent's effort; with a team chosen to run it, the team's rows above, see
+  *Who runs it*, and this row reads **Everyone else runs on**: the agents it asks, and a worker its team and its card
+  name no model for), **Who runs on what** (each agent's and each team's lead's
   and workers' rows for this chat, before Library's; **Use the default** drops them), what they see,
   and whether they get their own worktree and their own memories.
 - **Skills**: the skills on where the chat starts, a switch each: off holds it off for this chat alone; which are on
@@ -7462,7 +7469,9 @@ run, comes to you as any agent's does.
   steps as it works or only its report, and **Looks**, how often it looks; each choice's tip says what it does — and
   **Back to your agent** with what
   it costs; then **Its workers** and what works **On the side**. A worker's card, its chip on the lead's card and its
-  row under a reply name it by its seat and its task; its id (`sa_…`) is in the tip. The **Team** widget beside the context ring shows the
+  row under a reply name it by its seat and its task; its id (`sa_…`) is in the tip. A worker's card and its Watch all
+  tile name the model it runs on; where its seat names another — its lead chose one as it launched it, or a failure
+  moved it down its list —, that model's hover says *configured* and the seat's. The **Team** widget beside the context ring shows the
   crown and the team's name. Its popover holds who runs it, who is at work, Back to your
   agent and **Open Team**. A message you send
   while the lead waits on its workers ends its wait: it reads it at its next step, or, where it can read it only as its

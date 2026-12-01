@@ -450,6 +450,7 @@ export function settingsChangeOfLine(line) {
  *     askables?: (tags: unknown) => import("../agent/tools.js").Askable[], asks?: (chainId: string) => import("../agent/tools.js").Askable[],
  *     placesFor?: (asks: readonly import("../agent/tools.js").Askable[]) => import("../agent/tools.js").Askable[],
  *     modelsOf?: (chainId: string | null, members: readonly { tag: string, card?: string, own?: { model?: string } }[], leadModel: string | null | undefined, sub?: any) => import("../agent/prompt.js").TeamModels,
+ *     seatsOf?: (team: { key?: string, members: readonly { tag: string, card?: string, own?: { model?: string } }[], models?: readonly string[] | null, efforts?: Readonly<Record<string, string>> | null }, at?: { chainId?: string | null, doc?: any, leadModel?: string | null }) => Promise<{ crew: string | null, members: { tag: string, model: string, from: string }[] }>,
  *     overruleFrames?: (chainId: string, list: unknown) => { text: string, from: string, description: string, kind: string, exchange?: number }[],
  *     overruled?: (chainId: string, frames: readonly any[], words: string) => void, overrule?: (chainId: string, list: unknown, words: string) => number,
  *     usesOf?: (tags: unknown) => { tag: string, name: string }[], heard?: (chainId: string, text: unknown, o?: { add?: boolean }) => string[],
@@ -2424,6 +2425,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const bare = changed.length
       ? resolveSettings({ global: harnessGlobalLayer(config.get()), space: spaceLayerOf(a, project?.id), project: project ? a.projectSettings(project.id) || {} : {}, session: draftOf({ ...args, settings: null }).layer }).flat
       : {};
+    const anatomy = startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, teams, asks, places: subagents?.placesFor?.(asks) || [], modelsOf: (members, lead) => subagents?.modelsOf?.(null, members, lead, resolved.effective?.subagents) ?? null, mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside });
+    // The team that would lead it, each of its workers with the model it runs on where its lead names none and whose
+    // that is (GitHub issue #4): its lead is the chat's main agent, on the chat's model.
+    const leads = anatomy.who.team ? teams?.find(anatomy.who.team) || null : null;
+    const seats = leads && subagents?.seatsOf ? await subagents.seatsOf(leads, { doc: resolved.effective, leadModel: anatomy.engine.model }) : null;
     return {
       cwd: draft.cwd,
       projectId: draft.projectId,
@@ -2437,7 +2443,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       agentTeams: teamsOn(config.get()) ? agentTeamsOf(resolved.effective, (k) => teams?.find(k)?.key ?? null) : [],
       // The chat it makes is the harness's, in the draft's folder: where Memory settings leave it out, none of memory's
       // parts ride its start.
-      ...startAnatomy({ cfg: config.get(), eff: pluginsIn(resolved.effective, { project: draft.projectId, cwd: draft.cwd }), cwd: draft.cwd, projectId: draft.projectId, spaceMade, text: String(args.text || ""), memory, modelProblem, environment: env, teams, asks, places: subagents?.placesFor?.(asks) || [], modelsOf: (members, lead) => subagents?.modelsOf?.(null, members, lead, resolved.effective?.subagents) ?? null, mcpTested: (spec) => mcpTests?.get(specKey(spec)) ?? null, excluded: excludedOf(resolved.effective, String(resolved.effective?.model?.name || "").trim(), draft.cwd), outside: !!args.outside }),
+      ...anatomy,
+      ...(seats ? { who: { ...anatomy.who, seats: { lead: { model: String(anatomy.engine.model || "") }, ...seats } } } : {}),
       ...(args.outside ? { outside: true } : {}),
     };
   }

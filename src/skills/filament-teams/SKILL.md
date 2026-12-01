@@ -120,6 +120,11 @@ The first that is set:
   team's **Workers run on**, its card's models (this chat's rows for the card first), the chat's list, its lead's
   model; at its row's effort, else as hard as its lead.
 
+Before the first send, the Start's Sub-agents card says it for the team chosen under **Who runs it**, a row each: the
+lead (*Chat's model*), each worker by its seat's name with its model and whose it is (*Team seat*, *Team default*,
+*Chat's model*, …), and the team's **Team default**; its lead may still choose another as it runs. At work, a worker's
+model whose seat names another says *configured* and that one in its hover.
+
 A model that cannot run now is said in the Brief with why, and Send refuses a picked one until another is picked.
 
 ## The `team` tool (the main agent's)

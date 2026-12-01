@@ -66,6 +66,7 @@ import { SUBAGENT_VIEWS, WINDOW_VIEW, globalLayer, mainEffortOf, mcpServerProble
 import { teamKey } from "../../services/teams.js";
 import { CARD_MAY, CARD_TOOLS, askablesOf, cardsNamedIn, mayLower, placesOf, shippedCard } from "../../services/agent-cards.js";
 import { foldedCard, foldedWords, isShippedRoster, memberCard, retiredWords } from "../../core/roster.js";
+import { workerModel } from "../../core/worker-model.js";
 import { newWatchState, uncheckedAt, watchStep } from "../../core/watch.js";
 import { MERGE_RETURNS, commandPassed } from "../../core/task-graph.js";
 import { byCardProblem, byTeamProblem, poolName, poolNote, poolOf, poolProblem, poolRoom, poolTotal, seatFree, seatsOf, slotsBusy, takeSeat, waitSeat } from "../../core/pool.js";
@@ -1183,6 +1184,13 @@ const teamKept = (t) => ({ key: t.key, name: t.name, role: t.role, place: t.plac
 /**
  * @typedef {{ tag: string, card?: string, own?: { model?: string } }} TeamModelsOf  a team's member as the models its lead's
  *   line names read it: its id, its card (core/roster.js `memberCard`), and the model the team names for it
+ */
+/**
+ * @typedef {"brief" | "chat" | "team"} CrewFrom  whose a team's crew's list is: the Brief's pick, this chat's own rows
+ *   for the team's workers, the team's own models
+ * @typedef {"seat" | CrewFrom | "chat-card" | "card" | "list" | "lead"} SeatFrom  whose model a team's worker runs on
+ *   where its lead names none (core/worker-model.js): its seat's, its crew's list's, this chat's rows for its card, its
+ *   card's, this chat's list's named row, or the list's row that names none — its lead's model
  */
 /**
  * @typedef {object} Outcome  how one exchange with a sub-agent ended
@@ -3960,8 +3968,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       asked: sa.asked,
       engine: sa.engine,
       // `charge`: its team leads its session now — a change of its that waits is its lead's to apply, which Now files
-      // under the lead; a team's worker left behind when the chat went back to its agent has none.
-      team: sa.team ? { key: sa.team.key, name: sa.team.name, role: sa.team.role, place: sa.team.place ?? null, ...(sa.team.seat ? { seat: sa.team.seat } : {}), ...(leads && (leads === sa.team.key || leads === teamKey(sa.team.name)) ? { charge: /** @type {const} */ (true) } : {}) } : null,
+      // under the lead; a team's worker left behind when the chat went back to its agent has none. `model`: the model
+      // its seat names, as it was launched, which its page sets beside the one it runs on.
+      team: sa.team ? { key: sa.team.key, name: sa.team.name, role: sa.team.role, place: sa.team.place ?? null, ...(sa.team.seat ? { seat: sa.team.seat } : {}), ...(sa.team.model ? { model: sa.team.model } : {}), ...(leads && (leads === sa.team.key || leads === teamKey(sa.team.name)) ? { charge: /** @type {const} */ (true) } : {}) } : null,
       card: { tag: sa.card.tag, name: sa.card.name },
       // The graph task it does — or did, given back after a restart with its change waiting (10-28).
       task: sa.task ? sa.task.id : sa.taskWas || null,
@@ -6472,6 +6481,40 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     if (!within) return { ok: true, model: poolName(name), upstream: "", note: "" };
     const row = within.find((m) => m.toLowerCase() === poolName(name).toLowerCase());
     return row ? { ok: true, model: row, upstream: "", note: "", rows: [row] } : { ok: false, error: `"${name}" is none of the list's models`, off: true };
+  };
+  /**
+   * A team's crew's list, as `teamRows` says it, with whose it is: the Brief's pick, this chat's own rows for the team's
+   * workers, or the team's own models. Null where none holds a row that can run. `doc`: the chat's settings, a draft's
+   * where no chat holds them yet.
+   * @param {{ key?: string, models?: readonly string[] | null, efforts?: Readonly<Record<string, string>> | null } | null} team
+   * @param {any} doc @param {string | null} chainId
+   * @returns {Promise<{ from: CrewFrom, rows: import("../../core/pool.js").PoolRow[] } | null>}
+   */
+  const crewOf = async (team, doc, chainId) => {
+    const pick = doc ? teamWorkersOf(doc) : null;
+    const picked = pick ? await chooseModel(pick, null) : null;
+    if (picked?.ok) return { from: "brief", rows: [{ model: picked.model, seats: Infinity }] };
+    /** @type {import("../../core/pool.js").PoolRow[]} */
+    const rows = [];
+    // Each model once, at the first effort its rows say (`seatsOf`).
+    /** @param {string} model @param {unknown} effort */
+    const add = (model, effort) => {
+      const had = rows.find((x) => seatKey(x.model) === seatKey(model));
+      if (!had) rows.push({ model, ...(effort ? { effort: String(effort) } : {}), seats: Infinity });
+      else if (!had.effort && effort) had.effort = String(effort);
+    };
+    const own = doc && team?.key ? byTeamIn(doc, String(team.key), "workers") : null;
+    for (const r of Array.isArray(own) && !poolProblem(own) ? own : []) {
+      const name = poolName(r.model);
+      const c = name ? await chooseModel(name, null) : { ok: true, model: String(doc?.model?.name || (chainId ? ctx?.session(String(chainId))?.model : "") || "") };
+      if (c.ok && c.model) add(c.model, r.effort);
+    }
+    if (rows.length) return { from: "chat", rows };
+    for (const name of listOf(team?.models)) {
+      const c = await chooseModel(String(name), null);
+      if (c.ok) add(c.model, team?.efforts?.[String(name)]);
+    }
+    return rows.length ? { from: "team", rows } : null;
   };
   /**
    * The account a model named alone runs on first (the owner's of 11-06): the coding agent's the chat's agent runs on —
@@ -10304,10 +10347,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      */
     modelsOf: (chainId, members, leadModel, sub = undefined, team = null) => {
       const doc = sub ? { subagents: sub } : chainId ? settingsOf(String(chainId)).doc : null;
-      /** @param {TeamModelsOf} m */
-      const chatFirst = (m) => chatRowsOf(byCardIn(doc, memberCard(m)), leadModel)?.models[0] || null;
       return {
-        members: members.map((m) => ({ tag: m.tag, model: poolName(m.own?.model) || (team?.length ? null : chatFirst(m) || poolName(cardOf(memberCard(m))?.model) || null) })),
+        // Each by core/worker-model.js's order: none where it takes a seat of the list below.
+        members: members.map((m) => ({ tag: m.tag, model: workerModel({ seat: poolName(m.own?.model), crew: !!team?.length, chatCard: chatRowsOf(byCardIn(doc, memberCard(m)), leadModel)?.models, card: modelsOfCard(cardOf(memberCard(m))) }).models[0] || null })),
       // The list its workers run on: its team's own models, else a draft's list where it sets one, else the chat's.
         pool: seatsOfList(String(chainId || ""), leadModel || null, listIn(String(chainId || ""), "workers", sub ? sub.pool ?? null : null, team)).map((s) => ({ model: s.model, seats: s.seats })),
       };
@@ -10322,31 +10364,34 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * @returns {Promise<import("../../core/pool.js").PoolRow[] | null>}
      */
     async teamRows(team, chainId = null) {
-      const doc = chainId ? settingsOf(String(chainId)).doc : null;
-      const pick = doc ? teamWorkersOf(doc) : null;
-      const picked = pick ? await chooseModel(pick, null) : null;
-      if (picked?.ok) return [{ model: picked.model, seats: Infinity }];
-      /** @type {import("../../core/pool.js").PoolRow[]} */
-      const rows = [];
-      // Each model once, at the first effort its rows say (`seatsOf`).
-      /** @param {string} model @param {unknown} effort */
-      const add = (model, effort) => {
-        const had = rows.find((x) => seatKey(x.model) === seatKey(model));
-        if (!had) rows.push({ model, ...(effort ? { effort: String(effort) } : {}), seats: Infinity });
-        else if (!had.effort && effort) had.effort = String(effort);
+      return (await crewOf(team, chainId ? settingsOf(String(chainId)).doc : null, chainId))?.rows ?? null;
+    },
+    /**
+     * Each of a team's workers with the model it runs on where its lead names none at its launch, and whose that is
+     * (core/worker-model.js): what the Start's rows say before the first send (GitHub issue #4). One on its crew's list
+     * or this chat's takes that list's first row that can run: its crew's by whose the list is, else "list" where the
+     * row names its model, "lead" where it is the row that names none — its lead's. `doc`: a draft's settings, where no
+     * chat holds them yet; `leadModel`: its lead's.
+     * @param {{ key?: string, members: readonly TeamModelsOf[], models?: readonly string[] | null, efforts?: Readonly<Record<string, string>> | null }} team
+     * @param {{ chainId?: string | null, doc?: any, leadModel?: string | null }} [at]
+     * @returns {Promise<{ crew: CrewFrom | null, members: { tag: string, model: string, from: SeatFrom }[] }>}
+     */
+    async seatsOf(team, { chainId = null, doc = null, leadModel = null } = {}) {
+      const id = String(chainId || "");
+      const d = doc ?? (chainId ? settingsOf(id).doc : null);
+      const crew = await crewOf(team, d, chainId);
+      const lead = poolName(leadModel) || null;
+      // Its crew's list, else this chat's — a draft's where it holds one, as `modelsOf` reads it.
+      const seats = seatsOfList(id, lead, listIn(id, "workers", crew ? null : doc ? doc.subagents?.pool ?? null : null, crew?.rows ?? null));
+      const first = seats.find((s) => !s.problem) || seats[0] || null;
+      return {
+        crew: crew?.from ?? null,
+        members: team.members.map((m) => {
+          const w = workerModel({ seat: poolName(m.own?.model), crew: !!crew, chatCard: chatRowsOf(byCardIn(d, memberCard(m)), lead)?.models, card: modelsOfCard(cardOf(memberCard(m))) });
+          if (w.models.length) return { tag: m.tag, model: w.models[0], from: /** @type {SeatFrom} */ (w.from) };
+          return { tag: m.tag, model: first?.model || lead || "", from: crew ? crew.from : first && !first.named ? "lead" : "list" };
+        }),
       };
-      const own = doc && team?.key ? byTeamIn(doc, String(team.key), "workers") : null;
-      for (const r of Array.isArray(own) && !poolProblem(own) ? own : []) {
-        const name = poolName(r.model);
-        const c = name ? await chooseModel(name, null) : { ok: true, model: String(doc?.model?.name || ctx?.session(String(chainId))?.model || "") };
-        if (c.ok && c.model) add(c.model, r.effort);
-      }
-      if (rows.length) return rows;
-      for (const name of listOf(team?.models)) {
-        const c = await chooseModel(String(name), null);
-        if (c.ok) add(c.model, team?.efforts?.[String(name)]);
-      }
-      return rows.length ? rows : null;
     },
     /**
      * A card's models, first choice first, as a person names them (a team's lead beside a chat runs on them after its
