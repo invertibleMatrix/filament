@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { madeFrom, ownWorktree } from "../src/adapters/git/places.js";
 import { archiveAsk, threadsBackWords } from "../src/ui/harness/lib/thread-archive.js";
-import { threadOfWords, threadsLinked, threadsNested } from "../src/ui/harness/lib/labels.js";
+import { threadOfWords, threadParent, threadsLinked, threadsNested } from "../src/ui/harness/lib/labels.js";
+import { threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
@@ -223,6 +224,93 @@ describe("a thread archived, brought back or detached", () => {
     assert.deepEqual([archivedOf(lead.id), archivedOf(sync.id), existsSync(sync.folder)], [false, false, true], "the thread archived with it came back with it");
     assert.deepEqual([archivedOf(queue.id), existsSync(queue.folder)], [true, false], "not the one archived again on its own");
     assert.equal(archivedOf(alone.id), true);
+  });
+
+  // (fails before: no for the reloads — sessions/service.js `threadsNamed` reads the `archived` mark that th-archive's
+  // route writes, alone or with Archive all, so this pins that the two agree; yes for the feed — its `settings` word said
+  // the chat and its hash alone, so a page held a thread archived or brought back elsewhere as it last read its lead)
+  test("a thread archived alone, or with its lead, stays off the lead's Threads pane after a reload and shows again once brought back; the feed says each move as it goes", async () => {
+    const lead = chat("Billing export");
+    const solo = await threadOn(lead, "CSV writer", "thread/csv-writer");
+    const docs = await threadOn(lead, "Export docs", "thread/export-docs");
+    const shots = await threadOn({ id: docs.id }, "Docs screenshots", "thread/docs-shots");
+    /** @type {any[]} */
+    const heard = [];
+    const off = /** @type {any} */ (shim.app).events.subscribe("settings", (/** @type {any} */ p) => void heard.push(p));
+    /**
+     * The lead's Threads pane after a reload: its transcript's threads, and the left bar's list — archived ones not in
+     * it —, as the page's `chatNow` reads them.
+     */
+    const pane = async () => {
+      const read = (await call(`${S(lead.id)}/transcript?work=0&limit=1`)).json.threads;
+      const listed = /** @type {any[]} */ ((await call("/api/memory/sessions?limit=200")).json.sessions);
+      const now = (/** @type {string} */ id) => /** @type {any} */ ({ archived: false, state: "done", at: 0, threads: listed.filter((s) => s.threadOf === id).map((s) => String(s.id)) });
+      return threadsUnder(lead.id, read, now).map((t) => t.id).sort();
+    };
+    /** What the feed said of a chat's place in the archive, in order. @param {string} id */
+    const moves = (id) => heard.filter((p) => p.chainId === id && (p.archived || p.unarchived)).map((p) => (p.archived ? "archived" : "unarchived"));
+    const unarchive = (/** @type {string} */ id) => call(`${S(id)}/settings`, { patch: { display: { archived: false } } }, "PATCH");
+    try {
+      const all3 = [solo.id, docs.id, shots.id].sort();
+      assert.deepEqual(await pane(), all3);
+
+      // Alone, as the pane's Archive asks it: off the pane after a reload; brought back, on it again.
+      assert.equal((await call(`${S(solo.id)}/archive`, { threads: false })).status, 200);
+      assert.deepEqual(await pane(), [docs.id, shots.id].sort(), "archived alone: off the pane");
+      assert.equal((await unarchive(solo.id)).status, 200);
+      assert.deepEqual(await pane(), all3, "brought back: on it again");
+      assert.deepEqual(moves(solo.id), ["archived", "unarchived"], "the feed said both as they went");
+
+      // With its lead (Archive all), the lead opened from the archive: its threads off its pane, threads of threads too;
+      // the lead brought back brings them back, on its pane again.
+      assert.equal((await call(`${S(lead.id)}/archive`, { threads: true })).status, 200);
+      assert.deepEqual(await pane(), [], "archived with its lead: off the pane");
+      const back = await unarchive(lead.id);
+      assert.deepEqual(new Set(back.json.threadsBack), new Set(all3));
+      assert.deepEqual(await pane(), all3, "brought back with its lead: on it again");
+      for (const id of [lead.id, docs.id, shots.id]) assert.deepEqual(moves(id), ["archived", "unarchived"], id);
+      assert.ok(heard.every((p) => p.type === "settings" && typeof p.chainId === "string" && "hash" in p), "the word's own shape stands");
+      assert.ok(!heard.some((p) => p.archived && p.unarchived));
+    } finally {
+      off();
+    }
+  });
+
+  // (fails before: yes — the sessions list said only a thread's starter, so one whose starter was archived alone stood at
+  // the left bar's top as "Thread of another chat", and left its lead's Threads pane with its starter)
+  test("Only this chat on a thread with threads of its own: they stay, the list hanging them under the nearest chat above not archived and naming their starter; the lead's pane lists them", async () => {
+    const lead = chat("Audit log");
+    const mid = await threadOn(lead, "Audit storage", "thread/audit-storage");
+    const kid = await threadOn({ id: mid.id }, "Audit retention", "thread/audit-retention");
+    const grand = threadSharing({ id: kid.id }, "Retention docs");
+    const ask = archiveAsk("Audit storage", (await call(`${S(mid.id)}/archive`)).json);
+    assert.deepEqual(ask && [ask.only, ask.all], ["Only this chat", "Archive all 3"], "asked, as its threads are not archived");
+    assert.equal((await call(`${S(mid.id)}/archive`, { threads: false })).status, 200);
+    assert.deepEqual([archivedOf(mid.id), archivedOf(kid.id), archivedOf(grand.id)], [true, false, false]);
+
+    const listed = /** @type {any[]} */ ((await call("/api/memory/sessions?limit=200")).json.sessions);
+    const row = (/** @type {string} */ id) => listed.find((s) => s.id === id);
+    assert.equal(row(mid.id), undefined, "archived: off the list");
+    assert.deepEqual([row(kid.id).threadOf, row(kid.id).threadUnder, row(kid.id).threadOfName], [mid.id, lead.id, "Audit storage"]);
+    assert.deepEqual([row(grand.id).threadOf, "threadUnder" in row(grand.id), "threadOfName" in row(grand.id)], [kid.id, false, false], "its starter listed: nothing more said");
+    const { top, under } = threadsNested(listed);
+    assert.ok(!top.some((s) => s.id === kid.id), "not on its own at the top");
+    assert.deepEqual((under.get(lead.id) || []).map((s) => s.id), [kid.id], "under the lead");
+    assert.deepEqual((under.get(kid.id) || []).map((s) => s.id), [grand.id], "its own under it");
+    assert.equal(threadOfWords(row(kid.id), listed), "Thread of Audit storage", "its byline names its archived starter");
+
+    // The lead's pane after a reload, the list's links as the page's `chatNow` reads them.
+    const read = (await call(`${S(lead.id)}/transcript?work=0&limit=1`)).json.threads;
+    const holds = (/** @type {string} */ id) => !!row(id);
+    const now = (/** @type {string} */ id) => /** @type {any} */ ({ archived: false, state: "done", at: 0, threadOf: row(id)?.threadOf, threads: listed.filter((s) => threadParent(s, holds) === id).map((s) => String(s.id)) });
+    assert.deepEqual(threadsUnder(lead.id, read, now).map((t) => [t.id, t.step, t.parent, t.under]), [[kid.id, 1, mid.id, lead.id], [grand.id, 2, kid.id, kid.id]]);
+
+    // Brought back: its own stand under it again, nothing more said of them.
+    assert.equal((await call(`${S(mid.id)}/settings`, { patch: { display: { archived: false } } }, "PATCH")).status, 200);
+    const again = /** @type {any[]} */ ((await call("/api/memory/sessions?limit=200")).json.sessions);
+    const kidAgain = again.find((s) => s.id === kid.id);
+    assert.deepEqual([kidAgain.threadOf, "threadUnder" in kidAgain], [mid.id, false]);
+    assert.deepEqual((threadsNested(again).under.get(mid.id) || []).map((s) => s.id), [kid.id]);
   });
 
   // (fails before: yes — a thread stayed its lead's for good; only deleting either took the link away)

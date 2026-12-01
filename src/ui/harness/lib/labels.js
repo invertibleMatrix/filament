@@ -2485,21 +2485,42 @@ export function fromAgentsWords(s) {
 }
 
 /**
- * A list's chats with each thread (core/threads.js) under the chat whose agent started it, where the list holds that
- * chat too, as the sidebar draws them: `top` the rows that stand in the list, in its order; `under` each chat's threads,
- * in the list's order. A thread whose starter the list does not hold — pinned apart, at work in Now, in another
- * project — stands on its own, said so by its byline (`threadOfWords`). A link that loops stands on its own as well.
- * @template {{ id: string, threadOf?: string | null }} T
+ * The chat a thread (core/threads.js) stands under in a list that holds the chats `holds` says — the left bar's
+ * (`threadsNested`), Now's groups, the Threads pane's: the chat whose agent started it (`threadOf`) where the list holds
+ * it; else, that chat archived, the nearest chat above it that is not (the sessions list's `threadUnder`) where the
+ * list holds that — a thread archived alone leaves its own threads as they are, under the chat above it. Null for a
+ * chat that is no thread, and for one that stands on its own: its starter not held — pinned apart, at work in Now, in
+ * another project —, nor any chat above it.
+ * @param {{ threadOf?: string | null, threadUnder?: string | null } | null | undefined} r
+ * @param {(id: string) => boolean} holds
+ * @returns {string | null}
+ */
+export function threadParent(r, holds) {
+  if (!r?.threadOf) return null;
+  if (holds(String(r.threadOf))) return String(r.threadOf);
+  return r.threadUnder && holds(String(r.threadUnder)) ? String(r.threadUnder) : null;
+}
+
+/**
+ * A list's chats with each thread (core/threads.js) under the chat it stands under in that list (`threadParent`) — the
+ * chat whose agent started it, or, that one archived, the nearest above it that is not —, as the sidebar draws them:
+ * `top` the rows that stand in the list, in its order; `under` each chat's threads, in the list's order. A thread with
+ * no chat to stand under stands on its own, said so by its byline (`threadOfWords`). A link that loops stands on its
+ * own as well.
+ * @template {{ id: string, threadOf?: string | null, threadUnder?: string | null }} T
  * @param {T[]} rows
  * @returns {{ top: T[], under: Map<string, T[]> }}
  */
 export function threadsNested(rows) {
   const byId = new Map(rows.map((r) => [String(r.id), r]));
-  /** Whether a row's starter is in the list, and its starters, walked up, reach a chat that stands rather than loop. @param {T} r */
+  /** @param {T | undefined} r */
+  const parentOf = (r) => threadParent(r, (id) => byId.has(id));
+  /** Whether a row stands under a chat in the list, and the chats above it, walked up, reach one that stands rather than loop. @param {T} r */
   const nests = (r) => {
-    if (!r.threadOf || !byId.has(String(r.threadOf))) return false;
+    const first = parentOf(r);
+    if (!first) return false;
     const seen = new Set([String(r.id)]);
-    for (let at = String(r.threadOf); byId.has(at); at = String(byId.get(at)?.threadOf || "")) {
+    for (let /** @type {string | null} */ at = first; at; at = parentOf(byId.get(at))) {
       if (seen.has(at)) return false;
       seen.add(at);
     }
@@ -2511,7 +2532,7 @@ export function threadsNested(rows) {
   const under = new Map();
   for (const r of rows) {
     if (!nests(r)) { top.push(r); continue; }
-    const from = String(r.threadOf);
+    const from = /** @type {string} */ (parentOf(r));
     under.set(from, [...(under.get(from) || []), r]);
   }
   return { top, under };
@@ -2519,13 +2540,15 @@ export function threadsNested(rows) {
 
 /**
  * A thread's byline where it stands apart from the chat that started it (`threadsNested`): "Thread of Build the login
- * flow", that chat named as the list names it; "" for a chat that is no thread.
- * @param {{ threadOf?: string | null } | null | undefined} s @param {{ id: string, title?: string | null, preview?: string | null }[]} sessions
+ * flow", that chat named as the list names it — one archived, as the sessions list's `threadOfName` names it —; "" for a
+ * chat that is no thread.
+ * @param {{ threadOf?: string | null, threadOfName?: string | null } | null | undefined} s
+ * @param {{ id: string, title?: string | null, preview?: string | null }[]} sessions
  */
 export function threadOfWords(s, sessions) {
   if (!s?.threadOf) return "";
   const from = (sessions || []).find((x) => String(x.id) === String(s.threadOf));
-  return `Thread of ${from?.title || from?.preview || "another chat"}`;
+  return `Thread of ${from?.title || from?.preview || s.threadOfName || "another chat"}`;
 }
 
 /** How many steps in the left bar draws a thread under its lead at most (the owner's design of 11-30, "Left bar, limits and threads", screen 8). */

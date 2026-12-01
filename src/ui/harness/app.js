@@ -75,7 +75,7 @@ import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, sho
 import { agentsMark } from "./panes/agents-band.js";
 import { renderOutputs, refreshOutputs } from "./panes/outputs.js";
 import { renderThreadsPane, refreshThreadsPane, threadCardsHeard } from "./panes/threads-pane.js";
-import { threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
+import { holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
 import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
@@ -338,6 +338,10 @@ const shell = createShell(must("app"), {
     // A thread's header pills open the box's own controls (`paintThreadHead`): the model picker, the Account instrument.
     onRunModel: () => composer.openModel(),
     onRunAccount: () => widgets.show("account"),
+    // The linked chats' chip's Show in the Threads pane: offered while the pane lists a thread of the chat, its header
+    // button showing (`paintThreadsButton`), and opening it.
+    threadsListed: () => !!paneButtons?.offers("threads"),
+    onShowThreads: () => rail.openTab("threads"),
     // Watch this chat…: a watcher lives in a project's Space, and a chat's agent is given the space tool only where its
     // project has one, so a chat of no project has none. In a project with no Space yet the press makes it first, as an
     // add on its page does (by need, 11-12: space/space.js `spaceForAsk`) — never where its deleted Space waits, which
@@ -647,7 +651,8 @@ function coderNameOf(chat) {
 }
 /**
  * What the Threads pane reads beside the host's context: the admin API, each chat as the left bar knows it now (sidebar
- * `chatNow`), what names who runs a thread, Open — the thread's chat shown — and what follows an Archive there.
+ * `chatNow`), what names who runs a thread, Open — the thread's chat shown —, what follows an Archive there, and the
+ * page's toasts.
  * @param {any} ctx @returns {import("./panes/threads-pane.js").ThreadsCtx}
  */
 function threadsCtx(ctx) {
@@ -657,21 +662,29 @@ function threadsCtx(ctx) {
     now: (chain) => sidebar.chatNow(chain),
     known: () => ({ accounts: state.accounts, models: state.models, upstreams: state.config?.upstreams }),
     open: (chain) => { location.hash = routeFor("task", { id: chain }); },
-    archived: (chain) => threadArchived(chain),
+    archived: (chains) => threadArchived(chains),
+    onToast: toast,
   };
 }
 /**
- * A thread archived from its lead's Threads pane: the page's chats that name it among their threads, as their transcript
- * read them, hold it archived now, as the server does — their Threads pane and button leave it out —, and the left bar's
- * list is read again, which leaves it out too.
- * @param {string} chain
+ * Threads archived from their lead's Threads pane — one, or one with those under it: the page's chats that name them
+ * hold them archived (`threadArchivedNow`), and the left bar's list is read again, which leaves them out too, as after
+ * the left bar's own Archive.
+ * @param {readonly string[]} chains
  */
-function threadArchived(chain) {
-  for (const c of state.chats.values()) {
-    for (const t of /** @type {any} */ (c)?.threads?.started || []) if (String(t?.id) === chain) t.archived = true;
-  }
+function threadArchived(chains) {
+  for (const chain of chains) threadArchivedNow(chain, true);
   void sidebar.load();
-  threadsSoon();
+}
+/**
+ * A chat archived or brought back, however it was — the Threads pane's Archive, the left bar's or the header's,
+ * Settings › Archived, its lead brought back with it, another window —, as the page heard it: the page's chats that name
+ * it among their threads hold it so now (lib/threads-pane.js `holdArchived`) — their Threads pane and button leave it
+ * out, or list it again, and the header's chip counts so (`paintThreads`).
+ * @param {string} chain @param {boolean} archived
+ */
+function threadArchivedNow(chain, archived) {
+  if (holdArchived(/** @type {any} */ (state.chats.values()), chain, archived)) paintThreads(chatOf(state.currentId));
 }
 /** A paint of the Threads button asked for, made once for each run of asks (`threadsSoon`). */
 let threadsAsked = false;
@@ -5996,10 +6009,11 @@ onBus((msg) => {
   if (msg?.type === "idle-wake" && msg.chainId) setIdleWake(String(msg.chainId), msg.idleWake);
 });
 // A chat's threads (the owner's design of 11-30): the ones it waits on, as a turn of it or of one of them takes or lets
-// go of its chat; and a letter kept between a thread and its lead, or a thread started, read again for each chat of the
-// two the page holds.
+// go of its chat; a letter kept between a thread and its lead, or a thread started, read again for each chat of the
+// two the page holds; and a thread archived or brought back, however it was, which the chats naming it hold so.
 onBus((msg) => {
   if (msg?.type === "waits" && msg.chainId) setThreadWaits(String(msg.chainId), msg.waits);
+  if (msg?.type === "settings" && msg.chainId && (msg.archived === true || msg.unarchived === true)) threadArchivedNow(String(msg.chainId), msg.archived === true);
   if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) for (const id of new Set(msg.chainIds.map(String))) void readThreadCards(chatByChain(id));
   // The Threads pane on screen reads its cards of them again too: a thread's last letter, one started.
   if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) threadCardsHeard(msg.chainIds.map(String));
@@ -7483,14 +7497,16 @@ function paintFromAgents(chat) {
   paintThreads(chat);
 }
 /**
- * The chats linked to this one by a thread (core/threads.js): the one whose agent started it, and those its own agent
- * started, newest first — the header's chip after the views opens each. Read from the transcript (`chat.threads`, every
- * one, whatever the list holds), and from the sessions list's `threadOf`, which hears of a thread started since and of a
+ * The chats linked to this one by a thread (core/threads.js): the one whose agent started it, the threads the Threads
+ * pane lists — counted as it counts them, archived ones apart (lib/threads-pane.js `threadsChip`) — and its own
+ * archived ones; the header's chip after the views opens each. Read from the transcript (`chat.threads`, every one,
+ * whatever the list holds), and from the sessions list's `threadOf`, which hears of a thread started since and of a
  * chat named since.
  * @param {any} chat
  */
 function paintThreads(chat) {
-  headerModule.setThreads(threadsLinked(chat?.chainId, chat?.threads, state.sessions || []));
+  const linked = threadsLinked(chat?.chainId, chat?.threads, state.sessions || []);
+  headerModule.setThreads(threadsChip(String(chat?.chainId || ""), chat?.threads, (c) => sidebar.chatNow(c), linked));
   paintThreadHead(chat);
   threadsSoon();
 }

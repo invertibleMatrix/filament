@@ -1570,9 +1570,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @type {ReturnType<typeof createThreadArchive> | null}
    */
   let threadArchive = null;
+  // A chat's settings written: the feed's `settings` word (above), which says too whether the write put the chat in the
+  // archive or brought it back (`archived`, `unarchived`) — a page's chats that name it among their threads hold it so
+  // at once (ui/harness/app.js `threadArchivedNow`) —, and the thread's folder put away or made again.
   memory.onSessionEvent = (chainId, payload) => {
     if (payload?.type !== "settings") return;
-    events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(memory.archive, config.get(), chainId)?.hash || null });
+    const moved = payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {};
+    events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(memory.archive, config.get(), chainId)?.hash || null, ...moved });
     if (payload.archived) threadArchive?.archived(chainId);
     if (payload.unarchived) {
       unarchived(chainId);

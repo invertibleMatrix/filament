@@ -3385,11 +3385,12 @@ wide window) each chat gets a second line: its branch or folder, and what it doe
 threads is one row, here as under Pinned or by time: its threads' marks — a badge on one that waits for you or
 failed, a ring round one at work — and how many. Its chevron opens it, as → does on its row and ← folds it (it stays open across reloads): each thread a
 step under it, joined by a thin line, a thread's threads a second step in and never deeper — one further down says
-*Thread of …* under its name. Those that finished and that you have seen, a thread's threads among them, fold into one
-line after the rest, *12 finished*, as in Now: press it, or its chevron (→ and ← too), to see them under it, and again
-to fold them; it stays as you leave it across reloads. A thread at work, waiting for you, failed or finished since you
-looked stands as its own line — under its lead, saying *Thread of …*, where the thread that started it went into that
-line.
+*Thread of …* under its name, and so does one whose starter you archived on its own, which stands under the nearest
+chat above it that is not archived, its lead at worst. Those that finished and that you have seen, a thread's threads
+among them, fold into one line after the rest, *12 finished*, as in Now: press it, or its chevron (→ and ← too), to see
+them under it, and again to fold them; it stays as you leave it across reloads. A thread at work, waiting for you,
+failed or finished since you looked stands as its own line — under its lead, saying *Thread of …*, where the thread
+that started it went into that line.
 
 **The Library** sits at the foot of the bar: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**
 (one row, counting both) and **Artifacts**, each with its count, then **Accounts & limits**, which in place of a count
@@ -7700,12 +7701,15 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
 - **In the left bar** a thread stands a step under the chat that started it, folded into that chat's row until its
   chevron opens it, and a thread of a thread a second step in (never deeper); one listed apart from it (pinned, say)
-  says *Thread of …* under its name. However many it started, those that finished and that you have seen fold into one
-  line after the rest, *12 finished*, which opens them in place — under Projects and in Now alike; one at work, waiting
-  for you, failed or not yet seen stands on its own. The header's
-  chip after the tabs names the linked chats — *Thread of Build the login flow*, *2 threads* — and its menu opens each;
-  in a narrow window it keeps its glyph alone. In your chat, the call's row says *Started a thread* with the thread's
-  name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
+  says *Thread of …* under its name, as does one whose starter you archived on its own, which stands under the nearest
+  chat above it that is not archived. However many it started, those that finished and that you have seen fold into
+  one line after the rest, *12 finished*, which opens them in place — under Projects and in Now alike; one at work,
+  waiting for you, failed or not yet seen stands on its own. The header's chip after the tabs names the linked chats —
+  *Thread of Build the login flow*, *2 threads*, counting what the Threads pane lists — and its menu opens each: the
+  chat that started this one, the threads the pane lists, then those archived, under *Archived*; it ends with **Show
+  in the Threads pane** while that pane lists one of them. A chat whose threads are all archived says nothing of them.
+  In a narrow window the chip keeps its glyph alone. In your chat, the call's row says *Started a thread* with the
+  thread's name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
 - **Inside a thread** its header tags it *Thread* after its name, and at its end says the model it runs on with its
   effort and, on a coding agent's account, that account's fullest window (*Codex · 5h 22%*); pressed, each opens the
   box's own control for it, the model picker or the Account instrument. Its brief's card says at its head when it came
@@ -7726,11 +7730,12 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   chat rests and threads it started are at work or wait for your answer, the line after its last turn says *Waiting
   for 2 threads. It continues when one of them writes.* It goes as a turn of your chat starts — the one a letter wakes
   it to — and says nothing after you press Stop, which nothing wakes, or in an archived chat or project.
-- **Archiving a chat with threads asks first** — from the left bar's menu or the header's: *Archive Ship remote access
-  v2? Its 3 threads are archived with it. Their branches are kept; thread/owner-gate has 2 commits not on main.*
-  **Archive all 4** archives the chat and every thread under it, threads of threads too; **Only this chat** leaves them
-  as they are. Only the branches with commits not on their base are named, counted as the header counts them. A chat
-  with no threads archives at once, with no dialog.
+- **Archiving a chat with threads asks first** — from the left bar's menu, the header's or the Threads pane: *Archive
+  Ship remote access v2? Its 3 threads are archived with it. Their branches are kept; thread/owner-gate has 2 commits
+  not on main.* **Archive all 4** archives the chat and every thread under it, threads of threads too; **Only this
+  chat** leaves them as they are, in the left bar and the Threads pane, under the nearest chat above that is not
+  archived, each saying *Thread of …*. Only the branches with commits not on their base are named, counted as the
+  header counts them. A chat with no threads archives at once, with no dialog.
 - **Brought back, a chat brings back the threads it was archived with.** However the chat comes back — **Unarchive**,
   or a message of yours in it — every thread **Archive all** took with it comes back too, its folder made again, and
   the left bar and Settings › Archived chats say so: *Ship remote access v2 and its 2 threads are back*. A thread you
@@ -7749,17 +7754,21 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
 - **The Threads pane.** While a chat has threads, the header has a **Threads** button among the pane buttons, before
   the ones you keep — never in ⋯ —, with an orange dot while one of them needs you. It opens the chat's Threads pane:
   every thread its agent started, and a thread's own threads a step in under it, those that need you first, then those
-  at work, then those done, newest first in each; an archived one is not listed. Each card shows the thread's model
+  at work, then those done, newest first in each; an archived one is not listed — its own threads stand where it
+  stood, each saying *Thread of …* —, and one archived or brought back anywhere — another window too — leaves the pane
+  or comes back to it at once. Each card shows the thread's model
   mark and name, what it runs on and who runs it (*GPT-5.5 · high · Codex*), its branch (*· merged* once every commit
   of its own is in its base, with nothing uncommitted) and its state: *Needs you*, *Working*, *Done*, or *Failed* where
   its last run failed. A thread that waits on a permission shows the command with **Allow once** and **Deny**,
   answered there as in its own chat; anything else it asks is answered in its chat. Otherwise the card shows its last
   letter to your chat, how many agents it runs, and **Open**. A done thread with nothing left to merge — merged, on
-  your chat's folder, or a branch with no commits of its own — has **Archive**, which archives that thread alone and
-  takes it off the pane. An answer from a window that only follows the thread, because it is written in another, is
-  refused, and the card says why. The pane's foot says *Threads run with this chat's permissions and write here as
-  letters. Archiving this chat asks whether to archive them too.* The chat's Agents tab points here too, in a line
-  under its list that counts the same threads.
+  your chat's folder, or a branch with no commits of its own — has **Archive**, which archives it as archiving does: one
+  with threads of its own asks first, **Archive all** or **Only this chat**; its folder is put away and its branch
+  kept, unless git would lose something there, and the toast says what stayed. The card says *Archiving…* until that
+  is done, then leaves the pane. An answer or an Archive from a window that only follows the thread, because it is
+  written in another, is refused, and the card says why. The pane's foot says *Threads run with this chat's
+  permissions and write here as letters. Archiving this chat asks whether to archive them too.* The chat's Agents tab
+  points here too, in a line under its list that counts the same threads.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool. Deleting a thread takes its link with it.
 

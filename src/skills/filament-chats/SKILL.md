@@ -137,9 +137,10 @@ each conversation: its archive is the transcript, and every request is built fro
   check-in and a goal's next round wait for its next turn. An archived project runs no routine or watcher.
 - **Unarchive**: Settings › **Archived chats**, or the chat's right-click once the left bar's filter has *Show
   archived* on. Writing in an archived chat brings it back too.
-- A chat whose agent started threads asks first: **Archive all** (it and every thread under it) or **Only this chat**.
-  An archived thread's own worktree is put away, its branch kept — never one with uncommitted or untracked files,
-  which the dialog names —, and made again on its branch when the thread comes back.
+- A chat whose agent started threads asks first: **Archive all** (it and every thread under it) or **Only this chat**,
+  which leaves them under the nearest chat above that is not archived, saying *Thread of …*, in the left bar and the
+  Threads pane. An archived thread's own worktree is put away, its branch kept — never one with uncommitted or
+  untracked files, which the dialog names —, and made again on its branch when the thread comes back.
 - Brought back, however, a chat brings back the threads **Archive all** archived with it, their folders made again,
   and the page says how many ("Ship remote access v2 and its 2 threads are back"). A thread archived on its own, before
   or after, stays archived.
@@ -183,7 +184,10 @@ each conversation: its archive is the transcript, and every request is built fro
   and in the desktop app **In a window of its own**. Each chat keeps its own panes.
 - **Threads**: a button of its own while the chat has threads (never in ⋯), an orange dot while one needs you. Its pane
   has a card per thread, Needs you, then Working, then Done: model · runner, branch (*merged*), state, a permission's
-  **Allow once** / **Deny** or its last letter, its agents, **Open**, and **Archive** on a done one with nothing to merge.
+  **Allow once** / **Deny** or its last letter, its agents, **Open**, and **Archive** on a done one with nothing to merge
+  (as archiving does: one with threads of its own asks first). The header's chip after the tabs (*Thread of …* · *2
+  threads*, as the pane counts) opens the starter or a thread, archived ones under *Archived*; its menu ends with **Show
+  in the Threads pane**.
 - Keys: Ctrl+Alt+B shows or hides the panes, Ctrl+Shift+D Changes, Ctrl+J the Terminal, Ctrl+Alt+F floats or docks
   them, F6 moves between the parts, Alt+W closes the pane you are in.
 

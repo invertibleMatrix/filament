@@ -3336,9 +3336,9 @@ textarea.zc-input { height: auto; padding: 8px; }
 .thp-who { flex: 1; min-width: 0; }
 .thp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-base); font-weight: 600; color: var(--color-foreground); }
 .thp-line { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.thp-branch-ic { flex: none; display: inline-flex; }
-.thp-branch-ic svg { width: 12px; height: 12px; }
-.thp-branch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.thp-branch-ic, .thp-of-ic { flex: none; display: inline-flex; }
+.thp-branch-ic svg, .thp-of-ic svg { width: 12px; height: 12px; }
+.thp-branch-name, .thp-of-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .thp-merged { flex: none; }
 .thp-state { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; line-height: 20px; border-radius: 6px; font-size: var(--text-ui-xs); font-weight: 600; white-space: nowrap; }
 .thp-state.is-needs { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 16%, transparent); }

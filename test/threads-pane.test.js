@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { readAsks } from "../src/ui/harness/desk-inbox.js";
 import {
-  ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, lastLetterFrom, mergedOf, nothingToMerge, threadCardFacts, threadsLine, threadsMark, threadsUnder,
+  ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, holdArchived, lastLetterFrom, mergedOf, nothingToMerge, threadCardFacts, threadsLine, threadsMark, threadsUnder,
 } from "../src/ui/harness/lib/threads-pane.js";
 import { runnerWords } from "../src/ui/harness/lib/thread-letters.js";
 import { refreshThreadsPane, renderThreadsPane, threadCardsHeard } from "../src/ui/harness/panes/threads-pane.js";
@@ -63,6 +63,36 @@ test("a lead's threads: Needs you, then Working, then Done (a failed one among t
   world.set("t-grand", chatNow({ state: "needs", at: 35 }));
   assert.deepEqual(order().slice(0, 3), ["t-done-new:1:L", "t-grand:2:t-done-new", "t-needs:1:L"]);
   assert.deepEqual(threadsUnder("L", null, () => null), [], "a chat with no threads");
+});
+
+// (fails before: yes — an archived thread was left out with every thread under it, so its own, unarchived — Only this
+// chat — left the pane too; nothing said whose thread a card was)
+test("a thread archived alone leaves its own on the pane, where it stood: under the nearest chat above it not archived, its starter still named for its letters, its card saying whose thread it is", () => {
+  const world = new Map(Object.entries({
+    L: chatNow({ title: "Ship remote access v2", threads: ["mid"] }),
+    mid: chatNow({ title: "Pairing", archived: true, threads: ["kid", "deep"] }),
+    kid: chatNow({ title: "Pairing tests", threadOf: "mid", ofWords: "Thread of Pairing", at: 2, threads: ["grand"] }),
+    grand: chatNow({ title: "Pairing fixtures", threadOf: "kid", at: 1 }),
+    deep: chatNow({ title: "Pairing icons", archived: true, threads: ["leaf"] }),
+    leaf: chatNow({ title: "Icon sizes", threadOf: "deep", ofWords: "Thread of Pairing icons", at: 3 }),
+    other: chatNow({ title: "Docs", at: 4 }),
+  }));
+  const now = (/** @type {string} */ id) => world.get(id) || null;
+  const at = threadsUnder("L", { started: [{ id: "mid", archived: true }, { id: "other" }] }, now);
+  assert.deepEqual(at.map((t) => `${t.id}:${t.step}:${t.parent}:${t.under}`), [
+    "other:1:L:L",
+    "leaf:1:deep:L",
+    "kid:1:mid:L",
+    "grand:2:kid:kid",
+  ], "archived ones passed through, two deep; their own hung under the lead, each in the pane's order");
+  /** @param {string} id */
+  const card = (id) => {
+    const t = /** @type {import("../src/ui/harness/lib/threads-pane.js").ThreadAt} */ (at.find((x) => x.id === id));
+    return threadCardFacts({ at: t, now: /** @type {ChatNow} */ (now(id)), lead: now(t.parent), started: null, letter: null, asks: [], runner: "" });
+  };
+  assert.deepEqual(["other", "leaf", "kid", "grand"].map((id) => card(id).of), ["", "Thread of Pairing icons", "Thread of Pairing", ""], "only one drawn away from its starter says whose it is");
+  world.set("kid", chatNow({ title: "Pairing tests", threadOf: "mid", at: 2 }));
+  assert.equal(card("kid").of, "Thread of Pairing", "no byline read: its starter's name");
 });
 
 // (fails before: yes — no card's facts were made anywhere)
@@ -196,6 +226,8 @@ function leadWorld() {
   const opened = [];
   /** @type {string[]} */
   const archived = [];
+  /** @type {string[]} */
+  const toasts = [];
   let badge = -1;
   /** The test's replies, by what was asked. @type {Record<string, (path: string) => Promise<any>>} */
   const reply = {
@@ -204,7 +236,8 @@ function leadWorld() {
       : { letters: [], started: [] }),
     asks: async () => ({ asks: [permission("ask-1", "npm test")] }),
     answer: () => new Promise(() => {}),
-    settings: async () => ({ ok: true }),
+    plan: async (path) => ({ lead: { id: path.split("/")[2], title: "", branch: null, base: null, ahead: null, folder: null }, threads: [] }),
+    archive: async (path) => ({ archived: [path.split("/")[2]], folders: [] }),
   };
   const chat = { id: "p1", chainId: "L", threads: { from: null, started: [{ id: "t-needs", title: "Tests" }, { id: "t-works", title: "Pairing" }, { id: "t-done", title: "Docs" }] } };
   /** @type {import("../src/ui/harness/panes/threads-pane.js").ThreadsCtx} */
@@ -216,13 +249,14 @@ function leadWorld() {
       if (path.endsWith("/thread-cards")) return reply.cards(path);
       if (path.endsWith("/asks")) return reply.asks(path);
       if (path.endsWith("/answer")) return reply.answer(path);
-      if (path.endsWith("/settings")) return reply.settings(path);
+      if (path.endsWith("/archive")) return init?.method === "POST" ? reply.archive(path) : reply.plan(path);
       return Promise.reject(new Error(`nothing answers ${path}`));
     },
     now: (id) => world.get(id) || chatNow({ listed: false }),
     known: () => KNOWN,
     open: (id) => void opened.push(id),
-    archived: (id) => void archived.push(id),
+    archived: (chains) => void archived.push(...chains),
+    onToast: (msg) => void toasts.push(msg),
     later: (fn, ms) => void timers.push({ fn, ms }),
   };
   const body = /** @type {any} */ (doc.document.createElement("div"));
@@ -230,7 +264,7 @@ function leadWorld() {
   /** @param {string} id @returns {any} */
   const card = (id) => body.querySelector(`[data-key='thread:${id}']`);
   return {
-    doc, world, calls, timers, opened, archived, reply, ctx, body, card,
+    doc, world, calls, timers, opened, archived, toasts, reply, ctx, chat, body, card,
     badge: () => badge,
     /** The cards in the pane's order, by their threads. */
     order: () => body.querySelectorAll(".thp-card").map((/** @type {any} */ c) => String(c.getAttribute("data-key")).replace(/^thread:/, "")),
@@ -339,37 +373,195 @@ test("Deny posts allow: false; a refusal — the thread written in another windo
   }
 });
 
-// (fails before: yes — the owner's addition of 12-02: no card had Archive)
-test("Archive on a done, merged thread archives that thread alone and the card leaves the pane; a refusal stays on the card in words", async () => {
+// (fails before: yes — the pane's Archive wrote the thread's display.archived through the settings PATCH, not the
+// archive route th-archive answers with what became of its folder; no toast said what stayed, and the feed's word that
+// it was archived, held by the page, took its card off mid-call. And again before the ask: it posted Only this chat
+// straight away, its plan never read)
+test("Archive on a done, merged thread archives that thread alone through the archive route, Archiving… until it answers whatever the feed says meanwhile; the card leaves and the toast says what stayed; a refusal stays on the card in words", async () => {
   const w = leadWorld();
   try {
     renderThreadsPane(w.body, w.ctx);
     await settle();
     const done = hold();
-    w.reply.settings = () => done.p;
+    w.reply.archive = () => done.p;
     w.press("t-done", "archive");
-    assert.deepEqual(w.calls.filter((c) => c.path.endsWith("/settings")), [{ path: "/sessions/t-done/settings", init: { method: "PATCH", body: { patch: { display: { archived: true } } }, take: false } }]);
-    const btn = w.card("t-done").querySelector("button[data-key='archive']");
-    assert.equal(btn.textContent, "Archiving…");
-    assert.ok(btn.hasAttribute("disabled"), "no second press");
-    done.resolve({ ok: true });
+    await settle();
+    assert.deepEqual(w.calls.filter((c) => c.path.endsWith("/archive")), [
+      { path: "/sessions/t-done/archive", init: undefined },
+      { path: "/sessions/t-done/archive", init: { method: "POST", body: { threads: false } } },
+    ], "its plan read, as the left bar's Archive reads it; no thread of its own: no dialog, that thread alone");
+    assert.ok(!w.calls.some((c) => c.path.endsWith("/settings")), "never the settings patch");
+    const btn = () => w.card("t-done")?.querySelector("button[data-key='archive']");
+    assert.equal(btn().textContent, "Archiving…");
+    assert.ok(btn().hasAttribute("disabled"), "no second press");
+    // The feed says it is archived as the server writes it, before its folder is put away, and the page holds it so:
+    // its card stands, Archiving…, until the call answers.
+    assert.equal(holdArchived([w.chat], "t-done", true), true);
+    refreshThreadsPane(w.body, w.ctx);
+    assert.equal(btn()?.textContent, "Archiving…", "its card stands while the call runs");
+    assert.ok(btn().hasAttribute("disabled"));
+    done.resolve({ archived: ["t-done"], folders: [{ id: "t-done", branch: "th/docs", away: false, why: "git lists no worktree there", uncommitted: false }] });
     await settle();
     assert.equal(w.card("t-done"), null, "archived: it leaves the pane");
     assert.deepEqual(w.archived, ["t-done"], "the page told: it reads its list again");
+    assert.deepEqual(w.toasts, ["Chat archived. The archive keeps it. th/docs's folder is kept: git lists no worktree there"], "what stayed, as the left bar's Archive says it");
     assert.equal(w.badge(), 3);
 
-    // Refused: the card stays, saying why, its Archive pressable again.
+    // Refused: the card stays, saying why, its Archive pressable again, and no toast.
     w.world.set("t-grand", { .../** @type {ChatNow} */ (w.world.get("t-grand")), place: apart({ branch: "th/pairing-tests", fresh: true }) });
     refreshThreadsPane(w.body, w.ctx);
-    w.reply.settings = async () => { throw refused(409, "Another window writes this chat"); };
+    w.reply.archive = async () => { throw refused(409, "Another window writes this chat"); };
     w.press("t-grand", "archive");
     await settle();
     assert.equal(w.text("t-grand", ".thp-said"), "Not archived: Another window writes this chat");
     assert.deepEqual(w.buttons("t-grand"), ["Archive", "Open"]);
     assert.deepEqual(w.archived, ["t-done"]);
+    assert.equal(w.toasts.length, 1);
   } finally {
     w.doc.restore();
   }
+});
+
+// (fails before: yes — a thread archived from the pane stayed off it for the pane's life: brought back after, however it
+// was, it came back only once the pane was drawn anew for another chat)
+test("a thread archived from the pane comes back to it once brought back: the pane leaves it out on its own word only until the page's reads do", async () => {
+  const w = leadWorld();
+  try {
+    renderThreadsPane(w.body, w.ctx);
+    await settle();
+    w.press("t-done", "archive");
+    await settle();
+    assert.equal(w.card("t-done"), null, "archived: off the pane at once");
+    refreshThreadsPane(w.body, w.ctx);
+    assert.equal(w.card("t-done"), null, "while the list still holds it and the transcript's mark has not come");
+    // The page's reads catch up: the feed's word marks it on the lead's transcript, the list no longer holds it.
+    holdArchived([w.chat], "t-done", true);
+    w.world.set("t-done", { .../** @type {ChatNow} */ (w.world.get("t-done")), listed: false });
+    refreshThreadsPane(w.body, w.ctx);
+    assert.equal(w.card("t-done"), null, "left out by the page's reads now");
+    // Brought back — Settings › Archived, say —: the feed's word takes the mark off, the list holds it again.
+    holdArchived([w.chat], "t-done", false);
+    w.world.set("t-done", { .../** @type {ChatNow} */ (w.world.get("t-done")), listed: true });
+    refreshThreadsPane(w.body, w.ctx);
+    assert.ok(w.card("t-done"), "back on the pane");
+    assert.deepEqual(w.buttons("t-done"), ["Archive", "Open"]);
+  } finally {
+    w.doc.restore();
+  }
+});
+
+// (fails before: yes — the pane's Archive posted Only this chat for a thread with threads of its own, with no dialog, and
+// those threads left the pane with it, though they stayed unarchived)
+test("Archive on a thread with threads of its own asks first, as the left bar's does: closed, nothing goes; Only this chat leaves its own on the pane, under the lead, saying whose thread each is; Archive all takes them with it", async () => {
+  const g = /** @type {any} */ (globalThis);
+  const had = { HTMLElement: g.HTMLElement, raf: g.requestAnimationFrame };
+  // The dialog asks what had the focus; nothing in the stub page is an element of the browser's.
+  g.HTMLElement = class {};
+  g.requestAnimationFrame = (/** @type {(t: number) => void} */ f) => setTimeout(() => f(0), 0);
+  /** Pairing done and merged, its own Pairing tests at work; Pairing's plan names it. */
+  const world = () => {
+    const w = leadWorld();
+    w.world.set("t-works", { .../** @type {ChatNow} */ (w.world.get("t-works")), state: "done", agents: [], place: apart({ branch: "th/pairing" }) });
+    w.world.set("t-grand", { .../** @type {ChatNow} */ (w.world.get("t-grand")), state: "works", threadOf: "t-works", ofWords: "Thread of Pairing" });
+    const plain = w.reply.plan;
+    w.reply.plan = async (path) => (path === "/sessions/t-works/archive"
+      ? { lead: { id: "t-works", title: "Pairing", branch: "th/pairing", base: "main", ahead: 0, folder: { away: true } }, threads: [{ id: "t-grand", title: "Pairing tests", branch: "th/pairing-tests", base: "main", ahead: 1, folder: { away: true } }] }
+      : plain(path));
+    const body = w.doc.document.body;
+    return {
+      ...w,
+      posts: () => w.calls.filter((c) => c.init?.method === "POST" && c.path.endsWith("/archive")).map((c) => [c.path, c.init.body]),
+      /** The dialog's title and its choices; null while none asks. */
+      ask: () => {
+        const d = body.querySelector(".zc-dialog");
+        return d ? [String(d.querySelector(".zc-dialog-title")?.textContent), ...d.querySelectorAll(".zc-dialog-foot button").map((/** @type {any} */ b) => b.textContent)] : null;
+      },
+      /** @param {string} label */
+      choose: (label) => /** @type {any} */ (body.querySelectorAll(".zc-dialog-foot button").find((/** @type {any} */ b) => b.textContent === label)).dispatch("click"),
+      shut: () => body.querySelector(".zc-dialog-x").dispatch("click"),
+    };
+  };
+  let w = world();
+  try {
+    renderThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.deepEqual(w.order(), ["t-needs", "t-works", "t-grand", "t-done"], "Pairing stands with those at work, as its own thread works");
+    assert.deepEqual(w.buttons("t-works"), ["Archive", "Open"]);
+    assert.equal(w.text("t-grand", ".thp-of"), "", "under its own starter: no byline");
+
+    w.press("t-works", "archive");
+    await settle();
+    assert.deepEqual(w.ask(), ["Archive Pairing?", "Only this chat", "Archive all 2"], "the left bar's ask, in its words");
+    w.shut();
+    await settle();
+    assert.equal(w.ask(), null);
+    assert.deepEqual(w.posts(), [], "closed: nothing goes");
+    assert.deepEqual(w.buttons("t-works"), ["Archive", "Open"], "the card as it was");
+
+    w.press("t-works", "archive");
+    await settle();
+    w.choose("Only this chat");
+    await settle();
+    assert.deepEqual(w.posts(), [["/sessions/t-works/archive", { threads: false }]]);
+    assert.equal(w.card("t-works"), null, "it leaves the pane");
+    assert.deepEqual(w.archived, ["t-works"]);
+    assert.deepEqual(w.order(), ["t-needs", "t-grand", "t-done"], "its own stays, hung under the lead, in the lead's order");
+    assert.equal(w.card("t-grand").classList.contains("is-under"), false, "a step up: under the lead itself");
+    assert.equal(w.text("t-grand", ".thp-of-words"), "Thread of Pairing", "whose thread it is, as the left bar says it");
+    // The page's reads catch up: the list holds Pairing no more and hangs its thread under the lead (labels.js
+    // `threadParent`), the feed's word marks it on the lead's transcript.
+    w.world.delete("t-works");
+    w.world.set("L", { .../** @type {ChatNow} */ (w.world.get("L")), threads: ["t-grand"] });
+    holdArchived([w.chat], "t-works", true);
+    refreshThreadsPane(w.body, w.ctx);
+    assert.deepEqual(w.order(), ["t-needs", "t-grand", "t-done"]);
+    assert.equal(w.text("t-grand", ".thp-of-words"), "Thread of Pairing");
+    assert.ok(w.calls.some((c) => c.path === "/sessions/t-works/thread-cards"), "its letters still read from its starter");
+    w.doc.restore();
+
+    w = world();
+    renderThreadsPane(w.body, w.ctx);
+    await settle();
+    w.reply.archive = async () => ({ archived: ["t-works", "t-grand"], folders: [] });
+    w.press("t-works", "archive");
+    await settle();
+    w.choose("Archive all 2");
+    await settle();
+    assert.deepEqual(w.posts(), [["/sessions/t-works/archive", { threads: true }]]);
+    assert.deepEqual([w.card("t-works"), w.card("t-grand")], [null, null], "both leave the pane");
+    assert.deepEqual(w.archived, ["t-works", "t-grand"], "the page told of both");
+    assert.deepEqual(w.toasts, ["2 chats archived. The archive keeps them"]);
+  } finally {
+    w.doc.restore();
+    for (const [k, v] of Object.entries({ HTMLElement: had.HTMLElement, requestAnimationFrame: had.raf })) {
+      if (v === undefined) delete g[k];
+      else g[k] = v;
+    }
+  }
+});
+
+// (fails before: yes — nothing held a thread archived or brought back elsewhere — the left bar, Settings › Archived, its
+// lead brought back, another window —: the feed's word said no more than a hash, and the lead's pane and button listed
+// it, or left it out, until the lead's transcript was read again)
+test("a thread archived or brought back, as the feed says it: the chats naming it hold it so, the pane's list follows, and the page wires it to the feed", () => {
+  const lead = { threads: { from: null, started: [{ id: "t1", title: "Docs" }, { id: "t2", title: "Tests" }] } };
+  const other = { threads: { from: { id: "x", title: "X" }, started: [{ id: "t1", title: "Docs" }] } };
+  const listed = () => threadsUnder("L", lead.threads, () => chatNow()).map((t) => t.id);
+  assert.deepEqual(listed(), ["t1", "t2"]);
+  assert.equal(holdArchived([lead, other, { threads: null }, null], "t1", true), true);
+  assert.deepEqual(listed(), ["t2"], "archived: off the pane");
+  assert.equal(/** @type {any} */ (other.threads.started[0]).archived, true, "every chat that names it");
+  assert.equal(holdArchived([lead, other], "t1", false), true);
+  assert.deepEqual(listed(), ["t1", "t2"], "brought back: listed again");
+  assert.deepEqual(lead.threads.started[0], { id: "t1", title: "Docs" }, "as the server names one not archived: no mark at all");
+  assert.equal(holdArchived([lead], "t9", true), false, "a chat none names: nothing to paint");
+
+  const app = readFileSync("src/ui/harness/app.js", "utf8");
+  assert.match(app, /\n  if \(msg\?\.type === "settings" && msg\.chainId && \(msg\.archived === true \|\| msg\.unarchived === true\)\) threadArchivedNow\(String\(msg\.chainId\), msg\.archived === true\);\n/);
+  assert.match(app, /\nfunction threadArchivedNow\(chain, archived\) \{\n  if \(holdArchived\(\/\*\* @type \{any\} \*\/ \(state\.chats\.values\(\)\), chain, archived\)\) paintThreads\(chatOf\(state\.currentId\)\);\n\}/, "the header's chip, the Threads button and pane painted again");
+  assert.match(app, /\nfunction paintThreads\(chat\) \{\n[^]*?\n  threadsSoon\(\);\n\}/, "the button and pane with the chip");
+  assert.match(app, /\nfunction threadArchived\(chains\) \{\n  for \(const chain of chains\) threadArchivedNow\(chain, true\);\n  void sidebar\.load\(\);\n\}/, "the pane's own Archive, one or one with its own: held so at once, the list read again");
+  assert.match(app, /\n    onToast: toast,\n  \};\n\}\n/, "the pane's toasts are the page's");
 });
 
 // (fails before: yes — no pane drew the design's foot)

@@ -26,7 +26,7 @@ import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, state } from "./state.js";
-import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
+import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
@@ -639,14 +639,22 @@ export function createSidebar(host, cb, rail = null) {
     return (state.sessions || []).some((x) => x.id === chain) ? null : cb.besideChat?.(chain) || besideNamed(sideChats, chain);
   }
 
-  /** The whole list's threads by the chat whose agent started them (`threadOf`), as last indexed, and the list they are of. */
+  /**
+   * The whole list's threads by the chat each stands under (labels.js `threadParent`: its starter, or that one archived,
+   * the nearest chat above it that is not), as last indexed, and the list they are of.
+   */
   let threadsIndexed = { of: /** @type {Map<string, any> | null} */ (null), by: /** @type {Map<string, string[]>} */ (new Map()) };
-  /** The chats a chat's agent started as threads, as the list last read whole links them: Now's groups. @param {string} chain */
+  /** The list's chat a thread stands under, as Projects nests it. @param {any} s */
+  const standsUnder = (s) => threadParent(s, (id) => listedWhole.has(id));
+  /** The threads that stand under a chat, as the list last read whole links them: Now's groups. @param {string} chain */
   const threadsStarted = (chain) => {
     if (threadsIndexed.of !== listedWhole) {
       /** @type {Map<string, string[]>} */
       const by = new Map();
-      for (const s of listedWhole.values()) if (s.threadOf) by.set(String(s.threadOf), [...(by.get(String(s.threadOf)) || []), String(s.id)]);
+      for (const s of listedWhole.values()) {
+        const up = standsUnder(s);
+        if (up) by.set(up, [...(by.get(up) || []), String(s.id)]);
+      }
       threadsIndexed = { of: listedWhole, by };
     }
     return threadsIndexed.by.get(chain) || [];
@@ -678,8 +686,9 @@ export function createSidebar(host, cb, rail = null) {
     // What its newest turn ran on, as its row under Projects has it: a chat no list names yet, the model it names.
     const ranOn = s?.ranOn || (c?.model ? { model: String(c.model) } : null);
     // Its lead and its threads (core/threads.js), as the list nests them under Projects: Now draws them as one group.
+    const up = s ? standsUnder(s) : null;
     return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn,
-      ...(s?.threadOf ? { threadOf: String(s.threadOf) } : {}), threads: threadsStarted(chain) };
+      ...(up ? { threadOf: up } : {}), threads: threadsStarted(chain) };
   }
 
   /** A row of Now opened: its chat, and a thread's thread in Sub Agents. @param {import("./lib/now.js").NowRow} r */
@@ -3124,9 +3133,10 @@ export function createSidebar(host, cb, rail = null) {
      * the whole list, while a search or the Archived view lists others —, what its turn runs or ran on (`ranOnNow`), what
      * it does as its mark says it — waits for you (its own pause, or a request of its agents' in Now's Needs you), works,
      * its last run failed, or rests done — and what it waits on you for in Now's words, its folder as read apart from its
-     * base (null while unread), what each of its agents at work runs on (Now's lines under its row), the threads its agent
-     * started that the list names (`threadsStarted`), and its newest activity. A chat the list does not hold says what
-     * the page knows of it all the same: its state, and its name where the page holds it.
+     * base (null while unread), what each of its agents at work runs on (Now's lines under its row), the threads that
+     * stand under it in the list (`threadsStarted`), its newest activity, and the chat whose agent started it with the
+     * byline that names it (`threadOfWords`). A chat the list does not hold says what the page knows of it all the
+     * same: its state, and its name where the page holds it.
      * @param {string} chain @returns {import("./lib/threads-pane.js").ChatNow}
      */
     chatNow: (chain) => {
@@ -3148,6 +3158,8 @@ export function createSidebar(host, cb, rail = null) {
         agents: row && row.chain === chain ? row.under.filter((u) => !!u.thread).map((u) => u.ranOn || null) : [],
         threads: threadsStarted(chain),
         at: s ? rowMoment(s) : 0,
+        threadOf: String(s?.threadOf || ""),
+        ofWords: s ? threadOfWords(s, state.sessions || []) : "",
       };
     },
     /** The Spaces of your own as the bar lists them (E50): where work handed from one may go (A4). */

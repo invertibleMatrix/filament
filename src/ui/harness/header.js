@@ -34,9 +34,10 @@ const DOUBLE_PRESS_MS = 240;
  *   onMove?: () => void, closedCards?: () => number, onShowClosedCards?: () => void, platform?: () => string,
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
  *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void, onRunModel?: () => void,
- *   onRunAccount?: () => void }} cb
+ *   onRunAccount?: () => void, threadsListed?: () => boolean, onShowThreads?: () => void }} cb
  *   `onRunModel`, `onRunAccount`: a thread's model pill and account pill pressed, which open the box's own model picker
- *   and Account instrument;
+ *   and Account instrument; `threadsListed`: whether the Threads pane lists a thread of the chat shown, which the linked
+ *   chats' chip's Show in the Threads pane opens (`onShowThreads`);
  *   `onOpenChanges`: the `+N −N`'s press and the place card's Open Changes; `onPlace`: where the chat shown works was
  *   read (`placeOf`); `onMove`: Move to a worktree…, the chat menu's and the place card's; `closedCards`: how many of
  *   the chat's agent cards the person hid, which `onShowClosedCards` brings back (E37); `platform`: the system Filament
@@ -481,11 +482,13 @@ export function createHeader(cb) {
   // words themselves pushed the chat's name out of a narrow bar's crumb.
   const fromEl = h("span", { class: "c-from hidden", role: "img", html: icon("bot") });
   // A thread, or a chat whose agent started threads (core/threads.js): the linked chats' chip after the views — "Thread
-  // of Build the login flow", "2 threads" — which opens the way to each: the chat that started this one, and the threads
-  // it started (app.js `paintThreads`). In the crumb it cut the chat's name to its first letter, and beside the views,
-  // whose box never gives up its width, it did the same: on its own it gives up its words before the title a letter.
-  /** @type {{ from: { id: string, title: string } | null, started: { id: string, title: string }[] }} */
-  let linked = { from: null, started: [] };
+  // of Build the login flow", "2 threads", counting what the Threads pane lists — which opens the way to each: the chat
+  // that started this one, the threads the pane lists, then those of its own that are archived, under their own label
+  // (app.js `paintThreads`); and, while the pane lists one, Show in the Threads pane last. A chat whose threads are all
+  // archived says nothing of them. In the crumb it cut the chat's name to its first letter, and beside the views, whose
+  // box never gives up its width, it did the same: on its own it gives up its words before the title a letter.
+  /** @type {import("./lib/threads-pane.js").ChipThreads} */
+  let linked = { from: null, started: [], archived: [] };
   const threadWords = h("span", { class: "c-thread-words" });
   const threadEl = h("button", {
     class: "c-thread hidden", type: "button", "aria-haspopup": "menu",
@@ -496,11 +499,13 @@ export function createHeader(cb) {
       menu([
         ...(linked.from ? [{ type: "label", label: "Thread of" }, { label: linked.from.title, icon: "messageCircle", onClick: () => go(String(linked.from?.id)) }] : []),
         ...(linked.from && linked.started.length ? [{ type: "separator" }] : []),
-        ...(linked.started.length ? [{ type: "label", label: linked.started.length === 1 ? "Its thread" : "Its threads" }, ...linked.started.map((t) => ({ label: t.title, icon: "messagesSquare", onClick: () => go(t.id) }))] : []),
+        ...(linked.started.length ? [{ type: "label", label: linked.started.length === 1 ? "Its thread" : "Its threads" }, ...linked.started.map((t) => ({ label: t.title, icon: "messagesSquare", ...(t.of ? { desc: t.of } : {}), onClick: () => go(t.id) }))] : []),
+        ...(linked.started.length && linked.archived.length ? [{ type: "separator" }, { type: "label", label: "Archived" }, ...linked.archived.map((t) => ({ label: t.title, icon: "archive", onClick: () => go(t.id) }))] : []),
+        ...(linked.started.length && cb.onShowThreads && cb.threadsListed?.() ? [{ type: "separator" }, { label: "Show in the Threads pane", icon: "panelRight", onClick: () => cb.onShowThreads?.() }] : []),
       ], { anchor: threadEl, side: "bottom", align: "start", width: 260 });
     },
   }, h("span", { class: "c-thread-ic", html: ICONS.messagesSquare }), threadWords, h("span", { class: "c-thread-chev", html: ICONS.chevronDown }));
-  /** The chats linked to this one, as the sessions list names them. @param {typeof linked} o */
+  /** The chats linked to this one, as the sessions list names them and the Threads pane counts them. @param {typeof linked} o */
   const setThreads = (o) => {
     linked = o;
     const n = o.started.length;
@@ -508,7 +513,7 @@ export function createHeader(cb) {
     const said = [o.from ? `Thread of ${o.from.title}` : "", n ? many : ""].filter(Boolean).join(" · ");
     threadEl.classList.toggle("hidden", !said);
     threadWords.textContent = said;
-    const tip = [o.from ? `A thread the agent of “${o.from.title}” started` : "", n ? `${many} this chat's agent started` : ""].filter(Boolean).join("; ");
+    const tip = [o.from ? `A thread the agent of “${o.from.title}” started` : "", n ? `${many} under this chat` : ""].filter(Boolean).join("; ");
     // Its name is its words, said while a narrow header hides them too; the tooltip says the rest.
     threadEl.setAttribute("aria-label", said);
     threadEl.title = tip ? `${tip}: open one` : "";

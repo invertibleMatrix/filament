@@ -3,7 +3,8 @@
 // a lead chat's threads, a card each — every one its agent started, and theirs under each, those that need you first —
 // with its maker's tile and name, the model it runs on and who runs it, its branch and whether that is merged, its
 // state, and either the request it waits on you for, answered here with Allow once or Deny, or its last letter to its
-// lead; how many agents it runs, Open, and Archive for a done one with nothing left to merge. Not the Sub Agents tab
+// lead; how many agents it runs, Open, and Archive for a done one with nothing left to merge, which asks first where
+// that thread has threads of its own, as every Archive does (archive-chat.js). Not the Sub Agents tab
 // (subagent-viewer.js) nor one sub-agent's thread beside the chat (thread.js): a thread here is a chat of its own. What
 // each card says is lib/threads-pane.js's; what the page knows of each chat comes in its context (sidebar.js `chatNow`),
 // and the pane reads the rest itself: the starters' letters and start cards (`/sessions/:id/thread-cards`), read again
@@ -15,15 +16,19 @@ import { button } from "../lib/ui.js";
 import { makerMark, makerNamed, makerTile } from "../lib/makers.js";
 import { runnerWords } from "../lib/thread-letters.js";
 import { ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, lastLetterFrom, threadCardFacts, threadsUnder } from "../lib/threads-pane.js";
+import { archivedWords } from "../lib/thread-archive.js";
+import { archiveAsking } from "../archive-chat.js";
 import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
 
 /**
  * What the pane is handed beside the host's own: the admin API; what the page knows of a chat now (sidebar.js
- * `chatNow`); what names who runs a thread (lib/thread-letters.js `runnerWords`); Open, which shows a thread's chat; and
- * what the page does once a thread is archived here (its list read again). `later`: the page's timer, a test's own.
+ * `chatNow`); what names who runs a thread (lib/thread-letters.js `runnerWords`); Open, which shows a thread's chat;
+ * what the page does once chats are archived here (its list read again); and its toasts. `later`: the page's timer,
+ * a test's own.
  * @typedef {{ chat: any, setBadge?: (n: number) => void, api: (path: string, init?: any) => Promise<any>,
  *   now: (chain: string) => import("../lib/threads-pane.js").ChatNow, known: () => Parameters<typeof runnerWords>[1],
- *   open: (chain: string) => void, archived: (chain: string) => void, later?: (fn: () => void, ms: number) => unknown }} ThreadsCtx
+ *   open: (chain: string) => void, archived: (chains: readonly string[]) => void, onToast?: (msg: string, kind?: string) => void,
+ *   later?: (fn: () => void, ms: number) => unknown }} ThreadsCtx
  */
 
 /** A path's part as the address takes it. @param {string} s */
@@ -90,14 +95,37 @@ function createPane(body, first) {
   const sent = new Map();
   /** A refusal's words, by `chain/ask` for an answer, by chain for Archive. @type {Map<string, string>} */
   const said = new Map();
-  /** Archive on its way, and the threads archived here, which leave the pane. */
+  /**
+   * Archive on its way, and the threads archived here, which leave the pane before the page's reads say so (`heldOut`).
+   */
   const archiving = new Set();
   const gone = new Set();
 
-  /** A chat as the page knows it, one archived here so. @param {string} id */
+  /**
+   * A chat as the page knows it: one archived here so; one whose Archive here is on its way not yet — its card stands,
+   * saying Archiving…, until the server answers, though the feed says it is archived as the write goes.
+   * @param {string} id
+   */
   const nowOf = (id) => {
     const f = ctx.now(id);
-    return gone.has(id) ? { ...f, archived: true } : f;
+    return gone.has(id) ? { ...f, archived: true } : archiving.has(id) && f.archived ? { ...f, archived: false } : f;
+  };
+  /** The lead's threads as its transcript named them, one whose Archive here is on its way not archived yet (`nowOf`). */
+  const readOf = () => {
+    const r = chat?.threads;
+    if (!r || !archiving.size) return r;
+    return { ...r, started: (r.started || []).map((/** @type {any} */ t) => (archiving.has(String(t?.id)) ? { ...t, archived: false } : t)) };
+  };
+  /**
+   * Whether the page's own reads leave a thread out now: the lead's transcript marks it archived, where it names it,
+   * and the list holds it archived, or not at all. A thread archived here is left out by the pane alone (`gone`) until
+   * they do, then by them alone — so one brought back after, however it is, comes back to the pane as they say so.
+   * @param {string} id
+   */
+  const heldOut = (id) => {
+    const t = (chat?.threads?.started || []).find((/** @type {any} */ x) => String(x?.id) === id);
+    const f = ctx.now(id);
+    return (!t || !!t.archived) && (f.archived || !f.listed);
   };
 
   /** A starter's cards read, once and again as the feed says they moved. @param {string} chain */
@@ -166,20 +194,28 @@ function createPane(body, first) {
   }
 
   /**
-   * Archive pressed on a done thread with nothing left to merge (the owner's of 12-02): that thread alone, as the left
-   * bar's Archive archives a chat (sidebar.js `chatMenu`). Archived, it leaves the pane at once — the transcript's and
-   * the list's next reads leave it out too —, and the page reads its list again; refused, the card says why.
-   * @param {string} id
+   * Archive pressed on a done thread with nothing left to merge (the owner's of 12-02), as every Archive archives a chat
+   * (archive-chat.js `archiveAsking`): a thread with threads of its own not archived asks first — Archive all, or Only
+   * this chat, which leaves them as they are, under the chat above it —; one with none is archived at once. Each folder
+   * Filament made is put away and its branch kept, unless git would lose what it holds. Its card says Archiving… until
+   * the server answers, the folders put away by then; archived, it leaves the pane, and those archived with it — the
+   * transcript's and the list's next reads leave them out too —, the page reads its list again, and the toast says what
+   * stayed (lib/thread-archive.js `archivedWords`); the dialog closed, it stands as it was; refused, the card says why.
+   * @param {string} id @param {string} name  the thread's, as its card names it
    */
-  function archive(id) {
+  function archive(id, name) {
     if (archiving.has(id)) return;
     archiving.add(id);
     said.delete(id);
     paint();
-    ctx.api(`/sessions/${part(id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: true } } }, take: false }).then(() => {
+    archiveAsking({ id, name }, ctx.api).then((r) => {
       archiving.delete(id);
-      gone.add(id);
-      ctx.archived(id);
+      if (r) {
+        const went = [...new Set([id, ...(Array.isArray(r.done?.archived) ? r.done.archived.map(String) : [])])];
+        for (const x of went) gone.add(x);
+        ctx.archived(went);
+        ctx.onToast?.(archivedWords(r.done, r.plan));
+      }
       if (alive()) paint();
     }, (e) => {
       archiving.delete(id);
@@ -209,6 +245,7 @@ function createPane(body, first) {
     const head = h("div", { class: "thp-head" }, lead,
       h("div", { class: "thp-who" },
         h("div", { class: "thp-name", title: f.title }, f.title),
+        f.of ? h("div", { class: "thp-line thp-of" }, h("span", { class: "thp-of-ic", html: ICONS.messagesSquare }), h("span", { class: "thp-of-words" }, f.of)) : null,
         f.sub ? h("div", { class: "thp-line" }, f.sub) : null,
         f.branch
           ? h("div", { class: "thp-line thp-branch" }, h("span", { class: "thp-branch-ic", html: ICONS.gitBranch }), h("span", { class: "thp-branch-name" }, f.branch), f.merged ? h("span", { class: "thp-merged" }, " · merged") : null)
@@ -231,7 +268,7 @@ function createPane(body, first) {
         : null,
       h("span", { class: "grow" }),
       f.archivable
-        ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), onClick: () => archive(f.id) })
+        ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), onClick: () => archive(f.id, f.title) })
         : null,
       button({ size: "sm", variant: "outline", label: "Open", key: "open", title: "Open this thread's chat", onClick: () => ctx.open(f.id) }));
     return h("section", { class: `thp-card is-${f.state}${f.step > 1 ? " is-under" : ""}`, "data-key": `thread:${f.id}`, "aria-label": `${f.title}: ${f.stateWords}` },
@@ -241,7 +278,8 @@ function createPane(body, first) {
   /** The cards as the page knows the chat's threads now; the reads they want started. */
   function paint() {
     const leadId = String(chat?.chainId || "");
-    const at = leadId ? threadsUnder(leadId, chat?.threads, nowOf) : [];
+    for (const id of [...gone]) if (heldOut(id)) gone.delete(id);
+    const at = leadId ? threadsUnder(leadId, readOf(), nowOf) : [];
     for (const p of new Set(at.map((t) => t.parent))) readCards(p);
     const known = ctx.known();
     const facts = at.map((t) => {

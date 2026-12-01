@@ -14,7 +14,7 @@ import { BRIEF_HEAD as CORE_BRIEF_HEAD, BRIEF_END as CORE_BRIEF_END, briefBlock,
 import { askLine } from "../src/core/messages.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { BRIEF_HEAD, BRIEF_END, transcriptTurns } from "../src/ui/harness/conversation/history.js";
-import { againOf, firstMessageName, threadOfWords, threadsLinked, threadsNested, wordsAgain } from "../src/ui/harness/lib/labels.js";
+import { againOf, firstMessageName, threadOfWords, threadParent, threadPlaces, threadsLinked, threadsNested, wordsAgain } from "../src/ui/harness/lib/labels.js";
 import { personTextAt } from "../src/services/memory/brain.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { threadRow } from "../src/ui/harness/conversation/tools/render.js";
@@ -46,6 +46,32 @@ describe("the sidebar's threads, as labels.js places them", () => {
     assert.equal(under.size, 0);
   });
 
+  // (fails before: yes — a thread whose starter was archived alone stood on its own at the list's top, "Thread of another
+  // chat", away from the lead it works for; the list said nothing of the chat above it)
+  test("a thread whose starter is archived stands under the nearest chat above it the list holds, its byline naming the starter; with none held, on its own", () => {
+    const rows = [
+      { id: "lead", title: "Ship remote access v2" },
+      { id: "kid", threadOf: "mid", threadUnder: "lead", threadOfName: "Pairing" },
+      { id: "grand", threadOf: "kid" },
+      { id: "far", threadOf: "gone", threadUnder: "also-gone", threadOfName: "Old work" },
+    ];
+    const holds = (/** @type {string} */ id) => rows.some((r) => r.id === id);
+    assert.deepEqual([threadParent(rows[1], holds), threadParent(rows[2], holds), threadParent(rows[3], holds), threadParent(rows[0], holds)], ["lead", "kid", null, null]);
+    assert.equal(threadParent({ threadOf: "mid", threadUnder: "lead" }, (id) => id === "mid"), "mid", "its starter held: under it, whatever is above");
+    const { top, under } = threadsNested(rows);
+    assert.deepEqual(ids(top), ["lead", "far"]);
+    assert.deepEqual(ids(under.get("lead") || []), ["kid"], "under the lead, its starter archived");
+    assert.deepEqual(ids(under.get("kid") || []), ["grand"], "and its own under it");
+    const at = threadPlaces(top, under);
+    assert.deepEqual([at.get("kid"), at.get("grand")], [{ lead: "lead", step: 1, deep: true }, { lead: "lead", step: 2, deep: false }], "its byline shows: drawn under another chat than its starter");
+    assert.equal(threadOfWords(rows[1], rows), "Thread of Pairing", "its archived starter named, as the list's row names it");
+    assert.equal(threadOfWords(rows[3], rows), "Thread of Old work");
+    assert.equal(threadOfWords({ threadOf: "lead", threadOfName: "Stale" }, rows), "Thread of Ship remote access v2", "a chat the list holds is named as the list names it");
+    const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
+    assert.match(bar, /const standsUnder = \(s\) => threadParent\(s, \(id\) => listedWhole\.has\(id\)\);/, "the left bar's index of each chat's threads, Now's groups and the pane's by the same rule");
+    assert.match(bar, /const up = s \? standsUnder\(s\) : null;/);
+  });
+
   // (fails before: yes — labels.js had no threadOfWords)
   test("a thread apart says whose, named as the list names that chat; any other chat says nothing", () => {
     const sessions = [{ id: "login", title: "Build the login flow" }, { id: "untitled", title: null, preview: "Fix the tests" }];
@@ -72,7 +98,8 @@ describe("the sidebar's threads, as labels.js places them", () => {
 
 describe("the header's chip of linked chats", () => {
   // (fails before: yes — the review of th4: the chip read the sessions list alone, which holds the newest 100 chats that
-  // a search or Show archived narrows, so a thread's starter beyond them read "another chat" and its threads none)
+  // a search or Show archived narrows, so a thread's starter beyond them read "another chat" and its threads none. Its
+  // pin of the paint: fails before: yes — the chip took threadsLinked whole, archived threads counted)
   test("from the transcript's threads, the list adding a thread started since and naming each as it is now", () => {
     const read = { from: { id: "login", title: "Build the login flow" }, started: [{ id: "old", title: "An old thread" }] };
     assert.deepEqual(threadsLinked("advisor", read, []), { from: { id: "login", title: "Build the login flow" }, started: [{ id: "old", title: "An old thread" }] }, "the list holds none of them");
@@ -85,7 +112,7 @@ describe("the header's chip of linked chats", () => {
     assert.deepEqual(threadsLinked(null, read, sessions), { from: null, started: [] });
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
     assert.match(app, /chat\.threads = tr\.threads \|\| null;/);
-    assert.match(app, /headerModule\.setThreads\(threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\)\);/);
+    assert.match(app, /const linked = threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\);\n\s+headerModule\.setThreads\(threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\)\);/);
   });
 
   // (fails before: yes — the review of th4: beside the views, whose box never gives up its width, the chip cut the title)

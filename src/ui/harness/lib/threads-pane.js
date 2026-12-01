@@ -1,12 +1,14 @@
 // @ts-check
 // A lead chat's Threads pane in words (the owner's design of 11-30, "Left bar, limits and threads", screen 6; the owner's
 // answers of 12-02): every thread its agent started, and theirs under each — an archived one left out, as the sessions
-// list leaves it —, those that need you first, then those at work, then those done, newest first within each; a card
-// each, with its maker's mark and name, the model it runs on and who runs it, its branch — merged, where it is —, its
-// state, the request it waits on you for or else its last letter, how many agents it runs, Open, and Archive for a done
-// one with nothing left to merge. The header's Threads button shows while the chat has threads, a dot on it while one
-// needs you, and the Agents tab points to them in a line (`threadsLine`). DOM-free: panes/threads-pane.js draws the
-// cards, the page wires the button and the line (app.js `paintThreadsButton`).
+// list leaves it, its own in its place —, those that need you first, then those at work, then those done, newest first
+// within each; a card each, with its maker's mark and name, the model it runs on and who runs it, its branch — merged,
+// where it is —, its state, the request it waits on you for or else its last letter, how many agents it runs, Open, and
+// Archive for a done one with nothing left to merge. The header's Threads button shows while the chat has threads, a dot
+// on it while one needs you, the Agents tab points to them in a line (`threadsLine`), and the header's chip counts what
+// the pane lists (`threadsChip`); a thread archived or brought back anywhere leaves the pane or comes back to it as the
+// feed says so (`holdArchived`). DOM-free: panes/threads-pane.js draws the cards, the page wires the button and the
+// line (app.js `paintThreadsButton`).
 import { makerOf } from "./makers.js";
 import { branchWords } from "./labels.js";
 import { letterNote, startedRowWords } from "./thread-letters.js";
@@ -20,14 +22,17 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
  * A chat as the page knows it now (sidebar.js `chatNow`): whether the sessions list names it, and archived; its name; what
  * its turn runs or ran on; what it does (`ThreadState`) and what it waits on you for, in Now's words; its folder and that
  * folder's place as read apart from its base (`/git/where?apart=1`, null while unread); what each of its agents at work
- * runs on; the threads its agent started that the list names; its newest activity.
+ * runs on; the threads that stand under it in the list (labels.js `threadParent`); its newest activity; and the chat
+ * whose agent started it, with the byline that names that chat (labels.js `threadOfWords`), "" for none.
  * @typedef {{ listed: boolean, archived: boolean, title: string, on: import("./makers.js").RanOn | null, state: ThreadState,
- *   fact: string, cwd: string, place: any | null, agents: (import("./makers.js").RanOn | null)[], threads: string[], at: number }} ChatNow
+ *   fact: string, cwd: string, place: any | null, agents: (import("./makers.js").RanOn | null)[], threads: string[], at: number,
+ *   threadOf?: string, ofWords?: string }} ChatNow
  */
 /**
- * A thread's place in the pane: its chat, how many steps under the lead (1, or 2 for a thread's own), and the chat whose
- * agent started it, whose letters and start card say its last letter and its effort.
- * @typedef {{ id: string, step: number, parent: string }} ThreadAt
+ * A thread's place in the pane: its chat, how many steps under the lead (1, or 2 for a thread's own), the chat whose
+ * agent started it, whose letters and start card say its last letter and its effort, and the chat it is drawn under —
+ * that one, or, that one archived, the nearest chat above it that is not.
+ * @typedef {{ id: string, step: number, parent: string, under?: string }} ThreadAt
  */
 /**
  * The request a thread's card shows, as its ask reads (desk-inbox.js `readAsks`): its id, its head's words, the command
@@ -35,12 +40,20 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
  * @typedef {{ id: string, head: string, command: string, answerable: boolean, apart: string }} CardAsk
  */
 /**
- * A thread's card: its chat and step, its maker and name, model · runner, its branch and whether that is merged, its
- * state and its words, the request it shows or its last letter (with what of the letter is not kept), how many agents it
- * runs and their makers, and whether Archive stands on it.
- * @typedef {{ id: string, step: number, maker: import("./makers.js").Maker, title: string, sub: string, branch: string,
+ * A thread's card: its chat and step, its maker and name, whose thread it is where it stands apart from that chat
+ * ("Thread of …"), model · runner, its branch and whether that is merged, its state and its words, the request it shows
+ * or its last letter (with what of the letter is not kept), how many agents it runs and their makers, and whether
+ * Archive stands on it.
+ * @typedef {{ id: string, step: number, maker: import("./makers.js").Maker, title: string, of: string, sub: string, branch: string,
  *   merged: boolean, state: ThreadState, stateWords: string, ask: CardAsk | null, letter: string, letterNote: string,
  *   agents: import("./makers.js").Maker[], agentsWords: string, archivable: boolean }} ThreadCard
+ */
+/**
+ * The header's linked chats' chip (header.js `setThreads`): the chat that started the one shown; the threads the
+ * Threads pane lists, each by its name, with whose thread it is where that is not the chat shown's (`of`); and the chat
+ * shown's own threads that are archived.
+ * @typedef {{ from: { id: string, title: string } | null, started: { id: string, title: string, of: string }[],
+ *   archived: { id: string, title: string }[] }} ChipThreads
  */
 
 /** The pane's foot (the design's screen 6). */
@@ -61,8 +74,10 @@ const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /**
  * A lead's threads in the pane's order: those its agent started — its transcript names every one (`read`), the sessions
- * list those started since (`ChatNow.threads`) —, and each one's own under it, a step further in; one archived left out,
- * by the transcript's word or the list's. Siblings stand by the highest state of a thread and its own — Needs you, then
+ * list those started since (`ChatNow.threads`) —, and each one's own under it, a step further in. One archived is left
+ * out, by the transcript's word or the list's, and its own threads that are not stand where it stood, under the nearest
+ * chat above it that is not archived: a thread archived alone leaves its threads as they are (labels.js `threadParent`,
+ * which the list's `threads` follow too). Siblings stand by the highest state of a thread and its own — Needs you, then
  * Working, then Done — and newest first within it, so a done thread whose own thread waits for you stands with those that
  * need you; each chat once, a link that loops cut.
  * @param {string} lead
@@ -72,26 +87,84 @@ const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
  */
 export function threadsUnder(lead, read, now) {
   const seen = new Set([String(lead)]);
-  /** @typedef {{ id: string, parent: string, kids: Node[], rank: number, at: number, i: number }} Node */
-  /** @param {string} chain @returns {Node[]} */
-  const kidsOf = (chain) => {
-    const named = chain === lead ? (read?.started || []).filter((t) => !t.archived).map((t) => String(t.id)) : [];
-    const ids = [...new Set([...named, ...(now(chain)?.threads || []).map(String)])].filter((id) => !seen.has(id) && !now(id)?.archived);
+  const marked = new Set((read?.started || []).filter((t) => t.archived).map((t) => String(t.id)));
+  /** @typedef {{ id: string, parent: string, under: string, kids: Node[], rank: number, at: number, i: number }} Node */
+  let found = 0;
+  /**
+   * A chat's threads, drawn under `under`: the chat itself, or the nearest above it not archived. One archived is passed
+   * through, its own taking its place.
+   * @param {string} chain @param {string} under @returns {Node[]}
+   */
+  const kidsOf = (chain, under) => {
+    const named = chain === lead ? (read?.started || []).map((t) => String(t.id)) : [];
+    const ids = [...new Set([...named, ...(now(chain)?.threads || []).map(String)])].filter((id) => !seen.has(id));
     for (const id of ids) seen.add(id);
-    const nodes = ids.map((id, i) => {
+    /** @type {Node[]} */
+    const nodes = [];
+    for (const id of ids) {
       const f = now(id);
-      const kids = kidsOf(id);
-      return {
-        id, parent: chain, kids, i,
+      if (marked.has(id) || f?.archived) {
+        nodes.push(...kidsOf(id, under));
+        continue;
+      }
+      const kids = kidsOf(id, id);
+      nodes.push({
+        id, parent: f?.threadOf || chain, under, kids, i: found++,
         rank: Math.min(RANK[f?.state || "done"], ...kids.map((k) => k.rank)),
         at: Math.max(Number(f?.at) || 0, ...kids.map((k) => k.at)),
-      };
-    });
+      });
+    }
     return nodes.sort((a, b) => a.rank - b.rank || b.at - a.at || a.i - b.i);
   };
   /** @param {Node[]} nodes @param {number} step @returns {ThreadAt[]} */
-  const flat = (nodes, step) => nodes.flatMap((n) => [{ id: n.id, step, parent: n.parent }, ...flat(n.kids, step + 1)]);
-  return flat(kidsOf(String(lead)), 1);
+  const flat = (nodes, step) => nodes.flatMap((n) => [{ id: n.id, step, parent: n.parent, under: n.under }, ...flat(n.kids, step + 1)]);
+  return flat(kidsOf(String(lead), String(lead)), 1);
+}
+
+/**
+ * The header's linked chats' chip, counting what the Threads pane counts (the owner's of 12-02): the chat that started
+ * the one shown (`linked`, labels.js `threadsLinked`); the threads the pane lists (`threadsUnder`), in its order, each
+ * named as the left bar names it, one whose starter is not the chat shown saying whose thread it is; and the chat
+ * shown's own threads that are archived, which its menu keeps reachable apart.
+ * @param {string} chain  the chat shown's
+ * @param {{ started?: readonly { id: string, archived?: boolean }[] } | null | undefined} read  its transcript's `threads`
+ * @param {(chain: string) => ChatNow | null} now
+ * @param {{ from: { id: string, title: string } | null, started: { id: string, title: string }[] }} linked
+ * @returns {ChipThreads}
+ */
+export function threadsChip(chain, read, now, linked) {
+  const at = chain ? threadsUnder(String(chain), read, now) : [];
+  const named = new Map(linked.started.map((t) => [String(t.id), t.title]));
+  /** @param {string} id */
+  const titleOf = (id) => now(id)?.title || named.get(id) || "another chat";
+  const live = new Set(at.map((t) => t.id));
+  const marked = new Set((read?.started || []).filter((t) => t.archived).map((t) => String(t.id)));
+  return {
+    from: linked.from,
+    started: at.map((t) => ({ id: t.id, title: titleOf(t.id), of: t.parent === String(chain) ? "" : now(t.id)?.ofWords || `Thread of ${titleOf(t.parent)}` })),
+    archived: linked.started.filter((t) => !live.has(String(t.id)) && (marked.has(String(t.id)) || !!now(String(t.id))?.archived)).map((t) => ({ id: String(t.id), title: t.title })),
+  };
+}
+
+/**
+ * A chat archived or brought back, as the page heard it (the feed's `settings` word: `archived`, `unarchived`): each of
+ * the page's chats that names it among the threads its transcript read (`threads.started`) holds it so, as the server's
+ * next read says it (sessions/service.js `threadsNamed`: `archived: true`, or none) — `threadsUnder` leaves it out, or
+ * lists it again. → whether any chat named it.
+ * @param {Iterable<{ threads?: { started?: { id: string, archived?: boolean }[] } | null } | null | undefined>} chats
+ * @param {string} chain @param {boolean} archived
+ */
+export function holdArchived(chats, chain, archived) {
+  let named = false;
+  for (const c of chats) {
+    for (const t of c?.threads?.started || []) {
+      if (String(t?.id) !== String(chain)) continue;
+      named = true;
+      if (archived) t.archived = true;
+      else delete t.archived;
+    }
+  }
+  return named;
 }
 
 /**
@@ -162,11 +235,12 @@ export function lastLetterFrom(letters, thread) {
 export const agentsWords = (n) => (n > 0 ? count(n, "agent") : "");
 
 /**
- * A thread's card (`ThreadCard`). Its name and maker are its chat's; model · runner are what its turn runs or ran on, its
- * effort as it was started, and who runs it ("GPT-5.5 · high · Codex"); its branch as git names it, merged or not
- * (`mergedOf`); its request where it waits on you and one was read (`askShown`), else its last letter to its lead — the
- * words of one not kept said so (thread-letters.js `letterNote`); its agents at work by their makers; Archive where it is
- * done with nothing left to merge (`mergedOf`, `nothingToMerge`).
+ * A thread's card (`ThreadCard`). Its name and maker are its chat's; drawn under another chat than its starter — that
+ * one archived —, it says whose thread it is as the left bar says it (labels.js `threadOfWords`); model · runner are what
+ * its turn runs or ran on, its effort as it was started, and who runs it ("GPT-5.5 · high · Codex"); its branch as git
+ * names it, merged or not (`mergedOf`); its request where it waits on you and one was read (`askShown`), else its last
+ * letter to its lead — the words of one not kept said so (thread-letters.js `letterNote`); its agents at work by their
+ * makers; Archive where it is done with nothing left to merge (`mergedOf`, `nothingToMerge`).
  * @param {{ at: ThreadAt, now: ChatNow, lead: ChatNow | null, started: { on: import("./makers.js").RanOn | null, effort: string | null, title?: string } | null,
  *   letter: import("./thread-letters.js").LetterRow | null, asks: readonly import("../desk-inbox.js").DeskAsk[], runner: string }} x
  *   `started`: its row on its starter's card of the threads it started; `runner`: thread-letters.js `runnerWords`
@@ -185,6 +259,7 @@ export function threadCardFacts(x) {
     step: x.at.step,
     maker: w.maker,
     title: w.title,
+    of: x.at.under && x.at.under !== x.at.parent ? t.ofWords || `Thread of ${x.lead?.title || "another chat"}` : "",
     sub: w.sub,
     branch: t.place?.ok ? branchWords(t.place) : "",
     merged,

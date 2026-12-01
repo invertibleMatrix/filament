@@ -5341,8 +5341,22 @@ export class MemoryBrain {
     const itemCounts = this.archive.items.countsByChain
       ? this.archive.items.countsByChain(rows.map((c) => c.id))
       : new Map();
-    // Each thread's starter (core/threads.js), in one read for the list.
+    // Each thread's starter (core/threads.js), in one read for the list; and, where that starter is archived, its name
+    // and the nearest chat above it that is not, which the sidebar draws the thread under meanwhile.
     const starters = this.archive.threadStarters ? this.archive.threadStarters(rows.map((c) => c.id)) : new Map();
+    const startersAway = this.archive.archivedStarters ? this.archive.archivedStarters(rows.map((c) => c.id)) : new Map();
+    /**
+     * A thread's place while its starter is archived: the chat it stands under, and its starter's name as this list may
+     * say it — none of a chat kept to itself, nor of a name a turn kept apart gave, where the list goes to another chat.
+     * @param {string} id
+     */
+    const awayOf = (id) => {
+      const a = startersAway.get(id);
+      if (!a) return {};
+      const from = String(starters.get(id));
+      const name = others && (aside(from) || a.namedApart) ? null : a.title || a.preview || null;
+      return { threadUnder: a.under, ...(name ? { threadOfName: name } : {}) };
+    };
     return rows.map((ch) => {
       const st = ch.state || {};
       const last = ch.meta?.lastLearn || null;
@@ -5382,8 +5396,9 @@ export class MemoryBrain {
         // The model its newest turn ran on, whose maker's mark leads its row (ui-marks).
         ranOn: ranOnRow(ch.meta?.ranOn, ch.model),
         fork: ch.meta?.fork ? { from: ch.meta.fork.from, atTurn: ch.meta.fork.atTurn } : null,
-        // A thread (core/threads.js): the chat whose agent started it, which the sidebar draws it under.
-        ...(starters.has(ch.id) ? { threadOf: starters.get(ch.id) } : {}),
+        // A thread (core/threads.js): the chat whose agent started it, which the sidebar draws it under; that chat
+        // archived, its name (`threadOfName`) and the nearest chat above it that is not (`threadUnder`, null for none).
+        ...(starters.has(ch.id) ? { threadOf: starters.get(ch.id), ...awayOf(ch.id) } : {}),
         // A chat another machine's agents started here (the remote-agents plan's s-ui): the sidebar marks it "From
         // MacBook's agents" — a name null once this machine keeps none of them.
         ...(agentsOf && typeof ch.meta?.agentDevice === "string" ? { fromAgents: { name: (typeof ch.meta.agentFrom === "string" && ch.meta.agentFrom) || agentsOf(ch.meta.agentDevice) } } : {}),

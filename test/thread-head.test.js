@@ -17,6 +17,8 @@ import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { createHeader } from "../src/ui/harness/header.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { THREAD_HINT, THREAD_LETTERS, THREAD_TAG, accountPillOf, threadAsksWords, threadHeadOf } from "../src/ui/harness/lib/thread-head.js";
+import { threadsChip, threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
+import { ICONS } from "../src/ui/harness/lib/icons.js";
 
 const NOW = Date.UTC(2026, 11, 1, 12);
 /** A coding agent's account on a plan, its 5-hour window the fullest, as the page keeps it. @param {any} [over] @returns {any} */
@@ -134,6 +136,107 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     assert.match(app, /onRunModel: \(\) => composer\.openModel\(\),\n\s+onRunAccount: \(\) => widgets\.show\("account"\),/, "the box's own: its picker, the plan notice's Details' instrument");
   });
 
+  // (fails before: yes — the chip's menu went to the starter and to each thread alone: nothing in it led to the Threads
+  // pane, whose header button shows only while the pane lists one. Its chip's new shape, `archived` and `of`: fails
+  // before: no — none archived, the rows it pins are the same)
+  test("the linked chats' chip: its menu ends with Show in the Threads pane while the pane lists one of the chat's threads, which opens it; the starter stays the way up", () => {
+    /** @type {string[]} */
+    const pressed = [];
+    let listed = true;
+    const hd = /** @type {any} */ (createHeader({ onFork: noop, onReload: noop, onRenamed: noop, onArchived: noop, onToast: noop, getChat: () => null, threadsListed: () => listed, onShowThreads: () => pressed.push("threads") }));
+    doc.document.body.append(hd.el);
+    const chip = hd.el.querySelector(".c-thread");
+    /** The chip's menu, opened: its rows by their kind and words, and the last row's icon; closed again by a second press. */
+    const opened = () => {
+      chip.dispatch("click");
+      const menus = doc.document.body.querySelectorAll(".zc-menu");
+      const m = menus[menus.length - 1];
+      const rows = (m?.children || []).map((/** @type {any} */ r) => (r.classList.contains("zc-menu-sep") ? "—" : r.classList.contains("zc-menu-label") ? `[${r.textContent}]` : String(r.querySelector(".zc-menu-text")?.textContent)));
+      const last = m?.children[m.children.length - 1];
+      return { rows, last };
+    };
+    const close = () => chip.dispatch("click");
+
+    hd.setThreads({ from: { id: "lead", title: "Ship remote access v2" }, started: [{ id: "t1", title: "Owner gate", of: "" }, { id: "t2", title: "Pairing sheet", of: "" }], archived: [] });
+    const m = opened();
+    assert.deepEqual(m.rows, ["[Thread of]", "Ship remote access v2", "—", "[Its threads]", "Owner gate", "Pairing sheet", "—", "Show in the Threads pane"]);
+    assert.equal(String(m.last.querySelector(".zc-menu-ic")?.innerHTML), ICONS.panelRight, "the side pane's mark");
+    m.last.dispatch("click");
+    assert.deepEqual(pressed, ["threads"], "it opens the pane");
+
+    listed = false;
+    assert.deepEqual(opened().rows, ["[Thread of]", "Ship remote access v2", "—", "[Its threads]", "Owner gate", "Pairing sheet"], "the pane lists none of them (all archived): not offered");
+    close();
+    listed = true;
+    hd.setThreads({ from: { id: "lead", title: "Ship remote access v2" }, started: [], archived: [] });
+    assert.deepEqual(opened().rows, ["[Thread of]", "Ship remote access v2"], "a thread with no threads of its own: only the way up");
+    close();
+    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    assert.match(app, /\n    threadsListed: \(\) => !!paneButtons\?\.offers\("threads"\),\n    onShowThreads: \(\) => rail\.openTab\("threads"\),\n/, "offered as the pane's header button shows; the pane opened");
+  });
+
+  // (fails before: yes — the chip counted every thread the chat's agent started, archived ones too, and named them among
+  // the live ones: "3 threads" while the pane listed 2; no threadsChip)
+  test("the linked chats' chip counts what the Threads pane lists; its menu keeps the archived ones under their own label; a thread whose own are all archived says only whose thread it is", () => {
+    const hd = /** @type {any} */ (createHeader({ onFork: noop, onReload: noop, onRenamed: noop, onArchived: noop, onToast: noop, getChat: () => null, threadsListed: () => true, onShowThreads: noop }));
+    doc.document.body.append(hd.el);
+    const chip = hd.el.querySelector(".c-thread");
+    const words = () => hd.el.querySelector(".c-thread-words").textContent;
+    /** @param {any} r  a menu's row, by its words: an item's label alone, without its desc */
+    const wordsOf = (r) => (r.classList.contains("zc-menu-sep") ? "—" : r.classList.contains("zc-menu-label") ? `[${r.textContent}]` : String(r.querySelector(".zc-menu-label-line")?.textContent ?? r.querySelector(".zc-menu-text")?.textContent));
+    /** The chip's menu, opened: its rows by their kind and words, and its items by their words; `close` presses the chip again. */
+    const opened = () => {
+      chip.dispatch("click");
+      const menus = doc.document.body.querySelectorAll(".zc-menu");
+      /** @type {any[]} */
+      const kids = menus[menus.length - 1]?.children || [];
+      return { rows: kids.map(wordsOf), item: (/** @type {string} */ label) => kids.find((r) => wordsOf(r) === label), close: () => chip.dispatch("click") };
+    };
+    // A lead: Owner gate and Pairing sheet live, Pairing sheet's own Pairing copy under it; Old spike archived.
+    /** @type {Record<string, Partial<import("../src/ui/harness/lib/threads-pane.js").ChatNow>>} */
+    const chats = {
+      lead: { title: "Ship remote access v2", threads: ["t1", "t2", "t3"] },
+      t1: { title: "Owner gate", threadOf: "lead", at: 3 },
+      t2: { title: "Pairing sheet", threadOf: "lead", at: 2, threads: ["g1"] },
+      g1: { title: "Pairing copy", threadOf: "t2", at: 1, ofWords: "Thread of Pairing sheet" },
+      t3: { title: "Old spike", threadOf: "lead", archived: true },
+    };
+    /** @param {string} c */
+    const now = (c) => (chats[c] ? /** @type {any} */ ({ listed: true, archived: false, state: "done", threads: [], at: 0, ...chats[c] }) : null);
+    const read = { started: [{ id: "t1" }, { id: "t2" }, { id: "t3", archived: true }] };
+    const linked = { from: null, started: [{ id: "t1", title: "Owner gate" }, { id: "t2", title: "Pairing sheet" }, { id: "t3", title: "Old spike" }] };
+    const chipOf = threadsChip("lead", read, now, linked);
+    assert.deepEqual(chipOf.started.map((t) => t.id), threadsUnder("lead", read, now).map((t) => t.id), "what the pane lists, in its order");
+    hd.setThreads(chipOf);
+    assert.equal(words(), "3 threads", "the pane's three cards, the archived one not counted");
+    const m = opened();
+    assert.deepEqual(m.rows, ["[Its threads]", "Owner gate", "Pairing sheet", "Pairing copy", "—", "[Archived]", "Old spike", "—", "Show in the Threads pane"]);
+    assert.equal(m.item("Pairing copy")?.querySelector(".zc-menu-desc")?.textContent, "Thread of Pairing sheet", "one whose starter is not this chat says whose it is");
+    assert.equal(m.item("Owner gate")?.querySelector(".zc-menu-desc"), null);
+    assert.equal(String(m.item("Old spike")?.querySelector(".zc-menu-ic")?.innerHTML), ICONS.archive);
+    const g = /** @type {any} */ (globalThis);
+    const was = g.location;
+    g.location = { hash: "" };
+    try {
+      m.item("Old spike").dispatch("click");
+      assert.equal(g.location.hash, "#/task/t3", "an archived one still opens its chat");
+    } finally {
+      g.location = was;
+    }
+
+    // Pairing sheet shown, a thread whose one thread is archived: it says only whose thread it is, its menu only the way up.
+    chats.g1.archived = true;
+    const fromLead = { from: { id: "lead", title: "Ship remote access v2" }, started: [{ id: "g1", title: "Pairing copy" }] };
+    hd.setThreads(threadsChip("t2", { started: [{ id: "g1", archived: true }] }, now, fromLead));
+    assert.equal(words(), "Thread of Ship remote access v2");
+    const up = opened();
+    assert.deepEqual(up.rows, ["[Thread of]", "Ship remote access v2"], "as a thread's with no threads of its own");
+    up.close();
+    // A lead whose threads are all archived: no chip.
+    hd.setThreads(threadsChip("t2", { started: [{ id: "g1", archived: true }] }, now, { from: null, started: fromLead.started }));
+    assert.equal(chip.classList.contains("hidden"), true);
+  });
+
   // (fails before: yes — the brief's card ended with its words)
   test("the brief's card ends with the thread's facts; the timeline gives every drawing of it the header's foot, the shown chat's row wearing it", () => {
     const hd = header();
@@ -164,10 +267,11 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     assert.equal(c.box.placeholder, "Ask for follow-up changes");
   });
 
-  // (fails before: yes — app.js painted a thread's chip alone)
+  // (fails before: yes — app.js painted a thread's chip alone; and painted the chip from threadsLinked, every thread
+  // started counted, archived ones too)
   test("the app paints them with the linked chats, and again as the chat's settings, the accounts, the model and its place move", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /headerModule\.setThreads\(threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\)\);\n\s+paintThreadHead\(chat\);/);
+    assert.match(app, /headerModule\.setThreads\(threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\)\);\n\s+paintThreadHead\(chat\);/);
     assert.match(app, /lead: chat\?\.threads\?\.from\?\.permissions \?\? null,/, "its lead's mode, as the transcript names it");
     assert.match(app, /mode: chat\?\.view\?\.settings\?\.effective\?\.loop\?\.permissions \?\? null,/);
     assert.match(app, /headerModule\.setThreadHead\(head\);\n\s+composer\.setThread\(!!head\);/);

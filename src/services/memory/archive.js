@@ -4277,6 +4277,54 @@ export class Archive {
     return m;
   }
   /**
+   * Each of these threads whose starter is archived (core/threads.js; app/thread-archive.js), by the thread's id: the
+   * starter's name — its title, else its first words, and whether a turn kept apart named it (`namedApart`) —, and the
+   * nearest chat above it that is not archived, walked up the starters' own links (`under`); null where every one above
+   * is archived, or their links loop. The sessions list draws such a thread under that chat while its starter is in the
+   * archive (ui/harness/lib/labels.js `threadParent`). A thread whose starter is not archived, and a chat that is no
+   * thread, are not in it.
+   * @param {string[]} ids
+   * @returns {Map<string, { title: string | null, preview: string | null, namedApart: boolean, under: string | null }>}
+   */
+  archivedStarters(ids) {
+    /** @type {Map<string, { title: string | null, preview: string | null, namedApart: boolean, under: string | null }>} */
+    const m = new Map();
+    const starters = this.threadStarters(ids);
+    if (!starters.size) return m;
+    const archivedFlag = "CASE WHEN json_valid(meta_json) THEN COALESCE(json_extract(meta_json, '$.archived'), 0) ELSE 0 END";
+    /** Each chat read once: its name, whether it is archived, whether a turn kept apart named it. @type {Map<string, any>} */
+    const read = new Map();
+    /** @param {string[]} chats */
+    const readAll = (chats) => {
+      const want = chats.filter((c) => !read.has(c));
+      if (!want.length) return;
+      for (const c of want) read.set(c, null);
+      for (const r of this.#q(`SELECT id, title, preview, ${archivedFlag} AS archived, ${jsonAt("meta_json", "namedApart")} AS apart FROM chains WHERE id ${IN_LIST}`).all(listParam(want)))
+        read.set(String(r.id), { title: r.title ?? null, preview: r.preview ?? null, archived: !!r.archived, apart: !!r.apart });
+    };
+    readAll([...new Set(starters.values())]);
+    for (const [id, from] of starters) {
+      const f = read.get(from);
+      if (!f?.archived) continue;
+      // Up the starters' links, past every archived one, to the first that is not.
+      /** @type {string | null} */
+      let under = null;
+      const seen = new Set([id, from]);
+      for (let at = this.threadsOf(from).from; at && !seen.has(at); at = this.threadsOf(at).from) {
+        seen.add(at);
+        readAll([at]);
+        const a = read.get(at);
+        if (!a) break;
+        if (!a.archived) {
+          under = at;
+          break;
+        }
+      }
+      m.set(id, { title: f.title, preview: f.preview, namedApart: f.apart, under });
+    }
+    return m;
+  }
+  /**
    * The threads a chat's own agent started (core/threads.js), each with when its link was made, the oldest first: the
    * transcript's card of the threads a turn started reads which turn that was.
    * @param {string} id @returns {{ id: string, at: number }[]}
