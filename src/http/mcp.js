@@ -258,6 +258,39 @@ const doorToolOf = (server, t, held) => ({
 /** An answer of words, a failure's where `failed`. @param {string} text @param {boolean} [failed] */
 const wordsOf = (text, failed = false) => ({ content: [{ type: "text", text }], ...(failed ? { isError: true } : {}) });
 /**
+ * One of Filament's own tools' answers as MCP says it: its words, and a picture beside them as MCP's image content (the
+ * browser's screenshot, AT-D7). @param {{ text?: any, media?: any[], isError?: boolean }} r
+ */
+const ownAnswer = (r) => {
+  const pictures = (r.media || []).map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }));
+  return { content: [{ type: "text", text: String(r.text ?? "") }, ...pictures], ...(r.isError ? { isError: true } : {}) };
+};
+/** Who a call handed back is said to be of: Filament's own tools by Filament's name. */
+const FILAMENT = "Filament";
+/** @param {{ own?: boolean, server: string }} r */
+const whoseOf = (r) => (r.own ? FILAMENT : r.server);
+/**
+ * A tool's `permit` that says as its card goes up and as it is answered (`card`, http/handed-calls.js): a permit that
+ * settles at once put up no card the person sees, and is down again as soon.
+ * @param {((calls: any[], what: string, o?: any) => Promise<any>) | null} permit @param {(up: boolean) => void} card
+ */
+const carded = (permit, card) =>
+  permit &&
+  (async (/** @type {any[]} */ calls, /** @type {string} */ what, /** @type {any} */ o) => {
+    card(true);
+    try {
+      return await permit(calls, what, o);
+    } finally {
+      card(false);
+    }
+  });
+/**
+ * The chat's name at Filament's MCP door, which the calls its agent was handed back are kept by: its session's door's
+ * where it has one (toolset.js gives it as the turn's), else its running turn's. "" where neither names one.
+ * @param {any} at
+ */
+const handedChatOf = (at) => String(at.door?.chat || (at.turn && !at.turn.done ? at.turn.toolsAt?.door : "") || "");
+/**
  * An answer with Filament's words after it (`#tailed`): at the end of its last part where that is words, else as a part
  * of their own after its pictures. @param {any} result @param {string} tail
  */
@@ -649,10 +682,9 @@ export class McpToolServer {
     sink.tailAs = { name, ctx: tctx };
     const run = async () => {
       if (this.tools?.has(name)) {
-        const r = await this.tools.call(name, args, tctx);
-        // A picture comes beside its words, as MCP's image content (the browser's screenshot, AT-D7).
-        const pictures = (r.media || []).map((/** @type {any} */ m) => ({ type: "image", data: m.source.data, mimeType: m.source.media_type }));
-        return { content: [{ type: "text", text: String(r.text ?? "") }, ...pictures], ...(r.isError ? { isError: true } : {}) };
+        const back = this.#handsBack(at, ctx, sink, token);
+        if (!back) return ownAnswer(await this.tools.call(name, args, tctx));
+        return this.#ownHanded(name, args, tctx, back, signal, sink);
       }
       // A session not given the hands has none to call: they were never listed to it.
       if (at.native === false) throw Object.assign(new Error(`unknown tool: ${name}`), { code: -32601 });
@@ -673,6 +705,45 @@ export class McpToolServer {
     };
     try { return await run(); }
     catch (e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
+  }
+
+  /**
+   * Where a call of one of Filament's own tools may be handed back once its permission card's wait on the person spent
+   * the agent's clock (t-own-card-clock): in a turn of the chat that runs, at the chat's name at Filament's MCP door, on the agent's clock
+   * on a call of Filament's where it has one (`#clockOf`: none where the call beats), and in a session with the door,
+   * whose wait takes its answer. Null where it may not: it is answered as it runs.
+   * @param {any} at @param {any} ctx @param {any} sink @param {string} token
+   * @returns {{ chat: string, over: AbortSignal, handBackMs: number } | null}
+   */
+  #handsBack(at, ctx, sink, token) {
+    const over = at.turn && !at.turn.done ? at.turn.over?.signal : null;
+    const chat = handedChatOf(at);
+    if (!over || !chat || typeof this.connectors?.callOwn !== "function") return null;
+    const { handBackMs } = this.#clockOf(ctx, sink);
+    return handBackMs != null && Number.isFinite(handBackMs) && this.#fitted(at, token).door ? { chat, over, handBackMs } : null;
+  }
+
+  /**
+   * A call of one of Filament's own tools that may be handed back (`#handsBack`): run through the chat's table of calls
+   * handed back (http/handed-calls.js), its permission card told as it goes up — the tool's own `permit` —, and handed
+   * back past the agent's clock once it has asked: a card still up stays up and the tool runs once allowed, one answered
+   * runs on, and the agent's wait takes its answer. Its call's hang-up no longer stops it then; its turn's end does. What the tool says under the
+   * agent's call after that is said under the call it came in, claimed as it is handed back, while the agent still waits
+   * on it.
+   * @param {string} name @param {any} args @param {any} tctx @param {{ chat: string, over: AbortSignal, handBackMs: number }} back
+   * @param {AbortSignal | null} signal @param {any} sink
+   */
+  async #ownHanded(name, args, tctx, back, signal, sink) {
+    const tools = /** @type {import("../core/ports.js").AgentTools} */ (this.tools);
+    const connectors = this.connectors;
+    if (!connectors) return ownAnswer(await tools.call(name, args, tctx));
+    /** @type {Promise<any> | null} */
+    let claimed = null;
+    const callOf = tctx.callOf ? (/** @type {string} */ n) => (n === name ? (claimed ||= tctx.callOf(n)) : tctx.callOf(n)) : null;
+    const got = await connectors.callOwn(back.chat, name, args, async (sig, card) => ownAnswer(await tools.call(name, args, { ...tctx, signal: sig, callOf, permit: carded(tctx.permit, card) })), { signal, endsWith: back.over, handBackMs: back.handBackMs, arrived: sink.arrived ?? null });
+    if ("answer" in got) return got.answer;
+    if (callOf) void Promise.resolve(callOf(name)).catch(() => null);
+    return wordsOf(handedBackWords(FILAMENT, name, got.running.id, Date.now() - got.running.started, { asks: got.running.asks() }));
   }
 
   /**
@@ -867,7 +938,8 @@ export class McpToolServer {
    * work), within the agent's own clock on a call of Filament's counted from the request (where the wait
    * beats, within Filament's own longest). Its answer is handed over once: where the agent hung up before it read it,
    * the next wait hands it over as the hooks left it. A wait runs in a turn of the chat, which its stop ends; a weighing
-   * fork takes no answer of the agent's.
+   * fork takes no answer of the agent's. One of Filament's own tools (t-own-card-clock) is waited on the same way, in a
+   * chat with no server at the door too: its answer as its tool gave it, which no hook of the person's reads here.
    * @param {any} input @param {any} at @param {any} ctx @param {any} sink @param {AbortSignal | null} hungUp @param {any} door
    * @param {Promise<any>} claimed @param {any} toolsAt
    */
@@ -875,7 +947,8 @@ export class McpToolServer {
     if (at.weighs === true) return wordsOf(String(weighingRefusal(MCP_DOOR)), true);
     const asked = String(input?.call ?? "").trim();
     if (!/^c:[0-9a-f]{8}$/i.test(asked)) return wordsOf('wait needs call: the id of a call handed back, as the words that handed it back name it ("c:" and eight hex digits).', true);
-    if (!door.chat || !this.connectors) return wordsOf(`No call ${asked} is running for this session: its chat's servers are not at Filament's door now.`, true);
+    const chat = String(door.chat || handedChatOf(at));
+    if (!chat || !this.connectors) return wordsOf(`No call ${asked} is running for this session: Filament's own end with their turn, and its chat's servers are not at Filament's door now.`, true);
     const live = at.turn && !at.turn.done ? at.turn : null;
     if (!live) return wordsOf(`No turn of this chat runs to hand ${asked}'s answer over in: Filament keeps it, and a wait in the chat's next turn hands it over.`, true);
     const clean = this.#cleanOf(at);
@@ -885,14 +958,20 @@ export class McpToolServer {
     const within = Math.min(OWN_PATIENCE_MS, handBackAfter(clock.handBackMs, { spentMs: spent }) ?? OWN_PATIENCE_MS);
     const over = live.over?.signal || null;
     const ends = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
-    const got = await this.connectors.waitFor(door.chat, asked, within, { signal: ends });
-    if (!got) return wordsOf(`No call ${asked} is running for this chat: its answer was handed over already, or the chat's servers were let go of.`, true);
-    if ("running" in got) return wordsOf(stillRunningWords(got.running.server, got.running.tool, got.running.id, got.ms, { asks: got.running.asks() }));
-    if ("handing" in got) return wordsOf(handingWords(got.handing.server, got.handing.tool, got.handing.id));
+    const got = await this.connectors.waitFor(chat, asked, within, { signal: ends });
+    if (!got) return wordsOf(`No call ${asked} is running for this chat: its answer was handed over already, the chat's servers were let go of, or — one of Filament's own — the turn it was made in ended.`, true);
+    if ("running" in got) return wordsOf(stillRunningWords(whoseOf(got.running), got.running.tool, got.running.id, got.ms, { asks: got.running.asks() }));
+    if ("handing" in got) return wordsOf(handingWords(whoseOf(got.handing), got.handing.tool, got.handing.id));
     const r = got.call;
+    sink.delivered = (/** @type {boolean} */ reached) => this.connectors?.handedOver(chat, asked, reached);
+    // One of Filament's own: its answer as the tool gave it, which redacts its own, a failure in its direct call's words.
+    if (r.own) {
+      sink.tool = r.tool;
+      if (r.hooked === undefined) r.hooked = "failed" in got ? wordsOf(`Error: ${String(got.failed?.message || got.failed)}`, true) : got.answer;
+      return r.hooked;
+    }
     const name = door.index.tools.find((/** @type {any} */ x) => x.server === r.server && x.tool === r.tool)?.name ?? `mcp__${r.server}__${r.tool}`;
     sink.tool = name;
-    sink.delivered = (/** @type {boolean} */ reached) => this.connectors?.handedOver(door.chat, asked, reached);
     if (r.hooked !== undefined) return r.hooked;
     const refused = "failed" in got ? refusedOf(got.failed) : null;
     if (refused !== null) {

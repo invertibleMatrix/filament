@@ -529,3 +529,140 @@ describe("a long call of Filament's own server (s6 g-time)", () => {
     assert.equal(waits.length, 4, "neither waited");
   });
 });
+
+describe("a card of one of Filament's own tools waiting past the agent's clock (t-own-card-clock)", () => {
+  /**
+   * Filament's server for a chat with no server at the door, on a clock of `handBackMs` (a test's own, scaled down from
+   * Antigravity's), its one tool of its own a stand-in for the browser: it waits `before` ms, asks the session's switch
+   * on a card the test answers (none where `bare`), then waits `after` ms and answers. Its door is a real connector's.
+   * @param {import("node:test").TestContext} t
+   */
+  const ownServer = (t) => {
+    const door = createConnectorDoor({});
+    t.after(() => door.close());
+    /** @type {ReturnType<typeof cardOf>[]} */
+    const cards = [];
+    /** @type {any[]} */
+    const ran = [];
+    const sleep = (/** @type {number} */ ms, /** @type {AbortSignal} */ signal) =>
+      new Promise((ok, no) => {
+        const timer = setTimeout(ok, ms);
+        signal?.addEventListener("abort", () => (clearTimeout(timer), no(signal.reason)), { once: true });
+      });
+    let claims = 0;
+    const turn = { done: false, over: new AbortController(), toolsAt: { door: "chat-own", callOf: async () => ({ id: `call-${++claims}`, round: 1 }), callIsOwn: async () => true } };
+    const ctx = {
+      conv: null, turn, cwd: "C:/p", upstream: { id: "coder", acp: {} }, native: false, chain: "c1", graph: false, shape: null, door: null,
+      permit: (/** @type {any[]} */ _calls, /** @type {string} */ _what, /** @type {{ signal: AbortSignal }} */ o) => {
+        const card = cardOf();
+        cards.push(card);
+        return card.first(o.signal).then(() => ({ asked: true }));
+      },
+    };
+    const tool = { name: "browser", description: "Drive the browser.", inputSchema: { type: "object" } };
+    const tools = {
+      memoryOn: () => false,
+      list: () => [tool],
+      has: (/** @type {string} */ n) => n === "browser",
+      call: async (/** @type {string} */ _n, /** @type {any} */ args, /** @type {any} */ c) => {
+        await sleep(args.before ?? 0, c.signal);
+        if (!args.bare) {
+          try {
+            await c.permit([{ name: "browser", input: args }], "use the browser", { signal: c.signal });
+          } catch (/** @type {any} */ e) {
+            return { text: `Not run: ${e.message}.`, isError: true };
+          }
+        }
+        await sleep(args.after ?? 0, c.signal);
+        ran.push(args.url);
+        return { text: `browsed ${args.url}` };
+      },
+    };
+    const srv = new McpToolServer({ bridge: /** @type {any} */ ({ contextForMcpToken: () => ctx }), tools: /** @type {any} */ (tools), redactOf: null });
+    srv.connectors = door;
+    const clock = { handBackMs: 300 };
+    srv.clockOf = () => ({ beatMs: null, patienceMs: clock.handBackMs * 2, handBackMs: clock.handBackMs });
+    /** A call of the server, as an agent that takes no stream sends it: its words, and whether it failed. @param {string} name @param {any} args */
+    const call = async (name, args) => {
+      let body = "";
+      const res = { writableEnded: false, destroyed: false, on() {}, writeHead() {}, write(/** @type {string} */ b) { body += b; return true; }, end(/** @type {any} */ b) { body += b || ""; this.writableEnded = true; } };
+      await srv.handle(/** @type {any} */ ({ method: "POST", headers: { accept: "application/json" } }), /** @type {any} */ (res), "tok", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }));
+      const r = JSON.parse(body).result;
+      return { text: (r.content || []).map((/** @type {any} */ c) => c.text).join(""), failed: r.isError === true };
+    };
+    const browse = (/** @type {any} */ args) => call("browser", args);
+    const wait = (/** @type {string} */ id) => call(MCP_DOOR, { action: "wait", call: id });
+    const idOf = (/** @type {string} */ text) => /call: "(c:[0-9a-f]{8})"/.exec(text)?.[1] ?? "";
+    return { door, cards, ran, turn, clock, browse, wait, idOf };
+  };
+
+  // (fails before: yes — a card of Filament's own tools waited within the agent's call, so Antigravity's 180 s ended it, its card withdrawn, and the agent asked again)
+  test("a card still up past the agent's clock is handed back with its call, in a chat with no server at the door; once allowed the tool runs once and the door's wait hands its answer over once; a no reaches the wait in the tool's own words", async (t) => {
+    const { cards, ran, clock, browse, wait, idOf } = ownServer(t);
+    const handed = await browse({ url: "a" });
+    assert.match(handed.text, /^\[Filament: Filament's browser has waited 0 s on the person's answer to its permission card, longer than your program lets one call run\. The card stays up; the tool runs once they allow it, and Filament keeps its answer for you: mcp\(\{ action: "wait", call: "c:[0-9a-f]{8}" \}\) waits for it\.\]$/, handed.text);
+    assert.equal(handed.failed, false);
+    const id = idOf(handed.text);
+    assert.equal(cards.length, 1);
+    assert.equal(cards[0].state.withdrawn, false, "the card stays up past the hand-back");
+    assert.match((await wait(id)).text, /^\[Filament: Filament's browser still waits on the person's answer to its permission card, \d+ s so far\./);
+    assert.deepEqual(ran, []);
+    cards[0].state.answer(true);
+    clock.handBackMs = 10_000;
+    assert.deepEqual(await wait(id), { text: "browsed a", failed: false });
+    assert.deepEqual(ran, ["a"], "run once, on the person's yes");
+    assert.match((await wait(id)).text, /^No call c:[0-9a-f]{8} is running for this chat: its answer was handed over already/);
+    clock.handBackMs = 300;
+    const no = idOf((await browse({ url: "b" })).text);
+    cards[1].state.answer(false);
+    clock.handBackMs = 10_000;
+    assert.deepEqual(await wait(no), { text: "Not run: the person declined it.", failed: true });
+    assert.deepEqual(ran, ["a"]);
+  });
+
+  // (fails before: yes — nothing was handed back, so no card was there for the chat's stop or its turn's end to withdraw past the agent's clock)
+  test("the chat's stop and its turn's end withdraw a card handed back, nothing run; its servers let go of leave it; an answer nobody waited for goes with its turn; its wait then finds none", async (t) => {
+    const { door, cards, ran, turn, browse, idOf } = ownServer(t);
+    const stopped = idOf((await browse({ url: "s" })).text);
+    door.stopCalls("chat-own", "the chat was stopped");
+    await new Promise((r) => setImmediate(r));
+    assert.equal(cards[0].state.withdrawn, true, "withdrawn by the stop");
+    assert.equal(await door.waitFor("chat-own", stopped, 50), null);
+    // The chat's servers let go of, as a turn whose chat keeps no session ends: Filament's own stay with their turn.
+    await door.set("http://127.0.0.1:1", "chat-own", [SERVER]);
+    const ended = idOf((await browse({ url: "e" })).text);
+    await door.drop("chat-own", "the turn ended");
+    assert.equal(cards[1].state.withdrawn, false, "still up as the chat's servers go");
+    // Allowed and run, its answer never waited for.
+    const unread = idOf((await browse({ url: "u" })).text);
+    cards[2].state.answer(true);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual(ran, ["u"]);
+    turn.over.abort(new Error("the turn ended"));
+    await new Promise((r) => setImmediate(r));
+    assert.equal(cards[1].state.withdrawn, true, "withdrawn as its turn ends");
+    assert.equal(await door.waitFor("chat-own", ended, 50), null);
+    assert.equal(await door.waitFor("chat-own", unread, 50), null, "an answer nobody waited for is forgotten with its turn");
+    assert.deepEqual(ran, ["u"]);
+  });
+
+  // (fails before: yes — a call whose card's wait spent the agent's clock was ended by it, its card up or its tool at work after a yes; one that asked on no card was answered whole before too, kept so)
+  test("a call is handed back once it has asked on a card: one whose card was answered before the clock and is at work past it, and one whose card goes up past the clock; one that asked on none is answered whole", async (t) => {
+    const { cards, ran, clock, browse, wait, idOf } = ownServer(t);
+    assert.deepEqual(await browse({ url: "bare", bare: true, after: 500 }), { text: "browsed bare", failed: false }, "no card: never handed back");
+    const allowed = browse({ url: "quick", after: 500 });
+    await new Promise((r) => setTimeout(r, 50));
+    cards[0].state.answer(true);
+    const working = await allowed;
+    assert.match(working.text, /^\[Filament: Filament's browser is still running after \d+ s, longer than your program lets one call run\. It runs on,/, working.text);
+    const started = Date.now();
+    const late = await browse({ url: "late", before: 500 });
+    assert.ok(Date.now() - started >= 450, "handed back once its card went up, past the clock");
+    assert.match(late.text, /^\[Filament: Filament's browser has waited \d+ s on the person's answer to its permission card/);
+    cards[1].state.answer(true);
+    clock.handBackMs = 10_000;
+    assert.deepEqual(await wait(idOf(working.text)), { text: "browsed quick", failed: false });
+    assert.deepEqual(await wait(idOf(late.text)), { text: "browsed late", failed: false });
+    assert.deepEqual(ran, ["bare", "quick", "late"]);
+  });
+});

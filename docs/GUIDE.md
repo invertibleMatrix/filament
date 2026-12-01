@@ -5526,6 +5526,10 @@ seconds, so a call still running at 170 seconds is handed back to it: the call r
 answer through Filament's `mcp` tool (`action: "wait"`), each wait answering within its clock, your post-tool hooks
 reading the answer once it comes. A call through `mcp` whose permission card is still waiting for you at that point is
 handed back the same way: the card stays up, the tool runs once you allow it, and the agent's wait takes its answer.
+So is a call of one of Filament's own tools that asks on a card (the browser, `lsp`, `background_command`, a Space
+dashboard's button), in a chat with no servers too, whether its card is still waiting for you or you answered it and
+the tool is at work; such a call ends with its turn, its card with it. Filament's tools that ask on no card keep
+within the agent's clock themselves.
 A card for a call the agent has stopped waiting on goes away unanswered, so a later yes never runs anything. An agent
 whose clock nobody has measured is handed a call back at 40 seconds. So is Cursor through its SDK, which ends any call
 at 60 seconds whatever the server says meanwhile: its session is given Filament's `mcp` tool for the wait, beside its
