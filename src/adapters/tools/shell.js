@@ -609,21 +609,27 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
 
 /**
  * One pass of the stop (TL-D3), in bash builtins only (no PATH is needed): every process MSYS knows whose environment
- * carries the tag `$1`. One that runs the MSYS runtime (msys-2.0.dll in its maps) is killed there and then the MSYS
- * way — kill -9 waits out a fork in progress, where taskkill killed the parent mid-fork and left the half-born child
- * running for good, invisible to MSYS and lost to Windows' tree (probed: 2 of 8 stops of a forking loop leaked one;
- * none this way). A Windows program a bash started (node, npm) is not killed here but named by its Windows id, for
- * its tree's end (kill-tree.js `endWindowsTrees`) to take with the processes it started, which MSYS never sees.
- * "msys<id>" stands for each killed, by its MSYS id; "end", its last line, says the pass looked through every process
- * (one whose bash never started prints nothing).
+ * carries the tag `$1`. One that runs the MSYS runtime is killed there and then the MSYS way — kill -9 waits out a
+ * fork in progress, where taskkill killed the parent mid-fork and left the half-born child running for good, invisible
+ * to MSYS and lost to Windows' tree (probed: 2 of 8 stops of a forking loop leaked one; none this way). A Windows
+ * program a bash started (node, npm) is not killed here but named by its Windows id, for its tree's end (kill-tree.js
+ * `endWindowsTrees`) to take with the processes it started, which MSYS never sees. Which of the two a process is, its
+ * open files say first: only a process of the MSYS runtime lists them (MSYS asks the process itself, and refuses the
+ * question for a Windows program: msys2-runtime 3.4.10's `commune_request`). One that lists none — a Windows program, or
+ * an MSYS process with nothing open — is told by its maps, which hold msys-2.0.dll where it runs the runtime: MSYS takes
+ * some 0.25 s to write a process's maps (it walks the process's heaps and threads; measured 12-02, the same with any
+ * environment), against under a millisecond for its open files, so a pass through a loop that forks as fast as it can
+ * would spend a second on each four forks it found, while the loop forked on. "msys<id>" stands for each killed, by its
+ * MSYS id; "end", its last line, says the pass looked through every process (one whose bash never started prints
+ * nothing).
  */
 const TAG_STOP =
-  'for d in /proc/[0-9]*; do while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo "msys${d#/proc/}"; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done; echo end';
+  'for d in /proc/[0-9]*; do while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; for f in "$d"/fd/[0-9]*; do [ "$f" != "$d/fd/[0-9]*" ] && rt=1; break; done; [ -n "$rt" ] || while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo "msys${d#/proc/}"; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done; echo end';
 /**
  * How long the first pass of TAG_STOP may go quiet; each pass after it may go this much longer (a machine under load
  * starts Git Bash slowly, and a look that finds nothing says nothing until its end). One walks the system's processes
- * in about a second, and says each it kills as it does — one through a loop that forked as fast as it could killed 85
- * in 13 s (11-27) —, so one silent this long is taken for hung, and the next round looks again. A pass still killing
+ * in about a second, and says each it kills as it does — one through a loop that forked as fast as it could killed 67
+ * in 1.2 s (12-02) —, so one silent this long is taken for hung, and the next round looks again. A pass still killing
  * goes on: one cut at a fixed 5 s, three times over, left that loop's last forks running. A cut ends Git Bash's
  * launcher alone: the bash under it scans on until its next line meets the pipe let go, so it may still kill one more
  * beside the next pass.
@@ -634,9 +640,9 @@ const GONE_MS = 2_000;
 /** The longest a stop of a command takes (TL-D3): on Windows its passes' time and the last one's kill; elsewhere a moment. */
 export const STOP_MS = SHELL_STOP_MS;
 /**
- * How long a Windows stop's passes go on: those through a loop that forked as fast as it could took 22 s (11-27). The
- * last pass's kill (TASKKILL_MS), its wait for the shell's end and the wait after its direct kill (GONE_MS each) end by
- * STOP_MS.
+ * How long a Windows stop's passes go on: those through a loop that forked as fast as it could took 3.5 s idle (12-02),
+ * the rest is a loaded machine's. The last pass's kill (TASKKILL_MS), its wait for the shell's end and the wait after
+ * its direct kill (GONE_MS each) end by STOP_MS.
  */
 const PASSES_MS = STOP_MS - TASKKILL_MS - 2 * GONE_MS;
 /** How many rounds of a pass and its kill a Windows stop takes at most: that forking loop's took three. */

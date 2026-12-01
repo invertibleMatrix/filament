@@ -10,8 +10,9 @@ export const DRAIN_MS = 20_000;
 
 /**
  * How long a background command's stop takes at most (adapters/tools/shell.js STOP_MS): on Windows its passes through
- * what Git Bash forked, then its last tree's end; elsewhere a moment. One idle takes this machine about 4 s, one of a
- * command that forked 40 sleeps about 8 s, one of a loop that forked as fast as it could about 22 s (11-27).
+ * what Git Bash forked, then its last tree's end; elsewhere a moment. One idle takes this machine about 2.3 s, one of a
+ * command that forked 40 sleeps about 2.4 s, one of a loop that forked as fast as it could about 3.5 s (12-02); the
+ * rest is a loaded machine's.
  */
 export const SHELL_STOP_MS = 40_000;
 

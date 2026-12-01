@@ -11,7 +11,9 @@ import { mkdtempSync, writeFileSync, readdirSync, utimesSync, existsSync } from 
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, stopRounds, stopTagged } from "../src/adapters/tools/shell.js";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, stopRounds, stopTagged, endTreesOf } from "../src/adapters/tools/shell.js";
 import { EventEmitter } from "node:events";
 import { KILL_MS, TASKKILL_MS } from "../src/adapters/tools/kill-tree.js";
 import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription, SHELLS_STOP_MS } from "../src/adapters/tools/hands.js";
@@ -105,12 +107,15 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
   });
 
   // (fails with one round: a fork that lands between the scan and its kill outlives the stop; fails before, under load:
-  // yes — each pass was cut at 5 s while it still killed, and three such left the last forks running)
+  // yes — each pass was cut at 5 s while it still killed, and three such left the last forks running; fails before,
+  // idle: yes, one run in four — each process a pass found was told by its maps, some 0.25 s apiece, so the passes took
+  // 23 to 26 s of their 26 and the slower ran out with forks left)
   test("a command forking as fast as it can is stopped with every fork, those that land while the stop runs too", async () => {
     const m = marker(120);
     await assert.rejects(() => runHand("bash", { command: `while :; do (sleep ${m} &); done`, timeout: 2 }, { root }), /timed out after 2 seconds/);
-    // The timeout answers as the stop begins. Its passes through some 130 forks, each killed the MSYS way, take this
-    // machine about 22 s idle (11-27): 60 s still ends well before a fork's 120 s sleep would end it alone.
+    // The timeout answers as the stop begins. Its passes through some 100 forks, each told by its open files and killed
+    // the MSYS way, take this machine about 3.5 s idle (12-02): 60 s still ends well before a fork's 120 s sleep would
+    // end it alone.
     await until(async () => (await running(m)).length === 0, "every forked sleep to be gone", { timeoutMs: 60_000 });
   });
 
@@ -489,6 +494,37 @@ describe("the Windows stop's passes (stopRounds)", () => {
     // A program that starts and ends at once, printing nothing of the look: node, refusing bash's arguments.
     assert.deepEqual(await stopTagged(tag, process.execPath, performance.now() + 30_000, 30_000), { seen: [], programs: [], sure: false });
     assert.deepEqual(await stopTagged(tag, join(root, "no-such-bash.exe"), performance.now() + 30_000, 30_000), { seen: [], programs: [], sure: false });
+  });
+
+  // (fails before: no — each was told by its maps alone, some 0.25 s apiece, which the forking loop's test shows; fails
+  // without the maps after the open files: yes — the sleep with nothing open is named as a Windows program)
+  test("a real look tells each tagged process by its open files, else by its maps: MSYS ones killed, one with nothing open too; a Windows program named by its Windows id, for its tree's end", { skip: !GIT_BASH && "no Git Bash on this machine" }, async () => {
+    const m = marker();
+    const tag = `FILAMENT_SHELL_${randomBytes(8).toString("hex")}`;
+    const node = process.execPath.replace(/\\/g, "/");
+    const command = `(exec 0<&- 1>&- 2>&- 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; exec sleep ${m}) & sleep ${m} & "${node}" -e "setTimeout(() => {}, 40000)" ${m} & wait`;
+    const shell = spawn(SHELL.file, ["-c", msysQuote(command)], { cwd: root, env: { ...safeEnv(), [tag]: "1" }, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true, argv0: "bash" });
+    const named = (/** @type {{ pid: number, name: string }[]} */ ps, /** @type {string} */ name) => ps.filter((p) => p.name === name);
+    try {
+      /** @type {{ pid: number, name: string }[]} */
+      let all = [];
+      await until(async () => {
+        all = await running(m);
+        return named(all, "sleep.exe").length === 2 && named(all, "node.exe").length === 1;
+      }, "both sleeps and node to run", { timeoutMs: 15_000 });
+      const look = await stopTagged(tag, SHELL.file, performance.now() + 30_000, 30_000);
+      assert.equal(look.sure, true);
+      assert.deepEqual(look.programs, [{ pid: named(all, "node.exe")[0].pid }], "node, by its Windows id");
+      assert.equal(look.seen.filter((w) => /^msys\d+$/.test(w)).length, 3, "the shell's bash and both sleeps, killed the MSYS way");
+      await until(async () => named(await running(m), "sleep.exe").length === 0, "both sleeps to be gone", { timeoutMs: 8000 });
+      assert.equal(named(await running(m), "node.exe").length, 1, "node, which the look only named, still runs");
+      assert.equal((await endTreesOf(look.programs)).through, true);
+    } finally {
+      // What a failure above left: the tagged processes, and the shell while Node still holds it (its id its own).
+      const rest = await stopTagged(tag, SHELL.file, performance.now() + 30_000, 30_000);
+      await endTreesOf([...rest.programs, ...(shell.exitCode === null && shell.signalCode === null && shell.pid ? [{ pid: shell.pid }] : [])]);
+    }
+    await until(async () => (await running(m)).length === 0, "nothing of the command to be left", { timeoutMs: 8000 });
   });
 
   test("a shell nothing ends: five rounds, then words that say so and why", async () => {
