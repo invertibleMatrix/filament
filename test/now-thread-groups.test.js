@@ -33,7 +33,8 @@ const one = (el, c) => every(el, c)[0];
 /**
  * Now over a fake Filament: the lead "Ship remote access v2", nothing of its own at work, its threads "Owner gate on
  * every path" (at work, with an agent of its own) and "Pairing sheet UI" (asking to run a build), and another chat at work.
- * @param {{ held?: () => number }} [o]
+ * `stretches` and `commands`: as the server says them (lib/now.js `Stretch`, the holders read's commands).
+ * @param {{ held?: () => number, stretches?: () => ReadonlyMap<string, any>, commands?: () => ReadonlyMap<string, any[]> }} [o]
  */
 async function leadNow(o = {}) {
   const t = Date.now();
@@ -55,7 +56,7 @@ async function leadNow(o = {}) {
   const now = createNow({
     h: mk, drawIn: fakeDrawIn, call: /** @type {any} */ (call), chats: (c) => chats[c] || null, unread: () => state.unread, holders: () => new Map(),
     onOpen: (r) => void state.opened.push([r.chain, r.thread]), onSeen: () => {}, onCount: (n, w) => void state.counts.push([n, w]), current: () => null,
-    place: true, held: o.held || (() => 0), onMoved: () => {},
+    place: true, held: o.held || (() => 0), onMoved: () => {}, ...(o.stretches ? { stretches: o.stretches } : {}), ...(o.commands ? { commands: o.commands } : {}),
   });
   const runs = [turn("r3", "other", "running", 30_000, "claude-sonnet-5-5"), turn("r2", "th2", "paused", 60_000, "gemini-3.5-pro"), { id: "s1", kind: "subagent", status: "running", startedAt: t - 120_000, endedAt: null, events: 1, meta: { chain: "th1" } }, turn("r1", "th1", "running", 240_000, "gpt-5.5")];
   await now.update(/** @type {any} */ (runs));
@@ -85,6 +86,28 @@ test("a lead with two threads, one working and one asking, is one group under Ne
   assert.deepEqual(["lead", "th1", "th2", "other"].map((c) => now.stands(c)), [true, true, true, true]);
   lines[0].dispatch("click");
   assert.deepEqual(state.opened, [["th2", null]], "a thread's line opens its chat");
+});
+
+// (fails before: yes — the lead's stretch said no threads, so its line read "2 threads" alone, or "2 threads · working",
+// its age the made row's, not its stretch's; the owner's design of 11-30, screens 6 and 7: "3 threads · waits on 2")
+test("a lead resting on its threads says how many it waits on after its count, and nothing more of them; what else it waits for after that; its age from its stretch's start", async () => {
+  const since = Date.now() - 31 * 60_000;
+  /** @type {Map<string, any>} */
+  const stretches = new Map([["lead", { since, waits: { commands: 0, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 2 } }]]);
+  /** @type {Map<string, any[]>} */
+  const commands = new Map();
+  const { now } = await leadNow({ stretches: () => stretches, commands: () => commands });
+  const lead = () => every(now.el, "now-row").find((r) => r.attrs["data-chain"] === "lead");
+  assert.deepEqual(textOf(lead()).split("|").slice(0, 4), ["Ship remote access v2", "llmshim", "2 threads · waits on 2", "31m"]);
+  assert.deepEqual(every(now.el, "now-thread").map((l) => l.attrs["data-chain"]), ["th2", "th1"], "its threads under it, as ever");
+  stretches.set("lead", { since, waits: { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 1 } });
+  commands.set("lead", [{ id: "bg_1", command: "npm test", cwd: "C:\\work", startedAt: since, agent: null, line: "", logPath: null }]);
+  now.refresh();
+  assert.equal(textOf(lead()).split("|")[2], "2 threads · waits on 1 · waiting for 1 command: npm test");
+  stretches.delete("lead");
+  commands.clear();
+  now.refresh();
+  assert.equal(textOf(lead()).split("|")[2], "2 threads", "its stretch over: its count alone");
 });
 
 // (fails before: yes — the lead stood in its project while its threads stood in Now, each as a row of its own in its

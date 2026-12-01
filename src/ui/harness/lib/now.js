@@ -16,9 +16,10 @@
 // A chat whose agent set a come-back stays under Working until it comes (the Designer's of 10-27): its row says when,
 // and how long until it in its age's slot (`due`); its Cancel is the chat's status's, never Now's.
 // A chat's work stretch (sessions/stretch.js; the owner's of 11-03: "it should not reset the time but accumulate that
-// time") goes on from the turn it began with through each turn that ended while a command of its agents ran or a
-// sub-agent worked for its main agent, and the waits between: its row's age counts from the stretch's start, and between
-// its turns it stays under Working, saying what it waits for.
+// time") goes on from the turn it began with through each turn that ended while a command of its agents ran, a
+// sub-agent worked for its main agent or a thread its agent started worked, and the waits between: its row's age counts
+// from the stretch's start, and between its turns it stays under Working, saying what it waits for — a lead's in its
+// group, the threads it waits on after its count ("4 threads · waits on 2", `withThreads`).
 import { THREAD_STEPS, callWords, sessionAge, threadOfWords, turnStateWords, workingWords } from "./labels.js";
 import { LEADS_APPLY, isGuest, leadApplies, needsYou, rowIcon, sideRow } from "./side.js";
 import { commandsCount, commandsFact, commandsWaited } from "./commands.js";
@@ -60,13 +61,15 @@ import { onKey, runOn, subagentOn } from "./makers.js";
  * then those behind its finished line (`behind`). On each: `stepIn`, its step in under its lead as drawn — 1, or 2 for a
  * thread's own and any further down (labels.js `THREAD_STEPS`) —, and `ofWords`, its byline where it is drawn under
  * another chat than the one that started it (labels.js `threadOfWords`). `threadOf`: a thread's chat's own row
- * (`ChatFacts`' `threadOf`), the chat it stands under — never a sub-agent's row of it.
+ * (`ChatFacts`' `threadOf`), the chat it stands under — never a sub-agent's row of it. `waitsOn`: a chat whose work
+ * stretch waits on threads its agent started between its turns (`Stretch`'s `waits.threads`): how many, and its fact with
+ * them left out, which its line in its group says after "4 threads · waits on 2" (`withThreads`).
  * @typedef {{ key: string, chain: string, thread: string | null, group: "needs" | "works" | "done", title: string,
  *   project: string, fact: string, tone: "asks" | "error" | "", icon: string, tile: "needs" | "model" | "agent" | "lead" | "done",
  *   model: string, at: number, under: NowLine[], team: string, step: string, stay?: boolean,
  *   due?: import("./come-back.js").ComeBack, space?: { project: string, name: string }, where?: PlaceWords | null,
  *   apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null, agent?: string, threads?: NowRow[], threadOf?: string,
- *   stepIn?: number, ofWords?: string, behind?: boolean }} NowRow
+ *   stepIn?: number, ofWords?: string, behind?: boolean, waitsOn?: { threads: number, fact: string } }} NowRow
  */
 /** @typedef {import("./makers.js").RanOn} RanOn */
 /**
@@ -90,8 +93,9 @@ import { onKey, runOn, subagentOn } from "./makers.js";
 /**
  * A chat's work stretch while it goes on, as the server says it (sessions/stretch.js): its start, and between its turns
  * what keeps it — how many of its commands run, of its agents work for its main agent, of its coding agent's own
- * background tasks run, and of its teams beside it will send their result by themselves.
- * @typedef {{ since: number, waits?: { commands: number, agents: number, tasks: number, teams: number, checks?: number } | null }} Stretch
+ * background tasks run, of its teams beside it will send their result by themselves, and of the threads its agent
+ * started it waits on (sessions/service.js `threadsWaited`, which the line after its last turn says too).
+ * @typedef {{ since: number, waits?: { commands: number, agents: number, tasks: number, teams: number, checks?: number, threads?: number } | null }} Stretch
  */
 /**
  * A flow at work, as the holders read says it (flow-runner.js `live()`): its chat, running, holding or cut by a restart
@@ -542,10 +546,15 @@ export function nowRows(o) {
     const known = !!o.chats(chain);
     const working = [lead ? `${workers.length} worker${workers.length === 1 ? "" : "s"}` : "", atWorkWords(agents.length, teams.length)].filter(Boolean).join(", ");
     const alone = !since && !working && !list.length && !flowing.length;
+    /** Its fact while its stretch goes on, what the stretch waits for said as `waited` says it. @param {string} waited */
+    const stretchFact = (waited) => [lead && known ? `${crew?.team} leads` : "", waited, idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""].filter(Boolean).join(" · ");
+    const waits = since ? stretch?.waits || null : null;
+    const threadsOn = Number(waits?.threads) || 0;
     works.push(row(chain, {
-      fact: (since
-        ? [lead && known ? `${crew?.team} leads` : "", waitWords(stretch?.waits, list, lead), idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""]
-        : [ended?.fact || "", lead && known ? `${crew?.team} leads` : "", working ? `${working} at work` : "", list.length ? commandsFact(list) : "", idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""]).filter(Boolean).join(" · "),
+      fact: since
+        ? stretchFact(waitWords(waits, list, lead))
+        : [ended?.fact || "", lead && known ? `${crew?.team} leads` : "", working ? `${working} at work` : "", list.length ? commandsFact(list) : "", idle ? idleWakeFact(idle) : "", again ? wakeAgainFact(again, o.now) : "", flowsFact(flowing), back ? comeBackFact(back) : ""].filter(Boolean).join(" · "),
+      ...(waits && threadsOn ? { waitsOn: { threads: threadsOn, fact: stretchFact(waitWords({ ...waits, threads: 0 }, list, lead, "")) } } : {}),
       ...(lead ? { icon: "users", tile: /** @type {const} */ ("lead"), ...(known ? {} : { title: `${crew?.team} · lead` }) } : working || (since && !list.length && !flowing.length) ? {} : { icon: list.length ? "terminal" : flowing.length ? "waypoints" : "timer" }),
       team: lead ? String(crew?.team || "") : "",
       model: newestRun ? modelOf(newestRun) : "",
@@ -600,15 +609,16 @@ const counted = (n, one, many) => (n > 0 ? `${n} ${n === 1 ? one : many}` : "");
 
 /**
  * What a chat's agent waits for between the turns of its work stretch, as its row says it: what the server counts keeping
- * it (`Stretch`'s `waits`) — its agents (a lead's workers), its teams beside it, its coding agent's own tasks, its task
- * graph's checks Filament runs (the owner's of 11-06) — and the commands the page holds, the same ones the server
- * counts: "waiting for 2 agents and 1 command: npm test". "working" where none is said: the turn its agent is woken with
- * on its way.
+ * it (`Stretch`'s `waits`) — its agents (a lead's workers), the threads its agent started, its teams beside it, its
+ * coding agent's own tasks, its task graph's checks Filament runs (the owner's of 11-06) — and the commands the page
+ * holds, the same ones the server counts: "waiting for 2 agents, 2 threads and 1 command: npm test". `none` where none is
+ * said — "working": the turn its agent is woken with on its way.
  * @param {Stretch["waits"]} w @param {readonly import("./commands.js").CommandRow[]} list @param {boolean} lead
+ * @param {string} [none]
  */
-export function waitWords(w, list, lead) {
-  const what = [counted(Number(w?.agents) || 0, lead ? "worker" : "agent", lead ? "workers" : "agents"), counted(Number(w?.teams) || 0, "team", "teams"), counted(Number(w?.tasks) || 0, "task", "tasks"), counted(Number(w?.checks) || 0, "check", "checks"), commandsWaited(list)].filter(Boolean);
-  if (!what.length) return "working";
+export function waitWords(w, list, lead, none = "working") {
+  const what = [counted(Number(w?.agents) || 0, lead ? "worker" : "agent", lead ? "workers" : "agents"), counted(Number(w?.threads) || 0, "thread", "threads"), counted(Number(w?.teams) || 0, "team", "teams"), counted(Number(w?.tasks) || 0, "task", "tasks"), counted(Number(w?.checks) || 0, "check", "checks"), commandsWaited(list)].filter(Boolean);
+  if (!what.length) return none;
   return `waiting for ${what.length > 1 ? `${what.slice(0, -1).join(", ")} and ${what.at(-1)}` : what[0]}`;
 }
 
@@ -860,7 +870,9 @@ function standsIn(chain, lead, held, chats) {
  * has not stays a line above it. The group stands under the highest of its rows — Needs you, Working, Done — at its
  * newest (`groupAt`); a lead or a thread with nothing going of its own is a row `made` for it, which puts the group
  * nowhere. A thread is never a row of its own; a lead's own agents' rows and its flows' stand as they did. The lead's
- * line counts all its threads first: "3 threads working" where every one works.
+ * line counts all its threads first: "3 threads working" where every one works. A lead whose work stretch waits on
+ * threads between its turns (`NowRow`'s `waitsOn`) says how many after the count, and nothing more of them — "4 threads
+ * · waits on 2", then what else it waits for ("· waiting for 1 command") —, its age its stretch's.
  * @param {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} g
  * @param {{ chats: (chain: string) => ChatFacts | null, made: (chain: string) => NowRow }} o
  * @returns {{ needs: NowRow[], works: NowRow[], done: NowRow[] }}
@@ -962,9 +974,11 @@ export function withThreads(g, o) {
     const head = own || o.made(l);
     const stands = RANKED[Math.min(own ? rankOf(own) : Infinity, ...threads.map((t) => t.puts))] || head.group;
     const n = threads.length;
-    const count = `${n} thread${n === 1 ? "" : "s"}${threads.every((t) => t.row.group === "works") ? " working" : ""}`;
+    const on = own?.waitsOn || null;
+    const count = `${n} thread${n === 1 ? "" : "s"}${!on && threads.every((t) => t.row.group === "works") ? " working" : ""}`;
     // A lead made for its group says its threads, and a failure of its own.
-    out[stands].push({ ...head, group: stands, fact: [count, own || head.tone === "error" ? head.fact : ""].filter(Boolean).join(" · "), threads: [...lines, ...behind] });
+    const fact = [count, on ? `waits on ${on.threads}` : "", on ? on.fact : own || head.tone === "error" ? head.fact : ""];
+    out[stands].push({ ...head, group: stands, fact: fact.filter(Boolean).join(" · "), threads: [...lines, ...behind] });
   }
   for (const k of RANKED) out[k].sort((a, b) => groupAt(b) - groupAt(a));
   return out;

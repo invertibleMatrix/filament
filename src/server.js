@@ -1435,9 +1435,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   let turnTook = (/** @type {string} */ _chainId) => {};
   /**
    * A turn of a chat took or let go of it: the threads its lead waits on, and those it waits on itself, said again
-   * (sessions/service.js `threadsWaited`). Set once the sessions stand, below; none is before.
+   * (sessions/service.js `threadsWaited`), and its lead's work stretch weighed again. Set once the sessions stand, below;
+   * none is before.
    */
   let threadWaitsMoved = (/** @type {string} */ _chainId) => {};
+  /**
+   * What a chat waits on of its threads moved by no turn — the person archived it or brought it back, stopped it, or
+   * detached a thread from it —: said again, and its work stretch weighed again. Set once the sessions stand, below;
+   * none is before.
+   */
+  let waitsMoved = (/** @type {string} */ _chainId) => {};
   sessionTurns.onHolder = (key, holder) => {
     const chainId = memory.archive?.chainIdForKey?.(key);
     const of = chainId || turnChats.get(key);
@@ -1589,6 +1596,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       unarchived(chainId);
       threadArchive?.unarchived(chainId);
     }
+    // An archived chat waits on no thread: nothing of it goes on by itself (sessions/service.js `notByItself`).
+    if (payload.archived || payload.unarchived) waitsMoved(chainId);
   };
   // The sessions list moved by no turn nor a chat's settings — a chat deleted, moved or forked, a project's change, an
   // import —: each page's left bar reads again the chats it names, or the whole list where it names none.
@@ -2356,13 +2365,27 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // The threads a chat waits on (the owner's design of 11-30, screen 6), said on the `turns` topic as a turn of it or of
   // one of its threads takes or lets go of its chat: for the chat whose agent started it, and for it where its own agent
   // started any. The line after its last turn follows them.
+  /** The threads a chat waits on, said on the `turns` topic. @param {string} id */
+  const sayThreadWaits = (id) => events.publish("turns", { type: "waits", chainId: id, waits: sessions.threadsWaited(id) });
   threadWaitsMoved = (chainId) => {
     try {
       const link = memory.archive?.threadsOf?.(chainId);
       if (!link) return;
-      for (const id of [link.from, link.started.length ? chainId : null]) if (id) events.publish("turns", { type: "waits", chainId: id, waits: sessions.threadsWaited(id) });
+      for (const id of [link.from, link.started.length ? chainId : null]) if (id) sayThreadWaits(id);
+      // …and the work stretch of the chat whose agent started it, which counts them (sessions/stretch.js `weigh`), so
+      // Now's row says what the line after its last turn says. The chat's own is its own turn's to weigh, at its start
+      // and its end.
+      if (link.from) sessions.stretchWeigh(link.from);
     } catch (/** @type {any} */ e) {
       log("warn", `threads: what chat ${chainId}'s lead waits on was not said again (${e?.message || e})`);
+    }
+  };
+  waitsMoved = (chainId) => {
+    try {
+      sayThreadWaits(chainId);
+      sessions.stretchWeigh(chainId);
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: what chat ${chainId} waits on was not said again (${e?.message || e})`);
     }
   };
   // Late-bound on purpose: the service takes the pipeline, the pipeline's commands take the service — a cycle
@@ -3075,7 +3098,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     },
     setArchived: (id, on) => memory.patchSessionSettings(id, { patch: { display: { archived: on } } }),
-    unlink: (id) => memory.detachThread(id),
+    // Its lead waits on it no more.
+    unlink: (id) => {
+      const done = memory.detachThread(id);
+      if (done) waitsMoved(done.lead);
+      return done;
+    },
     chatsIn: (folders) => memory.chatsIn(folders),
     projects: projectFolders,
     atWork: chatsAtWork,
@@ -3250,10 +3278,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const stopGuidanceBus = guidance.listen(events);
   // A question a turn paused on that ended with no answer's turn — it lapsed, the person rewound past it — lets no lock
   // go: a run it left under way ends there, and the watchers held back on that chat look again, as at a lock's letting go.
+  // The threads its lead waits on follow, as they do a lock's letting go — a thread whose question ended works no more —,
+  // and those it waits on itself: a chat whose own question ended waits on its threads again.
   const stopRoutinesAsks = events.subscribe("compactions", (/** @type {any} */ e) => {
     if (!(e?.type === "question-over" || e?.type === "rewind") || !e.chainId) return;
     routines?.released(String(e.chainId));
     guidance?.released(String(e.chainId));
+    threadWaitsMoved(String(e.chainId));
+    sessions.stretchWeigh(String(e.chainId));
   });
   // Filament's own events, to the watchers that pick them (the plan of 11-11, its w2). A chat's events wake none where it
   // is of no project, archived, a helper's, another machine's agents', or a routine's own run: no run wakes a watcher —
@@ -3716,6 +3748,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     besides,
     letters,
     threadArchive,
+    // A chat's Stop: what it waits on of its threads said again, its work stretch weighed again.
+    waitsMoved: (/** @type {string} */ chainId) => waitsMoved(chainId),
     stillOpen,
     // A worktree removed or put back, Filament's copies cleaned up (http/admin/git.js): what each chat's Still open says
     // of its folder is read anew at the next look, not minutes on (the reviewer's of 11-10).

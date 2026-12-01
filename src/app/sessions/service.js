@@ -929,8 +929,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * What keeps a chat's work stretch going (stretch.js): what ends and wakes its agent where no turn of it runs — its
    * agents' commands running, its sub-agents whose end comes to its main agent (`wakingWork`, a graph's tasks among
-   * them), its coding agent's own background tasks, its teams beside it whose result goes to it by itself (`owing`) —
-   * and a turn that wakes it on its way (`wakeComing`: the waker's, or its coding agent's own). An end that wakes nobody
+   * them), its coding agent's own background tasks, its teams beside it whose result goes to it by itself (`owing`), the
+   * threads its agent started that it waits on, whose letter wakes it (`threadsWaited`) — and a turn that wakes it on
+   * its way (`wakeComing`: the waker's, or its coding agent's own). An end that wakes nobody
    * — the person's Stop of a command, a restart's word, a wake refused — keeps nothing; nor does a wake that waits out
    * the wait its failed turn set (wake.js `ended`: a minute, or a plan's reset hours away), through which nothing of the
    * chat's is at work — the turn its wait ends with begins a stretch of its own.
@@ -943,6 +944,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     teams: besides?.()?.owing?.(chainId) || 0,
     // …its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06)…
     checks: graphChecks?.(chainId) || 0,
+    // …the threads it waits on — none once the person stopped it, or archived it —…
+    threads: memory.archive ? threadsWaited(chainId, { across: true }).length : 0,
     // …or a driving goal's round, owed until its turn takes it.
     coming: !!wakeComing?.(chainId, { held: false }) || goalOwed.has(String(chainId)),
   });
@@ -5041,16 +5044,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * waits for the person — while the chat itself rests where a letter of theirs wakes it: no turn of its own runs, no
    * question of its own waits, the person did not stop its newest turn (FO-D50) and nothing holds it from going on by
    * itself (`notByItself`). Their ids, the newest started first; none for a chat that waits on none.
-   * @param {string} chainId @returns {string[]}
+   * `across`: a turn of its own running is let be — its work stretch counts them across its turns, as it counts its
+   * commands (`waitsOf`); between its turns the two are the same.
+   * @param {string} chainId @param {{ across?: boolean }} [o] @returns {string[]}
    */
-  function threadsWaited(chainId) {
+  function threadsWaited(chainId, { across = false } = {}) {
     const a = archive();
     const started = a.threadsOf?.(String(chainId))?.started || [];
     if (!started.length) return [];
     const head = a.chainHead(String(chainId));
     if (!head) return [];
     const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", "archived"]) || {} };
-    if (liveOf(chain) || waitingNow(chain) || stoppedSince(chain) || notByItself(chain)) return [];
+    if ((!across && liveOf(chain)) || waitingNow(chain) || stoppedSince(chain) || notByItself(chain)) return [];
     return started.filter((/** @type {string} */ id) => {
       const t = a.chainHead(id);
       if (!t) return false;
@@ -6116,6 +6121,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   const stretchCheck = (chainId) => {
     if (!liveTurns.has(String(chainId || ""))) stretchStep(String(chainId || ""), "weighed", () => stretches.settle(String(chainId || "")));
+  };
+  /**
+   * What a chat waits on moved by no turn of its own — a thread its agent started began or ended a turn, its question
+   * ended, it was detached; the person stopped the chat, archived it or brought it back —: where no turn of it runs or
+   * holds it, its work stretch says what it waits for now, ends where nothing keeps it, or begins where something keeps
+   * it (stretch.js `weigh`). A turn of its own weighs it at its start and its end. @param {string} chainId
+   */
+  const stretchWeigh = (chainId) => {
+    const id = String(chainId || "");
+    stretchStep(id, "weighed", () => {
+      const key = archive().chainHead(id)?.key;
+      if (!liveTurns.has(id) && !(key && sessionTurns?.holder(key))) stretches.weigh(id);
+    });
   };
   /** @param {CompactionJob} j @param {boolean} [ended] */
   const sayCompaction = (j, ended = false) => publish?.(j.chainId, { type: "compaction-progress", progress: ended ? null : compactionNow(j) });
@@ -7318,6 +7336,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     compactionsNow,
     stretchesNow,
     stretchCheck,
+    stretchWeigh,
     /** Whether a driving goal's next round is owed to a chat (core/goal-drive.js): the round's waker asks. @param {string} chainId */
     goalOwed: (chainId) => goalOwed.has(String(chainId)),
     /**

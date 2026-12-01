@@ -3382,13 +3382,16 @@ of yours that asks you leaves the lines for a row of its own under Needs you unt
 on the side whose lead asks you (*BugHunters team · for Fix the login bug*). A chat and the threads its agent started
 are one group: the chat's row first (*3 threads working*, counting every thread of it), each thread a line one step in
 under it, a thread's own threads right after it a second step in and never deeper — one further down says *Thread of …*
-on its line, as under Projects —, and each thread's agents at work one step further than it. At each step the threads
-that need you come first, then those at work, then the rest, newest first, each with its own threads: a thread whose own
-thread waits for you comes first with it. Threads that finished and that you have seen fold into one line after the
-rest, *12 finished*: press it, or its chevron, to see them under it, and again to fold them; it stays as you leave it,
-here and under Projects alike, across reloads. One at work, waiting for you, failed or finished since you looked keeps a
-line of its own, and so does a thread above it: a thread folds only with all of its own. The group stands under the
-highest of them — Needs you, then Working, then Done —, a
+on its line, as under Projects —, and each thread's agents at work one step further than it. While the chat rests on
+threads that work or wait for your answer, its row stays under Working and says how many it waits on after the count —
+*4 threads · waits on 2*, then anything else it waits for, *· waiting for 1 command* —, the same number as the line
+after its last turn, its age counted from the turn that began its work. At each step the threads that need you come
+first, then those at work, then the rest, newest first, each with its own threads: a thread whose own thread waits for
+you comes first with it. Threads that finished and that you have seen fold into one line after the rest, *12
+finished*: press it, or its chevron, to see them under it, and again to fold them; it stays as you leave it, here and
+under Projects alike, across reloads. One at work, waiting for you, failed or finished since you looked keeps a line of
+its own, and so does a thread above it: a thread folds only with all of its own. The group stands under the highest of
+them — Needs you, then Working, then Done —, a
 thread that needs you has its words in orange, and the group comes into Now and goes home as one; Now's count counts it
 once. **Done**: what finished since you looked; the newest
 three show, the rest fold under **Earlier**, and **Clear** marks them seen. A row only opens what it names: the chat,
@@ -5110,15 +5113,19 @@ restart ended the commands it watched, it tells the agent so and asks where its 
 **A chat's time in Now, across the turns it is woken for.** A chat's work counts from the turn that began it, through
 every turn its agent ended while something whose end wakes it still ran — one of its background commands, a sub-agent
 working for it (a task of its graph too), a background task of its coding agent's own (Claude's `run_in_background`
-shells and agents), a team beside it whose **Then notify** is on — and the turn that end woke: the waits between them
-count. So a chat whose agent started a build thirty hours ago and was woken an hour ago says the time since the first
-turn in Now's age slot — *1d*, not the *1h* of the turn running now —, in its turn and between its turns, where it
-stays under **Working** with what it waits for in place of "finished": *waiting for 1 command: npm run build*,
-*waiting for 2 agents, 1 task and 1 command*, or *working* for the moment between an end and the turn it wakes. Your
+shells and agents), a team beside it whose **Then notify** is on, a thread its agent started that works or waits for
+your answer, whose letter wakes it — and the turn that end woke: the waits between them count. A thread's turn that
+begins while the chat rests with nothing else open begins its count then. So a chat whose agent started a build thirty
+hours ago and was woken an hour ago says the time since the first turn in Now's age slot — *1d*, not the *1h* of the
+turn running now —, in its turn and between its turns, where it stays under **Working** with what it waits for in
+place of "finished": *waiting for 1 command: npm run build*, *waiting for 2 agents, 1 task and 1 command*, *waiting
+for 2 threads* (in its threads' group, *4 threads · waits on 2*), or *working* for the moment between an end and the
+turn it wakes. Your
 own agents at work show as lines under the row, never as what it waits for. Its "finished since you looked" dot waits
 for the count's end. The count ends with the turn that leaves nothing open, and between turns as soon as nothing is
-left that will wake the agent: when you stop the last command, when what ran ends after your **Stop** (whose end
-wakes nothing), or when Filament starts again with nothing of the chat's running. Your next message then begins a new
+left that will wake the agent: when you stop the last command, when the last thread it waits on ends its turn, when
+what ran ends after your **Stop** (whose end wakes nothing; from your Stop it waits on its threads no more), when you
+archive the chat, or when Filament starts again with nothing of the chat's running. Your next message then begins a new
 one. A reload keeps the count, and so does a restart for the turn Filament goes on with by itself. It ends, too, with a
 turn Filament sent that failed before the agent did anything — its provider's allowance used up, its coding agent's
 5-hour limit reached: nothing of the chat's works while Filament waits to try again (a minute, or until the limit's
@@ -7801,7 +7808,9 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   (pressed, it opens it) and what it runs on (*GPT-5.5 · high · Codex*, *GLM-5.3 · Filament's agent*). While your
   chat rests and threads it started are at work or wait for your answer, the line after its last turn says *Waiting
   for 2 threads. It continues when one of them writes.* It goes as a turn of your chat starts — the one a letter wakes
-  it to — and says nothing after you press Stop, which nothing wakes, or in an archived chat or project.
+  it to — and says nothing after you press Stop, which nothing wakes, or in an archived chat or project. A thread
+  detached from it is waited on no more. Your chat's row in Now says the same count (*4 threads · waits on 2*), and
+  keeps the chat under Working while it waits.
 - **Archiving a chat with threads asks first** — from the left bar's menu, the header's or the Threads pane: *Archive
   Ship remote access v2? Its 3 threads are archived with it. Their branches are kept; thread/owner-gate has 2 commits
   not on main.* **Archive all 4** archives the chat and every thread under it, threads of threads too; **Only this

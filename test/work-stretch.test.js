@@ -53,7 +53,7 @@ const memoryArchive = () => {
   };
 };
 /** What keeps a stretch, as a test sets it. @param {Partial<import("../src/app/sessions/stretch.js").Waits>} [w] */
-const W = (w = {}) => ({ commands: 0, agents: 0, tasks: 0, teams: 0, checks: 0, coming: false, ...w });
+const W = (w = {}) => ({ commands: 0, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 0, coming: false, ...w });
 
 describe("the stretch, kept with the chat (sessions/stretch.js)", () => {
   // (fails before: yes — nothing kept a stretch: each turn's row counted from its own start)
@@ -68,7 +68,7 @@ describe("the stretch, kept with the chat (sessions/stretch.js)", () => {
     w = W({ commands: 1 });
     t = 5_000;
     s.ended("c1");
-    assert.deepEqual(s.going(() => false), [{ chainId: "c1", since: 1_000, waits: { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0 } }], "between its turns, while its command runs");
+    assert.deepEqual(s.going(() => false), [{ chainId: "c1", since: 1_000, waits: { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 0 } }], "between its turns, while its command runs");
     assert.equal(meta.get("c1")?.workSince, 1_000, "kept with the chat while it outlasts its turn");
     w = W({ coming: true });
     assert.equal(s.going(() => false).length, 1, "its end on its way to wake the agent keeps it");
@@ -81,7 +81,7 @@ describe("the stretch, kept with the chat (sessions/stretch.js)", () => {
     assert.deepEqual(s.going(() => false), []);
     t = 12_000;
     assert.equal(s.began("c1"), 12_000, "the next turn begins anew");
-    assert.deepEqual(heard, [["c1", 1_000, null], ["c1", 1_000, { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0 }], ["c1", 1_000, null], ["c1", null, null], ["c1", 12_000, null]]);
+    assert.deepEqual(heard, [["c1", 1_000, null], ["c1", 1_000, { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 0 }], ["c1", 1_000, null], ["c1", null, null], ["c1", 12_000, null]]);
   });
 
   // (fails before: yes — the review of 11-03: two full meta rewrites per turn, every chat)
@@ -155,6 +155,49 @@ describe("the stretch, kept with the chat (sessions/stretch.js)", () => {
     assert.deepEqual(s.going(() => false), [], "the read finds the other over too");
     assert.deepEqual([heard.at(-1), meta.get("c2")?.workSince], [null, undefined]);
     assert.equal(s.began("c1", { woken: true }), 1_000, "a turn its agent began by itself begins anew");
+  });
+
+  // (fails before: yes — a lead resting on its threads kept no stretch: `threads` was not counted, and nothing weighed
+  // the stretch as a thread's turn began or ended)
+  test("the threads a lead waits on keep its stretch between its turns: each move weighed and said where it moved, the last one's end ends it", () => {
+    let t = 1_000;
+    let w = W({ threads: 2 });
+    /** @type {[number | null, any][]} */
+    const heard = [];
+    const { meta, archive } = memoryArchive();
+    const s = createStretches({ archive: () => archive, waits: () => w, moved: (_c, since, waits) => void heard.push([since, waits ?? null]), now: () => t });
+    s.began("lead");
+    t = 5_000;
+    s.ended("lead");
+    assert.deepEqual(s.going(() => false), [{ chainId: "lead", since: 1_000, waits: { commands: 0, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 2 } }], "its turn ended with two threads at work");
+    s.weigh("lead");
+    assert.equal(heard.length, 2, "weighed with nothing moved: nothing said again");
+    w = W({ threads: 1 });
+    s.weigh("lead");
+    assert.deepEqual(heard.at(-1), [1_000, { commands: 0, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 1 }], "one thread's turn ended: said, its start kept");
+    w = W();
+    s.weigh("lead");
+    assert.deepEqual([heard.at(-1), meta.get("lead")?.workSince, s.going(() => false)], [[null, null], undefined, []], "the last one's end ends it");
+  });
+
+  // (fails before: yes — no stretch began between turns: a thread's turn that began while its lead rested left the lead
+  // done, though the line after its last turn said it waited)
+  test("a chat resting with none going begins one where something keeps it now — from the start its meta kept, else from now —, kept with the chat; nothing keeping it, it begins none", () => {
+    let w = W();
+    /** @type {[string, number | null, any][]} */
+    const heard = [];
+    const { meta, archive } = memoryArchive();
+    const s = createStretches({ archive: () => archive, waits: () => w, moved: (c, since, waits) => void heard.push([c, since, waits ?? null]), now: () => 7_000 });
+    s.weigh("lead");
+    assert.deepEqual([heard, s.going(() => false)], [[], []], "nothing keeps it: none begins");
+    w = W({ threads: 1 });
+    s.weigh("lead");
+    assert.deepEqual(heard, [["lead", 7_000, { commands: 0, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 1 }]], "a thread's turn began: one begins, from now, said with what keeps it");
+    assert.equal(meta.get("lead")?.workSince, 7_000, "kept with the chat, as it outlasts no turn of its own");
+    assert.equal(s.began("lead", { woken: true }), 7_000, "the turn its thread's letter wakes goes on with it");
+    archive.mergeMeta("kept", { workSince: 2_000 });
+    s.weigh("kept");
+    assert.deepEqual(s.going(() => false).find((r) => r.chainId === "kept")?.since, 2_000, "after a restart: the start its meta kept");
   });
 });
 
@@ -243,7 +286,7 @@ describe("Now: the chat's row through its stretch", () => {
   const cmd = (id, command) => ({ id, command, cwd: "C:\\work", startedAt: NOW - 120_000, agent: null, line: "", logPath: null });
   /** An agent at work for the chat: the main agent's, or the person's own. @param {string} id @param {string} [origin] */
   const helper = (id, origin = "agent") => ({ id, origin, status: "running", card: { name: "Builder" }, description: `Job ${id}`, exchanges: [{ description: `Job ${id}`, startedAt: NOW - 600_000, endedAt: null }], startedAt: NOW - 600_000, progress: {} });
-  /** A stretch as the server says it. @param {Partial<{ commands: number, agents: number, tasks: number, teams: number, checks: number }>} [w] */
+  /** A stretch as the server says it. @param {Partial<{ commands: number, agents: number, tasks: number, teams: number, checks: number, threads: number }>} [w] */
   const stretch = (w) => new Map([["c1", { since: SINCE, waits: w ? { commands: 0, agents: 0, tasks: 0, teams: 0, ...w } : null }]]);
   /** @param {Partial<Parameters<typeof nowLib.nowRows>[0]>} o */
   const rows = (o) => nowLib.nowRows({ runs: [], folds: new Map(), threads: new Map(), chats: () => ({ title: "filament_main", project: "webshop", when: NOW - 60_000, unread: false }), unread: new Set(), holders: new Map(), now: NOW, ...o });
@@ -277,12 +320,23 @@ describe("Now: the chat's row through its stretch", () => {
     const s = createStretches({ archive: () => archive, waits: () => w, now: () => 1_000 });
     s.began("c1");
     s.ended("c1");
-    assert.deepEqual(s.going(() => false), [{ chainId: "c1", since: 1_000, waits: { commands: 0, agents: 0, tasks: 0, teams: 0, checks: 1 } }]);
+    assert.deepEqual(s.going(() => false), [{ chainId: "c1", since: 1_000, waits: { commands: 0, agents: 0, tasks: 0, teams: 0, checks: 1, threads: 0 } }]);
     assert.equal(rows({ runs: [ended], stretches: stretch({ checks: 1 }) }).works[0].fact, "waiting for 1 check");
     assert.equal(nowLib.waitWords({ commands: 0, agents: 1, tasks: 0, teams: 0, checks: 2 }, [], false), "waiting for 1 agent and 2 checks");
     w = W();
     s.settle("c1");
     assert.deepEqual(s.going(() => false), [], "its end, with nothing else, ends the stretch");
+  });
+
+  // (fails before: yes — the threads a chat waits on were no part of what its row said it waited for: "working")
+  test("a chat that waits on threads its agent started, shown as no group, says them in its list of what it waits for", () => {
+    const two = rows({ runs: [ended], unread: new Set(["c1"]), stretches: stretch({ threads: 2 }) });
+    assert.deepEqual([two.works[0].fact, two.works[0].at, two.done.length], ["waiting for 2 threads", SINCE, 0]);
+    const more = rows({ runs: [ended], commands: new Map([["c1", [cmd("bg_1", "npm run build")]]]), stretches: stretch({ threads: 1, commands: 1 }) });
+    assert.equal(more.works[0].fact, "waiting for 1 thread and 1 command: npm run build");
+    assert.deepEqual(more.works[0].waitsOn, { threads: 1, fact: "waiting for 1 command: npm run build" }, "what its line says in its lead's group, apart (lib/now.js `withThreads`)");
+    assert.equal(nowLib.waitWords({ commands: 0, agents: 2, tasks: 0, teams: 1, threads: 3 }, [], false), "waiting for 2 agents, 3 threads and 1 team");
+    assert.deepEqual([nowLib.waitWords({ commands: 0, agents: 0, tasks: 0, teams: 0, threads: 0 }, [], false, ""), nowLib.waitWords(null, [], false)], ["", "working"], "nothing said: what it is told to say, else working");
   });
 
   // (fails before: yes — with nothing the page knew of at work, the chat went to Done as its end woke its agent)
@@ -444,7 +498,7 @@ describe("through a real Filament", () => {
     const [first] = await tools.turnsOf(id);
     const s = await tools.stretchOf(id);
     assert.ok(s && s.since >= asked && s.since <= first.startedAt, `the stretch began with the first turn: ${JSON.stringify(s)} in ${asked}…${first.startedAt}`);
-    assert.deepEqual(s.waits, { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0 }, "what keeps it, counted");
+    assert.deepEqual(s.waits, { commands: 1, agents: 0, tasks: 0, teams: 0, checks: 0, threads: 0 }, "what keeps it, counted");
     const between = await nowOf(id);
     assert.deepEqual([between.done.length, between.works.length, between.works[0]?.at], [0, 1, s.since], "between its turns: under Working, from the first turn's start");
     assert.match(String(between.works[0]?.fact), /^waiting for 1 command: node -e /);

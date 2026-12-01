@@ -140,7 +140,7 @@ const OPEN_FRESH_MS = 2500;
  * @returns {import("../router.js").RouteRow[]}
  */
 export function sessionRoutes(a) {
-  const { memory, usage, ops, sessions, replayCompare = null, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, wakesAgain = null, isDraining = () => false, log = () => {} } = a;
+  const { memory, usage, ops, sessions, replayCompare = null, config, sessionTurns = null, runs = null, subagents = null, secondLook = null, sessionWriters = null, graphs = null, guests = null, artifacts = null, copies = null, flows = null, stillOpen = null, wakesAgain = null, waitsMoved = () => {}, isDraining = () => false, log = () => {} } = a;
   /**
    * Whether the chat's turn waits on a question it asked (its park's kind `ask`, run out of time not yet): a message
    * answers it. @param {string} id
@@ -361,6 +361,9 @@ export function sessionRoutes(a) {
     cancelComeBack(chain.id);
     sessions.idleStop?.(chain.id);
     wakesAgain?.stop(chain.id);
+    // …and it waits on its threads no more: the line after its last turn goes, and its work stretch ends unless
+    // something else keeps it (sessions/service.js `threadsWaited`, `stretchWeigh`).
+    waitsMoved(chain.id);
     /** The stop for one run, forced when asked. → whether the run took it. @param {string} runId */
     const stopRun = (runId) => (force ? runs?.force?.(runId, { from }) : runs?.steer?.(runId, { kind: "stop", text: "", from }))?.ok === true;
     const took = force ? "forced" : "steered";
