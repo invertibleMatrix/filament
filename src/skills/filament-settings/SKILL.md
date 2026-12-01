@@ -49,7 +49,9 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
   prefix…), `filament routes backups <model> <provider>=<model there>` (a model's **Backups ›**). Skill
   **filament-proxy**.
 - **Coding agents**: Claude Code, Codex, Cursor and ACP agents: connect or install, each account (**Turn off**, **Turn
-  on**), plan left, models with Agents at once. Skill **filament-setup**.
+  on**), plan left, models with Agents at once. Under Your agents, **Keep coding agents up to date**
+  (`codingAgents.autoUpdate`, on; `FILAMENT_AGENT_UPDATES=0` turns it off too): Filament updates Claude Code's adapter,
+  Codex and Antigravity by itself, each new version checked offline before any chat uses it. Skill **filament-setup**.
 
 ## New chats (every chat that chose nothing; Applies to a project or a Space)
 
