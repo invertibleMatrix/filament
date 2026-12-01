@@ -14,7 +14,7 @@ import {
   isLeaf,
   isAgentUpstream,
 } from "../../core/schema.js";
-import { holdsCredential, keepUnreadable, loadKey, sealConfig, openConfig, secretSlots, stillUnreadable } from "./secrets.js";
+import { flagOf, holdsCredential, keepUnreadable, keptAt, keptSlots, loadKey, sealConfig, openConfig, secretSlots, shownCredential, stillUnreadable } from "./secrets.js";
 import { BILLINGS } from "../../core/pricing.js";
 import { RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentUpstream } from "../../core/catalogues.js";
 import { withoutUpstreams } from "../../core/routing.js";
@@ -593,8 +593,8 @@ export function redactConfig(cfg, { masked = true, unreadable = [] } = {}) {
     if (masked) c.server.inboundKeysMasked = c.server.inboundKeys.map(maskOf);
     c.server.inboundKeys = c.server.inboundKeys.map(() => "__SECRET__");
   }
-  for (const [obj, k, where] of secretSlots(c))
-    if (/\.env\.|\.headers\.|^sessions\.defaults\.lsp\.servers\./.test(where) && holdsCredential(obj[k])) obj[k] = "__SECRET__";
+  for (const [obj, k, where, within] of secretSlots(c))
+    if (/\.env\.|\.headers\.|\.args\.\d+$|\.url$|^sessions\.defaults\.lsp\.servers\./.test(where) && holdsCredential(obj[k])) obj[k] = shownCredential(obj[k], !!within);
   if (unreadable.length) {
     const lost = new Set(unreadable);
     for (const [obj, k, where] of secretSlots(c)) if (lost.has(where) && (obj[k] == null || obj[k] === "")) obj[k] = "__SECRET__";
@@ -622,7 +622,7 @@ function placeholdersIn(c) {
   const out = [];
   /** @param {any} v @param {string} at */
   const walk = (v, at) => {
-    if (v === "__SECRET__") out.push(at);
+    if (typeof v === "string" && v.includes("__SECRET__")) out.push(at);
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${at}.${k}`);
   };
   for (const [k, v] of Object.entries(c || {}))
@@ -648,7 +648,9 @@ export function forgottenIn(incoming, unreadable) {
 
 /**
  * A configuration a page sends back, each "__SECRET__" placeholder the secret kept where the page read it, in `existing`
- * (the configuration as the page read it). An upstream the page renamed names the id it was read under (`renamedFrom`)
+ * (the configuration as the page read it) — a text with the placeholder where its credential was (a server's address,
+ * an argument) the text kept, and an argument its list moved the one it is as shown (secrets.js `keptAt`). An upstream
+ * the page renamed names the id it was read under (`renamedFrom`)
  * and takes the secrets kept under it; the inbound keys come back by the masks beside them. A placeholder that stands
  * for nothing kept — a header or a variable renamed with it, an id changed by hand — refuses the save in words, which
  * tell an upstream renamed by hand how to name the id it had; so does one that would take to a new name a secret this
@@ -658,7 +660,7 @@ export function forgottenIn(incoming, unreadable) {
  */
 export function mergeSecrets(incoming, existing, { unreadable = [] } = {}) {
   const out = structuredClone(incoming);
-  const stored = new Map(secretSlots(existing).map(([obj, k, where]) => [where, obj[k]]));
+  const stored = keptSlots(secretSlots(existing));
   const lost = new Set(unreadable);
   const asRead = secretSlots(out, { idOf: readAs });
   const asNow = secretSlots(out);
@@ -667,15 +669,23 @@ export function mergeSecrets(incoming, existing, { unreadable = [] } = {}) {
   const fresh = (out.upstreams || []).filter((/** @type {any} */ u) => !kept.has(readAs(u))).map((/** @type {any} */ u) => u.id);
   /** @type {string[]} */
   const stuck = [];
-  asRead.forEach(([obj, k, where], i) => {
-    if (obj[k] !== "__SECRET__" || !stored.has(where)) return;
-    if (lost.has(where) && where !== asNow[i][2]) {
-      stuck.push(`${where} cannot be read (it was sealed with another secret.key), so it cannot move to ${asNow[i][2]}`);
-      obj[k] = ""; // said below, and the save refused
+  asRead.forEach(([obj, k, where, within], i) => {
+    const sent = obj[k];
+    if (typeof sent !== "string" || !sent.includes("__SECRET__")) return;
+    const flag = flagOf(obj, k, within);
+    const here = stored.get(where);
+    // A place whose value this secret.key cannot open, shown as one kept: "" here, and the sealed value stays where it
+    // is (keepUnreadable) — never moved to a new name.
+    if (sent === "__SECRET__" && here && !holdsCredential(here.v) && here.flag === flag) {
+      // said below, and the save refused
+      if (lost.has(where) && where !== asNow[i][2]) stuck.push(`${where} cannot be read (it was sealed with another secret.key), so it cannot move to ${asNow[i][2]}`);
+      obj[k] = "";
       return;
     }
-    const v = stored.get(where);
-    obj[k] = holdsCredential(v) ? v : "";
+    // The placeholder, or a text with one where its credential was, as the page was shown it: the value kept. One that
+    // stands for nothing kept — a text changed around its placeholder, a name changed — is said below.
+    const v = keptAt(stored, where, sent, flag);
+    if (v !== null) obj[k] = v;
   });
   for (const u of out.upstreams || []) {
     delete u.renamedFrom;
@@ -752,13 +762,16 @@ function inboundNow(mine, was, now) {
  */
 export function secretsNow(draft, base, now) {
   const out = structuredClone(draft);
-  const was = new Map(secretSlots(base).map(([o, k, where]) => [where, o[k]]));
-  const is = new Map(secretSlots(now).map(([o, k, where]) => [where, o[k]]));
-  for (const [o, k, where] of secretSlots(out))
-    if (was.has(where) && o[k] === was.get(where) && is.has(where)) {
-      if (is.get(where) === undefined) delete o[k];
-      else o[k] = is.get(where);
+  const was = keptSlots(secretSlots(base));
+  const is = keptSlots(secretSlots(now));
+  for (const [o, k, where, within] of secretSlots(out)) {
+    // A flag's value is the same one only after the same flag: an argument list changed meanwhile mixes none.
+    const flag = flagOf(o, k, within), w = was.get(where), n = is.get(where);
+    if (w && n && o[k] === w.v && w.flag === flag && n.flag === flag) {
+      if (n.v === undefined) delete o[k];
+      else o[k] = n.v;
     }
+  }
   if (out.server && Array.isArray(now?.server?.inboundKeys)) out.server.inboundKeys = inboundNow(out.server.inboundKeys, base?.server?.inboundKeys, now.server.inboundKeys);
   return out;
 }

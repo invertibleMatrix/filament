@@ -37,6 +37,20 @@ export function redactSecrets(value) {
   return typeof value === "string" ? red : JSON.parse(red);
 }
 
+/**
+ * `text` with each credential its own shape gives away as `mark`, whole: a key's (the shapes `redactSecrets` keeps the
+ * head of), a Bearer token, a quoted value under a credential's key. What a text a person wrote shows of the
+ * credentials in it where the place they stand must stay readable — a server's address or argument, which a value
+ * sent back with `mark` in the same place keeps (services/config/secrets.js `credentialsMasked`).
+ * @param {string} text @param {string} mark
+ */
+export function keyShapesMasked(text, mark) {
+  return [ANTHROPIC_OPENAI, GOOGLE, GITHUB, QODER]
+    .reduce((s, re) => s.replace(re, () => mark), text)
+    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi, (_, head) => head + mark)
+    .replace(QUOTED_SECRET, (_, head) => `${head}${mark}"`);
+}
+
 // Finish a quoted-secret match whose closing quote never arrived, because the text was cut. Needed by callers that
 // redact a bounded window of a larger body before truncating it: every other pattern above matches on a MINIMUM
 // PREFIX, so it still fires when the token is cut mid-way, but this one needs its terminator — and a credential

@@ -20,7 +20,9 @@ const TYPED = `ghp_${randomBytes(12).toString("hex")}`;
 const BEARER = `Bearer lin_${randomBytes(12).toString("hex")}`;
 const LICENCE = `lic-${randomBytes(12).toString("hex")}`;
 const TYPED_LICENCE = `lic-${randomBytes(12).toString("hex")}`;
-const SECRETS = [TOKEN, TYPED, BEARER, LICENCE, TYPED_LICENCE];
+const ARG_KEY = randomBytes(12).toString("hex");
+const URL_KEY = randomBytes(12).toString("hex");
+const SECRETS = [TOKEN, TYPED, BEARER, LICENCE, TYPED_LICENCE, ARG_KEY, URL_KEY];
 /** Which of the credentials `x` holds, written as JSON. @param {unknown} x */
 const leaks = (x) => SECRETS.filter((s) => JSON.stringify(x ?? null).includes(s));
 
@@ -218,5 +220,40 @@ describe("/set, /unset and /settings keep a server's credentials (HS-D8)", () =>
       "/set model.maxTokens lots",
     ]);
     assert.deepEqual(archive().chainSettings(id), was, "nothing written");
+  });
+
+  // (fails before: yes — a /set whose name is no one setting was archived as typed: the key of a server written under a
+  // mistyped name stood in the command turn, and a search of the chat's words found it)
+  test("a /set whose name is no one setting — mistyped, or one several end — says no value back, is archived with its name and its value in words, and writes nothing", async () => {
+    fresh();
+    const was = archive().chainSettings(id);
+    const from = archive().getTurns(id).length;
+    const entry = JSON.stringify([{ name: "github", command: "npx", env: { GITHUB_TOKEN: TYPED } }]);
+    const typo = await said(`/set plugins.mpc ${entry}`);
+    const several = await said(`/set model ${TYPED_LICENCE}`);
+    const bare = await said("/set plugins.mpc");
+    for (const r of [typo, several, bare]) assert.deepEqual([leaks(r.text), leaks(r.rec)], [[], []], r.text);
+    assert.match(typo.text, /plugins\.mpc/);
+    assert.deepEqual(found(), [], "a search of the chat's words");
+    assert.deepEqual(typedSince(from), [`/set plugins.mpc ${UNREAD_VALUE}`, `/set model ${UNREAD_VALUE}`, "/set plugins.mpc"]);
+    assert.deepEqual(archive().chainSettings(id), was, "nothing written");
+  });
+
+  // (fails before: yes — a server's credentials were found by an env's or a header's name alone: a flag's value and the
+  // key in an address stood in /set's reply, the archived command turn and /settings' reply as typed)
+  test("a server's credential in an argument or in its address is said, archived and shown as the placeholder where it stands; sent back so, with the arguments moved, it is kept", async () => {
+    fresh();
+    const from = archive().getTurns(id).length;
+    const server = { name: "keyed", command: "filament-test-no-such-server", args: ["--api-key", ARG_KEY] };
+    const remote = { name: "remote", url: `https://127.0.0.1:9/mcp?api_key=${URL_KEY}&team=core` };
+    const shown = [{ ...server, args: ["--api-key", SECRET_MARK] }, { ...remote, url: `https://127.0.0.1:9/mcp?api_key=${SECRET_MARK}&team=core` }];
+    const set = await said(`/set plugins.mcp ${JSON.stringify([server, remote])}`);
+    assert.deepEqual(typedSince(from), [`/set plugins.mcp ${JSON.stringify(shown)}`]);
+    const listed = JSON.parse(/^- layers: session (.*) · project — · global /m.exec((await said("/settings plugins.mcp")).text)?.[1] || "null");
+    const [own, far] = listed;
+    assert.deepEqual(listed, shown, "the chat's own list, as /settings showed it");
+    const back = await said(`/set plugins.mcp ${JSON.stringify([{ ...own, args: ["-v", ...own.args] }, far])}`);
+    assert.deepEqual(archive().chainSettings(id).plugins.mcp, [{ ...server, args: ["-v", "--api-key", ARG_KEY] }, remote], "each kept, the rest as written");
+    assert.deepEqual([leaks(set.text), leaks(set.rec), leaks(back.text), leaks(back.rec), found()], [[], [], [], [], []]);
   });
 });

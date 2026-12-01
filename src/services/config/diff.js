@@ -3,7 +3,7 @@
 // masked by path, a language server's by the rule that seals them (never shown, but a change to one is visible in a
 // review). Pure — no I/O, no config store.
 // The composition root re-exports it for the tests that import it from server.js.
-import { lspSecretSlots } from "./secrets.js";
+import { argSlots, credentialsMasked, lspSecretSlots, serverSlots } from "./secrets.js";
 
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
 
@@ -65,8 +65,9 @@ export function describeDiff(a, b) {
       .filter(Boolean)
       .some((seg) => SECRET_SEGMENT.test(seg.replace(/\]$/, "")));
   };
+  const MASK = "••••••";
   const mask = (v) =>
-    v == null || v === "" ? v : Array.isArray(v) ? `[${v.length} secret value(s)]` : "••••••";
+    v == null || v === "" ? v : Array.isArray(v) ? `[${v.length} secret value(s)]` : MASK;
   // A list is one leaf, and its path names no credential: each item is walked by the same rule, an item by its index,
   // so a credential an item holds — an MCP server's env in `sessions.defaults.plugins.mcp` or an agent's
   // `acp.mcpServers` — is masked before anything shows or cuts the list's text.
@@ -80,13 +81,31 @@ export function describeDiff(a, b) {
     for (const [held, k] of lspSecretSlots(out)) held[k] = mask(held[k]);
     return out;
   };
+  // An MCP server's entry (`plugins.mcp`, an agent's `acp.mcpServers`) and an agent's own arguments (`acp.args`) keep
+  // theirs in an argument or an address too, by the rule that seals them (secrets.js `serverSlots`, `argSlots`): a
+  // credential within a text masked where it stands, the rest of the text shown.
+  const shownMasked = (v, within) => (within && typeof v === "string" && v ? credentialsMasked(v, MASK) : mask(v));
+  const isServerList = (path) => /(^|\.)(plugins\.mcp|acp\.mcpServers)$/.test(path);
+  const serverMasked = (e) => {
+    if (!serverSlots(e).length) return e;
+    const out = structuredClone(e);
+    for (const [held, k, , within] of serverSlots(out)) held[k] = shownMasked(held[k], within);
+    return out;
+  };
+  const argsMasked = (args) => {
+    const out = [...args];
+    for (const [i, within] of argSlots(args)) out[i] = shownMasked(out[i], within);
+    return out;
+  };
+  /** A list's items, each masked first by its list's own rule. */
+  const itemsMasked = (v, path) => (isLspList(path) ? v.map(lspMasked) : isServerList(path) ? v.map(serverMasked) : /(^|\.)acp\.args$/.test(path) ? argsMasked(v) : v);
   const maskedIn = (v, path) =>
     isObj(v)
       ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskedIn(x, `${path}.${k}`)]))
       : isSecretPath(path)
         ? mask(v)
         : Array.isArray(v)
-          ? (isLspList(path) ? v.map(lspMasked) : v).map((x, i) => maskedIn(x, `${path}.${i}`))
+          ? itemsMasked(v, path).map((x, i) => maskedIn(x, `${path}.${i}`))
           : v;
   return out
     .filter((d) => d.path)

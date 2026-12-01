@@ -9,6 +9,7 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ACCOUNT_RE, MAIN_ACCOUNT, accountOf, accountWords, accountsAt, addressOf, signInKey } from "../src/core/oauth.js";
@@ -341,6 +342,22 @@ describe("the rows a project's Connections sheet calls", () => {
     await call("PUT", `/mcp-servers/${chatScope}/mine`, { url: f.url });
     let r = await call("DELETE", "/mcp-servers/all/ci");
     assert.deepEqual([r.status, r.body.signedOut, mcpSignIns.stateOf(f.url, {})?.state], [200, undefined, "in"], "the chat's own server still names the address");
+    r = await call("DELETE", `/mcp-servers/${chatScope}/mine`);
+    assert.equal(r.body.signedOut, true, "the last server at the address: every account signed out");
+  });
+
+  // (fails before: no — guards an address that holds a key, which a chat's layer keeps sealed whole: read sealed, the
+  // look across the chats named no address, and Remove from all chats signed the chat's own server out)
+  test("Remove from all chats leaves the sign-ins a chat's own server still uses at an address that holds a key", async () => {
+    const chatScope = encodeURIComponent(`chat:${chat.id}`);
+    const queryKey = randomBytes(12).toString("hex");
+    const keyed = `${f.url}?api_key=${queryKey}`;
+    await call("PUT", "/mcp-servers/all/ci", { url: keyed });
+    await signInRows("all", "ci");
+    await call("PUT", `/mcp-servers/${chatScope}/mine`, { url: keyed });
+    assert.ok(!JSON.stringify(memory.archive?.chainLayers()).includes(queryKey), "the chat's layer keeps the address sealed");
+    let r = await call("DELETE", "/mcp-servers/all/ci");
+    assert.deepEqual([r.status, r.body.signedOut, mcpSignIns.stateOf(keyed, {})?.state], [200, undefined, "in"], "the chat's own server still names the address");
     r = await call("DELETE", `/mcp-servers/${chatScope}/mine`);
     assert.equal(r.body.signedOut, true, "the last server at the address: every account signed out");
   });

@@ -101,6 +101,23 @@ test("a list whose items change in a credential alone is said as a secret's chan
   assert.ok(!JSON.stringify(d).includes("zzz-"), JSON.stringify(d));
 });
 
+// (fails before: yes — an argument or an address names no credential by its path, so an agent's own key argument, a
+// server's flag value, `--token=…` and the key in its address's query stood in the diff and its line in plain)
+test("a credential in an argument or an address is masked where it stands by the rule that seals it: an agent's own arguments, its MCP servers' and your defaults'", () => {
+  const a = { rules: {}, server: {}, sessions: { defaults: {} }, upstreams: [{ id: "agent", acp: { args: ["acp"], mcpServers: [] } }], routes: [] };
+  const b = structuredClone(a);
+  b.upstreams[0].acp.args = ["acp", "--api-key", "arg-secret-1"];
+  b.upstreams[0].acp.mcpServers = [{ name: "r", url: "https://mcp.example/mcp?api_key=url-secret-2&team=core" }];
+  b.sessions.defaults = { plugins: { mcp: [{ name: "x", command: "npx", args: ["-y", "srv", "--token=arg-secret-3"] }] } };
+  const d = describeDiff(a, b);
+  const said = `${JSON.stringify(d)}\n${changeLines(d).join("\n")}`;
+  for (const v of ["arg-secret-1", "url-secret-2", "arg-secret-3"]) assert.ok(!said.includes(v), `${v} is masked: ${said}`);
+  const at = (/** @type {string} */ path) => d.filter((x) => x.path === path).map((x) => x.to);
+  assert.deepEqual(at("upstreams.agent.acp.args"), [["acp", "--api-key", "••••••"]]);
+  assert.deepEqual(at("upstreams.agent.acp.mcpServers"), [[{ name: "r", url: "https://mcp.example/mcp?api_key=••••••&team=core" }]], "the rest of the address still shows");
+  assert.deepEqual(at("sessions.defaults.plugins.mcp"), [[{ name: "x", command: "npx", args: ["-y", "srv", "--token=••••••"] }]]);
+});
+
 /** A language server whose settings hold a licence key, written settings first, so its line's head holds the key. */
 const licLs = { settings: { licenceKey: "lsp-secret-1", style: "on" }, name: "lic", command: "lic-ls", extensionToLanguage: { ".lic": "lic" } };
 /** One whose options hold credentials no path names: a key within an object, and a list of tokens. */

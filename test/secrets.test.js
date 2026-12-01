@@ -251,6 +251,47 @@ test("a credential written as a number is one: sealed on disk as its text, maske
   rmSync(dir, { recursive: true, force: true });
 });
 
+// (fails before: yes — config.json's credentials were found by an env's or a header's name alone: an agent's own
+// arguments, its MCP servers' and your defaults' arguments and addresses, and a key under a name that names none stood in
+// plain on disk and in the page's and the assistant's views)
+test("a credential no name gives away — an agent's argument, a server's argument or address, a key under an odd name — is sealed on disk, shown with the placeholder where it stands, and put back from what was shown; a text changed around its placeholder is refused", () => {
+  const hex = () => randomBytes(12).toString("hex");
+  const [flagKey, namedKey, shaped, oddPat, password, queryKey] = [hex(), hex(), `sk-${hex()}`, `ghp_${hex()}`, hex(), hex()];
+  const secrets = [flagKey, namedKey, shaped, oddPat, password, queryKey];
+  const remote = { name: "remote", url: `https://bob:${password}@mcp.example/mcp?api_key=${queryKey}&team=core` };
+  const places = () => ({
+    upstreams: [{ id: "cur", type: "acp", acp: { command: "cursor-agent", args: ["acp", "--api-key", flagKey], env: { MY_PAT: oddPat }, mcpServers: [{ ...remote }] } }],
+    sessions: { defaults: { plugins: { mcp: [{ name: "keyed", command: "npx", args: ["-y", "srv", `--token=${namedKey}`, shaped] }] } } },
+  });
+  /** Each place of `places`, in its order. @param {any} c */
+  const placesOf = (c) => {
+    const acp = c.upstreams.find((/** @type {any} */ u) => u.id === "cur").acp;
+    return [acp.args, acp.env.MY_PAT, acp.mcpServers[0].url, c.sessions.defaults.plugins.mcp[0].args];
+  };
+  const dir = mkdtempSync(join(tmpdir(), "filament-sec-within-"));
+  const cfg = defaultConfig();
+  Object.assign(cfg, places());
+  saveConfig(dir, cfg);
+  const onDisk = readFileSync(join(dir, "config.json"), "utf8");
+  for (const secret of secrets) assert.ok(!onDisk.includes(secret), `${secret} sealed on disk`);
+  assert.ok(onDisk.includes('"--api-key"') && onDisk.includes('"srv"'), "an argument that holds none stays as written");
+  const loaded = loadConfig(dir).config;
+  assert.deepEqual(placesOf(loaded), placesOf(places()));
+  const shownPlaces = [["acp", "--api-key", "__SECRET__"], "__SECRET__", "https://bob:__SECRET__@mcp.example/mcp?api_key=__SECRET__&team=core", ["-y", "srv", "--token=__SECRET__", "__SECRET__"]];
+  for (const [view, shown] of /** @type {const} */ ([["the page's view", redactConfig(loaded)], ["the assistant's view", redactConfig(loaded, { masked: false })]])) {
+    assert.deepEqual(placesOf(shown), shownPlaces, view);
+    for (const secret of secrets) assert.ok(!JSON.stringify(shown).includes(secret), `${secret} not in ${view}`);
+  }
+  assert.deepEqual(placesOf(mergeSecrets(redactConfig(loaded), loaded)), placesOf(places()), "each placeholder back to its own value");
+  const moved = redactConfig(loaded);
+  moved.upstreams[0].acp.args = ["--api-key", "__SECRET__", "acp"];
+  assert.deepEqual(mergeSecrets(moved, loaded).upstreams[0].acp.args, ["--api-key", flagKey, "acp"], "an argument the list moved keeps its own");
+  const elsewhere = redactConfig(loaded);
+  elsewhere.upstreams[0].acp.mcpServers[0].url = elsewhere.upstreams[0].acp.mcpServers[0].url.replace("mcp.example", "other.example");
+  assert.throws(() => mergeSecrets(elsewhere, loaded), /Not saved: nothing is kept for upstreams\.cur\.acp\.mcpServers\.0\.url, where this page holds __SECRET__/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 // (fails before: yes — a config.json written by hand with lists and numbers in credentials' places kept each value in
 // plain after Filament started, the agent's environment's first)
 test("a config.json written by hand with lists and numbers in credentials' places: sealed as Filament starts, in no answer of /api/state nor of a save, kept through a save that sends the placeholders back; a whole Save that writes one stores it sealed", async () => {

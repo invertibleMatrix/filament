@@ -7,13 +7,13 @@
 // load }` (E49: in full with every request, or on demand), and what of it the place uses, `{ name, note }` (the owner's
 // word of 10-26: Slack's channels for this project), said to every agent beside its tools. The servers a chat runs
 // are the merged list's that are on.
-// A server's credentials — an env value or a header whose NAME looks like one, the rule provider env and headers use —
+// A server's credentials — an env value or a header whose NAME looks like one, or whose value has a key's shape, an
+// argument or an address that holds one (secrets.js `serverSlots`, the rule config.json's servers are read by) —
 // never travel back to a page or into a log (HS-D8): every answer shows them as the placeholder, a write that sends
 // the placeholder back keeps the stored value, and at rest they are sealed (config.json, the archive's layers). A
 // language server's (`lsp.servers`) are kept the same way: what its options and settings hold under a credential's
 // name, at any depth (secrets.js `lspSecretSlots`).
-import { SECRET_ENV_RE, seal, open, isSealed, lspSecretSlots } from "./config/secrets.js";
-import { SECRET_HEADER_RE } from "../core/redact.js";
+import { flagOf, holdsCredential, isSealed, keptAt, keptSlots, lspSecretSlots, open, seal, serverSlots, shownCredential } from "./config/secrets.js";
 import { accountOf } from "../core/oauth.js";
 
 export const MCP_KNOB = "plugins.mcp";
@@ -127,32 +127,15 @@ export function specOf(e) {
 }
 
 /**
- * The credential slots of one entry: an env value whose name looks like a credential, a header likewise.
- * @param {Record<string, any>} e @returns {["env" | "headers", string][]}
+ * The credential slots of one entry (secrets.js `serverSlots`) that hold one now. @param {Record<string, any>} e
  */
-export function secretSlotsOf(e) {
-  /** @type {["env" | "headers", string][]} */
-  const out = [];
-  for (const [field, re] of /** @type {const} */ ([["env", SECRET_ENV_RE], ["headers", SECRET_HEADER_RE]])) {
-    const map = e?.[field];
-    if (isObject(map)) for (const [k, v] of Object.entries(map)) if (re.test(k) && typeof v === "string" && v) out.push([field, k]);
-  }
-  return out;
-}
+const heldSlots = (e) => serverSlots(e).filter(([held, k]) => holdsCredential(held[k]));
 
-/**
- * A copy of an entry whose env and headers are copies too: its credentials can be changed without touching it.
- * @param {Record<string, any>} e @returns {Record<string, any>}
- */
-const copyOf = (e) => ({ ...e, ...(isObject(e.env) ? { env: { ...e.env } } : {}), ...(isObject(e.headers) ? { headers: { ...e.headers } } : {}) });
-
-/** One entry with its credentials as the placeholder. @param {unknown} e */
+/** One entry with its credentials as shown (secrets.js `shownCredential`): the placeholder, in a text where it was. @param {unknown} e */
 export function maskEntry(e) {
-  if (!isObject(e)) return e;
-  const slots = secretSlotsOf(e);
-  if (!slots.length) return e;
-  const out = copyOf(e);
-  for (const [field, k] of slots) out[field][k] = SECRET_MARK;
+  if (!isObject(e) || !heldSlots(e).length) return e;
+  const out = structuredClone(e);
+  for (const [held, k, , within] of heldSlots(out)) held[k] = shownCredential(held[k], within);
   return out;
 }
 
@@ -261,10 +244,21 @@ export function maskAnswer(x) {
   return out || x;
 }
 
+/** A placeholder's place in a server's entry (`serverSlots` with no `at`) in words. @param {string} where */
+const placeWords = (where) => {
+  const [, field, rest] = /^(env|headers|args|url)(?:\.(.*))?$/.exec(where) || [];
+  if (field === "env") return `the environment's ${rest}`;
+  if (field === "headers") return `the header ${rest}`;
+  if (field === "args") return `its argument ${Number(rest) + 1}`;
+  return field === "url" ? "its address" : where;
+};
+
 /**
- * A list a writer was handed, with each placeholder put back to the value it stands for: the stored entry of the same
- * name in `sources`, the nearest first (the layer being written, then the broader ones a narrower copy came from). A
- * placeholder nothing stands behind is refused in words: its value has to be typed.
+ * A list a writer was handed, with each placeholder put back to the value it stands for (secrets.js `keptAt`): the
+ * stored entry of the same name in `sources`, the nearest first (the layer being written, then the broader ones a
+ * narrower copy came from) — a text with the placeholder where its credential was (an address, an argument) the text
+ * kept, an argument its list moved the one it is as shown. A placeholder nothing stands behind is refused in words: its
+ * value has to be typed.
  * @param {unknown} next @param {unknown[]} sources  lists, nearest first
  * @returns {{ list: any, errors: string[] }}
  */
@@ -272,27 +266,21 @@ export function restoreList(next, sources) {
   if (!Array.isArray(next)) return { list: next, errors: [] };
   /** @type {string[]} */
   const errors = [];
+  /** @param {unknown} v */
+  const marked = (v) => typeof v === "string" && v.includes(SECRET_MARK);
   const list = next.map((e) => {
-    if (!isObject(e)) return e;
-    /** @type {Record<string, any> | null} */
-    let out = null;
-    for (const field of /** @type {const} */ (["env", "headers"])) {
-      const map = e[field];
-      if (!isObject(map)) continue;
-      for (const [k, v] of Object.entries(map)) {
-        if (v !== SECRET_MARK) continue;
-        const kept = sources
-          .map((l) => (Array.isArray(l) ? l.find((s) => isObject(s) && s.name === e.name)?.[field]?.[k] : undefined))
-          .find((s) => typeof s === "string" && s && s !== SECRET_MARK);
-        if (kept === undefined) {
-          errors.push(`"${MCP_KNOB}" server ${e.name}: the value of ${field === "env" ? "the environment's" : "the header"} ${k} is hidden and none is kept to stand for it — type its value`);
-          continue;
-        }
-        out ||= copyOf(e);
-        out[field][k] = kept;
-      }
+    if (!isObject(e) || !serverSlots(e).some(([held, k]) => marked(held[k]))) return e;
+    const out = structuredClone(e);
+    const kept = sources.map((l) => keptSlots(serverSlots(Array.isArray(l) ? l.find((s) => isObject(s) && s.name === e.name) : null)));
+    for (const [held, k, where, within] of serverSlots(out)) {
+      const sent = held[k];
+      if (!marked(sent)) continue;
+      const flag = flagOf(held, k, within);
+      const v = kept.map((slots) => keptAt(slots, where, sent, flag)).find((x) => x !== null);
+      if (v === undefined) errors.push(`"${MCP_KNOB}" server ${e.name}: the value of ${placeWords(where)} is hidden and none is kept to stand for it — type its value`);
+      else held[k] = v;
     }
-    return out || e;
+    return out;
   });
   return { list, errors };
 }
@@ -342,18 +330,16 @@ export function restoreLspList(next, sources) {
 function cryptList(list, key, way) {
   if (!Array.isArray(list)) return list;
   return list.map((e) => {
-    if (!isObject(e)) return e;
-    const slots = secretSlotsOf(e);
-    if (!slots.length) return e;
-    const out = copyOf(e);
-    for (const [field, k] of slots) {
-      const v = out[field][k];
-      if (way === "seal") out[field][k] = seal(v, key);
+    if (!isObject(e) || !serverSlots(e).some(([held, k]) => holdsCredential(held[k]))) return e;
+    const out = structuredClone(e);
+    for (const [held, k] of serverSlots(out)) {
+      const v = held[k];
+      if (way === "seal") held[k] = holdsCredential(v) ? seal(String(v), key) : v;
       else if (isSealed(v))
         try {
-          out[field][k] = open(v, key);
+          held[k] = open(v, key);
         } catch {
-          out[field][k] = "";
+          held[k] = "";
         }
     }
     return out;

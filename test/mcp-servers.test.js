@@ -37,6 +37,21 @@ const BEARER_LSP = `lsp-${randomBytes(12).toString("hex")}`;
 
 const github = { name: "github", command: "npx", args: ["-y", "@modelcontextprotocol/server-github"], env: { GITHUB_TOKEN: TOKEN, LOG_LEVEL: "info" } };
 const linear = { name: "linear", url: "https://mcp.linear.app/mcp", headers: { Authorization: BEARER, Accept: "application/json" } };
+// Credentials no name of an env's or a header's gives away: a flag's value, an argument's own, a key's shape under any
+// name, an address's password and query parameter.
+const FLAG_KEY = randomBytes(12).toString("hex");
+const NAMED_KEY = randomBytes(12).toString("hex");
+const SHAPED_KEY = `sk-${randomBytes(12).toString("hex")}`;
+const ODD_PAT = `ghp_${randomBytes(12).toString("hex")}`;
+const PASSWORD = randomBytes(8).toString("hex");
+const QUERY_KEY = randomBytes(12).toString("hex");
+const ARG_SECRETS = [FLAG_KEY, NAMED_KEY, SHAPED_KEY, ODD_PAT, PASSWORD, QUERY_KEY];
+const keyed = { name: "keyed", command: "npx", args: ["-y", "srv", "--api-key", FLAG_KEY, `--token=${NAMED_KEY}`, SHAPED_KEY], env: { MY_PAT: ODD_PAT, LOG_LEVEL: "info" } };
+const keyedUrl = { name: "keyed-url", url: `https://bob:${PASSWORD}@mcp.example/mcp?api_key=${QUERY_KEY}&team=core` };
+/** `keyed` and `keyedUrl` as every answer shows them. */
+const keyedShown = { ...keyed, args: ["-y", "srv", "--api-key", SECRET_MARK, `--token=${SECRET_MARK}`, SECRET_MARK], env: { MY_PAT: SECRET_MARK, LOG_LEVEL: "info" } };
+const keyedUrlShown = { name: "keyed-url", url: `https://bob:${SECRET_MARK}@mcp.example/mcp?api_key=${SECRET_MARK}&team=core` };
+
 /** A language server whose options and settings hold credentials: under a credential's name, and within one. */
 const zls = { name: "zls", command: "zls", extensionToLanguage: { ".zig": "zig" }, initializationOptions: { licenceKey: LICENCE, auth: { bearer: BEARER_LSP }, depth: 2, plain: "x" }, settings: { zls: { licenceKey: LICENCE, style: "on" } } };
 
@@ -130,6 +145,35 @@ describe("credentials (HS-D8)", () => {
     assert.equal(cryptLayer(sealed, randomBytes(32), "open").plugins.mcp[0].env.GITHUB_TOKEN, "");
     const plain = { plugins: { mcp: [github] } };
     assert.equal(cryptLayer(plain, null, "seal"), plain);
+  });
+
+  // (fails before: yes — a server's credentials were found by an env's or a header's name alone: a flag's value, an
+  // argument, an env value under a name that names none, an address's password and query key went out in every answer
+  // and stood in plain in a stored layer)
+  test("a credential no name gives away — in an argument, under an odd name, in an address — is masked where it stands, sealed at rest, and put back from what was shown", () => {
+    assert.deepEqual([maskEntry(keyed), maskEntry(keyedUrl)], [keyedShown, keyedUrlShown], "each credential as the placeholder, the rest as written");
+    // A reference to where a credential is kept, which is filled in as the server starts, is none: shown as written.
+    const referred = { name: "referred", url: "https://${user_config.user}:${user_config.password}@mcp.example/mcp?api_key=${API_KEY}", args: ["--token", "${user_config.token}", "--api-key=${API_KEY}", "Authorization: Bearer ${GITHUB_TOKEN}"] };
+    assert.equal(maskEntry(referred), referred);
+    const text = JSON.stringify(maskAnswer({ flat: { "plugins.mcp": [keyed, keyedUrl] }, changes: [{ path: "plugins.mcp", from: [], to: [keyed, keyedUrl] }] }));
+    for (const secret of ARG_SECRETS) assert.equal(text.includes(secret), false, `${secret} in no answer`);
+    // Sealed at rest, each whole; the rest as written; opened as it was.
+    const key = randomBytes(32);
+    const sealed = cryptLayer({ plugins: { mcp: [keyed, keyedUrl] } }, key, "seal");
+    for (const secret of ARG_SECRETS) assert.equal(JSON.stringify(sealed).includes(secret), false, `${secret} sealed`);
+    assert.deepEqual(sealed.plugins.mcp[0].args.slice(0, 3), ["-y", "srv", "--api-key"]);
+    assert.equal(sealed.plugins.mcp[0].env.LOG_LEVEL, "info");
+    assert.deepEqual(cryptLayer(sealed, key, "open").plugins.mcp, [keyed, keyedUrl]);
+    // Sent back as shown: the values kept; an argument the list moved keeps its own.
+    assert.deepEqual(restoreList([keyedShown, keyedUrlShown], [[keyed, keyedUrl]]), { list: [keyed, keyedUrl], errors: [] });
+    const moved = restoreList([{ ...keyedShown, args: ["--verbose", ...keyedShown.args.slice(4), ...keyedShown.args.slice(0, 4)] }], [[keyed]]);
+    assert.deepEqual(moved, { list: [{ ...keyed, args: ["--verbose", ...keyed.args.slice(4), ...keyed.args.slice(0, 4)] }], errors: [] });
+    // A placeholder in a text changed around it, or a flag's value under another flag, stands for nothing kept.
+    const changed = restoreList([{ ...keyedShown, args: ["-y", "srv", "--org-token", SECRET_MARK, `--token=${SECRET_MARK}`, SECRET_MARK] }, { ...keyedUrlShown, url: keyedUrlShown.url.replace("mcp.example", "other.example") }], [[keyed, keyedUrl]]);
+    assert.deepEqual(changed.errors, [
+      '"plugins.mcp" server keyed: the value of its argument 4 is hidden and none is kept to stand for it — type its value',
+      '"plugins.mcp" server keyed-url: the value of its address is hidden and none is kept to stand for it — type its value',
+    ]);
   });
 
   // (fails before: yes — config.json kept your servers' credentials in plain text, and the dashboard's answer showed them)

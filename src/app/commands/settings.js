@@ -6,6 +6,7 @@ import { answerWith, commandChain, openCommandRecord } from "./answer.js";
 import { engineProblemFor, isTeamChat } from "../engine.js";
 import {
   KNOBS,
+  UNREAD_VALUE,
   asksLess,
   flatten,
   formatKnobText,
@@ -106,13 +107,15 @@ export function settingsSetReply(memory, chainId, cmd, { teams = null, named = {
  * A `/set` as the chat's transcript keeps it, or null where the transcript keeps what was typed: for a setting whose
  * entries hold credentials (mcp-servers.js `holdsCredentials`), the command rebuilt from its name and its value as
  * `keptKnobText` keeps it (each credential the placeholder, or a value it did not take said in words) — its first line
- * alone, which is all the command reads, so a value typed on over more lines is not kept either. Every other command
- * as typed. @param {{ verb: string, name: string, valueText: string }} cmd
+ * alone, which is all the command reads, so a value typed on over more lines is not kept either. A `/set` whose name is
+ * no one setting (`/set plugins.mpc [...]`, a name several end) took no value, and its value is not kept: the name it
+ * gave and `UNREAD_VALUE`. Every other command as typed. @param {{ verb: string, name: string, valueText: string }} cmd
  */
 export function keptSetText(cmd) {
   if (cmd.verb !== "set") return null;
   const found = knobByName(cmd.name);
-  if (!("path" in found) || !holdsCredentials(found.path)) return null;
+  if (!("path" in found)) return String(cmd.valueText ?? "").trim() ? `/set ${cmd.name} ${UNREAD_VALUE}` : null;
+  if (!holdsCredentials(found.path)) return null;
   return `/set ${cmd.name} ${keptKnobText(found.path, cmd.valueText)}`;
 }
 

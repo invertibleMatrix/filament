@@ -5,14 +5,16 @@ import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { keptReads } from "../kept-reads.js";
-import { SECRET_HEADER_RE } from "../../core/redact.js";
+import { SECRET_HEADER_RE, keyShapesMasked } from "../../core/redact.js";
 import { ownModelsUrl, upstreamBaseUrl } from "../../core/routing.js";
 
 const PREFIX = "enc:v1:";
 // Where secrets live in a config. Besides the obvious fields, free-form maps can hold credentials: the agent's
 // environment (`CURSOR_API_KEY`, `OPENAI_API_KEY` …) and custom outbound headers (`Authorization`, `x-api-key`) — an
-// upstream's own extra headers and every rules layer's `headers.set`. Entries whose NAME looks like a credential are
-// treated as secrets: sealed on disk, masked in the UI and the assistant.
+// upstream's own extra headers and every rules layer's `headers.set`. Entries whose NAME looks like a credential, or
+// whose value has a key's own shape, are treated as secrets: sealed on disk, masked in the UI and the assistant. A
+// program's arguments and a server's address can hold one too, by a flag's or a query parameter's name, or within a
+// text (`serverSlots`, `argSlots`).
 // A header's rule is core's `SECRET_HEADER_RE`, which the record's masking reads too.
 export const SECRET_ENV_RE = /key|token|secret|password|passwd|credential|auth/i;
 /** The fields of a language server's entry (`lsp.servers`) that are free-form, and so can hold a credential. */
@@ -45,17 +47,27 @@ export function lspSecretSlots(e) {
  * @param {unknown} v @returns {v is string | number}
  */
 export const holdsCredential = (v) => (typeof v === "string" && v !== "") || (typeof v === "number" && Number.isFinite(v));
+/** What a page, an answer or a card shows in a credential's place, and what sent back in it keeps the credential. */
+export const SECRET_PLACEHOLDER = "__SECRET__";
+/**
+ * Whether a value at a place that can hold a credential is one by what it holds, whatever its name: a key's own shape
+ * (core/redact.js `keyShapesMasked`), or a value sealed or a placeholder there — what a stored config holds there once
+ * sealed, and a page's sends back —, or nothing: a sealed value this secret.key cannot open is opened as "", and its
+ * place is kept for it (`keepUnreadable`), though nothing empty is sealed, shown masked or sent. @param {unknown} v
+ */
+const heldByValue = (v) => v === "" || (typeof v === "string" && (isSealed(v) || v.includes(SECRET_PLACEHOLDER) || keyShapesMasked(v, SECRET_PLACEHOLDER) !== v));
 /**
  * The credential slots of an environment's or a headers' place, which may be a map (`{ NAME: value }`) or ACP's own list
  * (`[{ name, value }]`, its EnvVariable and HttpHeader, as an agent is given them: adapters/agents/chat-servers.js
  * `mapOf`): each value whose name reads as a credential by `re` (`SECRET_ENV_RE` a variable's, `SECRET_HEADER_RE` a
- * header's), at `<at>.<name>` in either form, so one written in the other keeps its place; a second item by one name in
- * the list `#2`, so two never share a secret. Every such place is read in both forms, whichever its readers take: one
- * written in a form none of them takes reaches nobody, yet holds the person's credential all the same.
- * @param {unknown} held @param {string} at @param {RegExp} re @returns {[any, string, string][]}
+ * header's), or that is one by what it holds (`heldByValue`: `MY_PAT=ghp_…`), at `<at>.<name>` in either form, so one
+ * written in the other keeps its place; a second item by one name in the list `#2`, so two never share a secret. Every
+ * such place is read in both forms, whichever its readers take: one written in a form none of them takes reaches
+ * nobody, yet holds the person's credential all the same. Each slot is the whole value (`within` false).
+ * @param {unknown} held @param {string} at @param {RegExp} re @returns {[any, string, string, boolean][]}
  */
 function pairSlots(held, at, re) {
-  /** @type {[any, string, string][]} */
+  /** @type {[any, string, string, boolean][]} */
   const out = [];
   if (Array.isArray(held)) {
     /** @type {Map<string, number>} */
@@ -64,17 +76,171 @@ function pairSlots(held, at, re) {
       if (!e || typeof e !== "object" || typeof e.name !== "string") continue;
       const n = (names.get(e.name) || 0) + 1;
       names.set(e.name, n);
-      if (re.test(e.name)) out.push([e, "value", `${at}.${e.name}${n > 1 ? `#${n}` : ""}`]);
+      if (re.test(e.name) || heldByValue(e.value)) out.push([e, "value", `${at}.${e.name}${n > 1 ? `#${n}` : ""}`, false]);
     }
-  } else if (held && typeof held === "object") for (const k of Object.keys(held)) if (re.test(k)) out.push([held, k, `${at}.${k}`]);
+  } else if (held && typeof held === "object") for (const k of Object.keys(held)) if (re.test(k) || heldByValue(held[k])) out.push([held, k, `${at}.${k}`, false]);
   return out;
+}
+
+/** An address: its scheme and `//`. */
+const URL_START = /^[a-z][a-z0-9+.-]*:\/\//i;
+/** An address's password (`https://user:…@host`): what is before it, it, and the `@` after it. */
+const URL_PASSWORD = /^([a-z][a-z0-9+.-]*:\/\/[^/?#@:]*:)([^/?#@]+)(@)/i;
+/** An argument `name=value` (`API_KEY=…`, `--api-key=…`): what is before its value, its name, and its value. */
+const NAMED_ARG = /^(-{0,2}([A-Za-z_][\w.-]*)=)([\s\S]+)$/;
+/** An argument `Name: value` (`--header "Authorization: Bearer …"`): what is before its value, its name, and its value. */
+const HEADER_ARG = /^(([A-Za-z][\w-]*):[ \t]*)(\S[\s\S]*)$/;
+/**
+ * A value that only names where a credential is kept, which Filament or a plugin fills in as the program starts
+ * (`${user_config.token}`, `Bearer ${GITHUB_TOKEN}`): no credential, and shown as written — it says where the value
+ * comes from.
+ */
+const REFERENCE = /^(?:(?:Bearer|Basic|Token)\s+)?\$\{[^{}]+\}$/i;
+/** A flag alone (`--api-key`), whose value is the argument after it: its name. */
+const FLAG_ARG = /^-{1,2}([A-Za-z][\w.-]*)$/;
+/** A query parameter's name as written, read as it means. @param {string} name */
+const paramName = (name) => {
+  try {
+    return decodeURIComponent(name.replace(/\+/g, " "));
+  } catch {
+    return name;
+  }
+};
+
+/**
+ * A text of a server's or an agent's — its address, an argument — with each credential within it as `mark`, the rest
+ * as written: an address's password, and each query parameter's value whose name reads as a credential's
+ * (`SECRET_ENV_RE`: `?api_key=…`); the value of an argument `name=value` whose name does, or `Name: value` whose name
+ * reads as a header's (`SECRET_HEADER_RE`); and every credential its own shape gives away (core/redact.js
+ * `keyShapesMasked`). The text itself where it holds none, or only a reference to one (`REFERENCE`).
+ * @param {string} text @param {string} [mark]
+ */
+export function credentialsMasked(text, mark = SECRET_PLACEHOLDER) {
+  let s = String(text);
+  if (URL_START.test(s)) {
+    s = s.replace(URL_PASSWORD, (all, head, password, at) => (REFERENCE.test(password) ? all : head + mark + at));
+    const q = s.indexOf("?");
+    if (q >= 0) {
+      const hash = s.indexOf("#", q);
+      const end = hash < 0 ? s.length : hash;
+      const query = s.slice(q, end).replace(/([?&])([^=&#]+)=([^&#]+)/g, (all, sep, name, value) => (SECRET_ENV_RE.test(paramName(name)) && !REFERENCE.test(value) ? `${sep}${name}=${mark}` : all));
+      s = s.slice(0, q) + query + s.slice(end);
+    }
+  } else {
+    const named = NAMED_ARG.exec(s);
+    const header = named ? null : HEADER_ARG.exec(s);
+    if (named && SECRET_ENV_RE.test(named[2]) && !REFERENCE.test(named[3])) s = named[1] + mark;
+    else if (header && SECRET_HEADER_RE.test(header[2]) && !REFERENCE.test(header[3])) s = header[1] + mark;
+  }
+  return keyShapesMasked(s, mark);
+}
+
+/**
+ * The credential slots of a program's arguments: the one after a flag whose name reads as a credential's (`--api-key
+ * sk-…`), the whole of it, unless it is only a reference to one (`REFERENCE`); one with a credential within it
+ * (`credentialsMasked`), within; one sealed, holding the
+ * placeholder or empty (`heldByValue`), at either — what a stored list opens, a page's puts back and an unreadable one
+ * keeps. Each its index, and whether it is within.
+ * @param {unknown} args @returns {[number, boolean][]}
+ */
+export function argSlots(args) {
+  /** @type {[number, boolean][]} */
+  const out = [];
+  if (!Array.isArray(args)) return out;
+  args.forEach((a, i) => {
+    if (typeof a !== "string") return;
+    const flag = i > 0 && typeof args[i - 1] === "string" ? FLAG_ARG.exec(args[i - 1]) : null;
+    if (flag && SECRET_ENV_RE.test(flag[1]) && !a.startsWith("-") && !REFERENCE.test(a)) out.push([i, false]);
+    else if (heldByValue(a) || credentialsMasked(a) !== a) out.push([i, true]);
+  });
+  return out;
+}
+
+/** A place under `at`, or the place itself where `at` is none. @param {string} at @param {string} way */
+const under = (at, way) => (at ? `${at}.${way}` : way);
+
+/**
+ * The credential slots of one MCP server's entry (`plugins.mcp`, an agent's `acp.mcpServers`), each at `<at>.<its
+ * way>`: its env's and its headers' (`pairSlots`), each argument that is one or holds one (`argSlots`: `args.<i>`), and
+ * its address where it holds one (`url`: a query's key, a password). The one rule of what of a server is sealed at
+ * rest, shown as the placeholder and put back from the kept value. Each slot is what holds the value, its key there, its
+ * place, and whether its credential is within a text that stays readable around it (`credentialsMasked`) or is the
+ * whole value. @param {unknown} e @param {string} [at] @returns {[any, string | number, string, boolean][]}
+ */
+export function serverSlots(e, at = "") {
+  if (!e || typeof e !== "object" || Array.isArray(e)) return [];
+  const s = /** @type {Record<string, any>} */ (e);
+  /** @type {[any, string | number, string, boolean][]} */
+  const out = [...pairSlots(s.env, under(at, "env"), SECRET_ENV_RE), ...pairSlots(s.headers, under(at, "headers"), SECRET_HEADER_RE)];
+  for (const [i, within] of argSlots(s.args)) out.push([s.args, i, under(at, `args.${i}`), within]);
+  const url = s.url;
+  if (typeof url === "string" && (heldByValue(url) || credentialsMasked(url) !== url)) out.push([s, "url", under(at, "url"), true]);
+  return out;
+}
+
+/**
+ * How a kept credential is shown: within a text, the text with each credential as the placeholder
+ * (`credentialsMasked`); else, or sealed, the placeholder. @param {unknown} kept @param {boolean} within
+ */
+export const shownCredential = (kept, within) => (within && !isSealed(kept) ? credentialsMasked(String(kept)) : SECRET_PLACEHOLDER);
+
+/**
+ * What a value sent back to a credential's place stands for: the kept value, where it is that value as it was shown
+ * (`shownCredential`) — the placeholder, or a text with the credentials within it as the placeholder and the rest as it
+ * was —; null where it stands for nothing kept (a text changed around a placeholder: its credential is typed again).
+ * @param {string} sent @param {unknown} kept @param {boolean} within
+ */
+export function keptFor(sent, kept, within) {
+  if (!holdsCredential(kept) || (typeof kept === "string" && kept.includes(SECRET_PLACEHOLDER))) return null;
+  return sent === SECRET_PLACEHOLDER || sent === shownCredential(kept, within) ? kept : null;
+}
+
+/**
+ * The flag a program's argument is the value of — the one before it, where the argument is a credential's whole
+ * (`argSlots`: `--api-key sk-…`) —, else null: what, beside its place, tells such an argument as shown (the placeholder
+ * alone) from another. @param {unknown} held @param {unknown} k @param {boolean | undefined} within
+ */
+export const flagOf = (held, k, within) =>
+  !within && Array.isArray(held) && typeof k === "number" && k > 0 && typeof held[k - 1] === "string" && FLAG_ARG.test(held[k - 1]) ? held[k - 1] : null;
+
+/** @typedef {Map<string, { v: unknown, within: boolean, flag: string | null }>} KeptSlots each kept credential by its place */
+/**
+ * The credentials slots hold (`secretSlots`, `serverSlots`), by place, for `keptAt` to find what a value sent back
+ * stands for. @param {[any, any, string, boolean?][]} slots @returns {KeptSlots}
+ */
+export const keptSlots = (slots) => new Map(slots.map(([held, k, where, within]) => [where, { v: held?.[k], within: !!within, flag: flagOf(held, k, within) }]));
+
+/** A program's argument's place, and the list's place before its index. */
+const ARG_PLACE = /^((?:.*\.)?args\.)\d+$/;
+/**
+ * What a value sent back to a credential's place stands for (`keptFor`) among `kept`: the credential kept at the same
+ * place, a flag's value after the same flag; else, for a program's argument — a list the person may have moved around
+ * it —, the one credential its list keeps that it is as shown, after the same flag where it is a flag's value. Null
+ * where nothing, or more than one value, stands behind it.
+ * @param {KeptSlots} kept @param {string} where @param {string} sent
+ * @param {string | null} flag  the flag the sent argument is the value of (`flagOf`)
+ */
+export function keptAt(kept, where, sent, flag) {
+  const here = kept.get(where);
+  const same = here && here.flag === flag ? keptFor(sent, here.v, here.within) : null;
+  const list = ARG_PLACE.exec(where)?.[1];
+  if (same !== null || !list) return same;
+  const found = new Set();
+  for (const [at, k] of kept)
+    if (at.startsWith(list) && /^\d+$/.test(at.slice(list.length)) && k.flag === flag && shownCredential(k.v, k.within) === sent) {
+      const v = keptFor(sent, k.v, k.within);
+      if (v !== null) found.add(v);
+    }
+  return found.size === 1 ? [...found][0] : null;
 }
 /**
  * Each slot's place names its upstream by its id — or by `idOf`: a page's draft names an upstream it renamed by the id
  * it was read under (mergeSecrets) — and its route by its match, a second route with the same match `#2`, so a route
  * added above another, or moved, never takes that one's secrets. Every place of an environment or of headers is read by
- * one rule (`pairSlots`), a map or ACP's list alike.
- * @param {any} c @param {{ idOf?: (u: any) => string }} [o]
+ * one rule (`pairSlots`), a map or ACP's list alike, and an MCP server's and an agent's arguments by another
+ * (`serverSlots`, `argSlots`). Each slot: what holds the value, its key there, its place, and whether its credential is
+ * within a text (`within`, as `credentialsMasked` shows it) rather than the whole value.
+ * @param {any} c @param {{ idOf?: (u: any) => string }} [o] @returns {[any, any, string, boolean?][]}
  */
 export function secretSlots(c, { idOf = (u) => u.id } = {}) {
   const out = [];
@@ -88,8 +254,11 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
         [u.qoder, "refreshToken", `upstreams.${id}.qoder.refreshToken`],
       );
     out.push(...pairSlots(u.acp?.env, `upstreams.${id}.acp.env`, SECRET_ENV_RE));
-    // The MCP servers a coding agent connects to (`acp.mcpServers`): each one's env, by its name — its command where it
-    // has none, as the agent's session names it; a second one by the same name `#2`, so two never share a secret.
+    // The agent's own program's arguments, by the one rule a server's are read by (`argSlots`).
+    for (const [i, within] of argSlots(u.acp?.args)) out.push([u.acp.args, i, `upstreams.${id}.acp.args.${i}`, within]);
+    // The MCP servers a coding agent connects to (`acp.mcpServers`): each one's credentials (`serverSlots`), by its name
+    // — its command where it has none, as the agent's session names it; a second one by the same name `#2`, so two
+    // never share a secret.
     /** @type {Map<string, number>} */
     const names = new Map();
     for (const m of Array.isArray(u.acp?.mcpServers) ? u.acp.mcpServers : []) {
@@ -97,7 +266,7 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       if (!name) continue;
       const n = (names.get(name) || 0) + 1;
       names.set(name, n);
-      out.push(...pairSlots(m.env, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}.env`, SECRET_ENV_RE));
+      out.push(...serverSlots(m, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}`));
     }
     out.push(...pairSlots(u.headers, `upstreams.${id}.headers`, SECRET_HEADER_RE));
     headerSlots(u, `upstreams.${id}`);
@@ -113,10 +282,10 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
     matches.set(match, n);
     headerSlots(r, `routes.${match}${n > 1 ? `#${n}` : ""}`);
   }
-  // Your MCP servers for all chats (`sessions.defaults`, nested or dotted): each one's env and headers by its name. A
-  // whole Save stores the map as written, so a name can come twice — in one list, or once in each spelling — though the
-  // settings' reader takes no list that names one twice, and one spelling of the two; the second is `#2`, so two
-  // never share a secret.
+  // Your MCP servers for all chats (`sessions.defaults`, nested or dotted): each one's credentials (`serverSlots`) by its
+  // name. A whole Save stores the map as written, so a name can come twice — in one list, or once in each spelling —
+  // though the settings' reader takes no list that names one twice, and one spelling of the two; the second is `#2`, so
+  // two never share a secret.
   const defaults = c.sessions?.defaults;
   /** @type {Map<string, number>} */
   const named = new Map();
@@ -125,8 +294,7 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       if (!m || typeof m !== "object" || typeof m.name !== "string") continue;
       const n = (named.get(m.name) || 0) + 1;
       named.set(m.name, n);
-      const at = `sessions.defaults.plugins.mcp.${m.name}${n > 1 ? `#${n}` : ""}`;
-      out.push(...pairSlots(m.env, `${at}.env`, SECRET_ENV_RE), ...pairSlots(m.headers, `${at}.headers`, SECRET_HEADER_RE));
+      out.push(...serverSlots(m, `sessions.defaults.plugins.mcp.${m.name}${n > 1 ? `#${n}` : ""}`));
     }
   // Your language servers for all chats likewise (`lsp.servers`): what each one's options and settings hold under a
   // credential's name (`lspSecretSlots`), by its name and its way there.

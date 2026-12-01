@@ -2145,13 +2145,17 @@ export class Archive {
     return cryptLayer((row && parseJson(row.settings_json, null)) || {}, this.secretKey, "open");
   }
   /**
-   * Every chain's own settings layer as stored, its credentials left sealed: what a look across the chats reads where
-   * it needs no secret — a server's address (app/sessions/mcp-servers.js `addressNamed`, found by the Hunter on S4b).
-   * @returns {{ id: string, settings: Record<string, unknown> }[]}
+   * Every chain's own settings layer as stored, its credentials left sealed — or opened (`open`), where a look across
+   * the chats reads a server's address, which is sealed whole where it holds a credential (secrets.js `serverSlots`;
+   * app/sessions/mcp-servers.js `addressNamed`, found by the Hunter on S4b).
+   * @param {{ open?: boolean }} [o] @returns {{ id: string, settings: Record<string, unknown> }[]}
    */
-  chainLayers() {
+  chainLayers({ open = false } = {}) {
     return this.#q("SELECT id, settings_json FROM chains WHERE settings_json IS NOT NULL").all()
-      .map((/** @type {any} */ r) => ({ id: String(r.id), settings: parseJson(r.settings_json, null) || {} }));
+      .map((/** @type {any} */ r) => {
+        const settings = parseJson(r.settings_json, null) || {};
+        return { id: String(r.id), settings: open ? cryptLayer(settings, this.secretKey, "open") : settings };
+      });
   }
   /**
    * Whether any chat's or project's own settings layer chooses memory's tools (`memory.tools`, nested or dotted), on or

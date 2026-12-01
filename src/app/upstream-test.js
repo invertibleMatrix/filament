@@ -6,7 +6,7 @@ import { CURSOR_SDK_OFF, cursorSdkHeld } from "../core/catalogues.js";
 import { upstreamBaseUrl } from "../core/routing.js";
 import { isAgentUpstream } from "../core/schema.js";
 import { normalizeConfig } from "../services/config/store.js";
-import { holdsCredential, secretSlots } from "../services/config/secrets.js";
+import { SECRET_PLACEHOLDER, flagOf, keptAt, keptSlots, secretSlots } from "../services/config/secrets.js";
 
 /**
  * The saved upstream a form copy stands for: the one it was read as — the id it was renamed from (`renamedFrom`, an
@@ -20,18 +20,15 @@ export const savedOf = (u, config) => {
 
 /**
  * An upstream as its test runs it, `u` changed in place: each stored secret the form copy holds as its placeholder —
- * its key, a sign-in's tokens, an extra header, a coding agent's environment credential — is the saved upstream's at
- * the same place; one it keeps none for goes as nothing, never as the placeholder's text. The dashboard's form copy is
+ * its key, a sign-in's tokens, an extra header, a coding agent's environment credential or argument — is the saved
+ * upstream's it stands for (secrets.js `keptAt`); one it keeps none for goes as nothing, never as the placeholder's text. The dashboard's form copy is
  * not normalised; an agent's test reads acp.* defaults, so it gets the normalised one.
  * @param {any} u  the upstream as sent (form copy) or as stored @param {any} saved  the one it stands for (`savedOf`), if any
  */
 function asTested(u, saved) {
-  const kept = new Map(saved ? secretSlots({ upstreams: [saved] }, { idOf: () => "" }).map(([o, k, where]) => [where, o[k]]) : []);
-  for (const [o, k, where] of secretSlots({ upstreams: [u] }, { idOf: () => "" }))
-    if (o[k] === "__SECRET__") {
-      const v = kept.get(where);
-      o[k] = holdsCredential(v) ? v : "";
-    }
+  const kept = keptSlots(saved ? secretSlots({ upstreams: [saved] }, { idOf: () => "" }) : []);
+  for (const [o, k, where, within] of secretSlots({ upstreams: [u] }, { idOf: () => "" }))
+    if (typeof o[k] === "string" && o[k].includes(SECRET_PLACEHOLDER)) o[k] = keptAt(kept, where, o[k], flagOf(o, k, within)) ?? "";
   return isAgentUpstream(u) ? normalizeConfig({ upstreams: [u] }).upstreams[0] : u;
 }
 
