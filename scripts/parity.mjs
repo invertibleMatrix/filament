@@ -22,7 +22,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { AREAS } from "../src/core/parity/contract.js";
-import { AGENTS } from "../src/core/parity/harness.js";
+import { AGENTS, unknownNames } from "../src/core/parity/harness.js";
 import { baselineOf, ratchet, scoreOfRun } from "../src/core/parity/ratchet.js";
 import { sweepScratch } from "../test/helpers/scratch.js";
 
@@ -49,6 +49,8 @@ function optionsOf(argv) {
       o[/** @type {"parts" | "agents" | "from" | "out"} */ (a.slice(2))] = a === "--from" || a === "--out" ? resolve(v) : v;
     } else fail(`no option ${a}: node scripts/parity.mjs [--parts …] [--agents …] [--from <results.json>] [--out <report.json>] [--record]`);
   }
+  const unknown = unknownNames(o, "--agents", "--parts");
+  if (unknown) fail(unknown);
   o.partial = !!(o.parts || o.agents);
   if (o.record && o.partial) fail("--record keeps a whole run's baseline: run every part and agent");
   return o;

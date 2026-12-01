@@ -37,6 +37,37 @@ export const AGENTS = Object.freeze([
 ]);
 /** The agent whose scripted session an agent of the harness runs (`script`): its own, else the one its fake plays. @param {string} agent */
 export const scriptOf = (agent) => AGENTS.find((a) => a.id === agent)?.script || agent;
+/**
+ * The harness's parts (test/parity/<part>.js), in the order they run: the session's start, a turn's start and end,
+ * mid-turn, memory, wakes, and the tools of a chat's server past every agent's limits.
+ */
+export const PARTS = Object.freeze(["start", "turns", "midturn", "memory", "wakes", "tools"]);
+
+/**
+ * Why a run of some agents or parts alone (a comma list each, `agents` by their ids, `parts` by their names) cannot be
+ * run, in words, or "" where it can: a name the harness has no agent or part by would run nothing of it and judge
+ * nothing, and say nothing was lost. An agent's traits' name (`antigravity-acp`) is told the agent's.
+ * @param {{ agents?: string, parts?: string }} asked @param {string} [agentsBy] @param {string} [partsBy]  what names each list
+ */
+export function unknownNames({ agents = "", parts = "" }, agentsBy = "agents", partsBy = "parts") {
+  const names = (/** @type {string} */ v) => v.split(",").map((s) => s.trim()).filter(Boolean);
+  /** @type {string[]} */
+  const said = [];
+  for (const [by, given, known, ofAgents] of /** @type {const} */ ([
+    [agentsBy, agents, AGENTS.map((a) => a.id), true],
+    [partsBy, parts, PARTS, false],
+  ])) {
+    if (given && !names(given).length) said.push(`${by} names none: it takes ${known.join(", ")}`);
+    const unknown = names(given).filter((n) => !known.includes(n));
+    if (!unknown.length) continue;
+    const of = unknown.map((n) => {
+      const a = ofAgents ? AGENTS.find((x) => x.traits === n) : null;
+      return a ? `${n} (the traits of ${a.id})` : n;
+    });
+    said.push(`${by} has no ${of.join(", ")}: it takes ${known.join(", ")}`);
+  }
+  return said.join("; ");
+}
 
 /**
  * Where Filament hands words to an agent's program, as the fakes log it. The native loop's program is Filament itself,

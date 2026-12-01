@@ -11,7 +11,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { CONTRACT } from "../../src/core/parity/contract.js";
-import { AGENTS, judge, judgeAll } from "../../src/core/parity/harness.js";
+import { AGENTS, PARTS, judge, judgeAll, unknownNames } from "../../src/core/parity/harness.js";
 import { traitsOf } from "./records.js";
 import { openStage, runStep } from "./stage.js";
 
@@ -21,11 +21,6 @@ import { openStage, runStep } from "./stage.js";
 /** @typedef {import("./stage.js").Stage} Stage */
 /** @typedef {{ STEPS: Record<string, import("./stage.js").Step>, probes: (stage: Stage) => Record<string, Probe> }} Part */
 
-/**
- * The harness's parts, in the order they run: the session's start, a turn's start and end, mid-turn, memory, wakes, and
- * the tools of a chat's server past every agent's limits.
- */
-const PARTS = ["start", "turns", "midturn", "memory", "wakes", "tools"];
 const list = (/** @type {string | undefined} */ v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
 const onlyParts = list(process.env.PARITY_PARTS);
 const onlyAgents = list(process.env.PARITY_AGENTS);
@@ -34,6 +29,9 @@ const whole = !onlyParts.length && !onlyAgents.length;
 /** @type {Stage} */
 let stage;
 before(async () => {
+  // A name of no agent or part would run nothing of it, and judge nothing: refused before the stage opens.
+  const unknown = unknownNames({ agents: process.env.PARITY_AGENTS, parts: process.env.PARITY_PARTS }, "PARITY_AGENTS", "PARITY_PARTS");
+  if (unknown) throw new Error(unknown);
   stage = await openStage();
 });
 after(async () => {
