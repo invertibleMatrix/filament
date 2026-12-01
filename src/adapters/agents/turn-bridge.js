@@ -389,6 +389,12 @@ export class LiveTurn {
     /** The plan the agent proposed was sent back to it (HarnessV3-ACP AC3-3): its agent ends the turn, which isn't a cancel. */
     this.planBack = false;
     /**
+     * How the last call kept from running at its ask was kept — the person's no, a refusal, a question nobody answered —
+     * for an agent that ends its turn there as ACP's `cancelled` (`refusalCancels`), which then isn't a cancel either.
+     * @type {"declined" | "refused" | "stopped" | null}
+     */
+    this.keptLast = null;
+    /**
      * Calls kept from running at the agent's ask — Filament's refusals, the person's no with their words — whose words
      * its model has not read — where its own program ends its turn at such a call (`refusalEndsTurn`), or no hook of
      * Filament's before the call said them (acp/bridge.js `#ruledAtHook`): what each was, and Filament's words for it,

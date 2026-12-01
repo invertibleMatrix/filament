@@ -68,6 +68,10 @@
  *   model handed nothing of it until its next prompt, and then in its own words as the user's denial, whatever the
  *   answer carried (`refusalEndsTurn`): as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `refusalOutcome`),
  *   both after its reject and after the ask failed in Filament's words
+ * @property {boolean} [refusalCancelsTurn]  a call refused at its ask ends its turn there as ACP's `cancelled`, a stop
+ *   no cancel of the client's asked for, its model handed nothing of the refusal (`refusalCancels`, which is a
+ *   `refusalEndsTurn` too): Grok Build's, as probed offline on 1.0.96 — it says no version over ACP, so this holds for
+ *   whichever it runs
  * @property {string} [toolHooksFrom]  the version from which its session runs the hooks before each tool call that a
  *   folder it is opened with holds (`toolHooks`, acp/agy-hooks.js): ACP's `additionalDirectories`, each folder's
  *   `.agents/hooks.json` — as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `agyHooks`): a deny keeps its turn
@@ -248,6 +252,9 @@ export const KNOWN_AGENTS = [
     cachedInInput: true,
     // Its read-only tools and commands, and a bare mkdir or touch, ask too, by Filament's hook (probed offline on 1.0.96).
     askPlugin: true,
+    // A call refused at its ask ends its prompt there as ACP's `cancelled` (probed offline on 1.0.96, through Filament:
+    // the read of a fenced file refused, the turn's stop reason `cancelled`).
+    refusalCancelsTurn: true,
     account: "Your Grok account (grok login) or an XAI_API_KEY",
     guide: {
       context: "Fixed per model, as Grok Build says it. Grok Build compacts its conversation itself as it fills.",
@@ -742,11 +749,12 @@ function folderVars(u) {
  * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and the agent whose
  * probed tool limits hold for it (`toolLimitsOf`, its catalogue id: core/tool-limits.js reads them by its program's
  * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
- * program's), and the version from which its session runs an added folder's hooks before its tool calls
- * (`toolHooksFrom`, the same program's), and whether its sessions take Filament's plugin whose hook asks before every
- * call (`askPlugin`) — an agent over ACP that the catalogue knows, by its command.
+ * program's), and whether such a refusal ends it as ACP's `cancelled` (`refusalCancelsTurn`, the same program's), and
+ * the version from which its session runs an added folder's hooks before its tool calls (`toolHooksFrom`, the same
+ * program's), and whether its sessions take Filament's plugin whose hook asks before every call (`askPlugin`) — an
+ * agent over ACP that the catalogue knows, by its command.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, toolHooksFrom: string | null, askPlugin: boolean }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean }}
  */
 export function confirmedOf(u) {
   const known = (u?.type || "acp") === "acp" ? KNOWN_AGENTS.find((a) => a.id === agentKey(u)) : null;
@@ -762,6 +770,7 @@ export function confirmedOf(u) {
     // Only the program its probes ran: a former program's versions are another program's numbers.
     toolLimitsOf: now ? now.id : null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,
+    refusalCancelsTurn: !!now && now.refusalCancelsTurn === true,
     toolHooksFrom: (now && now.toolHooksFrom) || null,
     askPlugin: known?.askPlugin === true,
   };

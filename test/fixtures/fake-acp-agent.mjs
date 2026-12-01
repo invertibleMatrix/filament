@@ -2263,11 +2263,13 @@ async function handle(m) {
     // tools (`GROK_TOOLS`), announced with its word on it (`_meta["x.ai/tool"]`). The hook of its session's plugins is
     // posted it first (`grokHook`, said in FAKE_ACP_CALLS as `grokhook`): one that answers `ask` sends it to the client's
     // ask, the hook named at its title's end and in the ask's `hookAsk`, as Grok asks. Without one, a tool that reads only
-    // runs asking nobody (Grok's own approval), any other is asked. A refusal ends the turn, as Grok's does. It says what
-    // came of each (`grokcall: <tool> ran|ran unasked|refused`).
+    // runs asking nobody (Grok's own approval), any other is asked. A refusal ends the turn there, as Grok's does: its
+    // prompt answered `cancelled`, though no cancel asked for it (read offline on 1.0.96). It says what came of each
+    // (`grokcall: <tool> ran|ran unasked|refused`).
     const grokLines = grokCalls ? [...text.matchAll(/^~grokcall[ \t]+(\w+)[ \t]+(\{.*\})[ \t]*$/gim)] : [];
     if (grokLines.length) {
       const came = [];
+      let refused = false;
       for (const [, name, json] of grokLines) {
         const tool = GROK_TOOLS[name];
         const input = JSON.parse(json);
@@ -2285,10 +2287,11 @@ async function handle(m) {
         }
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: ran ? "completed" : "failed" });
         came.push(`${name} ${!ran ? "refused" : asks || !tool.ro ? "ran" : "ran unasked"}`);
-        if (!ran) break;
+        refused = !ran;
+        if (refused) break;
       }
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `grokcall: ${came.join("; ")}` } });
-      return reply({ stopReason: "end_turn" });
+      return reply({ stopReason: refused ? "cancelled" : "end_turn" });
     }
     const cursorFiles = cursorCalls ? [...text.matchAll(/~cursorfile[ \t]+(write|read|touch)[ \t]+(\S+)(?:[ \t]+as[ \t]+(\w+))?/gi)] : [];
     if (cursorFiles.length) {

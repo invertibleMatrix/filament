@@ -1738,6 +1738,11 @@ long it has run and npm's newest lines, with **Stop**, and a page opened meanwhi
   no hook of Filament's, Filament's own rules before a call answer at its ask instead: your objection refuses the next
   command it asks to run, your pre-tool hooks run on its commands, and a plain sleep while one of its background
   sub-agents runs is refused, its model told to call `wait`.
+- Grok Build ends its turn at a call it was told no to as well, saying it as a cancel of its own, and its model reads
+  only that the user rejected it. Filament carries its turn on the same way: a refusal, or your no with words, goes on
+  with a message of Filament's saying which call and why. A bare no, or a question nobody answered, ends the turn
+  there: its record and reply say it ended at that call, never that it was cancelled, and a sub-agent's run that ended
+  so is done, not failed.
 - Any other agent whose session runs no hook of Filament's before its calls — Cursor's CLI, another ACP agent, Claude
   Code where your own settings keep hooks off — meets Filament's own rules before a call at its ask the same way, on
   the calls it asks to run: your objection refuses the next one, your pre-tool hooks run on it, and a plain sleep while

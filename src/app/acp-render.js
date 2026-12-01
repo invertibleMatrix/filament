@@ -360,6 +360,16 @@ export function describeStopReason(reason, agentName, { harness = false } = {}) 
       return null;
   }
 }
+/**
+ * The sentence for a turn its agent ended at a call kept from running, as a cancel of its own (Grok Build's, the bridge's
+ * `keptEnd`): it ended there, at the no it was told, a refusal, or a question nobody answered — not cancelled.
+ * @param {"declined" | "refused" | "stopped"} how @param {string} agentName
+ */
+export function describeKeptEnd(how, agentName) {
+  if (how === "declined") return `${agentName} ended its turn at the call it was told no to.`;
+  if (how === "refused") return `${agentName} ended its turn at a call that was refused.`;
+  return `${agentName} ended its turn at a call whose question nobody answered.`;
+}
 // The chat API's own vocabulary for the same reasons.
 export function mapStopReason(reason, format) {
   const anth = {

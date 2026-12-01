@@ -23,8 +23,10 @@ import { grokShell } from "../src/adapters/agents/acp/grok-shell.js";
 import { keepFromAgents } from "../src/adapters/tools/fs-fence.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { FILAMENT_FOLDER_WORDS, createAgentPermits } from "../src/app/agent-permits.js";
+import { describeKeptEnd } from "../src/app/acp-render.js";
+import { workerStatus } from "../src/app/agent-worker.js";
 import { FIXTURES, copyFakeAcp, parseSse, startApp } from "./helpers/app.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const GROK = /** @type {import("../src/core/catalogues.js").KnownAgent} */ (KNOWN_AGENTS.find((a) => a.id === "grok-build"));
 
@@ -324,6 +326,19 @@ test("Grok Build alone of the agents is given Filament's plugin before its calls
   for (const command of ["claude-agent-acp", "agent", "agy", "qodercli", "gemini"]) assert.equal(readProfile(init, confirmedOf({ type: "acp", acp: { command } })).askPlugin, false, command);
 });
 
+// (fails before: yes — no profile said a refusal ends Grok Build's turn, nor that it ends it as a cancel: it says no
+// version over ACP, so a trait from a version never held for it)
+test("Grok Build's profile says a refusal at its ask ends its turn as a cancel of its own, whatever its version; no other agent's does", () => {
+  const init = { protocolVersion: 1, agentCapabilities: {} };
+  const grok = readProfile(init, confirmedOf({ type: "acp", acp: { command: "grok" } }));
+  assert.deepEqual([grok.refusalEndsTurn, grok.refusalCancels], [true, true]);
+  for (const command of ["claude-agent-acp", "agent", "agy", "qodercli"]) assert.equal(readProfile(init, confirmedOf({ type: "acp", acp: { command } })).refusalCancels, false, command);
+  // A sub-agent's turn that ended so is done, as one whose agent read the no and ended is; a cancel of its own otherwise failed.
+  assert.equal(workerStatus({ stopped: false, hungUp: false, stopReason: "cancelled", keptEnd: true }), "done");
+  assert.equal(workerStatus({ stopped: false, hungUp: false, stopReason: "cancelled" }), "failed");
+  assert.equal(describeKeptEnd("declined", "Grok Build"), "Grok Build ended its turn at the call it was told no to.");
+});
+
 /**
  * A Grok Build call as it asks it through Filament's hook (read offline on 1.0.96): its ACP kind, its input with Grok's
  * `variant`, and its word on the tool.
@@ -503,6 +518,8 @@ describe("a chat on Grok Build", () => {
   // The GROK_SHELL each Grok Build process started with, as it saw it: Filament's, and the one whose person named bash.
   const shells = join(root, "shells.jsonl");
   const bashShells = join(root, "bash-shells.jsonl");
+  // What Filament's Grok Build was prompted with, in order.
+  const prompts = join(root, "prompts.jsonl");
   const ownShell = process.env.GROK_SHELL;
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
@@ -517,7 +534,7 @@ describe("a chat on Grok Build", () => {
         const env = { FAKE_ACP_GROK: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: seen, FAKE_ACP_ENVNAMES: "GROK_SHELL" };
         const acp = { args: [], cwdDefault: projDir, permissions: "allow-all", hints: false };
         cfg.upstreams = [
-          { id: "grokcli", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, FAKE_ACP_ENVLOG: shells } } },
+          { id: "grokcli", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, FAKE_ACP_ENVLOG: shells, FAKE_ACP_LOG: prompts } } },
           { id: "grokbash", name: "Grok Build", type: "acp", acp: { ...acp, command: grok, env: { ...env, FAKE_ACP_ENVLOG: bashShells, GROK_SHELL: "bash" } } },
           { id: "othercli", name: "Other", type: "acp", acp: { ...acp, command: other, env } },
         ];
@@ -586,6 +603,41 @@ describe("a chat on Grok Build", () => {
     assert.ok(t.notes.some((n) => n.startsWith("acp: Grok Build runs its commands in the shell its GROK_SHELL names (bash), which Filament's switch doesn't read")), t.notes.join("\n"));
     assert.equal(t.notes.filter((n) => n.includes("GROK_SHELL names")).length, 1, "said once");
     assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to run `echo hi` — refused")), t.notes.join("\n"));
+  });
+
+  // (fails before: yes — Grok Build's turn ended at the refusal, said as cancelled before it finished, and Filament's words
+  // for it reached nothing)
+  test("a call refused at its ask ends Grok Build's turn as a cancel of its own; Filament's words for it carry the turn on", async () => {
+    const from = lines(prompts).length;
+    const t = await chat("grokcli/grok-4.6", `~grokcall run_terminal_command {"command": "rm -rf build"}`, "read-only");
+    const said = lines(prompts).slice(from).map((p) => String(p.text));
+    assert.equal(said.length, 2, said.join("\n----\n"));
+    assert.ok(said[1].startsWith("[Filament: a call of yours was not run, and your turn ended at it. Your tool said only that the user denied it; Filament's words for it:\n- run `rm -rf build`: Not run: this session is read-only"), said[1]);
+    assert.ok(t.notes.includes("acp: Grok Build's turn ended at a call kept from running, its model told none of Filament's words for it: the turn went on with them"), t.notes.join("\n"));
+    assert.doesNotMatch(t.said, /cancelled before it finished/);
+  });
+
+  // (fails before: yes — the person's no ended the turn as a failure, cancelled before it finished)
+  test("the person's bare Deny ends Grok Build's turn there, as the call it was told no to; no words carry it on", async () => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "grokcli/grok-4.6", preset: "plain", settings: { loop: { permissions: "edit" } } } });
+    const id = String((await r.json()).id);
+    const from = lines(prompts).length;
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~grokcall run_terminal_command {"command": "rm -rf build"}`, stream: true, runEvents: true } });
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    const events = async () => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+    const ask = await until(async () => (await events()).find((/** @type {any} */ e) => e.type === "ask") || null, "the card");
+    const a = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { permission: { chosen: ["deny"] } } } });
+    assert.equal(a.status, 200, await a.clone().text());
+    const said = parseSse(await body)
+      .filter(({ event, data }) => event !== "filament_run" && data?.type === "content_block_delta")
+      .map(({ data }) => data.delta?.text ?? "")
+      .join("");
+    assert.match(said, /grokcall: run_terminal_command refused/);
+    assert.doesNotMatch(said, /cancelled before it finished/);
+    assert.equal(lines(prompts).length - from, 1, "no prompt carried it on");
+    const notes = /** @type {string[]} */ ((await shim.record(runId)).changes || []);
+    assert.ok(notes.some((n) => n.startsWith("acp: stop reason cancelled — Grok Build ends its turn at a call kept from running (declined)")), notes.join("\n"));
   });
 
   // (fails before: no — written for t-grok-hooks: guards that the plugin goes to Grok Build alone)

@@ -51,6 +51,7 @@ describe("an agent's profile (AC0-1)", () => {
       googleQuota: false,
       toolLimits: null,
       refusalEndsTurn: false,
+      refusalCancels: false,
       toolHooks: false,
       askPlugin: false,
       cancelKeepsWork: false,

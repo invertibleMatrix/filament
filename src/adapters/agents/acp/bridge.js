@@ -2103,6 +2103,8 @@ export class AcpBridge extends TurnBridge {
       if (failing) how = `${how}; no reject offered, so the request fails rather than cancel the turn`;
       this.#permissionSaid(upstream.id, how, params?.toolCall, d.outcome.optionId || d.outcome.outcome);
       const end = kept;
+      // How the turn's last ask kept its call, for an agent that ends its turn there as a cancel of its own (`keptEnd`).
+      if (turn && !turn.done) turn.keptLast = end?.how ?? null;
       // Its card ends as the loop's would: one the person's objection refused, vetoed.
       const shown = end?.how === "refused" && ruled?.how === "vetoed" ? /** @type {const} */ ("vetoed") : end?.how;
       if (end && shown && callId) this.#toTurn(params.sessionId, (read, from) => read.notRun(callId, shown, end.why, from));
@@ -5619,8 +5621,11 @@ export class AcpBridge extends TurnBridge {
     }
     // From here on the agent may ask for the client's hands.
     this.takeSession(conv.sessionId, turn, onEvent);
+    /** Whether Filament told the agent to cancel the turn (`cancel`): a `cancelled` end is then Filament's, never the agent's own. */
+    let cancelSent = false;
     /** The agent is told to cancel the session's turn. */
     const cancel = () => {
+      cancelSent = true;
       try {
         proc.notify("session/cancel", { sessionId: conv.sessionId });
       } catch {}
@@ -5939,7 +5944,11 @@ export class AcpBridge extends TurnBridge {
         const unheard = () => {
           for (const r of refused) r.heard?.(false);
         };
-        if (!refused.length || results.at(-1)?.stopReason !== "end_turn" || signal?.aborted) {
+        // A program that ends its turn at such a call as ACP's `cancelled` (`refusalCancels`: Grok Build's, probed offline
+        // on 1.0.96): an end of its own, which no cancel of Filament's asked for, goes on as one it ended well does.
+        const { refusalEndsTurn: ended, refusalCancels } = profile;
+        const last = results.at(-1)?.stopReason;
+        if (!refused.length || !(last === "end_turn" || (last === "cancelled" && refusalCancels && !cancelSent && !turn.planBack)) || signal?.aborted) {
           unheard();
           break;
         }
@@ -5950,7 +5959,6 @@ export class AcpBridge extends TurnBridge {
         }
         carriedOn++;
         for (const r of refused) carriedPast.add(r.text);
-        const ended = readProfile(proc.initResult, confirmedOf(upstream)).refusalEndsTurn;
         notes.push(`acp: ${agentTitle(upstream)}'s turn ended ${ended ? "at" : "past"} ${refused.length === 1 ? "a call" : `${refused.length} calls`} kept from running, its model told none of Filament's words for ${refused.length === 1 ? "it" : "them"}: the turn went on with them`);
         const carried = ask([{ type: "text", text: refusedPrompt(refused, { ended }) }]);
         // A prompt the person stopped as it went may have reached nothing: what it carried is not heard.
@@ -5975,6 +5983,9 @@ export class AcpBridge extends TurnBridge {
       out.stopReason = res?.stopReason || "end_turn";
       // A plan sent back ends Claude's turn with its adapter's cancel (AC3-3): the turn did as the person said.
       if (out.stopReason === "cancelled" && turn.planBack) out.planBack = true;
+      // So does a call kept from running, where its program ends its turn there as ACP's `cancelled` (`refusalCancels`)
+      // and no cancel of Filament's asked for it: its end is the person's no, a refusal, or a question nobody answered.
+      else if (out.stopReason === "cancelled" && turn.keptLast && !cancelSent && !signal?.aborted && profile.refusalCancels) out.keptEnd = turn.keptLast;
       // Refused by the model's provider: the session holds what was refused, and the chat's next turn lets it go.
       if (out.stopReason === "refusal") conv.refused = true;
       // An API error Claude met while the turn still ended well (its answer to a background task failed): its words,

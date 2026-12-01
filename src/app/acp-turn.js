@@ -22,7 +22,7 @@ import { upstreamServersOf } from "../adapters/agents/chat-servers.js";
 import { answeredByPerson, cardHandedOver, checkAnswer, keeperOf, lapsedAnswer, nobodyAnswer } from "../adapters/agents/asks.js";
 import { cardWaitMs, unansweredText } from "../core/card-wait.js";
 import { unwatchedClock } from "../core/call-clock.js";
-import { ActivityRenderer, describeStopReason, mapStopReason } from "./acp-render.js";
+import { ActivityRenderer, describeKeptEnd, describeStopReason, mapStopReason } from "./acp-render.js";
 import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
 import { callWaits } from "../services/call-waits.js";
@@ -6055,7 +6055,10 @@ export function createAcpTurn(deps) {
     // A plan the person sent back ends the turn with the agent's cancel (HarnessV3-ACP AC3-3): the turn did as they
     // said.
     if (result.planBack) meta(null, `acp: stop reason cancelled — the person sent the plan back, and ${agentName}'s adapter ends its turn then`);
-    const stopWords = action || stoppedBy || result.planBack ? null : describeStopReason(result.stopReason, agentName, { harness: chatTurn });
+    // So did a turn its agent ended at a call kept from running, as a cancel of its own (Grok Build's, `keptEnd`), as one
+    // whose agent read the no and ended does: neither a cancel nor a failure.
+    const keptEnd = result.keptEnd || null;
+    const stopWords = action || stoppedBy || result.planBack ? null : keptEnd ? describeKeptEnd(keptEnd, agentName) : describeStopReason(result.stopReason, agentName, { harness: chatTurn });
     // When Filament may explain an unusual stop reason in the reply itself:
     //   • the turn FAILED (refusal, cancelled) — there is no answer to read, and most chat clients do not surface the
     //     mapped stop reason, so without a sentence the user just sees silence or a stray tool line;
@@ -6064,7 +6067,7 @@ export function createAcpTurn(deps) {
     // A turn that merely ran long (max_tokens, max_turn_requests) produced a real reply that was cut short, and the
     // wire already carries `length`, so appending a paragraph there is chatter that lands in the client's permanent
     // context — the kind of note `acp.hints` off exists to keep out.
-    const turnFailed = result.stopReason === "refusal" || result.stopReason === "cancelled";
+    const turnFailed = result.stopReason === "refusal" || (result.stopReason === "cancelled" && !keptEnd);
     // The AGENT's own words, not `col.text`: that also holds Filament's tool narration, inline 💭 quotes and the
     // previous turn's carry-over. Counting those as an answer is how a turn that produced only `⚙` lines and then ran
     // out of budget looked complete, so its truncation was never explained.
@@ -6073,7 +6076,7 @@ export function createAcpTurn(deps) {
       const say = sayMeta || turnFailed || noText;
       meta(
         say ? stopWords : null,
-        `acp: stop reason ${result.stopReason}${say ? "" : " (recorded only — the reply is there and the wire carries the stop reason; acp.hints adds the explanation)"}`,
+        `acp: stop reason ${result.stopReason}${keptEnd ? ` — ${agentName} ends its turn at a call kept from running (${keptEnd})` : ""}${say ? "" : " (recorded only — the reply is there and the wire carries the stop reason; acp.hints adds the explanation)"}`,
       );
     }
     // Things the user asked for that could not happen. ALWAYS recorded; split into two classes for the reply:
@@ -6204,7 +6207,7 @@ export function createAcpTurn(deps) {
     // the outcome there. Its report is the agent's closing words, which its conversation keeps with its work
     // (`hostConvo`); its cost is this record's, and its own summary's where it wrote one in its session; what its
     // context holds (`heldNow`), its next message's line is weighed by.
-    const hostStatus = host ? workerStatus({ stopped: !!stoppedBy, hungUp, stopReason: result.stopReason || null }) : null;
+    const hostStatus = host ? workerStatus({ stopped: !!stoppedBy, hungUp, stopReason: result.stopReason || null, keptEnd: !!keptEnd }) : null;
     const turnCounts = run.agent?.counts();
     if (host) {
       const report = closingWords();
@@ -6363,7 +6366,7 @@ export function createAcpTurn(deps) {
     observeCountedModel(upstream.id, windowName, result.modelUsage);
     // A turn its agent served says someone is signed in there (app/agent-logins.js `turnSaid`); one Filament answered
     // itself, a hang-up and a stop say nothing of it.
-    if (!localReply && !hungUp && !stoppedBy && result.stopReason !== "cancelled") deps.agentSignIn?.(upstream.id, true);
+    if (!localReply && !hungUp && !stoppedBy && (result.stopReason !== "cancelled" || keptEnd)) deps.agentSignIn?.(upstream.id, true);
     // The turn's newest model call, where the agent counts its calls one by one: the session's ledger books it as its last
     // request (finish.js), which the record's columns — every call of the turn added up — are not. A `_` field: the store
     // keeps it from the persisted record and from every client.

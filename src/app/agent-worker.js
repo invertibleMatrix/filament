@@ -155,13 +155,15 @@ export const deniedWords = (tool, what, words, by) =>
 /**
  * How a sub-agent's agent turn ended, in the registry's words (`HostFinish`): stopped by whoever stopped it, cut by a
  * hang-up, failed, or done — a turn its agent ended for its own budget (`max_tokens`, `max_turn_requests`) is
- * budget-stopped, one it refused or cancelled by itself failed.
- * @param {{ stopped: boolean, hungUp: boolean, stopReason: string | null }} o
+ * budget-stopped, one it refused or cancelled by itself failed — unless it cancelled it at a call kept from running
+ * (`keptEnd`: Grok Build's way), which is done, as a turn whose agent read the no and ended is.
+ * @param {{ stopped: boolean, hungUp: boolean, stopReason: string | null, keptEnd?: boolean }} o
  * @returns {"done" | "stopped" | "aborted" | "failed" | "budget-stopped"}
  */
-export function workerStatus({ stopped, hungUp, stopReason }) {
+export function workerStatus({ stopped, hungUp, stopReason, keptEnd = false }) {
   if (stopped) return "stopped";
   if (hungUp) return "aborted";
+  if (keptEnd) return "done";
   if (stopReason === "refusal" || stopReason === "cancelled") return "failed";
   if (stopReason === "max_tokens" || stopReason === "max_turn_requests") return "budget-stopped";
   return "done";
