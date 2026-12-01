@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { loadKey, seal, open, sealConfig, openConfig, isSealed } from "../src/secrets.js";
-import { defaultConfig, saveConfig, loadConfig, redactConfig, mergeSecrets, normalizeConfig } from "../src/config.js";
+import { defaultConfig, saveConfig, loadConfig, redactConfig, mergeSecrets, normalizeConfig, validateConfig } from "../src/config.js";
 import { TEMPLATES, getTemplate, applyTemplate } from "../src/services/config/templates.js";
 import { configuredMcpServers } from "../src/adapters/agents/acp/toolset.js";
 import { upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
@@ -289,6 +289,55 @@ test("a credential no name gives away — an agent's argument, a server's argume
   const elsewhere = redactConfig(loaded);
   elsewhere.upstreams[0].acp.mcpServers[0].url = elsewhere.upstreams[0].acp.mcpServers[0].url.replace("mcp.example", "other.example");
   assert.throws(() => mergeSecrets(elsewhere, loaded), /Not saved: nothing is kept for upstreams\.cur\.acp\.mcpServers\.0\.url, where this page holds __SECRET__/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// (fails before: yes — a value that is a list or an object in a credential's place, and headers written as a list of
+// pairs, were found by no rule: each stayed plain in config.json and in redactConfig's views, though its readers send
+// its text, and a save took them)
+test("a credential written by hand as a list or an object is read as the text its readers send, sealed on disk and masked; headers as a list of pairs are sealed and masked where they stand; a save is refused each shape in words, never its value", () => {
+  const hex = () => randomBytes(12).toString("hex");
+  const [listKey, listHeader, listEnv, objectEnv, oddName, pairBearer, listInbound] = [`sk-${hex()}`, hex(), hex(), hex(), `ghp_${hex()}`, hex(), hex()];
+  const secrets = [listKey, listHeader, listEnv, objectEnv, oddName, pairBearer, listInbound];
+  const dir = mkdtempSync(join(tmpdir(), "filament-sec-odd-"));
+  const cfg = defaultConfig();
+  Object.assign(cfg, {
+    upstreams: [
+      { id: "gw", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", apiKey: [listKey], headers: { "x-api-key": [listHeader] } },
+      { id: "cur", type: "acp", acp: { command: "cursor-agent", env: { CURSOR_API_KEY: [listEnv], OTHER_TOKEN: { v: objectEnv }, MY_PAT: [oddName], LOG_LEVEL: "info" } } },
+      { id: "pairs", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", headers: [["Authorization", `Bearer ${pairBearer}`], ["x-team", "blue"]] },
+    ],
+  });
+  cfg.server.inboundKeys = [...cfg.server.inboundKeys, [listInbound]];
+  writeFileSync(join(dir, "config.json"), JSON.stringify(cfg));
+  const loaded = loadConfig(dir).config;
+  const onDisk = readFileSync(join(dir, "config.json"), "utf8");
+  for (const secret of secrets) assert.ok(!onDisk.includes(secret), `${secret} sealed on disk`);
+  const up = (/** @type {string} */ id) => loaded.upstreams.find((/** @type {any} */ u) => u.id === id);
+  // What each reader has sent all along, its text: the key, the header, the agent's process.
+  assert.deepEqual([up("gw").apiKey, up("gw").headers["x-api-key"], loaded.server.inboundKeys.at(-1)], [listKey, listHeader, listInbound]);
+  assert.deepEqual(agentLaunchEnv(up("cur")), { CURSOR_API_KEY: listEnv, OTHER_TOKEN: "[object Object]", MY_PAT: oddName, LOG_LEVEL: "info" });
+  assert.deepEqual(up("pairs").headers, [["Authorization", `Bearer ${pairBearer}`], ["x-team", "blue"]], "pairs read back as written");
+  for (const masked of [true, false]) {
+    const shown = redactConfig(loaded, { masked });
+    for (const secret of secrets) assert.ok(!JSON.stringify(shown).includes(secret), `${secret} not in ${masked ? "the page's" : "the assistant's"} view`);
+    assert.deepEqual(shown.upstreams.find((/** @type {any} */ u) => u.id === "pairs").headers, [["Authorization", "__SECRET__"], ["x-team", "blue"]]);
+  }
+  assert.deepEqual(mergeSecrets(redactConfig(loaded), loaded).upstreams, loaded.upstreams, "each placeholder back to its own value");
+  // A save: the pairs, still as written, are refused; a list or an object put in a credential's place is too.
+  assert.deepEqual(validateConfig(loaded).errors, ['upstreams.pairs.headers is written as ["name", "value"] pairs, which nothing reads: write it as { "Name": "value" }']);
+  const odd = structuredClone(loaded);
+  odd.upstreams = odd.upstreams.filter((/** @type {any} */ u) => u.id !== "pairs");
+  odd.upstreams[0].apiKey = [listKey];
+  odd.upstreams[1].acp.env.OTHER_TOKEN = { v: objectEnv };
+  odd.server.inboundKeys.push([listInbound]);
+  const words = validateConfig(odd).errors;
+  assert.deepEqual(words, [
+    "upstreams.gw.apiKey holds a list where a credential goes: write the credential as text",
+    "upstreams.cur.acp.env.OTHER_TOKEN holds an object where a credential goes: write the credential as text",
+    `server.inboundKeys[${odd.server.inboundKeys.length - 1}] holds a list where a key goes: write the key as text`,
+  ]);
+  for (const secret of secrets) assert.ok(!words.join("\n").includes(secret), `${secret} not in the refusal`);
   rmSync(dir, { recursive: true, force: true });
 });
 

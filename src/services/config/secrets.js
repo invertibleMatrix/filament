@@ -50,12 +50,24 @@ export const holdsCredential = (v) => (typeof v === "string" && v !== "") || (ty
 /** What a page, an answer or a card shows in a credential's place, and what sent back in it keeps the credential. */
 export const SECRET_PLACEHOLDER = "__SECRET__";
 /**
- * Whether a value at a place that can hold a credential is one by what it holds, whatever its name: a key's own shape
- * (core/redact.js `keyShapesMasked`), or a value sealed or a placeholder there — what a stored config holds there once
- * sealed, and a page's sends back —, or nothing: a sealed value this secret.key cannot open is opened as "", and its
- * place is kept for it (`keepUnreadable`), though nothing empty is sealed, shown masked or sent. @param {unknown} v
+ * Whether a value in a credential's place is of a shape no credential is written in — a list, an object, true —, though
+ * its readers send it as its text (`String`: an agent's process, a header, chat-servers.js `mapOf`): `credentialsAsText`
+ * makes it that text as a hand-written file is read, and a save is refused it in words (`oddCredentials`).
+ * @param {unknown} v
  */
-const heldByValue = (v) => v === "" || (typeof v === "string" && (isSealed(v) || v.includes(SECRET_PLACEHOLDER) || keyShapesMasked(v, SECRET_PLACEHOLDER) !== v));
+const isOdd = (v) => v != null && typeof v !== "string" && !(typeof v === "number" && Number.isFinite(v));
+/**
+ * Whether a value at a place that can hold a credential is one by what it holds, whatever its name: a key's own shape
+ * (core/redact.js `keyShapesMasked`) — in a list too, as its readers send it —, or a value sealed or a placeholder
+ * there — what a stored config holds there once sealed, and a page's sends back —, or nothing: a sealed value this
+ * secret.key cannot open is opened as "", and its place is kept for it (`keepUnreadable`), though nothing empty is
+ * sealed, shown masked or sent. @param {unknown} v
+ */
+const heldByValue = (v) => {
+  if (v === "") return true;
+  const text = typeof v === "string" ? v : Array.isArray(v) ? String(v) : null;
+  return text !== null && (isSealed(text) || text.includes(SECRET_PLACEHOLDER) || keyShapesMasked(text, SECRET_PLACEHOLDER) !== text);
+};
 /**
  * The credential slots of an environment's or a headers' place, which may be a map (`{ NAME: value }`) or ACP's own list
  * (`[{ name, value }]`, its EnvVariable and HttpHeader, as an agent is given them: adapters/agents/chat-servers.js
@@ -63,20 +75,26 @@ const heldByValue = (v) => v === "" || (typeof v === "string" && (isSealed(v) ||
  * header's), or that is one by what it holds (`heldByValue`: `MY_PAT=ghp_…`), at `<at>.<name>` in either form, so one
  * written in the other keeps its place; a second item by one name in the list `#2`, so two never share a secret. Every
  * such place is read in both forms, whichever its readers take: one written in a form none of them takes reaches
- * nobody, yet holds the person's credential all the same. Each slot is the whole value (`within` false).
- * @param {unknown} held @param {string} at @param {RegExp} re @returns {[any, string, string, boolean][]}
+ * nobody, yet holds the person's credential all the same — and so is a list of pairs (`[["Authorization", "Bearer
+ * …"]]`), which none takes, and which `odd`, where given, is told of. Each slot is the whole value (`within` false).
+ * @param {unknown} held @param {string} at @param {RegExp} re @param {string[]} [odd]
+ * @returns {[any, string | number, string, boolean][]}
  */
-function pairSlots(held, at, re) {
-  /** @type {[any, string, string, boolean][]} */
+function pairSlots(held, at, re, odd) {
+  /** @type {[any, string | number, string, boolean][]} */
   const out = [];
   if (Array.isArray(held)) {
     /** @type {Map<string, number>} */
     const names = new Map();
     for (const e of held) {
-      if (!e || typeof e !== "object" || typeof e.name !== "string") continue;
-      const n = (names.get(e.name) || 0) + 1;
-      names.set(e.name, n);
-      if (re.test(e.name) || heldByValue(e.value)) out.push([e, "value", `${at}.${e.name}${n > 1 ? `#${n}` : ""}`, false]);
+      const pair = Array.isArray(e) && e.length === 2 && typeof e[0] === "string";
+      const name = pair ? e[0] : e && typeof e === "object" && typeof e.name === "string" ? e.name : null;
+      if (name === null) continue;
+      if (pair && odd && !odd.includes(at)) odd.push(at);
+      const n = (names.get(name) || 0) + 1;
+      names.set(name, n);
+      const k = pair ? 1 : "value";
+      if (re.test(name) || heldByValue(e[k])) out.push([e, k, `${at}.${name}${n > 1 ? `#${n}` : ""}`, false]);
     }
   } else if (held && typeof held === "object") for (const k of Object.keys(held)) if (re.test(k) || heldByValue(held[k])) out.push([held, k, `${at}.${k}`, false]);
   return out;
@@ -165,13 +183,15 @@ const under = (at, way) => (at ? `${at}.${way}` : way);
  * its address where it holds one (`url`: a query's key, a password). The one rule of what of a server is sealed at
  * rest, shown as the placeholder and put back from the kept value. Each slot is what holds the value, its key there, its
  * place, and whether its credential is within a text that stays readable around it (`credentialsMasked`) or is the
- * whole value. @param {unknown} e @param {string} [at] @returns {[any, string | number, string, boolean][]}
+ * whole value. `odd`, where given, is told each place of its env or headers written in a form no reader takes
+ * (`pairSlots`). @param {unknown} e @param {string} [at] @param {string[]} [odd]
+ * @returns {[any, string | number, string, boolean][]}
  */
-export function serverSlots(e, at = "") {
+export function serverSlots(e, at = "", odd = undefined) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return [];
   const s = /** @type {Record<string, any>} */ (e);
   /** @type {[any, string | number, string, boolean][]} */
-  const out = [...pairSlots(s.env, under(at, "env"), SECRET_ENV_RE), ...pairSlots(s.headers, under(at, "headers"), SECRET_HEADER_RE)];
+  const out = [...pairSlots(s.env, under(at, "env"), SECRET_ENV_RE, odd), ...pairSlots(s.headers, under(at, "headers"), SECRET_HEADER_RE, odd)];
   for (const [i, within] of argSlots(s.args)) out.push([s.args, i, under(at, `args.${i}`), within]);
   const url = s.url;
   if (typeof url === "string" && (heldByValue(url) || credentialsMasked(url) !== url)) out.push([s, "url", under(at, "url"), true]);
@@ -239,12 +259,13 @@ export function keptAt(kept, where, sent, flag) {
  * added above another, or moved, never takes that one's secrets. Every place of an environment or of headers is read by
  * one rule (`pairSlots`), a map or ACP's list alike, and an MCP server's and an agent's arguments by another
  * (`serverSlots`, `argSlots`). Each slot: what holds the value, its key there, its place, and whether its credential is
- * within a text (`within`, as `credentialsMasked` shows it) rather than the whole value.
- * @param {any} c @param {{ idOf?: (u: any) => string }} [o] @returns {[any, any, string, boolean?][]}
+ * within a text (`within`, as `credentialsMasked` shows it) rather than the whole value. `odd`, where given, is told
+ * each place of an environment or of headers written in a form no reader takes (`pairSlots`).
+ * @param {any} c @param {{ idOf?: (u: any) => string, odd?: string[] }} [o] @returns {[any, any, string, boolean?][]}
  */
-export function secretSlots(c, { idOf = (u) => u.id } = {}) {
+export function secretSlots(c, { idOf = (u) => u.id, odd = undefined } = {}) {
   const out = [];
-  const headerSlots = (owner, where) => out.push(...pairSlots(owner?.rules?.headers?.set, `${where}.rules.headers.set`, SECRET_HEADER_RE));
+  const headerSlots = (owner, where) => out.push(...pairSlots(owner?.rules?.headers?.set, `${where}.rules.headers.set`, SECRET_HEADER_RE, odd));
   for (const u of c.upstreams || []) {
     const id = idOf(u);
     out.push([u, "apiKey", `upstreams.${id}.apiKey`]);
@@ -253,7 +274,7 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
         [u.qoder, "accessToken", `upstreams.${id}.qoder.accessToken`],
         [u.qoder, "refreshToken", `upstreams.${id}.qoder.refreshToken`],
       );
-    out.push(...pairSlots(u.acp?.env, `upstreams.${id}.acp.env`, SECRET_ENV_RE));
+    out.push(...pairSlots(u.acp?.env, `upstreams.${id}.acp.env`, SECRET_ENV_RE, odd));
     // The agent's own program's arguments, by the one rule a server's are read by (`argSlots`).
     for (const [i, within] of argSlots(u.acp?.args)) out.push([u.acp.args, i, `upstreams.${id}.acp.args.${i}`, within]);
     // The MCP servers a coding agent connects to (`acp.mcpServers`): each one's credentials (`serverSlots`), by its name
@@ -266,14 +287,14 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       if (!name) continue;
       const n = (names.get(name) || 0) + 1;
       names.set(name, n);
-      out.push(...serverSlots(m, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}`));
+      out.push(...serverSlots(m, `upstreams.${id}.acp.mcpServers.${name}${n > 1 ? `#${n}` : ""}`, odd));
     }
-    out.push(...pairSlots(u.headers, `upstreams.${id}.headers`, SECRET_HEADER_RE));
+    out.push(...pairSlots(u.headers, `upstreams.${id}.headers`, SECRET_HEADER_RE, odd));
     headerSlots(u, `upstreams.${id}`);
   }
   if (c.server) out.push([c.server, "adminToken", "server.adminToken"]);
   if (c.agentLoop?.web && typeof c.agentLoop.web === "object") out.push([c.agentLoop.web, "searchApiKey", "agentLoop.web.searchApiKey"]);
-  out.push(...pairSlots(c.rules?.headers?.set, "rules.headers.set", SECRET_HEADER_RE));
+  out.push(...pairSlots(c.rules?.headers?.set, "rules.headers.set", SECRET_HEADER_RE, odd));
   /** @type {Map<string, number>} */
   const matches = new Map();
   for (const r of c.routes || []) {
@@ -294,7 +315,7 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       if (!m || typeof m !== "object" || typeof m.name !== "string") continue;
       const n = (named.get(m.name) || 0) + 1;
       named.set(m.name, n);
-      out.push(...serverSlots(m, `sessions.defaults.plugins.mcp.${m.name}${n > 1 ? `#${n}` : ""}`));
+      out.push(...serverSlots(m, `sessions.defaults.plugins.mcp.${m.name}${n > 1 ? `#${n}` : ""}`, odd));
     }
   // Your language servers for all chats likewise (`lsp.servers`): what each one's options and settings hold under a
   // credential's name (`lspSecretSlots`), by its name and its way there.
@@ -308,6 +329,38 @@ export function secretSlots(c, { idOf = (u) => u.id } = {}) {
       for (const [held, k, way] of lspSecretSlots(e)) out.push([held, k, `sessions.defaults.lsp.servers.${e.name}${n > 1 ? `#${n}` : ""}.${way.join(".")}`]);
     }
   return out;
+}
+
+/**
+ * A config with each credential written in a shape no credential is written in (`isOdd`: `["sk-…"]`, an object) as
+ * the text its readers send of it — `String`, what an agent's process, a header and an MCP server have been given —,
+ * which `sealConfig` then seals: what a file written by hand holds, read so. The config itself where it holds none.
+ * @param {any} cfg
+ */
+export function credentialsAsText(cfg) {
+  const inbound = (/** @type {any} */ c) => (Array.isArray(c?.server?.inboundKeys) ? c.server.inboundKeys : []);
+  if (!secretSlots(cfg).some(([held, k]) => isOdd(held?.[k])) && !inbound(cfg).some(isOdd)) return cfg;
+  const c = structuredClone(cfg);
+  for (const [held, k] of secretSlots(c)) if (isOdd(held?.[k])) held[k] = String(held[k]);
+  if (inbound(c).some(isOdd)) c.server.inboundKeys = inbound(c).map((/** @type {unknown} */ k) => (isOdd(k) ? String(k) : k));
+  return c;
+}
+
+/**
+ * What a save is refused for, in words, where a credential is written in a shape no reader takes as written: a value
+ * that is a list, an object or true (`isOdd`), and an environment or headers written as a list of pairs, which no
+ * reader takes (`pairSlots`). Never the value itself. @param {any} cfg @returns {string[]}
+ */
+export function oddCredentials(cfg) {
+  /** @type {string[]} */
+  const pairs = [];
+  const shape = (/** @type {unknown} */ v) => (Array.isArray(v) ? "a list" : typeof v === "object" ? "an object" : `a ${typeof v} (${String(v)})`);
+  const values = secretSlots(cfg, { odd: pairs })
+    .filter(([held, k]) => isOdd(held?.[k]))
+    .map(([held, k, where]) => `${where} holds ${shape(held[k])} where a credential goes: write the credential as text`);
+  const keys = (Array.isArray(cfg?.server?.inboundKeys) ? cfg.server.inboundKeys : [])
+    .flatMap((/** @type {unknown} */ k, /** @type {number} */ i) => (isOdd(k) ? [`server.inboundKeys[${i}] holds ${shape(k)} where a key goes: write the key as text`] : []));
+  return [...pairs.map((at) => `${at} is written as ["name", "value"] pairs, which nothing reads: write it as { "Name": "value" }`), ...values, ...keys];
 }
 
 /**

@@ -14,7 +14,7 @@ import {
   isLeaf,
   isAgentUpstream,
 } from "../../core/schema.js";
-import { flagOf, holdsCredential, keepUnreadable, keptAt, keptSlots, loadKey, sealConfig, openConfig, secretSlots, shownCredential, stillUnreadable } from "./secrets.js";
+import { credentialsAsText, flagOf, holdsCredential, keepUnreadable, keptAt, keptSlots, loadKey, oddCredentials, sealConfig, openConfig, secretSlots, shownCredential, stillUnreadable } from "./secrets.js";
 import { BILLINGS } from "../../core/pricing.js";
 import { RETIRED_SEEDS, agentHomeVar, agentKey, agentRoute, agentUpstream } from "../../core/catalogues.js";
 import { withoutUpstreams } from "../../core/routing.js";
@@ -421,6 +421,9 @@ export function validateConfig(cfg) {
     if (typeof name !== "string" || !/^[^\s=]+$/.test(name)) errors.push(`agentLoop.envPass[${i}] must be a variable's name alone, such as HTTPS_PROXY: no value, no "=" and no space`);
     else if (/^FILAMENT_/i.test(name)) errors.push(`agentLoop.envPass[${i}] "${name}" is one of Filament's own variables, which no command is given`);
   }
+  // A credential in a shape no reader takes as written — a list, an object, a list of pairs —: kept as its text, or
+  // reaching nobody, it is refused in words before either (secrets.js `oddCredentials`).
+  errors.push(...oddCredentials(cfg));
   return { ok: errors.length === 0, errors };
 }
 
@@ -497,9 +500,12 @@ export function loadConfig(dataDir, { agents = [] } = {}) {
   const encrypt = raw?.server?.encryptSecrets !== false;
   const key = loadKey(dataDir, { create: encrypt });
   const opened = openConfig(raw, key);
-  const read = normalizeConfig(opened.config);
+  // A credential written by hand as a list or an object is read as the text its readers send of it, and so sealed with
+  // the rest below (secrets.js `credentialsAsText`).
+  const asText = credentialsAsText(opened.config);
+  const read = normalizeConfig(asText);
   const config = withoutRetiredAgents(read);
-  let mustSave = config !== read;
+  let mustSave = config !== read || asText !== opened.config;
   // Cursor's SDK went behind Settings › Experimental's switch on 11-10, off by default: a config whose person runs an
   // account on it and never set the switch — one from before it — reads as on, or the account goes from the pickers on
   // upgrade with no word (the re-read of 11-11). Here alone, and it asks for no save: the file holds the switch once
