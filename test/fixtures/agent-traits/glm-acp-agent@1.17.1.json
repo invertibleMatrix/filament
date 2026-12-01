@@ -451,6 +451,12 @@
       "probe": "day",
       "seen": "its second turn's request adds no date of today's (13 characters after its model's first answer)",
       "at": "2026-12-01"
+    },
+    "instructions.readAbove": {
+      "value": [],
+      "probe": "walkup",
+      "seen": "1 request to its model; no marker of the folder above its session's reached it",
+      "at": "2026-12-01"
     }
   }
 }

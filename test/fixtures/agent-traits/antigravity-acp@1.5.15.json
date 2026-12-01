@@ -80,7 +80,7 @@
         "resume"
       ],
       "probe": "init",
-      "at": "2026-11-28"
+      "at": "2026-12-01"
     },
     "context.workingFolder": {
       "value": true,
@@ -840,6 +840,17 @@
       "probe": "budget",
       "seen": "20 skills (words 100, name +0, depth 0): 74 tools declared (81 with none), their lines 5200 bytes, took 4188–5582; 40 skills (words 100, name +0, depth 0): 66 tools declared (81 with none), their lines 10420 bytes, took 9772–11166; 40 skills (words 300, name +0, depth 0): 55 tools declared (81 with none), their lines 18420 bytes, took 17449–18843; 40 skills (words 100, name +0, depth 4): 63 tools declared (81 with none), their lines 12980 bytes, took 11865–13259; 40 skills (words 100, name +30, depth 0): 63 tools declared (81 with none), their lines 12820 bytes, took 11865–13259; beside 376 tools of 60 characters: 0 planted whole, 40 by name alone",
       "at": "2026-11-28"
+    },
+    "acp.mcpCapabilities": {
+      "value": null,
+      "probe": "init",
+      "at": "2026-12-01"
+    },
+    "instructions.readAbove": {
+      "value": [],
+      "probe": "walkup",
+      "seen": "2 requests to its model; no marker of the folder above its session's reached it",
+      "at": "2026-12-01"
     }
   }
 }

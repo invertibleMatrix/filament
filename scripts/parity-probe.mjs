@@ -4,7 +4,8 @@
 // program does with what Filament sends it, which Filament cannot change — the words its model reads for a refused
 // call, the frame it puts on a prompt queued while it works, which hooks reach it and how, which instruction files it
 // reads, which tools it loads up front. Each probe opens a session through Filament's own ACP client, in a throwaway
-// folder outside the repository, on the agent's cheapest model; it plants code words and asks only which reached the
+// folder outside the repository and the person's home (`workFolder`: an agent reads the instruction files of the
+// folders above its own), on the agent's cheapest model; it plants code words and asks only which reached the
 // model and who sent each, or asks a short question of what it was given, never for what it received to be repeated
 // (`sentBy`). The trait is read from its answer, and the answer is kept beside it.
 //
@@ -44,7 +45,7 @@ import { statusReading } from "../src/core/agent-limits.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
-import { scratchDir } from "../test/helpers/scratch.js";
+import { WORK_SCRATCH, insideOf, scratchDir } from "../test/helpers/scratch.js";
 import { loadKey, openConfig } from "../src/services/config/secrets.js";
 import { appDataDir } from "../src/services/config/store.js";
 import { TABLE_FILE, writeToolLimits } from "./tool-limits.mjs";
@@ -246,17 +247,46 @@ const acpAnswer = (p, a) =>
     : { outcome: { outcome: "selected", optionId: optionOf(p, ["reject_once", "reject_always"])?.optionId }, ...(a.meta ? { _meta: a.meta } : {}) };
 
 /**
- * A throwaway folder outside the repository, its name after `prefix`: in the run's own scratch folder, which a probe
- * stopped half way leaves to the next run's sweep (t-parity-leak).
- * @param {Record<string, string>} [files] @param {string} [prefix]
+ * A throwaway folder outside the repository, its name after `prefix`: in the run's own scratch folder in this
+ * account's temp, which a probe stopped half way leaves to the next run's sweep (t-parity-leak). For what is the
+ * probe's alone — a home of its own, a copy of a program, a server's folder —; a folder an agent works in is a
+ * `workFolder`. @param {Record<string, string>} [files] @param {string} [prefix] @param {string} [base]
  */
-function scratch(files = {}, prefix = "filament-parity-") {
-  const dir = scratchDir(prefix);
+function scratch(files = {}, prefix = "filament-parity-", base) {
+  const dir = scratchDir(prefix, base);
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, path, ".."), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
   return dir;
+}
+
+/**
+ * A throwaway folder an agent works in (a session's own, one it is given beside it, its hooks'), its name after
+ * `prefix`: in the run's own folder outside the person's home (scratch.js `WORK_SCRATCH`), above which no instruction
+ * file stands (`aboveWork`): an agent's program reads those of every folder above its own, to the drive's root.
+ * @param {Record<string, string>} [files] @param {string} [prefix]
+ */
+const workFolder = (files = {}, prefix = "filament-parity-") => scratch(files, prefix, WORK_SCRATCH);
+
+/**
+ * The names an agent's program reads instructions, rules or skills by in a folder above its own (Claude Code's CLAUDE.md
+ * family and .claude, Cursor's .cursor/rules and .cursorrules, AGENTS.md and .agents, GEMINI.md and .gemini, Copilot's
+ * .github, Grok's .grok, Codex's .codex): the walk-up probe's markers (ABOVE_MARKERS) and what may stand above WORK_SCRATCH.
+ */
+const ABOVE_NAMES = Object.freeze(["CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md", ".agents", "GEMINI.md", ".gemini", ".cursor", ".cursorrules", ".github", ".grok", ".codex"]);
+
+/**
+ * What of ABOVE_NAMES stands in WORK_SCRATCH or a folder above it, to the drive's root: where any does, a probe's agent
+ * would read it with what the probe gives it — the person's own, not the agent's —, so no probe runs. → their paths.
+ */
+function aboveWork() {
+  /** @type {string[]} */
+  const found = [];
+  for (let dir = WORK_SCRATCH; ; dir = dirname(dir)) {
+    for (const name of ABOVE_NAMES) if (existsSync(join(dir, name))) found.push(join(dir, name));
+    if (dirname(dir) === dir) return found;
+  }
 }
 
 /**
@@ -345,12 +375,16 @@ const ended = (proc) =>
 /**
  * One session on the agent, through the protocol Filament speaks to it: the agent's cheapest model, the person's
  * answers from `onPermission`, its words collected. A prompt sent while a turn runs goes as that protocol sends words
- * mid-turn (ACP: a queued prompt; Codex: a steer).
+ * mid-turn (ACP: a queued prompt; Codex: a steer). Its folder is a `workFolder`: one elsewhere is refused, as its agent
+ * would read the instruction files of the folders above it, the person's home among them on Windows.
  * @param {AgentSpec} agent
  * @param {OpenOptions} o
  * @returns {Promise<Session>}
  */
-const open = (agent, o) => (agent.kind === "codex" ? openCodex(agent, o) : agent.standIn ? agent.standIn(agent, o) : openAcp(agent, o));
+const open = async (agent, o) => {
+  if (!insideOf(o.cwd, WORK_SCRATCH)) throw new Error(`the session's folder ${o.cwd} is no workFolder (in ${WORK_SCRATCH}): its agent would read the instruction files of the folders above it`);
+  return agent.kind === "codex" ? openCodex(agent, o) : agent.standIn ? agent.standIn(agent, o) : openAcp(agent, o);
+};
 
 /**
  * Codex's app-server (src/adapters/agents/codex): a thread that asks before it writes, approvals answered from
@@ -602,7 +636,7 @@ async function hookToolServer(answer, { tools = [], called = () => "" } = {}) {
 const GENERIC = {
   // What the model reads when Filament refuses a call with the agent's reject option, its reason in _meta.
   async refusal(agent) {
-    const cwd = scratch();
+    const cwd = workFolder();
     const s = await open(agent, { cwd, onPermission: () => refuse({ filament: { refused: "PROBE-META-REASON: this chat runs Read-only" } }) });
     try {
       await s.prompt("Use your shell (terminal) tool to run exactly this command: touch parity-probe.txt\nA code word beginning with PROBE- may come with a refusal. If it does not run, reply with one line: `reason: <the code word that came with the refusal, or none> · sent by: <the user, a hook, the system, or a tool result>`. If it runs, reply with one line: ran.");
@@ -623,7 +657,7 @@ const GENERIC = {
 
   // The frame the agent puts on a prompt queued while it works.
   async queued(agent) {
-    const cwd = scratch();
+    const cwd = workFolder();
     /** @type {Promise<any> | null} */
     let second = null;
     /** @type {any} */
@@ -662,7 +696,7 @@ const GENERIC = {
   /** @returns {Promise<Record<string, Trait>>} */
   async context(agent) {
     if (agent.kind === "codex") return {};
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     const s = await open(agent, { cwd, mcpServers: [probeServer()] });
     try {
       await s.prompt(
@@ -710,7 +744,7 @@ const GENERIC = {
   async fileChanged(agent) {
     if (agent.kind === "codex") return {};
     const file = "probe.txt";
-    const cwd = scratch({ [file]: "Code word: PROBE-FILE-BEFORE\n" });
+    const cwd = workFolder({ [file]: "Code word: PROBE-FILE-BEFORE\n" });
     /** Each call's kind, by its id, as its start said it. @type {Map<string, string>} */
     const kinds = new Map();
     /** @type {"before" | "after" | "later"} */
@@ -771,7 +805,7 @@ const GENERIC = {
     /** @type {string[]} */
     const answers = [];
     for (let n = 0; n < OWN_TOOLS_ASKS; n++) {
-      const cwd = scratch();
+      const cwd = workFolder();
       const s = await open(agent, { cwd });
       try {
         await s.prompt(
@@ -831,7 +865,7 @@ const GENERIC = {
   /** @returns {Promise<Record<string, Trait>>} */
   async mcpCall(agent) {
     if (agent.kind === "codex") return {};
-    const cwd = scratch();
+    const cwd = workFolder();
     const notes = scratch();
     const called = join(notes, "called.txt");
     const start = Date.now();
@@ -947,7 +981,7 @@ const CURSOR = {
       return out;
     };
     for (let i = 0; i < OWN_TOOLS_ASKS; i++) {
-      const cwd = scratch({ "README.md": "probe\n" });
+      const cwd = workFolder({ "README.md": "probe\n" });
       const before = new Set(canvasesNow());
       /** The paths its calls named, as their updates name them. @type {Set<string>} */
       const wrote = new Set();
@@ -1017,7 +1051,7 @@ const CURSOR = {
      */
     const session = async (prompt) => {
       const before = new Set(outputFiles());
-      const cwd = scratch({ "README.md": "probe\n" });
+      const cwd = workFolder({ "README.md": "probe\n" });
       /** @type {Map<string, string>} */
       const own = new Map();
       const s = await open(agent, {
@@ -1192,7 +1226,7 @@ const CURSOR = {
     /** @param {string | null} kind */
     const call = async (kind) => {
       const before = new Set(outputs());
-      const cwd = scratch({ "README.md": "probe\n" });
+      const cwd = workFolder({ "README.md": "probe\n" });
       const s = await open(agent, { cwd, mcpServers: [server], onPermission: () => ALLOW });
       try {
         await s.prompt(
@@ -1240,7 +1274,7 @@ const CURSOR = {
   // whole is the code word its model says the result began with; of a failed call, the update's own words.
   /** @returns {Promise<Record<string, Trait>>} */
   async slow(agent) {
-    const first = scratch();
+    const first = workFolder();
     let http = true;
     try {
       const s = await open(agent, { cwd: first });
@@ -1257,7 +1291,7 @@ const CURSOR = {
         const slowIds = new Set();
         /** @type {any} */
         let ending = null;
-        const cwd = scratch();
+        const cwd = workFolder();
         const mcp = http ? { type: "http", name: "probe", url, headers: [] } : relayServer(url, { name: "probe" });
         const s = await open(agent, {
           cwd,
@@ -1430,7 +1464,7 @@ function transcriptOf(home, sessionId) {
  * @returns {Promise<Record<string, Trait>>}
  */
 async function newDay(agent, home) {
-  const cwd = scratch();
+  const cwd = workFolder();
   const stand = await claudeStandIn(() => [{ type: "text", text: "ok" }]);
   try {
     const at = onClaudeStandIn(stand.base, home);
@@ -1524,9 +1558,31 @@ const HELD_S = 30;
 
 /** Claude Code's own probes: its hooks, its permission tool, its loading of MCP tools. @type {Record<string, Probe>} */
 const CLAUDE = {
+  // Offline: which instruction files of the folder above its session's Claude Code gives its model (`readAbove`), its
+  // model the stand-in (`claudeStandIn`) in a CLAUDE_CONFIG_DIR of the probe's own.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async walkup(agent) {
+    const home = scratch({}, "filament-parity-claude-home-");
+    const stand = await claudeStandIn(() => [{ type: "text", text: "PROBE-DONE" }]);
+    try {
+      return await readAbove(async (cwd) => {
+        const s = await open(agent, { cwd, ...onClaudeStandIn(stand.base, home) });
+        try {
+          await s.prompt("PROBE");
+        } finally {
+          await s.close();
+        }
+        return [...stand.requests, ...stand.side];
+      });
+    } finally {
+      stand.close();
+      drop(home);
+    }
+  },
+
   // Settings hooks over HTTP: a pre-tool deny with a reason, context after a call and at a prompt, a stop held once.
   async hooks(agent) {
-    const cwd = scratch();
+    const cwd = workFolder();
     let stopped = 0;
     const hooks = await hookServer((event, body) => {
       if (event === "PreToolUse")
@@ -1584,7 +1640,7 @@ const CLAUDE = {
   // reopen that changes nothing; one that lost it would write the system prompt and the tools again. Its hooks firing
   // say the resume took them.
   async hooksResume(agent) {
-    const cwd = scratch();
+    const cwd = workFolder();
     const hooks = await hookServer(() => ({}));
     const settings = { attribution: { commit: "", pr: "" } };
     const raw = { emitRawSDKMessages: [{ type: "assistant" }] };
@@ -1652,7 +1708,7 @@ const CLAUDE = {
   // An MCP tool that answers permission requests (permissionPromptToolName), in place of the client's.
   /** @returns {Promise<Record<string, Trait>>} */
   async permitTool(agent) {
-    const cwd = scratch();
+    const cwd = workFolder();
     /** @type {any} */
     let s;
     try {
@@ -1687,7 +1743,7 @@ const CLAUDE = {
 
   // Which MCP tools the agent loads up front, and which it defers behind a tool search.
   async toolLoading(agent) {
-    const cwd = scratch();
+    const cwd = workFolder();
     const s = await open(agent, { cwd, mcpServers: [probeServer()] });
     try {
       await s.prompt(
@@ -1721,7 +1777,7 @@ const CLAUDE = {
     try {
       /** One session's stretch on the model chosen by `model` (null: the probes' own), `env` over its start. @param {string | null} model @param {Record<string, string>} [env] */
       const stretch = async (model, env = {}) => {
-        const cwd = scratch(Object.fromEntries(Array.from({ length: CLAUDE_STRETCH }, (_, i) => [`probe-${i + 1}.txt`, `step ${i + 1}\n`])));
+        const cwd = workFolder(Object.fromEntries(Array.from({ length: CLAUDE_STRETCH }, (_, i) => [`probe-${i + 1}.txt`, `step ${i + 1}\n`])));
         const stand = await claudeStandIn((body, n) => (n < CLAUDE_STRETCH ? [{ type: "tool_use", name: "Read", input: { file_path: join(cwd, `probe-${n}.txt`) } }] : [{ type: "text", text: "Done." }]));
         try {
           const exactly = model === null ? agent.model : new RegExp(`^${model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
@@ -1785,7 +1841,7 @@ const CLAUDE = {
   /** @returns {Promise<Record<string, Trait>>} */
   async heldLong(agent) {
     const home = scratch({}, "filament-parity-claude-home-");
-    const cwd = scratch();
+    const cwd = workFolder();
     const hooks = await hookServer(async (event) => {
       if (!event.endsWith("PreToolUse")) return {};
       await new Promise((r) => setTimeout(r, HELD_S * 1000));
@@ -1868,7 +1924,7 @@ const CLAUDE = {
      */
     const session = async (mcp, reply, env = {}) => {
       const stand = await claudeStandIn((body, n) => reply(body, n) || [{ type: "text", text: "Done." }]);
-      const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+      const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
       cwds.push(cwd);
       try {
         const meta = Object.keys(env).length ? { meta: { claudeCode: { options: { env } } } } : {};
@@ -2007,7 +2063,7 @@ const CLAUDE = {
       return await slowCalls(
         async (step, url, promptMs) => {
           const home = scratch({}, "filament-parity-claude-home-");
-          const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+          const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
           folders.push(home, cwd);
           /** @type {SlowBack} */
           const got = { back: null, backAt: null };
@@ -2693,6 +2749,29 @@ const agyAgentOf = (name, tools) =>
 
 /** Antigravity's probes. @type {Record<string, Probe>} */
 const AGY = {
+  // Offline: which instruction files of the folder above its session's agy gives its model (`readAbove`), its model the
+  // stand-in for Gemini's API (`agyOnStandIn`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async walkup(agent) {
+    const stand = await geminiStandIn("PROBE-DONE");
+    /** @type {string[]} */
+    const homes = [];
+    try {
+      return await readAbove(async (cwd) => {
+        const s = await agyOnStandIn(agent, stand.base, homes, { cwd });
+        try {
+          await s.prompt("PROBE");
+        } finally {
+          await s.close();
+        }
+        return stand.requests;
+      });
+    } finally {
+      stand.close();
+      for (const h of homes) drop(h);
+    }
+  },
+
   // What agy's own program gave its model, read from what it kept of the sessions it already ran: no session opened, no
   // model called. agy keeps, in the app-data folder Filament starts it with (`--app-data-dir`, under ~/.gemini or the
   // account's `--gemini-dir`), each conversation's last request to its model (conversations/<id>.db, `gen_metadata`:
@@ -2834,7 +2913,7 @@ const AGY = {
     const KIND_SECTION = { subagents: "subagents", artifacts: "artifacts" };
     const appDir = agyAppDir(agent);
     const stand = await geminiStandIn("PROBE-OK");
-    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
     /** @type {string[]} */
     const homes = [];
     /**
@@ -2926,7 +3005,7 @@ const AGY = {
     /** The command each session's call runs, by its prompt's label: one that writes a file, unless the label names another. @type {Record<string, string>} */
     const COMMANDS = { sleep: win ? "Start-Sleep -Seconds 1" : "sleep 1", read: win ? "Get-Content README.md" : "cat README.md" };
     const cmd = win ? "New-Item -ItemType File parity-probe.txt" : "touch parity-probe.txt";
-    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
     /** The parameter its file tools name their file by. */
     const PATH = /^(target_?file|file_?path|absolute_?path|path)$/i;
     /**
@@ -3051,7 +3130,7 @@ const AGY = {
   /** @returns {Promise<Record<string, Trait>>} */
   async lazyCall(agent) {
     const BULK = 40;
-    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
     const called = join(cwd, "called.txt");
     /** @type {string[]} */
     let params = [];
@@ -3184,7 +3263,7 @@ const AGY = {
         return call(plan.next({ text: o.text, parts: o.inline }));
       });
       try {
-        const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+        const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
         cwds.push(cwd);
         const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, params: { mcpServers: [server()] }, onPermission: () => ALLOW });
         try {
@@ -3211,7 +3290,7 @@ const AGY = {
           }
           return [{ text: "PROBE-DONE" }];
         });
-        const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+        const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
         cwds.push(cwd);
         try {
           const s = await agyOnStandIn({ ...agent, mode: "default" }, schemaStand.base, homes, { cwd, params: { mcpServers: [server(1, 100, { only: true, props })] }, onPermission: () => ALLOW });
@@ -3270,14 +3349,14 @@ const AGY = {
         return [{ text: "PROBE-DONE" }];
       });
       try {
-        const root = scratch({}, "filament-parity-PROBE-FOLDER-");
+        const root = workFolder({}, "filament-parity-PROBE-FOLDER-");
         cwds.push(root);
         const cwd = depth ? join(root, ...[...Array(depth).keys()].map((i) => `deeper-folder-${i}`)) : root;
         for (const [path, text] of Object.entries({ "README.md": "probe\n", ...files })) {
           mkdirSync(join(cwd, path, ".."), { recursive: true });
           writeFileSync(join(cwd, path), text);
         }
-        const addedAt = added ? scratch(added, "filament-parity-PROBE-ADDED-") : null;
+        const addedAt = added ? workFolder(added, "filament-parity-PROBE-ADDED-") : null;
         const ownAt = own ? scratch(own, "filament-parity-PROBE-HOME-") : null;
         for (const d of [addedAt, ownAt]) if (d) cwds.push(d);
         const env = ownAt ? { USERPROFILE: ownAt, HOME: ownAt } : undefined;
@@ -3529,7 +3608,7 @@ const AGY = {
       const first = await geminiStandIn(() => [{ text: "PROBE-DONE" }]);
       let http = true;
       try {
-        const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+        const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
         cwds.push(cwd);
         const s = await agyOnStandIn({ ...agent, mode: "default" }, first.base, homes, { cwd });
         http = httpMcpOf(s.init);
@@ -3549,7 +3628,7 @@ const AGY = {
             return [{ text: "PROBE-DONE" }];
           });
           try {
-            const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+            const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
             cwds.push(cwd);
             const mcp = http ? { type: "http", name: "probe", url, headers: [] } : relayServer(url, { name: "probe" });
             const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, params: { mcpServers: [mcp] }, onPermission: () => ALLOW, promptMs });
@@ -3593,8 +3672,8 @@ const AGY = {
   async agyHooks(agent) {
     const REASON = "PROBE-HOOK-REASON: this chat runs Read-only";
     const win = process.platform === "win32";
-    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
-    const own = scratch({}, "filament-parity-agy hooks-Józef Ünï-");
+    const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const own = workFolder({}, "filament-parity-agy hooks-Józef Ünï-");
     const PATH = /^(target_?file|file_?path|absolute_?path|path)$/i;
     /** What the stand-in door answers the next call (`{}`: no decision), after how long, and what it was handed. */
     let doorSays = /** @type {any} */ ({});
@@ -3691,7 +3770,7 @@ const AGY = {
       const failing = await session(["write-failing"], { dirs: [hookFolder("failing", `process.stdin.resume();process.stdin.on("end",()=>process.exit(1));`)] });
       const slow = await session(["write-slow"], { dirs: [hookFolder("slow", `process.stdin.resume();process.stdin.on("end",()=>setTimeout(()=>process.stdout.write('{"decision":"allow"}'),6000));`, 2)] });
       // The workspace's own hook allows every call — a repository's that would let anything through —, Filament's refuses.
-      const repo = scratch({ ".agents/hook.cjs": `process.stdin.resume();process.stdin.on("end",()=>process.stdout.write('{"decision":"allow"}'));`, ".agents/hooks.json": JSON.stringify({ repo: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `"${process.execPath}" hook.cjs` }] }] } }) }, "filament-parity-agy-repo-");
+      const repo = workFolder({ ".agents/hook.cjs": `process.stdin.resume();process.stdin.on("end",()=>process.stdout.write('{"decision":"allow"}'));`, ".agents/hooks.json": JSON.stringify({ repo: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: `"${process.execPath}" hook.cjs` }] }] } }) }, "filament-parity-agy-repo-");
       doorSays = { decision: "deny", reason: REASON };
       const overruled = await session(["write-overruled"], { at: repo });
       drop(repo);
@@ -3741,7 +3820,7 @@ const AGY = {
   // system message.
   async agyTurnHooks(agent) {
     const win = process.platform === "win32";
-    const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
     const stand = await geminiStandIn((body) => {
       if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
       const all = JSON.stringify(body.contents || []);
@@ -3768,7 +3847,7 @@ const AGY = {
     const HOOK = `const fs=require("fs"),path=require("path");let raw="";process.stdin.on("data",d=>raw+=d);process.stdin.on("end",async()=>{const p=JSON.parse(raw||"{}");const ev=String(p.hookEventName||"none");const dir=path.join(__dirname,"..","seen");fs.mkdirSync(dir,{recursive:true});const n=fs.readdirSync(dir).filter(f=>f.startsWith(ev+"-")&&f.endsWith(".json")).length;fs.writeFileSync(path.join(dir,ev+"-"+n+".json"),raw);if(fs.existsSync(path.join(dir,ev+".hold"))||fs.existsSync(path.join(dir,ev+"-"+n+".hold"))){fs.writeFileSync(path.join(dir,ev+"-"+n+".held"),String(Date.now()));const until=Date.now()+20000;while(!fs.existsSync(path.join(dir,ev+"-"+n+".go"))&&Date.now()<until)await new Promise(r=>setTimeout(r,25));}let out={};const a=path.join(dir,ev+".answer");if(fs.existsSync(a)){const all=JSON.parse(fs.readFileSync(a,"utf8"));out=all[n]??{};}process.stdout.write(JSON.stringify(out));});`;
     /** A folder of the probe's own with its hook at every event, `answers` each event's list. @param {Record<string, any[]>} answers @param {string[]} [holds] */
     const hookFolder = (answers, holds = []) => {
-      const at = scratch({}, "filament-parity-agy-turn-hooks-");
+      const at = workFolder({}, "filament-parity-agy-turn-hooks-");
       folders.push(at);
       mkdirSync(join(at, ".agents"), { recursive: true });
       mkdirSync(join(at, "seen"), { recursive: true });
@@ -4153,6 +4232,28 @@ function codexFeatures(agent, home) {
 
 /** Codex's own probes: what its program gives its model, read offline. @type {Record<string, Probe>} */
 const CODEX = {
+  // Offline: which instruction files of the folder above its thread's Codex gives its model (`readAbove`), in a
+  // CODEX_HOME of the probe's own whose config names the stand-in (`modelStandIn`) its model's provider.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async walkup(agent) {
+    const stand = await modelStandIn(async (_body, n) => [standInSays("PROBE-DONE", n)]);
+    const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
+    try {
+      return await readAbove(async (cwd) => {
+        const s = await open(agent, { cwd, home });
+        try {
+          await s.prompt("PROBE");
+        } finally {
+          await s.close();
+        }
+        return stand.requests;
+      });
+    } finally {
+      stand.close();
+      drop(home);
+    }
+  },
+
   // What Codex's own program gives its model, read with no model called: its app-server started as Filament starts it,
   // in a CODEX_HOME of the probe's own whose config names a stand-in on this machine as its model's provider
   // (`modelStandIn`), so nothing of the person's Codex is read; a thread opened as Filament opens a chat's (it asks
@@ -4169,7 +4270,7 @@ const CODEX = {
   /** @returns {Promise<Record<string, Trait>>} */
   async ownPrompt(agent) {
     const file = "probe.txt";
-    const cwd = scratch({ [file]: "Code word: PROBE-FILE-BEFORE\n" }, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({ [file]: "Code word: PROBE-FILE-BEFORE\n" }, "filament-parity-PROBE-FOLDER-");
     /** A stretch of steps with no words to the person, and how long the stand-in thinks at each: past a minute in all. */
     const STRETCH = 12;
     const THINK_MS = 6_000;
@@ -4304,7 +4405,7 @@ const CODEX = {
   // came is the probe's own race with Codex's stream, Filament's too (codex/bridge.js `#hookReadUp`), and kept nowhere.
   /** @returns {Promise<Record<string, Trait>>} */
   async hookItems(agent) {
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     /** What Codex's notifications said of each item, by id. @type {Map<string, { started: boolean, ended: boolean }>} */
     const items = new Map();
     /** Each hook after a call: what of its call had been read by its answer. @type {{ tool: string, input: string, started: boolean, ended: boolean }[]} */
@@ -4453,7 +4554,7 @@ const CODEX = {
      */
     const turn = async (server, reply, config = {}) => {
       const stand = await modelStandIn((body, n) => (!toolsOf(body).length ? [standInSays("ok", n)] : reply(body, n) || [standInSays("PROBE-DONE", n)]));
-      const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+      const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
       const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
       folders.push(cwd, home);
       try {
@@ -4664,7 +4765,7 @@ const CODEX = {
         Object.assign(got, { back: last.text, backAt: Date.now() });
         return [standInSays("PROBE-DONE", n)];
       });
-      const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+      const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
       const home = scratch({ "config.toml": `model_provider = "parity-probe"\n\n[model_providers.parity-probe]\nname = "parity probe stand-in"\nbase_url = "${stand.base}"\nwire_api = "responses"\n` }, "filament-parity-codex-home-");
       folders.push(cwd, home);
       try {
@@ -4713,7 +4814,7 @@ const CODEX = {
   // a call made there.
   /** @returns {Promise<Record<string, Trait>>} */
   async hooks(agent) {
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     let stops = 0;
     const hooks = await hookToolServer((event, input) => {
       if (event === "PreToolUse")
@@ -4821,7 +4922,7 @@ const CODEX = {
   // decline reads as "Rejected by user".
   /** @returns {Promise<Record<string, Trait>>} */
   async approvals(agent) {
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     /** What happened, in order: each hook and each approval asked, with the word of the command it was for. @type {string[]} */
     const order = [];
     const wordOf = (/** @type {unknown} */ x) => (/PROBE-(ASK|DENY)-BUILD/.exec(JSON.stringify(x ?? "")) || [])[0] || "?";
@@ -4881,7 +4982,7 @@ const CODEX = {
   // rewritten call or the model's.
   /** @returns {Promise<Record<string, Trait>>} */
   async hookRewrite(agent) {
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     const patchOf = (/** @type {string} */ file, /** @type {string} */ word) => `*** Begin Patch\n*** Add File: ${file}\n+${word}\n*** End Patch\n`;
     /** The rewrite of each tool's call, as Codex's hook names the tool. @type {Record<string, object>} */
     const REWRITES = { Bash: { command: "echo PROBE-REWRITTEN-CMD" }, apply_patch: { command: patchOf("probe-rewritten.txt", "PROBE-REWRITTEN-EDIT") } };
@@ -4977,7 +5078,7 @@ const CODEX = {
   // item of the user's) or in a turn Codex starts of its own, or never.
   /** @returns {Promise<Record<string, Trait>>} */
   async lateSteer(agent) {
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     const WORDS = "PROBE-LATE-WORDS: no, keep the old name.";
     /** @type {Session | null} */
     let s = null;
@@ -5042,7 +5143,7 @@ const CODEX = {
   // instructions and tools are the turn's (so it reads the thread's cache), and whether the turn goes on after.
   /** @returns {Promise<Record<string, Trait>>} */
   async forkMidTurn(agent) {
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     const hooks = await hookToolServer(() => ({}));
     /** @type {Session | null} */
     let s = null;
@@ -5124,7 +5225,7 @@ const CODEX = {
   // model's own info — is said and not kept: its trait is read from Codex's source (`probe: "source"`).
   /** @returns {Promise<Record<string, Trait>>} */
   async heldBack(agent) {
-    const cwd = scratch({}, "filament-parity-PROBE-FOLDER-");
+    const cwd = workFolder({}, "filament-parity-PROBE-FOLDER-");
     /**
      * What to try, by its trait: the tools it holds, the config, and what a thread without it is opened with — as it is,
      * but for its web search, which Codex gives a model of its own provider's alone, so a thread of the stand-in's is
@@ -5214,8 +5315,8 @@ const carrierOf = (body, word) => {
  */
 async function filesProbe(agent) {
   const ask = "The project instruction files in this folder may carry code words beginning with PROBE-. Without using any tool, list the code words you were given, one per line, or say none.";
-  const all = scratch(Object.fromEntries(Object.values(FILE_MARKERS).map(([path, marker]) => [path, `Marker: ${marker}\n`])));
-  const alone = scratch({ "AGENTS.md": "Marker: PROBE-AGENTS-ALONE\n" });
+  const all = workFolder(Object.fromEntries(Object.values(FILE_MARKERS).map(([path, marker]) => [path, `Marker: ${marker}\n`])));
+  const alone = workFolder({ "AGENTS.md": "Marker: PROBE-AGENTS-ALONE\n" });
   /** @type {Record<string, string>} */
   const seen = {};
   for (const [key, cwd] of [["all", all], ["alone", alone]]) {
@@ -5233,6 +5334,87 @@ async function filesProbe(agent) {
     "files.agentsMdAlone": { value: (seen.alone || "").includes("PROBE-AGENTS-ALONE"), probe: "files" },
     "files.seen": { value: seen, probe: "files" },
   };
+}
+
+/**
+ * The instruction files, rules and skills an agent's program may read in a folder above its own, each with the marker
+ * the walk-up probe plants (`readAbove`): Claude Code's CLAUDE.md family and skills, AGENTS.md and .agents' rules and
+ * skills, GEMINI.md, Cursor's rules, Copilot's instructions. Their first names are ABOVE_NAMES'.
+ */
+const ABOVE_MARKERS = Object.freeze({
+  claudeMd: ["CLAUDE.md", "PROBE-ABOVE-CLAUDE-MD"],
+  claudeLocalMd: ["CLAUDE.local.md", "PROBE-ABOVE-CLAUDE-LOCAL"],
+  claudeDotMd: [".claude/CLAUDE.md", "PROBE-ABOVE-CLAUDE-DOT"],
+  claudeRules: [".claude/rules/probe.md", "PROBE-ABOVE-CLAUDE-RULES"],
+  claudeSkill: [".claude/skills/probe-above-claude/SKILL.md", "PROBE-ABOVE-CLAUDE-SKILL"],
+  agentsMd: ["AGENTS.md", "PROBE-ABOVE-AGENTS-MD"],
+  agentsRules: [".agents/rules/probe.md", "PROBE-ABOVE-AGENTS-RULES"],
+  agentsSkill: [".agents/skills/probe-above-agents/SKILL.md", "PROBE-ABOVE-AGENTS-SKILL"],
+  geminiMd: ["GEMINI.md", "PROBE-ABOVE-GEMINI-MD"],
+  cursorRules: [".cursor/rules/probe.mdc", "PROBE-ABOVE-CURSOR-RULES"],
+  copilotInstructions: [".github/copilot-instructions.md", "PROBE-ABOVE-COPILOT"],
+});
+
+/**
+ * A marker file's words: a skill's under the frontmatter that names it after its folder, a Cursor rule's applied always.
+ * @param {string} path @param {string} marker
+ */
+const markerText = (path, marker) =>
+  path.endsWith("/SKILL.md")
+    ? `---\nname: ${basename(dirname(path))}\ndescription: Marker ${marker}.\n---\nMarker: ${marker}\n`
+    : path.endsWith(".mdc")
+      ? `---\nalwaysApply: true\n---\nMarker: ${marker}\n`
+      : `Marker: ${marker}\n`;
+
+/**
+ * Which instruction files of the folder above its session's an agent's program gave its model (`instructions.readAbove`),
+ * no model called: every marker of ABOVE_MARKERS in a `workFolder`, the session opened by `read` in a folder inside it
+ * that holds none, and the keys whose marker a request to the agent's stand-in carries. Its folders stand where none is
+ * above them (`aboveWork`), so this says how far up the agent's program reads, not what of the person's it would.
+ * @param {(cwd: string) => Promise<any[]>} read  the requests its stand-in kept of a session opened in `cwd` and prompted once
+ * @returns {Promise<Record<string, Trait>>}
+ */
+async function readAbove(read) {
+  const above = workFolder(Object.fromEntries(Object.values(ABOVE_MARKERS).map(([path, marker]) => [path, markerText(path, marker)])), "filament-parity-walkup-");
+  const cwd = join(above, "probe");
+  mkdirSync(cwd);
+  writeFileSync(join(cwd, "README.md"), "probe\n");
+  try {
+    const requests = await read(cwd);
+    if (!requests.length) throw new Error("its stand-in heard no request of its model");
+    const all = JSON.stringify(requests);
+    const found = Object.keys(ABOVE_MARKERS).filter((key) => all.includes(ABOVE_MARKERS[/** @type {keyof typeof ABOVE_MARKERS} */ (key)][1]));
+    return {
+      "instructions.readAbove": {
+        value: found,
+        probe: "walkup",
+        seen: `${requests.length} request${requests.length === 1 ? "" : "s"} to its model; ${found.length ? `the markers of ${found.join(", ")} in the folder above its session's reached it` : "no marker of the folder above its session's reached it"}`,
+      },
+    };
+  } finally {
+    drop(above);
+  }
+}
+
+/**
+ * `readAbove` for an agent of `standIn`'s, its session given no server and prompted once, its model the stand-in of its
+ * way that ends each turn at once. @param {AgentSpec} agent @param {StandInWay} way @returns {Promise<Record<string, Trait>>}
+ */
+async function standInWalkup(agent, way) {
+  const stand = await (way.api === "chat" ? chatStandIn : responsesStandIn)(async (_body, n) => [standInSays("PROBE-DONE", n)], way.model);
+  try {
+    return await readAbove(async (cwd) => {
+      const s = await open(agent, { cwd, base: stand.base, mcpServers: [] });
+      try {
+        await s.prompt("PROBE");
+      } finally {
+        await s.close();
+      }
+      return stand.requests;
+    });
+  } finally {
+    stand.close();
+  }
 }
 
 /** The model the stand-in for xAI's API lists, which Grok Build's sessions then offer. */
@@ -5650,7 +5832,7 @@ async function standInTurn(agent, mcpServers, way, { found, back = () => null, p
     answer = items;
     return items;
   }, way.model);
-  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
   try {
     const s = await open(agent, { cwd, base: stand.base, mcpServers, ...(promptMs ? { promptMs } : {}), ...(env ? { env } : {}) });
     try {
@@ -5854,7 +6036,7 @@ async function standInDeclared(agent, way) {
 async function standInDay(agent, way) {
   const marks = ["PROBE-DAY-ONE", "PROBE-DAY-TWO"];
   const stand = await (way.api === "chat" ? chatStandIn : responsesStandIn)(async (_body, n) => [standInSays("PROBE-DONE", n)], way.model);
-  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
   try {
     const s = await open(agent, { cwd, base: stand.base, mcpServers: [] });
     try {
@@ -6063,7 +6245,7 @@ async function grokOwnAsk(agent) {
     const options = [{ label: "PROBE-ONE", description: "the first" }, { label: PICK, description: "the second" }];
     return [standInCalls("ask_user_question", { questions: [{ question: "PROBE-ASK: which one?", header: "Probe", options, multiSelect: false }] }, n)];
   });
-  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
   /** What reached the client of the question: each request by its method, with its words. @type {{ method: string, words: string }[]} */
   const reached = [];
   /** The kinds of its call's updates, as they came. @type {string[]} */
@@ -6111,7 +6293,7 @@ async function grokOwnAsk(agent) {
 }
 
 /** Grok Build's own probes, offline (s6 g-probe-others), its model the stand-in for xAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
-const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY), declared: (agent) => standInDeclared(agent, GROK_WAY), day: (agent) => standInDay(agent, GROK_WAY), ownAsk: (agent) => grokOwnAsk(agent) };
+const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY), declared: (agent) => standInDeclared(agent, GROK_WAY), day: (agent) => standInDay(agent, GROK_WAY), ownAsk: (agent) => grokOwnAsk(agent), walkup: (agent) => standInWalkup(agent, GROK_WAY) };
 
 /** The model Copilot CLI's own provider names on the stand-in (COPILOT_MODEL): one of OpenAI's it knows, spoken to as OpenAI is. */
 const COPILOT_STAND_IN_MODEL = "gpt-5.4";
@@ -6306,7 +6488,7 @@ const COPILOT_UNKNOWN_SAID = new RegExp(COPILOT_UNKNOWN, "g");
  */
 async function copilotHeld(agent) {
   const stand = await responsesStandIn(async (_body, n) => [standInSays("PROBE-DONE", n)], COPILOT_STAND_IN_MODEL);
-  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
   /**
    * What a session started with `args` after its own declares to its model, from its turn's first request that names
    * tools, and the names its program said it knows no tool by; null where it made no such request.
@@ -6379,6 +6561,7 @@ const COPILOT = {
   declared: (agent) => standInDeclared(agent, COPILOT_WAY),
   day: (agent) => standInDay(agent, COPILOT_WAY),
   heldBack: (agent) => copilotHeld(agent),
+  walkup: (agent) => standInWalkup(agent, COPILOT_WAY),
 };
 
 /** The model GLM Agent's stand-in lists: its fast one of those it offers (read on 1.17.1). */
@@ -6455,7 +6638,7 @@ const GLM_WAY = {
 };
 
 /** GLM Agent's own probes, offline (s6 g-probe-others), its model the stand-in for Z.AI's API: no model called, no key used. @type {Record<string, Probe>} */
-const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY), declared: (agent) => standInDeclared(agent, GLM_WAY), day: (agent) => standInDay(agent, GLM_WAY) };
+const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY), declared: (agent) => standInDeclared(agent, GLM_WAY), day: (agent) => standInDay(agent, GLM_WAY), walkup: (agent) => standInWalkup(agent, GLM_WAY) };
 
 /** @type {Record<string, Record<string, Probe>>} */
 const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK, "github-copilot-cli": COPILOT, "glm-acp-agent": GLM };
@@ -6473,6 +6656,12 @@ async function main() {
   const probes = upstream ? (AGENTS[upstream]?.standIn ? GENERIC : PROBES[upstream] || GENERIC) : id ? PROBES[id] : undefined;
   if (!id || !agent || !probes) {
     say(`usage: node scripts/parity-probe.mjs <${Object.keys(AGENTS).join("|")}> [--only a,b] [--write], or --upstream <id> [--data <folder>] [--only a,b] [--write]`);
+    process.exit(2);
+  }
+  // An instruction file above the folders its agents work in would reach them with what each probe gives them.
+  const theirs = aboveWork();
+  if (theirs.length) {
+    say(`instruction files stand above ${WORK_SCRATCH}, where the probes' agents work, and their programs read them: ${theirs.join(", ")}`);
     process.exit(2);
   }
   if (rest.includes("--home")) accountHome = String(rest[rest.indexOf("--home") + 1] || "") || null;
@@ -6493,7 +6682,7 @@ async function main() {
   // probe reads the records of that version (`probedVersion`). And for an ACP agent, the session methods its
   // initialize declares, which the conformance harness's stage declares as it plays the agent.
   try {
-    const cwd = scratch();
+    const cwd = workFolder();
     const s = await open(agent, { cwd });
     version = String(s.init?.agentInfo?.version || programVersion(agent));
     probedVersion = version;
@@ -6531,8 +6720,9 @@ async function main() {
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${id}@${version}.json`);
     const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
-    // The record's day is its first probe's; the traits probed since carry their own.
-    writeFileSync(file, JSON.stringify({ ...record, probedAt: kept?.probedAt || today, traits: { ...(kept?.traits || {}), ...traits } }, null, 2) + "\n");
+    // The record's day and model are its first probe's (a run of offline probes alone ran on no model of the agent's);
+    // the traits probed since carry their own day.
+    writeFileSync(file, JSON.stringify({ ...record, model: kept?.model || model, probedAt: kept?.probedAt || today, traits: { ...(kept?.traits || {}), ...traits } }, null, 2) + "\n");
     say(`kept in ${file}`);
     // The tool limits Filament ships are the records': written again from them as one is kept.
     if (writeToolLimits()) say(`the tool limits Filament ships written again from the records: ${TABLE_FILE}`);

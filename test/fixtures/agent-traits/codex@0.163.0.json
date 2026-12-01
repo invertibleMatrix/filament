@@ -813,6 +813,12 @@
       "probe": "limits",
       "seen": "the long result (200000 characters), 100000 tokens: tool_output_token_limit: 40103 back, its marks 0,2000,5000,8000,10000,16000,180000,199900, \"Warning: truncated output (original token count: 50000)\\nTotal output lines: 1\\n\\nP\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; the tool's output_token_limit: 40103 back, its marks 0,2000,5000,8000,10000,16000,180000,199900, \"Warning: truncated output (original token count: 50000)\\nTotal output lines: 1\\n\\nP\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; exec's max_output_tokens: 47976 back, its marks 0,2000,5000,8000,10000,16000,20000,180000,199900, \"PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler.\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; both of those: 200000 back, its marks 0,2000,5000,8000,10000,16000,20000,25000,30000,40000,50000,60000,80000,100000,100100,120000,150000,180000,199900, \"PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler.\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"; exec's and the tool's: 47976 back, its marks 0,2000,5000,8000,10000,16000,20000,180000,199900, \"PROBE-RESULT-AT-0 Parity probe filler. Parity probe filler. Parity probe filler.\" … \"00 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f\"",
       "at": "2026-11-28"
+    },
+    "instructions.readAbove": {
+      "value": [],
+      "probe": "walkup",
+      "seen": "1 request to its model; no marker of the folder above its session's reached it",
+      "at": "2026-12-01"
     }
   }
 }

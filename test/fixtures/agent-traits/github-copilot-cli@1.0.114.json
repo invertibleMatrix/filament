@@ -461,6 +461,12 @@
       "probe": "heldBack",
       "seen": "with --excluded-tools=read_powershell,stop_powershell,list_powershell: none of them declared; its powershell still takes mode sync or async and its words still name read_powershell",
       "at": "2026-12-01"
+    },
+    "instructions.readAbove": {
+      "value": [],
+      "probe": "walkup",
+      "seen": "1 request to its model; no marker of the folder above its session's reached it",
+      "at": "2026-12-01"
     }
   }
 }
