@@ -25,9 +25,10 @@ each conversation: its archive is the transcript, and every request is built fro
 - **New chat** at the top. **Now**: **Needs you** (asks, cards, errors, failed agents), **Working** (each running chat,
   its round, its agents), **Done** (the newest three, **Earlier**, **Clear**). Alt+N opens the first that needs you.
   Rows only open things: nothing in the bar answers or sends. A row wears its maker's mark on a tile in the maker's
-  colour; each agent at work for the chat has its own small turning mark on a line under it. Now's head folds it (kept
-  across reloads): folded, it says how many need you and every chat stays in its project with its mark. With nothing
-  running or waiting it is one line ("Nothing running · 2 finished today").
+  colour; each agent at work for the chat has its own small turning mark on a line under it. A chat and its threads
+  are one group: its threads one step in under its row, the group under the highest of them, counted once. Now's head
+  folds it (kept across reloads): folded, it says how many need you and every chat stays in its project with its mark.
+  With nothing running or waiting it is one line ("Nothing running · 2 finished today").
 - **Pinned**, then **Projects** (the **+** adds one; the filter groups by project or time: *Now on top*, *Show
   archived*, *Rounds and agents*). A chat's row leads with the mark of the maker whose model answered it (no known
   model: the chat glyph; a maker with no mark: its first letter in a frame). A ring turns round it while a turn runs;

@@ -3359,7 +3359,11 @@ while they work on stays here, *finished · 2 agents, 1 team at work* — or, wh
 commands to wake it, *waiting for 2 agents*, its age counted from the turn that began its work (see *A chat's time in
 Now* under background commands); each line goes as its agent or team finishes. One
 of yours that asks you leaves the lines for a row of its own under Needs you until you answer it, and so does a team
-on the side whose lead asks you (*BugHunters team · for Fix the login bug*). **Done**: what finished since you looked; the newest
+on the side whose lead asks you (*BugHunters team · for Fix the login bug*). A chat and the threads its agent started
+are one group: the chat's row first (*3 threads working*), each thread a line one step in under it, and each thread's
+agents at work one step further. The group stands under the highest of them — Needs you, then Working, then Done —, a
+thread that needs you has its words in orange, and the group comes into Now and goes home as one; Now's count counts it
+once. **Done**: what finished since you looked; the newest
 three show, the rest fold under **Earlier**, and **Clear** marks them seen. A row only opens what it names: the chat,
 the thread, or the chat whose card asks. Nothing in the bar answers, starts or sends. When nothing runs and nothing
 waits, Now folds to one line ("Nothing running · 2 finished today"). **Alt+N** opens the first thing that needs you.

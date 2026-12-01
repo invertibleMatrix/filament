@@ -507,7 +507,20 @@ export function createSidebar(host, cb, rail = null) {
     return (state.sessions || []).some((x) => x.id === chain) ? null : cb.besideChat?.(chain) || besideNamed(sideChats, chain);
   }
 
-  /** A chat as Now names it: its title, its project, its newest activity. @param {string} chain */
+  /** The whole list's threads by the chat whose agent started them (`threadOf`), as last indexed, and the list they are of. */
+  let threadsIndexed = { of: /** @type {Map<string, any> | null} */ (null), by: /** @type {Map<string, string[]>} */ (new Map()) };
+  /** The chats a chat's agent started as threads, as the list last read whole links them: Now's groups. @param {string} chain */
+  const threadsStarted = (chain) => {
+    if (threadsIndexed.of !== listedWhole) {
+      /** @type {Map<string, string[]>} */
+      const by = new Map();
+      for (const s of listedWhole.values()) if (s.threadOf) by.set(String(s.threadOf), [...(by.get(String(s.threadOf)) || []), String(s.id)]);
+      threadsIndexed = { of: listedWhole, by };
+    }
+    return threadsIndexed.by.get(chain) || [];
+  };
+
+  /** A chat as Now names it: its title, its project, its newest activity, and the threads it is of and started. @param {string} chain */
   function chatFacts(chain) {
     // While a search or the Archived view lists others, a chat at work stands in Now as the whole list last named it.
     const s = (state.sessions || []).find((x) => x.id === chain) || listedWhole.get(chain) || null;
@@ -532,7 +545,9 @@ export function createSidebar(host, cb, rail = null) {
     const from = fromAgentsWords(s);
     // What its newest turn ran on, as its row under Projects has it: a chat no list names yet, the model it names.
     const ranOn = s?.ranOn || (c?.model ? { model: String(c.model) } : null);
-    return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn };
+    // Its lead and its threads (core/threads.js), as the list nests them under Projects: Now draws them as one group.
+    return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn,
+      ...(s?.threadOf ? { threadOf: String(s.threadOf) } : {}), threads: threadsStarted(chain) };
   }
 
   /** A row of Now opened: its chat, and a thread's thread in Sub Agents. @param {import("./lib/now.js").NowRow} r */
@@ -2801,8 +2816,8 @@ export function createSidebar(host, cb, rail = null) {
    */
   function cycleChat(dir) {
     // Another machine's chats too, in Now and under Projects, shown in place as they come — not its threads' rows, nor
-    // one whose machine does not answer.
-    const inNow = [...now.el.querySelectorAll('.now-row[data-chain], .now-row.is-there[data-key*="/chat:"]:not(.is-away)')];
+    // one whose machine does not answer —, and a lead's thread chats in its group.
+    const inNow = [...now.el.querySelectorAll('.now-row[data-chain], .now-thread[data-chain], .now-row.is-there[data-key*="/chat:"]:not(.is-away)')];
     const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away)")];
     const rows = nowOnTop ? [...inNow, ...inList] : [...inList, ...inNow];
     if (!rows.length) return;

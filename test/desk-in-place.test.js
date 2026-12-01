@@ -384,6 +384,6 @@ test("sidebar.js: its rows of another machine's open through the page's guest; t
   assert.equal(bar.split("const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;").length - 1, 2, "its chats' rows and its side rows");
   assert.ok(!bar.includes("filamentApp?.openOn?.(c.machine.id"), "no row opens past the guest");
   // Ctrl+Shift+[ and ] step through another machine's rows too, in Now and under Projects, from the one shown in place.
-  assert.ok(bar.includes(`const inNow = [...now.el.querySelectorAll('.now-row[data-chain], .now-row.is-there[data-key*="/chat:"]:not(.is-away)')];`));
+  assert.ok(bar.includes(`const inNow = [...now.el.querySelectorAll('.now-row[data-chain], .now-thread[data-chain], .now-row.is-there[data-key*="/chat:"]:not(.is-away)')];`));
   assert.ok(bar.includes('const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away)")];'));
 });

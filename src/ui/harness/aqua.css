@@ -1375,6 +1375,8 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
 .now-where { font-size: 11.5px; color: var(--aq-label-3); }
 .now-apart, .row-apart { font-size: 10.5px; }
 .now-under { font-size: 12.5px; color: var(--aq-label-2); }
+.now-under.now-thread { font-size: 13px; color: var(--aq-label); }
+.now-under.is-current { background: var(--aq-control-press); }
 .row-two { color: var(--aq-label-3); }
 .row-two.needs { color: var(--aq-needs-text); }
 .lb-foot { border-top-color: var(--aq-hairline); }

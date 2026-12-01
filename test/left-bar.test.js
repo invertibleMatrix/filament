@@ -536,7 +536,8 @@ describe("Now: your own agents and the teams on the side, under the chat they wo
   test("a team's name as a line says it, never twice; the line marks yours between the name and the age, and a team's opens its chat", () => {
     assert.deepEqual([teamLine("Bug Hunter"), teamLine("Bug Squad team"), teamLine("  ")], ["Bug Hunter team", "Bug Squad team", "A team"]);
     const list = src("now-list.js");
-    assert.match(list, /mk\("span", \{ class: "now-under-name" \}, u\.name\),\n\s*\/\/[^\n]*\n\s*u\.yours \? mk\("span", \{ class: "now-under-tag" \}, "yours"\) : null,\n\s*mk\("span", \{ class: "now-age" \}/);
+    // Its age's slot says what an agent of a lead's thread asks, where one does (`withThreads`).
+    assert.match(list, /mk\("span", \{ class: "now-under-name" \}, u\.name\),\n\s*\/\/[^\n]*\n\s*u\.yours \? mk\("span", \{ class: "now-under-tag" \}, "yours"\) : null,\n\s*u\.fact \? mk\("span", \{ class: `now-fact[^\n]*\) : mk\("span", \{ class: "now-age" \}/);
     assert.match(list, /o\.onOpen\(\{ \.\.\.r, key: u\.key, chain: u\.chain \|\| r\.chain, thread: u\.thread, title: u\.name, under: \[\] \}\)/);
     assert.match(list, /u\.yours \? " — you started it" : ""/);
     const bar = src("sidebar.js");

@@ -914,6 +914,17 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 /* An agent you started, among the lines under its chat: the Projects list's "side" tag, in its word. */
 .now-under-tag { flex: none; padding: 0 5px; border-radius: 4px; font-size: var(--text-ui-2xs); font-weight: 600; line-height: 16px;
   background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); color: color-mix(in oklab, var(--color-sys-blue-text) 72%, var(--color-foreground)); }
+/* What a line under a row asks or where it failed, in place of its age: cut before the name is. */
+.now-under > .now-fact { flex: none; max-width: 45%; }
+/* A lead's threads in its group (the owner's design of 11-30, screen 8): one step in under its row, joined by a thin
+   line, the chat open marked; a thread's agents one step further. */
+.now-threads { position: relative; }
+.now-threads::before { content: ""; position: absolute; left: 19px; top: -2px; bottom: 13px; border-left: 1px solid var(--color-border-hover); }
+.now-under.now-thread { position: relative; font-size: var(--text-ui-caption); color: var(--color-foreground); }
+.now-under.now-thread::before { content: ""; position: absolute; left: 19px; top: 50%; width: 12px; border-top: 1px solid var(--color-border-hover); }
+.now-under.is-current { background: var(--color-selected); }
+.now-under.is-current .mk { color: var(--color-foreground); }
+.now-under.is-sub { height: 24px; padding-left: 60px; }
 /* Another machine's waiting ask, under its row in Needs you, answered here (desk-inbox.js). */
 .desk-ask { display: grid; gap: 6px; min-width: 0; margin: 0 8px 6px 37px; padding: 8px 9px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); }
 .desk-ask.is-busy { opacity: .65; }

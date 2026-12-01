@@ -54,12 +54,14 @@ import { onKey, runOn, subagentOn } from "./makers.js";
  * place holds not on main yet (labels.js `apartMark`), its mark. `from`: whose agents started its chat here, where another
  * machine's did (labels.js `fromAgentsWords`), as its row under Projects says it. `ranOn`: what the chat's or the
  * agent's newest turn ran on, whose maker's tile the row wears in place of its `icon` (lib/makers.js) — null for a row
- * about no chat's model (a flow's ask, a Space's button).
+ * about no chat's model (a flow's ask, a Space's button). `agent`: a sub-agent's row's (`thread`), its name alone.
+ * `threads`: a lead's row in its group (`withThreads`): the chats its agent started as threads (core/threads.js), each its
+ * chat's own row, in the order they stand.
  * @typedef {{ key: string, chain: string, thread: string | null, group: "needs" | "works" | "done", title: string,
  *   project: string, fact: string, tone: "asks" | "error" | "", icon: string, tile: "needs" | "model" | "agent" | "lead" | "done",
  *   model: string, at: number, under: NowLine[], team: string, step: string, stay?: boolean,
  *   due?: import("./come-back.js").ComeBack, space?: { project: string, name: string }, where?: PlaceWords | null,
- *   apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null }} NowRow
+ *   apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null, agent?: string, threads?: NowRow[] }} NowRow
  */
 /** @typedef {import("./makers.js").RanOn} RanOn */
 /**
@@ -75,8 +77,10 @@ import { onKey, runOn, subagentOn } from "./makers.js";
 /**
  * A line under a chat's row: an agent's thread (`thread`), or a team on the side, whose own chat it opens (`chain`,
  * `thread` null). `yours`: an agent you started, which the line marks. `ranOn`: an agent's, what it runs on, its maker's
- * mark leading the line; `waits`: a worker that finished, its change waiting for its lead.
- * @typedef {{ key: string, thread: string | null, name: string, at: number, yours?: boolean, chain?: string, ranOn?: RanOn, waits?: boolean }} NowLine
+ * mark leading the line; `waits`: a worker that finished, its change waiting for its lead. `fact`, `tone`: under a thread
+ * in its lead's group, an agent of the thread's that asks you or failed, in its row's words and tone.
+ * @typedef {{ key: string, thread: string | null, name: string, at: number, yours?: boolean, chain?: string, ranOn?: RanOn, waits?: boolean,
+ *   fact?: string, tone?: "asks" | "error" | "" }} NowLine
  */
 /**
  * A chat's work stretch while it goes on, as the server says it (sessions/stretch.js): its start, and between its turns
@@ -270,8 +274,10 @@ export async function readInTurns(items, read, n) {
 /**
  * A chat as Now names it: its title, its project, where it works beside it and what that place holds not on main yet
  * (`NowRow`'s `where` and `apart`), whose agents started it where another machine's did (`from`), its newest activity,
- * and what its newest turn ran on (`ranOn`).
- * @typedef {{ title: string, project: string, when: number, unread: boolean, where?: PlaceWords | null, apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null }} ChatFacts
+ * and what its newest turn ran on (`ranOn`). `threadOf`: the chat whose agent started it as a thread (core/threads.js);
+ * `threads`: the chats its own agent started so, as the chats' list links them (labels.js `threadsNested`).
+ * @typedef {{ title: string, project: string, when: number, unread: boolean, where?: PlaceWords | null, apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null,
+ *   threadOf?: string, threads?: readonly string[] }} ChatFacts
  */
 
 /**
@@ -354,7 +360,7 @@ export function nowRows(o) {
     /** A thread's row under Needs you. @param {any} r */
     const needsRow = (r) => {
       const w = sideRow(r, o.now);
-      return row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: w.fact, tone: "asks", tile: "needs", at: askedAt(r) });
+      return row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, agent: w.name, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: w.fact, tone: "asks", tile: "needs", at: askedAt(r) });
     };
     for (const r of list) {
       if (isGuest(r)) continue;
@@ -370,7 +376,7 @@ export function nowRows(o) {
       const failed = agentFailure(r);
       if (failed && !o.seen?.(r)) {
         const w = sideRow(r, o.now);
-        needs.push(row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: failed, tone: "error", tile: "agent", at: Number(r.exchanges?.at(-1)?.endedAt) || Number(r.startedAt) || 0 }));
+        needs.push(row(chain, { key: `thread:${r.id}`, thread: String(r.id), title: `${w.name} · for ${facts(chain).title}`, agent: w.name, icon: rowIcon(r), model: String(r.model || ""), ranOn: subagentOn(r), group: "needs", fact: failed, tone: "error", tile: "agent", at: Number(r.exchanges?.at(-1)?.endedAt) || Number(r.startedAt) || 0 }));
       }
       if (!needsYou(r) || !(mine || r.team)) continue;
       if (leads.has(String(r.id))) crew.waits.push(r);
@@ -738,8 +744,137 @@ export function stayRow(chain, since, o) {
   return { key: `chat:${chain}`, chain, thread: null, group: working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", fact, tone: failed ? "error" : "", icon: working ? "messageSquare" : failed ? "circleAlert" : "check", tile: working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true, ranOn: facts.ranOn || null };
 }
 
+/** Now's groups, highest first (the owner's design of 11-30, "Left bar, limits and threads": Needs you > Working > Done). */
+const RANKED = /** @type {const} */ (["needs", "works", "done"]);
+/** A row's place among them. @param {NowRow} r */
+const rankOf = (r) => RANKED.indexOf(r.group);
+
+/**
+ * The chat at the head of a chat's group in Now: the chat whose agent started it as a thread (`ChatFacts`' `threadOf`),
+ * and so up while Now knows each, as the chats' list nests them (labels.js `threadsNested`); itself for a chat that is
+ * no thread, or one whose links loop.
+ * @param {string} chain @param {(chain: string) => ChatFacts | null} chats
+ */
+export function leadOf(chain, chats) {
+  const seen = new Set([chain]);
+  let at = chain;
+  for (let up = chats(chain)?.threadOf || ""; up; ) {
+    const f = chats(up);
+    if (!f) break;
+    if (seen.has(up)) return chain;
+    seen.add(up);
+    at = up;
+    up = f.threadOf || "";
+  }
+  return at;
+}
+
+/**
+ * The threads in a lead's group (`leadOf`): those its agent started, and theirs in turn, that Now knows, each before its
+ * own.
+ * @param {string} lead @param {(chain: string) => ChatFacts | null} chats @returns {string[]}
+ */
+export function threadsLed(lead, chats) {
+  /** @type {string[]} */
+  const out = [];
+  const seen = new Set([lead]);
+  /** @param {string} chain */
+  const walk = (chain) => {
+    for (const t of chats(chain)?.threads || []) {
+      if (seen.has(t)) continue;
+      seen.add(t);
+      if (!chats(t) || leadOf(t, chats) !== lead) continue;
+      out.push(t);
+      walk(t);
+    }
+  };
+  walk(lead);
+  return out;
+}
+
+/** An agent's row of a thread's (`thread`) as a line under the thread in its lead's group, in its row's words. @param {NowRow} r @returns {NowLine} */
+const agentLine = (r) => ({ key: r.key, thread: r.thread, name: r.agent || r.title, at: r.at, ...(r.ranOn ? { ranOn: r.ranOn } : {}), fact: r.fact, tone: r.tone });
+
+/** When a row stands among its group's rows, newest first: a lead's group at its newest, the lead or a thread. @param {NowRow} r */
+export const groupAt = (r) => Math.max(r.at, ...(r.threads || []).map((t) => t.at));
+
+/**
+ * Now's rows with each lead and its threads one group (the owner's design of 11-30, "Left bar, limits and threads",
+ * screen 8): the lead's row, its threads in it (`threads`) — each its chat's own row, its agents at work under it, then
+ * its agents' that ask you or failed, in their rows' words (`NowLine`'s `fact`) —, those that need you first, then those
+ * at work, then the rest, newest first. The group stands under the highest of its rows — Needs you, Working, Done — at
+ * its newest (`groupAt`); a lead or a thread with nothing going of its own is a row `made` for it, which puts the group
+ * nowhere. A thread is never a row of its own; a lead's own agents' rows and its flows' stand as they did. The lead's
+ * line counts its threads first: "3 threads working" where every one works.
+ * @param {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} g
+ * @param {{ chats: (chain: string) => ChatFacts | null, made: (chain: string) => NowRow }} o
+ * @returns {{ needs: NowRow[], works: NowRow[], done: NowRow[] }}
+ */
+export function withThreads(g, o) {
+  const all = [...g.needs, ...g.works, ...g.done];
+  /** @type {Map<string, string>} */
+  const leads = new Map();
+  /** @param {string} chain */
+  const lead = (chain) => {
+    let l = leads.get(chain);
+    if (l === undefined) leads.set(chain, (l = leadOf(chain, o.chats)));
+    return l;
+  };
+  /** Whether a row is its group's: a thread's any, a lead's its chat's own. @param {NowRow} r @param {string} l */
+  const ofGroup = (r, l) => r.chain !== l || r.key === `chat:${l}`;
+  // The groups Now holds: a thread's row brings its lead's, a lead's own row its threads.
+  /** @type {Map<string, Set<string>>} */
+  const groups = new Map();
+  for (const r of all) {
+    if (!r.chain || r.space) continue;
+    const l = lead(r.chain);
+    if (!ofGroup(r, l)) continue;
+    let members = groups.get(l);
+    if (!members) groups.set(l, (members = new Set(threadsLed(l, o.chats))));
+    if (r.chain !== l) members.add(r.chain);
+  }
+  for (const [l, members] of groups) if (!members.size) groups.delete(l);
+  if (!groups.size) return g;
+  /** Each chat's rows in a group. @type {Map<string, NowRow[]>} */
+  const rowsOf = new Map();
+  /** @type {Set<NowRow>} */
+  const taken = new Set();
+  for (const r of all) {
+    if (!r.chain || r.space || !groups.has(lead(r.chain)) || !ofGroup(r, lead(r.chain))) continue;
+    rowsOf.set(r.chain, [...(rowsOf.get(r.chain) || []), r]);
+    taken.add(r);
+  }
+  /** @type {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} */
+  const out = { needs: g.needs.filter((r) => !taken.has(r)), works: g.works.filter((r) => !taken.has(r)), done: g.done.filter((r) => !taken.has(r)) };
+  for (const [l, members] of groups) {
+    const own = rowsOf.get(l)?.[0] || null;
+    // Each thread by its own row — its chat's, else its flow's that asks you —, its agents' that ask you or failed as
+    // lines under it; where it stands among them, and where it puts its group (made: nowhere).
+    const threads = [...members].map((chain) => {
+      const mine = rowsOf.get(chain) || [];
+      const line = mine.filter((r) => !r.thread).sort((a, b) => rankOf(a) - rankOf(b) || Number(b.key === `chat:${chain}`) - Number(a.key === `chat:${chain}`))[0] || null;
+      const asks = mine.filter((r) => !!r.thread);
+      const made = line || o.made(chain);
+      const row = { ...made, under: [...made.under, ...asks.map(agentLine)] };
+      const asking = asks.length ? 0 : Infinity;
+      return { row, rank: Math.min(rankOf(row), asking), puts: Math.min(line ? rankOf(line) : Infinity, asking) };
+    }).sort((a, b) => a.rank - b.rank || b.row.at - a.row.at);
+    const head = own || o.made(l);
+    const stands = RANKED[Math.min(own ? rankOf(own) : Infinity, ...threads.map((t) => t.puts))] || head.group;
+    const n = threads.length;
+    const count = `${n} thread${n === 1 ? "" : "s"}${threads.every((t) => t.row.group === "works") ? " working" : ""}`;
+    // A lead made for its group says its threads, and a failure of its own.
+    out[stands].push({ ...head, group: stands, fact: [count, own || head.tone === "error" ? head.fact : ""].filter(Boolean).join(" · "), threads: threads.map((t) => t.row) });
+  }
+  for (const k of RANKED) out[k].sort((a, b) => groupAt(b) - groupAt(a));
+  return out;
+}
+
+/** What a row shows, for its signature: a lead's threads' too. @param {NowRow} r @returns {unknown[]} */
+const rowKey = (r) => [r.key, r.group, r.title, r.project, r.where?.text || "", r.where?.title || "", r.apart?.text || "", r.apart?.title || "", r.from || "", r.fact, r.tone, r.tile, r.model, r.icon, onKey(r.ranOn), r.under.map((u) => [u.name, onKey(u.ranOn), u.waits ? 1 : 0, u.fact || "", u.tone || ""]), r.stay ? 1 : 0, (r.threads || []).map(rowKey)];
+
 /**
  * What a row is for its signature: a draw is skipped while nothing a row shows moved.
  * @param {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} g
  */
-export const nowKey = (g) => JSON.stringify([g.needs, g.works, g.done].map((rows) => rows.map((r) => [r.key, r.title, r.project, r.where?.text || "", r.where?.title || "", r.apart?.text || "", r.apart?.title || "", r.from || "", r.fact, r.tone, r.tile, r.model, r.icon, onKey(r.ranOn), r.under.map((u) => [u.name, onKey(u.ranOn), u.waits ? 1 : 0]), r.stay ? 1 : 0])));
+export const nowKey = (g) => JSON.stringify([g.needs, g.works, g.done].map((rows) => rows.map(rowKey)));
