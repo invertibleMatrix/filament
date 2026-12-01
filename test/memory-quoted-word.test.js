@@ -93,5 +93,6 @@ test("@mem procedure keeps the steps on the lines under it; @mem rule keeps its 
     assert.equal(it?.text, "How to release: 1. npm run build 2. npm publish");
     const rule = await memoryCommand(w.svc, "@mem rule Never force-push:\nmain and release/* are protected.", sit);
     assert.match(rule.text, /Stored as a rule/);
-    assert.ok(w.svc.archive.items.list({}).some((/** @type {any} */ x) => x.kind === "rule" && x.text === "Never force-push: main and release/* are protected."));
+    // Kept as written, its line break with it: a memory's text is stored whole.
+    assert.ok(w.svc.archive.items.list({}).some((/** @type {any} */ x) => x.kind === "rule" && x.text === "Never force-push:\nmain and release/* are protected."));
   }));

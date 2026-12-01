@@ -52,6 +52,8 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
 | `filament_recall` | this chat's own archive (not memory; there even when memory is off): `turn` brings one back whole, `result` (an `r:…` pointer) one result with `from` to read a long one part by part, neither lists the turns (`before`) |
 
 - `quote` must be the person's exact words from this chat (8 characters or more) to file a memory as theirs.
+- A memory's `text` is kept whole, its lines as written, up to 2,000 characters; remember and correct refuse a longer
+  one, giving the limit and its length: say it shorter, or as two memories.
 - A procedure that does not read "How to <goal>: 1. …" is refused with the reason: no "How to", no colon after its
   goal, a goal past 120 characters, or no step.
 - A tagged past chat (`[title](chat:<id>)`) is loaded only when the work needs it; never load a past session on your
@@ -92,7 +94,7 @@ project rows):
 | **Other agents** | opens Settings › Connect other apps, where the `claude mcp add` line waits to copy |
 | **What memory holds** | opens Library › Memory |
 | **Leave this project out of memory** | a project picked: its folder joins `memory.capture.excludeFolders`; a folder above it in the list keeps it out too, and the row says so |
-| **Memory reads its chats** | a project picked: off, memory learns nothing from them (`privacy.learn`); they still get what memory holds |
+| **Memory reads its chats** | a project picked: off, memory learns nothing from them (`privacy.learn`), and what they are shown ages no memory; they still get what memory holds |
 | **Searchable** | a project picked: off, its chats leave the search index (`privacy.index`); on again, they are indexed again |
 | **The engine** | where it stands, with **Install**, **Restart**, **Uninstall** |
 | **Recall by meaning** | `memory.engine.embeddings`; off, words only (a change needs a reindex) |

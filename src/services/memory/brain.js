@@ -1098,6 +1098,20 @@ export const REMEMBERED_KINDS = Object.freeze(["fact", "rule", "preference", "de
 const KIND_REFUSAL = "memory: a memory is remembered as ";
 /** Whether a remember was refused for its kind: the caller's to fix. @param {string} message */
 export const isKindRefusal = (message) => message.startsWith(KIND_REFUSAL);
+/**
+ * The most characters a memory's text holds, whatever its kind: what `remember` and `correct` take, and what a learning
+ * run files. A text is stored whole, trimmed and its lines kept; one longer is refused, never cut, so whoever wrote it
+ * can say it shorter. What shows a memory cuts its own preview (`clip`); the stored text stays whole.
+ */
+export const MEMORY_CHARS = 2000;
+const LENGTH_REFUSAL = "memory: a memory holds ";
+/** What a text past `MEMORY_CHARS` is told: the limit and the length sent. @param {string} text */
+const lengthRefusal = (text) =>
+  `${LENGTH_REFUSAL}${MEMORY_CHARS.toLocaleString("en-US")} characters at most, and this text is ${text.length.toLocaleString("en-US")}: say it shorter, or split it into memories of their own`;
+/** Whether a write was refused for its length: the caller's to fix. @param {string} message */
+export const isLengthRefusal = (message) => message.startsWith(LENGTH_REFUSAL);
+/** What a procedure kept within its characters says of the steps left out. @param {{ steps: string[], cut: number }} p */
+const stepsCutNote = (p) => `its first ${p.steps.length} steps were kept: ${p.cut} more did not fit in a procedure's ${PROCEDURE_CHARS} characters`;
 /** The claim browser's states (M6-5): standing; to review (standing, and flagged, held back or no longer sure); retired. */
 export const CLAIM_STATES = Object.freeze(["standing", "review", "retired"]);
 /**
@@ -5176,7 +5190,15 @@ export class MemoryBrain {
         tr?.step("reply not archived", {
           why: !turnId ? "no turn was opened for this request" : "no final message (error or empty reply)",
         });
-      if (requestId && injectedIds.length) {
+      // A session that learns nothing judges nothing either (`#unjudged`): its showings keep no verdict, and what was kept
+      // to judge them by goes.
+      const unjudged = requestId ? this.#unjudged(chainId) : null;
+      if (unjudged) {
+        this.lastTexts.delete(requestId);
+        this.#tried.delete(requestId);
+        this.#briefingDue.delete(requestId);
+        tr?.step("use not judged", { why: unjudged, note: "what memory showed this session keeps no verdict: it neither ages a memory nor credits one" });
+      } else if (requestId && injectedIds.length) {
         const texts = this.lastTexts.get(requestId) || null;
         this.lastTexts.delete(requestId);
         const said = texts && replyText ? new Set(texts.filter(([, t]) => usedInReply(t, replyText)).map(([id]) => id)) : new Set();
@@ -5207,7 +5229,7 @@ export class MemoryBrain {
           note: "an item counts as used when the reply repeats a phrase of it, or the turn's tool calls carry a word of it that is rare across memory — each item on its own; facts unused three times running fade, rules and preferences never do",
         });
       } else if (requestId) tr?.step("nothing to judge", { note: "no memory was added to this request" });
-      if (requestId) this.#judgeBriefing(requestId, replyText, workMessages);
+      if (requestId && !unjudged) this.#judgeBriefing(requestId, replyText, workMessages);
     } catch (e) {
       this.log("warn", `memory: afterReply bookkeeping failed (${e.message.slice(0, 120)})`);
       tr?.step("bookkeeping failed", { error: e.message.slice(0, 120) });
@@ -5233,11 +5255,26 @@ export class MemoryBrain {
   }
   /**
    * What a session's agent looked up again (b4): a search that answers a memory the session was shown counts as a use
-   * of that showing. → the refs credited. @param {string | null} chainId @param {string[]} refs
+   * of that showing — none in a session that judges nothing (`#unjudged`). → the refs credited.
+   * @param {string | null} chainId @param {string[]} refs
    */
   creditShown(chainId, refs) {
-    if (this.#dry || !chainId || !refs.length) return [];
+    if (this.#dry || !chainId || !refs.length || this.#unjudged(chainId)) return [];
     return this.archive.injections.creditShownIn?.(chainId, refs) || [];
+  }
+  /**
+   * Why a session's replies judge nothing memory showed it, or null when they do: it learns nothing — it opted out of
+   * learning (`meta.noLearn`: memory.learn or privacy.learn off) or memory is off for it (`meta.muted`), the meta
+   * learn.js `learningOptOut` reads. What such a session used or let pass teaches memory nothing either: its showings
+   * keep no verdict, so they neither age a memory (the curator's lapse, conservative fading, a dossier claim gone
+   * unused) nor credit one. Read as each verdict is recorded, so turning learning on later leaves the showings before
+   * it unjudged. @param {string | null} chainId @returns {string | null}
+   */
+  #unjudged(chainId) {
+    const meta = chainId ? this.archive.metaOf(String(chainId), ["noLearn", "muted"]) : null;
+    if (meta?.noLearn) return "the session opted out of learning (memory.learn or privacy.learn is off)";
+    if (meta?.muted) return "memory is off for this chat (@mem off, or memory.enabled off)";
+    return null;
   }
   /**
    * How often each memory was shown over the last `days`, and used (b4): what the claim browser and the curator read.
@@ -5478,7 +5515,8 @@ export class MemoryBrain {
   /**
    * Store a memory someone asked for (MD-1). The person or the owner (`by` "person" or "owner") states it: confirmed,
    * pinned, and a retired text on file stands again. A model's or an agent's call is a note: inferred, unpinned, and it
-   * never brings back what was retired — that is the user's word to give. A procedure (M5-6) must read as one, and it
+   * never brings back what was retired — that is the user's word to give. Its text is kept whole; one past
+   * `MEMORY_CHARS` is refused. A procedure (M5-6) must read as one, and it
    * replaces the other ways to its goal (`#oneWay`); one given as a procedure that does not read as one is refused.
    * `finder`: a sub-agent's run asks (M7-D20): its note is a finding, named for it. `quote`: the person's own words
    * that say it (the memory plan's d1) — found in this chat's (`#heard`), the claim is filed as the user's words (origin
@@ -5495,10 +5533,13 @@ export class MemoryBrain {
     // note was an Always allow offered for its command that nobody had approved.
     const kinds = model ? REMEMBERED_KINDS : [...CLAIM_KINDS];
     if (!kinds.includes(kind)) throw new Error(`${KIND_REFUSAL}${kinds.slice(0, -1).join(", ")} or ${kinds.at(-1)}, not "${clip(String(kind), 40)}"`);
+    // Kept as it was said, whole: trimmed, its lines kept. One longer than a memory holds is refused, saying by how much.
+    const body = String(text ?? "").trim();
+    if (body.length > MEMORY_CHARS) throw new Error(lengthRefusal(body));
     // A procedure (M5-6) is kept as one reads, "How to <goal>: 1. … 2. …", in its goal's slot.
-    const p = kind === "procedure" ? asProcedure(text) : null;
-    if (kind === "procedure" && !p) throw new Error(procedureRefusal(text));
-    const heard = model && String(quote || "").trim() ? this.#heard(quote, { text: p ? p.text : text, chainId, turnId, finder, helper }) : null;
+    const p = kind === "procedure" ? asProcedure(body) : null;
+    if (kind === "procedure" && !p) throw new Error(procedureRefusal(body));
+    const heard = model && String(quote || "").trim() ? this.#heard(quote, { text: p ? p.text : body, chainId, turnId, finder, helper }) : null;
     const said = heard && "turn" in heard ? heard : null;
     const it = this.addItem(
       {
@@ -5506,7 +5547,7 @@ export class MemoryBrain {
         chainId,
         turnId,
         kind,
-        text: p ? p.text : clip(text, 500),
+        text: p ? p.text : body,
         status: model ? "inferred" : "confirmed",
         importance,
         origin: said ? "capture" : originOf(by, by, finder),
@@ -5531,7 +5572,7 @@ export class MemoryBrain {
       } else {
         if (!model && had.status !== "confirmed") await this.setItemStatus(had.id, "confirmed", { by, reason: "asked to remember it" });
         if (!had.memory_id) this.enqueue(had.id, "mirror", { client });
-        if (chainId) this.#evidence(had, { chainId, turnId, text }, by);
+        if (chainId) this.#evidence(had, { chainId, turnId, text: body }, by);
         // A note on file the person is now quoted saying: it is their words from here on, its history saying who heard.
         if (said && !userBacked(had))
           this.archive.transaction(() => {
@@ -5551,7 +5592,7 @@ export class MemoryBrain {
       ...told,
       ...(restored ? { restored: true } : {}),
       ...(way.replaced.length ? { replaced: way.replaced.map(itemRef) } : {}),
-      ...(p.cut ? { note: `its first ${p.steps.length} steps were kept: ${p.cut} more did not fit in a procedure's ${PROCEDURE_CHARS} characters` } : {}),
+      ...(p.cut ? { note: stepsCutNote(p) } : {}),
     };
   }
 
@@ -6185,7 +6226,10 @@ export class MemoryBrain {
    * first: claims with the same words share the engine's one row), else the item holding its text in its project and
    * kind, which is how a copy whose id was never written down finds its item (M2-D10), else a claim adopted for it:
    * `import`, inferred. Whether the row is served, and as what, is the claim's to say. Rows the engine wrote by itself
-   * are the caller's to leave out. @param {any} row
+   * are the caller's to leave out. An adopted claim keeps the row's words whole, whatever their length: the row holds
+   * them already and is served by its claim, so a cut claim would no longer read as its row; a refused one would leave
+   * the row with no claim, met again at every start and every recall that finds it; and no writer is there to say it
+   * shorter. @param {any} row
    * @returns {{ item: any, how: "copy" | "text" | "adopted" }}
    */
   claimOfRow(row) {
@@ -6196,7 +6240,7 @@ export class MemoryBrain {
       projectId: md.project || null,
       chainId: md.chain || null,
       kind: md.kind || (row.memory_type === "instruction" ? "rule" : row.memory_type === "preference" ? "preference" : "fact"),
-      text: clip(row.content, 500),
+      text: String(row.content ?? "").trim(),
       status: "inferred",
       importance: row.importance ?? 0.6,
       memoryId: row.id,
@@ -6333,8 +6377,14 @@ export class MemoryBrain {
     if (isRetired(old.status)) return { ok: false, error: this.#whatStands(old, by) };
     const said = clip(String(reason || "").trim(), 300);
     const why = said || "corrected";
-    const body = clip(String(text || "").trim(), 500);
-    if (!body) return { ...(await this.forget(id, { by, reason: why, chainId, finder })), retired: true };
+    // The new words are kept as `remember` keeps them: whole, refused past what a memory holds, and a procedure's read as
+    // one (M5-6), so a correction never leaves a procedure that no longer reads as one.
+    const words = String(text || "").trim();
+    if (!words) return { ...(await this.forget(id, { by, reason: why, chainId, finder })), retired: true };
+    if (words.length > MEMORY_CHARS) return { ok: false, error: lengthRefusal(words) };
+    const p = old.kind === "procedure" ? asProcedure(words) : null;
+    if (old.kind === "procedure" && !p) return { ok: false, error: procedureRefusal(words) };
+    const body = p ? p.text : words;
     if (norm(body) === norm(old.text)) return { ok: false, error: "the new text is the old one; filament_memory_confirm marks a memory that proved right" };
     const model = !speaksForUser(by);
     // An always-allow offer is the user's to answer: a model's new words for one would offer another command (H4).
@@ -6390,7 +6440,7 @@ export class MemoryBrain {
     }
     // The user's word taken away by an agent is asked about; by their own newer word, quoted in this chat, it is not.
     if (model && userBacked(old) && !heardSaid) this.#askBringBack(old, { now, reason: said, chainId, finder });
-    return { ok: true, id: itemRef(now.id), replaces: itemRef(old.id), status: now.status, ...told };
+    return { ok: true, id: itemRef(now.id), replaces: itemRef(old.id), status: now.status, ...told, ...(p?.cut ? { note: stepsCutNote(p) } : {}) };
   }
 
   /**

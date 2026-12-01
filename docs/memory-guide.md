@@ -889,7 +889,15 @@ call to the engine with `source:
 filament-<kind>`, scope global, veracity as above, metadata `{ chain, turn, project, client, kind, via: "filament" }`,
 pinned when confirmed or a rule. The engine write is fire-and-forget: it completes in the background (trace `engine
 remember · background` in the *later* phase) and the item is then linked to its engine id. Texts under 8 characters
-are ignored; everything is clipped to 500 characters. Your remember (`@mem remember`, the Memories tab) of a text you
+are ignored. **A memory's text is stored whole**: as written, trimmed at its ends, its lines kept, up to **2,000
+characters** (`MEMORY_CHARS`, brain.js), whatever its kind. Remember and correct (the tools, `@mem remember` and
+`@mem correct`, the Memories tab, the console) refuse a longer text in words that give the limit and the length sent
+("a memory holds 2,000 characters at most, and this text is 2,345: say it shorter, or split it into memories of their
+own"); a learning run counts such an item refused (`long` in its Activity row and its operation) and files nothing of
+it. A procedure keeps its steps within 1,200 characters, its last ones left out past that and said so. An engine row
+adopted as a claim keeps its words whole, however long: the row holds them already, nobody is there to say them
+shorter, and a cut claim would no longer read as its row. What shows a memory (a line, a preview, a prompt to
+memory's model) cuts its own copy to fit; the stored text stays whole. Your remember (`@mem remember`, the Memories tab) of a text you
 had retired brings it back with its own engine copy restored, and says it stands again; a model's remember never brings
 one back.
 
@@ -1177,6 +1185,13 @@ item was used, else `0`, for the Activity tab (yes / no / unknown); rows stay `n
 model's `filament_memory_confirm` counts as a use of the memory where it was last shown, and a memory search that finds a
 memory the session was shown counts as a use of that showing: the agent went back for it. A use counted while the turn
 ran stands when its reply is judged.
+
+**A session that learns nothing judges nothing.** In a session that opted out of learning (`memory.learn` or
+`privacy.learn` off: its `noLearn`) or that memory is off for (`@mem off`, `memory.enabled` off: muted), what memory
+showed it keeps no verdict: its replies mark no showing used or unused, a search there credits none, and its later
+replies credit none of its briefing (trace `use not judged`, with why). So its showings neither age a memory (fading
+below, the curator's lapse, a dossier memory left out for going unused) nor credit one. It is read as each verdict is
+recorded: turning learning on judges the showings after it, and leaves those before it unjudged.
 
 A briefing is judged on the reply it was built for, and again on every later reply of its session: a memory it shows
 is not shown again that session, so a reply that repeats it, or a call that carries a rare word of it, credits the
@@ -1556,12 +1571,14 @@ request's is. A compaction's summary is the chat's work and keeps the model's ow
      `suspected` event with the turn and why, once a session, for the curator to judge (chapter 9.3, step 7); each in
      `held`, and not contradicted, is said again (evidence, once a session, never by the session it came from). An id
      that was not listed is passed over.
-   - **Unfinished work becomes threads:** each line of `state.open` and `state.next` is filed as a `thread` item,
-     importance 0.6, of the pass's last turn. A thread that names a file is anchored to it (chapter 5.13 says
-     when it comes back).
+   - **Unfinished work becomes threads:** each line of `state.open` and `state.next` is filed as a `thread` item, its
+     words whole, importance 0.6, of the pass's last turn. A thread that names a file is anchored to it (chapter 5.13
+     says when it comes back).
    - **Items:** kind must be one of the seven, text at least 8 characters, anything matching a key or token pattern
      (`sk-…`, `Bearer …`, `api_key=…`, `password:`) is discarded, importance clamped to [0.3, 1] with defaults 0.9
-     rule, 0.75 decision, 0.6 otherwise. A fragment of code or markup is counted as junk and left out. A procedure
+     rule, 0.75 decision, 0.6 otherwise. A fragment of code or markup is counted as junk and left out. An item or a
+     thread longer than a memory holds (2,000 characters, chapter 5.10) is refused, counted as `long`, never cut;
+     the rest are filed whole. A procedure
      must read as one, with at least two steps (a single command is a convention), or it is junk; it is kept as it
      reads, at most 12 steps within 1,200 characters, in its goal's slot.
 
@@ -1631,7 +1648,8 @@ one after another, in the order they came.
 6. **The trace:** a learning run in Activity, reason `subagent`, with the sub-agent named:
    - "learning from sub-agent sa_…'s report (session …)";
    - how many notes the model proposed;
-   - then "learned from …: N notes", with what was filed, deduped, refused, junk, a secret or over the 3, or
+   - then "learned from …: N notes", with what was filed, deduped, refused, junk, a secret, over the 3 or too long
+     (`long`), or
      "… skipped — <why>".
 
    When it filed anything, the project's curator pass is queued.
@@ -1721,7 +1739,8 @@ rewriting, goal estimates, compaction summaries and their slices alike.
    turn's related memory 3 times, in 2 sessions at least, and the reply used it none of them, where no other session
    said it again and nobody confirmed it. One session's turns on one task are one look. A briefing's showing is not
    counted: a dossier line shows the memories it cites in its own words, which the reply is judged against once a
-   session; nor is a sub-agent's brief, which is never judged. A procedure comes only when a task names its goal, and a
+   session; nor is a sub-agent's brief, which is never judged; nor a showing in a session that learns nothing, which
+   keeps no verdict (chapter 7.2). A procedure comes only when a task names its goal, and a
    rule, preference or decision an agent filed itself is seldom said back in a reply: those never lapse. No erratum is
    said, nor a line in a brief: it was never wrong. Without it, a finding faded from conservative briefings at most,
    and stood for good.
@@ -2169,8 +2188,8 @@ Added to API requests (chapter 5.11) and offered to agents over MCP (chapter 10)
 | `search` | `query` (names, files, errors, topics, or the question in a sentence: recall asks by its words and by meaning, chapter 8.3), `limit` (≤30, default 10), `project_only` (default false) | Retrieval in `search` mode: claims held back or under the confidence gate are kept, labelled. Every project's memory, the request's own first; with `project_only`, the project's alone: its claims, the ones that hold in every project and its sessions' words, never another project's (from no project: the ones that hold everywhere) | `{ results: [{ id, kind, trust, when, session, turn, score, text, flags }] }` (`flags` when a line has marks: `✓n`, *file changed since*, *file gone*, *contested: …*, *of another project: …*); a topic page of the asker's project in the place of two memories found or more that its lines carry, `{ id: "page:<name>", kind: "page", when, score, text }`, and a `query` of `page:<name>` gives that page alone (chapter 9.3, step 13) |
 | `sessions` | `query`, `limit` (≤20) | FTS over past inputs, grouped by session | `{ sessions: [{ id, title, project, projectName, cwd, client, when, turns, state, open[], matches[] }] }` |
 | `load` | `session`, `view` (chat, summary, full, compact, lineage), `from_turn`, `to_turn`, `budget_tokens` (200 to 30,000, default 4,000) | `render` (lineage: the session plus its ancestors, chapter 8.7) | the rendered text (or messages as text for `full`), capped at 60,000 characters |
-| `remember` | `text`, `kind` (fact, rule, preference, decision, procedure), `importance` (default 0.8), `quote` (optional: your words that say it) | A new item, tagged with this chain and turn: the model's note, so `inferred`, origin `model` (*assistant noted*), its engine copy unpinned (a sub-agent's own call is its finding: origin `subagent`, *a sub-agent found*, naming it; an agent's over `/mcp/memory`, origin `agent`, *an agent found*, naming its client); a text that was retired stays retired. A procedure must read "How to <goal>: 1. <step> 2. <step>" (else `{ error }`); it replaces the older way to its goal, unless that one is yours (a quote of your older words never replaces your newer way). With `quote` found in your own words in this chat (below), the item is yours: origin `capture`, *user's words*, still `inferred` until you confirm it — and a note of the model's already on file with the same words becomes yours, its history saying who heard it | `{ stored: true, id, quote?, replaced?, note? }` (`quote`: whether it was found, and why not; `replaced`: the procedures it replaced; `note`: steps that did not fit), or `{ stored: false, id, note }` for a retired text or a goal your own procedure holds |
-| `correct` | `id`, `text` (optional), `reason`, `quote` (optional: your words that correct it) | The new text becomes its own item (inferred, *assistant noted*; a sub-agent's, *a sub-agent found*; with `quote` found in your own words in this chat, origin `correction`, *user corrected*, and your own word it replaces is not asked about: it is your newer word) and the old one is superseded by it, with the reason; its engine copy invalidated; sessions shown it get an erratum. Without `text` the memory is only retired. An open thread whose work is done is closed, not corrected. A retired memory is refused, saying what stands: its replacements followed to the one that stands, to correct instead; or, when none does, why, and that what is true now is a new memory | `{ ok, id, replaces, status }` or `{ ok: false, error }` |
+| `remember` | `text` (2,000 characters at most, kept whole), `kind` (fact, rule, preference, decision, procedure), `importance` (default 0.8), `quote` (optional: your words that say it) | A longer text is refused (`{ error }` giving the limit and its length), nothing stored. A new item, tagged with this chain and turn: the model's note, so `inferred`, origin `model` (*assistant noted*), its engine copy unpinned (a sub-agent's own call is its finding: origin `subagent`, *a sub-agent found*, naming it; an agent's over `/mcp/memory`, origin `agent`, *an agent found*, naming its client); a text that was retired stays retired. A procedure must read "How to <goal>: 1. <step> 2. <step>" (else `{ error }`); it replaces the older way to its goal, unless that one is yours (a quote of your older words never replaces your newer way). With `quote` found in your own words in this chat (below), the item is yours: origin `capture`, *user's words*, still `inferred` until you confirm it — and a note of the model's already on file with the same words becomes yours, its history saying who heard it | `{ stored: true, id, quote?, replaced?, note? }` (`quote`: whether it was found, and why not; `replaced`: the procedures it replaced; `note`: steps that did not fit), or `{ stored: false, id, note }` for a retired text or a goal your own procedure holds |
+| `correct` | `id`, `text` (optional; 2,000 characters at most, kept whole), `reason`, `quote` (optional: your words that correct it) | A longer text is refused, giving the limit and its length; a procedure's new words must read as one, as remember's do. The new text becomes its own item (inferred, *assistant noted*; a sub-agent's, *a sub-agent found*; with `quote` found in your own words in this chat, origin `correction`, *user corrected*, and your own word it replaces is not asked about: it is your newer word) and the old one is superseded by it, with the reason; its engine copy invalidated; sessions shown it get an erratum. Without `text` the memory is only retired. An open thread whose work is done is closed, not corrected. A retired memory is refused, saying what stands: its replacements followed to the one that stands, to correct instead; or, when none does, why, and that what is true now is a new memory | `{ ok, id, replaces, status }` or `{ ok: false, error }` |
 | `close` | `id`, `because` | An open thread whose work is done, closed as the learner closes one (chapter 9.2): dismissed with the reason `done: <because> (session <id>)` and a `closed` event naming the session, the turn and the sub-agent or agent that closed it; no longer served or said at a call. Your own thread is yours to close: you are asked (`close`, chapter 9.3) and it stays open until you answer. Any other claim is refused, in words: it is corrected instead. So is a past session's words (`s:<chain>`, as a dossier cites a session): an open thread is a memory with an i-number | `{ ok, id, status: "dismissed", closed: true }`; `{ ok, id, asked: "q<n>", note }` for yours; `{ ok, id, status, already: true }` for one retired already; or `{ ok: false, error }` |
 | `confirm` | `id` | The memory counts as used where it was last shown (so it does not fade) and its history notes it; only you make an item *confirmed* | `{ ok, id, status, note }` |
 | `forget` | `id`, `reason` (optional) | Retire a memory that was never true: dismissed, kept, engine copy invalidated | `{ ok, id, status }` or `{ ok: false, error }` |

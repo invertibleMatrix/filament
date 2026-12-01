@@ -3006,7 +3006,9 @@ each step. A request with tools of its own is never sent again: its tools are it
 7. *Keeps what you say as you say it*: the agent files a rule, a preference, a decision, a fact or a procedure with
    its memory tools, quoting your words — found in what you typed, the claim is yours (*user's words*, *user
    corrected*) — and you can with `@mem remember|rule|prefer|procedure`. Nothing is filed from a message by matching
-   its words, so a pasted review is never your rule, in any language.
+   its words, so a pasted review is never your rule, in any language. A memory is kept whole, its lines as written, up
+   to 2,000 characters; a longer one is refused, saying the limit and its length, so it can be said shorter, and the
+   learner leaves out, counted, an item or a thread longer than that.
 8. *Learns at boundaries*: when a session compacts, goes idle for 30 minutes, or you ask, memory's model
    (`memory.models.summarizer`, Settings › Memory › Model, first for every memory call; not set, the chat's compaction
    model, else the chat's own — never the cheapest by itself; at low effort; `off` for none) reads the turns since
@@ -3058,7 +3060,9 @@ each step. A request with tools of its own is never sent again: its tools are it
    and the model is told to ask you where it matters.
 9. *Observes*: after each reply it marks which injected memories were used, one by one. In `conservative` mode (the
    default) a fact or decision injected three times without being used fades out of the autopilot; rules, preferences,
-   conventions and anything you confirmed never fade; explicit searches still find everything.
+   conventions and anything you confirmed never fade; explicit searches still find everything. A chat that learns
+   nothing (its `memory.learn` or its project's `privacy.learn` off, or memory off for it) marks nothing either: what
+   it was shown ages no memory, there or after learning is turned back on.
 10. *Keeps what was true*: a correction supersedes the memory it contradicts (a new value of the same thing replaces
     the memory you were shown, however it was worded), forget retires one; neither deletes anything. The old memory
     stays as history (who, why, when, what replaced it) and can be brought back on Library › Memory, and a session that

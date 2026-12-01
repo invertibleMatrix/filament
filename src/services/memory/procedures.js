@@ -5,7 +5,7 @@
 // way of doing a thing stands at a time, its slot being `how to · <goal>`. Pure: the brain files and serves them.
 import { slotNorm } from "./slots.js";
 
-/** The most characters a procedure keeps, its goal and its steps (a claim of another kind keeps 500). */
+/** The most characters a procedure keeps, its goal and its steps: its last steps are left out past it (a text longer than brain.js `MEMORY_CHARS` is refused before it is read). */
 export const PROCEDURE_CHARS = 1200;
 /** What a text given as a procedure that does not read as one is told. */
 export const PROCEDURE_FORM = 'a procedure reads "How to <goal>: 1. <step> 2. <step>"';

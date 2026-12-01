@@ -356,7 +356,7 @@ test("list_machines' lines, as said for each kind of machine: one with a clone, 
 describe("the tool text", () => {
   // (fails before: no — it guards that a Filament with no agents' machine sends the tools it always sent, byte for byte)
   test("no machine kept for the agents: the agent tool, a coding agent's and bash_background as they were", () => {
-    assert.equal(PROMPT_VERSION, 132, "p-caps shares the remote-agents plan's release (106); 107 to 116 move none of these tools, 117 the agent tool's line on what a sub-agent goes without alone (asV116Tools), and 118 none of them either (a running task's checklist as its steps), nor 119; 120 a coding agent's task field alone (asV119Tools); 123 bash_background's sentence on the filtered environment alone (asV122Tools)");
+    assert.equal(PROMPT_VERSION, 133, "p-caps shares the remote-agents plan's release (106); 107 to 116 move none of these tools, 117 the agent tool's line on what a sub-agent goes without alone (asV116Tools), and 118 none of them either (a running task's checklist as its steps), nor 119; 120 a coding agent's task field alone (asV119Tools); 123 bash_background's sentence on the filtered environment alone (asV122Tools)");
     assert.equal(sha(asV116Tools(AGENT_TOOL)), LOOP_AGENT_TOOL_SHA);
     assert.equal(loopToolArgs({}).find((t) => t.name === "agent"), AGENT_TOOL);
     assert.equal(sha(asV119Tools(coderAgentToolFor({ asks: [] }))), CODER_AGENT_TOOL_SHA);

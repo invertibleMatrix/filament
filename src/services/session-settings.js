@@ -312,7 +312,7 @@ export const KNOBS = {
   "memory.tools": K("bool", true, 3, "Memory tools offered to the model, on the loop's ticks too.", { scope: "mode", reach: "every" }),
   "memory.turnTokens": K("int", 300, 3, "Base token budget of the per-turn block (signals scale it).", { min: 0, scope: "mode", reach: "every" }),
   "memory.minScore": K("number", 0.2, 3, "Relevance floor for recall.", { min: 0, max: 1, scope: "mode", reach: "every" }),
-  "memory.learn": K("bool", true, 3, "The learner may read this session. Off here or in privacy.learn = off; memory.enabled off keeps the learner out too.", { scope: "mode", reach: "every" }),
+  "memory.learn": K("bool", true, 3, "The learner may read this session. Off here or in privacy.learn = off; memory.enabled off keeps the learner out too. Off, what memory shows this session is judged neither used nor unused, so its showings age no memory (none fades or lapses for going unused here).", { scope: "mode", reach: "every" }),
   "memory.index": K("bool", true, 3, "This session's text is in the search index. Off here or in privacy.index = out (its rows are removed; on again re-indexes).", { scope: "mode", reach: "every" }),
   "memory.loads": K("list", [], 2, "Sessions loaded as material into this one.", { scope: "session", reach: "every" }),
   // 5.6 instructions, skills, hooks, plugins
@@ -335,7 +335,7 @@ export const KNOBS = {
   "fork.worktree": K("bool", false, 4, "Check the files out as they were at the fork turn (a git worktree), when a snapshot exists.", { scope: "mode", reach: "screens" }),
   "fork.settings": K("enum", "inherit", 4, "The fork's settings layer: inherit this session's own layer, or start from the project's alone.", { options: ["inherit", "project"], scope: "mode", reach: "screens" }),
   // 5.8 privacy, display
-  "privacy.learn": K("bool", true, 3, "The learner may read this session. Off here or in memory.learn = off.", { scope: "repo", reach: "every" }),
+  "privacy.learn": K("bool", true, 3, "The learner may read this session. Off here or in memory.learn = off; off, its showings age no memory either.", { scope: "repo", reach: "every" }),
   "privacy.index": K("bool", true, 3, "This session's text is in the search index. Off here or in memory.index = out.", { scope: "repo", reach: "every" }),
   "privacy.redact": K("list", [], 5, "Regular expressions (as strings) replaced with [redacted] in tool results and hook notes before any model reads them — the loop's hands, MCP and web results, the files delegate_read hands its reader — and in the whole results archived for filament_recall. A background shell's output is redacted whole, never one read's slice alone, and while it runs its unfinished last line waits for its end, so a secret it is printing is never shown half.", { scope: "repo", reach: "filament" }),
   "privacy.bashDeny": K("list", [], 5, "Command globs the loop refuses, in words (judged like a loop.rules deny on bash, ahead of the rules).", { scope: "repo", reach: "filament" }),

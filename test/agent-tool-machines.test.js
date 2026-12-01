@@ -57,7 +57,7 @@ const storeOf = (rows) => {
 };
 
 test("the version is 107", () => {
-  assert.equal(PROMPT_VERSION, 132);
+  assert.equal(PROMPT_VERSION, 133);
 });
 
 // (fails before: no — it guards that a Filament with no agents' machine sends the agent tool it always sent, byte for

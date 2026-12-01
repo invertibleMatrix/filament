@@ -77,3 +77,43 @@ test("a finding two sessions were shown three times and none used lapses at the 
     await w.svc.scope({ role: "person", project: projectId }).undo(run);
     assert.equal(status(idle), "inferred");
   }));
+
+// (fails before: yes — a session with learning off, or muted, judged what it was shown all the same: a finding shown only
+// there lapsed at the curator's pass, and counted toward fading from conservative recall)
+test("a session that learns nothing judges nothing it was shown: its replies leave each showing's verdict null and its searches credit none, so a finding shown only there neither lapses nor fades; learning turned on judges what comes after, never what came before", () =>
+  world({}, async (w) => {
+    const { sit } = await w.session("open").send("hello");
+    const projectId = sit.project.id;
+    const off = (await w.session("off").send("hello")).prep.chain;
+    const muted = (await w.session("muted").send("hello")).prep.chain;
+    // As the session writer mirrors memory.learn off, and @mem off.
+    w.svc.archive.mergeMeta(off, { noLearn: true });
+    w.svc.archive.mergeMeta(muted, { muted: true });
+    const finder = { agent: "sa_0000abcd", type: "explore", model: "m" };
+    const r = await w.svc.brain.fileLearned({ projectId, chainId: "found-in", kind: "fact", text: "The api's request log rotates every night at midnight.", importance: 0.6 }, { via: "filament-subagent", origin: "subagent", finder });
+    await w.settle();
+    const ref = `i${r.id}`;
+    let req = 0;
+    /** Shown in a turn of the session and replied to, the reply's verdict recorded as every client's is. @param {string} chain */
+    const shownAndReplied = (chain) => {
+      const requestId = `unjudged-r${++req}`;
+      w.svc.archive.injections.add({ requestId, chainId: chain, kind: "turn", ids: [ref] });
+      w.svc.afterReply({ chainId: chain, turnId: null, requestId, replyText: "Done.", injectedIds: [ref] });
+      return requestId;
+    };
+    const asked = [shownAndReplied(off), shownAndReplied(off), shownAndReplied(muted)];
+    const verdicts = () => asked.map((id) => w.svc.archive.injections.forRequest(id)[0].used);
+    assert.deepEqual(verdicts(), [null, null, null], "no verdict, used or not");
+    assert.deepEqual(w.svc.brain.creditShown(off, [ref]), [], "a search there credits nothing");
+    assert.deepEqual(verdicts(), [null, null, null]);
+    assert.deepEqual(w.svc.archive.injections.judged([ref]).get(ref), { judged: 0, used: 0, sessions: 0 }, "what the lapse counts");
+    assert.equal(w.svc.archive.injections.neverUsedCount(ref), 0, "what conservative recall fades by");
+    const reply = (await memoryCommand(w.svc, "@mem curate", sit))?.text || "";
+    assert.doesNotMatch(reply, /findings sessions were shown and none used/, reply);
+    assert.equal(w.svc.archive.items.get(r.id).status, "inferred", "three showings in two sessions, none judged: it stands");
+    // Learning on again: its next showing is judged; the ones before stay as they were recorded.
+    w.svc.archive.mergeMeta(off, { noLearn: undefined });
+    asked.push(shownAndReplied(off));
+    assert.deepEqual(verdicts(), [null, null, null, false]);
+    assert.deepEqual(w.svc.archive.injections.judged([ref]).get(ref), { judged: 1, used: 0, sessions: 1 });
+  }));

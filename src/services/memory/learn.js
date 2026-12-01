@@ -17,7 +17,7 @@ import { asProcedure, procedureSlot } from "./procedures.js";
 import { tokensForChars } from "../../core/tokens.js";
 import { redactSecrets } from "../../core/redact.js";
 import { callsRead, textOfMessage } from "../../core/messages.js";
-import { wordsOfMessage } from "./brain.js";
+import { MEMORY_CHARS, wordsOfMessage } from "./brain.js";
 import { apartTurn } from "./archive.js";
 const KINDS = new Set(["decision", "rule", "convention", "preference", "fact", "procedure", "thread"]);
 // What a sub-agent's report may file (HarnessV3-Memory M7-D18): what it found by reading or running. Never a rule, a
@@ -393,6 +393,8 @@ export class MemoryLearner {
       items: 0,
       dedupedItems: 0,
       junk: 0,
+      // Items refused for being longer than a memory holds.
+      long: 0,
       turns: 0,
       title: /** @type {string | null} */ (null),
       state: /** @type {any} */ (null),
@@ -437,6 +439,7 @@ export class MemoryLearner {
         ...(run.passes ? { passes: run.passes } : {}),
         ...(run.passedOver.length ? { passedOver: run.passedOver } : {}),
         ...(row.left ? { left: row.left } : {}),
+        ...(run.long ? { long: run.long } : {}),
       });
       try {
         if (this.archive.getChain(chainId))
@@ -466,6 +469,7 @@ export class MemoryLearner {
       items: run.items,
       dedupedItems: run.dedupedItems,
       junk: run.junk,
+      ...(run.long ? { long: run.long } : {}),
       reason,
       threads: run.threads,
       passes: run.passes,
@@ -627,6 +631,7 @@ export class MemoryLearner {
     run.items += out.items;
     run.dedupedItems += out.dedupedItems;
     run.junk += out.junk;
+    run.long += out.long;
     run.turns += out.turns;
     if (out.title) run.title = out.title;
     if (out.state) run.state = out.state;
@@ -695,13 +700,13 @@ export class MemoryLearner {
     let modelCalls = 0;
     /** @type {{ in: number, out: number } | null} */
     let billed = null;
-    const counts = { items: 0, dedupedItems: 0, junk: 0, refused: 0, secrets: 0, over: 0 };
+    const counts = { items: 0, dedupedItems: 0, junk: 0, refused: 0, secrets: 0, over: 0, long: 0 };
     /** @param {any} r */
     const end = (r) => {
       const row = { at: new Date(this.now()).toISOString(), chain: chainId, reason, agent, ms: this.now() - t0, modelCalls, ...(billed ? { tokensIn: billed.in, tokensOut: billed.out } : {}), ...r };
       this.recent.unshift(row);
       if (this.recent.length > 100) this.recent.pop();
-      this.#opEnd(row, chainId, reason, { source: reason, agent, refused: row.refused || 0, junk: row.junk || 0, secrets: row.secrets || 0, ...(row.over ? { over: row.over } : {}), advanced: false }, from);
+      this.#opEnd(row, chainId, reason, { source: reason, agent, refused: row.refused || 0, junk: row.junk || 0, secrets: row.secrets || 0, ...(row.over ? { over: row.over } : {}), ...(row.long ? { long: row.long } : {}), advanced: false }, from);
       return r;
     };
     try {
@@ -770,6 +775,12 @@ export class MemoryLearner {
           counts.secrets++;
           continue;
         }
+        // A finding is filed whole or not at all: one longer than a memory holds is refused and counted, never cut.
+        const said = String(it.text).trim();
+        if (said.length > MEMORY_CHARS) {
+          counts.long++;
+          continue;
+        }
         if (this.daily.count >= dailyCap) {
           capped = true;
           break;
@@ -780,7 +791,7 @@ export class MemoryLearner {
             chainId,
             turnId: e.turn ?? null,
             kind: it.kind,
-            text: p ? p.text : clip(it.text, 500),
+            text: p ? p.text : said,
             importance: Math.max(0.3, Math.min(1, Number(it.importance) || 0.6)),
             slot: p ? procedureSlot(p) : slotOf(it.slot),
           },
@@ -816,7 +827,7 @@ export class MemoryLearner {
   // filed, never back (`out.through`, where it stands); null leaves it. `notes`: the ids of the claims the session was
   // shown that the model was given (d4), the only ones it may say were contradicted or held.
   async ingest(parsed, ch, chainId, { reason = "manual", uncapped = false, through = null, shown = [], notes = [], span = null } = {}) {
-    const out = { title: null, state: null, turns: 0, items: 0, dedupedItems: 0, junk: 0, reason, threads: null, corrected: 0, contradicted: 0, held: 0 };
+    const out = { title: null, state: null, turns: 0, items: 0, dedupedItems: 0, junk: 0, long: 0, reason, threads: null, corrected: 0, contradicted: 0, held: 0 };
     const turns = this.archive.getTurns(chainId);
     const tail = (span?.length && turns.find((t) => t.n === span[span.length - 1].n)) || turns.at(-1);
     if (parsed.title && !ch.title) {
@@ -866,8 +877,8 @@ export class MemoryLearner {
     if (judged) Object.assign(out, { contradicted: judged.suspected, held: judged.held });
     const { dailyCap } = this.cfg();
     // Unfinished work, and what comes next, are open threads (M5-5): claims a later session picks up, closes, or meets
-    // again on the file they name.
-    const unfinished = parsed.state && typeof parsed.state === "object" ? [...arr(parsed.state.open, 300, 8), ...arr(parsed.state.next, 300, 8)] : [];
+    // again on the file they name. Their words are filed whole, as an item's are.
+    const unfinished = parsed.state && typeof parsed.state === "object" ? [...wholeArr(parsed.state.open, 8), ...wholeArr(parsed.state.next, 8)] : [];
     const last = tail?.n ?? null;
     const items = [...(Array.isArray(parsed.items) ? parsed.items.slice(0, 12) : []), ...unfinished.map((text) => ({ kind: "thread", text, importance: THREAD_IMPORTANCE, turn: last }))];
     for (const it of items) {
@@ -882,6 +893,12 @@ export class MemoryLearner {
         continue;
       }
       if (SECRET.test(it.text)) continue; // never learn a secret
+      // An item is filed whole or not at all: one longer than a memory holds is refused and counted, never cut.
+      const said = String(it.text).trim();
+      if (said.length > MEMORY_CHARS) {
+        out.long++;
+        continue;
+      }
       if (!uncapped && this.daily.count >= dailyCap) {
         out.capped = true;
         break;
@@ -902,7 +919,7 @@ export class MemoryLearner {
           // When the session said it, so a session learned late does not overrule a newer one in a slot.
           saidAt: turn?.started_at ?? tail?.started_at ?? null,
           kind: it.kind,
-          text: p ? p.text : clip(it.text, 500),
+          text: p ? p.text : said,
           importance,
           slot: p ? procedureSlot(p) : slotOf(it.slot),
         },
@@ -934,6 +951,13 @@ export function parseJson(text) {
   } catch {
     return null;
   }
+}
+/** A list the model answered with, each entry whole and trimmed: what is filed from it is refused when too long, never cut. */
+function wholeArr(v, max) {
+  return (Array.isArray(v) ? v : [])
+    .map((x) => String((typeof x === "string" ? x : JSON.stringify(x)) ?? "").trim())
+    .filter(Boolean)
+    .slice(0, max);
 }
 function arr(v, n, max) {
   return (Array.isArray(v) ? v : [])

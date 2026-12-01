@@ -692,6 +692,10 @@
 // sub-agent and when a thread (`threadOrAgent`), and a coding agent reads the same words in a block of their own beside them
 // (agent-context.js `threadBlock`). The thread tool's text says it for a workstream, its brief what it sends back and
 // when.
+//
+// Version 133 (users' reports: a memory past 500 characters was cut where it was stored, saying nothing): memory's
+// remember and correct keep a text whole up to the characters a memory holds (brain.js `MEMORY_CHARS`) and refuse a
+// longer one, giving the limit and its length; each one's text field says how long it may be.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -701,7 +705,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 132;
+export const PROMPT_VERSION = 133;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";

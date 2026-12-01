@@ -12,7 +12,7 @@ import { mirrorLearnedRule } from "../../app/agent/rules.js";
 import { folderVerdict, networkShare, outsideRootsWords } from "../../app/agent/turn.js";
 import { guard } from "./guard.js";
 import { localDay } from "../../services/records.js";
-import { LISTED_KINDS, CLAIM_STATES, CLAIM_FILTER_KEYS, isKindRefusal } from "../../services/memory/brain.js";
+import { LISTED_KINDS, CLAIM_STATES, CLAIM_FILTER_KEYS, isKindRefusal, isLengthRefusal } from "../../services/memory/brain.js";
 import { isRetired } from "../../services/memory/archive.js";
 import { allowsAlways } from "../../services/memory/permissions.js";
 import { isProcedureRefusal } from "../../services/memory/procedures.js";
@@ -407,8 +407,9 @@ export function memoryRoutes(a) {
             await memory.scope({ role: "owner", project: b.project || null }).remember(String(t), { kind: b.kind || "fact", importance: b.importance ?? 0.85 }),
           );
         },
-        // A procedure that does not read as one is the caller's to fix (M5-6), and so is a kind no claim is (H4).
-        (m) => (isProcedureRefusal(m) || isKindRefusal(m) ? { status: 400, error: m } : null),
+        // A procedure that does not read as one is the caller's to fix (M5-6), and so is a kind no claim is (H4), and a
+        // text longer than a memory holds.
+        (m) => (isProcedureRefusal(m) || isKindRefusal(m) || isLengthRefusal(m) ? { status: 400, error: m } : null),
       ),
     ],
     [

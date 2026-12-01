@@ -21,7 +21,7 @@ import { saysCache } from "../core/cache-facts.js";
 import { createSseEventReader } from "../core/wire/sse.js";
 import { clip, durationWords, headChars, tailChars } from "../core/text.js";
 import { withTrace } from "../services/memory/trace.js";
-import { MEMORY_WAIT_MS, REMEMBERED_KINDS, projectOf } from "../services/memory/brain.js";
+import { MEMORY_CHARS, MEMORY_WAIT_MS, REMEMBERED_KINDS, projectOf } from "../services/memory/brain.js";
 import { RECALL_TOOL, recall } from "./sessions/recall.js";
 // The recall tool (HarnessV2 §6.4) rides the same loop: the model asks for an archived turn or tool result by its
 // pointer, Filament answers from the session's archive and asks the upstream again. Offered by the session's document
@@ -62,6 +62,8 @@ const RECALL_SCHEMA = {
  */
 const QUOTE_WORDS =
   "When the user said it in this chat: their own words, copied exactly (8 characters or more), which files the memory as the user's word. Leave it out for what you found yourself, or read in a file, a page or a tool's result.";
+/** How long a memory's text may be, as a write's text field says it: kept whole up to it, refused past it. */
+const MOST_CHARS = `${MEMORY_CHARS.toLocaleString("en-US")} characters at most`;
 /** The memory tools' words and arguments, by short name: the models' tools, and the shared verbs of `/mcp/memory`. */
 const SCHEMAS = {
   search: {
@@ -118,7 +120,7 @@ const SCHEMAS = {
     schema: {
       type: "object",
       properties: {
-        text: { type: "string" },
+        text: { type: "string", description: `The memory, ${MOST_CHARS}, kept as written. A longer text is refused: say it shorter, or as two memories.` },
         kind: { type: "string", enum: [...REMEMBERED_KINDS] },
         importance: { type: "number", minimum: 0, maximum: 1, description: "Default 0.8." },
         quote: { type: "string", description: QUOTE_WORDS },
@@ -133,7 +135,7 @@ const SCHEMAS = {
       type: "object",
       properties: {
         id: { type: "string", description: "The memory's id, as its line or a search result shows it (i12, e:…)." },
-        text: { type: "string", description: "What holds now, in one or two sentences. Left out, the memory is only retired." },
+        text: { type: "string", description: `What holds now, in one or two sentences, ${MOST_CHARS}: a longer text is refused. Left out, the memory is only retired.` },
         reason: { type: "string", description: "Why: what you observed or what the user said." },
         quote: { type: "string", description: "As in filament_memory_remember: the user's own words from this chat, copied exactly; left out for what you found yourself." },
       },
