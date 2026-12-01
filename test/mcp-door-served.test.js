@@ -37,7 +37,12 @@ const connectorOf = ({ listed = ["echo", "write_note"], whole = ["echo", "write_
     calls,
     asked,
     tools: async (/** @type {string} */ chat, /** @type {any} */ as, /** @type {readonly string[]} */ names) => (asked.push({ chat, as, names }), chat === "chat-1" && names.includes("files") ? [{ server: "files", tools: [ECHO, WRITE, HIDDEN], listed: new Set(listed), whole: new Set(whole), problem: null }] : []),
-    callHanded: async (/** @type {string} */ chat, /** @type {string} */ server, /** @type {string} */ tool, /** @type {any} */ args) => (calls.push({ chat, server, tool, args }), { answer: { content: [{ type: "text", text: `${tool} ran${args?.text ? `: ${args.text}` : ""}` }] } }),
+    // What must settle before the server is called (the person's card) first, as the door's connector runs it.
+    callHanded: async (/** @type {string} */ chat, /** @type {string} */ server, /** @type {string} */ tool, /** @type {any} */ args, /** @type {any} */ o) => {
+      await o?.first?.(new AbortController().signal);
+      calls.push({ chat, server, tool, args });
+      return { answer: { content: [{ type: "text", text: `${tool} ran${args?.text ? `: ${args.text}` : ""}` }] } };
+    },
   };
 };
 

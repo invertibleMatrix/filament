@@ -196,9 +196,9 @@ const LATE = Symbol("late");
  * failure, once it ends (`ended`, when); `waited`: when a wait last asked for it; `handing`: a wait is handing its answer
  * over now, which no other wait takes until it `settled` — whether it reached the agent; `hooked`: its answer as the
  * person's hooks left it, which a wait that did not reach the agent leaves for the next; `callId`: the agent's call it
- * was made in, which its hooks pair it by.
+ * was made in, which its hooks pair it by; `asks`: whether its card still waits on the person, its server not yet called.
  * @typedef {{ settled: Promise<boolean>, settle: (reached: boolean) => void }} Handing
- * @typedef {{ id: string, server: string, tool: string, args: Record<string, any>, started: number, own: AbortController, done: Promise<{ answer: any } | { error: any }>, ended: number | null, waited: number, handing: Handing | null, hooked?: any, callId: string | null }} Running
+ * @typedef {{ id: string, server: string, tool: string, args: Record<string, any>, started: number, own: AbortController, done: Promise<{ answer: any } | { error: any }>, ended: number | null, waited: number, handing: Handing | null, hooked?: any, callId: string | null, asks: () => boolean }} Running
  */
 /** @param {ServerResponse} res @param {any} msg */
 const sse = (res, msg) => {
@@ -460,10 +460,10 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
    * own clock on the server, do — which, ending it before the hand-back, the agent hears as its answer.
    * @param {DoorChat | undefined} c @param {Held} h @param {string} tool @param {Record<string, any>} args
    * @param {(signal: AbortSignal) => Promise<any>} run
-   * @param {{ signal: AbortSignal | null, handBackMs: number | null, arrived?: number | null, callId?: string | null }} o
+   * @param {{ signal: AbortSignal | null, handBackMs: number | null, arrived?: number | null, callId?: string | null, asks?: () => boolean }} o
    * @returns {Promise<{ answer: any } | { running: Running }>}
    */
-  const handedCall = async (c, h, tool, args, run, { signal, handBackMs, arrived = null, callId = null }) => {
+  const handedCall = async (c, h, tool, args, run, { signal, handBackMs, arrived = null, callId = null, asks = () => false }) => {
     const own = new AbortController();
     let handed = false;
     const forward = () => void (handed || own.abort(signal?.reason));
@@ -485,7 +485,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     }
     handed = true;
     /** @type {Running} */
-    const r = { id: randomBytes(4).toString("hex"), server: h.name, tool, args, started, own, done: done.then((answer) => ({ answer }), (error) => ({ error })), ended: null, waited: now(), handing: null, callId };
+    const r = { id: randomBytes(4).toString("hex"), server: h.name, tool, args, started, own, done: done.then((answer) => ({ answer }), (error) => ({ error })), ended: null, waited: now(), handing: null, callId, asks };
     const running = (c.running ||= new Map());
     running.set(r.id, r);
     // Past the most, the oldest goes: stopped where it still runs.
@@ -802,21 +802,41 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
     /**
      * As `call`, handed back where it runs past `handBackMs` from the agent's request (`arrived`, s6 g-time): it runs
      * on, kept by the chat, and its agent waits on it with `waitFor` — the agent's own clock, which would end it, never
-     * comes.
+     * comes. `first`: what settles before the server is reached and called — the person's card (t-card-clock) —, within
+     * the call, so the hand-back counts its wait too and the call's own signal withdraws it; what it throws is the call's
+     * failure, the server neither reached nor called.
      * @param {string} chat @param {string} server @param {string} tool @param {Record<string, any>} args
      * `callId`: the agent's call it comes in, which a wait's hooks pair its answer by.
-     * @param {{ signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null, handBackMs?: number | null, arrived?: number | null, callId?: string | null }} [o]
+     * @param {{ signal?: AbortSignal | null, onProgress?: ((p: any) => void) | null, handBackMs?: number | null, arrived?: number | null, callId?: string | null, first?: ((signal: AbortSignal) => Promise<void>) | null }} [o]
      * @returns {Promise<{ answer: any } | { running: Running }>}
      */
-    async callHanded(chat, server, tool, args, { signal = null, onProgress = null, handBackMs = null, arrived = null, callId = null } = {}) {
+    async callHanded(chat, server, tool, args, { signal = null, onProgress = null, handBackMs = null, arrived = null, callId = null, first = null } = {}) {
       const c = chats.get(chat);
       const h = c?.servers.get(server);
-      if (!c || !h) throw rpcError(-32602, `no MCP server named ${server} is at Filament's door for this chat now: its next turn gives the chat's servers again`);
+      const gone = () => rpcError(-32602, `no MCP server named ${server} is at Filament's door for this chat now: its next turn gives the chat's servers again`);
+      if (!c || !h) throw gone();
       used(h);
       c.calls++;
       try {
-        const conn = await reached(h);
-        return await handedCall(c, h, tool, args, (sig) => conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h), idle: c.idle ?? null }), { signal, handBackMs, arrived: arrived ?? null, callId });
+        let asking = !!first;
+        /** @param {AbortSignal} sig */
+        const run = async (sig) => {
+          if (first) {
+            try {
+              // A call nobody waits on puts up no card; one answered is run only while it is still waited on and its
+              // server still the chat's, as the card may have waited minutes.
+              sig.throwIfAborted();
+              await first(sig);
+            } finally {
+              asking = false;
+            }
+            sig.throwIfAborted();
+            if (chats.get(chat)?.servers.get(server) !== h) throw gone();
+          }
+          const conn = await reached(h);
+          return conn.call(tool, args, { raw: true, signal: sig, onProgress, serve: servesOf(h), idle: c.idle ?? null });
+        };
+        return await handedCall(c, h, tool, args, run, { signal, handBackMs, arrived: arrived ?? null, callId, asks: () => asking });
       } finally {
         c.calls--;
         used(h);

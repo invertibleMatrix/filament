@@ -193,7 +193,8 @@
  * a visual drawn or an artifact published is announced and a report given reaches its run. `beside`: its agent is
  * a harness chat's own, which fires teams beside its chat (team_v2_plan §5.5) and starts threads (`thread`, app/threads.js); `flow`, which designs flows beside it
  * (HarnessV4_OneAgent_Plan OA3). `browser`: its agents drive the chat's browser (HarnessV4_AgentTools_Plan AT-D7), a
- * call judged by the chat's switch (`permit`, which may ask the person — or a worker's lead, `by: "lead"`; `judgeNow`,
+ * call judged by the chat's switch (`permit`, which may ask the person — or a worker's lead, `by: "lead"` —, its card
+ * withdrawn by the call's `signal`, so no yes runs a call the agent no longer waits on; `judgeNow`,
  * what it would answer now, asking nobody) — a sub-agent's in tabs of its own, by `by`'s id and name, a team's worker's
  * yes from its lead kept for its team (`by`'s `team`). `space: false`: its agent goes without the project's Space, its
  * card switched it off (HarnessV4_ShippedAgents_Plan SA2). `checklist: false`: its agent goes without Filament's
@@ -206,7 +207,7 @@
  * @typedef {{ cwd: string, upstream: string, chain: string | null, turn: string | null, run?: string | null, graph: boolean,
  *   report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, confined?: boolean, leftOut?: boolean, rowless?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, space?: boolean, checklist?: boolean, by?: { id: string, exchange: number, name?: string, team?: { key: string, name: string } } | null,
  *   artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, model?: string, dirs?: readonly string[],
- *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean, by?: "lead" }>) | null,
+ *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean, by?: "lead" }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null,
  *   modeNow?: (() => string | null) | null,
  *   askPerson?: ((form: any, o: { signal?: AbortSignal | null, again?: (() => any) | null }) => Promise<any>) | null,
@@ -321,7 +322,7 @@
  * session's answers whole under (app/result-store.js, s6 g-results); none where no door holds the chat's servers.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, handsOff?: string[], results?: string | null,
  *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
- *   permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
+ *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],
  *   emit: ((ev: any) => void) | null, chat?: boolean, settled?: () => Promise<McpContext>, listed?: (names: string[]) => void,

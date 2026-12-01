@@ -137,7 +137,7 @@ const outputLines = (s, sofar, clean = null) => {
  * `modeNow`, its mode now, which a command on another machine is judged in there. `machines`: the agent is offered
  * machine (the remote-agents plan's c-tools), whose ask there `askPerson` puts to the person; `signal`, the call's own.
  * `agent`: the sub-agent whose call it is (`subagent:<id>`, h1), whose commands are its own; none for the session's agent.
- * @typedef {{ chain: string | null, cwd: string, permit?: ((calls: { name: string, input: any }[], what: string) => Promise<{ asked: boolean }>) | null,
+ * @typedef {{ chain: string | null, cwd: string, permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, machines?: boolean,
  *   modeNow?: (() => string | null) | null,
  *   rulesAsk?: ((calls: { name: string, input: any }[]) => string | null) | null,
@@ -490,7 +490,7 @@ export function createBackgroundCommands({ registry = () => null, log = () => {}
         // Judged as the bash call it is, by the chat's switch (BG-D5): read-only refuses, Edit asks, Full access runs.
         if (!ctx.permit) return { text: "Not run: no turn of this chat runs now to judge the call.", isError: true };
         try {
-          await ctx.permit([{ name: "bash", input: { command } }], `run in the background: ${shown(command, clean)}`);
+          await ctx.permit([{ name: "bash", input: { command } }], `run in the background: ${shown(command, clean)}`, { signal: ctx.signal ?? null });
         } catch (/** @type {any} */ e) {
           // In the words its model reads where the switch gave them (turn-bridge.js `permitCalls`: Read-only's, TL-17).
           return { text: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, isError: true };

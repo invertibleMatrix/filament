@@ -99,10 +99,14 @@ export const waitCall = (id) => `mcp({ action: "wait", call: "c:${id}" })`;
 
 /**
  * What the agent's model reads in place of a call's answer where the call was handed back before its program's clock:
- * that it runs on, and how to wait for its answer. @param {string} server @param {string} tool @param {string} id @param {number} ms
+ * that it runs on — or, `asks`, that its permission card still waits on the person, the tool run once they allow it —,
+ * and how to wait for its answer. @param {string} server @param {string} tool @param {string} id @param {number} ms
+ * @param {{ asks?: boolean }} [o]
  */
-export const handedBackWords = (server, tool, id, ms) =>
-  `[Filament: ${server}'s ${tool} is still running after ${spanOf(ms)}, longer than your program lets one call run. It runs on, and Filament keeps its answer for you: ${waitCall(id)} waits for it.]`;
+export const handedBackWords = (server, tool, id, ms, { asks = false } = {}) =>
+  asks
+    ? `[Filament: ${server}'s ${tool} has waited ${spanOf(ms)} on the person's answer to its permission card, longer than your program lets one call run. The card stays up; the tool runs once they allow it, and Filament keeps its answer for you: ${waitCall(id)} waits for it.]`
+    : `[Filament: ${server}'s ${tool} is still running after ${spanOf(ms)}, longer than your program lets one call run. It runs on, and Filament keeps its answer for you: ${waitCall(id)} waits for it.]`;
 
 /**
  * A wait's words where the call has ended and another of the agent's waits is handing its answer over now.
@@ -111,9 +115,13 @@ export const handedBackWords = (server, tool, id, ms) =>
 export const handingWords = (server, tool, id) => `[Filament: ${server}'s ${tool} has ended, and its answer is being handed to you on another of your calls now. ${waitCall(id)} takes it where that one did not reach you.]`;
 
 /**
- * A wait's words where the call it waits on still runs. @param {string} server @param {string} tool @param {string} id @param {number} ms
+ * A wait's words where the call it waits on still runs, or (`asks`) its card still waits on the person.
+ * @param {string} server @param {string} tool @param {string} id @param {number} ms @param {{ asks?: boolean }} [o]
  */
-export const stillRunningWords = (server, tool, id, ms) => `[Filament: ${server}'s ${tool} is still running, ${spanOf(ms)} so far. ${waitCall(id)} waits on.]`;
+export const stillRunningWords = (server, tool, id, ms, { asks = false } = {}) =>
+  asks
+    ? `[Filament: ${server}'s ${tool} still waits on the person's answer to its permission card, ${spanOf(ms)} so far. ${waitCall(id)} waits on.]`
+    : `[Filament: ${server}'s ${tool} is still running, ${spanOf(ms)} so far. ${waitCall(id)} waits on.]`;
 
 /**
  * A call's progress as the agent hears it: strictly rising, as MCP asks, whether the server said it or Filament says

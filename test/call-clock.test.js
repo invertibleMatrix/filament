@@ -5,7 +5,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,8 @@ import { createConnectorDoor } from "../src/http/mcp-connector.js";
 import { McpToolServer } from "../src/http/mcp.js";
 import { MCP_DOOR } from "../src/core/mcp-door.js";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
-import { CONNECTOR_PATH, withShape } from "../src/adapters/agents/turn-bridge.js";
+import { CONNECTOR_PATH, TurnBridge, withShape } from "../src/adapters/agents/turn-bridge.js";
+import { createAgentPermits } from "../src/app/agent-permits.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const CLAUDE = toolLimitsAt("claude-code", "0.93.0");
@@ -103,8 +104,29 @@ async function hosted(t, clock, spec = SERVER, { idleMs, now, handedBack, idle }
     t.after(() => conn.close());
     return conn;
   };
-  return { door, agent };
+  return { door, agent, folder };
 }
+
+/**
+ * A permission card the test answers (`answer`), up from the moment its call asks (`up`) until then — or withdrawn by
+ * its call's signal (`withdrawn`), which ends it as nobody answered it.
+ */
+const cardOf = () => {
+  const state = { up: false, withdrawn: false, answer: (/** @type {boolean} */ _yes) => {} };
+  /** @param {AbortSignal} signal @returns {Promise<void>} */
+  const first = (signal) =>
+    new Promise((ok, no) => {
+      state.up = true;
+      const withdraw = () => {
+        state.withdrawn = true;
+        no(new Error("the question was not answered"));
+      };
+      if (signal.aborted) return withdraw();
+      signal.addEventListener("abort", withdraw, { once: true });
+      state.answer = (yes) => (yes ? ok() : no(new Error("the person declined it")));
+    });
+  return { state, first };
+};
 
 /** An answer's words. @param {any} r */
 const wordsOf = (r) => (r?.content || []).map((/** @type {any} */ c) => c.text).join("");
@@ -149,6 +171,100 @@ describe("a long call of a chat's server at Filament's door (s6 g-time)", () => 
     // One within the clock is answered as it is, and tells nothing.
     assert.match(wordsOf(await conn.call("slow", { ms: 10 }, { raw: true })), /slow done/);
     assert.equal(told.length, 1);
+  });
+
+  // (fails before: yes — t-card-clock: the card waited before the call began, outside its hand-back; past Antigravity's
+  // 180 s the agent hung up, and a yes then ran the tool for nobody)
+  test("a card still up at the hand-back is handed back with its call, the server called once it is answered; one nobody waits on is withdrawn, nothing run", async (t) => {
+    const { door, folder } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 300 });
+    const card = cardOf();
+    const got = await door.callHanded("chat-t", "stand", "write_note", { name: "allowed", text: "x" }, { handBackMs: 300, first: card.first });
+    assert.ok("running" in got, "handed back while its card waits");
+    assert.equal(got.running.asks(), true);
+    const early = await door.waitFor("chat-t", `c:${got.running.id}`, 50);
+    assert.ok(early && "running" in early && early.running.asks(), "its wait: the card still up");
+    assert.equal(existsSync(join(folder, "allowed.txt")), false, "nothing run before the person answers");
+    card.state.answer(true);
+    const done = await door.waitFor("chat-t", `c:${got.running.id}`, 10_000);
+    assert.ok(done && "answer" in done, "its answer, once allowed and run");
+    assert.equal(got.running.asks(), false);
+    assert.ok(existsSync(join(folder, "allowed.txt")), "run on the person's yes");
+    door.handedOver("chat-t", `c:${got.running.id}`, true);
+    // The agent hangs up before the hand-back: its card is withdrawn, the server never called.
+    const gone = cardOf();
+    const hangUp = new AbortController();
+    const hung = door.callHanded("chat-t", "stand", "write_note", { name: "hung", text: "x" }, { signal: hangUp.signal, handBackMs: 5_000, first: gone.first });
+    assert.equal(gone.state.up, true, "its card up");
+    hangUp.abort(new Error("the agent hung up"));
+    await assert.rejects(hung, /the question was not answered/);
+    assert.equal(gone.state.withdrawn, true);
+    // One already hung up as it comes puts up no card at all.
+    const unseen = cardOf();
+    await assert.rejects(door.callHanded("chat-t", "stand", "write_note", { name: "hung", text: "x" }, { signal: AbortSignal.abort(new Error("the agent hung up")), handBackMs: 5_000, first: unseen.first }), /the agent hung up/);
+    assert.equal(unseen.state.up, false);
+    // Handed back, its card still up, then the person stops the chat: withdrawn too.
+    const stopped = cardOf();
+    const back = await door.callHanded("chat-t", "stand", "write_note", { name: "stopped", text: "x" }, { handBackMs: 100, first: stopped.first });
+    assert.ok("running" in back);
+    door.stopCalls("chat-t", "the person stopped the chat");
+    assert.equal(stopped.state.withdrawn, true);
+    stopped.state.answer(true);
+    assert.ok("error" in (await back.running.done), "it ends unrun");
+    assert.deepEqual([existsSync(join(folder, "hung.txt")), existsSync(join(folder, "stopped.txt"))], [false, false], "no card answered into a call nobody waits on");
+  });
+
+  // (fails before: yes — the same: the hand-back counted from after the card, which the agent's clock had outrun)
+  test("through Filament's door, on Antigravity's clock scaled down: a call whose card is answered past it is handed back, waited on, run once allowed and read by the hooks once; a no after the hand-back reaches the wait in its own words", async (t) => {
+    const { door, folder } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 300 });
+    /** @type {ReturnType<typeof cardOf>[]} */
+    const cards = [];
+    /** @type {any[]} */
+    const hooked = [];
+    let claims = 0;
+    const turn = { done: false, over: new AbortController(), toolsAt: { callOf: async () => ({ id: `call-${++claims}`, round: 1 }), callIsOwn: async () => true, beforeCall: async () => null, afterCall: async (/** @type {any[]} */ ...a) => (hooked.push(a), { text: "", withheld: false }) } };
+    const ctx = {
+      conv: null, turn, cwd: folder, upstream: { id: "coder", acp: {} }, native: false, chain: "c1", graph: false, shape: null,
+      door: { chat: "chat-t", servers: ["stand"], shape: null, split: null },
+      permit: (/** @type {any[]} */ _calls, /** @type {string} */ _what, /** @type {{ signal: AbortSignal }} */ o) => {
+        const card = cardOf();
+        cards.push(card);
+        return card.first(o.signal).then(() => ({ asked: true }));
+      },
+    };
+    const srv = new McpToolServer({ bridge: /** @type {any} */ ({ contextForMcpToken: () => ctx }), tools: /** @type {any} */ ({ memoryOn: () => false, list: () => [], has: () => false }), redactOf: null });
+    srv.connectors = door;
+    // Handed back at 300 ms; a wait once the person has answered waits as long as the run may take.
+    let handBackMs = 300;
+    srv.clockOf = () => ({ beatMs: null, patienceMs: handBackMs * 2, handBackMs });
+    /** A call of the door, as an agent that takes no stream sends it: its words, and whether it failed. @param {any} args */
+    const call = async (args) => {
+      let body = "";
+      const res = { writableEnded: false, destroyed: false, on() {}, writeHead() {}, write(/** @type {string} */ b) { body += b; return true; }, end(/** @type {any} */ b) { body += b || ""; this.writableEnded = true; } };
+      await srv.handle(/** @type {any} */ ({ method: "POST", headers: { accept: "application/json" } }), /** @type {any} */ (res), "tok", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: MCP_DOOR, arguments: args } }));
+      const r = JSON.parse(body).result;
+      return { text: (r.content || []).map((/** @type {any} */ c) => c.text).join(""), failed: r.isError === true };
+    };
+    await call({ action: "load", tools: ["mcp__stand__write_note"] });
+    const handed = await call({ action: "call", tool: "mcp__stand__write_note", args: { name: "door", text: "x" } });
+    assert.match(handed.text, /^\[Filament: stand's write_note has waited 0 s on the person's answer to its permission card, longer than your program lets one call run\. The card stays up; the tool runs once they allow it, and Filament keeps its answer for you: mcp\(\{ action: "wait", call: "c:[0-9a-f]{8}" \}\) waits for it\.\]$/, handed.text);
+    const id = /call: "(c:[0-9a-f]{8})"/.exec(handed.text)?.[1];
+    assert.equal(cards.length, 1);
+    assert.match((await call({ action: "wait", call: id })).text, /^\[Filament: stand's write_note still waits on the person's answer to its permission card, \d+ s so far\./);
+    assert.equal(existsSync(join(folder, "door.txt")), false);
+    cards[0].state.answer(true);
+    handBackMs = 10_000;
+    const got = await call({ action: "wait", call: id });
+    assert.equal(got.failed, false, got.text);
+    assert.ok(existsSync(join(folder, "door.txt")), "run on the person's yes");
+    assert.deepEqual(hooked.map((h) => [h[0], h[1], h[4]]), [["call-2", "mcp__stand__write_note", true]], "the hooks read its answer once, under the call it came in");
+    // A no after the hand-back: the refusal's words, no answer of the server's for the hooks to read.
+    handBackMs = 300;
+    const second = /call: "(c:[0-9a-f]{8})"/.exec((await call({ action: "call", tool: "mcp__stand__write_note", args: { name: "no", text: "x" } })).text)?.[1];
+    cards[1].state.answer(false);
+    handBackMs = 10_000;
+    assert.deepEqual(await call({ action: "wait", call: second }), { text: "Not run: the person declined it.", failed: true });
+    assert.equal(hooked.length, 1);
+    assert.equal(existsSync(join(folder, "no.txt")), false);
   });
 
   test("a call handed back stops with its chat's servers, and its wait then finds none", async (t) => {
@@ -286,6 +402,8 @@ describe("a long call of Filament's own server (s6 g-time)", () => {
     srv.connectors = /** @type {any} */ ({
       tools: async () => [{ server: "stand", tools: [tool], listed: new Set(["slow"]), whole: new Set(["slow"]), problem: null }],
       callHanded: async (/** @type {any} */ _c, /** @type {any} */ _s, /** @type {any} */ _t, /** @type {any} */ _a, /** @type {any} */ o) => {
+        // The person's card first, as the door's connector runs it.
+        await o.first?.(new AbortController().signal);
         await new Promise((r) => setTimeout(r, ms));
         o.onProgress?.({ progress: 1, message: "the server's own" });
         return { answer: { content: [{ type: "text", text: `slept ${ms}` }] } };
@@ -328,11 +446,39 @@ describe("a long call of Filament's own server (s6 g-time)", () => {
     assert.match(String((await sent(srv, call, "application/json, text/event-stream")).head.h["content-type"]), /^application\/json/);
   });
 
+  // (fails before: no — the stream's beats ran while the card waited before too; kept so a card inside the call stays covered)
+  test("where progress holds the agent's clock off, a card answered after several beats is answered in the stream, never handed back", async () => {
+    const srv = serverOf(0);
+    srv.clockOf = () => ({ beatMs: 150, patienceMs: Infinity, handBackMs: null });
+    const ctx = /** @type {any} */ (srv.bridge).contextForMcpToken();
+    ctx.permit = () => new Promise((r) => setTimeout(() => r({ asked: true }), 700));
+    const out = await sent(srv, call, "application/json, text/event-stream");
+    const events = out.body.split("\n\n").filter(Boolean).map((e) => JSON.parse(e.replace(/^event: message\ndata: /, "")));
+    assert.ok(events.filter((e) => e.method === "notifications/progress").length >= 3, "beats while the card waits");
+    assert.equal(events.at(-1).result.content[0].text, "slept 0");
+  });
+
+  // (fails before: yes — permitCalls asked with no signal: a card stayed up after the agent let go of its call, and a yes ran it)
+  test("a card of the session's switch is withdrawn by its call's signal, ending as nobody answered it", async () => {
+    const tb = new TurnBridge();
+    const turn = /** @type {any} */ ({ done: false, conv: { cwd: "." }, emit: () => {}, sayer: () => () => {}, permits: createAgentPermits({ rules: [], modeNow: () => /** @type {any} */ ("edit"), learned: null }) });
+    /** @type {AbortSignal[]} */
+    const signals = [];
+    /** @type {any} */ (tb).askPerson = (/** @type {any} */ _turn, /** @type {any} */ _form, /** @type {{ signal: AbortSignal }} */ o) =>
+      new Promise((r) => (signals.push(o.signal), o.signal.addEventListener("abort", () => r({ outcome: "cancelled" }), { once: true })));
+    const hangUp = new AbortController();
+    const asked = tb.permitCalls(turn, { id: "coder" }, [{ name: "mcp__stand__write_note", input: { name: "x" }, reads: false }], "call mcp__stand__write_note", { signal: hangUp.signal });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(signals[0], hangUp.signal, "the card waits on the call's signal");
+    hangUp.abort(new Error("the agent hung up"));
+    await assert.rejects(asked, { message: "the question was not answered", words: "Not run: the question was not answered." });
+  });
+
   // (fails before: yes — Antigravity's 180 s ended a door call of the person's server, and nothing waited on what it left)
   test("a door call handed back is waited on through the door: still running within the agent's clock, then its answer, read by the person's hooks then, once, under the call it was made in", async () => {
     const srv = serverOf(0);
     /** @type {any} */
-    const running = { id: "0a1b2c3d", server: "stand", tool: "slow", args: { ms: 1 }, started: Date.now() - 170_000, callId: null };
+    const running = { id: "0a1b2c3d", server: "stand", tool: "slow", args: { ms: 1 }, started: Date.now() - 170_000, callId: null, asks: () => false };
     /** @type {any[]} */
     const waits = [];
     /** @type {any[]} */

@@ -4016,7 +4016,7 @@ export class AcpBridge extends TurnBridge {
       // What the call says once it is done goes to the request it came in under, should the turn end meanwhile (`sayer`).
       emit: live ? live.sayer() : null,
       // A call of Filament's own that acts for the agent — the browser — judged by the chat's switch (AT-D7).
-      permit: (/** @type {any[]} */ calls, /** @type {string} */ what) => this.permitCalls(live, { id: c.upstreamId, name: c.upstreamId }, calls, what),
+      permit: (/** @type {any[]} */ calls, /** @type {string} */ what, /** @type {{ signal?: AbortSignal | null } | undefined} */ o) => this.permitCalls(live, { id: c.upstreamId, name: c.upstreamId }, calls, what, o),
       judgeNow: (/** @type {any[]} */ calls) => this.judgeNow(live, calls),
       modeNow: () => this.modeNow(live),
       // A command's ask on another machine, put to the person on the turn's card (the remote-agents plan's c-tools), and

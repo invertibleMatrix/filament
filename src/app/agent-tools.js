@@ -585,7 +585,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
           try {
             const p = call.input?.press;
             // An app's tool (the owner's of 11-05) by its own words.
-            await permit([call], p?.tool ? `run the tool “${p.label}” of ${p.dashboard}` : `press “${p?.label || "a button"}” on ${p?.dashboard || "a dashboard"}`);
+            await permit([call], p?.tool ? `run the tool “${p.label}” of ${p.dashboard}` : `press “${p?.label || "a button"}” on ${p?.dashboard || "a dashboard"}`, { signal: ctx.signal ?? null });
             return { ok: /** @type {const} */ (true) };
           } catch (/** @type {any} */ e) {
             return { ok: /** @type {const} */ (false), error: String(e?.message || e) };
@@ -646,7 +646,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         if (!ctx.permit) return { text: "Not run: no turn of this chat runs now to judge the call.", isError: true };
         const input = args && typeof args === "object" ? args : {};
         try {
-          await ctx.permit([{ name: LSP, input }], `ask the language server: ${lspSubject(input)}`);
+          await ctx.permit([{ name: LSP, input }], `ask the language server: ${lspSubject(input)}`, { signal: ctx.signal ?? null });
         } catch (/** @type {any} */ e) {
           // In the words its model reads where the switch gave them (turn-bridge.js `permitCalls`: Read-only's, TL-17).
           return { text: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, isError: true };
@@ -708,7 +708,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         /** @type {{ asked: boolean, by?: "lead" }} */
         let yes;
         try {
-          yes = await ctx.permit([{ name: BROWSER, input: { ...(args || {}), page } }], `use the browser: ${browserArgWords(args || {})}`);
+          yes = await ctx.permit([{ name: BROWSER, input: { ...(args || {}), page } }], `use the browser: ${browserArgWords(args || {})}`, { signal: ctx.signal ?? null });
         } catch (/** @type {any} */ e) {
           const why = String(e?.message || e);
           return { text: /read-only/.test(why) ? BROWSER_READ_ONLY : `Not run: ${why}.`, isError: true };

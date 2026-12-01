@@ -134,6 +134,10 @@ const theirChat = (ctx) => ctx.turn?.toolsAt?.agentsChat === true || ctx.conv?.o
 
 /** A call's stream, as `handle` hands it to the call's sink: whether it beats, and its server's progress. */
 const STREAMED = Symbol("streamed");
+/** A door call the chat's switch or the person refused, before its server was reached: the words its model reads. */
+const REFUSED = Symbol("refused");
+/** A door call's failure, the refusal's words where its card refused it, else null. @param {any} e @returns {string | null} */
+const refusedOf = (e) => (e && typeof e === "object" && typeof e[REFUSED] === "string" ? e[REFUSED] : null);
 /** The longest one of Filament's own tools holds a call, whatever the agent's clock (a wait's own longest). */
 const OWN_PATIENCE_MS = 600_000;
 /**
@@ -778,23 +782,31 @@ export class McpToolServer {
     const id = (await claimed)?.id || `mcp-door-${randomBytes(6).toString("hex")}`;
     const before = typeof toolsAt?.beforeCall === "function" ? await toolsAt.beforeCall({ tool_use_id: id, tool_name: t.name, tool_input: args }) : null;
     if (before?.text) return wordsOf(String(before.text), true);
-    try {
-      if (!at.permit) throw new Error("no turn of the chat runs to judge it, so Filament did not run it");
-      await at.permit([{ name: t.name, input: args, reads: t.readOnly === true }], `call ${t.name}`);
-    } catch (/** @type {any} */ e) {
-      // In the words its model reads (turn-bridge.js `permitCalls`): Read-only's own (TL-17), the person's no with theirs.
-      return wordsOf(typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`, true);
-    }
-    // Past the agent's own clock on a call of Filament's — and with beats, where progress holds it off, never —, the call
-    // is handed back, running on for the agent to wait on (s6 g-time).
+    const permit = at.permit;
+    if (!permit) return wordsOf("Not run: no turn of the chat runs to judge it, so Filament did not run it.", true);
+    // The person's card, where the switch asks, waits within the call (t-card-clock): past the agent's own clock on a
+    // call of Filament's — and with beats, where progress holds it off, never —, the call is handed back, its card
+    // still up and the server called once it is answered, for the agent to wait on (s6 g-time); a call nobody waits on
+    // any more withdraws its card. A refusal, in the words its model reads (turn-bridge.js `permitCalls`: Read-only's
+    // own, TL-17, the person's no with theirs), is no answer of the server's for its hooks to read (`refusedOf`).
+    /** @param {AbortSignal} sig */
+    const first = async (sig) => {
+      try {
+        await permit([{ name: t.name, input: args, reads: t.readOnly === true }], `call ${t.name}`, { signal: sig });
+      } catch (/** @type {any} */ e) {
+        throw Object.assign(new Error(String(e?.message || e)), { [REFUSED]: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.` });
+      }
+    };
     const clock = this.#clockOf(ctx, sink);
     /** @type {any} */
     let result;
     try {
-      const got = await this.connectors.callHanded(door.chat, t.server, t.tool, args, { signal, onProgress: typeof sink.progress === "function" ? sink.progress : null, handBackMs: clock.handBackMs, arrived: sink.arrived ?? null, callId: id });
-      if ("running" in got) return wordsOf(handedBackWords(t.server, t.tool, got.running.id, Date.now() - got.running.started));
+      const got = await this.connectors.callHanded(door.chat, t.server, t.tool, args, { signal, onProgress: typeof sink.progress === "function" ? sink.progress : null, handBackMs: clock.handBackMs, arrived: sink.arrived ?? null, callId: id, first });
+      if ("running" in got) return wordsOf(handedBackWords(t.server, t.tool, got.running.id, Date.now() - got.running.started, { asks: got.running.asks() }));
       result = got.answer;
     } catch (/** @type {any} */ e) {
+      const refused = refusedOf(e);
+      if (refused !== null) return wordsOf(refused, true);
       result = wordsOf(String(e?.message || e), true);
     }
     return this.#doorAnswered(result, clean, toolsAt, id, t.name, args);
@@ -838,8 +850,9 @@ export class McpToolServer {
 
   /**
    * The door's wait on a call handed back (s6 g-time): its answer once it ends — as a call through the door is answered,
-   * through the chat's redaction and the person's post-tool hooks for the tool, under the agent's call it was made in —,
-   * or that it still runs, within the agent's own clock on a call of Filament's counted from the request (where the wait
+   * through the chat's redaction and the person's post-tool hooks for the tool, under the agent's call it was made in;
+   * one its card refused, in the refusal's words alone —, or that it still runs (its card still up, or its server at
+   * work), within the agent's own clock on a call of Filament's counted from the request (where the wait
    * beats, within Filament's own longest). Its answer is handed over once: where the agent hung up before it read it,
    * the next wait hands it over as the hooks left it. A wait runs in a turn of the chat, which its stop ends; a weighing
    * fork takes no answer of the agent's.
@@ -862,13 +875,18 @@ export class McpToolServer {
     const ends = over && hungUp ? AbortSignal.any([over, hungUp]) : over || hungUp;
     const got = await this.connectors.waitFor(door.chat, asked, within, { signal: ends });
     if (!got) return wordsOf(`No call ${asked} is running for this chat: its answer was handed over already, or the chat's servers were let go of.`, true);
-    if ("running" in got) return wordsOf(stillRunningWords(got.running.server, got.running.tool, got.running.id, got.ms));
+    if ("running" in got) return wordsOf(stillRunningWords(got.running.server, got.running.tool, got.running.id, got.ms, { asks: got.running.asks() }));
     if ("handing" in got) return wordsOf(handingWords(got.handing.server, got.handing.tool, got.handing.id));
     const r = got.call;
     const name = door.index.tools.find((/** @type {any} */ x) => x.server === r.server && x.tool === r.tool)?.name ?? `mcp__${r.server}__${r.tool}`;
     sink.tool = name;
     sink.delivered = (/** @type {boolean} */ reached) => this.connectors?.handedOver(door.chat, asked, reached);
     if (r.hooked !== undefined) return r.hooked;
+    const refused = "failed" in got ? refusedOf(got.failed) : null;
+    if (refused !== null) {
+      r.hooked = wordsOf(refused, true);
+      return r.hooked;
+    }
     const id = r.callId || (await claimed)?.id || `mcp-door-${randomBytes(6).toString("hex")}`;
     const result = "failed" in got ? wordsOf(String(got.failed?.message || got.failed), true) : got.answer;
     r.hooked = await this.#doorAnswered(result, clean, toolsAt, id, name, r.args);

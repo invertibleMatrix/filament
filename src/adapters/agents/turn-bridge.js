@@ -1478,14 +1478,17 @@ export class TurnBridge {
    * permission card where it asks. With no turn of the chat running nothing stands for the person, and it is refused.
    * A refusal throws its reason as its message, and as `words` what the agent's model reads of it.
    * `asked`: it runs on the person's yes — `by: "lead"`, on a worker's lead's, which holds for its team alone.
+   * `signal`: the call's own, which withdraws its card: the agent no longer waits on the call, so no answer of the
+   * person's runs it unseen.
    * @param {LiveTurn | null | undefined} turn @param {any} upstream @param {LoopCall[]} calls @param {string} what
+   * @param {{ signal?: AbortSignal | null }} [o]
    * @returns {Promise<{ asked: boolean, by?: "lead" }>}
    */
-  async permitCalls(turn, upstream, calls, what) {
+  async permitCalls(turn, upstream, calls, what, { signal = null } = {}) {
     if (!turn || turn.done || !turn.permits)
       throw Object.assign(new Error("no turn of the harness chat runs to judge it, so Filament did not run it"), { code: -32000 });
     const agent = String(upstream?.name || upstream?.id || "the agent").replace(" (agent via ACP)", "");
-    const j = await this.judged(turn, calls, { agent, what, call: null });
+    const j = await this.judged(turn, calls, { agent, what, call: null, signal });
     if (j.outcome === "run") return { asked: j.asked === true, ...(j.by ? { by: j.by } : {}) };
     const why = j.outcome === "refused" ? `${j.why} refused it` : j.outcome === "declined" ? "the person declined it" : "the question was not answered";
     // Its message the reason; `words`, what the agent's model reads of it, as the loop's reads it: a refusal in its own
