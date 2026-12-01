@@ -20,6 +20,9 @@ import { WORDS } from "./lib/words.js";
 import { chooseEditor, chosenEditor, editorsHere, fileManagerName, openInEditor } from "./lib/editors.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 import { machineChip } from "./lib/machine-chip.js";
+import { makerMark } from "./lib/makers.js";
+import { THREAD_TAG } from "./lib/thread-head.js";
+import { gaugeSvg, stateColor } from "./widgets/kit.js";
 
 /** A mouse's single press on the title waits this long for a second one, which renames instead of opening the menu. */
 const DOUBLE_PRESS_MS = 240;
@@ -511,11 +514,48 @@ export function createHeader(cb) {
     threadEl.setAttribute("aria-label", said);
     threadEl.title = tip ? `${tip}: open one` : "";
   };
-  const crumb = h("div", { class: "c-crumb" }, chip, h("span", { class: "c-sep", "aria-hidden": "true" }, "›"), titleBtn, fromEl);
+  // A thread's own words (lib/thread-head.js; the owner's design of 12-01, screen 7): its tag after its name; at the
+  // header's end the model it runs on and the plan window its account spends; its brief's card's foot — how it asks, its
+  // branch, its letters —, which the timeline puts under the brief (`briefFoot`). None of it for a chat that is no thread.
+  const threadTag = h("span", { class: "c-thread-tag hidden" }, THREAD_TAG);
+  const runModel = h("span", { class: "c-run-pill" });
+  const runAccount = h("span", { class: "c-run-pill hidden" });
+  const runPills = h("span", { class: "c-run hidden" }, runModel, runAccount);
+  const briefFoot = h("div", { class: "brief-foot hidden" });
+  /** What the thread's parts say now: a paint that changes nothing draws nothing. */
+  let headShown = "";
+  /** @param {import("./lib/thread-head.js").ThreadHead | null} head */
+  const setThreadHead = (head) => {
+    const key = head ? JSON.stringify([head.maker.key, head.maker.letter, head.model, head.account, head.asks, head.branch, head.letters]) : "";
+    if (key === headShown) return;
+    headShown = key;
+    for (const el of [threadTag, runPills, briefFoot]) el.classList.toggle("hidden", !head);
+    if (!head) {
+      runModel.replaceChildren();
+      runAccount.replaceChildren();
+      briefFoot.replaceChildren();
+      return;
+    }
+    runModel.replaceChildren(makerMark(h, head.maker, { tip: false }), h("span", { class: "c-run-words" }, head.model));
+    runModel.title = `Runs on ${head.model}`;
+    const a = head.account;
+    runAccount.classList.toggle("hidden", !a);
+    runAccount.classList.toggle("is-warn", a?.tone === "warn");
+    runAccount.classList.toggle("is-error", a?.tone === "error");
+    runAccount.replaceChildren(...(a
+      ? [h("span", { class: "c-run-gauge", html: gaugeSvg({ width: 16, stroke: 2.5, f: a.share, color: stateColor(a.reads, "var(--color-foreground-subtle)") }) }),
+        h("span", { class: "c-run-words" }, [a.name, a.glance].filter(Boolean).join(" · "))]
+      : []));
+    runAccount.title = a ? `Spends ${a.name}'s plan${a.glance ? `: its fullest window, ${a.glance}` : ""}` : "";
+    /** @param {Parameters<typeof icon>[0]} ic @param {string} words */
+    const fact = (ic, words) => (words ? [h("span", { class: "brief-fact" }, h("span", { class: "brief-fact-ic", html: icon(ic) }), words)] : []);
+    briefFoot.replaceChildren(...fact("shieldCheck", head.asks), ...fact("gitBranch", head.branch), ...fact("mail", head.letters));
+  };
+  const crumb = h("div", { class: "c-crumb" }, chip, h("span", { class: "c-sep", "aria-hidden": "true" }, "›"), titleBtn, threadTag, fromEl);
   // The place chip and its branch's count, under the message box: the app mounts them in the composer's strip.
   const place = h("span", { class: "strip-place" }, placeChip, statsBtn);
   // One row (the owner's look at the design pass, 10-24: a row of the title's own left empty room over the tabs).
-  const left = h("div", { class: "c-left" }, crumb, h("div", { class: "c-mid" }, viewsSlot), threadEl);
+  const left = h("div", { class: "c-left" }, crumb, h("div", { class: "c-mid" }, viewsSlot), threadEl, runPills);
   const el = h("header", { class: "c-bar" },
     left,
     h("div", { class: "c-right" }, statusSlot, h("span", { class: "c-sp" }), machine?.el ?? null, paneSlot, h("span", { class: "c-div", "aria-hidden": "true" }), layoutSlot, editorBtn, helpBtn));
@@ -629,8 +669,8 @@ export function createHeader(cb) {
   }
 
   return {
-    el, folderIn, folderLeaf, foldersDatalist, titleEl, fromEl, setThreads, setChat, setNow, refreshGit, gitMoved, placeOf, hideCard,
-    viewsSlot, statusSlot, paneSlot, layoutSlot, place,
+    el, folderIn, folderLeaf, foldersDatalist, titleEl, fromEl, setThreads, setThreadHead, setChat, setNow, refreshGit, gitMoved, placeOf, hideCard,
+    viewsSlot, statusSlot, paneSlot, layoutSlot, place, briefFoot,
     /**
      * Where the crumb stands (the owner's of 11-01: "when the side bar is open we move the git worktree related thing
      * and chat menu ... over there but when side bar is collapsed or hidden we show that exactly the way they currently

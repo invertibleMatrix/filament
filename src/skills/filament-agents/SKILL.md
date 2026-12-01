@@ -172,6 +172,9 @@ of the person's.
   no worktree can be: no git repository or no commit, a folder beside it outside `agentLoop.roots`, a subfolder the
   last commit lacks. The tool's answer says which; git's own failure refuses the start. The call's row names the
   branch (or the folder).
+- **Inside it**, the header says *Thread*, its model and its account's fullest window; the brief's card ends with how it
+  asks (*Edit, same as its lead*), its branch and *Writes to the lead by letter*; the box says the person's words count
+  before the brief.
 
 ## Flows
 

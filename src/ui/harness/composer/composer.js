@@ -39,6 +39,7 @@ import { awayKeys, putAway } from "../../lib/accounts.js";
 import { prefs } from "../prefs.js";
 import { comboOf, composerKeys } from "../shortcuts.js";
 import { WORDS } from "../lib/words.js";
+import { THREAD_HINT } from "../lib/thread-head.js";
 
 /** Filament's own at-commands (docs/COMMANDS.md): a draft that starts with one is never held as a mistyped agent. */
 const OWN_AT_WORDS = new Set(["mem"]);
@@ -121,6 +122,8 @@ export function createComposer(host, cb) {
   /** Its team's name, for the box's words (team_v2_plan §10 O4); "" names none. */
   let leadName = "";
   const theLead = () => (leadName ? `${possessive(leadName)} lead` : "the lead");
+  /** The chat is a thread (core/threads.js): its box says the person's words come before its lead's brief. */
+  let thread = false;
   /** The box's own send waits for the turn's end (`waitsForEnd`). */
   const holdsForEnd = () => waitsForEnd();
 
@@ -401,6 +404,7 @@ export function createComposer(host, cb) {
           : agentTurn ? "The agent is starting — what you send now is held until it's up"
           : "The turn is starting — what you send now reaches its run as soon as it starts"
         : lead ? `Tell ${theLead()}`
+        : thread ? THREAD_HINT
         : cb.getChat()?.turns?.length ? "Ask for follow-up changes" : "Ask Filament anything, @ to ask an agent or add context, / for commands, $ for skills";
   };
 
@@ -1321,6 +1325,12 @@ export function createComposer(host, cb) {
     setTeam(s) {
       lead = !!s.lead;
       leadName = lead ? String(s.name || "") : "";
+      paintPlaceholder();
+    },
+    /** The chat shown is a thread (lib/thread-head.js): while nothing runs, its box says so. @param {boolean} on */
+    setThread(on) {
+      if (thread === !!on) return;
+      thread = !!on;
       paintPlaceholder();
     },
     /**

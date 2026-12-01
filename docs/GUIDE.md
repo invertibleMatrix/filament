@@ -7681,6 +7681,11 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   chip after the tabs names the linked chats — *Thread of Build the login flow*, *2 threads* — and its menu opens each;
   in a narrow window it keeps its glyph alone. In your chat, the call's row says *Started a thread* with the thread's
   name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
+- **Inside a thread** its header tags it *Thread* after its name, and at its end says the model it runs on with its
+  effort and, on a coding agent's account, that account's fullest window (*Codex · 5h 22%*). Its brief's card ends with
+  how it asks (*Edit, same as its lead* while your chat's mode is the same), its branch and *Writes to the lead by
+  letter*; while nothing runs, its box says *Write in this thread. What you write counts before the lead's brief.* A
+  chat that is no thread says none of it.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool. Deleting a thread takes its link with it.
 

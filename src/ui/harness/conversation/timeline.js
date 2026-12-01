@@ -977,9 +977,10 @@ function pausePointer(turn, words, onGo) {
  *   start?: import("./empty.js").StartHooks, spaceOf?: (cwd: string) => { name: string, own: boolean } | null,
  *   otherMachines?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>,
  *   machineNames?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>, openOn?: (machine: string, cwd: string) => void,
- *   runOn?: import("./empty.js").RunOnHooks, alsoOn?: (cwd: string) => string[] }} cb
+ *   runOn?: import("./empty.js").RunOnHooks, alsoOn?: (cwd: string) => string[], briefFoot?: () => HTMLElement | null }} cb
  *   `otherMachines`, `machineNames`, `openOn`: the new chat's menu's other machines, and a new chat on one (empty.js);
- *   `runOn`, `alsoOn`: where the new chat runs, and the machines a project is on too (empty.js)
+ *   `runOn`, `alsoOn`: where the new chat runs, and the machines a project is on too (empty.js); `briefFoot`: a thread's
+ *   facts under its brief (turn.js `briefRow`)
  */
 export function createTimeline(host, cb) {
   const scroller = h("div", { class: "transcript" });
@@ -1742,6 +1743,21 @@ export function createTimeline(host, cb) {
     if (unsent(turn)) v.userEl.querySelector(".u-rewind")?.remove();
   }
 
+  /**
+   * A thread's facts under its brief (`cb.briefFoot`) are one element, worn by the brief's row of the chat shown: a row
+   * back from the shelf wore none while another chat's row had it.
+   */
+  function wearFoot() {
+    const foot = cb.briefFoot?.();
+    if (!foot) return;
+    for (const v of view.values()) {
+      const card = v.userEl.querySelector?.(".brief-card");
+      if (!card) continue;
+      if (foot.parentNode !== card) card.append(foot);
+      return;
+    }
+  }
+
   function ensureView(turn) {
     if (!view.has(turn)) {
       turn.startedAt ||= Date.now();
@@ -1749,7 +1765,7 @@ export function createTimeline(host, cb) {
       const card = turn.past && !turn.history;
       // A turn its coding agent began by itself (HarnessV3-ACP AC3-9) has no message: its row says what began it. So
       // does the one Filament sent to go on with a turn a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83).
-      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: () => { const t = turn.brief?.text || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); } }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
+      const userEl = card ? h("div") : turn.own ? ownRow(turn) : turn.resumed ? resumedRow() : turn.by === "unanswered" ? unansweredRow(turn) : turn.goalRound ? goalRoundRow(turn) : turn.woke ? wokeRow(turn) : turn.synced ? syncRow(turn) : turn.teamResult ? teamResultRow(turn) : turn.flowSaid ? flowSaidRow(turn) : turn.brief ? briefRow(turn, { onCopy: () => { const t = turn.brief?.text || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); }, foot: cb.briefFoot?.() ?? null }) : turn.watched ? watchedRow(turn) : turn.guided ? guidedRow(turn) : userRow(turn, {
         onCopy: () => { const t = turn.userText || ""; if (t && navigator.clipboard) navigator.clipboard.writeText(t).catch(() => {}); },
         // A message on no record (a waiting row's) has nothing to rewind: it sends itself, or is cancelled.
         onRewind: unsent(turn) ? undefined : () => cb.onRewind?.(chat, turn),
@@ -2518,6 +2534,7 @@ export function createTimeline(host, cb) {
       // Back from the shelf, what its rows follow says what they missed there.
       catchUp();
       letStripsGo();
+      wearFoot();
       if (c.live) api_.startLive(c.live);
       paintLive();
       const draft = turns.length === 0 && !asked;

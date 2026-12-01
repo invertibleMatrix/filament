@@ -1085,6 +1085,12 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .brief-text.open { max-height: none; overflow: visible; }
 .brief-text.open + .u-clamp svg { transform: rotate(180deg); }
 .u.is-brief > .u-meta { padding-left: 4px; }
+/* A thread's facts at its brief's foot (lib/thread-head.js; the owner's design of 12-01, screen 7): how it asks, its
+   branch, that it writes to its lead by letter — under a hairline, wrapping where the column is narrow. */
+.brief-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--aq-hairline); font-size: var(--text-ui-sm); color: var(--aq-label-2); }
+.brief-fact { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.brief-fact-ic { flex: none; display: inline-flex; }
+.brief-fact-ic svg { width: 12px; height: 12px; }
 /* A watcher in the transcript (the plan of 11-11, its w8), in one teal wherever it shows: the capsule of the turn it
    woke and of the turn its guidance began, their words wrapping inside the pill as a compaction's do — a wake names a
    chat, whose name is a link in the sentence, not a chip in it. */

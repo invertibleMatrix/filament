@@ -458,7 +458,7 @@ describe("the machine it runs on", () => {
   // chat's name out of a narrow bar's crumb, so the crumb holds the mark and the words are its title)
   test("the chat's header marks whose agents once open, from the sessions list's row; another chat's header says nothing", async () => {
     const header = readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8");
-    assert.match(header, /const crumb = h\("div", \{ class: "c-crumb" \}, chip, h\("span", \{ class: "c-sep", "aria-hidden": "true" \}, "›"\), titleBtn, fromEl\);/, "after the chat's name");
+    assert.match(header, /const crumb = h\("div", \{ class: "c-crumb" \}, chip, h\("span", \{ class: "c-sep", "aria-hidden": "true" \}, "›"\), titleBtn, threadTag, fromEl\);/, "after the chat's name, and a thread's tag (thread-head.test.js)");
     const { lift } = await import("./helpers/app-lift.js");
     const doc = stubDocument();
     try {

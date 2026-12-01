@@ -303,7 +303,7 @@ describe("linked chats in a running Filament", () => {
     // (fails before: yes — a brief was drawn only while a link named its starter: a fork of a thread, or a thread whose
     // starter was deleted, drew the same first turn as the person's bubble)
     assert.deepEqual((await read(loose.id)).turns[0].brief, { from: starter.id }, "a first turn that opens with a brief's block is one, whatever the links say: named as its block names it");
-    assert.deepEqual(tr.threads, { from: { id: starter.id, title: "Build the login flow" }, started: [] });
+    assert.deepEqual(tr.threads, { from: { id: starter.id, title: "Build the login flow", permissions: "edit" }, started: [] }, "its starter's mode in force too (thread-head.test.js)");
     assert.deepEqual((await read(starter.id)).threads, { from: null, started: [{ id: t.id, title: "Advisor" }] });
     assert.equal("threads" in (await read(loose.id)), false);
   });

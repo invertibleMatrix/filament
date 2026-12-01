@@ -90,7 +90,8 @@ import { openOut } from "./artifact-acts.js";
 import { sessionStartBody, chipStanding } from "./session-start.js";
 import { dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
-import { compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, letGoOfLog, turnRecord } from "./lib/labels.js";
+import { threadHeadOf } from "./lib/thread-head.js";
+import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, letGoOfLog, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -321,8 +322,12 @@ const shell = createShell(must("app"), {
       showChanges({ scope: "turn" });
       rail.openTab("changes");
     },
-    // Changes' place heads say the branch and how far from its base as the header read them: they follow its read.
-    onPlace: () => rail.refreshInPlace(),
+    // Changes' place heads say the branch and how far from its base as the header read them: they follow its read, and so
+    // does a thread's brief's foot.
+    onPlace: () => {
+      rail.refreshInPlace();
+      paintThreadHead(chatOf(state.currentId));
+    },
     onMove: () => {
       const c = chatOf(state.currentId);
       if (c?.chainId) openMoveSheet(c);
@@ -1817,6 +1822,7 @@ const accountsMoved = () => {
   views.draw();
   composer.setPlanNotice(noticeOf(chosenAgent()));
   composer.setAccounts(state.accounts);
+  paintThreadHead(chatOf(state.currentId));
   accountsHeard.hand(undefined);
 };
 /** One agent's account as a route answered it, in place of the page's copy. @param {any} row */
@@ -2953,6 +2959,8 @@ const transcript = createTimeline(shell.convFrame, {
   onSteerBack: (turn, s, edit) => void takeBackSteer(turn, s, edit),
   // A turn its agent's plan stopped (HarnessV3-ACP AC3-6): the limit card's ways on.
   accountRows: () => state.accounts,
+  // A thread's facts under its brief, which the header keeps current (`paintThreadHead`).
+  briefFoot: () => headerModule.briefFoot,
   onContinue: (chat, turn, upstream) => continueOn(chat, turn, upstream),
   onContinueCancel: (chat) => stopContinue(chat),
   resumeAt: (chat) => chat.resume?.at ?? null,
@@ -6642,7 +6650,7 @@ function armSessionView(chat) {
         views.pulse();
         return;
       }
-      composer.setSessionView(chat.view, !!chat.chainId); widgets.paint(); views.pulse(); paintDock(); repaintContextHow(); meterFollows(chat);
+      composer.setSessionView(chat.view, !!chat.chainId); widgets.paint(); views.pulse(); paintDock(); repaintContextHow(); meterFollows(chat); paintThreadHead(chat);
     });
   }
   refreshSessionDoc(chat);
@@ -7345,6 +7353,34 @@ function paintFromAgents(chat) {
  */
 function paintThreads(chat) {
   headerModule.setThreads(threadsLinked(chat?.chainId, chat?.threads, state.sessions || []));
+  paintThreadHead(chat);
+}
+/**
+ * A thread's own words (lib/thread-head.js; the owner's design of 12-01, screen 7): the header's tag and its pills — the
+ * model the box's next turn runs on, with its effort, and the account it spends (`chosenAgent`, as the Account
+ * instrument's) —, its brief's foot — its mode beside its lead's (the transcript's `threads.from.permissions`), the
+ * branch the header read its folder on —, and its box's words. Painted with the linked chats, and again as the chat's
+ * settings, the accounts or the model move, and as its place is read; none of it for a chat that is no thread.
+ * @param {any} chat
+ */
+function paintThreadHead(chat) {
+  const from = threadsLinked(chat?.chainId, chat?.threads, state.sessions || []).from;
+  const account = from ? chosenAgent() : null;
+  const p = from ? headerModule.placeOf(chat) : null;
+  const head = threadHeadOf({
+    from,
+    model: composer.modelName(),
+    agent: account?.agent || null,
+    words: composer.modelWords(),
+    effort: chat?.view?.settings?.effective?.model?.effort ?? null,
+    account,
+    rows: state.accounts,
+    mode: chat?.view?.settings?.effective?.loop?.permissions ?? null,
+    lead: chat?.threads?.from?.permissions ?? null,
+    branch: p?.ok ? branchWords(p) : "",
+  });
+  headerModule.setThreadHead(head);
+  composer.setThread(!!head);
 }
 
 /**

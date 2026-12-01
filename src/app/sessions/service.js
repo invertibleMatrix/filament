@@ -4910,8 +4910,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A chat's threads (core/threads.js), each named as the sessions list names it — its title, else its first words —
    * in one read: the chat whose agent started it, and those its own agent started, the newest first. A chat deleted
-   * since is left out, but for its starter, whose id stands still. @param {string} chainId
-   * @returns {{ from: { id: string, title: string } | null, started: { id: string, title: string }[] }}
+   * since is left out, but for its starter, whose id stands still. The starter says its permission mode in force
+   * (`permissions`), which a thread's brief's foot sets beside the thread's own; none for one deleted since.
+   * @param {string} chainId
+   * @returns {{ from: { id: string, title: string, permissions?: string } | null, started: { id: string, title: string }[] }}
    */
   function threadsNamed(chainId) {
     const a = archive();
@@ -4924,8 +4926,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const c = rows.get(id);
       return c ? { id, title: String(c.title || c.preview || "") } : null;
     };
+    /** @param {string} id */
+    const permissionsOf = (id) => {
+      if (!rows.has(id)) return {};
+      try {
+        const mode = effectiveOf(id)?.loop?.permissions;
+        return typeof mode === "string" && mode ? { permissions: mode } : {};
+      } catch {
+        return {};
+      }
+    };
     return {
-      from: link.from ? named(link.from) ?? { id: link.from, title: "" } : null,
+      from: link.from ? { ...(named(link.from) ?? { id: link.from, title: "" }), ...permissionsOf(link.from) } : null,
       started: link.started.flatMap((id) => named(id) ?? []),
     };
   }

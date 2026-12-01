@@ -725,9 +725,11 @@ export function guidedRow(turn) {
  * A thread's first message, its brief (core/threads.js), in the message's place: the words its starter's agent wrote for
  * this chat, as a card of their own across the column, under who wrote them and the way to that chat — never drawn as
  * the person's: Copy, no Rewind. Its words read as a reply's do (an agent writes them, lists and code among them), and
- * a long one clamps as a long message does, its chevron opening it.
+ * a long one clamps as a long message does, its chevron opening it. `foot`: the thread's facts under it (header.js
+ * `briefFoot`: how it asks, its branch, its letters), one element the header keeps current, which the newest drawing of
+ * the row wears.
  * @param {{ brief?: { from: string | null, title: string, text: string } }} turn
- * @param {{ onCopy: () => void }} cb
+ * @param {{ onCopy: () => void, foot?: HTMLElement | null }} cb
  */
 export function briefRow(turn, cb) {
   const b = turn?.brief || { from: null, title: "", text: "" };
@@ -745,7 +747,8 @@ export function briefRow(turn, cb) {
         h("span", { class: "brief-ic", html: ICONS.messagesSquare }),
         h("span", { class: "brief-who" }, BRIEF_WORDS),
         b.from ? chatLinkEl(named, b.from) : h("span", { class: "brief-named" }, named)),
-      h("div", { class: "brief-wrap" }, text, clamp)),
+      h("div", { class: "brief-wrap" }, text, clamp),
+      cb.foot || null),
     h("div", { class: "u-meta" },
       h("div", { class: "u-actions" },
         h("button", { class: "u-act", type: "button", title: "Copy the brief", "aria-label": "Copy the brief", html: ICONS.copy, onclick: cb.onCopy }))));

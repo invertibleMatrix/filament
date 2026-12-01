@@ -793,9 +793,11 @@ describe("Views V2: the side pane", () => {
     // under the box since the owner's of 10-30 (place-under-box.test.js); the buttons over the panes. Narrow, it sheds
     // least needed first — the names of the tabs not shown, room for the title, then every tab's name — each word left
     // a tooltip.
-    // A chat's linked chats' pill after the tabs (thread-ui.test.js), the first to give up its room.
-    assert.match(readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8"), /h\("div", \{ class: "c-left" \}, crumb, h\("div", \{ class: "c-mid" \}, viewsSlot\), threadEl\)/);
+    // A chat's linked chats' pill after the tabs (thread-ui.test.js), the first to give up its room; a thread's pills
+    // after it (thread-head.test.js), giving up theirs as readily.
+    assert.match(readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8"), /h\("div", \{ class: "c-left" \}, crumb, h\("div", \{ class: "c-mid" \}, viewsSlot\), threadEl, runPills\)/);
     assert.match(hc, /\n\.c-thread \{ flex: 0 1000 auto;[^}]*min-width: 0;/);
+    assert.match(hc, /\n\.c-run \{ flex: 0 1000 auto;[^}]*min-width: 0;/);
     assert.match(hc, /\n@container hdr-left \(max-width: 600px\) \{ \.c-thread-words \{ display: none; \}/);
     assert.doesNotMatch(readFileSync(new URL("../src/ui/harness/header.js", import.meta.url), "utf8"), /c-top/, "no row of the title's own");
     assert.match(hc, /\n\.c-bar \{[^}]*height: var\(--bar-h\);/);
