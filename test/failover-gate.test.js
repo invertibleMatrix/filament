@@ -12,6 +12,7 @@ import { createApp } from "../src/server.js";
 import { defaultConfig } from "../src/config.js";
 import { gateSseFirstEvent, reattachSseBody, createSseScanner } from "../src/proxy.js";
 import { createFailoverTrail, unreachable } from "../src/app/pipeline/dispatch/attempt.js";
+import { judgeReply } from "../src/app/pipeline/dispatch/verdict.js";
 
 // (fails before: yes — HarnessV4_Tasks B10: an entry kept the first 160 characters of what a provider answered)
 test("a failover trail's entry keeps its headline, and all the provider or the agent said where that is more", () => {
@@ -46,9 +47,13 @@ test("a provider out of reach is its failure, the cause the trail's last error k
   assert.deepEqual([trail.lastError?.upstream, trail.lastError?.cause], ["p", undefined]);
 });
 
-let dead, alive, neutral, late, pausing, app, port, dataDir;
-const hits = { dead: 0, alive: 0, neutral: 0, late: 0, pausing: 0 };
+let dead, alive, neutral, late, pausing, rfailed, app, port, dataDir;
+const hits = { dead: 0, alive: 0, neutral: 0, late: 0, pausing: 0, rfailed: 0 };
+/** The paths the Responses-wire upstream was asked on. @type {string[]} */
+const rfailedPaths = [];
 const sse = (res, events) => { res.writeHead(200, { "content-type": "text/event-stream" }); for (const e of events) res.write(`data: ${JSON.stringify(e)}\n\n`); res.write("data: [DONE]\n\n"); res.end(); };
+/** An OpenAI Responses event as its stream writes it: its type named on the `event:` line too, and no [DONE]. */
+const responsesEvent = (/** @type {any} */ e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
 /** Longer than the gate waits for a first event (verdict.js's 1.5 s). */
 const PAST_GATE_MS = 1800;
 
@@ -70,7 +75,15 @@ before(async () => {
     res.write(`data: ${JSON.stringify({ id: "c4", choices: [{ index: 0, delta: { role: "assistant" }, finish_reason: null }] })}\n\n`);
     setTimeout(() => { for (const e of [{ id: "c4", choices: [{ index: 0, delta: { content: "words after a pause" }, finish_reason: null }] }, { id: "c4", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }]) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end("data: [DONE]\n\n"); }, PAST_GATE_MS);
   });
-  await Promise.all([dead, alive, neutral, late, pausing].map((s) => new Promise((r) => s.listen(0, "127.0.0.1", r))));
+  // A primary asked on OpenAI's Responses API whose 200 stream says the response failed before any output
+  rfailed = http.createServer((req, res) => {
+    hits.rfailed++;
+    rfailedPaths.push(String(req.url));
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(responsesEvent({ type: "response.created", sequence_number: 0, response: { id: "resp_f", object: "response", status: "in_progress", output: [] } }));
+    res.end(responsesEvent({ type: "response.failed", sequence_number: 1, response: { id: "resp_f", object: "response", status: "failed", error: { code: "server_error", message: "The model failed to write a reply" }, output: [] } }));
+  });
+  await Promise.all([dead, alive, neutral, late, pausing, rfailed].map((s) => new Promise((r) => s.listen(0, "127.0.0.1", r))));
   dataDir = mkdtempSync(join(tmpdir(), "filament-gate-"));
   const cfg = defaultConfig();
   cfg.server.port = 0; cfg.server.loopbackTrust = "legacy"; cfg.server.inboundKeys = ["k"]; cfg.observability.logFile = "";
@@ -81,17 +94,19 @@ before(async () => {
     { id: "neutral", name: "healthy primary", type: "openai-compatible", baseUrl: `http://127.0.0.1:${neutral.address().port}`, apiKey: "x", enabled: true },
     { id: "late", name: "slow to start", type: "openai-compatible", baseUrl: `http://127.0.0.1:${late.address().port}`, apiKey: "x", enabled: true },
     { id: "pausing", name: "pauses after its start", type: "openai-compatible", baseUrl: `http://127.0.0.1:${pausing.address().port}`, apiKey: "x", enabled: true },
+    { id: "rfailed", name: "fails on Responses", type: "openai-compatible", baseUrl: `http://127.0.0.1:${rfailed.address().port}`, apiKey: "x", enabled: true, wireApi: "responses" },
   ];
   cfg.routes = [
     { match: "g/*", upstream: "dead", upstreamModel: "{1}", fallbacks: [{ upstream: "alive" }], enabled: true },
     { match: "n/*", upstream: "neutral", upstreamModel: "{1}", fallbacks: [{ upstream: "alive" }], enabled: true },
     { match: "l/*", upstream: "late", upstreamModel: "{1}", fallbacks: [{ upstream: "alive" }], enabled: true },
     { match: "p/*", upstream: "pausing", upstreamModel: "{1}", fallbacks: [{ upstream: "alive" }], enabled: true },
+    { match: "rf/*", upstream: "rfailed", upstreamModel: "{1}", fallbacks: [{ upstream: "alive" }], enabled: true },
   ];
   writeFileSync(join(dataDir, "config.json"), JSON.stringify(cfg));
   app = createApp({ dataDir, overrides: { port: 0 } }); port = (await app.start()).port;
 });
-after(async () => { await app.stop(); [dead, alive, neutral, late, pausing].forEach((s) => s.close()); rmSync(dataDir, { recursive: true, force: true }); });
+after(async () => { await app.stop(); [dead, alive, neutral, late, pausing, rfailed].forEach((s) => s.close()); rmSync(dataDir, { recursive: true, force: true }); });
 
 const H = { "content-type": "application/json", authorization: "Bearer k" };
 const ask = async (model) => {
@@ -211,4 +226,59 @@ test("a primary that pauses past the gate's wait after its first chunk: its word
   assert.equal(status, 200);
   assert.ok(text.includes("words after a pause"), `nothing lost: ${text.slice(0, 300)}`);
   assert.equal(hits.pausing, 1);
+});
+
+// (fails before: yes — the gate read a Responses-wire upstream's stream as Chat Completions, the plan's format, where
+// `response.failed` is no error: the stream passed the gate at its end, its failure reached the client, and the backup was
+// never asked)
+test("a Responses-wire upstream whose 200 stream opens with response.failed hands the request to the next candidate", async () => {
+  const aliveBefore = hits.alive;
+  const { status, text } = await ask("rf/lite");
+  assert.equal(status, 200);
+  assert.deepEqual([hits.rfailed, rfailedPaths[0]], [1, "/v1/responses"], "the primary was asked once, on Responses");
+  assert.ok(text.includes("hello from the backup"), `the backup's content must reach the client: ${text.slice(0, 300)}`);
+  assert.ok(!text.includes("failed to write a reply"), "the primary's failure must not reach the client");
+  assert.equal(hits.alive, aliveBefore + 1, "the backup served the request");
+  const recs = await (await fetch(`http://127.0.0.1:${port}/api/requests`)).json();
+  const rec = recs.requests.find((x) => x.model === "rf/lite");
+  assert.equal(rec?.upstream, "alive", "the record names who actually served");
+  assert.ok(rec.failover?.trail?.some((t) => t.upstream === "rfailed"), "the trail names the failed candidate");
+});
+
+// (fails before: yes — read as Chat Completions, a Responses-wire stream's output_text.delta is no content: the gate held
+// the reply for its whole wait (1.5 s) before a byte of it went on)
+test("a Responses-wire upstream's stream is live at its first output_text.delta, not at the gate's wait", async () => {
+  const enc = new TextEncoder();
+  const opening = [
+    responsesEvent({ type: "response.created", sequence_number: 0, response: { id: "resp_l", object: "response", status: "in_progress", output: [] } }),
+    responsesEvent({ type: "response.output_text.delta", sequence_number: 1, item_id: "msg_1", output_index: 0, content_index: 0, delta: "first words" }),
+  ];
+  // One event a read, then nothing until the test says more: a gate that reads past the delta asks a third time.
+  let reads = 0;
+  /** @type {ReadableStreamDefaultController<Uint8Array>} */
+  let source;
+  const body = new ReadableStream({
+    start(c) { source = c; },
+    pull(c) { if (reads < opening.length) c.enqueue(enc.encode(opening[reads])); reads++; },
+  }, { highWaterMark: 0 });
+  /** @type {any} */
+  const rec = { id: "r-live" };
+  const ctx = /** @type {any} */ ({ res: { rawMode: () => {} }, format: "openai", rec, candidates: [{}, {}], failover: true, memory: {}, requested: { base: "m" } });
+  const deps = /** @type {any} */ ({ log: () => {}, health: {}, wireApiDetected: new Map(), toolsRefused: new Map() });
+  const ures = new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+  const p = { wireApi: "responses", passthrough: false, upstreamFormat: "openai", upstream: { id: "up" }, upstreamModel: "m", shaped: { body: {} } };
+  const loop = /** @type {any} */ ({ candUp: { id: "up", wireApi: "responses" }, index: 0, attempt: async () => assert.fail("nothing is asked again"), unreachable: () => "continue", trail: createFailoverTrail(rec) });
+  let judgedEarly = false;
+  const judged = judgeReply(ctx, deps, loop, { p, fw: { res: ures, cleanup: () => {} } }).then((v) => { judgedEarly = true; return v; });
+  // The stream stays open: only the gate's read of the delta can judge it before its wait.
+  for (let n = 0; n < 20; n++) await new Promise((r) => setImmediate(r));
+  const [early, readsThen] = [judgedEarly, reads];
+  const accepted = /** @type {any} */ (await judged); // a gate that held the reply lets it go at its wait
+  assert.equal(readsThen, 2, "the gate read no further than the first output_text.delta");
+  assert.ok(early, "judged live at its first output_text.delta, before the gate's wait ran out");
+  assert.equal(accepted.p, p, "the reply was accepted, not handed on");
+  source.enqueue(enc.encode(responsesEvent({ type: "response.completed", sequence_number: 2, response: { id: "resp_l", object: "response", status: "completed", output: [] } })));
+  source.close();
+  const text = await accepted.ures.text();
+  assert.ok(text.includes("first words") && text.includes("response.completed"), `the reply goes on whole: ${text}`);
 });

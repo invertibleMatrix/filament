@@ -49,6 +49,14 @@ export function endOfRound(broke, said) {
   return broke ? { cause: providerCause({ said: saidOf(broke).said, network: true }) } : null;
 }
 
+/**
+ * The upstream is asked on OpenAI's Responses API for a client it is no passthrough to (reply.js `wireResp`): its reply
+ * is Responses events, whatever the plan's format says, converted to Chat Completions before the client's shape. A
+ * passthrough's is Responses events too, handed on as they came.
+ * @param {any} p  the plan
+ */
+export const onResponsesWire = (p) => p.wireApi === "responses" && !p.passthrough;
+
 /** @typedef {import("../context.js").RequestContext} RequestContext */
 /** @typedef {import("../../deps.js").AppDeps} AppDeps */
 /** @typedef {import("./attempt.js").FailoverTrail} FailoverTrail */
@@ -388,7 +396,9 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
   // First-event gate: an SSE reply that says 200 but opens with an error event is a failed candidate, not a
   // reply (OpenAI-compat streams put errors inside the body — quota walls arrive this way). Catch it before
   // any byte reaches the client, hand the failure to the ordinary failover machinery, and let the cooldown
-  // remember it. Applies to every SSE-speaking upstream; reads only the scanner's format knowledge.
+  // remember it. Applies to every SSE-speaking upstream; reads only the scanner's format knowledge, in the format the
+  // upstream's own bytes are written in: a passthrough's and a Responses-wire upstream's are Responses events
+  // (`onResponsesWire`), whose `response.failed` or `error` is the failure and whose first output delta the content.
   if (
     failover &&
     i < candidates.length - 1 &&
@@ -396,7 +406,7 @@ export async function judgeReply(ctx, deps, { candUp, index: i, attempt, unreach
     ures.body &&
     (ures.headers.get("content-type") || "").includes("text/event-stream")
   ) {
-    const gate = await gateSseFirstEvent(ures.body, p.passthrough ? "responses" : p.upstreamFormat || format);
+    const gate = await gateSseFirstEvent(ures.body, p.passthrough || onResponsesWire(p) ? "responses" : p.upstreamFormat || format);
     if (gate.verdict === "error") {
       const quota = /quota|credit|billing|insufficient|exhaust|112|10605/i.test(gate.error);
       const status = quota ? 429 : 502;

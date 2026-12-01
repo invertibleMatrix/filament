@@ -9,7 +9,7 @@ import { responseHeaders, providerMeta } from "../../../core/wire/upstream-heade
 import { requestWasAborted } from "../../../services/health.js";
 import { usageAndCost } from "../../../core/usage-cost.js";
 import { endStreamFailed, openHead, sendJson } from "../respond.js";
-import { errorWordsOf } from "./verdict.js";
+import { errorWordsOf, onResponsesWire } from "./verdict.js";
 import { createMemoryLoop } from "./memory-loop.js";
 import { streamReply } from "./reply-stream.js";
 import { jsonReply } from "./reply-json.js";
@@ -72,7 +72,7 @@ export async function deliverReply(ctx, deps, accepted) {
   /** @type {WireFormat} */
   const upFmt = p.upstreamFormat || format;
   const xlat = upFmt !== format;
-  const wireResp = p.wireApi === "responses" && !p.passthrough;
+  const wireResp = onResponsesWire(p);
   const scanFmt = p.passthrough ? "responses" : upFmt;
   if (xlat) rec.translatedFormats = `${format} -> ${upFmt}`;
   const reasoningOn = p.rules.translate?.reasoning !== false;
