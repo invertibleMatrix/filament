@@ -301,9 +301,14 @@ describe("the date changed, on a coding agent whose own program never says it", 
     assert.ok(sentWith("four").startsWith(`${UPDATE_HEAD}\n\n${dateWords(WEDNESDAY)}\n\n`), "another day: said again");
   });
 
-  test("the catalogue: Claude Code, Codex and Antigravity tell their own models the day; Cursor's CLI, its SDK and any other agent are told it by Filament", () => {
+  // (fails before: yes — Copilot CLI, whose own program puts the time beside each of the person's messages, was told
+  // the day by Filament too, as an agent no probe saw)
+  test("the catalogue: Claude Code, Codex, Antigravity and Copilot CLI tell their own models the day; Cursor's CLI, its SDK, Grok Build, GLM Agent and any other agent are told it by Filament", () => {
     const of = (/** @type {string} */ command, type = "acp") => agentOwnContext({ type, acp: { command } }).dateChange;
-    assert.deepEqual([of("claude-agent-acp"), of("codex", "codex"), of("agy"), of("agent"), of("agent", "cursor-sdk"), of("my-agent")], [true, true, true, false, false, false]);
+    assert.deepEqual(
+      [of("claude-agent-acp"), of("codex", "codex"), of("agy"), of("copilot"), of("agent"), of("agent", "cursor-sdk"), of("grok"), of("glm-acp-agent"), of("my-agent")],
+      [true, true, true, true, false, false, false, false, false],
+    );
   });
 });
 

@@ -232,15 +232,107 @@
       "at": "2026-12-01"
     },
     "tools.own.memory": {
-      "value": [],
+      "value": [
+        "session_store_sql"
+      ],
       "probe": "declared",
-      "seen": "none of the 19 tools its program declares (powershell, read_powershell, stop_powershell, list_powershell, apply_patch, view, web_fetch, semantic_code_search, run_dynamic_workflow, dynamic_workflows_manage, sql, session_store_sql, read_agent, list_agents, write_agent, rg, glob, task, tool_search); its words to its model (24811 characters) name none",
+      "seen": "its own: session_store_sql; its words to its model (24811 characters) name none",
       "at": "2026-12-01"
     },
     "tools.own.artifacts": {
-      "value": null,
+      "value": [
+        "session workspace (files/)"
+      ],
       "probe": "declared",
-      "seen": "none of the 19 tools its program declares (powershell, read_powershell, stop_powershell, list_powershell, apply_patch, view, web_fetch, semantic_code_search, run_dynamic_workflow, dynamic_workflows_manage, sql, session_store_sql, read_agent, list_agents, write_agent, rg, glob, task, tool_search); its words to its model (24811 characters) name it: \"* Do not create markdown files for planning, notes, or tracking unless explicitly requested; session artifacts may go in the session workspace.\"; \"- files/: Persistent storage for session artifacts\"; \"files/ persists across checkpoints for artifacts that shouldn't be committed (e.g., architecture diagrams, task breakdowns, user preferences).\"",
+      "seen": "none of the 19 tools its program declares (powershell, read_powershell, stop_powershell, list_powershell, apply_patch, view, web_fetch, semantic_code_search, run_dynamic_workflow, dynamic_workflows_manage, sql, session_store_sql, read_agent, list_agents, write_agent, rg, glob, task, tool_search); its words to its model (24811 characters) name it: \"* Do not create markdown files for planning, notes, or tracking unless explicitly requested; session artifacts may go in the session workspace.\"; \"- files/: Persistent storage for session artifacts\"; \"files/ persists across checkpoints for artifacts that shouldn't be committed (e.g., architecture diagrams, task breakdowns, user preferences).\"; read as its own session workspace (files/)",
+      "at": "2026-12-01"
+    },
+    "tools.own.hands": {
+      "value": [
+        "powershell",
+        "apply_patch",
+        "view",
+        "rg",
+        "glob"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.background": {
+      "value": [
+        "powershell",
+        "read_powershell",
+        "stop_powershell",
+        "list_powershell"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.checklist": {
+      "value": [
+        "sql"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.skills": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.ask": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "run_dynamic_workflow",
+        "dynamic_workflows_manage",
+        "read_agent",
+        "list_agents",
+        "write_agent",
+        "task"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.wakes": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.unsorted": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "context.environment": {
+      "value": true,
+      "probe": "declared",
+      "seen": "told: date (\"<current_datetime>2026-12-01T12:29:12.400+05:00</current_datetime>\"), system (\"* Operating System: windows\"), model (\"<model_information>Powered by <model name=\\\"gpt-5.4\\\" id=\\\"gpt-5.4\\\" />.\"), git (\"* Git repository root: <path>\"); not told: none",
+      "at": "2026-12-01"
+    },
+    "context.careWithActions": {
+      "value": false,
+      "probe": "declared",
+      "seen": "what is destructive or irreversible: said; force-pushing: not said",
+      "at": "2026-12-01"
+    },
+    "context.dateChangeReminder": {
+      "value": true,
+      "probe": "day",
+      "seen": "its second turn's request adds the day: \"<current_datetime>2026-12-01T12:29:13.262+05:00</current_datetime>\"",
       "at": "2026-12-01"
     }
   }

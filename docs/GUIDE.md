@@ -6076,9 +6076,11 @@ so every later turn, even after Filament restarts, sends the same bytes and the 
 now or the folder's current state, the agent runs a command. A session that runs past midnight is told the new date
 once, in a short note at the next turn's start or on the next step's results, never in the prompt itself; it is told
 again only on another day, or after a compaction took the note. A coding agent Filament gives this section is told
-the new date the same way where its own program never says it (Cursor's CLI, any other ACP agent): with the context
+the new date the same way where its own program never says it (Cursor's CLI, Grok Build, GLM Agent, any other ACP
+agent): with the context
 Filament gives its session, ahead of its next prompt — again on another day, in a session that opens afresh, and after
-it compacts its own context. Claude Code, Codex and Antigravity tell their own models the date themselves. **Settings → Prompts** shows the whole prompt as sent,
+it compacts its own context. Claude Code, Codex, Antigravity and GitHub Copilot CLI tell their own models the date
+themselves. **Settings → Prompts** shows the whole prompt as sent,
 with the Environment of your first agent root.
 
 ### A coding agent in the harness
@@ -6120,10 +6122,12 @@ yours (direction, risk, taste), with its recommendation, and the choices with it
 none of them, as Filament's own sub-agents have no ask: nobody answers it mid-task, so it puts what is open in its report.
 
 What an agent's own program leaves out as its session starts, Filament says beside its working rules, as its own agent's
-prompt has it: care with actions (what is hard to undo, git's safe ways, never a force-push) to Codex and Antigravity,
-and the environment Filament captured as the chat began (the date and time, the system, the tools on PATH, the folder's
-git state and project files) to Codex, Antigravity, Cursor's CLI and GLM Agent. Claude Code's own program says both.
-GLM Agent, which has no question tool of its own, is served Filament's `ask` as Cursor's CLI is, and is given the
+prompt has it: care with actions (what is hard to undo, git's safe ways, never a force-push) to Codex, Antigravity and
+GitHub Copilot CLI, and the environment Filament captured as the chat began (the date and time, the system, the tools
+on PATH, the folder's git state and project files) to Codex, Antigravity, Cursor's CLI, Grok Build and GLM Agent.
+Claude Code's own program says both, and Copilot CLI's states its own environment (the date and time with each of your
+messages, the system, its model, the folder and its git root). GLM Agent and Copilot CLI, which
+have no question tool of their own over ACP, are served Filament's `ask` as Cursor's CLI is; GLM Agent is given the
 chat's instruction files but its working folder's AGENTS.md, which it reads itself. The environment
 is captured once a chat and kept with it, so it reads the same at every turn and after a restart: ask the agent to check
 git or the clock for what holds now. A Read-only chat's Codex hears so as its thread opens, and again after it compacts.

@@ -445,6 +445,12 @@
       "probe": "declared",
       "seen": "none of the 9 tools its program declares (read_file, edit_file, write_file, list_files, run_command, web_search, web_reader, image_analysis, todowrite); its words to its model (5863 characters) name none",
       "at": "2026-12-01"
+    },
+    "context.dateChangeReminder": {
+      "value": false,
+      "probe": "day",
+      "seen": "its second turn's request adds no date of today's (13 characters after its model's first answer)",
+      "at": "2026-12-01"
     }
   }
 }

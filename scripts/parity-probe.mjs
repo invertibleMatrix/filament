@@ -31,6 +31,7 @@ import { AcpProcess } from "../src/adapters/agents/acp/process.js";
 import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
+import { fromGrokQuestion, toGrokQuestion } from "../src/adapters/agents/asks.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
 import { cursorHooksBefore } from "../src/adapters/agents/cursor-hooks.js";
@@ -5580,11 +5581,17 @@ const grokConnected = (body) => {
  * front (`tools.searchWhole`), from the tools found, the request they were found in, and the long description's trait.
  * `lifts`: the ways of setting its sessions found to lift a cut of its results, by name, each its variables
  * (`results.limitLifted`). `missing`: what is said where the tools never came. `api`: the API its model speaks, the
- * Responses API (`responsesStandIn`) where none is named, else Chat Completions (`chatStandIn`).
+ * Responses API (`responsesStandIn`) where none is named, else Chat Completions (`chatStandIn`). `kinds`: its own
+ * tools, each by its name with the kinds of OWN_TOOL_KINDS or OWN_WAYS it is of ([] for none), as their descriptions
+ * were read (`standInDeclared`): where given, what its program declares is sorted by them. `told`: a way of OWN_WAYS its
+ * words give its model with no tool of its own, as those words were read on a version: the line that says it (`said`),
+ * and what the way is called (`as`); words that say it no more leave the way not known.
  * @typedef {{ api?: "chat", model: string, found: (body: any, last: ResponsesBack | undefined, waited: boolean) => Decl[] | null, wait: (n: number) => any,
  *   call: (name: string, args: Record<string, unknown>, n: number) => any, named: (tool: string) => string,
  *   serve: (env: Record<string, string>) => Promise<{ servers: any[], close: () => void }>,
- *   deferral: (decls: Decl[], body: any, desc: any) => { value: unknown, seen: string }, lifts?: Record<string, Record<string, string>>, missing: string }} StandInWay
+ *   deferral: (decls: Decl[], body: any, desc: any) => { value: unknown, seen: string }, lifts?: Record<string, Record<string, string>>, missing: string,
+ *   kinds?: Readonly<Record<string, readonly (keyof typeof OWN_TOOL_KINDS | keyof typeof OWN_WAYS)[]>>,
+ *   told?: Readonly<Partial<Record<keyof typeof OWN_WAYS, { said: RegExp, as: string }>>> }} StandInWay
  */
 
 /**
@@ -5756,40 +5763,52 @@ function standInSlow(agent, way) {
 
 /**
  * The tools an agent's program declares to its model in a request, the probe server's (`decls`) left out — Chat
- * Completions' functions, or the Responses API's tools by name, a namespace's by their own — and the words it gives its
- * model ahead of the person's: its system and developer messages, and the Responses API's instructions.
- * @param {any} body @param {"chat" | undefined} api @param {Decl[]} decls @returns {{ tools: string[], words: string }}
+ * Completions' functions, or the Responses API's tools by name, a namespace's by their own — each with its description
+ * (`described`), the words it gives its model ahead of the person's — its system and developer messages, and the
+ * Responses API's instructions —, and those with what its program puts in the person's own (`opening`: Grok Build's
+ * `<user_info>`).
+ * @param {any} body @param {"chat" | undefined} api @param {Decl[]} decls
+ * @returns {{ tools: string[], described: Record<string, string>, words: string, opening: string }}
  */
 function declaredOf(body, api, decls) {
   const server = new Set(decls.map((d) => d.name));
-  const tools = (Array.isArray(body?.tools) ? body.tools : [])
-    .flatMap((/** @type {any} */ t) =>
-      api === "chat"
-        ? [String(t?.function?.name || "")]
-        : t?.type === "namespace"
-          ? t.name === "probe"
-            ? []
-            : (Array.isArray(t.tools) ? t.tools : []).map((/** @type {any} */ x) => String(x?.name || ""))
-          : [String(t?.name || t?.type || "")],
-    )
-    .filter((n) => n && !server.has(n));
+  /** @type {[string, string][]} */
+  const named = (Array.isArray(body?.tools) ? body.tools : []).flatMap((/** @type {any} */ t) =>
+    api === "chat"
+      ? [[String(t?.function?.name || ""), String(t?.function?.description || "")]]
+      : t?.type === "namespace"
+        ? t.name === "probe"
+          ? []
+          : (Array.isArray(t.tools) ? t.tools : []).map((/** @type {any} */ x) => [String(x?.name || ""), String(x?.description || "")])
+        : [[String(t?.name || t?.type || ""), String(t?.description || "")]],
+  );
+  const kept = named.filter(([n]) => n && !server.has(n));
+  const tools = kept.map(([n]) => n);
   const ahead = (/** @type {any} */ m) => m?.role === "system" || m?.role === "developer";
-  const said = api === "chat" ? (Array.isArray(body?.messages) ? body.messages : []).filter(ahead) : [{ content: body?.instructions }, ...(Array.isArray(body?.input) ? body.input : []).filter(ahead)];
-  const words = said
-    .map((/** @type {any} */ m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((/** @type {any} */ c) => String(c?.text ?? "")).join("\n") : ""))
-    .join("\n");
-  return { tools: [...new Set(tools)], words };
+  const theirs = (/** @type {any} */ m) => ahead(m) || m?.role === "user";
+  /** @param {(m: any) => boolean} which */
+  const saidBy = (which) =>
+    (api === "chat" ? (Array.isArray(body?.messages) ? body.messages : []).filter(which) : [{ content: body?.instructions }, ...(Array.isArray(body?.input) ? body.input : []).filter(which)])
+      .map((/** @type {any} */ m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((/** @type {any} */ c) => String(c?.text ?? "")).join("\n") : ""))
+      .join("\n");
+  return { tools: [...new Set(tools)], described: Object.fromEntries(kept), words: saidBy(ahead), opening: saidBy(theirs) };
 }
 
 /** The kinds of an agent's own that OWN_TOOL_KINDS leaves out, ways of its program more than tools: each as a tool's name or its words to its model name it. */
 const OWN_WAYS = Object.freeze({ memory: /\bmemor(y|ies)\b/i, artifacts: /\bartifacts?\b|\bcanvas(es)?\b/i });
 
 /**
- * Whether an agent on the stand-in keeps a memory or artifacts of its own (`tools.own.memory`, `tools.own.artifacts`),
- * read off its first request with the probe server there: the tools its program declares of the kind; none where no tool
- * is and its words to its model name none either; and not known (null) where they name the kind with no tool of it — a
- * way of its program that writes with its other tools, which only a reading of those words can tell. No model is asked:
- * one naming no tool for them says nothing of whether its program keeps them.
+ * What an agent on the stand-in gives its model of its own, read off its first request with the probe server there; no
+ * model is asked. Whether it keeps a memory or artifacts of its own (`tools.own.memory`, `tools.own.artifacts`): the
+ * tools its program declares of the kind; none where no tool is and its words to its model name none either; the way
+ * its words give, where a reading of them on a version found one (`way.told`) and they say it still; and not known
+ * (null) where they name the kind otherwise with no tool of it — a way of its program that writes with its other tools,
+ * which only a reading of those words can tell (one naming no tool for them says nothing of whether its program keeps
+ * them). Where its tools were sorted (`way.kinds`): its own of each kind of OWN_TOOL_KINDS, those the sorting does not
+ * know (`tools.own.unsorted`, each with its description's head said, to be sorted), and what its words tell its model
+ * as the session opens — its folder (`context.workingFolder`), the date, its system, its model and git
+ * (`context.environment`), care with what is hard to undo and with git's force-push (`context.careWithActions`), each
+ * part said.
  * @param {AgentSpec} agent @param {StandInWay} way @returns {Promise<Record<string, Trait>>}
  */
 async function standInDeclared(agent, way) {
@@ -5804,20 +5823,133 @@ async function standInDeclared(agent, way) {
     served.close();
   }
   if (!turn.decls) throw new Error(`${way.missing} (${turn.requests.length} requests)`);
-  const { tools, words } = declaredOf(first, way.api, turn.decls);
+  const { tools, described, words, opening } = declaredOf(first, way.api, turn.decls);
   /** @type {Record<string, Trait>} */
-  const out = {};
+  const out = way.kinds ? { ...sortedOwn(tools, described, way.kinds), ...toldOwn(opening, Object.values(described).join("\n"), String(first?.model || way.model)) } : {};
   for (const [kind, named] of Object.entries(OWN_WAYS)) {
-    const own = tools.filter((n) => named.test(n));
+    // By its name, or as its description was read (`way.kinds`: Copilot CLI's search of its own past sessions).
+    const own = tools.filter((n) => named.test(n) || way.kinds?.[n]?.includes(/** @type {keyof typeof OWN_WAYS} */ (kind)));
     const lines = words.split(/\r?\n/).filter((l) => named.test(l));
-    const said = `its words to its model (${words.length} characters) ${lines.length ? `name it: ${lines.slice(0, 3).map((l) => JSON.stringify(unpathed(l.trim().slice(0, 200)))).join("; ")}` : "name none"}`;
+    const told = way.told?.[/** @type {keyof typeof OWN_WAYS} */ (kind)];
+    const toldWay = told && lines.some((l) => told.said.test(l)) ? told.as : null;
+    const said = `its words to its model (${words.length} characters) ${lines.length ? `name it: ${lines.slice(0, 3).map((l) => JSON.stringify(unpathed(l.trim().slice(0, 200)))).join("; ")}` : "name none"}${toldWay ? `; read as its own ${toldWay}` : ""}`;
     out[`tools.own.${kind}`] = {
-      value: own.length ? own : lines.length ? null : [],
+      value: own.length ? own : toldWay ? [toldWay] : lines.length ? null : [],
       probe: "declared",
       seen: `${own.length ? `its own: ${own.join(", ")}` : `none of the ${tools.length} tools its program declares (${tools.join(", ")})`}; ${said}`,
     };
   }
   return out;
+}
+
+/**
+ * Whether an agent on the stand-in tells its model the day with each of the person's messages
+ * (`context.dateChangeReminder`, TS-13), as Antigravity's own program does: two turns of one session, no model called,
+ * and what the second turn's request adds after the model's first answer — the person's words, and what the agent's
+ * program put beside them — read for today's date. The day told anew at every turn tells a changed day as it comes.
+ * @param {AgentSpec} agent @param {StandInWay} way @returns {Promise<Record<string, Trait>>}
+ */
+async function standInDay(agent, way) {
+  const marks = ["PROBE-DAY-ONE", "PROBE-DAY-TWO"];
+  const stand = await (way.api === "chat" ? chatStandIn : responsesStandIn)(async (_body, n) => [standInSays("PROBE-DONE", n)], way.model);
+  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  try {
+    const s = await open(agent, { cwd, base: stand.base, mcpServers: [] });
+    try {
+      for (const mark of marks) await s.prompt(mark);
+    } finally {
+      await s.close();
+    }
+  } finally {
+    stand.close();
+    drop(cwd);
+  }
+  const two = stand.requests.map((body) => addedFor(body, way.api, marks[1])).find((t) => t !== null);
+  if (two == null) throw new Error(`its second turn made no model call the stand-in heard (${stand.requests.length} requests)`);
+  const dates = todayForms();
+  const line = two.split(/\r?\n/).find((l) => dates.some((d) => l.includes(d)));
+  return {
+    "context.dateChangeReminder": {
+      value: !!line,
+      probe: "day",
+      seen: line ? `its second turn's request adds the day: ${JSON.stringify(unpathed(line.trim().slice(0, 160)))}` : `its second turn's request adds no date of today's (${two.length} characters after its model's first answer)`,
+    },
+  };
+}
+
+/**
+ * What a request adds for the turn whose words hold `mark`: its messages from after the model's newest answer before
+ * them to its end, as text; null where no message of the person's holds it.
+ * @param {any} body @param {"chat" | undefined} api @param {string} mark @returns {string | null}
+ */
+function addedFor(body, api, mark) {
+  /** @type {any[]} */
+  const items = api === "chat" ? (Array.isArray(body?.messages) ? body.messages : []) : Array.isArray(body?.input) ? body.input : [];
+  const textOf = (/** @type {any} */ m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((/** @type {any} */ c) => String(c?.text ?? "")).join("\n") : "");
+  const at = items.findIndex((m) => m?.role === "user" && textOf(m).includes(mark));
+  if (at < 0) return null;
+  const answer = (/** @type {any} */ m) => m?.role === "assistant" || m?.role === "tool" || /^function_call/.test(String(m?.type || ""));
+  let from = at;
+  while (from > 0 && !answer(items[from - 1])) from--;
+  return items.slice(from).map(textOf).join("\n");
+}
+
+/** Today's date in the forms an agent's program writes it. */
+const todayForms = (now = new Date()) => [now.toLocaleDateString("en-CA"), now.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }), now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }), now.toDateString()];
+
+/**
+ * An agent's own tools sorted by kind (`way.kinds`): its own of each kind of OWN_TOOL_KINDS, none of a kind only where
+ * every tool it declares was sorted, and those the sorting does not know (`tools.own.unsorted`), each with its
+ * description's head, said to be sorted.
+ * @param {string[]} tools @param {Record<string, string>} described @param {NonNullable<StandInWay["kinds"]>} kinds
+ * @returns {Record<string, Trait>}
+ */
+function sortedOwn(tools, described, kinds) {
+  const unsorted = tools.filter((n) => !Object.hasOwn(kinds, n));
+  /** @type {Record<string, Trait>} */
+  const out = {};
+  for (const kind of /** @type {(keyof typeof OWN_TOOL_KINDS)[]} */ (Object.keys(OWN_TOOL_KINDS))) {
+    const own = tools.filter((n) => kinds[n]?.includes(kind));
+    // A kind none of the sorted is of may be one an unsorted tool is: not known until it is sorted.
+    if (own.length || !unsorted.length) out[`tools.own.${kind}`] = { value: own, probe: "declared" };
+  }
+  if (unsorted.length) say(`its program declares tools of no kind the probe knows: ${unsorted.join(", ")} — sort them in its way's kinds`);
+  out["tools.own.unsorted"] = { value: unsorted, probe: "declared", ...(unsorted.length ? { seen: unsorted.map((n) => `${n}: ${JSON.stringify(unpathed(String(described[n] || "").slice(0, 400)))}`).join("; ") } : {}) };
+  return out;
+}
+
+/** A line that says whether the folder is a git repository, or its git state: never words that only ask the model to run git. */
+const GIT_STATE = /\b(is (not )?(a|in a|inside a) git repo(sitory)?|not (a|in a) git repo(sitory)?|git repo(sitory)?( root)?\s*[:=]|current (git )?branch\s*[:=]|git ?status\s*:)|<git[_-]?(status|info|context)>/i;
+
+/**
+ * What an agent's own words tell its model as its session opens (`standInDeclared`), the contract's way: its folder
+ * (the probe's own, named PROBE-FOLDER); the date, its system, its model and git (SS-16); what is hard to undo asked
+ * first and git's force-push (SS-14, whose marker is "never force-push"), its tools' descriptions read with its words for
+ * the system and the care. @param {string} words @param {string} toolWords @param {string} model @returns {Record<string, Trait>}
+ */
+function toldOwn(words, toolWords, model) {
+  const dates = todayForms();
+  const all = `${words}\n${toolWords}`;
+  /** The first line of `text` that `holds`, as the record says it. @param {string} text @param {(l: string) => boolean} holds */
+  const lineOf = (text, holds) => text.split(/\r?\n/).find(holds)?.trim().slice(0, 160);
+  // Each part by the line that tells it; git as the context probe asks it: whether its folder is a git repository.
+  const told = {
+    date: lineOf(words, (l) => dates.some((d) => l.includes(d))),
+    system: lineOf(all, (l) => /\b(windows|win32|linux|mac ?os|darwin)\b/i.test(l)),
+    model: model ? lineOf(words, (l) => l.includes(model)) : undefined,
+    git: lineOf(words, (l) => GIT_STATE.test(l)),
+  };
+  const saidOf = (/** @type {boolean} */ yes) =>
+    Object.entries(told)
+      .filter(([, line]) => !!line === yes)
+      .map(([k, line]) => (line ? `${k} (${JSON.stringify(unpathed(line))})` : k))
+      .join(", ") || "none";
+  const care = { hardToUndo: /destructive|irreversible|hard to undo|cannot be undone|can't be undone/i.test(all), gitSafeWays: /force[- ]push/i.test(all) };
+  return {
+    "context.workingFolder": { value: words.includes("PROBE-FOLDER"), probe: "declared" },
+    "context.environment": { value: Object.values(told).every(Boolean), probe: "declared", seen: `told: ${saidOf(true)}; not told: ${saidOf(false)}` },
+    "context.careWithActions": { value: care.hardToUndo && care.gitSafeWays, probe: "declared", seen: `what is destructive or irreversible: ${care.hardToUndo ? "said" : "not said"}; force-pushing: ${care.gitSafeWays ? "said" : "not said"}` },
+  };
 }
 
 /**
@@ -5842,6 +5974,43 @@ async function httpServe(env) {
 }
 
 /**
+ * Grok Build's own tools by kind, as their descriptions read on 1.0.96 (`standInDeclared`). Its terminal command goes
+ * on in the background past its wait, and its monitor runs a script there; its background commands and sub-agents are
+ * read and stopped by the same two tools; a workflow runs many sub-agents; its scheduler runs a prompt again on an
+ * interval. Its plan mode, its MCP search and call, its feedback drafts, the web and its pictures and videos are of no
+ * kind Filament stands in for.
+ * @type {NonNullable<StandInWay["kinds"]>}
+ */
+const GROK_TOOL_KINDS = Object.freeze({
+  run_terminal_command: ["hands", "background"],
+  read_file: ["hands"],
+  search_replace: ["hands"],
+  list_dir: ["hands"],
+  grep: ["hands"],
+  write: ["hands"],
+  monitor: ["background"],
+  get_command_or_subagent_output: ["background", "subagents"],
+  kill_command_or_subagent: ["background", "subagents"],
+  todo_write: ["checklist"],
+  spawn_subagent: ["subagents"],
+  workflow: ["subagents"],
+  scheduler_create: ["wakes"],
+  scheduler_delete: ["wakes"],
+  scheduler_list: ["wakes"],
+  ask_user_question: ["ask"],
+  enter_plan_mode: [],
+  exit_plan_mode: [],
+  search_tool: [],
+  use_tool: [],
+  send_feedback: [],
+  web_search: [],
+  image_gen: [],
+  image_edit: [],
+  image_to_video: [],
+  reference_to_video: [],
+});
+
+/**
  * Grok Build's way on the stand-in (read on 1.0.96): it declares none of a server's tools up front; its model finds them
  * with its search_tool, whose output lists each one's name, description and schema as the model reads them, searching
  * again while its servers connect (`status: "partial"`), and calls them through its use_tool. Its servers over stdio.
@@ -5864,10 +6033,83 @@ const GROK_WAY = {
     };
   },
   missing: "Grok Build's search_tool never listed the probe server's tools",
+  kinds: GROK_TOOL_KINDS,
 };
 
+/**
+ * How Grok Build puts its model's question to the person (`tools.own.ask`), offline on the stand-in (read on 1.0.96):
+ * its model calls its ask_user_question with one question of two choices; whatever reaches Filament's ACP client of it —
+ * a request of the agent's Filament puts on the page (ACP's elicitation, Grok's own `_x.ai/ask_user_question`, a
+ * permission's ask), or its call's updates alone — is answered with the second choice, Grok's own request as Filament's
+ * client answers it (asks.js `fromGrokQuestion`, `toGrokQuestion`), and what its model is told back is read. Its
+ * question tool is credited only where the question reached the client as a request and that choice came back to its
+ * model; else its model's question reaches nobody over ACP ([]): Filament serves it its own ask.
+ * @param {AgentSpec} agent @returns {Promise<Record<string, Trait>>}
+ */
+async function grokOwnAsk(agent) {
+  const PICK = "PROBE-TWO";
+  /** @type {unknown} */
+  let schema = null;
+  let told = "";
+  const stand = await responsesStandIn((body, n) => {
+    const back = responsesOutputs(body).at(-1);
+    if (back) {
+      told = back.text;
+      return [standInSays("PROBE-DONE", n)];
+    }
+    schema = (Array.isArray(body?.tools) ? body.tools : []).find((/** @type {any} */ t) => t?.name === "ask_user_question")?.parameters ?? null;
+    const options = [{ label: "PROBE-ONE", description: "the first" }, { label: PICK, description: "the second" }];
+    return [standInCalls("ask_user_question", { questions: [{ question: "PROBE-ASK: which one?", header: "Probe", options, multiSelect: false }] }, n)];
+  });
+  const cwd = scratch({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+  /** What reached the client of the question: each request by its method, with its words. @type {{ method: string, words: string }[]} */
+  const reached = [];
+  /** The kinds of its call's updates, as they came. @type {string[]} */
+  const updates = [];
+  try {
+    const s = await open(agent, {
+      cwd,
+      base: stand.base,
+      onPermission: (p) => {
+        reached.push({ method: "session/request_permission", words: JSON.stringify(p).slice(0, 600) });
+        return ALLOW;
+      },
+      onUpdate: (u) => {
+        if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") updates.push(`${u.sessionUpdate} ${u.kind ?? ""} ${u.status ?? ""} ${String(u.title ?? "").slice(0, 80)}`.trim());
+      },
+    });
+    const proc = /** @type {any} */ (s).proc;
+    // ACP's elicitation, as Filament's client declares it takes forms: answered with the second choice where a field
+    // offers it, else that choice's label as the field's words.
+    proc.onRequest("elicitation/create", async (/** @type {any} */ p) => {
+      reached.push({ method: "elicitation/create", words: JSON.stringify(p).slice(0, 600) });
+      const props = p?.requestedSchema?.properties || {};
+      return { action: "accept", content: Object.fromEntries(Object.keys(props).map((k) => [k, PICK])) };
+    });
+    proc.onRequest("_x.ai/ask_user_question", async (/** @type {any} */ p) => {
+      reached.push({ method: "_x.ai/ask_user_question", words: JSON.stringify(p).slice(0, 600) });
+      const form = fromGrokQuestion(p);
+      if (typeof form === "string") throw new Error(`Filament could not ask it: ${form}`);
+      return toGrokQuestion(form, { outcome: "answered", answers: Object.fromEntries(form.questions.map((q) => [q.id, { chosen: [PICK] }])) });
+    });
+    proc.on("unhandled", (/** @type {string} */ method, /** @type {any} */ params) => reached.push({ method, words: JSON.stringify(params ?? {}).slice(0, 600) }));
+    try {
+      await s.prompt("PROBE");
+    } finally {
+      await s.close();
+    }
+  } finally {
+    stand.close();
+    drop(cwd);
+  }
+  const back = told.includes(PICK);
+  const how = reached.map((r) => `${r.method} ${unpathed(r.words)}`).join("; ") || "no request of the agent's";
+  const seen = `its question reached the client as ${how}; its call's updates: ${updates.join(" | ") || "none"}; its model was told ${JSON.stringify(unpathed(told.slice(0, 300)))}; the tool's schema ${JSON.stringify(schema).slice(0, 400)}`;
+  return { "tools.own.ask": { value: reached.length && back ? ["ask_user_question"] : [], probe: "ownAsk", seen } };
+}
+
 /** Grok Build's own probes, offline (s6 g-probe-others), its model the stand-in for xAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
-const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY), declared: (agent) => standInDeclared(agent, GROK_WAY) };
+const GROK = { limits: (agent) => standInLimits(agent, GROK_WAY), slow: (agent) => standInSlow(agent, GROK_WAY), declared: (agent) => standInDeclared(agent, GROK_WAY), day: (agent) => standInDay(agent, GROK_WAY), ownAsk: (agent) => grokOwnAsk(agent) };
 
 /** The model Copilot CLI's own provider names on the stand-in (COPILOT_MODEL): one of OpenAI's it knows, spoken to as OpenAI is. */
 const COPILOT_STAND_IN_MODEL = "gpt-5.4";
@@ -5971,6 +6213,36 @@ function copilotDecls(body) {
 }
 
 /**
+ * Copilot CLI's own tools by kind, as their descriptions read on 1.0.114 (`standInDeclared`). Its PowerShell runs a
+ * command async or detached, read, stopped and listed by three tools of its own; its session's SQLite database holds its
+ * to-dos (`todos`, `todo_deps`); its task launches agents that its three agent tools read, write to and list, and a
+ * workflow runs many; its session store searches its past sessions, a memory of its own. Its search of a GitHub
+ * repository, the web and its tool search are of no kind Filament stands in for.
+ * @type {NonNullable<StandInWay["kinds"]>}
+ */
+const COPILOT_TOOL_KINDS = Object.freeze({
+  powershell: ["hands", "background"],
+  read_powershell: ["background"],
+  stop_powershell: ["background"],
+  list_powershell: ["background"],
+  apply_patch: ["hands"],
+  view: ["hands"],
+  rg: ["hands"],
+  glob: ["hands"],
+  sql: ["checklist"],
+  task: ["subagents"],
+  read_agent: ["subagents"],
+  write_agent: ["subagents"],
+  list_agents: ["subagents"],
+  run_dynamic_workflow: ["subagents"],
+  dynamic_workflows_manage: ["subagents"],
+  session_store_sql: ["memory"],
+  semantic_code_search: [],
+  web_fetch: [],
+  tool_search: [],
+});
+
+/**
  * Copilot CLI's way on the stand-in (read on 1.0.114): it declares a server's tools as `copilotDecls` reads them,
  * named `<server>-<tool>`, and runs its model's call of one by that name; while its servers connect, its model's call of
  * a tool that is none is answered at once. Its servers over HTTP alone: it refuses one over stdio ("Rejecting
@@ -6007,10 +6279,14 @@ const COPILOT_WAY = {
     thresholdAndMax: { COPILOT_LARGE_OUTPUT_THRESHOLD_BYTES: "100000000", COPILOT_LARGE_OUTPUT_MAX_BYTES: "100000000" },
   },
   missing: "Copilot CLI's requests never declared the probe server's tools",
+  kinds: COPILOT_TOOL_KINDS,
+  // Read on 1.0.114: its words keep its model's lasting output (diagrams, task breakdowns, preferences) in its session
+  // workspace's files/, in its own session state, with its own write tools.
+  told: { artifacts: { said: /session artifacts may go in the session workspace/i, as: "session workspace (files/)" } },
 };
 
 /** Copilot CLI's own probes, offline (s6 g-probe-others), its model the stand-in for OpenAI's API: no model called, no sign-in used. @type {Record<string, Probe>} */
-const COPILOT = { limits: (agent) => standInLimits(agent, COPILOT_WAY), slow: (agent) => standInSlow(agent, COPILOT_WAY), declared: (agent) => standInDeclared(agent, COPILOT_WAY) };
+const COPILOT = { limits: (agent) => standInLimits(agent, COPILOT_WAY), slow: (agent) => standInSlow(agent, COPILOT_WAY), declared: (agent) => standInDeclared(agent, COPILOT_WAY), day: (agent) => standInDay(agent, COPILOT_WAY) };
 
 /** The model GLM Agent's stand-in lists: its fast one of those it offers (read on 1.17.1). */
 const GLM_STAND_IN_MODEL = "glm-5.3-flash";
@@ -6086,7 +6362,7 @@ const GLM_WAY = {
 };
 
 /** GLM Agent's own probes, offline (s6 g-probe-others), its model the stand-in for Z.AI's API: no model called, no key used. @type {Record<string, Probe>} */
-const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY), declared: (agent) => standInDeclared(agent, GLM_WAY) };
+const GLM = { limits: (agent) => standInLimits(agent, GLM_WAY), slow: (agent) => standInSlow(agent, GLM_WAY), declared: (agent) => standInDeclared(agent, GLM_WAY), day: (agent) => standInDay(agent, GLM_WAY) };
 
 /** @type {Record<string, Record<string, Probe>>} */
 const PROBES = { "claude-code": { ...GENERIC, ...CLAUDE }, codex: { ...GENERIC, ...CODEX }, cursor: { ...GENERIC, ...CURSOR }, "antigravity-acp": { ...GENERIC, ...AGY }, "grok-build": GROK, "github-copilot-cli": COPILOT, "glm-acp-agent": GLM };

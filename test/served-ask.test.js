@@ -31,12 +31,15 @@ const CHOICES = { question: "Which database?", options: [{ label: "SQLite (recom
 
 describe("Filament's ask, served where the agent's program has none (SS-08)", () => {
   // (fails before: yes — the catalogue said nothing of Cursor's CLI asking, so it was served no ask and told no line)
-  test("the catalogue serves it to Cursor's CLI alone: never an agent with its own, nor Cursor's SDK, nor one unprobed", () => {
+  test("the catalogue serves it to Cursor and to the probed agents that have none: never an agent with its own, nor one unprobed", () => {
     assert.equal(agentServedAsk({ type: "acp", acp: { command: "agent" } }), true, "Cursor's CLI");
     assert.equal(agentServedAsk({ type: "acp", acp: { command: "C:\\Users\\x\\AppData\\Local\\cursor-agent\\agent.cmd" } }), true, "by its program's name");
     assert.equal(agentServedAsk({ type: "cursor-sdk" }), true, "Cursor's SDK route, whose SDK refuses its own");
     for (const command of ["agy", "claude-code-acp", "some-acp-agent"]) assert.equal(agentServedAsk({ type: "acp", acp: { command } }), false, command);
     assert.equal(agentServedAsk({ type: "codex" }), false, "Codex has its own");
+    // (fails before: yes — Copilot CLI's ACP sessions never offer its ask_user, and the catalogue served it nothing)
+    assert.equal(agentServedAsk({ type: "acp", acp: { command: "copilot" } }), true, "Copilot CLI, whose ask_user its ACP sessions leave out");
+    assert.equal(agentServedAsk({ type: "acp", acp: { command: "grok" } }), false, "Grok Build has its own");
     assert.ok(agentOwnAsk({ type: "acp", acp: { command: "agy" } }), "agy's own is named instead");
     const standing = (/** @type {any} */ o) => agentContext({ format: "anthropic", body: { model: "m", messages: [{ role: "user", content: "hi" }] }, graph: false, ...o }).standing;
     const rule = standing({ work: "main", asks: true }).find((b) => b.id === "ask");

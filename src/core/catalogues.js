@@ -495,9 +495,14 @@ export const PROBED_AGENTS = Object.freeze([
     servedAsk: true,
   },
   {
-    // GitHub Copilot CLI, probed offline on 1.0.114: its tool limits alone (scripts/parity-probe.mjs `COPILOT`).
+    // GitHub Copilot CLI, probed offline on 1.0.114 (scripts/parity-probe.mjs `COPILOT`).
     id: "github-copilot-cli",
     program: "copilot",
+    // Of the environment its folder, date, system, model and git's root; the time beside each of the person's messages, so
+    // a day that changed too; what is destructive said, not git's force-push.
+    ownContext: { care: false, environment: true, dateChange: true },
+    // Its ask_user is never offered over ACP (its ACP sessions declare no host that answers it), so Filament's ask is served it.
+    servedAsk: true,
   },
 ]);
 

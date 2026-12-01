@@ -160,6 +160,9 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.deepEqual(agentOwnContext({ type: "codex", acp: { command: "codex" } }), { care: false, environment: false, dateChange: true });
     assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "agy" } }), { care: false, environment: false, dateChange: true });
     assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "some-agent" } }), { care: false, environment: false, dateChange: false }, "an agent no probe saw is given both");
+    // (fails before: yes — Copilot CLI was given the environment and the day as an agent no probe saw is)
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "grok" } }), { care: true, environment: false, dateChange: false }, "Grok Build's says care alone");
+    assert.deepEqual(agentOwnContext({ type: "acp", acp: { command: "copilot" } }), { care: false, environment: true, dateChange: true }, "Copilot CLI's states its environment, and the time with each message");
     const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
     const env = "# Environment\nCaptured when this session started: Friday 2026-11-27, 10:00 (UTC, +00:00).";
     const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", trailer: true, care: true, environment: env, instructions: /** @type {any} */ ({ sections: [{ kind: "project", file: "AGENTS.md", text: "Rules." }] }) });
@@ -177,6 +180,7 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.map((b) => b.id), ["work"], "none where its own program gives them");
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, care: true }).standing, [], "none where the turn is no harness chat's");
   });
+
 
   // (fails before: yes — s4-standing, SS-16: the coding agent's environment)
   test("a coding agent's environment is the loop's capture less Filament's own shell tools and harness line; the loop's bytes are unchanged", () => {

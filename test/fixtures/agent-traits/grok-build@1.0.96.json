@@ -218,6 +218,99 @@
       "probe": "declared",
       "seen": "none of the 26 tools its program declares (run_terminal_command, read_file, search_replace, list_dir, grep, kill_command_or_subagent, todo_write, get_command_or_subagent_output, spawn_subagent, scheduler_create, scheduler_delete, scheduler_list, monitor, search_tool, use_tool, workflow, enter_plan_mode, exit_plan_mode, ask_user_question, send_feedback, web_search, image_gen, image_edit, image_to_video, reference_to_video, write); its words to its model (5472 characters) name none",
       "at": "2026-12-01"
+    },
+    "tools.own.hands": {
+      "value": [
+        "run_terminal_command",
+        "read_file",
+        "search_replace",
+        "list_dir",
+        "grep",
+        "write"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.background": {
+      "value": [
+        "run_terminal_command",
+        "kill_command_or_subagent",
+        "get_command_or_subagent_output",
+        "monitor"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.checklist": {
+      "value": [
+        "todo_write"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.skills": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.ask": {
+      "value": [
+        "ask_user_question"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "kill_command_or_subagent",
+        "get_command_or_subagent_output",
+        "spawn_subagent",
+        "workflow"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.wakes": {
+      "value": [
+        "scheduler_create",
+        "scheduler_delete",
+        "scheduler_list"
+      ],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "tools.own.unsorted": {
+      "value": [],
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "declared",
+      "at": "2026-12-01"
+    },
+    "context.environment": {
+      "value": false,
+      "probe": "declared",
+      "seen": "told: date (\"Today's date: 2026-12-01\"), system (\"OS Version: windows\"); not told: model, git",
+      "at": "2026-12-01"
+    },
+    "context.careWithActions": {
+      "value": true,
+      "probe": "declared",
+      "seen": "what is destructive or irreversible: said; force-pushing: said",
+      "at": "2026-12-01"
+    },
+    "context.dateChangeReminder": {
+      "value": false,
+      "probe": "day",
+      "seen": "its second turn's request adds no date of today's (40 characters after its model's first answer)",
+      "at": "2026-12-01"
     }
   }
 }
