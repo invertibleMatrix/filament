@@ -1294,7 +1294,8 @@ now, and Grok Build is a connection of its own. Its sessions open in its ask mod
 before each of its calls that sends the call to its ask, so every call comes to your chat's switch: those its own
 rules run without asking too (its read-only tools, its list of read-only commands, a bare `mkdir` or `touch`). Each of
 its own tools is judged as Filament's own call of its kind: a folder's listing as a search there, its `monitor` as a
-command, its sub-agent as a sub-agent, whose calls come to the switch as its own do, its to-do list, plan mode and
+command, its sub-agent as a sub-agent, whose calls come to the switch as its own do, its question to you as Filament's
+ask, which runs in every mode and stands on the page as any agent's question does, its to-do list, plan mode and
 timers as its inner steps, an MCP server's tool by the tool it names. The plugin is Filament's, kept in its data
 folder: your own Grok Build settings are left as they are. Its process is Filament's own (`--no-leader`), never Grok
 Build's shared leader, which takes no such plugin, whatever your `[cli] use_leader` says. A sub-agent it starts in
@@ -1451,7 +1452,7 @@ ask. What Filament found and did is kept in
 | Your tool's own tools and MCP servers | Not forwarded. The agent uses its own. You can hand extra MCP servers to every session with `acp.mcpServers`. |
 | Permission prompts from the agent | Answered by policy: `allow-all` (default), `allow-once`, `read-only`, `reject`. |
 | Questions the agent asks in words | Come back as its reply; your next message continues the same session. |
-| Questions the agent asks with its question tool (Claude Code's AskUserQuestion, Cursor's questions and the plans it proposes, Codex asking for input, an MCP server's form or a link to open) | Put to you through your tool's question tool, all in one call, when they fit it. Otherwise the agent hears at once that nobody could answer (a plan Cursor proposes is accepted, as Cursor does when it can't ask), and a note under the reply says so. In the harness they are asked on the page. |
+| Questions the agent asks with its question tool (Claude Code's AskUserQuestion, Cursor's questions and the plans it proposes, Codex asking for input, Grok Build's questions, an MCP server's form or a link to open) | Put to you through your tool's question tool, all in one call, when they fit it. Otherwise the agent hears at once that nobody could answer (a plan Cursor proposes is accepted, as Cursor does when it can't ask), and a note under the reply says so. In the harness they are asked on the page. |
 
 | From the agent | To your chat |
 |---|---|
@@ -1612,7 +1613,8 @@ Filament's.
 
 Their own timers go the same way where Filament's come_back stands in for them, and in a sub-agent, whose run ends
 with its report: Claude Code's Cron and ScheduleWakeup tools, Codex's `sleep`. A sub-agent goes without its own
-question to the person too — Claude Code's AskUserQuestion, Codex's `request_user_input` — as Filament's own
+question to the person too — Claude Code's AskUserQuestion, Codex's `request_user_input`, Grok Build's
+`ask_user_question`, refused at its call with words that send what is open to its report — as Filament's own
 sub-agents have no ask. A Codex sub-agent is served Filament's tools as one on Claude Code is: its
 `background_command`, and the envelope that writes whoever launched it.
 
@@ -6112,7 +6114,8 @@ prompt is whole, with its kind and the model it ran on. An image it generates, l
 the picture, opened whole in a pane beside the chat from its chip; one saved outside the task's folder is named, not shown.
 
 Filament's working rules tell a coding agent when to ask, as they tell Filament's own agent: with its own question tool
-(Claude Code's AskUserQuestion, Codex's request_user_input, Antigravity's ask_question), when the decision is genuinely
+(Claude Code's AskUserQuestion, Codex's request_user_input, Antigravity's ask_question, Grok Build's ask_user_question),
+when the decision is genuinely
 yours (direction, risk, taste), with its recommendation, and the choices with its recommendation first. A sub-agent has
 none of them, as Filament's own sub-agents have no ask: nobody answers it mid-task, so it puts what is open in its report.
 
@@ -6128,7 +6131,7 @@ The folders you add for reading (Settings › Permissions, **Folders it may also
 as their sessions' own added folders; Codex and Cursor's CLI, which take none, are told them in words.
 
 When the agent asks you something (Claude Code's AskUserQuestion, Cursor's questions or a plan it proposes, Codex
-asking for input, an MCP server's form, or a link to open), the question stands over the composer and the agent waits
+asking for input, Grok Build's questions, an MCP server's form, or a link to open), the question stands over the composer and the agent waits
 for your answer. The turn says it waits, and points to it:
 
 - **Questions** come one at a time ("1 of 2", **Back**). Pick a choice with a click or its number key, or move with

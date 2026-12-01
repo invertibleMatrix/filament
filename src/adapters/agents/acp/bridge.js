@@ -11,7 +11,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { ClientToolset } from "../client-bridge.js";
 import { terminalLine } from "../../tools/shell.js";
-import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toPermission } from "../asks.js";
+import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, fromGrokQuestion, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toGrokQuestion, toPermission } from "../asks.js";
 import { claudeCall } from "../../../core/plugin-hooks.js";
 import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
 import { agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, writeAgyHooks } from "./agy-hooks.js";
@@ -2160,8 +2160,22 @@ export class AcpBridge extends TurnBridge {
     // Cursor's own extensions (CURSOR_ANSWERS) name only their call: the turn that drew the call reads them.
     for (const method of Object.keys(CURSOR_ANSWERS)) p.onRequest(method, (params) => this.#callExtension(method, params || {}));
     // What an agent asks the person (HarnessV3-ACP AC2-4): ACP's elicitation (a form, or a link to open), Cursor's
-    // questions and the plan it proposes. The signal ends the wait when the agent withdraws its question.
+    // questions and the plan it proposes, Grok Build's questions. The signal ends the wait when the agent withdraws its
+    // question.
     p.onRequest("elicitation/create", (params, { signal }) => this.#elicit(agentName, params || {}, signal));
+    // Grok Build's own question (read offline on 1.0.96): one Filament can't show, or nobody could answer, fails in
+    // words, which Grok tells its model as the client's, never as the person's no.
+    p.onRequest("_x.ai/ask_user_question", async (params, { signal }) => {
+      const turn = await this.#turnFor(params?.sessionId);
+      const form = fromGrokQuestion(params || {}, { agent: agentName });
+      if (typeof form === "string") {
+        this.unaskable(turn, "a question", form, "Failed");
+        throw Object.assign(new Error(`Filament could not ask it: ${form}`), { code: -32602 });
+      }
+      const out = toGrokQuestion(form, await this.askPerson(turn, form, { signal }));
+      if ("fails" in out) throw Object.assign(new Error(`Filament could not ask it: ${out.fails}`), { code: -32000 });
+      return out;
+    });
     p.onRequest("cursor/ask_question", async (params, { signal }) => {
       const turn = this.#callTurn(params?.toolCallId);
       const form = fromCursorQuestion(params || {}, { agent: agentName });

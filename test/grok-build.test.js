@@ -369,7 +369,18 @@ const GROK_OWN = {
   schedules: grokAsk("scheduler_list", "other", { variant: "SchedulerList" }, "List scheduled tasks"),
   unschedule: grokAsk("scheduler_delete", "other", { variant: "SchedulerDelete", task_id: "t1" }, "Delete scheduled task: t1"),
   feedback: grokAsk("send_feedback", "other", { variant: "SendFeedback", title: "t", details: "d", type: "bug" }, "Feedback draft"),
+  ask: grokAsk("ask_user_question", "other", { variant: "AskUserQuestion", questions: [{ question: "Which one?", options: [{ label: "A", description: "the first" }], multiSelect: false }] }, "Ask: Which one?"),
 };
+
+// (fails before: yes — its question was an unknown tool of its own: refused in Read-only and asked about in Edit and Ask
+// before the question itself came)
+test("Grok Build's question is the loop's own ask, which the switch runs in every mode: its card is the person's say", () => {
+  assert.deepEqual(loopCalls(GROK_OWN.ask, "grok-build", "win32"), [{ name: "ask", input: {} }]);
+  for (const mode of /** @type {const} */ (["read-only", "ask", "edit", "auto"])) {
+    const permits = createAgentPermits({ rules: [], modeNow: () => mode, learned: null });
+    assert.equal(permits.judge(/** @type {any} */ (loopCalls(GROK_OWN.ask, "grok-build")), tmpdir()).verdict, "run", mode);
+  }
+});
 
 // (fails before: yes — its listing, its monitor, its sub-agent and its inner steps were each an unknown MCP tool's call,
 // asked in Edit mode and refused in Read-only; its web search a grep of its query; its read named only by its title)
@@ -515,6 +526,10 @@ test("Grok Build's own sub-agents are refused where Filament's agent tool or a s
   assert.equal(at(theirs, { launch: true }), null);
   const hand = grokAsk("use_tool", "other", { variant: "UseTool", tool_name: "filament__agent", tool_input: {} }, "filament__agent");
   assert.equal(heldCall(grok, hand, loopCalls(hand, "grok-build", "win32", { has: (t) => t === "agent" }, ["filament"]), { ...none, agentsChat: true }), null);
+  // (fails before: yes — a sub-agent's question was put to the person, whom Filament's own sub-agents never ask) Its
+  // question in a sub-agent's session, as Claude Code's is opened without its own; anywhere else it is asked.
+  assert.equal(at(GROK_OWN.ask, { sub: true })?.text, "Not run: you are a sub-agent, and nobody can answer a question mid-task. Decide what you can, and put the open question in your report.");
+  assert.equal(at(GROK_OWN.ask, { launch: true, agentsChat: true }), null);
   // Its reads and its list of timers anywhere, and another agent's call of a tool so named: never.
   for (const tc of [GROK_OWN.read, GROK_OWN.list, GROK_OWN.schedules]) assert.equal(at(tc, { sub: true, launch: true, agentsChat: true }), null, tc.title);
   assert.equal(heldCall({ type: "acp", acp: { command: "claude-agent-acp" } }, GROK_OWN.spawn, loopCalls(GROK_OWN.spawn, "x"), { sub: true, launch: true, agentsChat: true }), null);
@@ -743,6 +758,53 @@ describe("a chat on Grok Build", () => {
     assert.ok(notes.some((n) => n.startsWith("acp: stop reason cancelled — Grok Build ends its turn at a call kept from running (declined)")), notes.join("\n"));
     // (fails before: yes — its record said the turn was cancelled while its reply said it ended at the call)
     assert.equal(rec.stopReason, "end_turn", "its record says it ended there, the wire's word in its note");
+  });
+
+  // (fails before: yes — its question failed, its model told Filament did not support `_x.ai/ask_user_question`, and in
+  // Read-only its call was refused before it asked)
+  test("its question stands on the page as Filament's ask, in Read-only too and with no card before it; the answer goes back as Grok reads one", async () => {
+    const q = { questions: [{ question: "Which one?", options: [{ label: "A", description: "the first" }, { label: "B", description: "the second" }], multi_select: false }] };
+    /** A turn of a new Read-only chat that asks it, answered on its card with `answer` (its ask's id filled in): what Grok heard. @param {any} answer */
+    const asked = async (answer) => {
+      const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "grokcli/grok-4.6", preset: "plain", settings: { loop: { permissions: "read-only" } } } });
+      const id = String((await r.json()).id);
+      const from = lines(calls).length;
+      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~grokcall ask_user_question ${JSON.stringify(q)}`, stream: true, runEvents: true } });
+      const runId = String(res.headers.get("x-filament-request-id"));
+      const body = res.text();
+      const events = async () => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+      const ask = await until(async () => (await events()).find((/** @type {any} */ e) => e.type === "ask") || null, "the question");
+      assert.deepEqual([ask.form.kind, ask.form.from, ask.form.call, ask.form.questions.map((/** @type {any} */ x) => x.prompt)], ["question", "grok-question", "call_grok1", ["Which one?"]]);
+      const a = await shim.api(`/api/runs/${encodeURIComponent(runId)}/answer`, { method: "POST", body: { ask: ask.id, ...answer } });
+      assert.equal(a.status, 200, await a.clone().text());
+      const said = parseSse(await body)
+        .filter(({ event, data }) => event !== "filament_run" && data?.type === "content_block_delta")
+        .map(({ data }) => data.delta?.text ?? "")
+        .join("");
+      assert.match(said, /grokcall: ask_user_question ran/);
+      // The question was its one card: its call ran by the switch, asking nobody.
+      assert.deepEqual((await events()).filter((/** @type {any} */ e) => e.type === "ask").map((/** @type {any} */ e) => e.form.kind), ["question"]);
+      return lines(calls).slice(from).filter((c) => c.method === "grokask").map((c) => c.answer ?? c.error);
+    };
+    assert.deepEqual(await asked({ outcome: "answered", answers: { "Which one?": { chosen: ["B"], words: "it is smaller" } } }), [{ outcome: "accepted", answers: { "Which one?": "B" }, annotations: { "Which one?": { notes: "it is smaller" } } }]);
+    assert.deepEqual(await asked({ outcome: "skipped" }), [{ outcome: "cancelled" }]);
+  });
+
+  // (fails before: yes — its question failed as a method Filament did not support, and the record said nothing of it)
+  test("its question in a chat tool's own chat with no question tool fails in Filament's words, never as the person's no; the record says what it heard", async () => {
+    const from = lines(calls).length;
+    const q = { questions: [{ question: "Which one?", options: [{ label: "A", description: "" }, { label: "B", description: "" }] }] };
+    const r = await shim.post("/v1/messages", { model: "grokcli/grok-4.6", max_tokens: 100, messages: [{ role: "user", content: `~grokcall ask_user_question ${JSON.stringify(q)}` }] }, { "x-session-id": "grok-nobody-asks" });
+    assert.equal(r.status, 200, await r.clone().text());
+    // No plugin of Filament's outside a harness chat: Grok runs its question unasked, as its own rules say.
+    assert.match((await r.json()).content.map((/** @type {any} */ b) => b.text || "").join(""), /grokcall: ask_user_question ran unasked/);
+    assert.deepEqual(lines(calls).slice(from).filter((c) => c.method === "grokask").map((c) => c.error?.message), ["Filament could not ask it: nobody could be asked here"]);
+    const rec = await until(async () => {
+      const x = await shim.record(String(r.headers.get("x-filament-request-id")));
+      return x?.acp?.run ? x : null;
+    }, "the record");
+    const notes = [...(rec.priorChanges || []), ...(rec.changes || [])];
+    assert.ok(notes.includes("acp: the agent asked “Which one?”, but this chat tool declares no question tool; it heard “Failed: nobody could be asked here”"), notes.join("\n"));
   });
 
   // (fails before: no — written for t-grok-hooks: guards that the plugin goes to Grok Build alone)

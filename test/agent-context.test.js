@@ -117,9 +117,10 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.ok(PROMPT.ask.startsWith("Use ask when the decision is genuinely the developer's — direction, risk, taste — and include your recommendation; when the answer is one of a few, give them as options, your recommendation first. "));
     assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing[0].text.includes("when the decision is genuinely"), "none without a question tool to name");
     for (const who of /** @type {const} */ (["part", "lead"])) assert.ok(!agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: who, ask }).standing.some((b) => b.text.includes("when the decision is genuinely")), `${who}: nobody it asks mid-task`);
-    // Codex's and Antigravity's own, as their probes saw them (s4-standing, SS-08).
+    // Codex's and Antigravity's own, as their probes saw them (s4-standing, SS-08), and Grok Build's (t-grok-ask).
     assert.equal(agentOwnAsk({ type: "codex", acp: { command: "codex" } }), "request_user_input");
     assert.equal(agentOwnAsk({ type: "acp", acp: { command: "agy" } }), "ask_question");
+    assert.equal(agentOwnAsk({ type: "acp", acp: { command: "grok" } }), "ask_user_question");
   });
 
   // (fails before: yes — hb-agy, TL-09: Antigravity's own schedule stands beside Filament's come_back, as nothing it

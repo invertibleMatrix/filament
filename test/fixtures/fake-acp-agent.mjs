@@ -366,6 +366,7 @@ const GROK_TOOLS = {
   run_terminal_command: { kind: "execute", own: "execute", ro: false, title: (i) => `Execute \`${i.command}\`` },
   use_tool: { kind: "other", own: "use_tool", ro: false, title: (i) => String(i.tool_name) },
   spawn_subagent: { kind: "other", own: "spawn_subagent", ro: false, title: (i) => `Task: ${i.description}` },
+  ask_user_question: { kind: "other", own: "ask_user", ro: true, title: (i) => `Ask: ${i.questions?.[0]?.question ?? ""}` },
 };
 /**
  * The first HTTP hook before a call among the plugins a Grok session was opened with (`hooks/hooks.json` in each),
@@ -2265,7 +2266,9 @@ async function handle(m) {
     // posted it first (`grokHook`, said in FAKE_ACP_CALLS as `grokhook`): one that answers `ask` sends it to the client's
     // ask, the hook named at its title's end and in the ask's `hookAsk`, as Grok asks. Without one, a tool that reads only
     // runs asking nobody (Grok's own approval), any other is asked. A refusal ends the turn there, as Grok's does: its
-    // prompt answered `cancelled`, though no cancel asked for it (read offline on 1.0.96). It says what came of each
+    // prompt answered `cancelled`, though no cancel asked for it (read offline on 1.0.96). Its question, run, asks the
+    // client `_x.ai/ask_user_question` as Grok does (its header left out, `multi_select` said `multiSelect`), the answer
+    // or the error said in FAKE_ACP_CALLS as `grokask`. It says what came of each
     // (`grokcall: <tool> ran|ran unasked|refused`).
     const grokLines = grokCalls ? [...text.matchAll(/^~grokcall[ \t]+(\w+)[ \t]+(\{.*\})[ \t]*$/gim)] : [];
     if (grokLines.length) {
@@ -2285,6 +2288,11 @@ async function handle(m) {
           const options = [{ optionId: "always-allow", name: "always allow", kind: "allow_always" }, { optionId: "allow-once", name: "allow once", kind: "allow_once" }, { optionId: "reject-once", name: "reject once", kind: "reject_once" }];
           const r = await askClient("session/request_permission", { sessionId, toolCall: { ...tc, title: asks ? `${tc.title} — hook '${hook.name}' asks: ${hook.reason}` : tc.title }, options, ...(asks ? { _meta: { hookAsk: { hookName: hook.name, reason: hook.reason } } } : {}) });
           ran = /^(always-allow|allow-once)$/.test(String(r?.outcome?.optionId || ""));
+        }
+        if (ran && name === "ask_user_question") {
+          const questions = (input.questions || []).map((q) => ({ question: q.question, options: q.options || [], multiSelect: (q.multi_select ?? q.multiSelect) === true }));
+          const a = await askClient("_x.ai/ask_user_question", { sessionId, toolCallId: id, questions, mode: "default" });
+          call("grokask", sessionId, a?.__error ? { error: a.__error } : { answer: a });
         }
         notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: ran ? "completed" : "failed" });
         came.push(`${name} ${!ran ? "refused" : asks || !tool.ro ? "ran" : "ran unasked"}`);

@@ -7,6 +7,7 @@ import {
   fromCursorQuestion,
   fromCursorPlan,
   fromCodexQuestion,
+  fromGrokQuestion,
   fromAgentPlan,
   checkAnswer,
   nobodyAnswer,
@@ -15,6 +16,7 @@ import {
   toCursorQuestion,
   toCursorPlan,
   toCodexQuestion,
+  toGrokQuestion,
   toPermission,
   clientQuestions,
   answerFromText,
@@ -240,6 +242,52 @@ test("Codex's questions: the labels and the person's words back by id; a secret 
   assert.deepEqual(toCodexQuestion(f, a), { answers: { env: { answers: ["prod"] }, token: { answers: ["sk-123"] } } });
   assert.deepEqual(answerWords(f, a), ["Target: prod", "Token: (hidden)", "Why: skipped"]);
   assert.deepEqual(toCodexQuestion(f, { outcome: "skipped" }), { answers: {} });
+});
+
+// (fails before: yes — Filament had no reader for Grok Build's `_x.ai/ask_user_question`: its question failed, its
+// model told the method was not supported)
+test("Grok Build's questions: known by their words, the labels back by them, words alone or as notes beside a pick; a skip cancelled, nobody's a failure", () => {
+  const f = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (
+    fromGrokQuestion({
+      sessionId: "s1",
+      toolCallId: "call_7",
+      mode: "default",
+      questions: [
+        { question: "Which database?", options: [{ label: "Postgres", description: "relational" }, { label: "SQLite", description: "a file" }, { label: "Postgres", description: "again" }], multiSelect: false },
+        { question: "Which tests?", options: [{ label: "Unit", description: "" }, { label: "End to end", description: "" }], multiSelect: true },
+        { question: "Which database?", options: [{ label: "MySQL", description: "" }], multiSelect: false },
+        { question: "  ", options: [] },
+        { question: "Anything else?", options: [] },
+      ],
+    })
+  );
+  assert.deepEqual([f.kind, f.from, f.call], ["question", "grok-question", "call_7"]);
+  assert.deepEqual(
+    f.questions.map((q) => [q.id, q.several, q.words, q.choices.map((c) => [c.id, c.description])]),
+    [
+      ["Which database?", false, "text", [["Postgres", "relational"], ["SQLite", "a file"]]],
+      ["Which tests?", true, "text", [["Unit", ""], ["End to end", ""]]],
+      ["Anything else?", false, "text", []],
+    ],
+  );
+  const a = { outcome: /** @type {const} */ ("answered"), answers: { "Which database?": { chosen: ["SQLite"], words: "it runs on the phone" }, "Which tests?": { chosen: ["Unit", "End to end"] }, "Anything else?": { chosen: [], words: "no" } } };
+  assert.equal(checkAnswer(f, a), "");
+  assert.deepEqual(toGrokQuestion(f, a), {
+    outcome: "accepted",
+    answers: { "Which database?": "SQLite", "Which tests?": ["Unit", "End to end"], "Anything else?": "no" },
+    annotations: { "Which database?": { notes: "it runs on the phone" } },
+  });
+  assert.deepEqual(answerWords(f, a), ["Which database? SQLite, it runs on the phone", "Which tests? Unit, End to end", "Anything else? no"]);
+  // Only what was answered; nothing answered, the person's skip, a stop: Grok tells its model the user declined.
+  assert.deepEqual(toGrokQuestion(f, { outcome: "answered", answers: { "Which tests?": { chosen: ["Unit"] } } }), { outcome: "accepted", answers: { "Which tests?": ["Unit"] } });
+  for (const none of [{ outcome: "answered", answers: {} }, { outcome: "skipped" }, { outcome: "skipped", reason: "not now" }, { outcome: "cancelled" }])
+    assert.deepEqual(toGrokQuestion(f, /** @type {any} */ (none)), { outcome: "cancelled" }, JSON.stringify(none));
+  // Nobody could be asked: never the user's no, but Filament's words.
+  assert.deepEqual(toGrokQuestion(f, /** @type {any} */ (nobodyAnswer(f))), { fails: "nobody could be asked here" });
+  assert.equal(fromGrokQuestion({ questions: [{ question: "", options: [] }] }), "it asks nothing");
+  // A label that is no text is its own words all the same, and one with none is no choice.
+  const odd = /** @type {import("../src/adapters/agents/asks.js").AskForm} */ (fromGrokQuestion({ questions: [{ question: "How many?", options: [{ label: 5, description: "" }, { label: 7, description: "" }, { description: "none" }] }] }));
+  assert.deepEqual(odd.questions[0].choices.map((c) => [c.id, c.label]), [["5", "5"], ["7", "7"]]);
 });
 
 /** Claude's ways on from its plan, as claude-agent-acp 0.76 offers them with bypassPermissions its own elevated mode. */

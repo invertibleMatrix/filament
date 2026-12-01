@@ -1,7 +1,7 @@
 // @ts-check
 // An agent's question in one shape (HarnessV3-ACP AC2-4). Each agent asks in its own terms: ACP's elicitation (a form,
 // or a link to open), Cursor's questions and the plan it proposes, Codex's questions and its MCP servers' elicitations,
-// and the plan an agent proposes through a permission (Claude's). Each is read here into one form, which the page draws
+// Grok Build's questions, and the plan an agent proposes through a permission (Claude's). Each is read here into one form, which the page draws
 // and an outside client's question tool carries, and the person's answer is written back in the asking agent's terms.
 // In a harness session the switch answers every other permission, and one it asks about is the loop's own question
 // (HarnessV3-ACP AC3-2). Pure: no I/O.
@@ -41,7 +41,7 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
  *   person should know of the place; `replaces`: one is kept there now; `why`: the agent's own words, said as its
  * @typedef {{
  *   kind: "question" | "plan" | "link" | "permission" | "secret",
- *   from: "elicitation" | "mcp-sampling" | "cursor-question" | "cursor-plan" | "codex-question" | "agent-plan" | "switch" | "filament-ask" | "filament-secret",
+ *   from: "elicitation" | "mcp-sampling" | "cursor-question" | "cursor-plan" | "codex-question" | "grok-question" | "agent-plan" | "switch" | "filament-ask" | "filament-secret",
  *   agent: string, title: string, detail: string, call: string | null, questions: AskQuestion[],
  *   plan: { name: string, overview: string, text: string, todos: { text: string, status: string }[] } | null,
  *   link: { url: string, id: string } | null, judged: JudgedAsk | null, secret?: SecretAsk,
@@ -54,14 +54,15 @@ import { unansweredText, unansweredWhy, waitedWords } from "../../core/card-wait
  *   there (null: nothing could try it yet), and how it went in Filament's own words, never a value nor an error's text
  * @typedef {{
  *   outcome: "answered" | "skipped" | "accepted" | "rejected" | "declined" | "cancelled" | "switched" | "kept",
- *   answers?: Record<string, AskReply>, reason?: string, told?: true, lapsed?: number, kept?: KeptSecret,
+ *   answers?: Record<string, AskReply>, reason?: string, told?: true, lapsed?: number, kept?: KeptSecret, nobody?: true,
  * }} AskAnswer  answered or skipped: a question; accepted or rejected (with its reason): a plan; accepted or
  *   declined: a link; answered: a permission, or a plan with its agent's own ways on, its option the one question's
  *   choice; kept (`kept`) or declined: a secret; cancelled: a stop, a hang-up, the run's end; switched: the session's
  *   switch moved while a permission it asks about waited, which is judged again (its `reason`, once the switch settles
  *   it, says how). `told`: the asker tells the agent a no's words itself, by a note into its turn (agent-worker.js
  *   `workerAsker`), so nothing else need carry them. `lapsed`: nobody answered the card in its wait, these ms, and
- *   Filament said no for the person (`lapsedAnswer`)
+ *   Filament said no for the person (`lapsedAnswer`). `nobody`: nobody could be asked, the answer Filament's, its
+ *   `reason` saying why (`nobodyAnswer`): never one the person's page sends
  * @typedef {import("../../core/ports.js").KeepOutcome} KeepOutcome
  * @typedef {import("../../core/ports.js").SecretKeeper} SecretKeeper
  */
@@ -348,6 +349,30 @@ export function fromCodexQuestion(params, { agent = "" } = {}) {
 }
 
 /**
+ * Grok Build's `_x.ai/ask_user_question` (read offline on 1.0.96): its questions, each with its choices (Grok reads back
+ * their labels), one or several (`multiSelect`), and the person's own words in place of a choice, which its model is
+ * told every question takes. Grok reads its answers back by each question's own words, so they are its id: a question
+ * asked twice is asked once, as is a choice listed twice. A question with nothing to choose takes words alone.
+ * @param {any} params @param {{ agent?: string }} [o] @returns {AskForm | string}
+ */
+export function fromGrokQuestion(params, { agent = "" } = {}) {
+  /** @type {Set<string>} */
+  const asked = new Set();
+  const questions = (Array.isArray(params?.questions) ? params.questions : [])
+    .filter((/** @type {any} */ q) => typeof q?.question === "string" && q.question.trim() && !asked.has(q.question) && !!asked.add(q.question))
+    .map((/** @type {any} */ q) => {
+      /** @type {Set<string>} */
+      const listed = new Set();
+      const choices = (Array.isArray(q.options) ? q.options : [])
+        .map((/** @type {any} */ o) => ({ id: String(o?.label ?? ""), label: keep(o?.label), description: keep(o?.description) }))
+        .filter((/** @type {AskChoice} */ c) => c.id.trim() && !listed.has(c.id) && !!listed.add(c.id));
+      return question(q.question, { prompt: keep(q.question), choices, several: q.multiSelect === true, words: "text" });
+    });
+  if (!questions.length) return "it asks nothing";
+  return form("question", "grok-question", { agent, call: params?.toolCallId ? String(params.toolCallId) : null, questions });
+}
+
+/**
  * Filament's ask as its server serves it to a coding agent with none of its own (SS-08), read as the loop reads one
  * (app/agent/tools.js `askOf`): one question, its choices by their labels, and — as the loop's — the person's own words
  * instead.
@@ -540,9 +565,9 @@ export function checkAnswer(f, a) {
  * @param {AskForm} f @returns {AskAnswer | null}
  */
 export function nobodyAnswer(f) {
-  if (f.kind === "question") return { outcome: "skipped", reason: "nobody could be asked here" };
+  if (f.kind === "question") return { outcome: "skipped", reason: "nobody could be asked here", nobody: true };
   if (f.kind === "link") return { outcome: "declined" };
-  if (f.kind === "secret") return { outcome: "declined", reason: "nobody could be asked here" };
+  if (f.kind === "secret") return { outcome: "declined", reason: "nobody could be asked here", nobody: true };
   if (f.kind === "plan" && !f.questions.length) return { outcome: "accepted" };
   return null;
 }
@@ -594,6 +619,13 @@ export function answerWords(f, a) {
     return /[?:？：]$/.test(asked) ? `${asked} ${said}` : `${asked}: ${said}`;
   });
 }
+
+/**
+ * What the asking agent hears of an answer, in the card's words (`answerWords`): Grok Build's question nobody could be
+ * asked fails in Filament's reason (`toGrokQuestion`), which it hears so, never as a skip.
+ * @param {AskForm} f @param {AskAnswer} a @returns {string[]}
+ */
+export const heardOf = (f, a) => (f.from === "grok-question" && a.nobody ? [`Failed: ${a.reason || "nobody could be asked here"}`] : answerWords(f, a));
 
 /**
  * A number the person wrote, as the form's field wants it.
@@ -679,6 +711,35 @@ export function toCodexQuestion(f, a) {
       if (said.length) answers[q.id] = { answers: said };
     }
   return { answers };
+}
+
+/**
+ * The answer to Grok Build's `_x.ai/ask_user_question` (read offline on 1.0.96), its outcome named by `outcome`:
+ * accepted, with each answered question's answer by its words — the chosen labels, a list where it takes several, else
+ * the person's words in place of a choice — and the words written beside a choice as that question's notes, which Grok
+ * tells its model as the user's notes; cancelled where none was answered (the person's skip, a stop), which Grok tells
+ * its model as the user declining to answer. One nobody could be asked (`nobody`) fails in Filament's reason (`fails`),
+ * which Grok tells its model as the client's words: never as the user's no.
+ * @param {AskForm} f @param {AskAnswer} a
+ * @returns {{ outcome: "accepted", answers: Record<string, string | string[]>, annotations?: Record<string, { notes: string }> } | { outcome: "cancelled" } | { fails: string }}
+ */
+export function toGrokQuestion(f, a) {
+  /** @type {Record<string, string | string[]>} */
+  const answers = {};
+  /** @type {Record<string, { notes: string }>} */
+  const annotations = {};
+  if (a.outcome === "answered")
+    for (const q of f.questions) {
+      const r = a.answers?.[q.id];
+      const chosen = r?.chosen || [];
+      const words = r?.words?.trim() || "";
+      if (!chosen.length && !words) continue;
+      answers[q.id] = !chosen.length ? words : q.several ? chosen : chosen[0];
+      if (chosen.length && words) annotations[q.id] = { notes: words };
+    }
+  if (Object.keys(answers).length) return { outcome: "accepted", answers, ...(Object.keys(annotations).length ? { annotations } : {}) };
+  if (a.nobody) return { fails: a.reason || "nobody could be asked here" };
+  return { outcome: "cancelled" };
 }
 
 /**

@@ -247,6 +247,9 @@ export const KNOWN_AGENTS = [
     // Read offline on 1.0.96 (the request its model was sent): care with actions; of the environment its folder, date and
     // system, not its model or git.
     ownContext: { care: true, environment: false },
+    // Probed offline on 1.0.96: its ask_user_question, which reaches Filament as its own `_x.ai/ask_user_question`,
+    // Filament's ask on the page (acp/bridge.js).
+    ownAsk: "ask_user_question",
     // Its input is its whole prompt, read offline on 1.0.96 (1,200 input, 1,000 of them from its cache, 1,207 in all):
     // where its total counts more than input and output (its reasoning), this says it.
     cachedInInput: true,

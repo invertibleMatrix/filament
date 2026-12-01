@@ -74,7 +74,7 @@ describe("the secret's card and its answers (asks.js)", () => {
     assert.equal(checkAnswer(f, { outcome: "declined" }), "", "the person's Not now");
     for (const a of [{ outcome: "declined", reason: "because" }, { outcome: "kept", kept: { works: true, said: "x" } }, { outcome: "answered", answers: {} }])
       assert.match(checkAnswer(f, /** @type {any} */ (a)), /^a secret's card is answered Not now \(declined, with no words\) here/, JSON.stringify(a));
-    assert.deepEqual(nobodyAnswer(f), { outcome: "declined", reason: "nobody could be asked here" });
+    assert.deepEqual(nobodyAnswer(f), { outcome: "declined", reason: "nobody could be asked here", nobody: true });
     assert.deepEqual(answerWords(f, { outcome: "kept", kept: { works: true, said: "Prov answered with it" } }), ["Kept — Prov answered with it"]);
     assert.deepEqual(answerWords(f, { outcome: "declined" }), ["Not now"]);
     assert.deepEqual(answerWords(f, { outcome: "declined", reason: "nobody could be asked here" }), ["Not kept: nobody could be asked here"]);

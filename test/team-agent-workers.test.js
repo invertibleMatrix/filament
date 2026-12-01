@@ -140,7 +140,7 @@ test("a worker's asker: a permission the switch asks about waits for the develop
   assert.deepEqual(asked, [], "nobody was asked");
   // A question has nobody to answer it mid-task; a link is declined.
   const question = /** @type {any} */ ({ kind: "question", from: "elicitation", agent: "Fake", title: "Which?", detail: "", call: null, questions: [], plan: null, link: null, judged: null });
-  assert.deepEqual(await ask(question, "q7", null), { outcome: "skipped", reason: "nobody could be asked here" });
+  assert.deepEqual(await ask(question, "q7", null), { outcome: "skipped", reason: "nobody could be asked here", nobody: true });
   assert.deepEqual(await ask({ ...question, kind: "link", link: { url: "https://x", id: "l" } }, "q8", null), { outcome: "declined" });
 });
 

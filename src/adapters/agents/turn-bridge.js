@@ -9,7 +9,7 @@
 // new reply. Events that arrive while no reply is attached are buffered.
 import { randomBytes } from "node:crypto";
 import { ClientToolset, newActionId } from "./client-bridge.js";
-import { answerFromText, answerWords, askedOf, endedBy, fromJudged, nobodyAnswer } from "./asks.js";
+import { answerFromText, answerWords, askedOf, endedBy, fromJudged, heardOf, nobodyAnswer } from "./asks.js";
 import { LocalHands } from "../tools/local-hands.js";
 import { renderRecord } from "../../core/notes.js";
 import { agentTitle } from "../../core/catalogues.js";
@@ -739,6 +739,7 @@ const GROK_OWN_CALLS = new Map([
   ["get_command_or_subagent_output", "bash_output"],
   ["kill_command_or_subagent", "bash_kill"],
   ["todo_write", "plan"],
+  ["ask_user_question", "ask"],
   ["enter_plan_mode", "plan"],
   ["search_tool", "plan"],
   ["scheduler_list", "plan"],
@@ -824,9 +825,9 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   // search, said as a search, searches the web; its sub-agent is `agent`, whose calls are asked on its parent's session
   // as the parent's own are — one it starts in another folder (`cwd`) or a worktree of its own (`isolation`) is its own
   // tool's call, as its calls there name no folder the switch reads them in; reading and stopping its background work
-  // are the loop's own `bash_output` and `bash_kill`; its plan mode, its search of its tools' catalogue and the list of
-  // its timers are inner steps, `plan`. A timer it sets or takes away, which may outlive the session (its `durable`), is
-  // its own tool's call.
+  // are the loop's own `bash_output` and `bash_kill`; its question to the person is the loop's own `ask`, which its card
+  // puts to them (acp/bridge.js); its plan mode, its search of its tools' catalogue and the list of its timers are inner
+  // steps, `plan`. A timer it sets or takes away, which may outlive the session (its `durable`), is its own tool's call.
   const elsewhere = grok?.name === "spawn_subagent" && ((typeof raw.cwd === "string" && raw.cwd.trim() !== "") || (raw.isolation != null && raw.isolation !== "none"));
   const grokOwn = grok && !elsewhere ? GROK_OWN_CALLS.get(String(grok.name)) : undefined;
   if (grokOwn === "glob") return (paths.length ? paths : [title]).map((path) => ({ name: "glob", input: { pattern: "*", path } }));
@@ -1411,7 +1412,7 @@ export class TurnBridge {
       const why = live.bridge === "off"
         ? "this agent's client bridge is off"
         : live.clientTools.has("ask") ? "its questions don't fit this chat tool's question tool" : "this chat tool declares no question tool";
-      noteUnasked(live, askedOf(form), why, answerWords(form, answer).join("; "));
+      noteUnasked(live, askedOf(form), why, heardOf(form, answer).join("; "));
     }
     // A card nobody answered in its wait says how long it waited (core/card-wait.js): the page's card and the run's end say so.
     say({ type: "ask-end", id, outcome: answer.outcome, words: answerWords(form, answer), ...(nobody ? { nobody: true } : {}), ...(answer.lapsed ? { lapsed: answer.lapsed } : {}) });
