@@ -611,7 +611,8 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
         why: () => why,
       };
     }
-    const prog = spec.task ? null : resolveAgentCommand(spec.argv[0], spec.argv.slice(1));
+    const started = spec.task ? null : agentEnv(spec.env).env;
+    const prog = started ? resolveAgentCommand(spec.argv[0], spec.argv.slice(1), started) : null;
     let tid = "";
     try {
       tid = terminal.create({
@@ -619,7 +620,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
         cols: 100,
         rows: 26,
         title: `Install · ${e.name}`,
-        ...(prog ? { program: { file: prog.file, args: prog.args, env: agentEnv(spec.env).env } } : { task: spec.task }),
+        ...(prog && started ? { program: { file: prog.file, args: prog.args, env: started } } : { task: spec.task }),
         onExit: (/** @type {number | null} */ code, /** @type {boolean} */ closed) =>
           void installEnded(id, tid, code, closed, spec.done, spec.why).catch((err) => end(id, "failed", `the install's end could not be read (${String(err?.message || err).slice(0, 160)})`)),
       }).id;

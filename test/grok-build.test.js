@@ -15,7 +15,7 @@ import { delimiter, dirname, join } from "node:path";
 import { AGENT_CATALOGUE, KNOWN_AGENTS, agentHomeVar, agentKey, agentUpstream, confirmedOf, entryOf, installCommand } from "../src/core/catalogues.js";
 import { TOOLS_OFF_WORDS } from "../src/core/tools-off.js";
 import { UPDATE_HEAD } from "../src/adapters/agents/context.js";
-import { commandExists, installDirsOf, resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
+import { RpcProcess, agentEnv, commandExists, installDirsOf, resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
 import { loginEnv } from "../src/adapters/agents/acp/detect.js";
 import { readModelUsage, readUsage, turnUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
@@ -178,6 +178,27 @@ test("on Windows Grok Build's grok.exe starts itself, from the PATH or its insta
     withComputer({ USERPROFILE: home, APPDATA: join(root, "appdata"), LOCALAPPDATA: join(root, "empty"), PATH: join(home, ".grok", "bin"), PATHEXT: ".COM;.EXE;.BAT;.CMD" }, null, () => {
       assert.equal(commandExists("agent"), false);
       assert.throws(() => resolveAgentCommand("agent", ["acp"]), { message: `\`agent\` on this computer is Grok Build's program (${join(home, ".grok", "bin", "agent.exe")}), and Cursor's own isn't installed here` });
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — the program was looked up on the PATH Filament started with: an upstream whose own PATH leads to
+// another grok.exe started Filament's, under the upstream's environment)
+test("on Windows an upstream's own PATH picks the grok.exe that starts, in any case of its name", { skip: process.platform !== "win32" ? "Windows' own lookup" : false }, () => {
+  const root = mkdtempSync(join(tmpdir(), "filament-grok-path-"));
+  try {
+    const mine = join(root, "filaments", "grok.exe");
+    const theirs = join(root, "upstreams", "grok.exe");
+    for (const f of [mine, theirs]) touch(f);
+    mkdirSync(join(root, "appdata"), { recursive: true });
+    withComputer({ USERPROFILE: join(root, "home"), APPDATA: join(root, "appdata"), LOCALAPPDATA: join(root, "empty"), PATH: dirname(mine), PATHEXT: ".COM;.EXE;.BAT;.CMD" }, null, () => {
+      assert.equal(resolveAgentCommand("grok", ["agent", "stdio"]).file, mine, "with no environment of its own, Filament's PATH");
+      for (const name of ["PATH", "Path"]) {
+        assert.deepEqual(resolveAgentCommand("grok", ["agent", "stdio"], agentEnv({ [name]: dirname(theirs) }).env), { file: theirs, args: ["agent", "stdio"], resolved: `grok (${theirs})` }, name);
+        assert.equal(new RpcProcess({ command: "grok", args: ["agent", "stdio"], env: { [name]: dirname(theirs) } }).spec.file, theirs, `a process: ${name}`);
+      }
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

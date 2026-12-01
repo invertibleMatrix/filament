@@ -219,14 +219,22 @@ function refuseAnother(cmd, found) {
 }
 
 /**
- * How to start a command. Cursor's CLI by `agent` or `cursor-agent` is Cursor's own build (`ownBuild`), whatever those
- * names start now. Of the rest, a program the PATH or its installer's folder holds (`installDirsOf`) starts by its whole
- * path where the PATH Filament read as it started can't find it, and on Windows one that is a program of its own (an
- * .exe) starts itself, not through cmd.exe. A name that finds another agent's program is refused (`refuseAnother`).
- * @param {unknown} command @param {string[]} [args]
+ * A variable of `env` by its name, as the platform reads names: on Windows whatever its case (`Path`, `PathExt`).
+ * @param {Record<string, string | undefined>} env @param {string} name @returns {string | undefined}
+ */
+const varOf = (env, name) => (process.platform === "win32" ? Object.entries(env).find(([k]) => k.toUpperCase() === name)?.[1] : env[name]);
+
+/**
+ * How to start a command, looked up in `env`, the environment it starts with (`agentEnv`): an upstream whose own PATH
+ * leads to another build of its program starts that one. Cursor's CLI by `agent` or `cursor-agent` is Cursor's own
+ * build (`ownBuild`), whatever those names start now. Of the rest, a program the PATH or its installer's folder holds
+ * (`installDirsOf`) starts by its whole path where that PATH can't find it, and on Windows one that is a program of its
+ * own (an .exe) starts itself, not through cmd.exe. A name that finds another agent's program is refused
+ * (`refuseAnother`).
+ * @param {unknown} command @param {string[]} [args] @param {Record<string, string | undefined>} [env]
  * @returns {{ file: string, args: string[], resolved: string }}
  */
-export function resolveAgentCommand(command, args = []) {
+export function resolveAgentCommand(command, args = [], env = process.env) {
   const cmd = String(command || "agent").trim();
   const own = ownBuild(cmd);
   if (own) return { file: own.file, args: [...own.args, ...args], resolved: `cursor-agent ${own.version}` };
@@ -237,12 +245,12 @@ export function resolveAgentCommand(command, args = []) {
   // written, through cmd.exe.
   const shimByPath = isAbsolute(cmd) && /\.(cmd|bat)$/i.test(cmd);
   if (process.platform === "win32" && (shimByPath || (!isAbsolute(cmd) && !/\.(exe|com)$/i.test(cmd)))) {
-    const shim = shimByPath ? shimScript(cmd) : npmShim(cmd);
-    const node = shim ? scriptNode() : null;
+    const shim = shimByPath ? shimScript(cmd) : npmShim(cmd, env);
+    const node = shim ? scriptNode({ env }) : null;
     if (shim && node) return { file: node, args: [shim, ...args], resolved: `${cmd} (npm: ${shim.split(/[\\/]/).slice(-3).join("/")})` };
     // A program of its own (Grok Build's grok.exe), as cmd.exe would find it, or in its installer's folder the PATH
-    // Filament read as it started lacks: started itself, so stdin/stdout and kill() reach it.
-    const found = shimByPath ? null : windowsProgram(cmd);
+    // lacks: started itself, so stdin/stdout and kill() reach it.
+    const found = shimByPath ? null : windowsProgram(cmd, env);
     refuseAnother(cmd, found);
     if (found && /\.(exe|com)$/i.test(found)) return { file: found, args, resolved: `${cmd} (${found})` };
     return { file: "cmd.exe", args: ["/c", cmd, ...args], resolved: `${cmd} (via cmd.exe)` };
@@ -250,9 +258,9 @@ export function resolveAgentCommand(command, args = []) {
   // A bare name the PATH lacks, found in a folder `unixDirs` or its installer adds (`installDirsOf`), starts by its whole
   // path.
   if (process.platform !== "win32" && !isAbsolute(cmd) && !cmd.includes("/")) {
-    const found = onPath(cmd);
+    const found = onPath(cmd, env);
     refuseAnother(cmd, found);
-    if (found && !String(process.env.PATH || "").split(":").some((d) => d && existsSync(join(d, cmd)))) return { file: found, args, resolved: `${cmd} (${found})` };
+    if (found && !String(env.PATH || "").split(":").some((d) => d && existsSync(join(d, cmd)))) return { file: found, args, resolved: `${cmd} (${found})` };
   }
   return { file: cmd, args, resolved: cmd };
 }
@@ -268,14 +276,14 @@ export function unixDirs(env, home) {
 }
 
 /**
- * The file cmd.exe would start for a bare name on Windows: in each folder of the PATH, then of its installer's
- * (`installDirsOf`), the first of the endings PATHEXT lists, in its order — in lower case, as programs' files are named
- * (Windows finds a file whatever the case). Null where there is none.
- * @param {string} cmd @returns {string | null}
+ * The file cmd.exe would start for a bare name on Windows, started with `env`: in each folder of its PATH, then of its
+ * installer's (`installDirsOf`), the first of the endings its PATHEXT lists, in its order — in lower case, as programs'
+ * files are named (Windows finds a file whatever the case). Null where there is none.
+ * @param {string} cmd @param {Record<string, string | undefined>} [env] @returns {string | null}
  */
-function windowsProgram(cmd) {
-  const ends = String(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean);
-  for (const dir of new Set([...String(process.env.PATH || "").split(";").filter(Boolean), ...installDirsOf(cmd)]))
+function windowsProgram(cmd, env = process.env) {
+  const ends = String(varOf(env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").toLowerCase().split(";").filter(Boolean);
+  for (const dir of new Set([...String(varOf(env, "PATH") || "").split(";").filter(Boolean), ...installDirsOf(cmd)]))
     for (const end of ends) {
       const f = join(dir, cmd + end);
       if (existsSync(f)) return f;
@@ -283,14 +291,18 @@ function windowsProgram(cmd) {
   return null;
 }
 
-/** Where npm's shims are on Windows: npm's own folder, then the PATH. */
-function npmDirs() {
-  const dirs = [process.env.APPDATA ? join(process.env.APPDATA, "npm") : "", ...String(process.env.PATH || "").split(";")].filter(Boolean);
+/** Where npm's shims are on Windows for a program started with `env`: npm's own folder, then the PATH. @param {Record<string, string | undefined>} [env] */
+function npmDirs(env = process.env) {
+  const appData = varOf(env, "APPDATA");
+  const dirs = [appData ? join(appData, "npm") : "", ...String(varOf(env, "PATH") || "").split(";")].filter(Boolean);
   return [...new Set(dirs)];
 }
-/** The script an npm shim runs, when `cmd` is one: the first shim of that name decides. @param {string} cmd @returns {string | null} */
-export function npmShim(cmd) {
-  for (const dir of npmDirs()) {
+/**
+ * The script an npm shim runs, when `cmd` is one for a program started with `env`: the first shim of that name decides.
+ * @param {string} cmd @param {Record<string, string | undefined>} [env] @returns {string | null}
+ */
+export function npmShim(cmd, env = process.env) {
+  for (const dir of npmDirs(env)) {
     const f = join(dir, `${cmd}.cmd`);
     if (existsSync(f)) return shimScript(f);
   }
@@ -321,13 +333,13 @@ export function commandExists(cmd) {
   return !!found && !programOfAnother(c, found);
 }
 /**
- * A command's file on the PATH (with Windows extensions; on Windows npm's own folder too), then in its installer's folder
- * (`installDirsOf`), or null. @param {string} c
+ * A command's file on the PATH of `env` (with Windows extensions; on Windows npm's own folder too), then in its
+ * installer's folder (`installDirsOf`), or null. @param {string} c @param {Record<string, string | undefined>} [env]
  */
-function onPath(c) {
+function onPath(c, env = process.env) {
   const win = process.platform === "win32";
   const exts = win ? ["", ".cmd", ".exe", ".bat", ".ps1"] : [""];
-  for (const dir of new Set([...(win ? npmDirs() : unixDirs(process.env, homedir())), ...installDirsOf(c)]))
+  for (const dir of new Set([...(win ? npmDirs(env) : unixDirs(env, homedir())), ...installDirsOf(c)]))
     for (const e of exts) if (existsSync(join(dir, c + e))) return join(dir, c + e);
   return null;
 }
@@ -381,7 +393,8 @@ export class RpcProcess extends EventEmitter {
   /** @param {RpcOptions} o */
   constructor({ command, args = [], env, envRemove = [], cwd, log = () => {}, name = "agent", jsonrpc = true }) {
     super();
-    this.spec = resolveAgentCommand(command, args);
+    // Found as the environment it starts with finds it (`start`).
+    this.spec = resolveAgentCommand(command, args, agentEnv(env, envRemove).env);
     this.env = env || {};
     this.envRemove = envRemove || [];
     /** Inherited variables withheld at start(), for the turn record. @type {string[]} */

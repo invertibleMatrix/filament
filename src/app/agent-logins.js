@@ -576,14 +576,14 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
    * @param {any} u @param {SignInWay & { kind: "terminal" }} w
    */
   function inTerminal(u, w) {
+    const { env } = agentEnv(w.env, u.acp?.envRemove);
     /** @type {{ file: string, args: string[] }} */
     let spec;
     try {
-      spec = resolveAgentCommand(w.command, w.args);
+      spec = resolveAgentCommand(w.command, w.args, env);
     } catch (/** @type {any} */ e) {
       throw failure(400, e.message);
     }
-    const { env } = agentEnv(w.env, u.acp?.envRemove);
     const home = homeOf(u);
     if (home) mkdirSync(home, { recursive: true });
     const line = commandLine([w.command, ...w.args], homeVars(u), platform);

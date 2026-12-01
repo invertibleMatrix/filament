@@ -518,9 +518,10 @@ async function acpChecked(c, api) {
  */
 async function codexLacks(c, env) {
   const out = dir(c.room, "schema");
-  const run = resolveAgentCommand(c.command, [...c.args, "generate-json-schema", "--out", out]);
+  const started = agentEnv(env, [...CODEX_UNSET]).env;
+  const run = resolveAgentCommand(c.command, [...c.args, "generate-json-schema", "--out", out], started);
   await new Promise((resolve, reject) =>
-    execFile(run.file, run.args, { env: agentEnv(env, [...CODEX_UNSET]).env, windowsHide: true, timeout: START_MS, signal: c.stop }, (err) => (err ? reject(new Unmet(`it could not write out its protocol (${words(err)})`)) : resolve(null))),
+    execFile(run.file, run.args, { env: started, windowsHide: true, timeout: START_MS, signal: c.stop }, (err) => (err ? reject(new Unmet(`it could not write out its protocol (${words(err)})`)) : resolve(null))),
   );
   /** @type {import("./codex-schema.js").CodexPin} */
   let pin;

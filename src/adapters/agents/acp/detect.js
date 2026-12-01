@@ -98,7 +98,7 @@ export function readLogin(a, { timeoutMs = 12000, env = {}, envRemove = [], comm
     let out = "";
     let err = "";
     try {
-      const spec = resolveAgentCommand(command || status.cmd, status.args || []);
+      const spec = resolveAgentCommand(command || status.cmd, status.args || [], vars);
       const child = spawn(spec.file, spec.args, { windowsHide: true, env: vars, stdio: ["ignore", "pipe", "pipe"] });
       child.stdout.on("data", (d) => (out += d));
       child.stderr.on("data", (d) => (err += d));

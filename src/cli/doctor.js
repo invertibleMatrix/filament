@@ -9,7 +9,7 @@ import { loadConfig, validateConfig } from "../services/config/store.js";
 import { detectedAgentSeed } from "../adapters/agents/acp/detect.js";
 import { AcpProcess, clientCapabilitiesFor } from "../adapters/agents/acp/process.js";
 import { readProfile } from "../adapters/agents/acp/profile.js";
-import { resolveAgentCommand, commandExists } from "../adapters/agents/agent-process.js";
+import { agentEnv, resolveAgentCommand, commandExists } from "../adapters/agents/agent-process.js";
 import { CURSOR_SDK_OFF, KNOWN_AGENTS, agentArgs, agentLaunchEnv, cursorSdkOn, installCommand, signInAdvice, viaRegistry } from "../core/catalogues.js";
 import { claudeIdentity } from "../core/agent-limits.js";
 import { detectHousekeeping } from "../app/housekeeping.js";
@@ -79,7 +79,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     /** @type {{ file: string, args: string[], resolved: string }} */
     let spec;
     try {
-      spec = resolveAgentCommand(acp.command || "agent", agentArgs(acp));
+      spec = resolveAgentCommand(acp.command || "agent", agentArgs(acp), agentEnv(agentLaunchEnv(u), acp.envRemove).env);
     } catch (/** @type {any} */ e) {
       s.items.push(fail(e.message, "", install));
       continue;
@@ -87,7 +87,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     if (!commandExists(acp.command || "agent") && !existsSync(spec.file)) { s.items.push(fail(`command not found: ${acp.command}`, "", install)); continue; }
     s.items.push(ok(`command found`, spec.resolved));
     const full = acp.clientBridge === "full" || acp.clientBridge === "native";
-    const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: agentLaunchEnv(u), log, clientCapabilities: clientCapabilitiesFor({ full }) }).start();
+    const p = new AcpProcess({ command: acp.command || "agent", args: [...agentArgs(acp)], env: agentLaunchEnv(u), envRemove: acp.envRemove, log, clientCapabilities: clientCapabilitiesFor({ full }) }).start();
     const t0 = Date.now();
     try {
       const init = await withTimeout(p.initialize(), 60000, "initialize");

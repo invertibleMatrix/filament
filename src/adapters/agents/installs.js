@@ -414,9 +414,10 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     if (p.way === "binary") await download(p, io);
     else {
       mkdirSync(p.folder, { recursive: true });
-      const run = resolveAgentCommand(p.argv[0], p.argv.slice(1));
+      const env = agentEnv(p.env).env;
+      const run = resolveAgentCommand(p.argv[0], p.argv.slice(1), env);
       io.say(`${p.line}\r\n`);
-      await runTool(run.file, run.args, io.signal, "install", { env: agentEnv(p.env).env, cwd: p.folder });
+      await runTool(run.file, run.args, io.signal, "install", { env, cwd: p.folder });
     }
     return commandOf(p);
   }

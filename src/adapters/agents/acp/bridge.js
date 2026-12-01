@@ -6429,9 +6429,10 @@ export class AcpBridge extends TurnBridge {
           };
           try {
             // A command that finds another agent's program is refused as one that can't start is.
-            const spec = resolveAgentCommand(acp.command || "agent", listArgs);
+            const env = agentEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...agentLaunchEnv(upstream) }, acp.envRemove).env;
+            const spec = resolveAgentCommand(acp.command || "agent", listArgs, env);
             const child = spawn(spec.file, spec.args, {
-              env: agentEnv({ NO_COLOR: "1", FORCE_COLOR: "0", ...agentLaunchEnv(upstream) }, acp.envRemove).env,
+              env,
               stdio: ["ignore", "pipe", "ignore"],
               windowsHide: true,
             });
