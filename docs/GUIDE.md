@@ -4730,6 +4730,26 @@ choosing it keeps the worktree; the chip names the project, and the Start's defa
 excludes keeps its worktrees out too. The same holds for a coding agent such as Claude Code working in a worktree.
 Chats from before this stay in the projects they were filed in.
 
+**Several repositories in one project.** A project is one folder: its chats, its Space, its task boards and what
+memory keeps for it follow that folder. Where a product spans several git repositories, each with its own history and
+branches, open the one you work from most as the project and add the others for reading:
+
+- **Settings › Permissions › Folders it may also read** lists the other repositories, for every chat or for this
+  project alone (*Applies to*). The agent reads, greps and globs there without asking; Claude Code and Antigravity get
+  them as their sessions' added folders, and Codex and Cursor's CLI are told them in words.
+- **A write in one of them** is a write outside the project folder: in *edit* and *ask* it asks first, each time, and
+  in Full access it asks nothing (see *How far the hands reach*). A command runs in a real shell, so `git` run with
+  `-C` or after a `cd` works in each repository as it would for you.
+- **Worktrees** are made in the project's own repository only: a sub-agent or a thread that gets a worktree of its
+  own gets it there. To give another repository an agent of its own, start a thread there (the `thread` tool's
+  `folder`, which asks you first): it works in that repository's folder itself, a project of its own, and writes to
+  your chat by letter. Or open that repository as a project.
+- **The parent folder** of several repositories opened as the project reads them all, but is no repository itself:
+  its chats take no worktree, and git run in it says it is not a git repository.
+
+What you and the agent learn while working across them is kept with the project you opened: its memory, task graphs
+and Space.
+
 ### Before the first message: the Start
 
 A chat needs no folder of yours: with none picked — **Work outside a project** in the chooser, or nothing chosen yet —
