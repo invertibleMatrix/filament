@@ -152,7 +152,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   besideChat?: (chain: string) => { name: string, main: string } | null,
  *   askedChats?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compactingChats?: () => ReadonlyMap<string, { at: number }>,
- *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void,
+ *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onSpaces?: () => void, viewOnly?: () => boolean,
  *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void }} cb
  *   `besideChat`: a team beside's chat the page heard of — its team, and the chat it runs beside; `askedChats`: the
@@ -160,7 +160,9 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   work, room made for that message or the message gone again; `compactingChats`: the chats whose compaction is
  *   written between their turns, and when it began, which Now lists under Working; `onDeleted`: a chat
  *   deleted here, gone from the archive; `onAtWork`: who is at work moved — a run began or ended, a turn's holder came
- *   or went (state.js `atWork`); `onCommands`: the five-second read set the running commands right (E38-D4);
+ *   or went (state.js `atWork`); `onNow`: what the bar knows of a chat moved — a row of Now (it waits for you, works or
+ *   rests), or where it works as git read it (`chatNow` reads both); `onCommands`: the five-second read set the running
+ *   commands right (E38-D4);
  *   `onComeBacks`: it set the chats' come-backs right (the Designer's of 10-27); `onSpaces`: which projects have a Space,
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
@@ -483,6 +485,7 @@ export function createSidebar(host, cb, rail = null) {
       paintRailNow(needs, works);
       paintYourRow();
     },
+    onRows: () => cb.onNow?.(),
     current: () => [...state.chats.values()].find((c) => c.id === state.currentId)?.chainId || null,
     // No chat's row marked while a Space is on screen: its row in the bar is the mark (`atSpace`); another machine's
     // chat shown in place is marked by its row (`showingThere`).
@@ -1247,6 +1250,7 @@ export function createSidebar(host, cb, rail = null) {
     if (changed) {
       draw();
       now.refresh();
+      cb.onNow?.();
     }
     if (whereStale || whereMoved.size || whereAgain) readWhere();
   }
@@ -3115,6 +3119,37 @@ export function createSidebar(host, cb, rail = null) {
     workStarted: () => void work?.reload(),
     /** Now's row of a chat, its own before its threads': what a Space's lane says of it. @param {string} chain */
     nowOf: (chain) => now.rowOf(chain),
+    /**
+     * A chat as the bar knows it now, for a lead's Threads pane (panes/threads-pane.js): its row as the list names it —
+     * the whole list, while a search or the Archived view lists others —, what its turn runs or ran on (`ranOnNow`), what
+     * it does as its mark says it — waits for you (its own pause, or a request of its agents' in Now's Needs you), works,
+     * its last run failed, or rests done — and what it waits on you for in Now's words, its folder as read apart from its
+     * base (null while unread), what each of its agents at work runs on (Now's lines under its row), the threads its agent
+     * started that the list names (`threadsStarted`), and its newest activity. A chat the list does not hold says what
+     * the page knows of it all the same: its state, and its name where the page holds it.
+     * @param {string} chain @returns {import("./lib/threads-pane.js").ChatNow}
+     */
+    chatNow: (chain) => {
+      const s = (state.sessions || []).find((x) => x.id === chain) || listedWhole.get(chain) || null;
+      const chat = s ? chatFor(s) : [...state.chats.values()].find((c) => c.chainId === chain) || null;
+      const paused = state.pausedChains.has(chain);
+      const fact = now.factOf(chain);
+      const works = !!state.holders.get(chain) || atWork(chain, chat);
+      const row = now.rowOf(chain);
+      return {
+        listed: !!s,
+        archived: !!s?.archived,
+        title: s ? labelOf(s, chat) : String(chat?.title || ""),
+        on: s ? ranOnNow(s, chat, works || paused) : chat?.model ? { model: String(chat.model) } : null,
+        state: paused || fact ? "needs" : works ? "works" : state.erroredChains?.has(chain) ? "failed" : "done",
+        fact,
+        cwd: String(s?.cwd || chat?.cwd || ""),
+        place: s?.cwd ? whereOf(s.cwd) : null,
+        agents: row && row.chain === chain ? row.under.filter((u) => !!u.thread).map((u) => u.ranOn || null) : [],
+        threads: threadsStarted(chain),
+        at: s ? rowMoment(s) : 0,
+      };
+    },
     /** The Spaces of your own as the bar lists them (E50): where work handed from one may go (A4). */
     ownSpaces: () => ownSpaces.map((o) => ({ project: String(o.project), name: String(o.name), folder: String(o.folder || "") })),
     /** Whether a project has a Space, as the bar last read it: the chat menu's Watch this chat… asks. */

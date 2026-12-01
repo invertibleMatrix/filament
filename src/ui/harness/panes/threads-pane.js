@@ -1,0 +1,283 @@
+// @ts-check
+// The Threads pane (the owner's design of 11-30, "Left bar, limits and threads", screen 6; the owner's answers of 12-02):
+// a lead chat's threads, a card each — every one its agent started, and theirs under each, those that need you first —
+// with its maker's tile and name, the model it runs on and who runs it, its branch and whether that is merged, its
+// state, and either the request it waits on you for, answered here with Allow once or Deny, or its last letter to its
+// lead; how many agents it runs, Open, and Archive for a done one with nothing left to merge. Not the Sub Agents tab
+// (subagent-viewer.js) nor one sub-agent's thread beside the chat (thread.js): a thread here is a chat of its own. What
+// each card says is lib/threads-pane.js's; what the page knows of each chat comes in its context (sidebar.js `chatNow`),
+// and the pane reads the rest itself: the starters' letters and start cards (`/sessions/:id/thread-cards`), read again
+// as the feed says one moved (`threadCardsHeard`), and the asks of a thread while it needs you (`/sessions/:id/asks`).
+// Each read is drawn in place (dom.js `morphChildren`): the cards and buttons that stood stay, with the newest words.
+import { h, morphChildren } from "../../lib/dom.js";
+import { ICONS } from "../lib/icons.js";
+import { button } from "../lib/ui.js";
+import { makerMark, makerNamed, makerTile } from "../lib/makers.js";
+import { runnerWords } from "../lib/thread-letters.js";
+import { ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, lastLetterFrom, threadCardFacts, threadsUnder } from "../lib/threads-pane.js";
+import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
+
+/**
+ * What the pane is handed beside the host's own: the admin API; what the page knows of a chat now (sidebar.js
+ * `chatNow`); what names who runs a thread (lib/thread-letters.js `runnerWords`); Open, which shows a thread's chat; and
+ * what the page does once a thread is archived here (its list read again). `later`: the page's timer, a test's own.
+ * @typedef {{ chat: any, setBadge?: (n: number) => void, api: (path: string, init?: any) => Promise<any>,
+ *   now: (chain: string) => import("../lib/threads-pane.js").ChatNow, known: () => Parameters<typeof runnerWords>[1],
+ *   open: (chain: string) => void, archived: (chain: string) => void, later?: (fn: () => void, ms: number) => unknown }} ThreadsCtx
+ */
+
+/** A path's part as the address takes it. @param {string} s */
+const part = (s) => encodeURIComponent(String(s));
+/** A refusal's words as the server said them. @param {any} e */
+const refusal = (e) => String(e?.body?.error || e?.message || e || "it was refused");
+
+/**
+ * The pane on screen, which the run's pulse and Now's moves refresh in place.
+ * @type {{ chat: any, root: HTMLElement, update: (ctx: ThreadsCtx) => void, heard: (chains: readonly string[]) => void } | null}
+ */
+let drawn = null;
+
+/** @param {HTMLElement} body @param {ThreadsCtx} ctx */
+export function renderThreadsPane(body, ctx) {
+  drawn = createPane(body, ctx);
+}
+
+/**
+ * The pane drawn again in place, with what the page knows now; drawn anew for another chat.
+ * @param {HTMLElement} body @param {ThreadsCtx} ctx
+ */
+export function refreshThreadsPane(body, ctx) {
+  if (!drawn || drawn.chat !== ctx.chat || !body.contains(drawn.root)) {
+    body.replaceChildren();
+    renderThreadsPane(body, ctx);
+    return;
+  }
+  drawn.update(ctx);
+}
+
+/**
+ * The feed said a letter was kept between these chats, or one of them started a thread (the `turns` topic's
+ * `thread-cards`): the pane on screen reads their cards again.
+ * @param {readonly string[]} chains
+ */
+export function threadCardsHeard(chains) {
+  drawn?.heard(chains);
+}
+
+/** @param {HTMLElement} body @param {ThreadsCtx} first */
+function createPane(body, first) {
+  let ctx = first;
+  const chat = first.chat;
+  const later = first.later || ((fn, ms) => setTimeout(fn, ms));
+  const list = h("div", { class: "thp-list" });
+  const root = h("div", { class: "thp" }, list, h("div", { class: "thp-foot" }, THREADS_FOOT));
+  body.append(root);
+  const alive = () => drawn?.root === root;
+
+  /** Each starter's letters and start rows as last read, by its chat. @type {Map<string, { letters: any[], started: any[] }>} */
+  const cards = new Map();
+  /** Those being read, and those the feed said moved since their read began. */
+  const cardsReading = new Set();
+  const cardsStale = new Set();
+  /**
+   * Each thread's asks while it needs you, by its chat, with the words of Now it was read on (a new request moves
+   * them) and when a read failed (read again `RETRY_MS` on).
+   * @type {Map<string, { said: string, asks: import("../desk-inbox.js").DeskAsk[], failedAt: number }>}
+   */
+  const asked = new Map();
+  const asksReading = new Set();
+  /** The answers pressed here, by `chain/ask`: the press, until the thread's asks no longer hold it. @type {Map<string, boolean>} */
+  const sent = new Map();
+  /** A refusal's words, by `chain/ask` for an answer, by chain for Archive. @type {Map<string, string>} */
+  const said = new Map();
+  /** Archive on its way, and the threads archived here, which leave the pane. */
+  const archiving = new Set();
+  const gone = new Set();
+
+  /** A chat as the page knows it, one archived here so. @param {string} id */
+  const nowOf = (id) => {
+    const f = ctx.now(id);
+    return gone.has(id) ? { ...f, archived: true } : f;
+  };
+
+  /** A starter's cards read, once and again as the feed says they moved. @param {string} chain */
+  function readCards(chain) {
+    if (cardsReading.has(chain) || (cards.has(chain) && !cardsStale.has(chain))) return;
+    cardsReading.add(chain);
+    cardsStale.delete(chain);
+    ctx.api(`/sessions/${part(chain)}/thread-cards`).then(
+      (j) => ({ letters: Array.isArray(j?.letters) ? j.letters : [], started: Array.isArray(j?.started) ? j.started : [] }),
+      // Not read: what was read stands, and the feed's next word on it reads it again.
+      () => cards.get(chain) || { letters: [], started: [] },
+    ).then((v) => {
+      cardsReading.delete(chain);
+      cards.set(chain, v);
+      if (alive()) paint();
+    });
+  }
+
+  /**
+   * A thread's asks read while it needs you: again when Now's words on it move — another request —, a moment after an
+   * answer went, and `RETRY_MS` after a read that failed.
+   * @param {string} id @param {string} words
+   */
+  function readAsksOf(id, words) {
+    const had = asked.get(id);
+    if (asksReading.has(id) || (had && had.said === words && !(had.failedAt && Date.now() - had.failedAt >= RETRY_MS))) return;
+    asksReading.add(id);
+    ctx.api(`/sessions/${part(id)}/asks`).then(
+      (j) => ({ said: words, asks: readAsks(j), failedAt: 0 }),
+      () => ({ said: words, asks: had?.asks || [], failedAt: Date.now() }),
+    ).then((v) => {
+      asksReading.delete(id);
+      asked.set(id, v);
+      // An answer pressed here for an ask no longer listed is settled.
+      const listed = new Set(v.asks.map((a) => `${id}/${a.id}`));
+      for (const m of [sent, said]) for (const k of [...m.keys()]) if (k.startsWith(`${id}/`) && !listed.has(k)) m.delete(k);
+      if (alive()) paint();
+    });
+  }
+
+  /**
+   * Allow once or Deny pressed on a thread's request. A thread's own turn goes on inside its answer's reply
+   * (http/admin/sessions.js, POST /sessions/:id/asks/:ask/answer), however long it runs: the answer is sent and let be —
+   * the thread's turn is the server's, not this request's —, its card says it went, and the feed's word on the thread
+   * draws what follows. A refusal comes back to the card in the server's words: a thread written in another window
+   * (409), an ask answered there already.
+   * @param {string} id @param {string} ask @param {boolean} allow
+   */
+  function answer(id, ask, allow) {
+    const k = `${id}/${ask}`;
+    if (sent.has(k)) return;
+    sent.set(k, allow);
+    said.delete(k);
+    paint();
+    ctx.api(`/sessions/${part(id)}/asks/${part(ask)}/answer`, { method: "POST", body: { allow }, take: false }).catch((e) => {
+      sent.delete(k);
+      said.set(k, `Not answered: ${refusal(e)}`);
+      asked.delete(id);
+      if (alive()) paint();
+    });
+    // Its asks read again a moment on: a sub-agent's next request, or none.
+    later(() => {
+      asked.delete(id);
+      if (alive()) paint();
+    }, AGAIN_MS);
+  }
+
+  /**
+   * Archive pressed on a done thread with nothing left to merge (the owner's of 12-02): that thread alone, as the left
+   * bar's Archive archives a chat (sidebar.js `chatMenu`). Archived, it leaves the pane at once — the transcript's and
+   * the list's next reads leave it out too —, and the page reads its list again; refused, the card says why.
+   * @param {string} id
+   */
+  function archive(id) {
+    if (archiving.has(id)) return;
+    archiving.add(id);
+    said.delete(id);
+    paint();
+    ctx.api(`/sessions/${part(id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: true } } }, take: false }).then(() => {
+      archiving.delete(id);
+      gone.add(id);
+      ctx.archived(id);
+      if (alive()) paint();
+    }, (e) => {
+      archiving.delete(id);
+      said.set(id, `Not archived: ${refusal(e)}`);
+      if (alive()) paint();
+    });
+  }
+
+  /** A card's request: what it asks, its command, and Allow once and Deny — or what went, or why it is answered there. @param {import("../lib/threads-pane.js").ThreadCard} f */
+  function askEl(f) {
+    const a = /** @type {import("../lib/threads-pane.js").CardAsk} */ (f.ask);
+    const k = `${f.id}/${a.id}`;
+    const went = sent.get(k);
+    return h("div", { class: "thp-ask", "data-key": `ask:${a.id}` },
+      h("div", { class: "thp-ask-head" }, a.head),
+      a.command ? h("pre", { class: "thp-cmd", tabindex: "0", "aria-label": "Its command" }, a.command) : null,
+      went !== undefined ? h("div", { class: "thp-went", role: "status" }, went ? "Allowed once: it goes on." : "Denied: it is told so.") : null,
+      went === undefined && !a.answerable ? h("div", { class: "thp-apart" }, a.apart) : null,
+      said.has(k) ? h("div", { class: "thp-said", role: "status" }, said.get(k)) : null);
+  }
+
+  /** A card. @param {import("../lib/threads-pane.js").ThreadCard} f */
+  function cardEl(f) {
+    const a = f.ask;
+    const pressable = !!a && a.answerable && !sent.has(`${f.id}/${a.id}`);
+    const lead = makerNamed(f.maker) ? makerTile(h, f.maker) : h("span", { class: "now-tile t-lead", html: ICONS.messagesSquare });
+    const head = h("div", { class: "thp-head" }, lead,
+      h("div", { class: "thp-who" },
+        h("div", { class: "thp-name", title: f.title }, f.title),
+        f.sub ? h("div", { class: "thp-line" }, f.sub) : null,
+        f.branch
+          ? h("div", { class: "thp-line thp-branch" }, h("span", { class: "thp-branch-ic", html: ICONS.gitBranch }), h("span", { class: "thp-branch-name" }, f.branch), f.merged ? h("span", { class: "thp-merged" }, " · merged") : null)
+          : null),
+      h("span", { class: `thp-state is-${f.state}` }, f.state === "works" ? h("span", { class: "thp-ring", "aria-hidden": "true" }) : null, f.stateWords));
+    const body = a
+      ? askEl(f)
+      : f.letter || f.letterNote
+        ? h("div", { class: "thp-letter", "data-key": "letter" }, f.letter ? h("div", { class: "thp-letter-text" }, f.letter) : null, f.letterNote ? h("div", { class: "thp-note" }, f.letterNote) : null)
+        : null;
+    const acts = h("div", { class: "thp-acts" },
+      ...(pressable && a
+        ? [
+            button({ size: "sm", variant: "default", label: ALLOW_ONCE, key: "allow", title: "Allow this once: the thread goes on", onClick: () => answer(f.id, a.id, true) }),
+            button({ size: "sm", variant: "outline", label: DENY, key: "deny", title: "Deny it: the thread is told no", onClick: () => answer(f.id, a.id, false) }),
+          ]
+        : []),
+      f.agentsWords
+        ? h("span", { class: "thp-agents", "data-key": "agents", title: `Its agents at work: ${f.agentsWords}` }, ...f.agents.slice(0, 3).map((m) => makerMark(h, m, { small: true, run: true, tip: false })), h("span", { class: "thp-agents-n" }, f.agentsWords))
+        : null,
+      h("span", { class: "grow" }),
+      f.archivable
+        ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), onClick: () => archive(f.id) })
+        : null,
+      button({ size: "sm", variant: "outline", label: "Open", key: "open", title: "Open this thread's chat", onClick: () => ctx.open(f.id) }));
+    return h("section", { class: `thp-card is-${f.state}${f.step > 1 ? " is-under" : ""}`, "data-key": `thread:${f.id}`, "aria-label": `${f.title}: ${f.stateWords}` },
+      head, body, acts, said.has(f.id) ? h("div", { class: "thp-said", role: "status" }, said.get(f.id)) : null);
+  }
+
+  /** The cards as the page knows the chat's threads now; the reads they want started. */
+  function paint() {
+    const leadId = String(chat?.chainId || "");
+    const at = leadId ? threadsUnder(leadId, chat?.threads, nowOf) : [];
+    for (const p of new Set(at.map((t) => t.parent))) readCards(p);
+    const known = ctx.known();
+    const facts = at.map((t) => {
+      const f = nowOf(t.id);
+      if (f.state === "needs") readAsksOf(t.id, f.fact);
+      else if (asked.delete(t.id)) for (const m of [sent, said]) for (const k of [...m.keys()]) if (k.startsWith(`${t.id}/`)) m.delete(k);
+      const starter = cards.get(t.parent);
+      const started = starter?.started.flatMap((r) => (Array.isArray(r?.threads) ? r.threads : [])).find((x) => String(x?.id) === t.id) || null;
+      return threadCardFacts({
+        at: t,
+        now: f,
+        lead: nowOf(t.parent),
+        started,
+        letter: lastLetterFrom(starter?.letters || [], t.id),
+        asks: asked.get(t.id)?.asks || [],
+        runner: runnerWords(f.on || started?.on || null, known),
+      });
+    });
+    ctx.setBadge?.(facts.length);
+    morphChildren(list, facts.length ? facts.map(cardEl) : [h("div", { class: "pane-empty thp-empty", "data-key": "empty" }, NO_THREADS)]);
+  }
+
+  paint();
+  return {
+    chat,
+    root,
+    /** @param {ThreadsCtx} next */
+    update(next) {
+      ctx = next;
+      paint();
+    },
+    /** @param {readonly string[]} chains */
+    heard(chains) {
+      let any = false;
+      for (const c of chains) if (cards.has(String(c))) { cardsStale.add(String(c)); any = true; }
+      if (any) paint();
+    },
+  };
+}

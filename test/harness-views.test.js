@@ -827,7 +827,8 @@ describe("Views V2: the side pane", () => {
     const list = app.match(/const rail = createPaneHost\(shell\.paneHost, \{\n {2}panes: \[\n([\s\S]*?)\n {2}\],/);
     assert.ok(list, "the pane list");
     const rows = [...list[1].matchAll(/\{ id: "([^"]+)", label: "[^"]+", icon: "([^"]+)"/g)];
-    assert.deepEqual(rows.map((r) => r[1]), ["changes", "outputs", "files", "terminal", "browser", "run", "next-request"]);
+    // A lead's Threads last (the owner's design of 11-30, screen 6): its button the chat's, shown while it has threads.
+    assert.deepEqual(rows.map((r) => r[1]), ["changes", "outputs", "files", "terminal", "browser", "run", "next-request", "threads"]);
     assert.equal(new Set(rows.map((r) => r[2])).size, rows.length, "no two tabs wear the same glyph");
   });
 });

@@ -74,6 +74,8 @@ import { openHowSheet, repaintContextHow } from "./how-sheet.js";
 import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, showChanges } from "./panes/changes.js";
 import { agentsMark } from "./panes/agents-band.js";
 import { renderOutputs, refreshOutputs } from "./panes/outputs.js";
+import { renderThreadsPane, refreshThreadsPane, threadCardsHeard } from "./panes/threads-pane.js";
+import { threadsMark, threadsUnder } from "./lib/threads-pane.js";
 import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
@@ -532,6 +534,9 @@ const rail = createPaneHost(shell.paneHost, {
       refresh: (body) => planPanes.get(body)?.paint(),
       back: { title: "Back to its tab: the plan full size again", run: () => views.planBack() },
     },
+    // A lead's threads (the owner's design of 11-30, screen 6): a card each, its request answered in place. Its button is
+    // the chat's, shown while it has threads (the owner's answer of 12-02; `paintThreadsButton`), never in ⋯.
+    { id: "threads", label: "Threads", icon: "messagesSquare", tone: "var(--color-sys-indigo)", byChat: true, render: (body, ctx) => renderThreadsPane(body, threadsCtx(ctx)), refresh: (body, ctx) => refreshThreadsPane(body, threadsCtx(ctx)) },
   ],
   room: () => shell.room(),
   paint: (look) => shell.paintPanes(look),
@@ -639,6 +644,59 @@ function sayChat(again = false, chat = chatOf(state.currentId)) {
  */
 function coderNameOf(chat) {
   return chat?.view?.settings?.engine?.coder ? chosenAgent()?.agentName || "The coding agent" : "";
+}
+/**
+ * What the Threads pane reads beside the host's context: the admin API, each chat as the left bar knows it now (sidebar
+ * `chatNow`), what names who runs a thread, Open — the thread's chat shown — and what follows an Archive there.
+ * @param {any} ctx @returns {import("./panes/threads-pane.js").ThreadsCtx}
+ */
+function threadsCtx(ctx) {
+  return {
+    ...ctx,
+    api,
+    now: (chain) => sidebar.chatNow(chain),
+    known: () => ({ accounts: state.accounts, models: state.models, upstreams: state.config?.upstreams }),
+    open: (chain) => { location.hash = routeFor("task", { id: chain }); },
+    archived: (chain) => threadArchived(chain),
+  };
+}
+/**
+ * A thread archived from its lead's Threads pane: the page's chats that name it among their threads, as their transcript
+ * read them, hold it archived now, as the server does — their Threads pane and button leave it out —, and the left bar's
+ * list is read again, which leaves it out too.
+ * @param {string} chain
+ */
+function threadArchived(chain) {
+  for (const c of state.chats.values()) {
+    for (const t of /** @type {any} */ (c)?.threads?.started || []) if (String(t?.id) === chain) t.archived = true;
+  }
+  void sidebar.load();
+  threadsSoon();
+}
+/** A paint of the Threads button asked for, made once for each run of asks (`threadsSoon`). */
+let threadsAsked = false;
+/** The Threads button painted once Now's moves, the chat's paint and the list's arrival have settled. */
+function threadsSoon() {
+  if (threadsAsked) return;
+  threadsAsked = true;
+  queueMicrotask(paintThreadsButton);
+}
+/**
+ * The header's Threads button (the owner's answer of 12-02): shown while the chat shown has threads — every one its
+ * agent started and theirs, an archived one not (lib/threads-pane.js `threadsUnder`) —, and a dot on it, and on the
+ * pane's tab, while one needs you, in words that name it (`threadsMark`); the pane drawn again in place where it shows.
+ */
+function paintThreadsButton() {
+  threadsAsked = false;
+  const chat = /** @type {any} */ (chatOf(state.currentId));
+  const lead = String(chat?.chainId || "");
+  const now = (/** @type {string} */ c) => sidebar.chatNow(c);
+  const under = lead ? threadsUnder(lead, chat?.threads, now) : [];
+  const words = threadsMark(under.map((t) => now(t.id)));
+  paneButtons?.shows("threads", under.length > 0);
+  paneButtons?.mark("threads", words);
+  rail.mark("threads", words);
+  rail.refreshTab("threads");
 }
 /** What the Files pane reads beside the host's context: Add to chat, which writes the file's `@path` into the message box. @param {any} ctx */
 function filesCtx(ctx) {
@@ -4771,7 +4829,8 @@ const paneActions = () => {
   const panes = rail.panes();
   const tools = new Set(panes.map((p) => p.id));
   return [
-    ...panes.map((p) => ({ id: `pane-${p.id}`, label: `Open pane: ${p.label}`, icon: p.icon, tone: p.tone, shortcut: PANE_KEYS[p.id], run: () => rail.openTab(p.id) })),
+    // A pane whose button the chat shows is offered here while its button stands: Threads while the chat has threads.
+    ...panes.filter((p) => !p.byChat || !!paneButtons?.offers(p.id)).map((p) => ({ id: `pane-${p.id}`, label: `Open pane: ${p.label}`, icon: p.icon, tone: p.tone, shortcut: PANE_KEYS[p.id], run: () => rail.openTab(p.id) })),
     ...rail.closedTabs().filter((c) => !tools.has(c.id)).map((c) => ({ id: `reopen-${c.id}`, label: `Reopen: ${c.label}`, icon: c.icon, tone: "var(--color-sys-gray)", run: () => rail.openTab(c.id) })),
     ...ARRANGES.filter((a) => a !== rail.arrange).map((a) => ({ id: `arrange-${a}`, label: `Layout: ${ARRANGE_WORDS[a].label}`, icon: ARRANGE_WORDS[a].icon, tone: "var(--color-sys-indigo)", run: () => rail.setArrange(a) })),
     ...PLACES.filter((p) => p !== rail.place).map((p) => ({ id: `place-${p}`, label: `Layout: ${PLACE_WORDS[p].label}`, icon: PLACE_WORDS[p].icon, tone: "var(--color-sys-indigo)", run: () => rail.setPlace(p) })),
@@ -5231,6 +5290,8 @@ const sidebar = createSidebar(shell.sidebarHost, {
   // A run began or ended, a turn's holder came or went: the views paint again — the Plan tab draws the agent's own task
   // paused once its turn has ended (state.js `atWork`).
   onAtWork: () => { views.pulse(); paintCrafterLine(); paintBrowserLine(); paintAgents(); },
+  // Now's rows moved — a thread waits for you, works or rests —: the Threads button and pane follow them.
+  onNow: () => threadsSoon(),
   // The Plan's Still open card reads the chat's commands as they stand (views/plan.js `askedFor`).
   onCommands: () => { const c = chatOf(state.currentId); if (c) paintStatus(c); views.pulse(); },
   onComeBacks: () => { const c = chatOf(state.currentId); if (c) paintStatus(c); },
@@ -5925,6 +5986,8 @@ onBus((msg) => {
 onBus((msg) => {
   if (msg?.type === "waits" && msg.chainId) setThreadWaits(String(msg.chainId), msg.waits);
   if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) for (const id of new Set(msg.chainIds.map(String))) void readThreadCards(chatByChain(id));
+  // The Threads pane on screen reads its cards of them again too: a thread's last letter, one started.
+  if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) threadCardsHeard(msg.chainIds.map(String));
 });
 // A chat named by the side model (Settings › Experimental): its name now, which the header writes in where it shows.
 onBus((msg) => {
@@ -7414,6 +7477,7 @@ function paintFromAgents(chat) {
 function paintThreads(chat) {
   headerModule.setThreads(threadsLinked(chat?.chainId, chat?.threads, state.sessions || []));
   paintThreadHead(chat);
+  threadsSoon();
 }
 /**
  * A thread's own words (lib/thread-head.js; the owner's design of 12-01, screen 7): the header's tag and its pills — the

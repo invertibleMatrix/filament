@@ -5,7 +5,9 @@
 // how the panes arrange ("Grid ⌄"). A press opens a pane in front, or closes the one in front; it never runs anything
 // (§3.5: a pane shows what is there). A pane at work out of sight — the plan's tasks running, the agent in the browser —
 // has its button out of ⋯, after the pinned ones, a dot breathing on it, until its pane shows or the work ends (the
-// owner's of 11-10: "it needs to show that something is active and being worked on").
+// owner's of 11-10: "it needs to show that something is active and being worked on"). A pane whose button the chat
+// shows (`byChat`: Threads, the owner's answer of 12-02) has it first, while the chat holds what it shows, and is
+// never in ⋯ nor among the buttons the person picks.
 import { h, setHtml } from "../../lib/dom.js";
 import { store } from "../../lib/store.js";
 import { glyphOf, icon } from "../lib/icons.js";
@@ -78,12 +80,19 @@ export function layoutItems(host) {
  * @param {{ host: ReturnType<typeof import("./pane-host.js").createPaneHost>, slot: HTMLElement, layoutSlot: HTMLElement,
  *   header: HTMLElement }} o  `slot`: where the buttons and ⋯ go; `layoutSlot`: the Layout button's place; `header`: its
  *   right-click picks the buttons
- * @returns {{ paint: () => void, mark: (id: string, words: string | null) => void, works: (id: string, words: string | null) => void }}
+ * @returns {{ paint: () => void, mark: (id: string, words: string | null) => void, works: (id: string, words: string | null) => void,
+ *   shows: (id: string, on: boolean) => void, offers: (id: string) => boolean }}
  */
 export function createPaneButtons(o) {
   const { host } = o;
-  const ids = () => host.panes().map((p) => p.id);
+  /** The panes the person picks buttons among: all but those whose button the chat shows (`byChat`). */
+  const picked = () => host.panes().filter((p) => !p.byChat);
+  const ids = () => picked().map((p) => p.id);
   let pinned = buttonsOf(store.get(BUTTONS_KEY), ids());
+  /** The panes whose button the chat shows now (`shows`), each `byChat`. @type {Set<string>} */
+  const offered = new Set();
+  /** Those of them shown now, in the panes' order. */
+  const offeredNow = () => host.panes().filter((p) => p.byChat && offered.has(p.id)).map((p) => p.id);
 
   /** @type {Map<string, HTMLButtonElement>} */
   const buttons = new Map();
@@ -120,7 +129,7 @@ export function createPaneButtons(o) {
     const own = new Set(pinned);
     menu([
       { type: "label", label: "Buttons" },
-      ...host.panes().map((p) => ({ type: "check", icon: p.icon, label: p.label, checked: own.has(p.id), onClick: () => pin(p.id, !own.has(p.id)) })),
+      ...picked().map((p) => ({ type: "check", icon: p.icon, label: p.label, checked: own.has(p.id), onClick: () => pin(p.id, !own.has(p.id)) })),
       { type: "separator" },
       { label: "Changes and Terminal only", disabled: same(pinned, [...DEFAULT_BUTTONS]), onClick: () => setPinned([...DEFAULT_BUTTONS]) },
     ], { anchor: o.slot, side: "bottom", align: "end", width: 232 });
@@ -157,7 +166,7 @@ export function createPaneButtons(o) {
   /** ⋯: the panes without a button — one out of it for its work has one —, Layout, Show or hide panes. */
   function moreMenu() {
     const own = new Set([...pinned, ...outNow()]);
-    const rest = host.panes().filter((p) => !own.has(p.id));
+    const rest = picked().filter((p) => !own.has(p.id));
     menu([
       ...rest.map((p) => ({
         type: "check", icon: p.icon, tone: p.tone, label: p.label, checked: host.whereIs(p.id) === "front",
@@ -170,16 +179,18 @@ export function createPaneButtons(o) {
   }
 
   /**
-   * The buttons as the panes are now: the pinned ones in order, then those out of ⋯ for their work, each lit while its
-   * pane shows in front, a dot breathing on one at work out of sight; Layout where two columns fit.
+   * The buttons as the panes are now: those the chat shows first — the ones the person keeps stay where they stand as
+   * one comes and goes —, the pinned ones in order, then those out of ⋯ for their work, each lit while its pane shows in
+   * front, a dot breathing on one at work out of sight; Layout where two columns fit.
    */
   function paint() {
     const out = outNow();
-    const panes = [...host.panes().filter((p) => pinned.includes(p.id)), ...host.panes().filter((p) => out.includes(p.id))];
+    const chats = offeredNow();
+    const panes = [...host.panes().filter((p) => chats.includes(p.id)), ...host.panes().filter((p) => pinned.includes(p.id)), ...host.panes().filter((p) => out.includes(p.id))];
     const want = panes.map(buttonOf);
     if (!same(want.map((b) => String(b.dataset.pane)), [...group.children].map((b) => String(/** @type {HTMLElement} */ (b).dataset.pane)))) group.replaceChildren(...want);
     for (const [id, b] of buttons) {
-      if (!pinned.includes(id) && !out.includes(id)) { buttons.delete(id); continue; }
+      if (!pinned.includes(id) && !out.includes(id) && !chats.includes(id)) { buttons.delete(id); continue; }
       const front = host.whereIs(id) === "front";
       b.classList.toggle("on", front);
       b.classList.toggle("is-out", out.includes(id));
@@ -229,6 +240,17 @@ export function createPaneButtons(o) {
     else working.delete(id);
     paint();
   }
+  /**
+   * A pane whose button the chat shows (`byChat`): shown while the chat holds what it shows — Threads while the chat has
+   * threads —, else none. Told at each paint of the chat: the same word moves nothing.
+   * @param {string} id @param {boolean} on
+   */
+  function shows(id, on) {
+    if (offered.has(id) === on) return;
+    if (on) offered.add(id);
+    else offered.delete(id);
+    paint();
+  }
   paint();
-  return { paint, mark, works };
+  return { paint, mark, works, shows, offers: (id) => offered.has(id) };
 }

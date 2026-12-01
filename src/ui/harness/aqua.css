@@ -1101,6 +1101,16 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .lt-head, .threads-wait, .tc-sub, .lt-note { color: var(--aq-label-2); }
 .lt-time, .tc-mode, .lt-more { color: var(--aq-label-3); }
 .lt-text, .tc-head, .lt-more:hover, .lt-head > .ref-chip.lt-name, .tc-row > .ref-chip.tc-name { color: var(--aq-label); }
+/* A lead's Threads pane (panes/threads-pane.js) in the cards' own surfaces: each card on the card a brief has, a request
+   to answer behind its orange edge, the foot under the hairline. */
+.thp-card { background: var(--aq-card); border-color: var(--aq-hairline); }
+.thp-card.is-needs { border-color: color-mix(in oklab, var(--color-sys-orange) 50%, var(--aq-hairline)); }
+.thp-foot { border-top-color: var(--aq-hairline); color: var(--aq-label-2); }
+.thp-name, .thp-cmd { color: var(--aq-label); }
+.thp-line, .thp-ask-head, .thp-went, .thp-apart, .thp-letter-text, .thp-state.is-works { color: var(--aq-label-2); }
+.thp-note, .thp-agents { color: var(--aq-label-3); }
+.thp-cmd, .thp-state.is-works { background: var(--aq-control); }
+.thp-letter-text { border-left-color: var(--aq-hairline-strong); }
 /* A watcher in the transcript (the plan of 11-11, its w8), in one teal wherever it shows: the capsule of the turn it
    woke and of the turn its guidance began, their words wrapping inside the pill as a compaction's do — a wake names a
    chat, whose name is a link in the sentence, not a chip in it. */

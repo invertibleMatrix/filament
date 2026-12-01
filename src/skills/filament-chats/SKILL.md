@@ -181,6 +181,9 @@ each conversation: its archive is the transcript, and every request is built fro
   **Changes** and **Terminal** buttons, the rest in **⋯** with **Layout** (**Grid as they open**, **One column**, **Tabs
   in one pane**; **Beside**, **Over the chat**, **Auto**) and **Hide panes**. A tile's **⋯**: move, close, **Pop out**,
   and in the desktop app **In a window of its own**. Each chat keeps its own panes.
+- **Threads**: a button of its own while the chat has threads (never in ⋯), an orange dot while one needs you. Its pane
+  has a card per thread, Needs you, then Working, then Done: model · runner, branch (*merged*), state, a permission's
+  **Allow once** / **Deny** or its last letter, its agents, **Open**, and **Archive** on a done one with nothing to merge.
 - Keys: Ctrl+Alt+B shows or hides the panes, Ctrl+Shift+D Changes, Ctrl+J the Terminal, Ctrl+Alt+F floats or docks
   them, F6 moves between the parts, Alt+W closes the pane you are in.
 

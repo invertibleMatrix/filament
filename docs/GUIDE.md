@@ -7744,6 +7744,19 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
 - **Detach from its lead**, in a thread's menu in the left bar, makes it a chat of its own: the link goes, letters
   between the two stop, *Thread of …* and the header's chip go, and its lead counts one thread fewer. It keeps its
   folder and its branch, and works there still.
+- **The Threads pane.** While a chat has threads, the header has a **Threads** button among the pane buttons, before
+  the ones you keep — never in ⋯ —, with an orange dot while one of them needs you. It opens the chat's Threads pane:
+  every thread its agent started, and a thread's own threads a step in under it, those that need you first, then those
+  at work, then those done, newest first in each; an archived one is not listed. Each card shows the thread's model
+  mark and name, what it runs on and who runs it (*GPT-5.5 · high · Codex*), its branch (*· merged* once every commit
+  of its own is in its base, with nothing uncommitted) and its state: *Needs you*, *Working*, *Done*, or *Failed* where
+  its last run failed. A thread that waits on a permission shows the command with **Allow once** and **Deny**,
+  answered there as in its own chat; anything else it asks is answered in its chat. Otherwise the card shows its last
+  letter to your chat, how many agents it runs, and **Open**. A done thread with nothing left to merge — merged, on
+  your chat's folder, or a branch with no commits of its own — has **Archive**, which archives that thread alone and
+  takes it off the pane. An answer from a window that only follows the thread, because it is written in another, is
+  refused, and the card says why. The pane's foot says *Threads run with this chat's permissions and write here as
+  letters. Archiving this chat asks whether to archive them too.*
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool. Deleting a thread takes its link with it.
 

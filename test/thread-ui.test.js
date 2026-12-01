@@ -307,4 +307,19 @@ describe("linked chats in a running Filament", () => {
     assert.deepEqual((await read(starter.id)).threads, { from: null, started: [{ id: t.id, title: "Advisor" }] });
     assert.equal("threads" in (await read(loose.id)), false);
   });
+
+  // (fails before: yes — a lead's transcript named an archived thread as any other, so its Threads pane drew it again at
+  // the next read, after its Archive)
+  test("a lead's transcript says which of its threads are archived, as the pane's Archive leaves one; the others say nothing of it", async () => {
+    const sessions = /** @type {any} */ (shim.app).sessions;
+    const lead = sessions.create({ cwd: root, model: "agent/brain-model", title: "Ship remote access", preset: "plain" });
+    const kept = sessions.create({ cwd: root, model: "agent/brain-model", title: "Tests", preset: "plain", thread: lead.id });
+    const done = sessions.create({ cwd: root, model: "agent/brain-model", title: "Docs", preset: "plain", thread: lead.id });
+    const set = await shim.api(`/api/sessions/${encodeURIComponent(done.id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: true } } } });
+    assert.equal(set.status, 200, await set.clone().text());
+    const tr = await (await shim.api(`/api/sessions/${encodeURIComponent(lead.id)}/transcript`)).json();
+    const started = /** @type {any[]} */ (tr.threads.started);
+    assert.deepEqual(started.find((x) => x.id === done.id), { id: done.id, title: "Docs", archived: true });
+    assert.deepEqual(started.find((x) => x.id === kept.id), { id: kept.id, title: "Tests" }, "a thread not archived: no key");
+  });
 });

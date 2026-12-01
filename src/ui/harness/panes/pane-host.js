@@ -55,9 +55,10 @@ const FRAME_PAD = 8;
 
 /**
  * @typedef {{ id: string, label: string, icon: string, tone?: string, render: (body: HTMLElement, ctx: any) => void,
- *   refresh?: (body: HTMLElement, ctx: any) => void, back?: { title: string, run: () => void } }} Pane
+ *   refresh?: (body: HTMLElement, ctx: any) => void, back?: { title: string, run: () => void }, byChat?: boolean }} Pane
  *   `back`: a pane that is a page of the chat's own put beside it (the Plan, HarnessV4_TaskGraphPlus_Design D12): its
- *   Pop out button takes it back there, its words `title`, with Back to the side's glyph
+ *   Pop out button takes it back there, its words `title`, with Back to the side's glyph. `byChat`: its header button is
+ *   the chat's to show, while it holds what the pane shows (pane-buttons.js `shows`: Threads)
  * @typedef {{ shown: boolean, float: boolean, width: number }} Look  what the shell paints: the panes on screen or not,
  *   floating over the chat or docked beside it, and their width
  * @typedef {{ id: string, el: HTMLElement, head: HTMLElement, lead: HTMLElement, tools: HTMLElement, bar: HTMLElement,
@@ -1210,7 +1211,7 @@ export function createPaneHost(host, cb) {
     /** A tab closed, as its × closes it: the Plan beside the chat going back to its tab (D12). @param {string} id */
     close: (id) => closeTabs([id]),
     /** The panes, for the header's buttons and the command center. */
-    panes: () => cb.panes.map((p) => ({ id: p.id, label: p.label, icon: p.icon, tone: p.tone || "var(--color-sys-gray)" })),
+    panes: () => cb.panes.map((p) => ({ id: p.id, label: p.label, icon: p.icon, tone: p.tone || "var(--color-sys-gray)", byChat: !!p.byChat })),
     /** Where a pane shows: "front", "behind" another tab, or "none". */
     whereIs,
     /**

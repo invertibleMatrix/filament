@@ -64,7 +64,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   apps?: () => readonly import("./lib/now.js").AppRun[], asked?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
  *   compacting?: () => ReadonlyMap<string, { at: number }>,
  *   onOpen: (row: NowRow) => void, onSeen: (chains: string[]) => void,
- *   onCount?: (needs: number, works: number) => void, current?: () => string | null, marked?: () => string | null, seen?: (r: any) => boolean,
+ *   onCount?: (needs: number, works: number) => void, onRows?: () => void, current?: () => string | null, marked?: () => string | null, seen?: (r: any) => boolean,
  *   beside?: (chain: string) => { main: string, name: string } | null, call?: typeof api, h?: typeof h,
  *   drawIn?: (host: any, nodes: any[]) => void,
  *   place?: boolean, held?: () => number, onMoved?: () => void, paint?: (draw: () => void) => void,
@@ -93,7 +93,8 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   making room for that message or sending it again (lib/now.js); `compacting`: the chats whose compaction is written
  *   between their turns, each under Working while it is (lib/now.js);
  *   `onSeen`: Clear's chains, marked seen; `onCount`: the rail's badge, when the counts move — the other machines' rows
- *   with this computer's, as Now's head counts them; `current`: the chain of
+ *   with this computer's, as Now's head counts them; `onRows`: what a row shows moved, drawn — a lead's Threads pane and
+ *   its button read each thread's state from the rows (sidebar.js `chatNow`); `current`: the chain of
  *   the chat open now, which stays placed, and whose own row (not its threads') is marked — unless `marked` says
  *   another, or none (a Space on screen: the reviewer of 10-29); `seen`: whether a thread's failure was seen
  *   (lib/failures-seen.js, the page's own); `beside`: a team on the side's chat, drawn as a line under the chat it works
@@ -330,6 +331,7 @@ export function createNow(o) {
     if (k === drawnKey && Date.now() - drawnAt < 60_000) return;
     drawnKey = k;
     draw();
+    o.onRows?.();
     // What needs you and what works anywhere, as Now's head counts it — a lead's group once —: the other machines' rows
     // too, and told as only theirs move (the hunt on s1b).
     const needs = grouped.needs.length + more.needs.length;

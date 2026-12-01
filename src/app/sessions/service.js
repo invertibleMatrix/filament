@@ -4918,20 +4918,26 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * A chat's threads (core/threads.js), each named as the sessions list names it — its title, else its first words —
    * in one read: the chat whose agent started it, and those its own agent started, the newest first. A chat deleted
    * since is left out, but for its starter, whose id stands still. The starter says its permission mode in force
-   * (`permissions`), which a thread's brief's foot sets beside the thread's own; none for one deleted since.
+   * (`permissions`), which a thread's brief's foot sets beside the thread's own; none for one deleted since. A thread
+   * archived says so (`archived`): the lead's Threads pane leaves it out, as the sessions list does.
    * @param {string} chainId
-   * @returns {{ from: { id: string, title: string, permissions?: string } | null, started: { id: string, title: string }[] }}
+   * @returns {{ from: { id: string, title: string, permissions?: string } | null, started: { id: string, title: string, archived?: true }[] }}
    */
   function threadsNamed(chainId) {
     const a = archive();
     const link = a.threadsOf?.(chainId) || { from: null, started: [] };
     const ids = [...(link.from ? [link.from] : []), ...link.started];
     if (!ids.length) return { from: null, started: [] };
-    const rows = new Map(a.listChains({ ids, archived: "all", limit: ids.length }).map((/** @type {any} */ c) => [String(c.id), c]));
+    const rows = new Map(a.listChains({ ids, archived: "all", limit: ids.length, keys: ["archived"] }).map((/** @type {any} */ c) => [String(c.id), c]));
     /** @param {string} id */
     const named = (id) => {
       const c = rows.get(id);
       return c ? { id, title: String(c.title || c.preview || "") } : null;
+    };
+    /** A thread as the lead names it: archived ones marked. @param {string} id */
+    const startedOf = (id) => {
+      const n = named(id);
+      return n ? [{ ...n, ...(rows.get(id)?.meta?.archived ? { archived: /** @type {const} */ (true) } : {}) }] : [];
     };
     /** @param {string} id */
     const permissionsOf = (id) => {
@@ -4945,7 +4951,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     };
     return {
       from: link.from ? { ...(named(link.from) ?? { id: link.from, title: "" }), ...permissionsOf(link.from) } : null,
-      started: link.started.flatMap((id) => named(id) ?? []),
+      started: link.started.flatMap(startedOf),
     };
   }
 

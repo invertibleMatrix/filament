@@ -193,6 +193,9 @@ of the person's.
   on its branch before it takes a turn.
 - **Detach from its lead** (the thread's right-click) makes it a chat of its own: letters stop, its *Thread of …* goes.
   It keeps its folder and branch.
+- **The lead's Threads pane** (its header button while it has threads, a dot while one needs the person): a card per
+  thread, its state, branch, request (**Allow once** / **Deny** in place) or last letter; **Archive** on a done one with
+  nothing to merge. A thread you start shows there; in a thread, your newest letter to your lead is your card's letter.
 
 ## Flows
 
