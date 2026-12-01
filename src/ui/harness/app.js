@@ -332,6 +332,9 @@ const shell = createShell(must("app"), {
       const c = chatOf(state.currentId);
       if (c?.chainId) openMoveSheet(c);
     },
+    // A thread's header pills open the box's own controls (`paintThreadHead`): the model picker, the Account instrument.
+    onRunModel: () => composer.openModel(),
+    onRunAccount: () => widgets.show("account"),
     // Watch this chat…: a watcher lives in a project's Space, and a chat's agent is given the space tool only where its
     // project has one, so a chat of no project has none. In a project with no Space yet the press makes it first, as an
     // add on its page does (by need, 11-12: space/space.js `spaceForAsk`) — never where its deleted Space waits, which

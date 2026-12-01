@@ -3379,7 +3379,7 @@ of sub-agents too, each marked). Right-click a chat for Pin, Rename, Archive, Ma
 as unread, Copy path, Copy session ID, Fork, Load into a new chat and Delete. On a wide bar (300px and up, or in a very
 wide window) each chat gets a second line: its branch or folder, and what it does now. A chat whose agent started
 threads is one row, here as under Pinned or by time: its threads' marks — a badge on one that waits for you or
-failed, a ring round one at work — and how many. Its chevron opens it (it stays open across reloads): each thread a
+failed, a ring round one at work — and how many. Its chevron opens it, as → does on its row and ← folds it (it stays open across reloads): each thread a
 step under it, joined by a thin line, a thread's threads a second step in and never deeper — one further down says
 *Thread of …* under its name.
 
@@ -7689,7 +7689,8 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   in a narrow window it keeps its glyph alone. In your chat, the call's row says *Started a thread* with the thread's
   name (pressed, it opens it), its model, effort and branch (or folder), or why it was not started.
 - **Inside a thread** its header tags it *Thread* after its name, and at its end says the model it runs on with its
-  effort and, on a coding agent's account, that account's fullest window (*Codex · 5h 22%*). Its brief's card ends with
+  effort and, on a coding agent's account, that account's fullest window (*Codex · 5h 22%*); pressed, each opens the
+  box's own control for it, the model picker or the Account instrument. Its brief's card ends with
   how it asks (*Edit, same as its lead* while your chat's mode is the same), its branch and *Writes to the lead by
   letter*; while nothing runs, its box says *Write in this thread. What you write counts before the lead's brief.* A
   chat that is no thread says none of it.

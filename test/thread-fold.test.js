@@ -161,6 +161,25 @@ test("the bar folds a lead's threads into its row, marks them as they move, open
     all(rowOf(again, "lead"), "row-fold")[0].dispatch("click");
     assert.equal(rowOf(again, "t1"), null);
     assert.deepEqual(JSON.parse(kept.get("harness.sidebar.leadsOpen") || "[]"), []);
+    // (fails before: yes — only the chevron folded; the owner's answer of 12-02: → and ← on a lead's row, as a tree's)
+    // → opens a folded lead's threads, ← folds them; each the other way, or with a modifier, or on a chat with none, does
+    // nothing, and keeps nothing.
+    const key = (/** @type {string} */ chain, /** @type {string} */ k, ev = {}) => rowOf(again, chain).dispatch("keydown", { key: k, ...ev });
+    key("lead", "ArrowLeft");
+    assert.equal(rowOf(again, "t1"), null, "← on a folded lead: still folded");
+    key("lead", "ArrowRight", { shiftKey: true });
+    assert.equal(rowOf(again, "t1"), null, "with a modifier: the key is another's");
+    key("lead", "ArrowRight");
+    assert.ok(rowOf(again, "t1") && rowOf(again, "t2b"), "→ opens it");
+    assert.deepEqual(JSON.parse(kept.get("harness.sidebar.leadsOpen") || "[]"), ["lead"], "kept as the chevron's");
+    key("lead", "ArrowRight");
+    assert.ok(rowOf(again, "t1"), "→ on an open lead: still open");
+    key("t1", "ArrowLeft");
+    assert.ok(rowOf(again, "t1"), "← on a thread's row folds nothing");
+    key("lead", "ArrowLeft");
+    assert.equal(rowOf(again, "t1"), null, "← folds it");
+    key("other", "ArrowRight");
+    assert.deepEqual(JSON.parse(kept.get("harness.sidebar.leadsOpen") || "[]"), [], "a chat with no threads keeps nothing");
   } finally {
     state.pausedChains.delete("t2");
     state.erroredChains.delete("t3");

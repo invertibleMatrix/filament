@@ -2033,6 +2033,13 @@ export function createSidebar(host, cb, rail = null) {
       },
       onkeydown: (/** @type {KeyboardEvent} */ e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); /** @type {HTMLElement} */ (e.currentTarget).click(); }
+        // A lead's threads open on → and fold on ←, as a tree's branch does, beside its chevron (the owner's of 12-02).
+        else if (fold && e.target === e.currentTarget && (e.key === "ArrowRight" || e.key === "ArrowLeft") && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+          if (fold.open === (e.key === "ArrowLeft")) {
+            e.preventDefault();
+            foldLead(f.id);
+          }
+        }
         else if (e.key === "Delete" && !cb.viewOnly?.()) {
           e.preventDefault();
           const s = sOf();

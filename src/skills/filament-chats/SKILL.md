@@ -34,7 +34,7 @@ each conversation: its archive is the transcript, and every request is built fro
   model: the chat glyph; a maker with no mark: its first letter in a frame). A ring turns round it while a turn runs;
   one dot in its corner: waits for you (orange), its last turn failed (red), finished since you looked (blue, its name
   bold). **Pin** sits at the row's end under the pointer. A chat with threads is one row, its threads' marks and how
-  many; its chevron opens them (kept across reloads), one step in, their threads a second step, never deeper.
+  many; its chevron or → on its row opens them, ← folds them (kept across reloads), one step in, their threads a second step, never deeper.
 - Resting the pointer on a chat's row (Projects, Pinned or Now) half a second opens its card: the model and what ran
   it, the account that turn spent and its fullest window, where it works, who started it, what it does now, and what
   it ended with as memory summed it up. A folded project's head shows the marks of its chats that wait for you, then

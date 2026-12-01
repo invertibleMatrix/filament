@@ -32,7 +32,10 @@ const DOUBLE_PRESS_MS = 240;
  *   onToast: (msg: string, kind?: string) => void, getChat: () => any, onOpenChanges?: () => void, onPlace?: () => void,
  *   onMove?: () => void, closedCards?: () => number, onShowClosedCards?: () => void, platform?: () => string,
  *   onOpenFolder?: (path: string) => void, onWelcome?: () => void, viewOnly?: () => boolean,
- *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void }} cb
+ *   watchable?: () => true | "project" | "make" | "deleted", onWatch?: () => void, onRunModel?: () => void,
+ *   onRunAccount?: () => void }} cb
+ *   `onRunModel`, `onRunAccount`: a thread's model pill and account pill pressed, which open the box's own model picker
+ *   and Account instrument;
  *   `onOpenChanges`: the `+N −N`'s press and the place card's Open Changes; `onPlace`: where the chat shown works was
  *   read (`placeOf`); `onMove`: Move to a worktree…, the chat menu's and the place card's; `closedCards`: how many of
  *   the chat's agent cards the person hid, which `onShowClosedCards` brings back (E37); `platform`: the system Filament
@@ -518,8 +521,10 @@ export function createHeader(cb) {
   // header's end the model it runs on and the plan window its account spends; its brief's card's foot — how it asks, its
   // branch, its letters —, which the timeline puts under the brief (`briefFoot`). None of it for a chat that is no thread.
   const threadTag = h("span", { class: "c-thread-tag hidden" }, THREAD_TAG);
-  const runModel = h("span", { class: "c-run-pill" });
-  const runAccount = h("span", { class: "c-run-pill hidden" });
+  // Each pill pressed opens the box's own control for it (the owner's answer of 12-02): the model picker, the Account
+  // instrument.
+  const runModel = h("button", { class: "c-run-pill", type: "button", onclick: () => cb.onRunModel?.() });
+  const runAccount = h("button", { class: "c-run-pill hidden", type: "button", onclick: () => cb.onRunAccount?.() });
   const runPills = h("span", { class: "c-run hidden" }, runModel, runAccount);
   const briefFoot = h("div", { class: "brief-foot hidden" });
   /** What the thread's parts say now: a paint that changes nothing draws nothing. */
@@ -537,7 +542,7 @@ export function createHeader(cb) {
       return;
     }
     runModel.replaceChildren(makerMark(h, head.maker, { tip: false }), h("span", { class: "c-run-words" }, head.model));
-    runModel.title = `Runs on ${head.model}`;
+    runModel.title = `Runs on ${head.model}: change the model`;
     const a = head.account;
     runAccount.classList.toggle("hidden", !a);
     runAccount.classList.toggle("is-warn", a?.tone === "warn");
@@ -546,7 +551,7 @@ export function createHeader(cb) {
       ? [h("span", { class: "c-run-gauge", html: gaugeSvg({ width: 16, stroke: 2.5, f: a.share, color: stateColor(a.reads, "var(--color-foreground-subtle)") }) }),
         h("span", { class: "c-run-words" }, [a.name, a.glance].filter(Boolean).join(" · "))]
       : []));
-    runAccount.title = a ? `Spends ${a.name}'s plan${a.glance ? `: its fullest window, ${a.glance}` : ""}` : "";
+    runAccount.title = a ? `Spends ${a.name}'s plan${a.glance ? `, its fullest window ${a.glance}` : ""}: see or switch the account` : "";
     /** @param {Parameters<typeof icon>[0]} ic @param {string} words */
     const fact = (ic, words) => (words ? [h("span", { class: "brief-fact" }, h("span", { class: "brief-fact-ic", html: icon(ic) }), words)] : []);
     briefFoot.replaceChildren(...fact("shieldCheck", head.asks), ...fact("gitBranch", head.branch), ...fact("mail", head.letters));

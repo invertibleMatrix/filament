@@ -117,6 +117,23 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     assert.deepEqual([texts(hd.el, ".c-run-words"), texts(hd.briefFoot, ".brief-fact")], [[], []], "nothing left behind");
   });
 
+  // (fails before: yes — the pills were words alone; the owner's answer of 12-02: a press opens the box's own control)
+  test("a pill pressed opens the box's own control: the model picker, the Account instrument", () => {
+    /** @type {string[]} */
+    const pressed = [];
+    const hd = /** @type {any} */ (createHeader({ onFork: noop, onReload: noop, onRenamed: noop, onArchived: noop, onToast: noop, getChat: () => null, onRunModel: () => pressed.push("model"), onRunAccount: () => pressed.push("account") }));
+    hd.setThreadHead(threadHeadOf(inputs()));
+    const [model, account] = Array.from(/** @type {any[]} */ (hd.el.querySelectorAll(".c-run-pill")));
+    assert.deepEqual([model.tagName, account.tagName, model.getAttribute("type")], ["BUTTON", "BUTTON", "button"]);
+    model.dispatch("click");
+    account.dispatch("click");
+    assert.deepEqual(pressed, ["model", "account"]);
+    assert.match(model.title, /change the model$/);
+    assert.match(account.title, /see or switch the account$/);
+    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    assert.match(app, /onRunModel: \(\) => composer\.openModel\(\),\n\s+onRunAccount: \(\) => widgets\.show\("account"\),/, "the box's own: its picker, the plan notice's Details' instrument");
+  });
+
   // (fails before: yes — the brief's card ended with its words)
   test("the brief's card ends with the thread's facts; the timeline gives every drawing of it the header's foot, the shown chat's row wearing it", () => {
     const hd = header();
