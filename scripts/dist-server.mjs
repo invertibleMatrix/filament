@@ -26,7 +26,7 @@
 // breaks off, the tarballs and the update file are removed.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -514,7 +514,8 @@ export async function smokeTest({ file, version, engine, releases, target = SERV
       try {
         r = JSON.parse(found.stdout);
       } catch {}
-      if (!r?.dir || resolve(r.dir) !== resolve(own)) return `the Filament inside finds no memory engine bundle of its own: ${r?.why || lastOf(found.stderr) || JSON.stringify(found.stdout)}`;
+      const notOwn = foundOwnBundle(r, own, lastOf(found.stderr) || JSON.stringify(found.stdout));
+      if (notOwn) return notOwn;
     }
     const pty = terminalStarts({ node, pty: join(dir, "node_modules", "node-pty") });
     if (pty) return pty;
@@ -528,6 +529,28 @@ export async function smokeTest({ file, version, engine, releases, target = SERV
     } catch (e) {
       log(`The smoke test's throwaway folder ${at} can't be removed (${whyNot(e)}): remove it by hand.`);
     }
+  }
+}
+
+/**
+ * Why the bundle a tarball's Filament found is not the one unpacked with it, or "" when it is: the same folder, whatever
+ * names it. Node reads a module at its real path, so the Filament names its bundle by the real path of where it was
+ * unpacked: on a Mac, /private/var/folders/… for the /var/folders/… the temporary folder is reached by.
+ * @param {{ dir?: string, why?: string } | null} found  what FINDS_BUNDLE said
+ * @param {string} own  the bundle unpacked with it
+ * @param {string} [said]  what its run said otherwise, where it said no why
+ */
+export function foundOwnBundle(found, own, said = "") {
+  if (!found?.dir) return `the Filament inside finds no memory engine bundle: ${found?.why || said}`;
+  return realOf(found.dir) === realOf(own) ? "" : `the Filament inside finds the memory engine bundle at ${found.dir}, not its own at ${own}`;
+}
+
+/** A path as the file system names it, past every link in it; as written where it is not there. @param {string} p */
+function realOf(p) {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
   }
 }
 

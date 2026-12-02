@@ -14,7 +14,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -23,6 +23,7 @@ import {
   distServer,
   FEED,
   feedOf,
+  foundOwnBundle,
   LAUNCHER,
   LAUNCHER_CMD,
   MARKER,
@@ -670,6 +671,28 @@ test("a bundle unpacked from the tarball that is not whole says so as the tarbal
     assert.equal((await checkBundle({ root, machine: HERE, target: HERE, inTarball: true })).ok, true);
     writeFileSync(join(dir, "requirements.txt"), "changed");
     assert.deepEqual(await checkBundle({ root, machine: HERE, target: HERE, inTarball: true }), { ok: false, why: "the memory engine bundle inside the server's tarball is not whole: requirements.txt differs from its manifest; scripts/dist-server.mjs left it out or changed it" });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — the smoke test compared the two paths as written, so 0.9.86's Mac tarball, whose Filament named
+// its bundle /private/var/folders/… for the /var/folders/… it was unpacked in, failed as finding none of its own)
+test("the bundle the tarball's Filament finds is its own where it is the same folder by another name, as a link names it", () => {
+  const root = tmp();
+  try {
+    const own = join(root, "unpacked", "vendor", "memory-engine", "darwin-arm64");
+    mkdirSync(own, { recursive: true });
+    symlinkSync(join(root, "unpacked"), join(root, "linked"), "junction");
+    const named = join(root, "linked", "vendor", "memory-engine", "darwin-arm64");
+    assert.equal(foundOwnBundle({ dir: named, why: "" }, own), "", "found by the real path, unpacked by a link's");
+    assert.equal(foundOwnBundle({ dir: own, why: "" }, named), "");
+    const other = join(root, "other");
+    mkdirSync(other);
+    assert.equal(foundOwnBundle({ dir: other, why: "" }, own), `the Filament inside finds the memory engine bundle at ${other}, not its own at ${own}`);
+    assert.equal(foundOwnBundle({ dir: join(root, "gone"), why: "" }, own), `the Filament inside finds the memory engine bundle at ${join(root, "gone")}, not its own at ${own}`);
+    assert.equal(foundOwnBundle({ dir: "", why: "no bundle for darwin-arm64" }, own), "the Filament inside finds no memory engine bundle: no bundle for darwin-arm64");
+    assert.equal(foundOwnBundle(null, own, "exit code 1"), "the Filament inside finds no memory engine bundle: exit code 1", "what its run said, where it said no why");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
