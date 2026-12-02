@@ -66,7 +66,7 @@ describe("run log: numbering and gaps", () => {
 });
 
 describe("run log: persistence", () => {
-  test("a run written to runs/<id>.jsonl is read back by a fresh log — meta from its start and end, events by number", () => {
+  test("a run written to runs/<id>.jsonl is read back by a fresh log — meta from its start and end, events by number", async () => {
     const dir = scratch();
     const bus = createEventBus();
     const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), ops: fakeOps });
@@ -74,7 +74,7 @@ describe("run log: persistence", () => {
     bus.publish("run:p1", { type: "round-start", round: 1 });
     bus.publish("run:p1", { type: "tool-start", round: 1, name: "read" });
     runs.endRun("p1", { status: "done", summary: { rounds: 1 } });
-    runs.close();
+    await runs.close();
     const file = join(dir, "runs", "p1.jsonl");
     assert.ok(existsSync(file));
     const lines = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
@@ -101,12 +101,12 @@ describe("run log: persistence", () => {
 
   // (fails before: yes — the bug hunt of 10-30, L3: a run file the disk listed but would not stat as the log started —
   // a scan or another process holding it — was indexed as empty, so its turn read as having no run until the next start)
-  test("a run file that would not stat as the log started is asked again: once the disk answers, its run is there", () => {
+  test("a run file that would not stat as the log started is asked again: once the disk answers, its run is there", async () => {
     const dir = scratch();
     const first = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
     first.startRun({ id: "held1", kind: "agent-turn", title: "held at the start", parentId: null, meta: {} });
     first.endRun("held1", { status: "done" });
-    first.close();
+    await first.close();
     const held = join(dir, "runs", "held1.jsonl");
     /** The module's own object, its functions replaced for the test (`syncBuiltinESMExports` carries them to the imports). @type {any} */
     const nodeFs = fs;
@@ -147,11 +147,12 @@ describe("run log: persistence", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("with persistence off nothing is written and a dropped prefix is an announced gap", () => {
+  test("with persistence off nothing is written and a dropped prefix is an announced gap", async () => {
     const dir = scratch();
     const bus = createEventBus();
     const runs = createRunLog({ events: bus, dataDir: dir, config: knobs({ persist: false }), ops: fakeOps });
     bus.publish("run:m", { type: "tick" });
+    await runs.settled();
     assert.equal(existsSync(join(dir, "runs", "m.jsonl")), false);
     runs.close();
     rmSync(dir, { recursive: true, force: true });
@@ -220,6 +221,7 @@ describe("run log: subscription, ends, sweep, operations", () => {
     runs.endRun("old");
     runs.startRun({ id: "live", kind: "agent-turn" });
     bus.publish("run:live", { type: "tick" });
+    await runs.settled();
     const ancient = (Date.now() - 3 * 86400_000) / 1000;
     for (const id of ["old", "live"]) utimesSync(join(dir, "runs", `${id}.jsonl`), ancient, ancient);
     const removed = await runs.sweep();
@@ -254,7 +256,7 @@ describe("run log: the edges the viewer will hit", () => {
     const first = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs({ retentionDays: 1 }), ops: fakeOps });
     first.startRun({ id: "old", kind: "agent-turn" });
     first.endRun("old", { status: "done" });
-    first.close();
+    await first.close();
     const again = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs({ retentionDays: 1 }), ops: fakeOps });
     const off = again.subscribe("old", () => {});
     const listed = again.listRuns().find((r) => r.id === "old");
@@ -272,12 +274,12 @@ describe("run log: the edges the viewer will hit", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("a producer that reuses an id after a restart continues the numbering instead of overlapping the file", () => {
+  test("a producer that reuses an id after a restart continues the numbering instead of overlapping the file", async () => {
     const dir = scratch();
     const first = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
     first.startRun({ id: "again", kind: "agent-turn" });
     first.endRun("again");
-    first.close();
+    await first.close();
     const bus = createEventBus();
     const second = createRunLog({ events: bus, dataDir: dir, config: knobs(), ops: fakeOps });
     second.startRun({ id: "again", kind: "agent-turn" });
@@ -291,12 +293,12 @@ describe("run log: the edges the viewer will hit", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("a malformed or truncated line in the file is skipped; the rest is served", () => {
+  test("a malformed or truncated line in the file is skipped; the rest is served", async () => {
     const dir = scratch();
     const first = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
     first.startRun({ id: "torn", kind: "agent-turn" });
     first.endRun("torn");
-    first.close();
+    await first.close();
     const file = join(dir, "runs", "torn.jsonl");
     writeFileSync(file, readFileSync(file, "utf8") + 'not json at all\n{"n":9,"type":"cut-mid-wr');
     const again = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
@@ -310,12 +312,12 @@ describe("run log: the edges the viewer will hit", () => {
   // (fails before: yes — the 10-29 speed pass: a run's file was parsed whole at every read once it grew, so a long
   // turn whose ring no longer held its first event had its megabytes parsed again at each ask. Since 11-15 the log keeps
   // a file's index, not its parse, and the index of a file that grew reads its new lines alone)
-  test("a file that grew has its new lines indexed alone; a last line cut short is read once whole, and counted once", () => {
+  test("a file that grew has its new lines indexed alone; a last line cut short is read once whole, and counted once", async () => {
     const dir = scratch();
     const first = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
     first.startRun({ id: "long", kind: "agent-turn" });
     first.endRun("long");
-    first.close();
+    await first.close();
     const file = join(dir, "runs", "long.jsonl");
     const again = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
     const types = () => again.events("long", { since: 0 })?.events.map((e) => [e.n, e.type]);
@@ -646,15 +648,19 @@ describe("run log: the edges the viewer will hit", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("the persisted line is redacted like ops.jsonl; the live ring keeps the bytes as published while the run runs", () => {
+  // (fails before: yes — the ring kept the event as published while the run ran, and other agents read a running run's
+  // events too, not only the page)
+  test("the persisted line is redacted like ops.jsonl, and so is every read of the run from the moment the event is recorded", async () => {
     const dir = scratch();
     const bus = createEventBus();
     const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), ops: fakeOps });
     runs.startRun({ id: "r", kind: "agent-turn" });
     bus.publish("run:r", { type: "tool-end", round: 1, name: "bash", ok: false, preview: "401 from gateway: Authorization: Bearer sk-ant-api03-verysecretkeyvalue1234567890" });
     const live = /** @type {any} */ (runs.events("r", { since: 0 })?.events.find((e) => e.type === "tool-end"));
-    assert.ok(/verysecretkeyvalue/.test(live.preview), "the live view is the developer's own");
+    assert.ok(!/verysecretkeyvalue/.test(live.preview), "a running run's, as its file will hold it");
+    assert.match(live.preview, /^401 from gateway: Authorization: Bearer sk-ant-…$/, "the event itself, its key cut");
     runs.endRun("r");
+    await runs.settled();
     // An ended run reads as its file holds it, as after a restart (services/runs.js `endRun`, the review of 11-16).
     const ended = /** @type {any} */ (runs.events("r", { since: 0 })?.events.find((e) => e.type === "tool-end"));
     assert.ok(!/verysecretkeyvalue/.test(ended.preview), "an ended run's, as its file holds it");

@@ -2,7 +2,8 @@
 // The run log's files, as the perf pass left them: a running run writes through the file it holds open (B1), a page of
 // a run's events is found by its number and a running run's file is not parsed again for every page (A4), and the runs
 // list and the run-exists check answer from an index of the run files instead of the disk (B8) — each saying exactly
-// what it said before. The disk calls are counted on node:fs itself, which the log imports.
+// what it said before. The disk calls are counted on node:fs itself, which the log imports, and the writer's on the
+// disk it is handed (`RUN_DISK`, counted).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -10,7 +11,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createEventBus } from "../src/services/events.js";
-import { createRunLog, eventJson } from "../src/services/runs.js";
+import { createRunLog, eventJson, RUN_DISK } from "../src/services/runs.js";
 
 const fs = createRequire(import.meta.url)("node:fs");
 const scratch = () => mkdtempSync(join(tmpdir(), "filament-runfiles-"));
@@ -47,27 +48,68 @@ function countFs(names) {
   };
 }
 
-// (fails before: yes — every event was an appendFileSync: an open, a write and a close, 52 of each for this run)
-test("a running run writes through the file it holds open: one open for its life, a write an event, the close at its end", () => {
+/**
+ * The disk the run log writes through (`RUN_DISK`), its calls counted: by name, the path or the file's number, and
+ * what it answered.
+ */
+function countingDisk() {
+  /** @type {{ name: string, arg: any, out?: any }[]} */
+  const calls = [];
+  /** @type {any} */
+  const disk = {};
+  for (const [name, fn] of Object.entries(RUN_DISK))
+    disk[name] = async (/** @type {any[]} */ ...args) => {
+      const call = { name, arg: args[0] };
+      calls.push(call);
+      const out = await /** @type {any} */ (fn)(...args);
+      Object.assign(call, { out });
+      return out;
+    };
+  return {
+    disk: /** @type {import("../src/services/runs.js").RunDisk} */ (disk),
+    calls,
+    /** The calls of `name` on a path ending in `tail`. @param {string} name @param {string} tail */
+    on: (name, tail) => calls.filter((c) => c.name === name && String(c.arg).endsWith(tail)),
+    /**
+     * The calls of `name` on the file the open `opened` answered, up to its close: a number a closed file had is the
+     * next open's. @param {string} name @param {{ out?: any }} opened
+     */
+    of: (name, opened) => {
+      const from = calls.indexOf(/** @type {any} */ (opened));
+      const closed = calls.findIndex((c, i) => i > from && c.name === "close" && c.arg === opened.out);
+      return calls.slice(from + 1, closed < 0 ? calls.length : closed + 1).filter((c) => c.name === name && c.arg === opened.out);
+    },
+  };
+}
+
+// (fails before: yes — every event was an appendFileSync: an open, a write and a close, 52 of each for this run; and
+// since B1 the open, each write and the close were the thread's own, a busy disk's stall held every chat)
+test("a running run writes through the file it holds open, off the thread: one open for its life, a stretch's lines in one write, the close at its end", async () => {
   const dir = scratch();
   const bus = createEventBus();
-  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs({ maxPerRun: 1000 }) });
+  const counted = countingDisk();
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs({ maxPerRun: 1000 }), disk: counted.disk });
   const spy = countFs(["openSync", "writeSync", "closeSync", "appendFileSync"]);
   try {
     runs.startRun({ id: "r", kind: "agent-turn" });
     for (let i = 0; i < 50; i++) bus.publish("run:r", { type: "tool-output", round: 1, id: "c1", text: `line ${i}` });
+    await runs.settled();
     // Read while it is held: Node opens it shared, so a reader (and on Windows a delete) is never locked out.
     assert.equal(readFileSync(join(dir, "runs", "r.jsonl"), "utf8").trim().split("\n").length, 51);
     runs.endRun("r");
-    assert.equal(spy.on("appendFileSync", "r.jsonl").length, 0, "no event of the running run opened the file again");
-    const opened = spy.on("openSync", "r.jsonl");
+    await runs.settled();
+    assert.deepEqual(spy.calls.map((c) => c.name), [], "nothing on the thread: no open, write, close or append of it");
+    const opened = counted.on("open", "r.jsonl");
     assert.equal(opened.length, 1, "one open for the run's life");
-    const fd = opened[0].out;
-    assert.equal(spy.calls.filter((c) => c.name === "writeSync" && c.arg === fd).length, 52, "a write an event: the start, fifty, the end");
-    assert.equal(spy.calls.filter((c) => c.name === "closeSync" && c.arg === fd).length, 1, "closed at its end");
+    assert.equal(counted.of("write", opened[0]).length, 2, "a write a stretch of the thread: the start and fifty, then the end");
+    assert.equal(counted.of("close", opened[0]).length, 1, "closed at its end");
     // After its end, an event (a background sub-agent's, late) appends with an open and a close of its own.
     bus.publish("run:r", { type: "subagent-report", round: 1 });
-    assert.equal(spy.on("appendFileSync", "r.jsonl").length, 1);
+    await runs.settled();
+    const late = counted.on("open", "r.jsonl");
+    assert.equal(late.length, 2);
+    assert.deepEqual([counted.of("write", late[1]).length, counted.of("close", late[1]).length], [1, 1]);
+    assert.deepEqual(spy.calls.map((c) => c.name), [], "and none of that on the thread either");
   } finally {
     spy.restore();
   }
@@ -83,21 +125,26 @@ test("a running run writes through the file it holds open: one open for its life
 test("a run's file is let go of at shutdown; a run held open is swept around and written on as before", async () => {
   const dir = scratch();
   const bus = createEventBus();
-  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs({ retentionDays: 1 }) });
+  const counted = countingDisk();
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs({ retentionDays: 1 }), disk: counted.disk });
   runs.startRun({ id: "held", kind: "agent-turn" });
   bus.publish("run:held", { type: "round-start", round: 1 });
   runs.startRun({ id: "old", kind: "agent-turn" });
   runs.endRun("old");
+  await runs.settled();
   const ancient = (Date.now() - 3 * 86400_000) / 1000;
   for (const id of ["held", "old"]) utimesSync(join(dir, "runs", `${id}.jsonl`), ancient, ancient);
   assert.equal(await runs.sweep(), 1, "the ended run's file is swept, the running one's kept");
   assert.deepEqual(readdirSync(join(dir, "runs")), ["held.jsonl"]);
   bus.publish("run:held", { type: "round-text", round: 1, text: "still written" });
+  await runs.settled();
   assert.equal(readFileSync(join(dir, "runs", "held.jsonl"), "utf8").trim().split("\n").length, 3, "the held file is written on after the sweep");
+  const [held] = counted.on("open", "held.jsonl");
   const spy = countFs(["closeSync"]);
   try {
-    runs.close();
-    assert.equal(spy.calls.length, 1, "shutdown closes the file the running run held");
+    await runs.close();
+    assert.equal(counted.of("close", held).length, 1, "shutdown closes the file the running run held");
+    assert.equal(spy.calls.length, 0, "off the thread");
   } finally {
     spy.restore();
   }
@@ -107,12 +154,13 @@ test("a run's file is let go of at shutdown; a run held open is swept around and
 // (fails before: yes — each append dropped the run's kept parse, so every page of a long running run read its whole
 // file again: three reads here. Since 11-15 no parse is kept at all, only the file's index, which its appends keep:
 // each page opens the file once and reads from the index's mark before it)
-test("a long running run's file is never read whole while it runs, however many pages are asked of it — and every page is what a fresh read gives", () => {
+test("a long running run's file is never read whole while it runs, however many pages are asked of it — and every page is what a fresh read gives", async () => {
   const dir = scratch();
   const bus = createEventBus();
   const runs = createRunLog({ events: bus, dataDir: dir, config: knobs({ maxPerRun: 100 }) });
   runs.startRun({ id: "long", kind: "agent-turn" });
   for (let i = 0; i < 150; i++) bus.publish("run:long", { type: "tick", i });
+  await runs.settled();
   const spy = countFs(["readFileSync", "openSync"]);
   /** @type {any[][]} */
   const pages = [];
@@ -130,6 +178,7 @@ test("a long running run's file is never read whole while it runs, however many 
   }
   assert.deepEqual(pages.map((p) => p.length), [151, 161, 7]);
   // What a fresh log reads from the same file is what these pages said, page for page.
+  await runs.settled();
   const fresh = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs({ maxPerRun: 100 }) });
   const all = /** @type {any} */ (fresh.events("long", { since: 0, limit: 50000 })).events;
   assert.deepEqual(pages[1], all.slice(0, 161));
@@ -147,6 +196,7 @@ test("a long running run's file is never read whole while it runs, however many 
   } finally {
     after.restore();
   }
+  await runs.settled();
   assert.deepEqual(fresh.events("long", { since: 0, limit: 50000 })?.events, total, "the run's end read afresh from the file, as a fresh log reads it");
   for (const since of [0, 1, 50, 61, 62, 99, 100, 150, 161, 162, 163, 999])
     for (const limit of [1, 7, 1000]) {
@@ -158,6 +208,7 @@ test("a long running run's file is never read whole while it runs, however many 
   bus.publish("run:long", { type: "subagent-report", round: 1 });
   const late = /** @type {any} */ (runs.events("long", { since: 0, limit: 50000 })).events;
   assert.equal(late.length, total.length + 1);
+  await runs.settled();
   assert.deepEqual(late, fresh.events("long", { since: 0, limit: 50000 })?.events);
   fresh.close();
   runs.close();
@@ -165,7 +216,7 @@ test("a long running run's file is never read whole while it runs, however many 
 });
 
 // (fails before: yes — the log serialised each event for its file, and each viewer again for its client)
-test("a live event is serialised once — for its file and every viewer that writes it as it is delivered — and its bytes are the event's", () => {
+test("a live event is serialised once — for its file and every viewer that writes it as it is delivered — and its bytes are the event's", async () => {
   for (const persist of [true, false]) {
     const dir = scratch();
     const bus = createEventBus();
@@ -187,7 +238,9 @@ test("a live event is serialised once — for its file and every viewer that wri
     }
     assert.equal(serialised, 1, `once, persist ${persist}`);
     const evt = /** @type {any} */ (runs.events("v", { since: 1 })).events[0];
-    assert.deepEqual(written, [real(evt), real(evt), real(evt)], "each viewer writes the event as published, its key and all");
+    assert.deepEqual(written, [real(evt), real(evt), real(evt)], "each viewer writes the event as a read of it gives it");
+    assert.equal(/verysecretkeyvalue/.test(written[0]), !persist, persist ? "its key redacted, as its file holds it" : "a run kept in memory alone is redacted nowhere");
+    await runs.settled();
     if (persist) assert.ok(!/verysecretkeyvalue/.test(readFileSync(join(dir, "runs", "v.jsonl"), "utf8")), "the file's line is redacted from the same string");
     // An event read back (a replay) is not the one being delivered: it is serialised as it is asked for.
     assert.equal(eventJson(evt), real(evt));
@@ -205,7 +258,7 @@ test("the runs list and the run-exists check read nothing from the disk, and say
   for (const id of ["past-a", "past-b", "past-open"]) first.startRun({ id, kind: "agent-turn" });
   first.endRun("past-a");
   first.endRun("past-b");
-  first.close();
+  await first.close();
   writeFileSync(join(dir, "runs", "empty.jsonl"), "");
   const bus = createEventBus();
   // A clock that moves a millisecond a look, so no two runs start at once and the order is the list's to say.
@@ -220,6 +273,7 @@ test("the runs list and the run-exists check read nothing from the disk, and say
   runs.startRun({ id: "running", kind: "agent-turn" });
   bus.publish("run:running", { type: "round-start", round: 1 });
   mkdirSync(join(dir, "elsewhere"), { recursive: true });
+  await runs.settled();
   const spy = countFs(["readdirSync", "statSync", "readFileSync", "openSync"]);
   /** @type {any[]} */
   let listed = [];

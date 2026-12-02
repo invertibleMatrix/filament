@@ -94,6 +94,7 @@ test("what happens while the sweep reads is as it would be before or after it: a
     runs.startRun({ id, kind: "agent-turn" });
     if (id !== "live") runs.endRun(id);
   }
+  await runs.settled();
   const ancient = (Date.now() - 3 * DAY) / 1000;
   for (const id of ["gone", "back", "live"]) utimesSync(join(dir, "runs", `${id}.jsonl`), ancient, ancient);
   const first = runs.sweep();

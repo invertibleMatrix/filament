@@ -79,7 +79,7 @@ describe("the reply's head and the transcript say which turns have a run", () =>
 // The transcript asks the run log of every turn it lists whether it has a run: the answer `getRun` would give, read by
 // name alone — from memory while the run is there (persistence off, or a file that could not be written), else from its
 // file (after a restart), and never from an empty file, which holds no run.
-test("the run log has a run exactly where getRun would answer: in memory, on disk after a restart, never an empty file", () => {
+test("the run log has a run exactly where getRun would answer: in memory, on disk after a restart, never an empty file", async () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-turn-run-mark-log-"));
   /** @param {boolean} persist */
   const open = (persist) => createRunLog({ events: createEventBus(), dataDir: dir, config: () => ({ observability: { runEvents: { persist } } }), ops: { record: () => {} } });
@@ -90,6 +90,7 @@ test("the run log has a run exactly where getRun would answer: in memory, on dis
     assert.equal(memoryOnly.hasRun("run-in-memory"), true, "persistence off: the run in memory");
     before.startRun({ id: "run-on-disk", kind: "agent" });
     before.endRun("run-on-disk", { status: "done" });
+    await before.settled();
     // A restart: a new log over the same folder, nothing in memory.
     const after = open(true);
     logs.push(after);

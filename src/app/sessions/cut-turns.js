@@ -74,7 +74,7 @@ export async function keepCutTurns({ runs, archive, log = () => {}, onKept = nul
         log("warn", `sessions: the work of the turn a restart cut off (run ${o.id}) could not be kept: ${/** @type {any} */ (e)?.message || e}`);
         continue;
       }
-      if (runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } })) closed++;
+      if (await runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } })) closed++;
     }
   return { kept, closed };
 }

@@ -61,9 +61,9 @@ describe("the server's memory census", () => {
   });
 
   test("the census: Node's figures in MB, the run store's and the registry's in millions of characters; a part that throws says so", () => {
-    const c = /** @type {any} */ (censusOf({ runs: { memory: () => ({ runs: 3, events: 1200, chars: 4_250_000, asSent: 2, indexes: 1 }) }, subagents: { census: () => ({ kept: 12, keptChars: 135_400_000, running: 2, runningChars: 9_000_000 }) } }));
+    const c = /** @type {any} */ (censusOf({ runs: { memory: () => ({ runs: 3, events: 1200, chars: 4_250_000, waiting: 2, indexes: 1 }) }, subagents: { census: () => ({ kept: 12, keptChars: 135_400_000, running: 2, runningChars: 9_000_000 }) } }));
     for (const k of ["rssMB", "heapUsedMB", "heapTotalMB", "heapLimitMB", "externalMB", "arrayBuffersMB"]) assert.ok(Number.isInteger(c[k]) && c[k] >= 0, k);
-    assert.deepEqual(c.runs, { runs: 3, events: 1200, charsM: 4.3, asSent: 2, indexes: 1 });
+    assert.deepEqual(c.runs, { runs: 3, events: 1200, charsM: 4.3, waiting: 2, indexes: 1 });
     assert.deepEqual(c.subagents, { kept: 12, keptCharsM: 135.4, running: 2, runningCharsM: 9 });
     const broken = /** @type {any} */ (censusOf({ runs: { memory: () => { throw new Error("ring"); } }, subagents: { census: () => { throw new Error("reg"); } } }));
     assert.deepEqual([broken.runs, broken.subagents], ["unread: ring", "unread: reg"]);

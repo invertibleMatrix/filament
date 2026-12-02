@@ -104,7 +104,7 @@ export function censusOf({ runs = null, subagents = null } = {}) {
   const out = { rssMB: mb(u.rss), heapUsedMB: mb(u.heapUsed), heapTotalMB: mb(u.heapTotal), heapLimitMB: mb(h.heap_size_limit), externalMB: mb(u.external), arrayBuffersMB: mb(u.arrayBuffers) };
   try {
     const r = runs?.memory?.();
-    if (r) out.runs = { runs: r.runs, events: r.events, charsM: millions(r.chars), asSent: r.asSent, indexes: r.indexes };
+    if (r) out.runs = { runs: r.runs, events: r.events, charsM: millions(r.chars), waiting: r.waiting, indexes: r.indexes };
   } catch (e) {
     out.runs = `unread: ${/** @type {any} */ (e)?.message || e}`;
   }

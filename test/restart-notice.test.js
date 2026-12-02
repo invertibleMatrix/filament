@@ -28,26 +28,26 @@ test("the run log names the sub-agent runs an earlier process left open, and wri
     first.startRun({ id: "turn-open", kind: "agent-turn", meta: { chain: "c1" } });
     assert.ok(!("brief" in /** @type {any} */ (first.getRun("sub-open"))), "the brief rides the start event, never the meta the runs list carries");
     assert.deepEqual(await first.openOnDisk("subagent"), [], "a run live in this process is not left open");
-    assert.equal(first.closeOnDisk("sub-open", { status: "aborted" }), false, "nor ended from its file while it runs");
+    assert.equal(await first.closeOnDisk("sub-open", { status: "aborted" }), false, "nor ended from its file while it runs");
     assert.equal(first.getRun("sub-open")?.status, "running");
-    first.close();
+    await first.close();
 
     /** @type {any[]} */
     const ops = [];
     const second = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs, ops: { record: (kind, title, o) => ops.push({ kind, title, ...o }) } });
     const open = await second.openOnDisk("subagent");
     assert.deepEqual(open.map((o) => [o.id, o.rounds, o.brief?.task, o.meta?.chain, o.meta?.subagent]), [["sub-open", 2, "audit it", "c1", "sa_00000001"]], "only the sub-agent run with no end — not an ended one, not an agent turn");
-    assert.equal(second.closeOnDisk("sub-open", { status: "aborted", summary: { error: "Filament stopped before it finished" } }), true);
-    assert.equal(second.closeOnDisk("sub-open", { status: "aborted" }), false, "once");
-    assert.equal(second.closeOnDisk("sub-done", { status: "aborted" }), false, "an ended run is left as it ended");
+    assert.equal(await second.closeOnDisk("sub-open", { status: "aborted", summary: { error: "Filament stopped before it finished" } }), true);
+    assert.equal(await second.closeOnDisk("sub-open", { status: "aborted" }), false, "once");
+    assert.equal(await second.closeOnDisk("sub-done", { status: "aborted" }), false, "an ended run is left as it ended");
     assert.equal(second.getRun("sub-open")?.status, "aborted");
     assert.ok(ops.some((o) => o.kind === "run" && /sub-open ended: aborted — left open by the last stop/.test(o.title) && o.level === "warn"), JSON.stringify(ops));
-    second.close();
+    await second.close();
 
     const third = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs });
     assert.deepEqual(await third.openOnDisk("subagent"), [], "a later start finds nothing to tell");
     assert.equal(third.getRun("sub-open")?.status, "aborted", "the run reads as ended, from its file");
-    third.close();
+    await third.close();
   } finally {
     await removeDirs(dir);
   }

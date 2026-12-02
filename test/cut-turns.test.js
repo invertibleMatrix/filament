@@ -118,7 +118,7 @@ let seq = 0;
  * were written to and never ended. → the archive, and a second process's run log over the same folder.
  * @param {(a: any, chain: string, log: ReturnType<typeof createRunLog>, bus: ReturnType<typeof createEventBus>) => void} during
  */
-function crashed(during) {
+async function crashed(during) {
   const home = join(dir, `p${++seq}`);
   mkdirSync(home);
   /** @type {any} */
@@ -130,7 +130,7 @@ function crashed(during) {
   const bus = createEventBus();
   const first = createRunLog({ events: bus, dataDir: home, config: knobs });
   during(a, chain, first, bus);
-  first.close();
+  await first.close();
   /** @type {any[]} */
   const ops = [];
   return { a, chain, ops, home, runs: createRunLog({ events: createEventBus(), dataDir: home, config: knobs, ops: { record: (/** @type {string} */ kind, /** @type {string} */ title) => ops.push({ kind, title }) } }) };
@@ -146,7 +146,7 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
   // (fails before: yes — a cut turn kept its first message alone, its run stayed open on disk for ever: A2)
   test("a coding agent's cut turn gets the work its run logged and a cut mark with the agent's last count; its run is ended; a second start changes nothing", async () => {
     let turnId = 0;
-    const { a, chain, runs, ops, home } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs, ops, home } = await crashed((arch, c, log, bus) => {
       turnId = running(arch, c, "r-cut", "turn 2: refactor the parser");
       log.startRun({ id: "r-cut", kind: "coding-agent", meta: { engine: "acp", upstream: "ag", model: "fake", chain: c } });
       publish(bus, "r-cut", LOGGED);
@@ -171,18 +171,18 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     assert.equal(running(a, chain, "r-again", "turn 2: refactor the parser"), turnId, "the same turn, gone on with");
     second.startRun({ id: "r-again", kind: "coding-agent", meta: { engine: "acp", upstream: "ag", model: "fake", chain } });
     publish(bus, "r-again", [ev("round-start", { round: 1 }), ev("tool-start", { round: 1, id: "d1", name: "Read", args: "src/lexer.js" })]);
-    second.close();
-    runs.close();
+    await second.close();
+    await runs.close();
     const third = createRunLog({ events: createEventBus(), dataDir: home, config: knobs });
     assert.deepEqual(await keepCutTurns({ runs: third, archive: a }), { kept: 1, closed: 1 });
     const again = a.turnBodies(chain).at(-1);
     assert.deepEqual(again?.work.map((/** @type {any} */ m) => m.role), ["assistant", "user", "assistant", "user", "assistant", "user", "assistant", "user"]);
     assert.deepEqual([again?.meta.cut.run, again?.meta.cut.rounds, again?.meta.cut.tools, again?.meta.cut.logged, again?.meta.cut.held.tokens], ["r-again", 1, 1, 8, 729_000]);
-    third.close();
+    await third.close();
   });
 
   test("Filament's own loop's turn too; work an earlier leg archived stays in front; nothing logged leaves the turn its message, marked", async () => {
-    const { a, chain, runs } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
       const id = running(arch, c, "r-leg1", "turn 2: a turn of two legs");
       arch.addWork(id, [{ role: "assistant", content: [{ type: "tool_use", id: "a1", name: "ask", input: { question: "which?" } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "a1", content: "the second" }] }]);
       // Its second request went on with it: the same turn, another run.
@@ -194,20 +194,20 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     const t = a.turnBodies(chain).at(-1);
     assert.deepEqual(t?.work.map((/** @type {any} */ m) => [m.role, m.content[0].type]), [["assistant", "tool_use"], ["user", "tool_result"], ["assistant", "text"], ["user", "tool_result"]]);
     assert.deepEqual([t?.meta.cut.logged, t?.meta.cut.held], [2, undefined], "the loop counts no agent's context");
-    runs.close();
+    await runs.close();
 
-    const bare = crashed((arch, c, log) => {
+    const bare = await crashed((arch, c, log) => {
       running(arch, c, "r-bare", "turn 2: cut before its first round");
       log.startRun({ id: "r-bare", kind: "agent-turn", meta: { chain: c } });
     });
     assert.deepEqual(await keepCutTurns({ runs: bare.runs, archive: bare.a }), { kept: 1, closed: 1 });
     const b = bare.a.turnBodies(bare.chain).at(-1);
     assert.deepEqual([b?.work, b?.meta.cut.logged, b?.meta.cut.rounds], [[], 0, 0]);
-    bare.runs.close();
+    await bare.runs.close();
   });
 
   test("only a turn a restart cut off: not an outside client's, not one whose request had closed or that failed, not one with its reply, not another session's — their runs are ended all the same, with or without an archive", async () => {
-    const { a, chain, runs } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
       const start = (/** @type {string} */ id, /** @type {any} */ meta = { chain: c }) => {
         log.startRun({ id, kind: "agent-turn", meta });
         publish(bus, id, [ev("round-start", { round: 1 }), ev("tool-start", { round: 1, id: `${id}-c`, name: "read", args: "a.js" })]);
@@ -232,18 +232,18 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     assert.deepEqual(await keepCutTurns({ runs, archive: a }), { kept: 0, closed: 6 });
     assert.deepEqual(a.turnBodies(chain).map((/** @type {any} */ t) => [t.n, t.work.length, t.meta.cut]), [[1, 0, undefined], [2, 0, undefined], [3, 0, undefined], [4, 0, undefined], [5, 0, undefined]]);
     assert.equal(runs.getRun("r-sub")?.status, "unknown", "left for its own start-up step");
-    runs.close();
+    await runs.close();
 
-    const none = crashed((arch, c, log) => {
+    const none = await crashed((arch, c, log) => {
       running(arch, c, "r-cut", "turn 2");
       log.startRun({ id: "r-cut", kind: "coding-agent", meta: { chain: c } });
     });
     assert.deepEqual(await keepCutTurns({ runs: none.runs, archive: null }), { kept: 0, closed: 1 }, "no archive: nothing to keep, the run still ends");
-    none.runs.close();
+    await none.runs.close();
   });
 
   test("a turn whose work could not be written keeps its run open, said in the log: the next start tries again", async () => {
-    const { a, chain, runs } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
       running(arch, c, "r-cut", "turn 2");
       log.startRun({ id: "r-cut", kind: "agent-turn", meta: { chain: c } });
       publish(bus, "r-cut", [ev("round-start", { round: 1 }), ev("tool-start", { round: 1, id: "c1", name: "read", args: "a.js" })]);
@@ -259,7 +259,7 @@ describe("at start: the turns the last process left running (app/sessions/cut-tu
     delete (/** @type {any} */ (a).addWork);
     assert.deepEqual(await keepCutTurns({ runs, archive: a }), { kept: 1, closed: 1 });
     assert.equal(a.turnBodies(chain).at(-1)?.work.length, 2);
-    runs.close();
+    await runs.close();
   });
 });
 
@@ -322,6 +322,7 @@ describe("through the app: a start after a turn was left running", () => {
       assert.equal(one.status, 200, await one.clone().text());
       // A real turn's run: its start line is what a crash leaves, and the archive finds its turn by the run's id.
       const runId = String(one.headers.get("x-filament-request-id"));
+      await shim.app.runs.settled();
       const start = JSON.parse(readFileSync(join(dataDir, "runs", `${runId}.jsonl`), "utf8").split("\n")[0]);
       /** @type {any} */
       const archive = shim.app.memory.archive;

@@ -3603,7 +3603,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         const told = chain ? memory.archive?.metaOf(chain, ["leftOpenTold"])?.leftOpenTold : null;
         const toldBefore = Array.isArray(told) && told.map(String).includes(o.id);
         if (!toldBefore) subagents.orphaned({ runId: o.id, chainId: chain || null, brief: o.brief, agentId: o.meta?.subagent ?? null, rounds: o.rounds });
-        if (!runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } }) && chain && !toldBefore) memory.archive?.appendMeta(chain, "leftOpenTold", o.id, LEFT_OPEN_TOLD);
+        if (!(await runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } })) && chain && !toldBefore) memory.archive?.appendMeta(chain, "leftOpenTold", o.id, LEFT_OPEN_TOLD);
       } catch (/** @type {any} */ e) {
         log("warn", `sub-agents: the run ${o.id} the last stop left open could not be settled (${e.message})`);
       }
@@ -3611,7 +3611,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // left open is ended, so no list says it still runs. Its exchange is found in the threads its chat keeps, and its turn
     // there is sent its stop (`recallCut`) — none runs on there unwatched until someone opens its chat here.
     try {
-      for (const o of await runs.openOnDisk("remote-subagent")) runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } });
+      for (const o of await runs.openOnDisk("remote-subagent")) await runs.closeOnDisk(o.id, { status: "aborted", summary: { error: LEFT_OPEN } });
     } catch (/** @type {any} */ e) {
       log("warn", `sub-agents: the runs on other machines the last stop left open could not be ended (${e.message})`);
     }
@@ -4507,7 +4507,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
             await memory.shutdown();
           } catch {}
           stopCensus();
-          runs.close();
+          // The run files' writes still queued land before the stop ends: waited for with the flush below.
+          const runsClosed = runs.close();
           stalls.stop();
           loopHealth.stop();
           spaceStore.stop();
@@ -4540,10 +4541,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           for (const c of sseClients) c.end();
           // Bounded by a race, because a hung filesystem must never stop the proxy from shutting down. The op log is
           // in the race too: the operations most likely to be in flight here are the last ones ever recorded — the
-          // "shutdown requested" event itself and anything a finishing job emits during the drain.
+          // "shutdown requested" event itself and anything a finishing job emits during the drain. So are the run
+          // files: their last lines (each turn's run-end) were asked for as the turns ended.
           try {
             await Promise.race([
-              Promise.all([Promise.resolve(usage.flush?.()), Promise.resolve(ops.flush?.())]),
+              Promise.all([Promise.resolve(usage.flush?.()), Promise.resolve(ops.flush?.()), runsClosed]),
               new Promise((r) => setTimeout(r, 3000)),
             ]);
           } catch {}

@@ -33,11 +33,15 @@ const logOf = (knobs = {}) => {
   const config = () => ({ observability: { runEvents: { persist: true, retentionDays: 3650, maxPerRun: 20000, keepRuns: 50, ...knobs } } });
   return { data, bus, config, runs: createRunLog({ events: bus, dataDir: data, config }) };
 };
-/** A run of `events`, ended as `end` says (none: still running). @param {any} log @param {string} id @param {any[]} events @param {string | null} [end] */
-const record = (log, id, events, end = "done") => {
+/**
+ * A run of `events`, ended as `end` says (none: still running): → once its file holds them.
+ * @param {any} log @param {string} id @param {any[]} events @param {string | null} [end]
+ */
+const record = async (log, id, events, end = "done") => {
   log.runs.startRun({ id, kind: "agent-turn", meta: {} });
   for (const e of events) log.bus.publish(`run:${id}`, e);
   if (end) log.runs.endRun(id, { status: end });
+  await log.runs.settled();
 };
 /**
  * Every page of a read, `limit` at a time, as the page reads them; each page but the last full.
@@ -121,9 +125,9 @@ const EVENTS = [
 ];
 
 // (fails before: yes — `calls` was not read: every call came, every time)
-test("the apart read, each card then filled with its own calls' read, is today's whole read aligned — every page full but the last", () => {
+test("the apart read, each card then filled with its own calls' read, is today's whole read aligned — every page full but the last", async () => {
   const log = logOf();
-  record(log, "run-a", EVENTS);
+  await record(log, "run-a", EVENTS);
   for (const limit of [3, 7, 5000]) {
     const whole = alignEvents(readAll(log.runs, "run-a", {}, limit));
     assert.deepEqual(callsOf(apartThenFilled(log.runs, "run-a", limit)), callsOf(whole), `pages of ${limit}`);
@@ -142,30 +146,31 @@ test("the apart read, each card then filled with its own calls' read, is today's
   log.runs.close();
 });
 
-test("a paused end, then a done end, with a call unended at each, and calls after the end: the same as today's", () => {
+test("a paused end, then a done end, with a call unended at each, and calls after the end: the same as today's", async () => {
   const log = logOf();
-  record(log, "run-p", [...EVENTS.slice(0, 6), started("a1", "p1"), { type: "run-end", status: "paused" }, ...call("a1", "p2"), started("a1", "p3")]);
+  await record(log, "run-p", [...EVENTS.slice(0, 6), started("a1", "p1"), { type: "run-end", status: "paused" }, ...call("a1", "p2"), started("a1", "p3")]);
   log.bus.publish("run:run-p", call("a1", "late")[0]);
   log.bus.publish("run:run-p", call("a1", "late")[1]);
+  await log.runs.settled();
   const whole = alignEvents(readAll(log.runs, "run-p", {}, 5000));
   assert.deepEqual(callsOf(apartThenFilled(log.runs, "run-p", 4)), callsOf(whole));
   log.runs.close();
 });
 
-test("read whole: a run still running, a run with a line too large among its calls; a run kept in memory alone, or read from its file after a restart, apart", () => {
+test("read whole: a run still running, a run with a line too large among its calls; a run kept in memory alone, or read from its file after a restart, apart", async () => {
   const log = logOf();
-  record(log, "run-live", EVENTS, null);
+  await record(log, "run-live", EVENTS, null);
   assert.ok(readAll(log.runs, "run-live", { calls: "apart" }, 5000).every((e) => e.callsApart === undefined), "running: whole");
   const big = [...EVENTS.slice(0, 6), ...call("a1", "huge", { preview: "x".repeat(300 * 1024) }), ...call("a1", "c1")];
-  record(log, "run-big", big);
+  await record(log, "run-big", big);
   const read = readAll(log.runs, "run-big", { calls: "apart" }, 5000);
   assert.deepEqual([read.length, read.some((e) => e.callsApart !== undefined)], [readAll(log.runs, "run-big", {}, 5000).length, false], "an envelope among its calls: whole");
-  log.runs.close();
+  await log.runs.close();
   // After a restart the run is its file alone.
   const again = createRunLog({ events: createEventBus(), dataDir: log.data, config: log.config });
   const fresh = logOf();
-  record(fresh, "run-a", EVENTS);
-  fresh.runs.close();
+  await record(fresh, "run-a", EVENTS);
+  await fresh.runs.close();
   const reopened = createRunLog({ events: createEventBus(), dataDir: fresh.data, config: fresh.config });
   assert.ok(readAll(reopened, "run-a", { calls: "apart" }, 5000).some((e) => e.callsApart === 5), "its file alone: apart");
   assert.deepEqual(callsOf(apartThenFilled(reopened, "run-a", 6)), callsOf(alignEvents(readAll(reopened, "run-a", {}, 5000))));
@@ -173,18 +178,18 @@ test("read whole: a run still running, a run with a line too large among its cal
   again.close();
   // A file whose run never ended — its process gone —, read after a restart: whole.
   const cut = logOf();
-  record(cut, "run-open", EVENTS, null);
-  cut.runs.close();
+  await record(cut, "run-open", EVENTS, null);
+  await cut.runs.close();
   const after = createRunLog({ events: createEventBus(), dataDir: cut.data, config: cut.config });
   assert.ok(readAll(after, "run-open", { calls: "apart" }, 5000).every((e) => e.callsApart === undefined), "a file not over: whole");
   after.close();
   // A run its ring holds, in memory alone: whole, running or ended — and one whose ring let go of its first events.
   const mem = logOf({ persist: false, maxPerRun: 100 });
-  record(mem, "run-going", EVENTS, null);
-  record(mem, "run-m", EVENTS);
+  await record(mem, "run-going", EVENTS, null);
+  await record(mem, "run-m", EVENTS);
   const filler = (/** @type {number} */ n, /** @type {number} */ from) => Array.from({ length: n }, (_, i) => ({ type: "notice", round: 1, text: `filler ${from + i}` }));
   // Its launch and calls among what the ring still holds, its first events let go of.
-  record(mem, "run-holed", [...filler(100, 0), ...EVENTS.slice(0, 3), ...call("a1", "c1"), ...call("a1", "c2"), ...filler(10, 100), { type: "tool-end", round: 1, id: "a1", name: "agent", ok: true, ms: 9, chars: 2, preview: "ok" }]);
+  await record(mem, "run-holed", [...filler(100, 0), ...EVENTS.slice(0, 3), ...call("a1", "c1"), ...call("a1", "c2"), ...filler(10, 100), { type: "tool-end", round: 1, id: "a1", name: "agent", ok: true, ms: 9, chars: 2, preview: "ok" }]);
   assert.ok(mem.runs.events("run-holed", { since: 0 })?.events.some((e) => e.type === "subagent-start"), "the ring holds its launch");
   for (const id of ["run-going", "run-m", "run-holed"]) {
     const apart = mem.runs.events(id, { since: 0, calls: "apart" });
@@ -197,19 +202,19 @@ test("read whole: a run still running, a run with a line too large among its cal
   mem.runs.close();
   // A run with no sub-agent, and one whose every call comes whole (pictures, no end): nothing to leave apart, whole.
   const none = logOf();
-  record(none, "run-none", [EVENTS[0], { type: "tool-start", round: 1, id: "r1", name: "read" }, { type: "tool-end", round: 1, id: "r1", name: "read", ok: true }]);
-  record(none, "run-kept", [...EVENTS.slice(0, 3), ...call("a1", "c3", { images: [{ ref: "pic", mediaType: "image/png" }] }), started("a1", "c4")]);
+  await record(none, "run-none", [EVENTS[0], { type: "tool-start", round: 1, id: "r1", name: "read" }, { type: "tool-end", round: 1, id: "r1", name: "read", ok: true }]);
+  await record(none, "run-kept", [...EVENTS.slice(0, 3), ...call("a1", "c3", { images: [{ ref: "pic", mediaType: "image/png" }] }), started("a1", "c4")]);
   for (const id of ["run-none", "run-kept"]) assert.deepEqual(none.runs.events(id, { since: 0, calls: "apart" }), none.runs.events(id, { since: 0 }), `${id}: whole`);
   none.runs.close();
   // A run whose file missed an event (one that would not write) keeps its ring after its end: whole.
   const missed = logOf();
-  record(missed, "run-missed", [...EVENTS.slice(0, 10), { type: "notice", round: 1, text: "unwritable", big: 1n }, ...EVENTS.slice(10)]);
+  await record(missed, "run-missed", [...EVENTS.slice(0, 10), { type: "notice", round: 1, text: "unwritable", big: 1n }, ...EVENTS.slice(10)]);
   assert.deepEqual(missed.runs.events("run-missed", { since: 0, calls: "apart" }), missed.runs.events("run-missed", { since: 0 }), "its file missed an event: whole");
   missed.runs.close();
   // A file that starts past its run's first event, read after a restart: whole.
   const trim = logOf();
-  record(trim, "run-trim", EVENTS);
-  trim.runs.close();
+  await record(trim, "run-trim", EVENTS);
+  await trim.runs.close();
   const file = join(trim.data, "runs", "run-trim.jsonl");
   writeFileSync(file, readFileSync(file, "utf8").split("\n").slice(2).join("\n"));
   const trimmed = createRunLog({ events: createEventBus(), dataDir: trim.data, config: trim.config });
@@ -218,16 +223,18 @@ test("read whole: a run still running, a run with a line too large among its cal
   trimmed.close();
 });
 
-test("a run on file heard after its end: its facts read again as the file grows — a call started after the end comes whole, and apart once it ends", () => {
+test("a run on file heard after its end: its facts read again as the file grows — a call started after the end comes whole, and apart once it ends", async () => {
   const log = logOf();
-  record(log, "run-g", EVENTS);
+  await record(log, "run-g", EVENTS);
   const countOf = () => readAll(log.runs, "run-g", { calls: "apart" }, 5000).find((e) => e.agentId === "sa_1")?.callsApart;
   const sent = (/** @type {string} */ id) => readAll(log.runs, "run-g", { calls: "apart" }, 5000).filter((e) => e.id === id).map((e) => e.type);
   assert.equal(countOf(), 5);
   const [start, end] = call("a1", "late");
   log.bus.publish("run:run-g", start);
+  await log.runs.settled();
   assert.deepEqual([countOf(), sent("late")], [6, ["subagent-tool-start"]], "started: whole, counted");
   log.bus.publish("run:run-g", end);
+  await log.runs.settled();
   assert.deepEqual([countOf(), sent("late")], [6, []], "ended: apart");
   assert.deepEqual(callsOf(apartThenFilled(log.runs, "run-g", 5000)), callsOf(alignEvents(readAll(log.runs, "run-g", {}, 5000))));
   log.runs.close();
@@ -235,7 +242,7 @@ test("a run on file heard after its end: its facts read again as the file grows 
 
 test("the route: calls=apart and calls=only with a launching call, as events() answers them; the stream whole", async () => {
   const log = logOf();
-  record(log, "run-r", EVENTS);
+  await record(log, "run-r", EVENTS);
   const call_ = createRouter(runRoutes(/** @type {any} */ ({ runs: log.runs, sseClients: new Set() })));
   /** @param {string} query */
   const ask = async (query) => {
@@ -255,9 +262,9 @@ test("the route: calls=apart and calls=only with a launching call, as events() a
   log.runs.close();
 });
 
-test("a fill under another alignment: its new records are its sub's alignment's, a record it held stays itself, and once filled it fills no more", () => {
+test("a fill under another alignment: its new records are its sub's alignment's, a record it held stays itself, and once filled it fills no more", async () => {
   const log = logOf();
-  record(log, "run-f", EVENTS);
+  await record(log, "run-f", EVENTS);
   const aligned = alignEvents(readAll(log.runs, "run-f", { calls: "apart" }, 5000));
   const sub = aligned.byRound.get(1).tools.get("a1").sub;
   const held = sub.tools.get("c3");
@@ -275,7 +282,7 @@ test("a fill under another alignment: its new records are its sub's alignment's,
 
 test("a card's read asks its launching call's calls, and takes them alone from a host that answers every event; a page that says the run let go of events fails it", async () => {
   const log = logOf();
-  record(log, "run-c", EVENTS);
+  await record(log, "run-c", EVENTS);
   /** @type {string[]} */
   const asked = [];
   /** A host of today's, or an older one that reads no `calls`. @param {boolean} older */
@@ -327,7 +334,7 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
 };
 const pageLog = logOf();
-record(pageLog, "run-page", EVENTS);
+await record(pageLog, "run-page", EVENTS);
 /** The run read as the page reads an ended turn's, or whole as it read it before. @param {boolean} apart */
 const alignedOf = (apart) => alignEvents(readAll(pageLog.runs, "run-page", apart ? { calls: "apart" } : {}, 5000));
 /** A launching call's own calls, as a card's read asks them. @param {number} round @param {any} parent */

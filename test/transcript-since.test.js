@@ -97,6 +97,7 @@ function chatWithRuns() {
   const sweepAway = async (ids) => {
     const files = ids.map((r) => join(runDir, "runs", `${r}.jsonl`));
     const ancient = (Date.now() - 3 * 86400_000) / 1000;
+    await runs.settled();
     for (const f of files) utimesSync(f, ancient, ancient);
     for (let i = 0; i < 100 && files.some((f) => existsSync(f)); i++) {
       await runs.sweep();

@@ -377,7 +377,7 @@ test("its card says the round its thread does: what its card reads is the event 
 // (fails before: yes — the review of s2e: a run here of a turn there that a crash left open stayed running for good)
 test("a run here of a turn there that the last stop left open is ended at the next start, as a sub-agent's of this machine's is", () => {
   const server = readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
-  assert.match(server, /for \(const o of await runs\.openOnDisk\("remote-subagent"\)\) runs\.closeOnDisk\(o\.id, \{ status: "aborted", summary: \{ error: LEFT_OPEN \} \}\);/);
+  assert.match(server, /for \(const o of await runs\.openOnDisk\("remote-subagent"\)\) await runs\.closeOnDisk\(o\.id, \{ status: "aborted", summary: \{ error: LEFT_OPEN \} \}\);/);
 });
 
 // (fails before: yes — the swarm's review of 11-10: a follow-up carried a changed mode to a Filament there that takes

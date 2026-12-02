@@ -2556,7 +2556,7 @@ const attachedTo = (compose, attached) => (!attached ? compose : /** @type {C} *
  *     subscribe?: (runId: string, fn: (evt: any) => void) => () => void,
  *     startRun?: (o: { id: string, kind?: string, title?: string | null, parentId?: string | null, meta?: any }) => any,
  *     endRun?: (runId: string, o?: { status?: string }) => any,
- *     closeOnDisk?: (runId: string, end: { status: string }) => boolean } | null,
+ *     closeOnDisk?: (runId: string, end: { status: string }) => Promise<boolean> } | null,
  *   liveWords?: import("../../services/live-words.js").LiveWords | null,
  *   context?: SubagentContext | null, call?: ReturnType<typeof createInternalCall> | null, now?: () => number,
  *   later?: (fn: () => void, ms: number) => void,
@@ -3027,7 +3027,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         stopCut(sa);
         // Its run here, left open by the stop that cut it, ends as its exchange did (`mirrorRun`).
         const shown = sa.exchanges.at(-1)?.mirror;
-        if (shown) runs?.closeOnDisk?.(shown, { status: "aborted" });
+        if (shown) void runs?.closeOnDisk?.(shown, { status: "aborted" });
         if (sa.work?.there) void (cutStops.get(sa.id) || Promise.resolve()).then(() => bringBack(sa)).then(() => changed(sa));
       }
       // A stop its turn there was owed before this start, kept with its thread, goes now: its turn may have run on there

@@ -58,7 +58,7 @@ test("a run's start and end are said at once; a turn's standing at most once a b
   done();
 });
 
-test("a sub-agent's run is said at its start and end alone; a run an earlier process left open, as its end is written", (t) => {
+test("a sub-agent's run is said at its start and end alone; a run an earlier process left open, as its end is written", async (t) => {
   mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const { bus, runs, said, done } = logged();
   runs.startRun({ id: "s1", kind: "subagent", title: "Helper", meta: { chain: "c2" } });
@@ -71,9 +71,9 @@ test("a sub-agent's run is said at its start and end alone; a run an earlier pro
   const first = logged({ persist: true });
   first.runs.startRun({ id: "t9", kind: "agent-turn", title: "Cut", meta: { chain: "c9" } });
   first.bus.publish("run:t9", { type: "round-start", round: 1 });
-  first.runs.close();
+  await first.runs.close();
   const next = logged({ persist: true, dir: first.dir });
-  assert.equal(next.runs.closeOnDisk("t9", { status: "aborted" }), true);
+  assert.equal(await next.runs.closeOnDisk("t9", { status: "aborted" }), true);
   assert.deepEqual(next.said.map((w) => [w.id, w.kind, w.chain, w.status]), [["t9", "agent-turn", "c9", "aborted"]]);
   next.done();
 });

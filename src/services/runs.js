@@ -14,8 +14,8 @@
 // a spinner until that chunk is loaded from disk"). A running run's ring is capped by the size of its events as well
 // as their count, and an ended run keeps none once its file holds them all; older events are read from the file a
 // page at a time, found by an index of where its lines start, never by parsing it whole and keeping the parse.
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
-import { open, readdir, stat } from "node:fs/promises";
+import { close as closeFd, closeSync, existsSync, fstat, mkdirSync, open as openFd, openSync, read as readFd, readdirSync, readFileSync, readSync, rmSync, statSync, write as writeFd } from "node:fs";
+import { mkdir, open, readdir, stat, writeFile } from "node:fs/promises";
 import { fewAtOnce } from "../core/at-once.js";
 import { redactSecrets } from "../core/redact.js";
 import { createRunImages } from "./run-images.js";
@@ -177,7 +177,8 @@ import { join } from "node:path";
  * @property {(args: { id: string, kind?: string, title?: string | null, parentId?: string | null, meta?: any, brief?: any }) => RunMeta} startRun
  * @property {(runId: string, end?: { status?: string, summary?: any }) => RunMeta | null} endRun
  * @property {(kind: string) => Promise<OpenRun[]>} openOnDisk  runs of that kind an earlier process left open (no run-end)
- * @property {(runId: string, end: { status: string, summary?: any }) => boolean} closeOnDisk  such a run's end, written
+ * @property {(runId: string, end: { status: string, summary?: any }) => Promise<boolean>} closeOnDisk  such a run's end,
+ *   written: → whether it reached the file
  * @property {(runId: string) => RunMeta | null} getRun
  * @property {(chainId: string) => RunMeta[]} runningIn  the turns running in a session now, as their runs name it
  * @property {(runId: string) => RunEvent[]} waitingAsks  the asks a running turn's chat lists that wait still, each its `ask` event
@@ -220,7 +221,11 @@ import { join } from "node:path";
  * @property {() => Promise<number>} sweep  the run files past their retention removed, then the pictures beside them: how
  *   many run files went
  * @property {() => RunLogMemory} memory  what the log holds in memory now
- * @property {() => void} close
+ * @property {() => Promise<void>} settled  → once the run files stand as the log has asked so far: every line and body
+ *   asked for written (or failed), and the start's sweep and one under way ended — what a reader of the files
+ *   themselves waits on (the log's own readers never wait: what its files do not hold yet, it holds)
+ * @property {() => Promise<void>} close  → once every run's file is let go of, what was asked of it written first: the
+ *   server's stop waits for it
  */
 /**
  * @typedef {object} RunLogMemory  what the run log holds in memory: what its readers do not find on disk alone
@@ -228,7 +233,8 @@ import { join } from "node:path";
  * @property {number} events  the events their rings keep
  * @property {number} chars  those events' JSON, in characters, where a file holds them too (a run kept in memory alone
  *   is not measured)
- * @property {number} asSent  the events kept as published beside a file that holds them otherwise (a key redacted)
+ * @property {number} waiting  the events their run files' writers have yet to land: a disk that does not answer holds
+ *   them, and the ring keeps every one
  * @property {number} indexes  the run files it keeps an index of
  */
 
@@ -412,6 +418,11 @@ function waitingOf(entry, id) {
 
 const MAX_LINE_BYTES = 256 * 1024;
 const MAX_APPEND_FAILURES = 3;
+/**
+ * How long a run's file may take no write while its events wait for it in memory before the log says so, once: a disk
+ * that never answers holds every event since in the ring, and the person, or a later look at memory.log, reads why.
+ */
+const WRITE_WAIT_MS = 30_000;
 /** How many run files the log keeps an index of (`FileIndex`): a few numbers each, where a parse kept every event. */
 const INDEX_RUNS = 256;
 /** How many events apart a file's index marks where a line starts: a page from any number reads at most this many
@@ -445,6 +456,32 @@ const callOf = (key, e) => `${key}\n${JSON.stringify(e.id ?? null)}`;
  */
 /** How many run files the sweep reads the times of at once, and decides on between two turns of the event loop. */
 const SWEEP_BATCH = 64;
+
+/**
+ * @typedef {object} RunDisk  the disk as the run files' writer reaches it, off the server's thread: node:fs's own calls,
+ *   promised, a file held by its number (a FileHandle a log dropped unclosed still held would be closed by the
+ *   collector, which Node deprecates)
+ * @property {(path: string, flags: string) => Promise<number>} open
+ * @property {(fd: number) => Promise<{ size: number, mtimeMs: number }>} fstat
+ * @property {(fd: number, buf: Buffer, at: number, length: number, position: number) => Promise<number>} read  → bytes read
+ * @property {(fd: number, buf: Buffer, at: number, length: number) => Promise<number>} write  at the file's end (it is
+ *   opened to append) → bytes written
+ * @property {(fd: number) => Promise<void>} close
+ * @property {(path: string) => Promise<{ size: number, mtimeMs: number }>} stat
+ * @property {(path: string) => Promise<unknown>} mkdir  with the folders above it
+ * @property {(path: string, text: string) => Promise<void>} writeFile
+ */
+/** The disk a run log writes through unless it is handed another. @type {RunDisk} */
+export const RUN_DISK = {
+  open: (path, flags) => new Promise((ok, no) => openFd(path, flags, (e, fd) => (e ? no(e) : ok(fd)))),
+  fstat: (fd) => new Promise((ok, no) => fstat(fd, (e, st) => (e ? no(e) : ok(st)))),
+  read: (fd, buf, at, length, position) => new Promise((ok, no) => readFd(fd, buf, at, length, position, (e, got) => (e ? no(e) : ok(got)))),
+  write: (fd, buf, at, length) => new Promise((ok, no) => writeFd(fd, buf, at, length, null, (e, put) => (e ? no(e) : ok(put)))),
+  close: (fd) => new Promise((ok, no) => closeFd(fd, (e) => (e ? no(e) : ok()))),
+  stat: (path) => stat(path),
+  mkdir: (path) => mkdir(path, { recursive: true }),
+  writeFile: (path, text) => writeFile(path, text),
+};
 
 /** The index of the first event numbered past `n`, in a list in number order. @param {RunEvent[]} list @param {number} n */
 const afterNumber = (list, n) => {
@@ -588,17 +625,18 @@ export function runRetentionDays(cfg) {
 
 /**
  * @param {{ events: EventBus, dataDir: string, config: () => any, log?: (level: string, msg: string) => void, ops?: any, now?: () => number,
- *   sweepAfter?: Promise<unknown>, settles?: readonly string[] }} args
+ *   sweepAfter?: Promise<unknown>, settles?: readonly string[], disk?: RunDisk }} args
  *   `config` is the live getter (knobs are read per call, so a save applies without a restart); `ops` records the
  *   run-start / run-end operations (kind `run`, counts only) when given. `events` hears each run's events, and the feed
  *   each run's move (`runs`: `run-moved`, `sayMoved`). `sweepAfter`: every sweep waits for it — the
  *   server's start hands in the end of what it settles of the runs an earlier process left open (`openOnDisk`), so no
  *   file is removed before it is read — true where that start went over every one of them. `settles`: the kinds of run
  *   that start settles; past its retention, the file of such a run left open — its last line no run-end — goes only
- *   once `sweepAfter` said true: until a start has gone over it, its log may be the one record of its work.
+ *   once `sweepAfter` said true: until a start has gone over it, its log may be the one record of its work. `disk`: what
+ *   writes the run files (node:fs unless said: a test holds a write there).
  * @returns {RunLog}
  */
-export function createRunLog({ events, dataDir, config, log = () => {}, ops = null, now = Date.now, sweepAfter = Promise.resolve(), settles = [] }) {
+export function createRunLog({ events, dataDir, config, log = () => {}, ops = null, now = Date.now, sweepAfter = Promise.resolve(), settles = [], disk = RUN_DISK }) {
   const dir = join(dataDir, "runs");
   const knobs = () => {
     const k = config()?.observability?.runEvents || {};
@@ -611,7 +649,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       imagesMaxMB: Number.isFinite(Number(k.imagesMaxMB)) ? Math.max(0, Number(k.imagesMaxMB)) : 500,
     };
   };
-  /** @type {Map<string, { meta: RunMeta, announced: boolean, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, asSent: Map<number, { evt: RunEvent, size: number }>, asSentChars: number, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, fd: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, asides: SteerAsides | null }>} */
+  /**
+   * What a run's meta keeps of its own words — its title, its end's summary — as its file says them, which is how every
+   * reader gets them: a key redacted where its events persist (`record`). @template T @param {T} v @returns {T}
+   */
+  const asFiled = (v) => (v != null && knobs().persist ? redactSecrets(v) : v);
+  /** @type {Map<string, { meta: RunMeta, announced: boolean, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, written: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, asides: SteerAsides | null }>} */
   const runs = new Map();
   /** @param {string} id */
   const fileOf = (id) => join(dir, `${id}.jsonl`);
@@ -692,14 +735,18 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     timer.unref?.();
     movedSoon.set(id, timer);
   };
-  /** A run let go of from memory: read from its file from then on, and listed from the index, by its file's time. @param {any} entry */
+  /**
+   * A run let go of from memory: read from its file from then on, and listed from the index of the run files, by the
+   * file's time its writer read as it last let go of the file (`writeLines`, `letGoNow`). @param {any} entry
+   */
   const leaveMemory = (entry) => {
     runs.delete(entry.meta.id);
-    letGoOfFile(entry);
-    if (files.has(entry.meta.id)) noteFile(entry.meta.id);
   };
-  // Runs are bounded in memory. Ended runs leave first, oldest first; a running run is never evicted (its producer
-  // is still writing). What leaves memory stays on disk until the sweep, so `events()` can still answer from the file.
+  // Runs are bounded in memory. Ended runs leave first, oldest first; a running run is never evicted (its producer is
+  // still writing). One whose writes wait still (`writers`) keeps its place, and those ended after it wait with it,
+  // until its writer is done (`pumpFile`): its ring holds what its file does not yet, and an entry made anew from the
+  // file would number from where the file stops. What leaves memory stays on disk until the sweep, so `events()` can
+  // still answer from the file.
   const evict = () => {
     const { keepRuns } = knobs();
     if (runs.size <= keepRuns) return;
@@ -707,7 +754,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       .filter((r) => r.meta.endedAt != null && !r.subscribers.size)
       .sort((a, b) => (a.meta.endedAt || 0) - (b.meta.endedAt || 0));
     for (const r of ended) {
-      if (runs.size <= keepRuns) break;
+      if (runs.size <= keepRuns || writers.has(r.meta.id)) break;
       leaveMemory(r);
     }
   };
@@ -737,23 +784,15 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // Each ring event's JSON, in characters (0 where it was not serialised: persistence off), and their sum.
       sizes: /** @type {number[]} */ ([]),
       ringChars: 0,
-      // An ended run whose file holds every event keeps no ring (`endRun`), until it starts again.
+      // An ended run keeps in its ring only what its file does not hold yet (`endRun`, `trimRing`), until it starts again.
       ringGone: false,
       // An event did not reach the file (persistence off, an append that failed): the ring is then the one copy of what
       // it holds, kept by count alone, and kept past the run's end.
       fileGap: false,
-      /**
-       * The events the file holds otherwise than they were published, by number — a key redacted out of the line, a
-       * body that could not be kept beside it — read from here in place of the file's while the run runs, the newest up
-       * to `ringMB` of JSON (`asSentChars`): an older one, and any once the run has ended, reads as its file holds it.
-       * @type {Map<number, { evt: RunEvent, size: number }>}
-       */
-      asSent: new Map(),
-      asSentChars: 0,
       subscribers: new Set(),
       fileBroken: 0,
-      // The run's file, held open while it runs (`append`): -1 when it is not.
-      fd: -1,
+      // The newest event its file holds, as its writer wrote it (`writeLines`): lines land in number order.
+      written: 0,
       // Whether its run's end is recorded — here, or in the file it was made from: what comes after it says so (`afterEnd`).
       ended: false,
       queue: /** @type {SteerMessage[]} */ ([]),
@@ -794,53 +833,228 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       // then read from its file, as an ended run is (`ringGone`).
       entry.ended = onDisk.ended;
       entry.ringGone = onDisk.ended;
+      entry.written = onDisk.lastN;
     }
     runs.set(id, entry);
     evict();
     return entry;
   };
-  // A running run holds its file open: one open for its life, a write per event, the close at its end. Its events come
+  // A run's file is written off the server's thread, by its writer (`writers`): on the thread, an open, a close, or a
+  // body of half a megabyte on a busy disk held every stream, hook and timer of every chat while it lasted. A writer
+  // takes its run's lines one at a time in the order they were recorded, so the file's order is the number order, and
+  // the lines recorded while a write is under way go out together in the next. A line is indexed (`noteEvent`) once its
+  // bytes are on disk, at the offset the writer knows the file to end at, so no reader is handed a line, or a body
+  // beside the file, that is not there: until then the event is read from the ring, which lets go of none its file does
+  // not hold yet (`trimRing`), and its body from what waits to be written (`bodiesDue`). A body is written before the
+  // line that names it: a process that dies between them leaves a body no line names, never a line that names no body,
+  // and one that dies mid-write leaves a last line cut short, which a read passes over and the next write starts a line
+  // after.
+  //
+  // A running run's writer holds its file open: one open for its life, the let-go at its end (`letGo`). Its events come
   // as fast as a command prints or a sub-agent writes (a sub-agent's tool events land on its own run and its parent's),
   // and an open and a close for each would cost more than its write. A run that is not running — ended, or with events
   // before its start — appends with an open and a close of its own: an event after the end (a background sub-agent
   // reporting into its parent's run) is rare, and nothing holds a file its run will not write again. The file is opened
   // with Node's default sharing, so a reader, the sweep or a delete is never locked out of it on Windows.
-  /** @param {any} entry @param {Buffer} buf @returns {boolean} whether it went through the file the run holds open */
-  const append = (entry, buf) => {
-    if (entry.fd < 0 && entry.meta.endedAt == null && entry.meta.kind !== "unknown") {
-      // What the file holds already (a producer that reuses an id) is indexed as the run takes it, and from here each
-      // line as it is written (`record`): a running run's file is not read again to find a page of it.
-      const idx = indexOf(entry.meta.id) || emptyIndex();
-      entry.fd = openSync(fileOf(entry.meta.id), "a");
-      idx.held = true;
-      keepIndex(entry.meta.id, idx);
+  /**
+   * @typedef {object} FileLine  an event on its way to its run's file
+   * @property {any} entry  its run's entry
+   * @property {RunEvent} evt  the event as its readers get it: as its line says it, a key redacted (`record`)
+   * @property {string} text  its line, redacted — for an event too large for a line (`big`), the body kept beside the file
+   * @property {{ envelope: any, stub: RunEvent } | null} big  an event whose body goes beside the file first: its line is
+   *   `stub`, which names the body, once the body is there — `envelope`, its size alone, where it could not be kept
+   * @property {boolean} hold  its run runs: a file opened for it is held open until its let-go
+   */
+  /** @typedef {FileLine | { letGo: true }} FileJob */
+  /**
+   * @typedef {object} RunWriter  a run file's writer
+   * @property {FileJob[]} jobs  what waits for the file, in order
+   * @property {number} writing  the lines of the write under way
+   * @property {number} fd  the file it holds open while its run runs; -1 when it holds none
+   * @property {number} size  the held file's size, as its writes land
+   * @property {Promise<void> | null} pump  its jobs under way, until none waits
+   * @property {number} since  when its jobs last moved: its pump began, or a write of it ended
+   * @property {boolean} said  that its file took no write for WRITE_WAIT_MS is said, once
+   */
+  /** Each run file's writer, by run id, while it has jobs waiting or holds the file open. @type {Map<string, RunWriter>} */
+  const writers = new Map();
+  /** The bodies waiting to be written beside their run's file, by path: what a read puts back meanwhile. @type {Map<string, string>} */
+  const bodiesDue = new Map();
+  /** @param {FileJob} job @returns {job is FileLine} */
+  const isLine = (job) => !("letGo" in job);
+  /** A line with no body to write before it. @param {FileJob | undefined} job */
+  const plainLine = (job) => !!job && isLine(job) && !job.big;
+  /** The events a writer has yet to land on its file. @param {RunWriter} w */
+  const unwrittenOf = (w) => w.writing + w.jobs.filter(isLine).length;
+  /**
+   * A job for a run's file, done after those asked before it. One that finds the file has taken no write for
+   * WRITE_WAIT_MS says so, once a writer: what grows memory then is an event like it, so it is said as one comes.
+   * @param {string} id @param {FileJob} job
+   */
+  const toFile = (id, job) => {
+    let w = writers.get(id);
+    if (!w) writers.set(id, (w = { jobs: [], writing: 0, fd: -1, size: 0, pump: null, since: 0, said: false }));
+    w.jobs.push(job);
+    const at = w;
+    if (at.pump) {
+      const waited = now() - at.since;
+      if (!at.said && waited >= WRITE_WAIT_MS) {
+        at.said = true;
+        log("warn", `run log: ${id}'s file has taken no write for ${Math.round(waited / 1000)} s: the disk does not answer, and ${unwrittenOf(at)} of the run's events wait for it in memory`);
+      }
+      return;
     }
-    if (entry.fd < 0) {
-      appendFileSync(fileOf(entry.meta.id), buf);
-      return false;
-    }
-    for (let at = 0; at < buf.length; ) at += writeSync(entry.fd, buf, at, buf.length - at);
-    return true;
+    // Begun once what the thread records now is queued: the lines of one stretch of it go in one write.
+    at.since = now();
+    at.pump = Promise.resolve().then(() => pumpFile(id, at));
   };
-  /** The run's file let go of: at its end, as it leaves memory, after a failed write, at shutdown. @param {any} entry */
-  const letGoOfFile = (entry) => {
-    if (entry.fd < 0) return;
-    const fd = entry.fd;
-    entry.fd = -1;
+  /** The run's file let go of once what was asked of it before is written: at its end, at shutdown. @param {string} id */
+  const letGo = (id) => {
+    if (writers.has(id)) toFile(id, { letGo: true });
+  };
+  /** → once what was asked of the run's file so far is written, or failed. @param {string} id */
+  const writtenOf = (id) => writers.get(id)?.pump ?? Promise.resolve();
+  /** A writer's jobs, in order, until none waits: each its own failure's. @param {string} id @param {RunWriter} w */
+  const pumpFile = async (id, w) => {
+    while (w.jobs.length) {
+      const head = /** @type {FileJob} */ (w.jobs.shift());
+      try {
+        if (!isLine(head)) await letGoNow(id, w);
+        else {
+          // The line at the head and the plain lines after it go in one write; a line whose body goes first begins its own.
+          const lines = [head];
+          while (plainLine(w.jobs[0])) lines.push(/** @type {FileLine} */ (w.jobs.shift()));
+          w.writing = lines.length;
+          await writeLines(id, w, lines);
+        }
+      } catch (/** @type {any} */ e) {
+        log("warn", `run log: ${id}'s file could not be written (${e.message})`);
+      }
+      w.writing = 0;
+      w.since = now();
+    }
+    w.pump = null;
+    if (w.fd < 0 && writers.get(id) === w) writers.delete(id);
+    // A run that ended may leave memory, now that its file holds it.
+    evict();
+  };
+  /**
+   * Lines of one run written to its file in one write — after the body the first names, where it has one — and indexed
+   * as they landed. A write that fails is not the turn's problem: the ring keeps what did not reach the file
+   * (`fileGap`), and three in a row leave the run in memory only (a disk that is full does not recover per event); one
+   * that recovers is written again from the next lines on, through a file opened afresh and indexed afresh (a write that
+   * failed half way left a torn line).
+   * @param {string} id @param {RunWriter} w @param {FileLine[]} lines
+   */
+  const writeLines = async (id, w, lines) => {
+    const [first] = lines;
+    const { entry } = first;
+    /** The first line's event as its line says it, where that is its envelope. @type {any} */
+    let enveloped;
+    if (first.big) {
+      const kept = await keepBody(id, first.evt.n, first.text);
+      enveloped = kept ? first.big.stub : first.big.envelope;
+      bodiesDue.delete(bodyOf(id, first.evt.n));
+      if (!kept) bodyLost(first);
+    }
+    // The file these lines go through: the one the writer holds, or one opened for them — held from here where their
+    // run runs, else closed once they are written. -1 once it is let go of.
+    let fd = w.fd;
     try {
-      closeSync(fd);
-    } catch {}
-    // Its index was kept by its appends; from here a read checks it against the file's size and time, taken now.
-    const id = entry.meta.id;
+      let lead = "";
+      if (fd < 0) {
+        fd = await disk.open(fileOf(id), "a+");
+        const st = await disk.fstat(fd);
+        // A file a process that died mid-write left ending in half a line: the first line starts one of its own. Glued to
+        // the half line, the run's end the next start writes read as no end, and the start after found the run open again.
+        const last = Buffer.alloc(1);
+        if (st.size && (await disk.read(fd, last, 0, 1, st.size - 1)) === 1 && last[0] !== 10) lead = "\n";
+        w.size = st.size;
+        if (lines.some((l) => l.hold)) {
+          // What the file holds already (a producer that reuses an id) is indexed as the run takes it — by the index a
+          // read made of the file as it stands, where there is one —, and from here each line as it lands: a running
+          // run's file is not read again to find a page of it.
+          const known = indexes.get(id);
+          const idx = !st.size ? emptyIndex() : known && known.size === st.size && known.mtimeMs === st.mtimeMs ? known : indexOf(id) || emptyIndex();
+          idx.held = true;
+          keepIndex(id, idx);
+          w.fd = fd;
+        }
+      }
+      const bufs = lines.map((l, i) => Buffer.from(`${i ? "" : lead}${i || !enveloped ? l.text : JSON.stringify(enveloped)}\n`, "utf8"));
+      const buf = bufs.length > 1 ? Buffer.concat(bufs) : bufs[0];
+      for (let at = 0; at < buf.length; ) at += await disk.write(fd, buf, at, buf.length - at);
+      // A file the writer holds is written by it alone, in whole lines, so its index takes each line as a fresh read
+      // would, where it starts. Any other append is the next read's: the file has grown, and its new lines are indexed
+      // then.
+      let idx = w.fd === fd ? indexes.get(id) : undefined;
+      let at = w.size;
+      for (const [i, l] of lines.entries()) {
+        if (idx?.held && idx.size !== at) {
+          indexes.delete(id);
+          idx = undefined;
+        } else if (idx?.held) {
+          noteEvent(idx, l.evt, at + (i ? 0 : lead.length), i ? undefined : enveloped);
+          idx.size = idx.bytes = at + bufs[i].length;
+        }
+        at += bufs[i].length;
+        entry.written = l.evt.n;
+      }
+      w.size = at;
+      entry.meta.persisted = true;
+      entry.fileBroken = 0;
+      if (w.fd === fd) files.set(id, { size: at, mtimeMs: files.get(id)?.mtimeMs || 0 });
+      else {
+        const once = fd;
+        fd = -1;
+        await disk.close(once).catch(() => {});
+        // Listed by its time once its run leaves memory: read now.
+        await noteFileNow(id);
+      }
+    } catch (/** @type {any} */ e) {
+      if (fd >= 0) {
+        if (w.fd === fd) w.fd = -1;
+        await disk.close(fd).catch(() => {});
+      }
+      indexes.delete(id);
+      entry.fileGap = true;
+      entry.fileBroken++;
+      if (entry.fileBroken === MAX_APPEND_FAILURES) {
+        log("warn", `run log: ${id} could not be appended (${e.message}); this run stays in memory only`);
+        // What waits for the file goes no further: the ring keeps it, a body it would have kept whole, as it is read.
+        for (const j of w.jobs) if (isLine(j) && j.big) bodyLost(j);
+        w.jobs = w.jobs.filter((j) => !isLine(j));
+      }
+    }
+    trimRing(entry, knobs());
+  };
+  /**
+   * The file a writer holds let go of: closed, and its index, kept by the writes, from here a read's — checked against
+   * the file's size and time, read now. Until then a read goes by the index the writes kept.
+   * @param {string} id @param {RunWriter} w
+   */
+  const letGoNow = async (id, w) => {
+    if (w.fd < 0) return;
+    const fd = w.fd;
+    w.fd = -1;
+    await disk.close(fd).catch(() => {});
+    const st = await noteFileNow(id);
     const idx = indexes.get(id);
     if (!idx?.held) return;
     idx.held = false;
+    if (st && st.size === idx.size) idx.mtimeMs = st.mtimeMs;
+    else indexes.delete(id);
+  };
+  /** The file's size and time as the disk has them now, read off the thread, as `noteFile` reads them. @param {string} id */
+  const noteFileNow = async (id) => {
     try {
-      const st = statSync(fileOf(id));
-      if (st.size === idx.size) idx.mtimeMs = st.mtimeMs;
-      else indexes.delete(id);
-    } catch {
-      indexes.delete(id);
+      const st = await disk.stat(fileOf(id));
+      files.set(id, { size: st.size, mtimeMs: st.mtimeMs });
+      return st;
+    } catch (/** @type {any} */ e) {
+      if (e?.code === "ENOENT") files.delete(id);
+      else files.set(id, { size: 0, mtimeMs: 0, unread: true });
+      return null;
     }
   };
   /** The oldest `k` events let go of from a run's ring. @param {any} entry @param {number} k */
@@ -851,13 +1065,53 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     entry.sizes.splice(0, k);
     entry.meta.firstAvailable = entry.ring[0]?.n ?? 0;
   };
-  // One event onto the run: numbered, appended, ringed, delivered. The append is synchronous so the file order is the
-  // number order (two async appends to one path may land out of order). The event is serialised once: its JSON goes
-  // to the file, redacted, and as published to every viewer that writes it to a client while it is delivered
-  // (`eventJson`). The ring keeps the run's newest events in memory: by count (`maxPerRun`), and, where the file holds
-  // every event so what leaves the ring is read from there, by the size of their JSON too (`ringMB`), never fewer than
-  // the newest `RING_FLOOR`. An event whose body is kept beside the file is held as its envelope (`stubs`), the body read
-  // back when the event is: a task graph's snapshot runs to half a megabyte, 28 of them in one run's first 200 events.
+  /**
+   * A run's ring held to its bounds, never letting go of an event its file does not hold yet (`written`): by count
+   * (`maxPerRun`), and where the file holds every event so what leaves the ring is read from there, by the size of their
+   * JSON too (`ringMB`) — at the count's cap as below it: a run whose first `maxPerRun` events were small held its next
+   * `maxPerRun` whatever their size —, never under the newest `RING_FLOOR`. An ended run whose file holds it keeps none
+   * (`ringGone`); a run whose file missed events (`fileGap`) keeps its ring by count alone, the one copy of what it
+   * holds. Held so as each event is ringed, and as the file takes events.
+   * @param {any} entry @param {{ maxPerRun: number, ringMB: number }} k
+   */
+  const trimRing = (entry, { maxPerRun, ringMB }) => {
+    // How many at the ring's head it may let go of.
+    const onFile = () => (entry.fileGap ? entry.ring.length : afterNumber(entry.ring, entry.written));
+    if (entry.ringGone && !entry.fileGap) return dropOldest(entry, onFile());
+    if (entry.ring.length > maxPerRun) dropOldest(entry, Math.min(entry.ring.length - maxPerRun, onFile()));
+    if (entry.fileGap || entry.ringChars <= ringMB * 1e6) return;
+    // Down to three quarters of the cap at once, never under the floor: a run past its cap lets a stretch go, not an
+    // event at each event. An event too large for a line whose body could not be kept counts toward no floor.
+    const room = onFile();
+    let k = 0;
+    for (let chars = entry.ringChars; k < room && chars > ringMB * 75e4 && (entry.ring.length - k > RING_FLOOR || entry.sizes[k] > MAX_LINE_BYTES); k++) chars -= entry.sizes[k];
+    dropOldest(entry, k);
+  };
+  /**
+   * An event whose body was not kept beside its file: its line says its size alone, so its ring holds it whole, as its
+   * readers get it, while it keeps it — as one whose body failed always was. @param {FileLine} l
+   */
+  const bodyLost = (l) => {
+    const { entry, evt } = l;
+    const stub = l.big?.stub;
+    bodiesDue.delete(bodyOf(entry.meta.id, evt.n));
+    if (stub) stubs.delete(stub);
+    const i = afterNumber(entry.ring, evt.n - 1);
+    if (entry.ring[i] === stub) {
+      entry.ringChars += l.text.length - entry.sizes[i];
+      entry.ring[i] = evt;
+      entry.sizes[i] = l.text.length;
+    }
+  };
+  // One event onto the run: numbered, handed to its file's writer, ringed, delivered. The writer writes a run's lines in
+  // the order they are handed to it, so the file order is the number order. The event is serialised once: its JSON goes
+  // to the file, and to every viewer that writes it to a client while it is delivered (`eventJson`). Where the run's
+  // events persist, that JSON is redacted, and so is the event every reader gets from here — the ring, a page, a viewer
+  // — as its file holds it: readers are other agents too (a lead its worker's run, a session its cut turn's), and none
+  // is handed what redaction takes out, before the file has the line or after. The ring keeps the run's newest events
+  // in memory, and every one its file does not hold yet (`trimRing`). An event whose body is kept beside the file is
+  // held as its envelope (`stubs`), the body read back when the event is: a task graph's snapshot runs to half a
+  // megabyte, 28 of them in one run's first 200 events.
   const record = (entry, /** @type {any} */ payload, seq) => {
     const { maxPerRun, persist, ringMB } = knobs();
     const n = entry.meta.events + 1;
@@ -870,101 +1124,56 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       entry.ringGone = false;
     } else if (evt.type === "run-end") entry.ended = true;
     else if (entry.ended) evt.afterEnd = true;
-    /** @type {string | null} */
-    let json = null;
     let filed = false;
     /** @type {RunEvent | null} */
     let stub = null;
-    if (persist && entry.fileBroken < MAX_APPEND_FAILURES && ensureDir()) {
-      const id = entry.meta.id;
+    // The event as every reader gets it from here (the ring, a page, a viewer, a waiting ask), and its JSON: where the
+    // run's events persist, as its file holds it, from the moment it is recorded, whether the file takes it or not.
+    /** @type {RunEvent} */
+    let told = evt;
+    /** @type {string | null} */
+    let toldJson = null;
+    if (persist) {
       try {
         // The file is durable like ops.jsonl, so the same redaction pass runs before the append: an upstream error
-        // body that echoed a key (a tool's error) must not outlive the turn on disk. The live view keeps the bytes as
-        // published: the ring, and past it `asSent`.
-        json = JSON.stringify(evt);
+        // body that echoed a key (a tool's error) must not outlive the turn on disk, nor reach a reader meanwhile.
+        const json = JSON.stringify(evt);
         const redacted = redactSecrets(json);
-        let line = redacted;
-        let verbatim = redacted === json;
-        /** The line's event where the line is its envelope. @type {any} */
-        let enveloped;
-        // A payload this large is a body, not an event: it is kept whole in a file of its own beside the run's
-        // (`bodies/<id>/<n>.json`), and its line is an envelope that names it, so the numbering stays intact and a read
-        // puts the body back. Where it cannot be kept, the envelope says only its size.
-        const bytes = Buffer.byteLength(line, "utf8");
-        if (bytes > MAX_LINE_BYTES) {
-          const kept = keepBody(id, n, redacted);
-          if (!kept) verbatim = false;
-          // Its call's id and tool's name ride on it: a reader of what a turn does now reads those of an envelope.
-          const { id: callId, name } = /** @type {any} */ (evt);
-          const envelope = { n, seq, ts: evt.ts, runId: evt.runId, type: evt.type, ...(evt.afterEnd ? { afterEnd: true } : {}), ...(typeof callId === "string" && callId.length < 200 ? { id: callId } : {}), ...(typeof name === "string" && name.length < 200 ? { name } : {}), truncated: bytes, ...(kept ? { body: true } : {}) };
-          line = JSON.stringify(envelope);
-          enveloped = envelope;
-          if (kept) stubs.add((stub = /** @type {RunEvent} */ (envelope)));
-        }
-        // A file this process does not hold whose last line a process that died left half written (its index reads to
-        // its last whole line): the event starts a line of its own. Glued to the half line, the run's end the next start
-        // writes read as no end, and the start after found the run open again.
-        const lead = entry.fd < 0 && tornTail(id) ? "\n" : "";
-        const buf = Buffer.from(lead + line + "\n", "utf8");
-        const at = files.get(id)?.size || 0;
-        const held = append(entry, buf);
-        entry.meta.persisted = true;
-        entry.fileBroken = 0;
-        filed = true;
-        if (!verbatim && !entry.ringGone) {
-          entry.asSent.set(n, { evt, size: json.length });
-          entry.asSentChars += json.length;
-          for (const [k, was] of entry.asSent) {
-            if (entry.asSentChars <= ringMB * 1e6 || k === n) break;
-            entry.asSent.delete(k);
-            entry.asSentChars -= was.size;
+        if (redacted !== json) told = JSON.parse(redacted);
+        toldJson = redacted;
+        if (entry.fileBroken < MAX_APPEND_FAILURES && ensureDir()) {
+          const id = entry.meta.id;
+          /** @type {FileLine["big"]} */
+          let big = null;
+          // A payload this large is a body, not an event: it is kept whole in a file of its own beside the run's
+          // (`bodies/<id>/<n>.json`), and its line is an envelope that names it, so the numbering stays intact and a
+          // read puts the body back. Where it cannot be kept, the envelope says only its size (`bodyLost`).
+          const bytes = Buffer.byteLength(redacted, "utf8");
+          if (bytes > MAX_LINE_BYTES) {
+            // Its call's id and tool's name ride on it: a reader of what a turn does now reads those of an envelope.
+            const { id: callId, name } = /** @type {any} */ (told);
+            const envelope = { n, seq, ts: evt.ts, runId: evt.runId, type: evt.type, ...(evt.afterEnd ? { afterEnd: true } : {}), ...(typeof callId === "string" && callId.length < 200 ? { id: callId } : {}), ...(typeof name === "string" && name.length < 200 ? { name } : {}), truncated: bytes };
+            stubs.add((stub = /** @type {RunEvent} */ ({ ...envelope, body: true })));
+            bodiesDue.set(bodyOf(id, n), redacted);
+            big = { envelope, stub };
           }
-        }
-        const known = files.get(id);
-        files.set(id, { size: (known?.size || 0) + buf.length, mtimeMs: known?.mtimeMs || 0 });
-        // A run already out of memory (evicted as it was made) is listed by its file's time: read it now.
-        if (runs.get(id) !== entry) noteFile(id);
-        // A file the run holds open is written by this log alone, in whole lines, so its index takes each line as a
-        // fresh read would: a long run's file is not read again to find a page of it, and once the run lets go of it
-        // the next read indexes only what came after. Any other append is the next read's: the file has grown, and its
-        // new lines are indexed then.
-        const idx = held ? indexes.get(id) : undefined;
-        if (idx?.held && idx.size !== at) indexes.delete(id);
-        else if (idx?.held) {
-          noteEvent(idx, verbatim || (evt.type !== "run-start" && evt.type !== "run-end") ? evt : JSON.parse(redacted), at + lead.length, enveloped);
-          idx.size = idx.bytes = at + buf.length;
+          toFile(id, { entry, evt: told, text: redacted, big, hold: entry.meta.endedAt == null && entry.meta.kind !== "unknown" });
+          filed = true;
         }
       } catch (/** @type {any} */ e) {
-        // A failed append is not the turn's problem. Three in a row and the run stays in memory only (a disk that is
-        // full does not recover per event); one that recovers is written again from the next event on, through a file
-        // opened afresh, and indexed afresh (a write that failed half way left a torn line).
-        letGoOfFile(entry);
-        indexes.delete(id);
+        // An event that would not make a line (its payload would not serialise) counts as an append that failed.
         entry.fileBroken++;
         if (entry.fileBroken === MAX_APPEND_FAILURES)
           log("warn", `run log: ${entry.meta.id} could not be appended (${e.message}); this run stays in memory only`);
       }
     }
     if (!filed) entry.fileGap = true;
-    // An ended run whose file holds it keeps no ring (`endRun`): an event after its end (a background sub-agent's
-    // report) is read from the file with the rest.
-    if (!(entry.ringGone && filed && !entry.fileGap)) {
-      const asStub = filed ? stub : null;
-      const size = asStub ? JSON.stringify(asStub).length : json ? json.length : 0;
-      entry.ring.push(asStub || evt);
-      entry.sizes.push(size);
-      entry.ringChars += size;
-      if (entry.ring.length > maxPerRun) dropOldest(entry, entry.ring.length - maxPerRun);
-      // The size too, at the count's cap as below it: a run whose first `maxPerRun` events were small held its next
-      // `maxPerRun` whatever their size.
-      if (!entry.fileGap && entry.ringChars > ringMB * 1e6) {
-        // Down to three quarters of the cap at once, never under the floor: a run past its cap lets a stretch go, not
-        // an event at each event. An event too large for a line whose body could not be kept counts toward no floor.
-        let k = 0;
-        for (let chars = entry.ringChars; chars > ringMB * 75e4 && (entry.ring.length - k > RING_FLOOR || entry.sizes[k] > MAX_LINE_BYTES); k++) chars -= entry.sizes[k];
-        dropOldest(entry, k);
-      }
-    }
+    const asStub = filed ? stub : null;
+    const size = asStub ? JSON.stringify(asStub).length : toldJson ? toldJson.length : 0;
+    entry.ring.push(asStub || told);
+    entry.sizes.push(size);
+    entry.ringChars += size;
+    trimRing(entry, { maxPerRun, ringMB });
     // Where a chat's turn stands moved: said on the feed in a moment, with whatever moves it meanwhile.
     if (isTurnKind(entry.meta.kind) && entry.meta.endedAt == null && STANDING_SET.has(evt.type)) standingMoved(entry);
     // A card nobody answered in its wait (core/card-wait.js), its own or a worker's it heard of: its run's end counts it
@@ -978,7 +1187,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     const ask = /** @type {any} */ (evt);
     // Its listeners' failure is theirs: the run's own followers below hear the event all the same.
     if (askOf && typeof ask.id === "string" && ask.id && (ask.type === "ask-end" || (ask.waits === true && ask.kind !== "lead"))) {
-      if (ask.type === "ask") entry.waitingAsks.set(ask.id, evt);
+      if (ask.type === "ask") entry.waitingAsks.set(ask.id, told);
       else entry.waitingAsks.delete(ask.id);
       try {
         events.publish("turns", { type: "ask", chainId: askOf, id: `${entry.meta.id}.${ask.id}`, open: ask.type === "ask" });
@@ -989,12 +1198,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     if (!entry.subscribers.size) return;
     const was = delivering;
     const wasJson = deliveringJson;
-    delivering = evt;
-    deliveringJson = json;
+    delivering = told;
+    deliveringJson = toldJson;
     try {
       for (const fn of entry.subscribers) {
         try {
-          fn(evt);
+          fn(told);
         } catch (/** @type {any} */ e) {
           log("warn", `run log: a subscriber failed (${e.message})`);
         }
@@ -1009,15 +1218,15 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   // its first and last numbers — never its events, so a page reads from the mark before it to its last event and
   // nothing else stays in memory (the crashes of 11-14: an ended run's every event was read back whole and kept, as
   // the ring of a running one was). A file that grew — a run's appends, the only way one is written — has its new lines
-  // indexed alone, from its last whole line read (the 10-29 speed pass), and the file a running run holds open is
-  // indexed by its appends instead. A run with no file (the index of the run files says) costs no look at the disk.
-  // Bad lines are skipped rather than failing the whole read.
+  // indexed alone, from its last whole line read (the 10-29 speed pass), and the file a running run's writer holds open
+  // is indexed by its writes instead, each line as it lands. A run with no file (the index of the run files says) costs
+  // no look at the disk. Bad lines are skipped rather than failing the whole read.
   /**
    * @typedef {{ size: number, mtimeMs: number, bytes: number, held: boolean, count: number, marks: number[], firstN: number,
    *   lastN: number, firstTs: number, lastTs: number, start: any, end: any, ended: boolean, rounds: number,
    *   lastGraph: number, graphApart: boolean, agents: boolean }} FileIndex
    *   `size` and `mtimeMs`: the file's as it was last indexed; `bytes`: up to the end of its last whole line; `held`:
-   *   its running run holds it open, and its appends keep it current; `marks`: an event's number and where its line
+   *   its run's writer holds it open, and its writes keep it current; `marks`: an event's number and where its line
    *   starts, flat, for every MARK_EVERY-th event; `start`, `end`: its first run-start's and last run-end's fields that
    *   say the run's meta; `ended`: its newest start or end is an end; `rounds`: its round-starts; `lastGraph`: its last
    *   task-graph event that carries its graph — a whole line, or an envelope whose body was kept —, and `graphApart`
@@ -1042,7 +1251,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   };
   /**
    * One event of a file noted in its index, its line starting at `at`; `line`: the event as its line has it, where that
-   * is its envelope (`record`'s appends note the event itself).
+   * is its envelope (the writer's lines note the event itself).
    * @param {FileIndex} idx @param {any} e @param {number} at @param {any} [line]
    */
   const noteEvent = (idx, e, at, line = e) => {
@@ -1071,11 +1280,11 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   const bodiesDir = join(dir, "bodies");
   /** @param {string} id @param {number} n */
   const bodyOf = (id, n) => join(bodiesDir, id, `${n}.json`);
-  /** An event's body kept beside its run's file: whether it was. @param {string} id @param {number} n @param {string} text */
-  const keepBody = (id, n, text) => {
+  /** An event's body kept beside its run's file, by its writer: → whether it was. @param {string} id @param {number} n @param {string} text */
+  const keepBody = async (id, n, text) => {
     try {
-      mkdirSync(join(bodiesDir, id), { recursive: true });
-      writeFileSync(bodyOf(id, n), text);
+      await disk.mkdir(join(bodiesDir, id));
+      await disk.writeFile(bodyOf(id, n), text);
       return true;
     } catch (/** @type {any} */ e) {
       log("warn", `run log: event ${n} of ${id} is too large for a line and could not be kept beside it (${e.message})`);
@@ -1098,11 +1307,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     if (e.body !== true || (startsOnly && e.type !== "run-start" && e.type !== "run-end")) return e;
     return withBody(id, e);
   };
-  /** An envelope's event with its body put back from beside its run's file; the envelope where it would not read.
-   *  @param {string} id @param {any} e @returns {RunEvent} */
+  /** An envelope's event with its body put back from beside its run's file — from what waits to be written there, until
+   *  it is —; the envelope where it would not read. @param {string} id @param {any} e @returns {RunEvent} */
   const withBody = (id, e) => {
     try {
-      const whole = JSON.parse(readFileSync(bodyOf(id, e.n), "utf8"));
+      const where = bodyOf(id, e.n);
+      const whole = JSON.parse(bodiesDue.get(where) ?? readFileSync(where, "utf8"));
       if (whole && whole.n === e.n) return whole;
     } catch {}
     return e;
@@ -1120,8 +1330,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     const idx = indexOf(id);
     const ring = live ? live.ring : [];
     if (ring.length && idx?.count) return 0;
-    // A ring alone is a run kept in memory alone (persistence off), its events whole — or one whose file is gone.
-    for (let i = ring.length - 1; i >= 0; i--) if (ring[i].type === "graph" && /** @type {any} */ (ring[i]).graph != null) return ring[i].n;
+    // A ring alone is a run kept in memory alone (persistence off), its events whole — or one whose file is gone, or
+    // holds none of them yet, an envelope's body read back as the event is.
+    for (let i = ring.length - 1; i >= 0; i--) if (ring[i].type === "graph" && (/** @type {any} */ (ring[i]).graph != null || stubs.has(ring[i]))) return ring[i].n;
     if (!idx?.lastGraph) return 0;
     return idx.graphApart && !existsSync(bodyOf(id, idx.lastGraph)) ? 0 : idx.lastGraph;
   };
@@ -1241,12 +1452,6 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       closeSync(fd);
     }
   };
-  /** Whether a run's file ends in half a line, as a process that died mid-write leaves it: its index reads to its last
-   *  whole line. @param {string} id */
-  const tornTail = (id) => {
-    const idx = files.get(id)?.size ? indexOf(id) : null;
-    return !!idx && idx.size > idx.bytes;
-  };
   /**
    * A run's file as its index has it, current with the file: indexed afresh, or from its last whole line where it grew
    * since; null where there is no file, or it would not read.
@@ -1283,15 +1488,15 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   };
   /**
    * A page of a run's file: its events numbered past `since`, `cap` at most, read from the index's mark before the
-   * first of them — of `types` alone where it names some, a line that names none of them skipped unparsed. An event the
-   * file holds otherwise than it was published (a running run's, `asSent`) is read as published. Null where the file
-   * would not read: a short page would read as the run's end. `bodies` false: an envelope stays one, its body unread.
-   * @param {string} id @param {FileIndex} idx @param {number} since @param {number} cap @param {any} live  the run's entry, if in memory
+   * first of them — of `types` alone where it names some, a line that names none of them skipped unparsed. Null where
+   * the file would not read: a short page would read as the run's end. `bodies` false: an envelope stays one, its body
+   * unread.
+   * @param {string} id @param {FileIndex} idx @param {number} since @param {number} cap
    * @param {Set<string> | null} types @param {boolean} bodies
    * @param {((e: any) => boolean) | null} [fits]  of the events read, those the page takes, `cap` counting them alone
    * @returns {RunEvent[] | null}
    */
-  const pageOf = (id, idx, since, cap, live, types, bodies, fits = null) => {
+  const pageOf = (id, idx, since, cap, types, bodies, fits = null) => {
     /** @type {RunEvent[]} */
     const out = [];
     if (since >= idx.lastN) return out;
@@ -1310,9 +1515,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         if (named && !named.some((t) => line.includes(t))) return true;
         const e = parseLine(id, line, !bodies);
         if (!e || e.n <= since || (types && !types.has(e.type))) return true;
-        const evt = ((bodies || !(/** @type {any} */ (e).truncated)) && live?.asSent.get(e.n)?.evt) || e;
-        if (fits && !fits(evt)) return true;
-        out.push(evt);
+        if (fits && !fits(e)) return true;
+        out.push(e);
         return out.length < cap;
       });
     } catch {
@@ -1423,19 +1627,24 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
 
   let sweeping = false;
   let closed = false;
+  /** The end of the sweep under way, or of the last: what `settled` waits for. @type {Promise<void>} */
+  let sweepEnd = Promise.resolve();
   /**
    * The run files past their retention removed, and the pictures beside them (HarnessV4_Tasks U9) — at the start and
    * every six hours, each once `sweepAfter` has settled. The folder is listed and its files' times read off the event
    * loop, a batch at a time: a data folder holds thousands of run files, and one blocking pass over them all would hold
    * every chat for a tenth of a second. Each file it would remove is decided as it goes by a fresh look — a running run's
-   * stays, a run of a kind the start settles (`settles`) that an earlier process left open stays until a start has gone
-   * over it (`sweepAfter`), read at its two ends alone, and a file whose time is past the retention now goes — so a run
-   * written or started while the sweep read keeps its file. One sweep at a time: one asked while another runs removes
-   * nothing. → how many run files went.
+   * stays, and one whose writes wait still (`writers`), a run of a kind the start settles (`settles`) that an earlier
+   * process left open stays until a start has gone over it (`sweepAfter`), read at its two ends alone, and a file whose
+   * time is past the retention now goes — so a run written or started while the sweep read keeps its file. One sweep at
+   * a time: one asked while another runs removes nothing. → how many run files went.
    */
   const sweep = async () => {
     if (sweeping || closed) return 0;
     sweeping = true;
+    /** @type {() => void} */
+    let swept = () => {};
+    sweepEnd = new Promise((resolve) => (swept = resolve));
     let removed = 0;
     let pictures = 0;
     let retentionDays = 0;
@@ -1460,7 +1669,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
             // not be kept), it goes like any other.
             if (settles.length && !wentOver && (await headLeftOpen(id, settles))) continue;
             const live = runs.get(id);
-            if (closed || (live && live.meta.endedAt == null)) continue;
+            if (closed || (live && live.meta.endedAt == null) || writers.has(id)) continue;
             try {
               if (statSync(fileOf(id)).mtimeMs < cutoff) {
                 rmSync(fileOf(id), { force: true });
@@ -1476,11 +1685,11 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         }
         // The bodies kept beside the run files go with them: those whose run has no file any more — removed here, by
         // other hands, or by a sweep cut short — listed off the event loop, few as they are; a running run keeps its
-        // own, its file still to come.
+        // own, its file still to come, and so does one whose writes wait still.
         try {
           for (const id of await readdir(bodiesDir)) {
             const live = runs.get(id);
-            if (!closed && !files.has(id) && !(live && live.meta.endedAt == null)) rmSync(join(bodiesDir, id), { recursive: true, force: true });
+            if (!closed && !files.has(id) && !(live && live.meta.endedAt == null) && !writers.has(id)) rmSync(join(bodiesDir, id), { recursive: true, force: true });
           }
         } catch {}
       }
@@ -1489,13 +1698,24 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       if (!closed) pictures = await images.sweep();
     } finally {
       sweeping = false;
+      swept();
     }
     if (removed) op(`${removed} run file(s) past the ${retentionDays}-day retention removed`, { sub: "sweep", detail: { removed, retentionDays } });
     if (pictures) op(`${pictures} kept picture(s) removed, past the ${retentionDays}-day retention or the imagesMaxMB cap`, { sub: "sweep", detail: { pictures, retentionDays } });
     return removed;
   };
   // The start's sweep runs once the log is made, not inside its making: a sweep asked for meanwhile is the one that runs.
-  const bootSweep = setTimeout(() => void sweep().catch((/** @type {any} */ e) => log("warn", `run log: the boot-time sweep failed (${e.message})`)), 0);
+  // `booted`: once it has, or the log closed first.
+  /** @type {() => void} */
+  let booted = () => {};
+  const bootSwept = new Promise((resolve) => (booted = () => resolve(undefined)));
+  const bootSweep = setTimeout(
+    () =>
+      void sweep()
+        .catch((/** @type {any} */ e) => log("warn", `run log: the boot-time sweep failed (${e.message})`))
+        .finally(booted),
+    0,
+  );
   bootSweep.unref?.();
   const sweepTimer = setInterval(() => void sweep().catch(() => {}), 6 * 3600_000);
   sweepTimer.unref?.();
@@ -1511,7 +1731,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       const takenUp = entry.announced && entry.meta.endedAt == null;
       entry.announced = true;
       entry.meta.kind = kind;
-      entry.meta.title = title;
+      entry.meta.title = asFiled(title);
       entry.meta.parentId = parentId;
       entry.meta.meta = meta;
       if (!takenUp) entry.meta.startedAt = now();
@@ -1545,7 +1765,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       }
       entry.meta.endedAt = now();
       entry.meta.status = String(status || "done");
-      entry.meta.summary = summary;
+      entry.meta.summary = asFiled(summary);
       // Its waiters wake once the run has ended: a wait for a message its pick takes (`next`) reads the end.
       for (const wake of [...entry.waiters]) wake();
       // Nothing stops an ended run any more (`steer` and `force` refuse it), yet what listened for its stop or its Force
@@ -1555,21 +1775,14 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       entry.stopper = standIn(entry.stopper);
       entry.forcer = standIn(entry.forcer);
       events.publish(`run:${runId}`, { type: "run-end", status: entry.meta.status, summary });
-      // Its last line is written: the file is let go of.
-      letGoOfFile(entry);
-      // And where the file holds every event (none failed to reach it), so is the ring: an ended run is read from its
-      // file, a page at a time, where the newest `keepRuns` of them each kept up to `maxPerRun` events in memory (the
-      // crashes of 11-14). What it holds otherwise than published goes too (`asSent`): an ended run reads as its file
-      // holds it, a key redacted, as it does after a restart — the newest `keepRuns` each kept up to `ringMB` of it, and
-      // the keys with it (the review of 11-16).
-      if (!entry.fileGap && entry.meta.persisted) {
-        entry.ring = [];
-        entry.sizes = [];
-        entry.ringChars = 0;
+      // Its last line is asked for: the file is let go of once it is written.
+      letGo(runId);
+      // And where the file takes every event (none failed to reach it), so is the ring, as the file takes what it holds
+      // (`trimRing`): an ended run is read from its file, a page at a time, where the newest `keepRuns` of them each kept
+      // up to `maxPerRun` events in memory (the crashes of 11-14).
+      if (!entry.fileGap) {
         entry.ringGone = true;
-        entry.meta.firstAvailable = 0;
-        entry.asSent.clear();
-        entry.asSentChars = 0;
+        trimRing(entry, knobs());
       }
       op(`run ${entry.meta.kind} ${runId} ended: ${entry.meta.status}`, {
         sub: entry.meta.status.slice(0, 48),
@@ -1616,22 +1829,27 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
      * Write the end of a run an earlier process left open, so a later start finds it ended. False when it is not such
      * a run (no file, already ended, or live here), and when its end did not reach its file — the log closed, runs kept
      * in memory alone, a write that failed: the run stays open on disk for a later start, and nothing says it ended,
-     * in memory either: the entry its end made leaves memory again, so the run reads as its file has it.
+     * in memory either: the entry its end made leaves memory again, so the run reads as its file has it. Answered once
+     * its writer has written the end, or failed to.
      * @param {string} runId @param {{ status: string, summary?: any }} end
      */
-    closeOnDisk(runId, { status, summary = null }) {
+    async closeOnDisk(runId, { status, summary = null }) {
       if (closed || !knobs().persist || runs.get(runId)?.meta.status === "running") return false;
       const idx = indexOf(runId);
       if (!idx?.count || idx.end) return false;
       const size = files.get(runId)?.size ?? 0;
       events.publish(`run:${runId}`, { type: "run-end", status, summary });
       const entry = runs.get(runId);
+      await writtenOf(runId);
+      // The entry its end made, as it was: not let go of from memory meanwhile, nor taken up by a producer that reuses
+      // the id (its run is this process's then).
+      const made = !!entry && runs.get(runId) === entry && entry.meta.status !== "running";
       if ((files.get(runId)?.size ?? 0) <= size) {
         // One a viewer follows stays: the viewer heard the end.
-        if (entry && !entry.subscribers.size) leaveMemory(entry);
+        if (made && !entry.subscribers.size) leaveMemory(entry);
         return false;
       }
-      if (entry) Object.assign(entry.meta, { endedAt: now(), status, summary });
+      if (made) Object.assign(entry.meta, { endedAt: now(), status, summary: asFiled(summary) });
       op(`run ${entry?.meta.kind || "unknown"} ${runId} ended: ${status} — left open by the last stop`, { sub: String(status).slice(0, 48), level: "warn", detail: { runId, kind: entry?.meta.kind, status, leftOpen: true }, ref: { requestId: runId } });
       // As its file says it: an entry its end made knows nothing of its start.
       sayMoved(runId, { ...metaOfIndex(runId, indexOf(runId) || idx), status: String(status) });
@@ -1743,7 +1961,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       const ringServes = tail.length > 0 && from >= tail[0].n - 1;
       if (!ringServes) {
         const idx = indexOf(runId);
-        const read = idx?.count ? pageOf(runId, idx, from, cap, live, only, bodies, fits) : null;
+        const read = idx?.count ? pageOf(runId, idx, from, cap, only, bodies, fits) : null;
         if (idx?.count && read) {
           onFile = idx.firstN;
           page = read;
@@ -1760,9 +1978,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         const t = afterNumber(tail, from);
         const room = cap - page.length;
         const rest = only ? tail.slice(t).filter((e) => only.has(e.type)) : fits ? tail.slice(t) : tail.slice(t, t + room);
-        // The ring's envelopes (`stubs`) as their events: as published where that differs from the file, else with the
-        // body kept beside it — and only then asked whether the page takes them, which an envelope cannot say.
-        const told = (fits ? rest : rest.slice(0, room)).map((e) => (stubs.has(e) && bodies ? live?.asSent.get(e.n)?.evt || withBody(runId, e) : e));
+        // The ring's envelopes (`stubs`) as their events, with the body kept beside them — and only then asked whether
+        // the page takes them, which an envelope cannot say.
+        const told = (fits ? rest : rest.slice(0, room)).map((e) => (stubs.has(e) && bodies ? withBody(runId, e) : e));
         page = page.concat(fits ? told.filter(fits).slice(0, room) : told);
       }
       // How many calls each card counts, where some were left apart: on its first subagent-start, a copy.
@@ -2183,22 +2401,28 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     memory() {
       let events = 0;
       let chars = 0;
-      let asSent = 0;
       for (const r of runs.values()) {
         events += r.ring.length;
         chars += r.ringChars;
-        asSent += r.asSent.size;
       }
-      return { runs: runs.size, events, chars, asSent, indexes: indexes.size };
+      let waiting = 0;
+      for (const w of writers.values()) waiting += unwrittenOf(w);
+      return { runs: runs.size, events, chars, waiting, indexes: indexes.size };
+    },
+    settled() {
+      return Promise.all([bootSwept, sweepEnd, ...[...writers.values()].map((w) => w.pump)]).then(() => {});
     },
     close() {
       off();
       closed = true;
       clearTimeout(bootSweep);
+      booted();
       clearInterval(sweepTimer);
       for (const timer of movedSoon.values()) clearTimeout(timer);
       movedSoon.clear();
-      for (const entry of runs.values()) letGoOfFile(entry);
+      // Every run's file let go of, what was asked of it written first: nothing queued is lost to the stop.
+      for (const id of [...writers.keys()]) letGo(id);
+      return Promise.all([...writers.values()].map((w) => w.pump)).then(() => {});
     },
   };
 }

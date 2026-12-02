@@ -55,7 +55,7 @@ const publish = (bus, id, events) => {
  * began were written to and never ended. → the archive, its chain, and a second process's run log over the same folder.
  * @param {(a: any, chain: string, log: ReturnType<typeof createRunLog>, bus: ReturnType<typeof createEventBus>) => void} during
  */
-function crashed(during) {
+async function crashed(during) {
   const home = join(dir, `p${++seq}`);
   mkdirSync(home);
   /** @type {any} */
@@ -67,7 +67,7 @@ function crashed(during) {
   const bus = createEventBus();
   const first = createRunLog({ events: bus, dataDir: home, config: knobs });
   during(a, chain, first, bus);
-  first.close();
+  await first.close();
   return { a, chain, runs: createRunLog({ events: createEventBus(), dataDir: home, config: knobs }) };
 }
 /**
@@ -103,7 +103,7 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
   // (fails before: yes — nothing went on with a turn a restart cut off: 18 of 18 restarts waited for a message)
   test("a cut turn goes on, marked going; with the switch off nothing does and nothing is marked", async () => {
     let turnId = 0;
-    const { a, chain, runs } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
       turnId = cutTurn(arch, c, log, bus, "r-cut", user("turn 2: build the sheet"), LOGGED);
     });
     const kept = await keptOf(runs, a);
@@ -113,53 +113,53 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     assert.deepEqual(resumePlan({ archive: a, kept, on: true }), [{ chainId: chain, turnId }]);
     assert.equal(a.getTurn(turnId).meta.cut.resume, "going");
     assert.deepEqual([a.getTurn(turnId).meta.cut.rounds, a.getTurn(turnId).meta.cut.tools], [2, 2], "the rest of the mark stays");
-    runs.close();
+    await runs.close();
   });
 
   test("a resumed turn cut again before it ran a call stays cut, said; one cut after it ran calls goes on again", async () => {
     let idle = 0;
-    const one = crashed((arch, c, log, bus) => {
+    const one = await crashed((arch, c, log, bus) => {
       idle = cutTurn(arch, c, log, bus, "r-idle", user(RESUME_LINE), NOTHING, { by: "resume" });
     });
     assert.deepEqual(resumePlan({ archive: one.a, kept: await keptOf(one.runs, one.a), on: true }), [], "it would loop on whatever stopped Filament");
     assert.deepEqual(one.a.getTurn(idle).meta.cut.resume, { held: "it was cut again before it ran anything, and going on again could loop on what stopped Filament" });
-    one.runs.close();
+    await one.runs.close();
     let worked = 0;
-    const two = crashed((arch, c, log, bus) => {
+    const two = await crashed((arch, c, log, bus) => {
       worked = cutTurn(arch, c, log, bus, "r-worked", user(RESUME_LINE), LOGGED, { by: "resume" });
     });
     assert.deepEqual(resumePlan({ archive: two.a, kept: await keptOf(two.runs, two.a), on: true }).map((p) => p.turnId), [worked]);
-    two.runs.close();
+    await two.runs.close();
   });
 
   test("a resume is known by its row's mark; one begun before the archive kept marks, by its line", async () => {
     let old = 0;
-    const before = crashed((arch, c, log, bus) => {
+    const before = await crashed((arch, c, log, bus) => {
       old = cutTurn(arch, c, log, bus, "r-old", user(RESUME_LINE), NOTHING, { startedAt: 1 });
     });
     assert.ok(Number(before.a.bySince()) > 1, "the archive keeps marks from its first open on");
     assert.deepEqual(resumePlan({ archive: before.a, kept: await keptOf(before.runs, before.a), on: true }), [], "held, as before");
     assert.deepEqual(before.a.getTurn(old).meta.cut.resume, { held: CUT_AGAIN });
-    before.runs.close();
+    await before.runs.close();
     // The person's message that pastes the line, on a row with no mark, is theirs: a cut turn of theirs goes on.
     let pasted = 0;
-    const theirs = crashed((arch, c, log, bus) => {
+    const theirs = await crashed((arch, c, log, bus) => {
       pasted = cutTurn(arch, c, log, bus, "r-pasted", user(RESUME_LINE), NOTHING);
     });
     assert.deepEqual(resumePlan({ archive: theirs.a, kept: await keptOf(theirs.runs, theirs.a), on: true }).map((p) => p.turnId), [pasted]);
-    theirs.runs.close();
+    await theirs.runs.close();
   });
 
   test("the newest turn of its chat alone: a cut turn something came after stays as it is", async () => {
     let older = 0;
-    const { a, chain, runs } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
       older = cutTurn(arch, c, log, bus, "r-old", user("turn 2"), LOGGED);
       arch.beginTurn(c, { requestId: "r-new", model: "m-1", upstream: "m", client: "harness", window: "harness", userMessage: user("turn 3") });
     });
     assert.deepEqual(resumePlan({ archive: a, kept: await keptOf(runs, a), on: true }), []);
     assert.equal(a.getTurn(older).meta.cut.resume, undefined);
     assert.ok(chain);
-    runs.close();
+    await runs.close();
   });
 
   // (fails before: yes — found by the Bug Hunter, 10-19: a team beside a chat went on by itself after a restart,
@@ -169,7 +169,7 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     const ids = {};
     /** @type {string[]} */
     const teams = [];
-    const { a, runs } = crashed((arch, c, log, bus) => {
+    const { a, runs } = await crashed((arch, c, log, bus) => {
       const team = arch.chainForKey("h:team-cut", { cwd: dir, client: "harness", model: "m-1", kind: "team" }).id;
       teams.push(team);
       ids.cut = cutTurn(arch, team, log, bus, "r-team", user("find bugs in the last 5 phases"), LOGGED);
@@ -186,14 +186,14 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     assert.equal(kept.length, 1);
     assert.deepEqual(resumePlan({ archive: a, kept, on: false, now: 77 }), [], "held whatever the switch says");
     assert.deepEqual(a.getTurn(ids.failed).meta.cut, { run: "r-team-2", at: 77, rounds: 0, tools: 0, logged: 0, resume: { held: TEAM_WAITS } });
-    runs.close();
+    await runs.close();
   });
 
   // (fails before: yes — a flow's team box was told to Resume… on a card it does not have: its flow's Go on is its way)
   test("a flow's team box a restart cut is held too, its mark naming its flow's Go on", async () => {
     /** @type {Record<string, number>} */
     const ids = {};
-    const { a, runs } = crashed((arch, c, log, bus) => {
+    const { a, runs } = await crashed((arch, c, log, bus) => {
       const team = arch.chainForKey("h:flow-box", { cwd: dir, client: "harness", model: "m-1", kind: "team" }).id;
       arch.mergeMeta(team, { beside: { team: "bug-hunter", name: "Bug Hunter", ask: "hunt", flow: { id: "fl-1", box: "b3" } } });
       ids.cut = cutTurn(arch, team, log, bus, "r-flow", user("Your part: hunt for bugs"), LOGGED);
@@ -201,7 +201,7 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     assert.deepEqual(resumePlan({ archive: a, kept: await keptOf(runs, a), on: true }), [], "held: it goes on on the person's word");
     assert.deepEqual(a.getTurn(ids.cut).meta.cut.resume, { held: FLOW_WAITS });
     assert.match(FLOW_WAITS, /Go on, on its flow's card/);
-    runs.close();
+    await runs.close();
   });
 
   // (fails before: yes — the plan asked nothing of the chat: one the person archived went on by itself after a restart,
@@ -211,7 +211,7 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     let other = 0;
     /** @type {string[]} */
     const chats = [];
-    const { a, chain, runs } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
       turnId = cutTurn(arch, c, log, bus, "r-cut", user("turn 2: build the sheet"), LOGGED);
       arch.mergeMeta(c, { archived: true });
       const free = arch.chainForKey("h:not-archived", { cwd: dir, client: "harness", model: "m-1" }).id;
@@ -230,7 +230,7 @@ describe("which cut turns go on (resume-cut.js resumePlan)", () => {
     // The person reads it, so it is said to them (r-itself, 11-12; the line said "the person archived it" until then).
     assert.match(openTurnWords({ cutOff: true, cut: a.getTurn(turnId).meta.cut }), /Filament did not go on by itself: you archived this chat\. Send a message to go on$/);
     assert.ok(chain);
-    runs.close();
+    await runs.close();
   });
 });
 
@@ -251,10 +251,10 @@ describe("a clean stop's turns (TG2-D85: resume-cut.js noteRunningAtStop, takeRu
     assert.equal(takeRunningAtStop(home), null, "a broken note is none");
     assert.equal(existsSync(join(home, RUNNING_AT_STOP)), false);
   });
-  test("each chat noted whose newest turn has no reply and failed, or was cut, is one to go on with; one that finished, that waits, or is gone is not", () => {
+  test("each chat noted whose newest turn has no reply and failed, or was cut, is one to go on with; one that finished, that waits, or is gone is not", async () => {
     /** @type {Record<string, number>} */
     const ids = {};
-    const { a, chain, runs } = crashed((arch, c) => {
+    const { a, chain, runs } = await crashed((arch, c) => {
       ids.failed = arch.beginTurn(c, { requestId: "r-failed", model: "m-1", upstream: "m", client: "harness", window: "harness", userMessage: user("turn 2: build the sheet") }).turnId;
       arch.mergeTurnMeta(ids.failed, { failed: { at: 5, cause: "round 4's model call to m-1 failed: Filament is restarting; try again in a few seconds (HTTP 503)" } });
     });
@@ -270,7 +270,7 @@ describe("a clean stop's turns (TG2-D85: resume-cut.js noteRunningAtStop, takeRu
     a.mergeTurnMeta(o.turnId, { failed: { at: 5, cause: "restarting" } });
     const got = stoppedTurns({ archive: a, runs, chains: [chain, other, waiting, outside, "gone"] });
     assert.deepEqual(got, [{ chainId: chain, turnId: ids.failed, run: "r-failed", tools: 0 }]);
-    runs.close();
+    await runs.close();
   });
 
   // (fails before: yes — a resume lands on the row of the resume turn it goes on with, which keeps the cut mark of that
@@ -285,7 +285,7 @@ describe("a clean stop's turns (TG2-D85: resume-cut.js noteRunningAtStop, takeRu
     const goneOn = async (cut, ran) => {
       /** @type {Record<string, any>} */
       const ids = {};
-      const { a, chain, runs } = crashed((arch, c, log, bus) => {
+      const { a, chain, runs } = await crashed((arch, c, log, bus) => {
         ids.turn = cutTurn(arch, c, log, bus, "r-1", user(RESUME_LINE), cut ? LOGGED : NOTHING, { by: "resume" });
       });
       const kept = await keptOf(runs, a);
@@ -298,7 +298,7 @@ describe("a clean stop's turns (TG2-D85: resume-cut.js noteRunningAtStop, takeRu
       const noted = stoppedTurns({ archive: a, runs, chains: [chain] });
       const plan = resumePlan({ archive: a, kept: noted, on: true });
       const out = { landed: ids.landed, turn: ids.turn, noted: noted.map((k) => [k.run, k.tools]), plan: plan.length, resume: a.getTurn(ids.turn).meta.cut.resume };
-      runs.close();
+      await runs.close();
       return out;
     };
     const idle = await goneOn(2, 0);
@@ -313,11 +313,11 @@ describe("the send and what it leaves (resume-cut.js resumeCutTurns)", () => {
   /** A cut turn planned to go on, in a fresh archive. */
   const planned = async () => {
     let turnId = 0;
-    const { a, chain, runs } = crashed((arch, c, log, bus) => {
+    const { a, chain, runs } = await crashed((arch, c, log, bus) => {
       turnId = cutTurn(arch, c, log, bus, "r-cut", user("turn 2"), LOGGED);
     });
     const plan = resumePlan({ archive: a, kept: await keptOf(runs, a), on: true });
-    runs.close();
+    await runs.close();
     return { a, chain, turnId, plan };
   };
   test("each chat is sent its turn; a turn taken leaves the mark going", async () => {

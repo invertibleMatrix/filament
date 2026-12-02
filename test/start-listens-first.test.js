@@ -56,7 +56,7 @@ const firstAnswer = async (url, path) =>
  * A data folder whose memory holds one chat, pinned, and a Filament made over it, not started. `seed` writes more into
  * the archive and the data folder first — a run log is read as Filament is made. `onShutdown` hears a stop asked for
  * over the API end.
- * @param {{ seed?: (a: any, chain: string, dataDir: string) => void, onShutdown?: () => void, configure?: (cfg: any) => void }} [o]
+ * @param {{ seed?: (a: any, chain: string, dataDir: string) => void | Promise<unknown>, onShutdown?: () => void, configure?: (cfg: any) => void }} [o]
  */
 async function made({ seed = () => {}, onShutdown = () => {}, configure = () => {} } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), "filament-listen-first-"));
@@ -65,7 +65,7 @@ async function made({ seed = () => {}, onShutdown = () => {}, configure = () => 
   const a = new Archive({ file: join(folder, "archive.db") });
   const chain = a.chainForKey("h:kept", { cwd: dataDir, client: "harness", model: "m-1" }).id;
   a.mergeMeta(chain, { pinned: true });
-  seed(a, chain, dataDir);
+  await seed(a, chain, dataDir);
   a.close();
   const port = await freePort();
   const cfg = defaultConfig();
@@ -261,7 +261,7 @@ test("the run files the last stop left are read at their ends: a whole read only
     bus.publish("run:after-end", { type: "steer-unread", ids: [] });
     run("torn", "subagent", 1);
     first.endRun("torn", { status: "done" });
-    first.close();
+    await first.close();
     appendFileSync(join(dir, "runs", "torn.jsonl"), '{"n":99,"type":"round');
 
     /** @type {string[]} */
@@ -289,16 +289,16 @@ test("the run files the last stop left are read at their ends: a whole read only
 
 /**
  * A turn's run log as a process that died left it: started, its events, ended only where `end` says, then the events
- * `after` its end. → its file.
+ * `after` its end. → its file, once written.
  */
-function leaveRun(/** @type {string} */ dataDir, /** @type {{ id: string, kind: string, chain: string, events?: any[], end?: boolean, after?: any[], meta?: any, brief?: any }} */ { id, kind, chain, events = [], end = false, after = [], meta = {}, brief = null }) {
+async function leaveRun(/** @type {string} */ dataDir, /** @type {{ id: string, kind: string, chain: string, events?: any[], end?: boolean, after?: any[], meta?: any, brief?: any }} */ { id, kind, chain, events = [], end = false, after = [], meta = {}, brief = null }) {
   const bus = createEventBus();
   const log = createRunLog({ events: bus, dataDir, config: knobs });
   log.startRun({ id, kind, meta: { chain, ...meta }, ...(brief ? { brief } : {}) });
   for (const e of events) bus.publish(`run:${id}`, e);
   if (end) log.endRun(id, { status: "done" });
   for (const e of after) bus.publish(`run:${id}`, e);
-  log.close();
+  await log.close();
   return join(dataDir, "runs", `${id}.jsonl`);
 }
 /** A file's time put back `days` days. @param {string} file @param {number} days */
@@ -321,9 +321,9 @@ const user = (/** @type {string} */ text) => ({ role: "user", content: [{ type: 
 test("a run a crash left open, past its retention, is settled by memory's open before any sweep removes it", async () => {
   let file = "";
   const { app, dataDir, chain } = await made({
-    seed: (a, c, dir) => {
+    seed: async (a, c, dir) => {
       a.beginTurn(c, { requestId: "r-cut", model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: user("turn 1: edit a.js") });
-      file = leaveRun(dir, { id: "r-cut", kind: "agent-turn", chain: c, events: WORK });
+      file = await leaveRun(dir, { id: "r-cut", kind: "agent-turn", chain: c, events: WORK });
       age(file, 8);
     },
   });
@@ -355,12 +355,12 @@ test("the run log's sweep waits for what it is told to, and keeps a run of a kin
   const dir = mkdtempSync(join(tmpdir(), "filament-run-sweep-"));
   try {
     const files = {
-      ended: leaveRun(dir, { id: "ended", kind: "subagent", chain: "c1", events: WORK, end: true }),
-      open: leaveRun(dir, { id: "open", kind: "agent-turn", chain: "c1", events: WORK }),
-      other: leaveRun(dir, { id: "other", kind: "replay-compare", chain: "c1", events: WORK }),
+      ended: await leaveRun(dir, { id: "ended", kind: "subagent", chain: "c1", events: WORK, end: true }),
+      open: await leaveRun(dir, { id: "open", kind: "agent-turn", chain: "c1", events: WORK }),
+      other: await leaveRun(dir, { id: "other", kind: "replay-compare", chain: "c1", events: WORK }),
       // An event after the end: a background sub-agent reporting into its parent's run.
-      after: leaveRun(dir, { id: "after", kind: "subagent", chain: "c1", events: WORK, end: true, after: [{ type: "steer-unread", ids: [] }] }),
-      old: leaveRun(dir, { id: "old", kind: "agent-turn", chain: "c1", events: WORK }),
+      after: await leaveRun(dir, { id: "after", kind: "subagent", chain: "c1", events: WORK, end: true, after: [{ type: "steer-unread", ids: [] }] }),
+      old: await leaveRun(dir, { id: "old", kind: "agent-turn", chain: "c1", events: WORK }),
     };
     for (const f of Object.values(files)) age(f, 8);
     // Left open two retentions ago and more.
@@ -396,19 +396,19 @@ test("the run log's sweep waits for what it is told to, and keeps a run of a kin
 test("a run's end that does not reach its file says nothing ended: the run stays open on disk", async () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-run-close-"));
   try {
-    const file = leaveRun(dir, { id: "left", kind: "agent-turn", chain: "c1", events: WORK });
+    const file = await leaveRun(dir, { id: "left", kind: "agent-turn", chain: "c1", events: WORK });
     /** @type {string[]} */
     const said = [];
     const log = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs, ops: { record: (/** @type {string} */ _kind, /** @type {string} */ title) => said.push(title) } });
     log.close();
-    assert.equal(log.closeOnDisk("left", { status: "aborted" }), false);
+    assert.equal(await log.closeOnDisk("left", { status: "aborted" }), false);
     assert.deepEqual(said, [], "no run is said to have ended");
     assert.notEqual(lastEvent(file).type, "run-end", "for a later start to settle");
     // A run log that keeps runs in memory alone writes no end to a file either.
     /** @type {string[]} */
     const saidToo = [];
     const memoryOnly = createRunLog({ events: createEventBus(), dataDir: dir, config: () => ({ observability: { runEvents: { persist: false } } }), ops: { record: (/** @type {string} */ _kind, /** @type {string} */ title) => saidToo.push(title) } });
-    assert.equal(memoryOnly.closeOnDisk("left", { status: "aborted" }), false, "runs kept in memory alone");
+    assert.equal(await memoryOnly.closeOnDisk("left", { status: "aborted" }), false, "runs kept in memory alone");
     assert.deepEqual(saidToo, [], "no run is said to have ended");
     assert.notEqual(lastEvent(file).type, "run-end");
     memoryOnly.close();
@@ -421,8 +421,8 @@ test("a run's end that does not reach its file says nothing ended: the run stays
 // lacked, and so did its page's read of what came after its file)
 test("a run's end that does not reach its file leaves nothing in memory: the run reads as its file has it, and the sweep removes it once a start went over it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-run-left-"));
-  const refusing = leaveRun(dir, { id: "refusing", kind: "subagent", chain: "c1", events: WORK });
-  const kept = leaveRun(dir, { id: "kept", kind: "subagent", chain: "c1", events: WORK });
+  const refusing = await leaveRun(dir, { id: "refusing", kind: "subagent", chain: "c1", events: WORK });
+  const kept = await leaveRun(dir, { id: "kept", kind: "subagent", chain: "c1", events: WORK });
   /** What a run log holds of a run: the types of its events, those after its file's, and its count. @param {any} log @param {string} id */
   const heldOf = (log, id) => ({ types: log.events(id)?.events.map((/** @type {any} */ e) => e.type), after: log.events(id, { since: 4 })?.events.length, count: log.getRun(id)?.events });
   const asOnDisk = { types: ["run-start", "round-start", "round-text", "tool-start"], after: 0, count: 4 };
@@ -431,13 +431,13 @@ test("a run's end that does not reach its file leaves nothing in memory: the run
     // A file that refuses the write.
     fs.chmodSync(refusing, 0o444);
     const log = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs, sweepAfter: Promise.resolve(true), settles });
-    assert.equal(log.closeOnDisk("refusing", { status: "aborted" }), false, "the file refused its end");
+    assert.equal(await log.closeOnDisk("refusing", { status: "aborted" }), false, "the file refused its end");
     assert.deepEqual(heldOf(log, "refusing"), asOnDisk, "the run reads as its file has it: no end");
     log.close();
     // Runs kept in memory alone, the file past its retention: the start went over it, so the sweep removes it.
     age(kept, 8);
     const memoryOnly = createRunLog({ events: createEventBus(), dataDir: dir, config: () => ({ observability: { runEvents: { ...knobs().observability.runEvents, persist: false } } }), sweepAfter: Promise.resolve(true), settles });
-    assert.equal(memoryOnly.closeOnDisk("kept", { status: "aborted" }), false);
+    assert.equal(await memoryOnly.closeOnDisk("kept", { status: "aborted" }), false);
     assert.deepEqual(heldOf(memoryOnly, "kept"), asOnDisk, "kept in memory alone, it reads as its file has it too");
     await memoryOnly.sweep();
     assert.equal(existsSync(kept), false, "and goes past its retention");
@@ -453,13 +453,13 @@ test("a run's end that does not reach its file leaves nothing in memory: the run
 test("a stop during memory's open leaves the next start the last stop's note and the turns the open kept", async () => {
   let cut = "";
   const { app, dataDir, chain } = await made({
-    seed: (a, c, dir) => {
+    seed: async (a, c, dir) => {
       const failed = a.beginTurn(c, { requestId: "r-stopped", model: "m-1", upstream: "m", client: "harness", window: "harness", userMessage: user("turn 1") }).turnId;
       a.mergeTurnMeta(failed, { failed: { at: 1, cause: "Filament is restarting" } });
       noteRunningAtStop(dir, [c]);
       cut = a.chainForKey("h:cut", { cwd: dir, client: "harness", model: "m-1" }).id;
       a.beginTurn(cut, { requestId: "r-cut", model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: user("turn 1: edit a.js") });
-      leaveRun(dir, { id: "r-cut", kind: "agent-turn", chain: cut, events: WORK });
+      await leaveRun(dir, { id: "r-cut", kind: "agent-turn", chain: cut, events: WORK });
     },
   });
   // Held after the open kept the cut turn, before it read the note.
@@ -752,7 +752,7 @@ test("memory's open that fails lets the waiting requests through, answered in me
 // though nothing was written)
 test("a stop during an open that does not end within 3 s closes memory; what the open had not settled stays for the next start, said ended nowhere", async () => {
   let file = "";
-  const { app, dataDir } = await made({ seed: (_a, _c, dir) => (file = leaveRun(dir, { id: "r-open", kind: "agent-turn", chain: "no-such-chat", events: WORK })) });
+  const { app, dataDir } = await made({ seed: async (_a, _c, dir) => (file = await leaveRun(dir, { id: "r-open", kind: "agent-turn", chain: "no-such-chat", events: WORK })) });
   /** @type {string[]} */
   const said = [];
   app.ops.on("op", (/** @type {any} */ op) => said.push(String(op.title)));
@@ -777,10 +777,10 @@ test("a stop during an open that does not end within 3 s closes memory; what the
 });
 
 /** A chat whose turn a crash cut off, its run's log left open: seeded by `made`. → the chat's id. @param {any} a @param {string} dir @param {{ key: string, run: string, message: any, events: any[] }} o */
-const cutChat = (a, dir, { key, run, message, events }) => {
+const cutChat = async (a, dir, { key, run, message, events }) => {
   const chat = a.chainForKey(key, { cwd: dir, client: "harness", model: "m-1" }).id;
   a.beginTurn(chat, { requestId: run, model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: message });
-  leaveRun(dir, { id: run, kind: "agent-turn", chain: chat, events });
+  await leaveRun(dir, { id: run, kind: "agent-turn", chain: chat, events });
   return chat;
 };
 
@@ -788,7 +788,7 @@ const cutChat = (a, dir, { key, run, message, events }) => {
 // its run was ended, the note did not hold it, and no start went on with it)
 test("a stop whose memory closes slowly keeps no turn past its note: the turn the open left, the next start keeps and goes on with", async () => {
   let chat = "";
-  const { app, dataDir } = await made({ seed: (a, _c, dir) => (chat = cutChat(a, dir, { key: "h:cut", run: "r-cut", message: user("turn 1: edit a.js"), events: WORK })) });
+  const { app, dataDir } = await made({ seed: async (a, _c, dir) => (chat = await cutChat(a, dir, { key: "h:cut", run: "r-cut", message: user("turn 1: edit a.js"), events: WORK })) });
   // Memory's engine takes its time to stop: the archive is open meanwhile.
   const closing = gate();
   const shutdown = app.memory.shutdown;
@@ -826,8 +826,8 @@ test("a run a crash left open long ago outlives a stop that cuts memory's open s
   let chat = "";
   let file = "";
   const { app, dataDir } = await made({
-    seed: (a, _c, dir) => {
-      chat = cutChat(a, dir, { key: "h:old-cut", run: "r-old", message: user("turn 1: edit a.js"), events: WORK });
+    seed: async (a, _c, dir) => {
+      chat = await cutChat(a, dir, { key: "h:old-cut", run: "r-old", message: user("turn 1: edit a.js"), events: WORK });
       file = join(dir, "runs", "r-old.jsonl");
       age(file, 20);
     },
@@ -868,7 +868,7 @@ test("a run a crash left open long ago outlives a stop that cuts memory's open s
 test("a resume cut again after its calls, kept by an open a stop cut short, goes on at the next start: its cut counts its calls", async () => {
   let chat = "";
   const CALLS = [{ type: "round-start", round: 1 }, ...[1, 2, 3].flatMap((i) => [{ type: "tool-start", round: 1, id: `c${i}`, name: "read", args: `f${i}.js` }, { type: "tool-end", round: 1, id: `c${i}`, ok: true }])];
-  const { app, dataDir } = await made({ seed: (a, _c, dir) => (chat = cutChat(a, dir, { key: "h:resumed", run: "r-resume", message: user(RESUME_LINE), events: CALLS })) });
+  const { app, dataDir } = await made({ seed: async (a, _c, dir) => (chat = await cutChat(a, dir, { key: "h:resumed", run: "r-resume", message: user(RESUME_LINE), events: CALLS })) });
   // Held after the open kept the turn, before it went on.
   const held = holdScan(app, "coding-agent");
   const started = app.start();
@@ -908,8 +908,8 @@ test("a resume the drain of /api/shutdown refuses stays in the stop's note, and 
       cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
       cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
     },
-    seed: (a, _c, dir) => {
-      chat = cutChat(a, dir, { key: "h:cut", run: "r-cut", message: user("turn 1: edit a.js"), events: WORK });
+    seed: async (a, _c, dir) => {
+      chat = await cutChat(a, dir, { key: "h:cut", run: "r-cut", message: user("turn 1: edit a.js"), events: WORK });
       a.mergeMeta(chat, { native: true });
     },
   });
@@ -971,8 +971,8 @@ test("a resume the drain of /api/shutdown refuses stays in the stop's note, and 
 test("a resume whose send fails with no stop under way leaves the start's turns: a later stop does not note it", async () => {
   let chat = "";
   const { app, dataDir } = await made({
-    seed: (a, _c, dir) => {
-      chat = cutChat(a, dir, { key: "h:cut", run: "r-cut", message: user("turn 1: edit a.js"), events: WORK });
+    seed: async (a, _c, dir) => {
+      chat = await cutChat(a, dir, { key: "h:cut", run: "r-cut", message: user("turn 1: edit a.js"), events: WORK });
       a.mergeMeta(chat, { native: true });
     },
   });
@@ -1009,7 +1009,7 @@ test("a sub-agent run whose end cannot be written is told to its chat once, howe
   const brief = { agentId: "sa_1", exchange: 0, description: "Audit", task: "audit it", by: "agent", deliver: true };
   const { app, dataDir, chain } = await made({
     configure: (cfg) => (cfg.observability.runEvents = { ...(cfg.observability.runEvents || {}), persist: false }),
-    seed: (_a, c, dir) => leaveRun(dir, { id: "r-sub", kind: "subagent", chain: c, meta: { subagent: "sa_1" }, brief, events: WORK }),
+    seed: async (_a, c, dir) => leaveRun(dir, { id: "r-sub", kind: "subagent", chain: c, meta: { subagent: "sa_1" }, brief, events: WORK }),
   });
   /** @type {any} */
   let next = null;

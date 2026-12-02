@@ -61,7 +61,7 @@ const paged = (runs, id, limit, graphs) => {
 };
 
 // (fails before: yes — every graph came whole: four, two of them 300 KB)
-test("an ended run's graphs but its last come without their graph: every event there, numbered as it was, from memory, from the file alone, and a page at a time", () => {
+test("an ended run's graphs but its last come without their graph: every event there, numbered as it was, from memory, from the file alone, and a page at a time", async () => {
   const dir = scratch();
   const bus = createEventBus();
   const runs = createRunLog({ events: bus, dataDir: dir, config: knobs() });
@@ -70,6 +70,7 @@ test("an ended run's graphs but its last come without their graph: every event t
   // Still running: its next graph may come, and nothing goes without.
   assert.deepEqual(runs.events("r", { since: 0, graphs: "last" })?.events, runs.events("r", { since: 0 })?.events, "a running run is read whole");
   runs.endRun("r", { status: "done" });
+  await runs.settled();
   const all = /** @type {any} */ (runs.events("r", { since: 0 })).events;
   assert.equal(all.filter((/** @type {any} */ e) => e.graph).length, 4, "today: each graph whole");
   const got = /** @type {any} */ (runs.events("r", { since: 0, graphs: "last" })).events;
@@ -79,7 +80,7 @@ test("an ended run's graphs but its last come without their graph: every event t
   assert.ok(JSON.stringify(got).length < JSON.stringify(all).length - 290_000, "the older large one is not sent");
   assert.deepEqual(paged(runs, "r", 3, "last"), got, "a page at a time: the same, to its end");
   assert.deepEqual(runs.events("r", { since: 0, graphs: "all" })?.events, all, "graphs: all is today's");
-  runs.close();
+  await runs.close();
   // What the disk alone says, its index built from the file.
   const fresh = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs() });
   assert.deepEqual(fresh.events("r", { since: 0, graphs: "last" })?.events, got);
@@ -89,7 +90,7 @@ test("an ended run's graphs but its last come without their graph: every event t
 });
 
 // (fails before: yes — the older graphs came whole)
-test("the last graph is the last that carries one: an envelope whose body could not be kept passes as it is, and the graph before it keeps its own", () => {
+test("the last graph is the last that carries one: an envelope whose body could not be kept passes as it is, and the graph before it keeps its own", async () => {
   const dir = scratch();
   const bus = createEventBus();
   const runs = createRunLog({ events: bus, dataDir: dir, config: knobs() });
@@ -103,12 +104,13 @@ test("the last graph is the last that carries one: an envelope whose body could 
   // A graph event with no graph carries none either.
   bus.publish("run:lost", { type: "graph", round: 4, graph: null });
   runs.endRun("lost", { status: "done" });
+  await runs.settled();
   const all = /** @type {any} */ (runs.events("lost", { since: 0 })).events.filter((/** @type {any} */ e) => e.type === "graph");
   assert.deepEqual(all.map((/** @type {any} */ e) => [e.graph?.rev, e.truncated > 0, e.body]), [[1, false, undefined], [2, false, undefined], [undefined, true, undefined], [undefined, false, undefined]], "today: two whole, an envelope with no body, one with none");
   const got = /** @type {any} */ (runs.events("lost", { since: 0, graphs: "last" })).events.filter((/** @type {any} */ e) => e.type === "graph");
   assert.deepEqual(got.map((/** @type {any} */ e) => [e.graph?.rev, e.truncated > 0]), [[undefined, false], [2, false], [undefined, true], [undefined, false]]);
   assert.equal(got[3].graph, null, "passes as it is");
-  runs.close();
+  await runs.close();
   const fresh = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs() });
   assert.deepEqual(fresh.events("lost", { since: 0, graphs: "last" })?.events.filter((/** @type {any} */ e) => e.type === "graph"), got, "from the file alone the same");
   fresh.close();
@@ -116,7 +118,7 @@ test("the last graph is the last that carries one: an envelope whose body could 
 });
 
 // (fails before: no — a guard: where the last's body is gone, the graph before it must not be left out)
-test("none goes without where the last graph's body, kept beside the file, is gone, nor where a run's file missed events", () => {
+test("none goes without where the last graph's body, kept beside the file, is gone, nor where a run's file missed events", async () => {
   const dir = scratch();
   const bus = createEventBus();
   const runs = createRunLog({ events: bus, dataDir: dir, config: knobs() });
@@ -124,6 +126,7 @@ test("none goes without where the last graph's body, kept beside the file, is go
   bus.publish("run:gone", { type: "graph", round: 1, graph: graphAt(1) });
   bus.publish("run:gone", { type: "graph", round: 2, graph: graphAt(2, 300_000) });
   runs.endRun("gone", { status: "done" });
+  await runs.settled();
   unlinkSync(join(dir, "runs", "bodies", "gone", "3.json"));
   assert.deepEqual(runs.events("gone", { since: 0, graphs: "last" })?.events, runs.events("gone", { since: 0 })?.events);
   runs.close();
@@ -139,6 +142,7 @@ test("none goes without where the last graph's body, kept beside the file, is go
   persist = true;
   bus2.publish("run:m", { type: "graph", round: 3, graph: graphAt(3) });
   mixed.endRun("m", { status: "done" });
+  await mixed.settled();
   assert.deepEqual(mixed.events("m", { since: 0, graphs: "last" })?.events, mixed.events("m", { since: 0 })?.events);
   mixed.close();
   rmSync(dir, { recursive: true, force: true });
@@ -170,6 +174,7 @@ test("GET /api/runs/:id/events takes graphs=last as JSON; its stream and a read 
     runs.startRun({ id: "req_g", kind: "agent-turn", title: "t" });
     turnInto((e) => app.events.publish("run:req_g", e));
     runs.endRun("req_g", { status: "done" });
+    await runs.settled();
     const whole = await (await api("/api/runs/req_g/events?since=0")).json();
     const last = await (await api("/api/runs/req_g/events?since=0&graphs=last")).json();
     assert.deepEqual(last.events, olderLeftOut(whole.events));
@@ -194,6 +199,7 @@ test("the page's ended turn, read with its last graph alone, draws as read whole
   runs.startRun({ id: "turn-1", kind: "agent-turn" });
   turnInto((e) => bus.publish("run:turn-1", e));
   runs.endRun("turn-1", { status: "done" });
+  await runs.settled();
   const dom = stubDocument();
   const g = /** @type {any} */ (globalThis);
   const added = ["requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver", "getComputedStyle", "localStorage", "sessionStorage"].filter((k) => !(k in g));
