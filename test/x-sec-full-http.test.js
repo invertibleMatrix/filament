@@ -7,10 +7,11 @@
 // device on `there` with Agents alone on.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/cli/pinned.js";
 import { agentFolderRefusal } from "../src/http/admin/remote.js";
 
@@ -92,10 +93,7 @@ before(async () => {
 
 after(async () => {
   await two?.stop();
-  // A file a stopped machine's child still holds on Windows leaves the temp folder behind: nothing this test reads.
-  try {
-    if (root) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  } catch {}
+  if (root) await removeDirs(root);
 });
 
 // (fails before: yes — Full control opened no folder, and their command was judged in Auto as Edit without Without asking)

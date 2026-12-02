@@ -30,7 +30,7 @@ import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { peekShellExits, runningShellsOf, tellLater, wakeDue } from "../src/adapters/tools/hands.js";
 import { SHELL, STOP_MS } from "../src/adapters/tools/shell.js";
 import { TIME_WAKE_LINE } from "../src/app/sessions/wake.js";
-import { scaledMs, until } from "./helpers/wait.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 /** Filament's own loop on the model: a chat's tools and asks are its. */
@@ -184,7 +184,7 @@ describe("another machine's agents' chat", () => {
   after(async () => {
     await two?.stop();
     await up?.close();
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
 
   // (fails before: yes — the agents' chat was offered artifact, space and come_back, and its artifact call ran)
@@ -501,7 +501,7 @@ describe("a coding agent in another machine's agents' chat", () => {
   before(() => {
     dir = mkdtempSync(join(tmpdir(), "filament-x-sec-coders-"));
   });
-  after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  after(() => removeDirs(dir));
 
   // (fails before: yes — the hunt on xf-chat: Claude Code was handed its card's MCP servers, and kept its web, its Skill,
   // its artifacts and its auto memory, which Filament's own agent there has none of)

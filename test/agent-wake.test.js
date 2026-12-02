@@ -31,7 +31,7 @@ import { familyPatch, toolFamilies } from "../src/ui/harness/widgets/overview-se
 import { prefs } from "../src/ui/harness/prefs.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { mockTimers } from "./helpers/clock.js";
 
 after(() => disposeBackgroundShells());
@@ -201,7 +201,7 @@ describe("through a real Filament", () => {
   after(async () => {
     await shim?.stop();
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — the agent had no way back into its chat but the person's next message)

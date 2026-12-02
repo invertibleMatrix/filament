@@ -6,12 +6,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isWakeMessage } from "../src/app/sessions/wake.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 // A check that outlasts its turn, and fails its first run where its second passes: the first leaves a mark in the copy.
 const FLAKY = `const fs = require("fs");
@@ -78,7 +78,7 @@ test("a coding agent's check that ends after its turn wakes the chat: the woken 
   } finally {
     await shim.stop();
     await up.close();
-    rmSync(shim.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(shim.dataDir);
+    await removeDirs(folder);
   }
 });

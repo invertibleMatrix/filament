@@ -6,7 +6,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { EXEC_COMMAND_MAX_CHARS, EXEC_ENDED_PER_CALLER, execRoutes } from "../src/http/admin/exec.js";
@@ -17,6 +17,7 @@ import { readOnlyCommand } from "../src/adapters/tools/read-only-commands.js";
 import { gate } from "../src/app/agent/tools.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { placeOf, snapshotTree } from "../src/adapters/git/snapshot.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const BASH = ["git-bash", "bash", "sh"].includes(SHELL.kind);
 
@@ -115,9 +116,9 @@ before(() => {
   process.env[PATH_KEY] = `${bin}${delimiter}${PATH_BEFORE ?? ""}`;
 });
 
-after(() => {
+after(async () => {
   process.env[PATH_KEY] = PATH_BEFORE;
-  if (base) rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  if (base) await removeDirs(base);
 });
 
 // (fails before: yes — `filament chats --json` read as only reading for every caller: another machine's agents' exec

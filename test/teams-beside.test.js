@@ -44,7 +44,7 @@ import { estimateTokens, tailWithinTokens } from "../src/core/tokens.js";
 import { fellWords } from "../src/ui/harness/lib/beside.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { asV122Tools } from "./helpers/team.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 /** A picture a team's lead draws. */
 const TEAM_SVG = "<svg viewBox='0 0 100 40'><text x='4' y='20'>TEAM_CODE</text></svg>";
@@ -267,7 +267,7 @@ describe("a team beside a chat, through a throwaway Filament", () => {
   after(async () => {
     await shim?.stop();
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   const besideList = async () => (await (await shim.api(`/api/sessions/${sid}/beside`)).json()).teams || [];
@@ -1080,7 +1080,7 @@ describe("the main agent sends a team (P5), through a throwaway Filament", () =>
   after(async () => {
     await shim?.stop();
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   const besideList = async () => (await (await shim.api(`/api/sessions/${sid}/beside`)).json()).teams || [];

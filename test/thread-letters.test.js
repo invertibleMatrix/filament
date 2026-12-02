@@ -8,7 +8,7 @@
 import { describe, test, before, after, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,6 +18,7 @@ import { RESULT_PREVIEW_CHARS } from "../src/core/tool-vocab.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { scratchDir } from "./helpers/scratch.js";
+import { removeDirs } from "./helpers/wait.js";
 import { LETTER_LINES, OWN_AGENT, letterHead, letterNote, runnerWords, startedHead, startedRowWords, threadsWaitWords, threadsWaiting } from "../src/ui/harness/lib/thread-letters.js";
 import { letterCard, startCard, threadsWaitRow } from "../src/ui/harness/conversation/thread-cards.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
@@ -228,7 +229,7 @@ describe("the cards drawn", () => {
 
 describe("the letters kept (archive.js)", () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-thread-letters-"));
-  after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  after(() => removeDirs(dir));
 
   // (fails before: yes — keepLetter also said whether it kept the words, which it now always does)
   test("a file kept before letters were gains their table as it opens, its version as it was", () => {

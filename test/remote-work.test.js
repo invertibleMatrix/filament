@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { WORK_REF_PREFIX, createRemoteWork } from "../src/app/remote-work.js";
 import { bundleHeaderOf, bundleSnapshot } from "../src/adapters/git/send.js";
@@ -38,10 +39,10 @@ test("Run on between two Filaments: asked first, sent with its uncommitted work,
   const base = mkdtempSync(join(tmpdir(), "filament-remote-work-"));
   const was = process.env.FILAMENT_COPIES_DIR;
   process.env.FILAMENT_COPIES_DIR = join(base, "copies");
-  t.after(() => {
+  t.after(async () => {
     if (was === undefined) delete process.env.FILAMENT_COPIES_DIR;
     else process.env.FILAMENT_COPIES_DIR = was;
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
   const dir = project(join(base, "widgets"));
   const head = gitIn(dir, "rev-parse", "HEAD");

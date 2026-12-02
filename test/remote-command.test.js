@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { scaledMs, until } from "./helpers/wait.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createBackgroundCommands } from "../src/app/agent/commands.js";
 import * as remoteCommands from "../src/app/agent/remote-commands.js";
@@ -210,7 +210,7 @@ describe("a background command on another machine", () => {
   after(async () => {
     await two?.stop();
     await up?.close();
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
 
   // (fails before: yes — bash_background took no machine: the command ran here, in this chat's folder, and nothing said

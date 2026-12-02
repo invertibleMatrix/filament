@@ -9,12 +9,12 @@
 // for a command, a question or nothing, and the fake ACP agent.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
-import { gate, until } from "./helpers/wait.js";
+import { gate, removeDirs, until } from "./helpers/wait.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { runCli } from "../src/cli/main.js";
@@ -148,7 +148,7 @@ describe("the asks route, on one Filament", () => {
     slow.open();
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — there was no asks route: GET /asks and POST /asks/:ask/answer were unknown admin endpoints)
@@ -431,7 +431,7 @@ test("another machine's agents: their own chat's ask answered; another chat's, i
     for (const x of open) x.end();
     await two.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   }
 });
 
@@ -481,6 +481,6 @@ test("another machine's agents' message is not the person's: it keeps no personA
     slow.open();
     await two.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   }
 });

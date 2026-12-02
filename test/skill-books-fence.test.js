@@ -18,6 +18,7 @@ import { booksIn, createSkillLibrary, findInLibrary } from "../src/app/skill-lib
 import { createSkillStore } from "../src/app/skill-store.js";
 import { craftAtOf, craftCall } from "../src/app/agent/craft-tool.js";
 import { startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 
 /** A manifest's book as `add` writes one, with what a test changes. @param {Record<string, unknown>} over */
@@ -64,8 +65,8 @@ describe("a skill's books, by the library", () => {
     writeFileSync(join(root, "guide.md"), "# Tilemaps\nA tilemap holds tiles on a grid.\n");
     writeFileSync(join(root, "rules.md"), "# Rule tiles\nA rule tile picks its sprite by its neighbours.\n");
   });
-  after(() => {
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  after(async () => {
+    await removeDirs(root);
   });
 
   // (fails before: yes — `booksIn` listed the book whose id is a path, and `remove` by that id answered
@@ -162,7 +163,7 @@ describe("the crafter's write, by the store", () => {
   before(() => {
     dataDir = mkdtempSync(join(tmpdir(), "filament-books-craft-"));
   });
-  after(() => rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  after(() => removeDirs(dataDir));
 
   // (fails before: yes — the tool's own check reads the path's start, so "./.library/books.json" passed it and the
   // store wrote the file: { ok: true, text: "Wrote ./.library/books.json in grids (1 line)." })
@@ -227,7 +228,7 @@ describe("a skill's books, through Filament", () => {
   after(async () => {
     setPressKey("");
     await shim.stop();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await removeDirs(root);
   });
 
   for (const held of [true, false])

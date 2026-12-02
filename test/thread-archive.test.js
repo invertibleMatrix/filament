@@ -9,7 +9,7 @@
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { madeFrom, ownWorktree } from "../src/adapters/git/places.js";
@@ -17,7 +17,7 @@ import { archiveAsk, threadsBackWords } from "../src/ui/harness/lib/thread-archi
 import { threadOfWords, threadParent, threadsLinked, threadsNested } from "../src/ui/harness/lib/labels.js";
 import { threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -85,7 +85,7 @@ describe("a thread archived, brought back or detached", () => {
   after(async () => {
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — archiving a chat took it alone, with nothing to ask what went with it and no route to say it)

@@ -9,7 +9,7 @@
 // between its turns keeps the chat under Working, saying what keeps it as the server counts it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -473,7 +473,7 @@ describe("through a real Filament", () => {
     b.release();
     await b.shim?.stop();
     await b.up?.close();
-    rmSync(b.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(b.root);
   });
   /** The feed's word on the chat: its start, or null at its end. @param {string} id */
   const movesOf = (id) => b.heard.filter(([c]) => c === id).map(([, s]) => s);

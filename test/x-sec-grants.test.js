@@ -19,6 +19,7 @@ import { execFileSync } from "node:child_process";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { FAKE_ACP_AGENT, TEST_ENVIRONMENT, anthropicReply, fakeUpstream, parseSse } from "./helpers/app.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createDevices, GRANTS } from "../src/services/devices.js";
 import { execRoutes } from "../src/http/admin/exec.js";
@@ -202,7 +203,7 @@ describe("another machine's agents' chats, under this machine's switches for the
   after(async () => {
     await two?.stop();
     await up?.close();
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
 
   // (fails before: yes — the agents' chat ran the command in Auto, with no one asked)
@@ -555,7 +556,7 @@ const standIn = () => {
 // (fails before: yes — their exec ran in Auto, with no one asked)
 /** The exec test's folder, removed once every test is done: a command's shell may still hold it as its own ends. */
 const execDir = mkdtempSync(join(tmpdir(), "filament-xgrants-exec-"));
-after(() => rmSync(execDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+after(() => removeDirs(execDir));
 
 test("May run without asking off: their exec asks in Auto, as in Edit; this machine's person's runs; on, theirs runs; off again, their next one asks", async () => {
   const dir = execDir;

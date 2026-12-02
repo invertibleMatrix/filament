@@ -4,7 +4,7 @@
 // refused in words while it works and gone once it ended — from the list, from its address, and after a restart.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
@@ -63,7 +63,7 @@ describe("deleting from the Agents tab, through a throwaway Filament", () => {
     await shim?.stop();
     if (dir) await removeDirs(dir);
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
   const subagents = async () => /** @type {any[]} */ ((await (await shim.api(`/api/sessions/${sid}/subagents`)).json()).subagents || []);
   /** The reports kept aside for the person, as the chat's transcript names them (`agentId:exchange`). */

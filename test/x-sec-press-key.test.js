@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { PassThrough } from "node:stream";
 import { ADMIN_PRESS_REFUSED, PRESS_HEADER, TAILNET_PRESS_REFUSED, hearPressKey, pressRefusal, setPressKey } from "../src/http/guards.js";
 import { createDevices } from "../src/services/devices.js";
@@ -353,7 +353,7 @@ describe("the press key, on one Filament", () => {
     setPressKey("");
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — a program on this computer answered the chat's permission with no key, and its turn's Allow ran it)

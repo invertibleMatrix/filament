@@ -9,13 +9,14 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { asV116Tools, asV119Tools, asV122Tools } from "./helpers/team.js";
+import { removeDirs } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { RUN_EVERYWHERE_LINE, createRemoteAgents } from "../src/app/agent/remote-agents.js";
 import { GPU_KEPT_MS, GPU_TIMEOUT_MS, NVIDIA_ARGS, SAMPLE_MS, createMachineCaps, nvidiaGpus } from "../src/services/machine-caps.js";
@@ -221,7 +222,7 @@ describe("two Filaments: what Workstation has, read by Laptop's agents", () => {
   after(async () => {
     await two?.stop();
     await up?.close();
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
 
   // (fails before: yes — GET /api/machine/caps was no row: Workstation answered 404, and its agents' fence refused it)
@@ -349,7 +350,7 @@ test("list_machines' lines, as said for each kind of machine: one with a clone, 
       ].join("\n"),
     );
   } finally {
-    rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(repo);
   }
 });
 

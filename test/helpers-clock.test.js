@@ -1,7 +1,8 @@
 // @ts-check
 // The suite's mocked clock (test/helpers/clock.js): while node:test's mock timers are on, a clear of one of Node's own
 // timers — armed on the real clock before they were — still clears it, and a timer the mock made is still the mock's.
-// Every test file turns the mock on through it, so none can bring back the stall of 12-02.
+// Every test file turns the mock on through it, so none can bring back the stall of 12-02. Beside it, the same kind of
+// rule for test folders: none asks rmSync for the retries it never makes; they wait through removeDirs.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -88,5 +89,17 @@ describe("every test file mocks its clock through mockTimers", () => {
       .filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules") && f !== "helpers/clock.js")
       .filter((f) => /\btimers\s*\.\s*enable\s*\(/.test(readFileSync(join(TEST_DIR, f), "utf8")));
     assert.deepEqual(own, [], "these turn the mock on themselves: use mockTimers (test/helpers/clock.js)");
+  });
+});
+
+describe("every test folder a stopped child may hold is removed through removeDirs", () => {
+  // (fails before: yes — 87 calls in 56 files asked rmSync for retries its synchronous form never made: a folder a
+  // stopped child still held for a moment failed remote-turns.test.js with EPERM)
+  test("no file in test/ asks rmSync for retries", () => {
+    const retrying = readdirSync(TEST_DIR, { recursive: true, encoding: "utf8" })
+      .map((f) => f.split("\\").join("/"))
+      .filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules"))
+      .filter((f) => /\brmSync\s*\([^;]*?\bmaxRetries\b/.test(readFileSync(join(TEST_DIR, f), "utf8")));
+    assert.deepEqual(retrying, [], "these ask rmSync for retries it never makes here: await removeDirs (test/helpers/wait.js)");
   });
 });

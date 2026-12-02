@@ -10,10 +10,11 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeDirs } from "./helpers/wait.js";
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "ui");
 const env = process.env;
@@ -132,8 +133,8 @@ describe("the message box, in Chrome, keeps the browser's undo", { skip: CHROME 
     chrome?.kill();
     server?.close();
     if (chrome && chrome.exitCode === null) await new Promise((r) => (chrome.once("exit", r), setTimeout(r, 5000)));
-    // The throwaway profile, once Chrome lets go of it; one it still holds is left to the system's temp folder.
-    if (profile) try { rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
+    // The throwaway profile, once Chrome lets go of it.
+    if (profile) await removeDirs(profile);
   });
 
   // (fails before: yes — Chrome's line break at the end is two new lines, "abc" "\n" "\n"; the box drew itself again

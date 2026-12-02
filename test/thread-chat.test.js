@@ -5,12 +5,13 @@
 // message is the starter's agent's brief, drawn as theirs, never the person's words nor a command of theirs.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LETTERS_ALONE, createLetters } from "../src/app/letters.js";
 import { BRIEF_HEAD, briefBlock, briefFrom, briefProblem, briefWords, isThreadBrief, THREAD_LIMITS } from "../src/core/threads.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 
 /**
  * Memory's archive as letters reads it, its threads among the chats' links: `threads` maps a thread to its starter.
@@ -122,7 +123,7 @@ describe("a thread in a running Filament", () => {
   after(async () => {
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — a chat could not be made as another's thread, nor linked to it)

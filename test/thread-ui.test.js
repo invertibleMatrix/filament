@@ -5,11 +5,12 @@
 // opens each; the thread call's row names the thread, its model and where it works, its link opening it.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { BRIEF_HEAD as CORE_BRIEF_HEAD, BRIEF_END as CORE_BRIEF_END, briefBlock, briefWords } from "../src/core/threads.js";
 import { askLine } from "../src/core/messages.js";
 import { argSummary } from "../src/app/agent/tools.js";
@@ -286,7 +287,7 @@ describe("linked chats in a running Filament", () => {
   after(async () => {
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — the sessions list said nothing of a thread's starter)

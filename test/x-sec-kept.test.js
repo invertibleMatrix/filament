@@ -8,7 +8,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execRoutes } from "../src/http/admin/exec.js";
@@ -23,6 +23,7 @@ import { createAgentPermits } from "../src/app/agent-permits.js";
 import { runLsp } from "../src/app/agent/lsp-tool.js";
 import { createLspPool } from "../src/adapters/lsp/pool.js";
 import { fileURLToPath } from "node:url";
+import { removeDirs } from "./helpers/wait.js";
 
 const BASH = ["git-bash", "bash", "sh"].includes(SHELL.kind);
 /** The PATH a command is read with: the system's own folders, none relative to the folder it runs in. */
@@ -65,8 +66,8 @@ before(() => {
   symlinkSync(join(root, ".ssh"), join(root, "keys"), kind);
 });
 
-after(() => {
-  if (base) rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+after(async () => {
+  if (base) await removeDirs(base);
 });
 
 // (fails before: yes — `cat .git/config` read as only reading for another machine's agents, as any path inside their

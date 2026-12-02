@@ -14,11 +14,12 @@ import { privateKeyIn, secretFileOf } from "../src/core/secret-files.js";
 import { KEY_FILE_MAX_BYTES, bundleSnapshot, captureCopy, checkoutCopy, importBundle, leftOutWhy } from "../src/adapters/git/send.js";
 import { createRemoteAgents, sendsKept } from "../src/app/agent/remote-agents.js";
 import { MIRROR } from "../src/services/transfers.js";
+import { removeDirs } from "./helpers/wait.js";
 
 /** @param {import("node:test").TestContext} t @param {string} name */
 const folder = (t, name) => {
   const d = mkdtempSync(join(tmpdir(), `filament-reread-${name}-`));
-  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeDirs(d));
   return d;
 };
 /** @param {string} cwd @param {...string} args */

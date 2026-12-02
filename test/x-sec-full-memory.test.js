@@ -6,11 +6,12 @@
 // its machine's agents a device on `there`, its Agents on.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -99,10 +100,7 @@ before(async () => {
 after(async () => {
   await two?.stop();
   await up?.close();
-  // A file a stopped machine's child still holds on Windows leaves the temp folder behind: nothing this test reads.
-  try {
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  } catch {}
+  await removeDirs(base);
 });
 
 // (fails before: yes — their chat's memory was written off as it started, whatever their device held)

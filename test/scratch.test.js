@@ -42,7 +42,7 @@ describe("a run's throwaway folders (test/helpers/scratch.js)", () => {
       await ended(killed.child);
       await until(() => !alive(/** @type {number} */ (killed.child.pid)), "the killed run's process to be gone");
       assert.ok(existsSync(killed.dir), "killed, it never ran its exit");
-      const gone = sweepScratch({ retries: 10 });
+      const gone = await sweepScratch();
       assert.ok(gone.includes(dirname(killed.dir)), `swept: ${gone.join(", ")}`);
       assert.deepEqual([existsSync(killed.dir), existsSync(live.dir), existsSync(mine)], [false, true, true], "a live run's and this one's own stay");
     } finally {

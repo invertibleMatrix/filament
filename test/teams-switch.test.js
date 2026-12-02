@@ -8,7 +8,7 @@
 // (fails before: yes — teams had no switch)
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as server from "../src/core/teams-on.js";
@@ -25,7 +25,7 @@ import { createAgentTools } from "../src/app/agent-tools.js";
 import { createTeamsBeside } from "../src/app/teams-beside.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { teamStore } from "./helpers/team.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const ON = { experimental: { teams: true } };
 const OFF = { experimental: { teams: false } };
@@ -248,7 +248,7 @@ describe("the switch through a throwaway Filament", () => {
   after(async () => {
     await shim?.stop();
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   const made = async () => String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "m-1", preset: "plain" } })).json()).id);

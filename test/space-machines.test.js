@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { clientAt } from "../src/services/machines/client.js";
 import { createMachines } from "../src/services/machines/index.js";
@@ -116,8 +117,8 @@ describe("one project's Space fed by every machine", () => {
     if (again) await again.stop();
     else await two?.here.stop();
     await two?.there.stop();
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    if (!again && two) rmSync(two.here.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
+    if (!again && two) await removeDirs(two.here.dataDir);
   });
 
   // (fails before: yes — no feed was there to ask: a Space knew nothing of the other machine's Spaces of its repository)

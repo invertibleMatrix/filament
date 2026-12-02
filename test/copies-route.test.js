@@ -4,11 +4,12 @@
 // machine's person alone, takes the copies and the chats their agents worked in there.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/cli/pinned.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -36,10 +37,10 @@ test("their copy: a chat of theirs starts in it without Full control, roots list
   const base = mkdtempSync(join(tmpdir(), "filament-copies-route-"));
   const was = process.env.FILAMENT_COPIES_DIR;
   process.env.FILAMENT_COPIES_DIR = join(base, "copies");
-  t.after(() => {
+  t.after(async () => {
     if (was === undefined) delete process.env.FILAMENT_COPIES_DIR;
     else process.env.FILAMENT_COPIES_DIR = was;
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
   const up = await fakeUpstream((/** @type {any} */ call) => (call.kind === "anthropic" ? anthropicReply("ok", { model: "brain-model" }) : undefined));
   const two = await startTwoMachines({

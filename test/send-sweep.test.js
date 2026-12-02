@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bundleSnapshot } from "../src/adapters/git/send.js";
+import { removeDirs } from "./helpers/wait.js";
 
 // (fails before: yes — the re-read of 11-11, its finding 12: only `filament-capture-*` was ever swept, and only by a
 // capture: a send's and a coming back's folder a crash left — a project's bundle each — stayed in the temp folder for good)
@@ -27,7 +28,7 @@ test("the temp folders a crash left — a send's, a capture's, a change coming b
   const others = [left("filament-sendings-", old), left("other-filament-send-", old)];
 
   const dir = mkdtempSync(join(tmpdir(), "filament-sweep-repo-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeDirs(dir));
   execFileSync("git", ["init", "-q"], { cwd: dir });
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "src", "a.js"), "export const a = 1;\n");

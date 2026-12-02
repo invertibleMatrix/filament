@@ -10,12 +10,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAR_ADDRESS, pairMachines, startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { fedStream } from "./helpers/wait.js";
+import { fedStream, removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { houseAuth } from "../src/services/house.js";
 import { HERE_ALONE_WORDS, LENT_IN_FLIGHT, LENT_STALL_MS, lanDoor } from "../src/http/front-door.js";
@@ -218,7 +218,7 @@ test("who is refused there's models over the network: an agents' device without 
     assert.equal(viaProxy.status, 200, "over the listener's own TLS, a header says nothing of the way it came");
   } finally {
     await s.stop();
-    rmSync(phoneDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(phoneDir);
   }
 });
 

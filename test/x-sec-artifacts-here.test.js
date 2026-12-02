@@ -8,7 +8,7 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createArtifactsHandler, createPasses, holderPass, localArtifactsDoor, NO_PASS_HERE, passedHere, PASS_HERE_WORDS, VIEW_WRITES_WORDS } from "../src/http/artifacts.js";
@@ -20,6 +20,7 @@ import { viewReads } from "../src/http/admin/remote.js";
 import { saidUrl } from "../src/app/browser/driver.js";
 import { startApp } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const by = { chain: "c1", model: "m", folder: "/p", helper: null, call: null };
 /** @param {Record<string, string>} o */
@@ -91,7 +92,7 @@ async function serve({ trust = "token" } = {}) {
     close: async () => {
       await new Promise((r) => listener.close(() => r(undefined)));
       owner.close();
-      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeDirs(dir);
     },
   };
 }

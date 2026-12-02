@@ -87,12 +87,12 @@ function runHarness(o, results, log) {
   const held = () => {};
   process.on("SIGINT", held);
   return new Promise((done) =>
-    child.on("close", (code, signal) => {
+    child.on("close", async (code, signal) => {
       process.off("SIGINT", held);
       if (open) process.stdout.write("\n");
       // However the harness ended (a stage that never reached its stop: killed on a timeout, stopped), the folders it
       // left go now, its process gone (t-parity-leak).
-      for (const dir of sweepScratch({ retries: 10 })) out.write(`parity: removed ${dir}, which the harness left\n`);
+      for (const dir of await sweepScratch()) out.write(`parity: removed ${dir}, which the harness left\n`);
       out.end(() => done(code ?? (signal ? 130 : 1)));
     }),
   );

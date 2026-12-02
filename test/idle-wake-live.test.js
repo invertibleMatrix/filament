@@ -8,12 +8,12 @@
 // (fails before: yes — nothing woke an agent that ended its turn while its command ran on and never ended)
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { ANY_WAKE_LINE, IDLE_WAKE_LINE, WAKE_LINE } from "../src/app/sessions/wake.js";
 import { endChatShells, startCommandShell } from "../src/adapters/tools/hands.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
@@ -92,7 +92,7 @@ after(async () => {
   off();
   await shim?.stop();
   await up?.close();
-  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await removeDirs(root);
 });
 
 test("a turn that ends with its command running: Filament's turn after the minute, naming the command; again later, twice as late; the command's end drops it, and nothing comes after", async () => {

@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { bundleSnapshot } from "../src/adapters/git/send.js";
 import { snapshotTree } from "../src/adapters/git/snapshot.js";
 import { gitRuns } from "./helpers/git-runs.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const hasGit = spawnSync("git", ["--version"], { stdio: "ignore", windowsHide: true }).status === 0;
 const GIT = { skip: !hasGit && "git is not on PATH" };
@@ -30,7 +31,7 @@ const LONG = "a-file-whose-name-is-longer-than-any-folder-here-0123456789.txt";
  */
 const project = (t) => {
   const dir = mkdtempSync(join(tmpdir(), "filament-snapshot-left-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeDirs(dir));
   gitIn(dir, "init", "-q", "-b", "main");
   gitIn(dir, "config", "core.longpaths", "false");
   mkdirSync(join(dir, "src"));

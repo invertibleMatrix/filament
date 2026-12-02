@@ -19,6 +19,7 @@ import { endsWithDevice } from "../src/http/guards.js";
 import { folderVerdict } from "../src/app/agent/turn.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/cli/pinned.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -27,7 +28,7 @@ const HOUR = 3600_000;
 /** @param {import("node:test").TestContext} t @param {string} name */
 const folder = (t, name) => {
   const d = mkdtempSync(join(tmpdir(), `filament-person-copy-${name}-`));
-  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeDirs(d));
   return d;
 };
 /** @param {string} cwd @param {...string} args */
@@ -390,10 +391,10 @@ test("between two Filaments: the app's full device starts its chat in the copy p
   const base = mkdtempSync(join(tmpdir(), "filament-person-copy-route-"));
   const was = process.env.FILAMENT_COPIES_DIR;
   process.env.FILAMENT_COPIES_DIR = join(base, "copies");
-  t.after(() => {
+  t.after(async () => {
     if (was === undefined) delete process.env.FILAMENT_COPIES_DIR;
     else process.env.FILAMENT_COPIES_DIR = was;
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
   const up = await fakeUpstream((/** @type {any} */ call) => (call.kind === "anthropic" ? anthropicReply("ok", { model: "brain-model" }) : undefined));
   const two = await startTwoMachines({
@@ -488,10 +489,10 @@ test("between two Filaments: the app paired again after a revoke takes its machi
   const base = mkdtempSync(join(tmpdir(), "filament-person-copy-again-"));
   const was = process.env.FILAMENT_COPIES_DIR;
   process.env.FILAMENT_COPIES_DIR = join(base, "copies");
-  t.after(() => {
+  t.after(async () => {
     if (was === undefined) delete process.env.FILAMENT_COPIES_DIR;
     else process.env.FILAMENT_COPIES_DIR = was;
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
   const two = await startTwoMachines();
   const { there } = two;

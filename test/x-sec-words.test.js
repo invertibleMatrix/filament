@@ -9,7 +9,7 @@
 // where a Filament runs (startApp) and, for a restart, another one is the machine there (helpers/two-machines.js).
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENTS_CHAT_MACHINES, appliedResult, createSubagentRegistry, remoteAsked } from "../src/app/agent/subagents.js";
@@ -25,6 +25,7 @@ import { startTwoMachines } from "./helpers/two-machines.js";
 import { buttonsOf, fakeDrawIn, fakeH, textOf } from "./helpers/fake-dom.js";
 import { teamIO } from "./helpers/team-view.js";
 import { NOW, agentRow, sideIO, sideSeams } from "./helpers/side-view.js";
+import { removeDirs } from "./helpers/wait.js";
 
 // The page's API keeps the `fetch` it found when it loaded: one that hands each call to the test's stand-in of the
 // moment, the real one else, in place before any of the page loads (its modules are imported after it).
@@ -98,7 +99,7 @@ describe("another machine's words in this Filament's", () => {
   let n = 0;
   after(async () => {
     await disposeBackgroundShells();
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await removeDirs(folder);
   });
   /** A registry of this machine's, its chats in `folder`, its machine `machines`. @param {any} machines @param {any} [context] */
   const registryOn = (machines, context = {}) =>
@@ -490,7 +491,7 @@ describe("another machine's words in this Filament's", () => {
 
 describe("why a command there ended, and its card", () => {
   const folder = mkdtempSync(join(tmpdir(), "filament-x-sec-cmd-"));
-  after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  after(() => removeDirs(folder));
   /**
    * The exec route there as a script: `events` its stream's events, every call kept. @param {(send: (d: any) => void) => Promise<void>} events
    */
@@ -692,7 +693,7 @@ test("a call there and its card, and an ask there, reach this machine's cards op
     const longLines = remoteAsked("Box", /** @type {any} */ ({ kind: "permission", from: "chat", tool: "bash", command: "echo a\n".repeat(10_000) }));
     assert.ok(String(longLines.command).length <= 20_000 && longLines.command?.startsWith("echo a\necho a\n"), `within bounds, its lines kept: ${String(longLines.command).length}`);
   } finally {
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await removeDirs(folder);
   }
 });
 
@@ -772,7 +773,7 @@ describe("in the running app", () => {
       assert.match((await call(mine, { list_machines: true })).text, /^No machine is kept for this Filament's agents/, "read again, it is the person's");
     } finally {
       await shim.stop();
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await removeDirs(folder);
     }
   });
 
@@ -837,10 +838,10 @@ describe("in the running app", () => {
     } finally {
       for (const go of held.splice(0)) go();
       await here?.stop().catch(() => {});
-      if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      if (dir) await removeDirs(dir);
       await two.stop();
       await up.close();
-      rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeDirs(base);
     }
   });
 });

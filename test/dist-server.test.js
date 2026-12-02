@@ -47,6 +47,7 @@ import {
 import { checkBundle } from "../scripts/check-memory-bundle.mjs";
 import { shaIn } from "../desktop/lib/updates.js";
 import { DEFAULT_VERSION, EMBEDDING_MODEL, engineSource } from "../src/adapters/sidecar/install.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
@@ -624,7 +625,7 @@ test("the smoke test's Filament: this checkout's, started on a throwaway data fo
     assert.equal(terminalStarts({ node: process.execPath, pty: join(ROOT, "node_modules", "node-pty") }), "");
     assert.match(terminalStarts({ node: process.execPath, pty: join(at, "no-pty") }), /^node-pty started no terminal \(exit code 1\): .*Cannot find module/);
   } finally {
-    rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    await removeDirs(at);
   }
 });
 
@@ -636,7 +637,7 @@ test("the smoke test's Filament that never starts, missing or not runnable, is s
     for (const command of [join(at, "no-such-filament"), at])
       assert.match(await serverAnswers({ command, version: VERSION, dataDir: join(at, "data"), timeoutMs: 10_000 }), /^Filament did not start: spawn .+: it said nothing$/);
   } finally {
-    rmSync(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    await removeDirs(at);
   }
 });
 

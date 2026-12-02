@@ -6,10 +6,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { plantsKeys } from "../src/http/admin/config.js";
 
 const FAR = { "x-forwarded-for": "100.101.102.103" };
@@ -82,7 +83,7 @@ test("a full device's page sends a chat's turn with no inbound key and it runs; 
   } finally {
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   }
 });
 

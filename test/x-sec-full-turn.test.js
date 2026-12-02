@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createRemoteAgents } from "../src/app/agent/remote-agents.js";
 
@@ -112,10 +113,7 @@ describe("another machine's agents' chat under Full control", () => {
   after(async () => {
     await two?.stop();
     await up?.close();
-    // A file a stopped machine's child still holds on Windows leaves the temp folder behind: nothing this test reads.
-    try {
-      rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    } catch {}
+    await removeDirs(base);
   });
 
   // (fails before: yes — a chat another machine's agents started went without artifact, space and come_back whatever

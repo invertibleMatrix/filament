@@ -18,7 +18,7 @@ import { alignEvents, WOKE_WORDS } from "../src/ui/harness/lib/labels.js";
 import { archivedStubs, movedResult } from "../src/ui/harness/conversation/tools/render.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 after(() => disposeBackgroundShells());
 const cwd = tmpdir();
@@ -240,7 +240,7 @@ describe("a chat on the loop: Background, then the chat goes on by itself", () =
   after(async () => {
     await shim?.stop();
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — no route, no button's mark, no wake)
@@ -322,7 +322,7 @@ describe("a chat on the loop: a command past its timeout goes on in the backgrou
     writeFileSync(join(root, "built.flag"), "");
     await shim?.stop();
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   test("its card says it runs on, moved by its timeout, with no exit of its own — after a reload too", async () => {
@@ -394,7 +394,7 @@ describe("a chat on the loop: the agent's own background command (FO-D49, FO-D50
     release();
     await shim?.stop();
     await up?.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — the end waited for the person's next message)

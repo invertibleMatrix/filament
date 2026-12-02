@@ -20,11 +20,12 @@ import { leftLine } from "../src/app/agent/subagents.js";
 import { createDevices } from "../src/services/devices.js";
 import * as copiesModule from "../src/services/copies.js";
 import { COPIES, IDLE_MS, createCopies } from "../src/services/copies.js";
+import { removeDirs } from "./helpers/wait.js";
 
 /** @param {import("node:test").TestContext} t @param {string} name */
 const folder = (t, name) => {
   const d = mkdtempSync(join(tmpdir(), `filament-back-${name}-`));
-  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeDirs(d));
   return d;
 };
 /** @param {string} cwd @param {...string} args */

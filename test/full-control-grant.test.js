@@ -13,7 +13,7 @@ import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { pinnedFetch } from "../src/cli/pinned.js";
 import { GRANTS, UNREAD_DEVICE, createDevices, fullControl, grantEnds, heldGrant } from "../src/services/devices.js";
-import { scaledMs } from "./helpers/wait.js";
+import { removeDirs, scaledMs } from "./helpers/wait.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 const OFF = { agents: false, copies: false, models: false, browser: false, unasked: false, codingAgents: false, full: false };
@@ -162,6 +162,6 @@ test("the grant route: Full control refused without Agents, in words; switched o
     open();
     await two.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   }
 });

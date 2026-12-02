@@ -10,7 +10,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NO_HOST, createBrowserHost, deviceHost } from "../src/app/browser/host.js";
@@ -23,7 +23,7 @@ import { WsDecoder } from "../src/http/ws.js";
 import { clientFrame, dialSocket } from "../desktop/lib/pinned-socket.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const KEY = "the-inbound-key-of-this-test";
 /** What the tailnet's door hands on: a proxy on this machine, over loopback, says whose request it was. */
@@ -162,7 +162,7 @@ async function serve({ pingMs } = {}) {
     close: async () => {
       await new Promise((r) => server.close(() => r(undefined)));
       owner.close();
-      rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeDirs(dataDir);
     },
   };
 }
@@ -360,7 +360,7 @@ test("end to end, at another Filament's network door: the app's own socket, its 
     for (const s of socks) s.close();
     await two.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   }
 });
 

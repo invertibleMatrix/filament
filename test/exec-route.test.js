@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pairMachines, startTwoMachines } from "./helpers/two-machines.js";
+import { removeDirs } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/cli/pinned.js";
 import * as execModule from "../src/http/admin/exec.js";
 import { EXEC_KEPT_CHARS, EXEC_LIVE_IN_ALL, EXEC_LIVE_PER_CALLER, execRoutes } from "../src/http/admin/exec.js";
@@ -170,7 +171,7 @@ before(async () => {
 
 after(async () => {
   await two?.stop();
-  for (const d of [root, phoneDir]) if (d) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await removeDirs(root, phoneDir);
 });
 
 // (fails before: yes — there was no exec route: POST /api/exec answered another machine's agents 403, the row unnamed in AGENT_ROUTES, and this machine 404)
@@ -828,7 +829,7 @@ test("Filament's stop halts what another machine's agents run here in the part t
     const after = (await json("GET", `/exec/${c.id()}`)).body;
     assert.deepEqual([after.state, after.ended, after.reason], ["ended", "closed", "Filament here shut down while it ran"]);
   } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(dir);
   }
 });
 
@@ -855,7 +856,7 @@ test("a copy let go waits for the stop of a command in it that another stop had 
     const after = (await json("GET", `/exec/${c.id()}`)).body;
     assert.deepEqual([after.state, after.ended], ["ended", "stopped"]);
   } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(dir);
   }
 });
 

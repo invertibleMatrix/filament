@@ -1580,7 +1580,7 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
 
 // (fails before: yes — the swarm's review of 11-10: the gate runs every read, so a coding agent's Read past its folder,
 // which it asks of the switch, ran in another machine's agents' chat without Full control: Claude Code read ~/.ssh there)
-test("another machine's agents' chat without Full control: a coding agent's read or search past its folder, or into a credentials folder, is refused; in it, it runs; the person's own chat, and Auto, as before", () => {
+test("another machine's agents' chat without Full control: a coding agent's read or search past its folder, or into a credentials folder, is refused; in it, it runs; the person's own chat, and Auto, as before", async () => {
   const base = mkdtempSync(join(tmpdir(), "filament-read-past-"));
   const root = join(base, "project");
   const added = join(base, "shared");
@@ -1606,6 +1606,6 @@ test("another machine's agents' chat without Full control: a coding agent's read
     assert.equal(theirs("auto").judge([{ name: "read", input: { path: key } }], root).verdict, "run", "Auto: their device runs without asking, as the person's");
     assert.equal(createAgentPermits({ rules: [], modeNow: () => /** @type {const} */ ("edit"), learned: null }).judge([{ name: "read", input: { path: key } }], root).verdict, "run", "the person's own chat");
   } finally {
-    removeDirs(base);
+    await removeDirs(base);
   }
 });

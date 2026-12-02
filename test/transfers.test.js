@@ -21,13 +21,14 @@ import { createDevices } from "../src/services/devices.js";
 import { COPIES, GRACE_MS, STORES, STORES_MAX, createCopies, folderKeyOf } from "../src/services/copies.js";
 import { copiesRefusal } from "../src/http/admin/remote.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 
 /** @param {import("node:test").TestContext} t @param {string} name */
 const folder = (t, name) => {
   const d = mkdtempSync(join(tmpdir(), `filament-transfers-${name}-`));
-  t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => removeDirs(d));
   return d;
 };
 /** @param {string} cwd @param {...string} args */

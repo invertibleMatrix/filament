@@ -17,6 +17,7 @@ import { EXIT } from "../src/cli/client.js";
 import { pairLinkWords } from "../src/cli/commands.js";
 import { REMOTES_FILE, connectRemote, connectTo, disconnect, pairingOf, readRemotes } from "../src/cli/remotes.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 
 /**
  * A proxy on this machine for `port`, as tailscale serve is: each request handed on with X-Forwarded-For, the stream
@@ -224,7 +225,7 @@ test("filament pair here, connect there, then --machine: status, a chat with no 
     await proxy.close();
     await home.stop();
     await up.close();
-    for (const d of [root, laptop]) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root, laptop);
   }
 });
 

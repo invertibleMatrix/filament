@@ -13,10 +13,11 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 import { asksLess, configAsksLess, namesMode } from "../src/services/session-settings.js";
 import { normalizeConfig, validateConfig } from "../src/services/config/store.js";
@@ -260,7 +261,7 @@ describe("a mode named past the weighers is a press, on one Filament", () => {
     setPressKey("");
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — the turns row weighed its body alone: the header went through to the turn, which ran in Auto,

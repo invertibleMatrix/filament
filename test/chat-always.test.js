@@ -10,7 +10,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, parseSse, startApp } from "./helpers/app.js";
@@ -50,9 +50,7 @@ const codes = (n, out = []) => {
 
 /** @type {string[]} */
 const made = [];
-after(() => {
-  for (const d of made) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-});
+after(() => removeDirs(...made));
 /** A project's folder, with a folder in it. */
 const project = () => {
   const root = mkdtempSync(join(tmpdir(), "filament-chat-always-unit-"));

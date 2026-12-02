@@ -6,11 +6,12 @@
 // turn.js, composer.js, app.js `paintThreadHead`; the transcript names its lead's mode).
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { briefBlock } from "../src/core/threads.js";
 import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
@@ -300,7 +301,7 @@ describe("a thread's lead's mode in a running Filament", () => {
   after(async () => {
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — the transcript named a thread's lead by its id and title alone)

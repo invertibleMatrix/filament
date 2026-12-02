@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runDoctor } from "../src/cli/doctor.js";
 import { startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 
 /** Whether this system listens at [::1] at all: one with no IPv6 reaches no name over it either. */
 const v6 = await new Promise((resolve) => {
@@ -128,7 +129,7 @@ test("a browser here paired before another program takes [::1] at Filament's por
       const s = squatter;
       await new Promise((r) => s.close(() => r(undefined)));
     }
-    rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(dataDir);
   }
 });
 

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, anthropicStream, fakeUpstream } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { CliError, clientAt } from "../src/services/machines/client.js";
@@ -323,7 +323,7 @@ test("a chat deleted stops its sub-agents at work, one on another machine with a
     assert.ok(posted.includes("/sessions/chat-1/stop"), JSON.stringify(posted));
   } finally {
     release();
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await removeDirs(folder);
   }
 });
 
@@ -365,7 +365,7 @@ test("its card says the round its thread does: what its card reads is the event 
     await registry.forgetChat("c-rounds");
   } finally {
     release();
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await removeDirs(folder);
   }
   // A second run there of one exchange (an answer's resumed turn) is numbered on in its run here (`mirrorEvents`, above):
   // the card reads that event, never the one its run there sent.
@@ -412,7 +412,7 @@ describe("what that machine takes and keeps", () => {
       gitIn(repo, "remote", "add", "origin", ORIGIN);
       await assert.rejects(createRemoteAgents({ machines: oneMachine(client) }).place("Box", { cwd: "/Users/x/.ssh", folder: repo }), /^Error: Box keeps \/Users\/x\/\.ssh from this Filament's agents: another machine's agents never work in a credentials folder$/);
     } finally {
-      rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      await removeDirs(repo);
     }
   });
   test("its models are asked for within a bound", async () => {
@@ -647,7 +647,7 @@ test("a folder named there is its clone in any case on Windows and macOS, and in
       assert.equal(exact.clone?.path, "/w/App", `${platform}: its own case`);
     }
   } finally {
-    rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(repo);
   }
 });
 
@@ -689,7 +689,7 @@ test("a folder named there is read there: no git, another repository's clone, a 
     assert.deepEqual([p.clone, p.folder], [null, null]);
     assert.match(r.whereWords(p), /\nSync: Filament could not read this folder's git state — check its branch and HEAD yourself before you start; theirs is [0-9a-f]{10}\.$/);
   } finally {
-    rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(repo);
   }
 });
 
@@ -721,7 +721,7 @@ test("this chat's commit counts as pushed only where the remote its clone there 
     const q = await createRemoteAgents({ machines: oneMachine(client) }).place("Box", { folder: repo });
     assert.equal(q.here?.pushed, true, "on origin, which its clone there is matched by");
   } finally {
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   }
 });
 
@@ -763,7 +763,7 @@ test("a launch that names no folder there: a copy of its own where that machine 
       rmSync(plain, { recursive: true, force: true });
     }
   } finally {
-    rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(repo);
   }
 });
 
@@ -929,7 +929,7 @@ describe("a sub-agent on another machine", () => {
     await up?.close();
     if (copiesWas === undefined) delete process.env.FILAMENT_COPIES_DIR;
     else process.env.FILAMENT_COPIES_DIR = copiesWas;
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
 
   // (fails before: yes — the agent tool took no machine: the launch ran on this machine, in this chat's folder)

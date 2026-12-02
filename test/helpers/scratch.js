@@ -47,29 +47,52 @@ export function alive(pid) {
 }
 
 /**
- * The folders under `base` of processes that are gone, removed; one still held (a program it started may still run)
- * stays for the next sweep. This process's own is never one of them. → the folders removed.
- * @param {{ retries?: number, base?: string }} [o]  retries of a removal (10 by 200 ms at an end that waits for one;
- *   none by default); `base`, SCRATCH where none is named
- * @returns {string[]}
+ * The folders under `base` of processes that are gone, each tried once: removed, or still held (a program it started
+ * may still run). This process's own is never one of them. → the folders removed, and those still held.
+ * @param {string} base
  */
-export function sweepScratch({ retries = 0, base = SCRATCH } = {}) {
+function sweepOnce(base) {
   /** @type {string[]} */
   const gone = [];
+  /** @type {string[]} */
+  const held = [];
   /** @type {string[]} */
   let names = [];
   try {
     names = readdirSync(base);
   } catch {
-    return gone;
+    return { gone, held };
   }
   for (const name of names) {
     const pid = Number(/^(\d+)-/.exec(name)?.[1]);
     if (!pid || pid === process.pid || alive(pid)) continue;
     try {
-      rmSync(join(base, name), { recursive: true, force: true, maxRetries: retries, retryDelay: 200 });
+      rmSync(join(base, name), { recursive: true, force: true });
       gone.push(join(base, name));
-    } catch {}
+    } catch {
+      held.push(join(base, name));
+    }
+  }
+  return { gone, held };
+}
+
+/**
+ * The folders under `base` of processes that are gone, removed, at an end that waits for them: on Windows a program a
+ * gone process started holds its working folder for a moment after its stop, so one still held is tried again until
+ * it goes or `waitMs` has passed (`rmSync`'s own `maxRetries` does not retry here); one held past that stays for the
+ * next sweep. This process's own is never one of them. → the folders removed.
+ * @param {{ waitMs?: number, base?: string }} [o]  how long a held one is tried again, 2 s where none is named; `base`,
+ *   SCRATCH where none is named
+ * @returns {Promise<string[]>}
+ */
+export async function sweepScratch({ waitMs = 2_000, base = SCRATCH } = {}) {
+  const deadline = Date.now() + waitMs;
+  let { gone, held } = sweepOnce(base);
+  while (held.length && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 50));
+    const again = sweepOnce(base);
+    gone = [...gone, ...again.gone];
+    held = again.held;
   }
   return gone;
 }
@@ -85,7 +108,7 @@ export function scratchRoot(base = SCRATCH) {
   const made = own.get(base);
   if (made) return made;
   mkdirSync(base, { recursive: true });
-  sweepScratch({ base });
+  sweepOnce(base);
   const root = mkdtempSync(join(base, `${process.pid}-`));
   own.set(base, root);
   process.on("exit", () => {

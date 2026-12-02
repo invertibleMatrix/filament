@@ -5,19 +5,18 @@
 // it. The live run, on real models, is the script's; the suite stays on scripted ones.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fakeUpstream, anthropicReply, FAKE_SIDECAR, TEST_ENVIRONMENT } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { LEARN_PROMPT } from "../src/services/memory/learn.js";
 import { bootFilament, checkContext, correctionFor, judge, loadFixture, normalizedGain, parseArgs, prepareRepo, providersFor, recallsOf, renderMarkdown, runEval, snapshot, summarize, taskScore, writeReport, NOTES_FILE, NOTES_TEXT, DEFAULT_FIXTURE } from "../scripts/memory-task-eval.mjs";
 
 /** @type {string[]} */
 const made = [];
-after(() => {
-  for (const d of made) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-});
+after(() => removeDirs(...made));
 const temp = (/** @type {string} */ prefix) => {
   const d = mkdtempSync(join(tmpdir(), prefix));
   made.push(d);

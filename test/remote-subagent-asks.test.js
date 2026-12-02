@@ -10,12 +10,12 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createRemoteAgents } from "../src/app/agent/remote-agents.js";
 import { remoteAsked } from "../src/app/agent/subagents.js";
@@ -148,7 +148,7 @@ describe("what a sub-agent on another machine asks", () => {
     for (const go of held.splice(0)) go();
     await two?.stop();
     await up?.close();
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
 
   // (fails before: yes — its turn there paused on the ask, and the sub-agent here ended at once, failed: "its turn on

@@ -7,10 +7,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { createDevices } from "../src/services/devices.js";
 import { leaveIfRefused, PAIR_PAGE as PAGE_HERE } from "../src/ui/lib/standing.js";
 import { PAIR_PAGE } from "../src/http/guards.js";
@@ -128,7 +129,7 @@ test("a device revoked, or signed out, loses its open terminal, run socket and e
   } finally {
     for (const x of open) x.end();
     await shim.stop();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   }
 });
 

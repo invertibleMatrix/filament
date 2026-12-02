@@ -13,11 +13,11 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { scaledMs, until } from "./helpers/wait.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 import { PRESS_HEADER, setPressKey } from "../src/http/guards.js";
 import { createProviders } from "../src/app/providers.js";
 import { setBackups } from "../src/app/model-routes.js";
@@ -138,7 +138,7 @@ describe("the rows that answered without a press, on one Filament", () => {
     await shim.stop();
     await up.close();
     await far.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   });
 
   // (fails before: yes — the row was classed a read: a program on this computer had Filament start the program its body

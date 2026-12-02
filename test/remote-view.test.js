@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, parse } from "node:path";
 import { startApp, fakeUpstream } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 import { viewFolderRefusal } from "../src/http/admin/remote.js";
 import { createRouter } from "../src/http/router.js";
 import { memoryRoutes } from "../src/http/admin/memory.js";
@@ -110,7 +111,7 @@ test("a view device reads the folders its chats work in, and never the data fold
   } finally {
     await shim.stop();
     await up.close();
-    for (const d of [root, other]) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root, other);
   }
 });
 
@@ -153,7 +154,7 @@ test("a view device's read of one chat's page carries what the page shows, never
   } finally {
     await shim.stop();
     await up.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(root);
   }
 });
 

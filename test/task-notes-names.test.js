@@ -7,10 +7,11 @@
 // Every folder here is a temp folder the test made.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTaskNotes, fileName } from "../src/services/task-notes.js";
+import { removeDirs } from "./helpers/wait.js";
 
 /** @type {string} */
 let root;
@@ -26,7 +27,7 @@ before(() => {
   writeFileSync(join(victim, "7.md"), "the note outside");
   writeFileSync(join(victim, "keep.txt"), "kept");
 });
-after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+after(() => removeDirs(root));
 
 const CHAT = "c1";
 const GRAPH = 1000;
