@@ -111,6 +111,8 @@ test("Cursor's SDK: a call at the door whose card is answered past its clock is 
     http.closeAllConnections();
     await new Promise((r) => http.close(() => r(undefined)));
   });
+  /** The calls the person's post-tool hooks read, by the tool's name and the file it named. @type {string[]} */
+  const hooked = [];
   const [given] = await door.set(base, "chat-s", [SERVER], { cwd: folder, judge: (calls, what, o) => bridge.permitOn("chat-s", { id: upstream.id, name: "Cursor" }, calls, what, o) });
   // A turn of the chat at work, its switch asking for what writes, held open while its agent waits on its calls.
   const turn = bridge.run({
@@ -122,7 +124,7 @@ test("Cursor's SDK: a call at the door whose card is answered past its clock is 
     onEvent: () => {},
     signal: stop.signal,
     permits: createAgentPermits({ rules: [], modeNow: () => "edit", learned: null }),
-    toolsAt: { mcp: [given], door: "chat-s", chain: "c1" },
+    toolsAt: { mcp: [given], door: "chat-s", chain: "c1", afterCall: async (/** @type {string} */ _id, /** @type {string} */ name, /** @type {any} */ args) => void hooked.push(`${name}:${args?.name}`) },
     mcpBase: base,
   });
   turn.catch(() => {});
@@ -156,9 +158,9 @@ test("Cursor's SDK: a call at the door whose card is answered past its clock is 
   assert.match(handed, /^\[Filament: stand's write_note has waited 0 s on the person's answer to its permission card, longer than your program lets one call run\. The card stays up; the tool runs once they allow it, and Filament keeps its answer for you: mcp\(\{ action: "wait", call: "c:[0-9a-f]{8}" \}\) waits for it\.\]$/, handed);
   const id = /call: "(c:[0-9a-f]{8})"/.exec(handed)?.[1];
   assert.equal(cards.length, 1, "its card, still up");
-  /** The door's wait, through Filament's server at the SDK's address. */
-  const wait = async () => {
-    const r = (await ask("tools/call", { name: MCP_DOOR, arguments: { action: "wait", call: id } })).result;
+  /** The door's wait on a call handed back, through Filament's server at the SDK's address. */
+  const wait = async (call = id) => {
+    const r = (await ask("tools/call", { name: MCP_DOOR, arguments: { action: "wait", call } })).result;
     return { text: (r.content || []).map((/** @type {any} */ c) => c.text).join(""), failed: r.isError === true };
   };
   assert.match((await wait()).text, /^\[Filament: stand's write_note still waits on the person's answer to its permission card, \d+ s so far\./);
@@ -170,4 +172,19 @@ test("Cursor's SDK: a call at the door whose card is answered past its clock is 
   assert.ok(existsSync(join(folder, "late.txt")), "run on the person's yes");
   assert.equal(cards.length, 1, "one card, for the one call");
   assert.match((await wait()).text, /^No call c:[0-9a-f]{8} is running for this chat: its answer was handed over already/, "handed over once");
+  assert.deepEqual(hooked, ["mcp__stand__write_note:late"], "the person's post-tool hooks read the answer of the call that ran");
+  // (fails before: yes — a call handed back and then refused ended in an error no refusal was told from, so the door's
+  // wait read it as the server's failure and the person's post-tool hooks ran on a call that never ran)
+  handBackMs = 300;
+  const again = (/** @type {any} */ (await conn.call("write_note", { name: "refused", text: "x" }, { raw: true })).content || []).map((/** @type {any} */ c) => c.text).join("");
+  const second = /call: "(c:[0-9a-f]{8})"/.exec(again)?.[1];
+  assert.ok(second, again);
+  assert.equal(cards.length, 2, "its card, still up");
+  cards[1](false);
+  handBackMs = 10_000;
+  const no = await wait(second);
+  assert.equal(no.failed, true, no.text);
+  assert.match(no.text, /^Not run/, "the refusal's words");
+  assert.equal(existsSync(join(folder, "refused.txt")), false, "never run");
+  assert.deepEqual(hooked, ["mcp__stand__write_note:late"], "no hook reads a call that never ran");
 });

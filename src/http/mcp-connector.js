@@ -23,7 +23,7 @@ import { SETTINGS_UNREAD, redactSecrets, redactedResult } from "../core/redact.j
 import { answerText, fittedResult, resultBudget } from "../core/result-fit.js";
 import { filedParts } from "../app/served-answer.js";
 import { callClock, createProgress, handedBackWords } from "../core/call-clock.js";
-import { createHandedCalls } from "./handed-calls.js";
+import { createHandedCalls, refusedError, refusedOf } from "./handed-calls.js";
 
 export { CONNECTOR_PATH };
 /** The protocol versions the door answers an agent in: the agent's where it is one of these, else the one it speaks to servers. */
@@ -590,8 +590,6 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
           return { content: [{ type: "text", text: `Not run: nothing stands to judge ${called} for this chat now (its newest turn runs on an agent that asks for its own calls), so Filament did not run it.` }], isError: true };
         }
         const reads = conn.tools.find((t) => t.raw?.name === tool)?.raw?.annotations?.readOnlyHint === true;
-        /** What the agent's model reads of the switch's refusal, where it refused the call. @type {string | null} */
-        let refused = null;
         /** @type {HandedRun} */
         const run = async (sig, card) => {
           if (judge) {
@@ -600,8 +598,9 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
               sig.throwIfAborted();
               await judge([{ name: called, input: args, reads }], `call ${called}`, { signal: sig });
             } catch (/** @type {any} */ e) {
-              if (!sig.aborted) refused = typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.`;
-              throw e;
+              // The switch's refusal, in the words its model reads: no failure of the server's, which a call handed back
+              // and waited on later must not be told for (http/mcp.js `#doorWait`).
+              throw sig.aborted ? e : refusedError(e);
             } finally {
               card(false);
             }
@@ -617,6 +616,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         try {
           got = await handedCall(c, h, tool, args, run, { signal, handBackMs: s.door ? clock.handBackMs : null, arrived });
         } catch (/** @type {any} */ e) {
+          const refused = refusedOf(e);
           if (refused !== null) return { content: [{ type: "text", text: refused }], isError: true };
           // What the server said in its error reaches the model too, through the same redaction.
           if (clean && e instanceof Error) e.message = clean(e.message);

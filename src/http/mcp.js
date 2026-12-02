@@ -33,6 +33,7 @@ import { ASK_OWN_TOOL } from "../app/agent/tools.js";
 import { CORE_TOOLS, SETTINGS_UNREAD, loadsWhole, weighingRefusal } from "../app/agent-tools.js";
 import { redactedResult } from "../core/redact.js";
 import { handOffWords, handsOffOf } from "../core/tools-off.js";
+import { refusedError, refusedOf } from "./handed-calls.js";
 
 const VERSION = "0.1";
 /** The most sessions whose door Filament keeps (`#doorBy`), the one asked longest ago let go first. */
@@ -135,10 +136,6 @@ const theirChat = (ctx) => ctx.turn?.toolsAt?.agentsChat === true || ctx.conv?.o
 
 /** A call's stream, as `handle` hands it to the call's sink: whether it beats, and its server's progress. */
 const STREAMED = Symbol("streamed");
-/** A door call the chat's switch or the person refused, before its server was reached: the words its model reads. */
-const REFUSED = Symbol("refused");
-/** A door call's failure, the refusal's words where its card refused it, else null. @param {any} e @returns {string | null} */
-const refusedOf = (e) => (e && typeof e === "object" && typeof e[REFUSED] === "string" ? e[REFUSED] : null);
 /** The longest one of Filament's own tools holds a call, whatever the agent's clock (a wait's own longest). */
 const OWN_PATIENCE_MS = 600_000;
 /**
@@ -904,7 +901,7 @@ export class McpToolServer {
       try {
         await permit([{ name: t.name, input: args, reads: t.readOnly === true }], `call ${t.name}`, { signal: sig });
       } catch (/** @type {any} */ e) {
-        throw Object.assign(new Error(String(e?.message || e)), { [REFUSED]: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.` });
+        throw refusedError(e);
       }
     };
     const clock = this.#clockOf(ctx, sink);

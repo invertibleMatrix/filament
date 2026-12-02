@@ -10,6 +10,18 @@ import { handBackAfter } from "../core/call-clock.js";
 export const RUNNING_MAX = 32;
 /** A call still running when its hand-back came. */
 const LATE = Symbol("late");
+/** What marks a call's end as its refusal — the switch's, a rule's, the person's no — rather than its server's failure. */
+const REFUSED = Symbol("refused");
+
+/**
+ * A call's refusal as the error its run ends with, its words as its model reads them (`e.words`, turn-bridge.js
+ * `permitCalls`): no answer of its server's, for no hook of the person's to read (`refusedOf`), however late a wait
+ * hands it over. @param {any} e  what its permit threw @returns {Error}
+ */
+export const refusedError = (e) => Object.assign(new Error(String(e?.message || e)), { [REFUSED]: typeof e?.words === "string" ? e.words : `Not run: ${String(e?.message || e)}.` });
+
+/** The words of a call's refusal, where its run ended in one (`refusedError`); else null. @param {any} e @returns {string | null} */
+export const refusedOf = (e) => (e && typeof e === "object" && typeof e[REFUSED] === "string" ? e[REFUSED] : null);
 
 /**
  * A call handed back to the agent before its own clock ends it: running on, kept by its chat until its answer reaches
