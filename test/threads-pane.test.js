@@ -11,7 +11,8 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { readAsks } from "../src/ui/harness/desk-inbox.js";
 import {
-  ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, holdArchived, lastLetterFrom, mergedOf, nothingToMerge, threadCardFacts, threadsLine, threadsMark, threadsUnder,
+  ALLOW_ONCE, DENY, NO_THREADS, OPEN_ON_NEEDS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, broughtWords, holdArchived, lastLetterFrom, mergedOf, nothingToMerge, thereRowWords, thereState, threadCardFacts, threadsLine, threadsMark,
+  threadsUnder,
 } from "../src/ui/harness/lib/threads-pane.js";
 import { runnerWords } from "../src/ui/harness/lib/thread-letters.js";
 import { refreshThreadsPane, renderThreadsPane, threadCardsHeard } from "../src/ui/harness/panes/threads-pane.js";
@@ -30,6 +31,17 @@ const CODEX = { model: "gpt-5.5", agent: "codex", upstream: "cx" };
 const KNOWN = { accounts: [{ upstream: "cx", agentName: "Codex" }], models: [], upstreams: [] };
 /** A permission a thread waits on, as its machine lists it. @param {string} id @param {string} command */
 const permission = (id, command) => ({ id, kind: "permission", from: "chat", command, options: [{ id: "allow", label: "Allow" }, { id: "deny", label: "Deny" }], at: 1 });
+/**
+ * A thread on another machine as its stand-in here says it (`ChatNow.there`, app/remote-threads.js `standInOf`): on the
+ * Mac, at rest, its work coming back onto thread/hello, none come yet, unless `o` says else.
+ * @param {Partial<import("../src/ui/harness/lib/threads-pane.js").StandIn>} [o] @returns {import("../src/ui/harness/lib/threads-pane.js").StandIn}
+ */
+const standIn = (o = {}) => ({ machine: { id: "m-mac", name: "Mac" }, chat: "c-there", branch: "thread/hello", state: "rests", why: null, came: false, back: null, ...o });
+/** Its facts as the page knows them: its state ranked from its state there (sidebar.js `chatNow`). @param {Partial<import("../src/ui/harness/lib/threads-pane.js").StandIn>} [o] @param {Partial<ChatNow>} [more] */
+const thereNow = (o = {}, more = {}) => {
+  const there = standIn(o);
+  return chatNow({ title: "Hello", state: thereState(there.state), there, cwd: "H:\\repo", ...more });
+};
 
 // (fails before: yes — lib/threads-pane.js did not exist: nothing ordered a lead's threads)
 test("a lead's threads: Needs you, then Working, then Done (a failed one among them), newest first; each thread's own under it; an archived one left out; a loop cut", () => {
@@ -162,6 +174,49 @@ test("Archive stands on a done thread alone, merged or with nothing to merge", (
   assert.equal(archivable({}), false, "its place not read");
 });
 
+// (fails before: yes — the remote threads plan's rt3a: a thread on another machine's card said nothing of where it ran,
+// its state there or its branch here, and offered neither Bring back nor Open on its machine)
+test("a thread on another machine's card: on its machine, its state there in its pill, the branch its work comes onto here, no request read; Bring back where it rests with a branch, Archive where nothing came onto it", () => {
+  const lead = chatNow({ cwd: "H:\\repo", place: LEAD_PLACE });
+  const asks = readAsks({ asks: [permission("p1", "npm test")] });
+  /** @param {Partial<import("../src/ui/harness/lib/threads-pane.js").StandIn>} [o] */
+  const card = (o) => threadCardFacts({ at: { id: "t", step: 1, parent: "L" }, now: thereNow(o), lead, started: null, letter: null, asks, runner: "" });
+  const rests = card();
+  assert.deepEqual([rests.state, rests.stateWords, rests.branch, rests.merged, rests.ask, rests.archivable], ["done", "Done", "thread/hello", false, null, true]);
+  assert.deepEqual(rests.there, { machine: { id: "m-mac", name: "Mac" }, chat: "c-there", state: "rests", line: "On Mac", bring: true });
+  assert.deepEqual([card({ came: true }).archivable, card({ came: true }).there?.bring], [false, true], "its work came onto its branch: something to look at before it goes, so no Archive here");
+  assert.deepEqual([card({ branch: null }).branch, card({ branch: null }).there?.bring, card({ branch: null }).archivable], ["", false, true], "no branch kept here: nothing to bring, nothing come");
+  const asking = card({ state: "asks" });
+  assert.deepEqual([asking.state, asking.stateWords, asking.ask, asking.there?.line, asking.there?.bring, asking.archivable], ["needs", "Needs you", null, "On Mac · it asks you there", false, false], "its questions are answered there: none read or shown here");
+  const works = card({ state: "works" });
+  assert.deepEqual([works.state, works.stateWords, works.there?.bring, works.archivable], ["works", "Working", false, false]);
+  assert.deepEqual(
+    [card({ state: "away", why: "connection refused" }), card({ state: "ended", why: "this device was revoked there" }), card({ state: "archived" })].map((c) => [c.state, c.stateWords, c.there?.line, c.there?.bring]),
+    [
+      ["done", "Away", "On Mac · does not answer now (connection refused)", false],
+      ["done", "Out of reach", "On Mac · out of reach: this device was revoked there", false],
+      ["done", "Archived", "On Mac", false],
+    ],
+    "no read says it moves now: among the done, its pill saying why");
+  assert.equal(card({ back: "the branch moved meanwhile" }).there?.line, "On Mac · its work did not come back: the branch moved meanwhile");
+  assert.equal(card({ state: "ended", why: "gone", back: "the branch moved meanwhile" }).there?.line, "On Mac · out of reach: gone", "out of reach: nothing more comes, so no word on its last");
+  // The left bar's line under its name: its machine, and whether that answers.
+  assert.deepEqual([standIn(), standIn({ state: "away" }), standIn({ state: "ended" }), standIn({ state: "works" })].map(thereRowWords), ["On Mac", "On Mac · does not answer now", "On Mac · out of reach", "On Mac"]);
+  assert.deepEqual(["asks", "works", "rests", "away", "ended", "archived"].map((s) => thereState(/** @type {any} */ (s))), ["needs", "works", "done", "done", "done", "done"]);
+});
+
+// (fails before: yes — rt3a: no Bring back on the page said what came)
+test("what a Bring back came to: nothing new, its work onto its branch with the files git's conflict markers hold and those kept off it, or why not and whether it is asked for again", () => {
+  assert.deepEqual(broughtWords({ ok: true, moved: false, tip: "abc", marked: [], left: [], branch: "thread/hello" }), { words: "Nothing new came: thread/hello holds what it changed there.", ok: true });
+  assert.deepEqual(broughtWords({ ok: true, moved: true, tip: "abc", marked: [], left: [], branch: "thread/hello" }), { words: "Its work came onto thread/hello. Look at it before you merge it.", ok: true });
+  assert.deepEqual(broughtWords({ ok: true, moved: true, tip: "abc", marked: ["a.js"], left: [{ path: "b.bin", why: "too big" }, { path: "c.bin", why: "too big" }], branch: "thread/hello" }).words,
+    "Its work came onto thread/hello; git's conflict markers in 1 file; 2 files stay off it, as the branch holds them. Look at it before you merge it.");
+  assert.deepEqual(broughtWords({ ok: true, moved: true, tip: "abc", marked: ["a.js", "b.js"], left: [{ path: "c.bin", why: "too big" }] }).words,
+    "Its work came onto its branch; git's conflict markers in 2 files; 1 file stays off it, as the branch holds it. Look at it before you merge it.");
+  assert.deepEqual(broughtWords({ ok: false, error: "Mac does not answer", again: true }), { words: "Not brought back: Mac does not answer. It is asked for again as its next turn there ends.", ok: false });
+  assert.deepEqual(broughtWords({ ok: false, error: "it keeps no branch here: what it changes stays on its machine", again: false }).words, "Not brought back: it keeps no branch here: what it changes stays on its machine.");
+});
+
 // (fails before: yes — no card showed a thread's request)
 test("the request a card shows: the first permission answered here, else the first ask, said in its chat", () => {
   const asks = readAsks({ asks: [{ id: "q1", kind: "question", from: "chat", question: "Which port?", options: [], words: true, at: 1 }, permission("p1", "npm test")] });
@@ -239,6 +294,7 @@ function leadWorld() {
     answer: () => new Promise(() => {}),
     plan: async (path) => ({ lead: { id: path.split("/")[2], title: "", branch: null, base: null, ahead: null, folder: null }, threads: [] }),
     archive: async (path) => ({ archived: [path.split("/")[2]], folders: [] }),
+    bring: async () => ({ ok: true, moved: false, tip: "a1b2c3d", marked: [], left: [], branch: "thread/hello" }),
   };
   const chat = { id: "p1", chainId: "L", threads: { from: null, started: [{ id: "t-needs", title: "Tests" }, { id: "t-works", title: "Pairing" }, { id: "t-done", title: "Docs" }] } };
   /** @type {import("../src/ui/harness/panes/threads-pane.js").ThreadsCtx} */
@@ -251,6 +307,7 @@ function leadWorld() {
       if (path.endsWith("/asks")) return reply.asks(path);
       if (path.endsWith("/answer")) return reply.answer(path);
       if (path.endsWith("/archive")) return init?.method === "POST" ? reply.archive(path) : reply.plan(path);
+      if (path.endsWith("/bring-back")) return reply.bring(path);
       return Promise.reject(new Error(`nothing answers ${path}`));
     },
     now: (id) => world.get(id) || chatNow({ listed: false }),
@@ -418,6 +475,82 @@ test("Archive on a done, merged thread archives that thread alone through the ar
     assert.deepEqual(w.buttons("t-grand"), ["Archive", "Open"]);
     assert.deepEqual(w.archived, ["t-done"]);
     assert.equal(w.toasts.length, 1);
+  } finally {
+    w.doc.restore();
+  }
+});
+
+// (fails before: yes — the remote threads plan's rt3a: a thread on another machine's card had no Bring back and no Open
+// on its machine, and its questions were read here, where none are)
+test("a thread on another machine on the pane: on its machine, Bring back saying what came or why not, Open on its machine in the app and greyed saying why in a browser, its questions never read here", async () => {
+  const w = leadWorld();
+  try {
+    w.world.set("t-mac", thereNow({}, { at: 50 }));
+    w.chat.threads.started.push({ id: "t-mac", title: "Hello" });
+    renderThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.deepEqual(w.order(), ["t-needs", "t-works", "t-grand", "t-mac", "t-done"]);
+    assert.deepEqual([w.text("t-mac", ".thp-there"), w.text("t-mac", ".thp-state"), w.text("t-mac", ".thp-branch")], ["On Mac", "Done", "thread/hello"]);
+    assert.deepEqual(w.buttons("t-mac"), ["Bring back", "Archive", "Open on Mac", "Open"]);
+
+    // In a browser: Open on greyed, saying why on hover and on a press.
+    const openOn = () => w.card("t-mac").querySelector("button[data-key='open-on']");
+    assert.deepEqual([openOn().getAttribute("aria-disabled"), openOn().classList.contains("is-off"), openOn().getAttribute("title")], ["true", true, `Open on Mac ${OPEN_ON_NEEDS}`]);
+    w.press("t-mac", "open-on");
+    assert.deepEqual(w.toasts, [`Open on Mac ${OPEN_ON_NEEDS}`]);
+    w.press("t-mac", "open");
+    assert.deepEqual(w.opened, ["t-mac"], "Open: its stand-in here");
+
+    // Bring back: Bringing back… until the server answers, then what came.
+    const went = hold();
+    w.reply.bring = () => went.p;
+    w.press("t-mac", "bring");
+    await settle();
+    const brings = () => w.calls.filter((c) => c.path.endsWith("/bring-back"));
+    assert.deepEqual(brings(), [{ path: "/sessions/t-mac/bring-back", init: { method: "POST", body: {} } }]);
+    const bringBtn = () => w.card("t-mac").querySelector("button[data-key='bring']");
+    assert.deepEqual([bringBtn().textContent, bringBtn().hasAttribute("disabled")], ["Bringing back…", true]);
+    w.press("t-mac", "bring");
+    assert.equal(brings().length, 1, "no second while one runs");
+    went.resolve({ ok: true, moved: true, tip: "d4e5f6a", marked: ["src/a.js"], left: [], branch: "thread/hello" });
+    await settle();
+    assert.equal(w.text("t-mac", ".thp-brought"), "Its work came onto thread/hello; git's conflict markers in 1 file. Look at it before you merge it.");
+    assert.deepEqual([bringBtn().textContent, bringBtn().hasAttribute("disabled")], ["Bring back", false]);
+    // Refused: why, and that a later turn's end there asks for it again.
+    w.reply.bring = async () => { throw refused(409, "Mac does not answer", { ok: false, why: "Mac does not answer", again: true }); };
+    w.press("t-mac", "bring");
+    await settle();
+    assert.equal(w.text("t-mac", ".thp-said"), "Not brought back: Mac does not answer. It is asked for again as its next turn there ends.");
+    assert.equal(w.card("t-mac").querySelector(".thp-brought"), null, "what came before is said no more");
+
+    // In the desktop app: Open on shows its chat there in place.
+    /** @type {string[][]} */
+    const shown = [];
+    w.ctx.openOn = (machine, chat) => void shown.push([machine.name, chat]);
+    refreshThreadsPane(w.body, w.ctx);
+    assert.deepEqual([openOn().getAttribute("aria-disabled"), openOn().classList.contains("is-off")], [null, false]);
+    w.press("t-mac", "open-on");
+    assert.deepEqual(shown, [["Mac", "c-there"]]);
+    assert.equal(w.toasts.length, 1);
+
+    // Its work came onto its branch: no Archive here, something to look at first.
+    w.world.set("t-mac", thereNow({ came: true }, { at: 50 }));
+    refreshThreadsPane(w.body, w.ctx);
+    assert.deepEqual(w.buttons("t-mac"), ["Bring back", "Open on Mac", "Open"]);
+    // It asks you there: Needs you, newest first, its questions never read here, nothing to press but its ways there.
+    w.world.set("t-mac", thereNow({ state: "asks" }, { at: 50 }));
+    refreshThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.deepEqual(w.order(), ["t-mac", "t-needs", "t-works", "t-grand", "t-done"]);
+    assert.deepEqual([w.text("t-mac", ".thp-state"), w.text("t-mac", ".thp-there")], ["Needs you", "On Mac · it asks you there"]);
+    assert.deepEqual(w.buttons("t-mac"), ["Open on Mac", "Open"]);
+    assert.ok(!w.calls.some((c) => c.path === "/sessions/t-mac/asks"), "its questions are answered there");
+    // Its machine away: among the done, its pill marked off.
+    w.world.set("t-mac", thereNow({ state: "away", why: "connection refused" }, { at: 50 }));
+    refreshThreadsPane(w.body, w.ctx);
+    const pill = w.card("t-mac").querySelector(".thp-state");
+    assert.deepEqual([pill.textContent, pill.classList.contains("is-off"), w.text("t-mac", ".thp-there")], ["Away", true, "On Mac · does not answer now (connection refused)"]);
+    assert.deepEqual(w.buttons("t-mac"), ["Archive", "Open on Mac", "Open"]);
   } finally {
     w.doc.restore();
   }
@@ -678,6 +811,12 @@ test("the page wires the pane and its button: a chat-shown pane, painted with th
   assert.match(app, /!p\.byChat \|\| !!paneButtons\?\.offers\(p\.id\)/, "the command center offers it while its button shows");
   const bar = readFileSync("src/ui/harness/sidebar.js", "utf8");
   assert.match(bar, /\n    chatNow: \(chain\) => \{\n/);
+  // (fails before: yes — rt3a) Open on <machine>: the desktop app's, none in a browser. A thread on another machine's move
+  // there, as the feed says it: its stand-in's page and the pane drawn again.
+  assert.match(app, /\n    openOn: chipActions\.openOnMachine,\n/);
+  assert.match(app, /if \(msg\?\.type === "there" && msg\.chainId\) thereHeard\(String\(msg\.chainId\), msg\.there \|\| null\);/);
+  assert.match(app, /\n  if \(chat\) chat\.remote = there;\n  if \(chat && chat === chatOf\(state\.currentId\)\) paintThreadHead\(chat\);\n  threadsSoon\(\);\n/);
+  assert.match(bar, /if \(msg\?\.type === "there" && msg\.chainId\) \{/, "the left bar's row holds it, which the pane reads");
 });
 
 // (fails before: yes — the owner's of 12-02: the page handed the Agents tab nothing of the chat's threads)

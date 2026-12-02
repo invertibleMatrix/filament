@@ -310,7 +310,26 @@ export const LISTED_KINDS = Object.freeze(["interactive", "fork"]);
 export const SEARCH_KINDS = Object.freeze(["interactive", "fork", "subagent"]);
 // The keys of a chat's meta its row in the session list reads (`sessions`), each taken out alone: a list reads fifty
 // chats, and each one's meta grows with it.
-const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "craft", "beside", "ranOn"]);
+const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "craft", "beside", "ranOn", "remoteThread"]);
+/**
+ * What a row of the person's list shows of a thread on another machine's stand-in (`remoteThread`, app/remote-threads.js):
+ * its machine, its chat there, its branch here, why it is followed no more, whether any of its work came onto its branch
+ * and why its work last did not come back — none of its brief or its bookkeeping. Null for a record that names no
+ * machine or chat there.
+ * @param {any} rt
+ */
+const standInRow = (rt) =>
+  rt && typeof rt === "object" && typeof rt.chat === "string" && typeof rt.machine?.id === "string"
+    ? {
+        machine: { id: rt.machine.id, name: String(rt.machine.name || rt.machine.id) },
+        chat: rt.chat,
+        ...(typeof rt.branch === "string" && rt.branch ? { branch: rt.branch } : {}),
+        ...(rt.ended && typeof rt.ended === "object" ? { ended: { why: String(rt.ended.why || ""), at: Number(rt.ended.at) || 0 } } : {}),
+        ...(rt.back?.capture || (typeof rt.back?.why === "string" && rt.back.why)
+          ? { back: { ...(rt.back.capture ? { came: true } : {}), ...(typeof rt.back.why === "string" && rt.back.why ? { why: rt.back.why } : {}) } }
+          : {}),
+      }
+    : null;
 /**
  * The model a chat's newest turn ran on, as its row sends it (ui-marks) and the card of the threads a turn started
  * names each (sessions/service.js `threadsStartedRows`): as its meta keeps it (memory/index.js
@@ -5546,6 +5565,7 @@ export class MemoryBrain {
       // Another chat or call is given no words of a turn kept apart: no title or preview such a turn named.
       const apartNamed = others && !!ch.meta?.namedApart;
       const title = apartNamed ? null : ch.title || null;
+      const standIn = others ? null : standInRow(ch.meta?.remoteThread);
       return {
         id: ch.id,
         kind: ch.kind || "interactive",
@@ -5587,6 +5607,9 @@ export class MemoryBrain {
         // A chat another machine's agents started here (the remote-agents plan's s-ui): the sidebar marks it "From
         // MacBook's agents" — a name null once this machine keeps none of them.
         ...(agentsOf && typeof ch.meta?.agentDevice === "string" ? { fromAgents: { name: (typeof ch.meta.agentFrom === "string" && ch.meta.agentFrom) || agentsOf(ch.meta.agentDevice) } } : {}),
+        // A thread on another machine's stand-in, in the person's own list (`standInRow`): the sidebar says where it runs,
+        // and its state there, which the route that lists it adds (http/admin/memory.js).
+        ...(standIn ? { remoteThread: standIn } : {}),
         // A crafter chat (app/crafter-chats.js): the skill it crafts, null until named, and the chat /craft was typed
         // in — the line over its box links back to it, and that chat's says while it works.
         craft: ch.meta?.craft && typeof ch.meta.craft === "object"

@@ -527,10 +527,12 @@ export function createHeader(cb) {
   let headShown = "";
   /** @param {import("./lib/thread-head.js").ThreadHead | null} head */
   const setThreadHead = (head) => {
-    const key = head ? JSON.stringify([head.maker.key, head.maker.letter, head.model, head.account, head.asks, head.branch, head.letters]) : "";
+    const key = head ? JSON.stringify([head.maker.key, head.maker.letter, head.model, head.account, head.asks, head.branch, head.letters, head.there || ""]) : "";
     if (key === headShown) return;
     headShown = key;
-    for (const el of [threadTag, runPills, briefFoot]) el.classList.toggle("hidden", !head);
+    for (const el of [threadTag, briefFoot]) el.classList.toggle("hidden", !head);
+    // A thread on another machine's model and account are that machine's: no pill of this page's says them.
+    runPills.classList.toggle("hidden", !head || !!head.there);
     if (!head) {
       runModel.replaceChildren();
       runAccount.replaceChildren();
@@ -550,7 +552,7 @@ export function createHeader(cb) {
     runAccount.title = a ? `Spends ${a.name}'s plan${a.glance ? `, its fullest window ${a.glance}` : ""}: see or switch the account` : "";
     /** @param {Parameters<typeof icon>[0]} ic @param {string} words */
     const fact = (ic, words) => (words ? [h("span", { class: "brief-fact" }, h("span", { class: "brief-fact-ic", html: icon(ic) }), words)] : []);
-    briefFoot.replaceChildren(...fact("shieldCheck", head.asks), ...fact("gitBranch", head.branch), ...fact("mail", head.letters));
+    briefFoot.replaceChildren(...fact("monitor", head.there || ""), ...fact("shieldCheck", head.asks), ...fact("gitBranch", head.branch), ...fact("mail", head.letters));
   };
   const crumb = h("div", { class: "c-crumb" }, chip, h("span", { class: "c-sep", "aria-hidden": "true" }, "›"), titleBtn, threadTag, fromEl);
   // The place chip and its branch's count, under the message box: the app mounts them in the composer's strip.

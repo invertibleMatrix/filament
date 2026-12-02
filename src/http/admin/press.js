@@ -404,6 +404,9 @@ export const PRESS_TABLE = [
   ["POST /sessions/:id/archive", CHAT],
   // A thread's link to its lead taken away: letters between them stop.
   ["POST /sessions/:id/detach", NARROWS],
+  // A thread on another machine's work brought onto its own branch here, as each of its turns there ends brings it
+  // unasked: no folder of the person's is written, and nothing runs.
+  ["POST /sessions/:id/bring-back", CHAT],
   ["PUT /sessions/:id/window", SETTING],
   ["POST /sessions/:id/rules/forget", body((b) => b?.verdict !== "allow")],
   ["POST /sessions/:id/rules/always", ALWAYS],

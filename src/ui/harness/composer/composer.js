@@ -117,6 +117,14 @@ export function createComposer(host, cb) {
   let readOnly = false;
   /** The page is a view-only device's (the owner's remote Filament of 11-06): it reads the chat and sends nothing. */
   let viewOnly = false;
+  /**
+   * The chat is a thread on another machine's stand-in (the remote threads plan's rt3a): the machine it runs on, whose
+   * chat there is written in, never this box; null for any other chat.
+   * @type {string | null}
+   */
+  let thereOn = null;
+  /** Whether the box takes no words and sends nothing: a view-only device's page, or a stand-in's chat. */
+  const shut = () => viewOnly || thereOn !== null;
   /** A team's lead answers this session (HarnessV3-Views VW-D8): what is typed goes to it. */
   let lead = false;
   /** Its team's name, for the box's words (team_v2_plan §10 O4); "" names none. */
@@ -394,7 +402,9 @@ export function createComposer(host, cb) {
   const paintPlaceholder = () => {
     ta.placeholder = viewOnly
       ? VIEW_ONLY_PLACEHOLDER
-      : live
+      : thereOn !== null
+        ? `This thread runs on ${thereOn}: write in it there`
+        : live
         ? agentQueues && ownAgent ? `${ownAgent} is working on its own — what you send now goes out when it's done`
           : agentQueues ? "A coding agent is working — what you send now goes out when it ends"
           // Wait for the turn's end (HS-D72) holds a message on every engine, a steerable run's too.
@@ -592,7 +602,7 @@ export function createComposer(host, cb) {
    *   ⌄ menu): said with the row it goes by while a turn runs (`via`, the owner's of 11-09)
    */
   const send = (modifier, asWritten = false, own = false, by = "click") => {
-    if (viewOnly) return;
+    if (shut()) return;
     const text = ta.value.trim();
     const files = atts.list();
     if ((!text && !files.length) || !cb.getChat()) return;
@@ -775,8 +785,8 @@ export function createComposer(host, cb) {
   // still lands in the textarea — the textarea's own paste puts it there, so a paste that carries words is left to it
   // (a web page's selection, Word's). Only when there is an image — a plain-text paste is left to the textarea.
   ta.addEventListener("paste", (e) => {
-    // A view-only device's box takes nothing in (p4-view-ui).
-    if (viewOnly) return;
+    // A view-only device's box takes nothing in (p4-view-ui), nor a stand-in's.
+    if (shut()) return;
     const files = Array.from(e.clipboardData?.items || [])
       .filter((it) => it.kind === "file" && it.type.startsWith("image/"))
       .map((it) => it.getAsFile())
@@ -809,7 +819,7 @@ export function createComposer(host, cb) {
     }
     // Esc never stops a live run — the Stop button is the only stop. Esc twice in an empty box: the list of your
     // messages to rewind to, as in Claude Code (the Designer's §1). A view-only device's page rewinds nothing.
-    if (e.key === "Escape" && !ta.value && cb.onRewind && !viewOnly) {
+    if (e.key === "Escape" && !ta.value && cb.onRewind && !shut()) {
       const now = Date.now();
       if (now - lastEsc < ESC_TWICE_MS) {
         lastEsc = 0;
@@ -1019,8 +1029,8 @@ export function createComposer(host, cb) {
    * them whatever the turn does (HarnessV4_Tasks E15), so neither promises to steer it.
    */
   function paintSendWords() {
-    // A view-only device's page sends nothing: no words on what Enter does there.
-    if (viewOnly) {
+    // A view-only device's page sends nothing, nor a stand-in's chat: no words on what Enter does there.
+    if (shut()) {
       hintEl.textContent = "";
       return;
     }
@@ -1123,17 +1133,46 @@ export function createComposer(host, cb) {
   const viewOnlyBar = h("div", { class: "read-only-bar view-only-bar hidden", role: "status" },
     h("span", { class: "ro-ic", html: ICONS.eye }),
     h("span", { class: "ro-words" }, VIEW_ONLY_WORDS));
+  /**
+   * The box shut or open again (`shut`): it takes no words, and nothing that acts is offered while it is shut — a
+   * view-only device's page, or a stand-in's chat.
+   */
+  const paintShut = () => {
+    const off = shut();
+    readOnlyBar.classList.toggle("hidden", !readOnly || off);
+    ta.setAttribute("contenteditable", off ? "false" : "true");
+    ta.setAttribute("aria-readonly", off ? "true" : "false");
+    for (const el of [addBtn, mode.el, model.el, effort.el, sendBtn, modBtn, forceBtn, stopBtn]) el.style.display = off ? "none" : "";
+    paintPlaceholder();
+    paintSendWords();
+  };
   /** @param {boolean} on */
   const setViewOnly = (on) => {
     if (viewOnly === on) return;
     viewOnly = on;
     viewOnlyBar.classList.toggle("hidden", !on);
-    readOnlyBar.classList.toggle("hidden", !readOnly || on);
-    ta.setAttribute("contenteditable", on ? "false" : "true");
-    ta.setAttribute("aria-readonly", on ? "true" : "false");
-    for (const el of [addBtn, mode.el, model.el, effort.el, sendBtn, modBtn, forceBtn, stopBtn]) el.style.display = on ? "none" : "";
-    paintPlaceholder();
-    paintSendWords();
+    thereBar.classList.toggle("hidden", thereOn === null || on);
+    paintShut();
+  };
+
+  // A thread on another machine's stand-in (the remote threads plan's rt3a): no turn of it runs here — its chat there is
+  // written in, and its lead's agent writes to it by letter —, so its box takes no words and sends nothing, and its bar
+  // says where it runs and what this page does for it (Open on <machine>, Bring back: the page's own presses).
+  const thereWords = h("span", { class: "ro-words" });
+  const thereActs = h("span", { class: "ro-acts" });
+  const thereBar = h("div", { class: "read-only-bar there-bar hidden", role: "status" },
+    h("span", { class: "ro-ic", html: ICONS.monitor }),
+    thereWords,
+    thereActs);
+  /** @param {{ machine: string, words: string, acts: HTMLElement[] } | null} t */
+  const setThere = (t) => {
+    thereWords.textContent = t?.words || "";
+    thereActs.replaceChildren(...(t?.acts || []));
+    thereBar.classList.toggle("hidden", !t || viewOnly);
+    const on = t ? t.machine : null;
+    if (thereOn === on) return;
+    thereOn = on;
+    paintShut();
   };
 
   // The plan's notice (HarnessV3-ACP AC3-6): the chosen agent's fullest window four-fifths used, or spent — said over
@@ -1168,9 +1207,9 @@ export function createComposer(host, cb) {
   // not the shell: the overlay goes once the drag leaves the shell itself.
   const shell = h("div", { class: "composer-shell" });
   // A view-only page takes no files: the drop is held from the browser, and nothing is offered or kept.
-  shell.addEventListener("dragover", (e) => { e.preventDefault(); if (!viewOnly) atts.overlay.classList.remove("hidden"); });
+  shell.addEventListener("dragover", (e) => { e.preventDefault(); if (!shut()) atts.overlay.classList.remove("hidden"); });
   shell.addEventListener("dragleave", (e) => { if (!shell.contains(/** @type {Node | null} */ (e.relatedTarget))) atts.overlay.classList.add("hidden"); });
-  shell.addEventListener("drop", (e) => { e.preventDefault(); atts.overlay.classList.add("hidden"); if (!viewOnly && e.dataTransfer?.files?.length) atts.add(e.dataTransfer.files); });
+  shell.addEventListener("drop", (e) => { e.preventDefault(); atts.overlay.classList.add("hidden"); if (!shut() && e.dataTransfer?.files?.length) atts.add(e.dataTransfer.files); });
 
   // `+` Add context (§5.7): the three panels by their trigger, then the file input.
   const addBtn = h("button", { class: "ghost attach", type: "button", title: "Add context", "aria-label": "Add context", html: ICONS.plus });
@@ -1208,6 +1247,7 @@ export function createComposer(host, cb) {
   shell.append(
     atts.overlay,
     viewOnlyBar,
+    thereBar,
     readOnlyBar,
     planBar,
     ask.el,
@@ -1320,6 +1360,12 @@ export function createComposer(host, cb) {
     /** The page is a view-only device's (p4-view-ui): the box says it reads only and sends nothing, and offers nothing
      *  that acts. @param {boolean} on */
     setViewOnly(on) { setViewOnly(!!on); },
+    /**
+     * The chat is a thread on another machine's stand-in: its bar says where it runs, with the page's presses for it,
+     * and the box takes no words; null for any other chat.
+     * @param {{ machine: string, words: string, acts: HTMLElement[] } | null} t
+     */
+    setThere(t) { setThere(t); },
     /**
      * Who answers (HarnessV3-Views VW-D8): a team's lead takes the messages; the box's words say so, naming its team
      * (`name`, team_v2_plan §10 O4).
@@ -1500,10 +1546,11 @@ export function createComposer(host, cb) {
     },
     /** The box itself: what holds the keys while the developer types a message (the dock's `dockKeys`). */
     box: ta,
-    // A view-only device's page picks none of them: each writes the chat's settings.
-    openModel() { if (!viewOnly) model.open(); },
-    cycleMode() { if (!viewOnly) mode.cycle(); },
-    openEffort() { if (!viewOnly) effort.open(); },
+    // A view-only device's page picks none of them: each writes the chat's settings; nor a stand-in's chat, which runs
+    // none of them here.
+    openModel() { if (!shut()) model.open(); },
+    cycleMode() { if (!shut()) mode.cycle(); },
+    openEffort() { if (!shut()) effort.open(); },
     /**
      * What Ctrl+K reads of the model and its tuning (the design pass of 10-24, UX7): the families to pick from, the one
      * in force, and the reasoning levels and windows it offers with those in force.
@@ -1524,12 +1571,12 @@ export function createComposer(host, cb) {
     },
     /** A family picked from Ctrl+K, as the model chip picks it; false for one the catalogue no longer has. @param {string} id */
     pickFamilyById(id) {
-      if (viewOnly) return false;
+      if (shut()) return false;
       const f = families.find((x) => String(x.id) === id);
       if (f) pickFamily(f);
       return !!f;
     },
     /** A reasoning level or a window chosen from Ctrl+K, as the tune popover chooses it. @param {"effort" | "window"} key @param {string | number | null} value */
-    tune(key, value) { return viewOnly ? false : effort.pick(key, value); },
+    tune(key, value) { return shut() ? false : effort.pick(key, value); },
   };
 }

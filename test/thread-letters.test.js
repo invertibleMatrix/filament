@@ -213,7 +213,7 @@ describe("the cards drawn", () => {
   // (fails before: yes — the page neither kept what a chat waited on nor read a letter kept)
   test("the page keeps what a chat waits on from its transcript and the feed, draws the line from it, and reads the cards again as the feed says", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /chat\.threads = tr\.threads \|\| null;\n[^\n]*\n\s+setThreadWaits\(String\(chat\.chainId\), tr\.waits\);/);
+    assert.match(app, /chat\.threads = tr\.threads \|\| null;\n(?:[^\n]*\n){2}\s+chat\.remote = tr\.remote \|\| null;\n[^\n]*\n\s+setThreadWaits\(String\(chat\.chainId\), tr\.waits\);/);
     assert.match(app, /if \(msg\?\.type === "waits" && msg\.chainId\) setThreadWaits\(String\(msg\.chainId\), msg\.waits\);/);
     assert.match(app, /if \(msg\?\.type === "thread-cards" && Array\.isArray\(msg\.chainIds\)\) for \(const id of new Set\(msg\.chainIds\.map\(String\)\)\) void readThreadCards\(chatByChain\(id\)\);/);
     assert.match(app, /transcript\.threadsWaiting\(chat\?\.chainId \? threadsWaiting\(\{\n\s+phase: model\.turn\?\.phase \|\| "none",[^]{0,200}?waits: state\.threadWaits\.get\(String\(chat\.chainId\)\),/);

@@ -223,4 +223,19 @@ describe("filament threads, against a running Filament", () => {
     assert.equal(said.code, EXIT.failed, said.text);
     assert.match(said.text, /this thread runs on Box: write in it there, or send it a letter with the envelope tool \(HTTP 409\)/);
   });
+
+  // (fails before: yes — rt3a: no command brought a thread on another machine's work back)
+  test("filament threads back: a chat that is no thread on another machine is told so, one that keeps no branch here is refused in its words, neither as a busy chat; its thread is needed", async () => {
+    const here = chat("Here");
+    const none = await run(["threads", "back", here]);
+    assert.equal(none.code, EXIT.usage, none.text);
+    assert.match(none.text, new RegExp(`Chat ${here} is no thread on another machine: what it changes is in its own folder here\\. filament threads <lead> marks one "on <machine>"\\.$`));
+    const standIn = chat("Far work");
+    app().memory.archive.mergeMeta(standIn, { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c9" } });
+    const kept = await run(["threads", "back", standIn]);
+    assert.equal(kept.code, EXIT.failed, kept.text);
+    assert.match(kept.text, new RegExp(`Thread ${standIn}'s work did not come back: it keeps no branch here: what it changes stays on its machine\\.$`));
+    const bare = await run(["threads", "back"]);
+    assert.equal(bare.code, EXIT.usage, bare.text);
+  });
 });

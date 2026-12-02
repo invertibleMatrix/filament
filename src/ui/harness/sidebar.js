@@ -26,6 +26,7 @@ import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, deskHidden, onConfigMoved, setDeskHidden, state } from "./state.js";
+import { thereRowWords, thereState } from "./lib/threads-pane.js";
 import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
@@ -481,6 +482,7 @@ export function createSidebar(host, cb, rail = null) {
     apps: () => state.appRuns,
     asked: () => cb.askedChats?.() || new Map(),
     compacting: () => cb.compactingChats?.() || new Map(),
+    there: () => standInsNow(),
     onOpen: (r) => { railPop?.close(); openRow(r); },
     onSeen: (chains) => { for (const c of chains) markSeen(c); now.refresh(); draw(); },
     onCount: (needs, works) => {
@@ -534,6 +536,16 @@ export function createSidebar(host, cb, rail = null) {
    * computer's own work, whose Bring back stands nowhere but under its row (desk-work.js). @type {import("./lib/desk.js").DeskKept}
    */
   const keptThere = (machine, chain) => !!work?.waiting(machine, chain);
+  /**
+   * Other machines' chats a stand-in here shows — a thread on that machine of a chat here, under its lead with its
+   * state there (the remote threads plan's rt3a) —, which the desk lists no more beside it: read once a drawing, from
+   * the chats as the bar knows them now. @returns {import("./lib/desk.js").DeskStandIns}
+   */
+  const standIns = () => {
+    const at = new Set();
+    for (const s of state.sessions || []) if (s.there) at.add(`${String(s.there.machine?.id || "").toLowerCase()}\n${s.there.chat}`);
+    return (machine, chain) => at.has(`${String(machine).toLowerCase()}\n${chain}`);
+  };
   /** The machines left out as the bar last drew them: drawn again where the configuration moved them since. */
   let hiddenDrawn = "";
   /** The inbox, Now and the list drawn with the machines left out as they stand now. */
@@ -575,15 +587,30 @@ export function createSidebar(host, cb, rail = null) {
   /** What the list last drew of the desk (lib/desk.js `deskListKey`), "" for none. */
   let deskDrawn = "";
   /** What it would draw of it now. */
-  const deskListNow = () => (deskListed() ? deskListKey(desk, now.theirsShown(), deskMarks(deskNow()), hiddenMachines(), keptThere) : "");
+  const deskListNow = () => (deskListed() ? deskListKey(desk, now.theirsShown(), deskMarks(deskNow()), hiddenMachines(), keptThere, standIns()) : "");
   /** The other machines' Now as the bar draws it: those left out and the Done rows cleared here gone. @returns {import("./lib/desk.js").DeskGroups | null} */
   function deskNow() {
     if (!desk || !deskOn()) return null;
     // Cleared ones let go once their machine's list says them no more, a machine left out too (the review of s1b).
     const every = deskGroups(desk).done;
     for (const [key, at] of clearedThere) if (!every.some((r) => r.key === key && r.at === at)) clearedThere.delete(key);
-    const g = deskGroups(desk, hiddenMachines(), keptThere);
+    const g = deskGroups(desk, hiddenMachines(), keptThere, standIns());
     return { ...g, done: g.done.filter((r) => !clearedThere.has(r.key)) };
+  }
+  /**
+   * The threads on another machine whose stand-ins here have a row of their own in Now (lib/now.js `nowRows`' `there`):
+   * at work there; asking there where no row of that machine's says it here — no desk, or that machine left out —, as
+   * the row that does carries its asks to answer here (desk-inbox.js).
+   * @returns {Map<string, { state: string, machine: { name: string } }>}
+   */
+  function standInsNow() {
+    const asking = new Set((deskNow()?.needs || []).map((r) => `${String(r.machine.id).toLowerCase()}\n${r.there.chain}`));
+    const out = new Map();
+    for (const s of state.sessions || []) {
+      const t = s.there;
+      if (t?.state === "works" || (t?.state === "asks" && !asking.has(`${String(t.machine?.id || "").toLowerCase()}\n${t.chat}`))) out.set(String(s.id), t);
+    }
+    return out;
   }
   /**
    * Another machine's row opened: that machine's page in the window, at its chat (the app's `openOn`), which marks it
@@ -711,8 +738,11 @@ export function createSidebar(host, cb, rail = null) {
     const title = s?.title || c?.title || (c && c.kind !== "open" ? typedTitle(c) : "") || s?.preview || (c ? typedTitle(c) : "") || "untitled";
     // Its project as the bar groups it, never its worktree's folder's name (`chipProject`).
     const project = chipProject(s, c, state.sessions || [], state.projects || []);
+    // A thread on another machine's stand-in (`there`): where it runs and its state there, which Now's rows say (lib/now.js
+    // `thereFact`), and none of the folder its lead works in, which its record keeps.
+    const there = s?.there || null;
     // Where it works beside its project and what that place holds not on main yet, as its row under Projects says them.
-    const { where, apart } = placeMarks(s || { cwd: c?.cwd || null, places: [] });
+    const { where, apart } = there ? { where: null, apart: null } : placeMarks(s || { cwd: c?.cwd || null, places: [] });
     // A fork is named as its row under the project names it, so the row reads the same in either place.
     // Whose agents started it, where another machine's did: a working one stands under Now alone (the s-ui hunt's).
     const from = fromAgentsWords(s);
@@ -722,7 +752,7 @@ export function createSidebar(host, cb, rail = null) {
     // thread drawn under another chat than its own saying whose it is, as its row under Projects says it.
     const up = s ? standsUnder(s) : null;
     return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn,
-      ...(up ? { threadOf: up, startedBy: String(s?.threadOf || ""), ofWords: threadOfWords(s, state.sessions || []) } : {}), threads: threadsStarted(chain) };
+      ...(up ? { threadOf: up, startedBy: String(s?.threadOf || ""), ofWords: threadOfWords(s, state.sessions || []) } : {}), threads: threadsStarted(chain), ...(there ? { there } : {}) };
   }
 
   /** A row of Now opened: its chat, and a thread's thread in Sub Agents. @param {import("./lib/now.js").NowRow} r */
@@ -1645,6 +1675,15 @@ export function createSidebar(host, cb, rail = null) {
       else if (msg.chainId) turnBegan(String(msg.chainId));
     }
     if (msg?.type === "settings" && msg.chainId) loadSoon(String(msg.chainId));
+    // A thread on another machine moved there — its state, its machine away or back, its work come onto its branch or
+    // refused (the `turns` topic's `there`, app/remote-threads.js `standIn`): its stand-in's row holds it whole now, and
+    // its row and Now draw it, with no read.
+    if (msg?.type === "there" && msg.chainId) {
+      const chain = String(msg.chainId);
+      for (const s of [(state.sessions || []).find((x) => x.id === chain), listedWhole.get(chain)]) if (s) s.there = msg.there || null;
+      patchChats([chain]);
+      now.refresh();
+    }
     if (msg?.type === "sessions-moved") {
       if (Array.isArray(msg.chainIds)) for (const c of msg.chainIds) loadSoon(String(c));
       else loadWholeSoon();
@@ -2048,6 +2087,11 @@ export function createSidebar(host, cb, rail = null) {
     // own, a chat's move — whose words ("Claude Code is working on its own") are the server's, from the `turns` topic
     // or the holders tick.
     const holder = state.holders.get(s.id) || null;
+    // A thread on another machine's stand-in (the remote threads plan's rt3a) runs no turn here: its state there marks it
+    // — a question of it waiting for you there, a turn of it at work there —, shown or not, as no page here shows them.
+    const there = s.there || null;
+    const thereAsks = there?.state === "asks";
+    const thereWorks = there?.state === "works";
     const busy = atWork(s.id, chat);
     const running = busy && !current;
     const paused = state.pausedChains.has(s.id);
@@ -2061,8 +2105,8 @@ export function createSidebar(host, cb, rail = null) {
     // finished turn ran on — a chat no turn has said so of yet, the model it names. At work, it turns in its ring; else
     // one badge: it waits for you (Now's orange, proposal_ux §4.1, what on in its hover), its last run failed, or it
     // finished since you looked.
-    const waits = paused && !current;
-    const works = !waits && ((!!holder && !current) || running);
+    const waits = (paused && !current) || thereAsks;
+    const works = !waits && ((!!holder && !current) || running || thereWorks);
     /** @type {import("./lib/makers.js").Badge | null} */
     const badge = waits ? "needs" : works ? null : failed ? "err" : unread ? "unr" : null;
     const mark = {
@@ -2070,7 +2114,15 @@ export function createSidebar(host, cb, rail = null) {
       run: works,
       badge,
       // Its label's words (its card says them to the eye: `cardOf`).
-      title: waits ? now.factOf(s.id) || "" : works && holder ? workingWords(holder) : [badge === "err" ? "the last run failed" : "", works ? "" : again].filter(Boolean).join(" · "),
+      title: thereAsks
+        ? `It asks you on ${there?.machine.name}`
+        : waits
+          ? now.factOf(s.id) || ""
+          : thereWorks
+            ? `Working on ${there?.machine.name}`
+            : works && holder
+              ? workingWords(holder)
+              : [badge === "err" ? "the last run failed" : "", works ? "" : again].filter(Boolean).join(" · "),
     };
     const label = labelOf(s, chat);
     // A thread (core/threads.js) under the chat that started it stands a step in, two at most (`nestThreads`); further
@@ -2078,8 +2130,8 @@ export function createSidebar(host, cb, rail = null) {
     const at = threadAt.get(String(s.id)) || null;
     const step = at?.step || 0;
     // Where it works, and the mark of what its place holds not on main yet (`placeMarks`), beside it in either width of
-    // the bar — beside the title it cut the title short.
-    const { where, apart } = placeMarks(s);
+    // the bar — beside the title it cut the title short. A stand-in's folder is its lead's, which says nothing of it.
+    const { where, apart } = there ? { where: null, apart: null } : placeMarks(s);
     return {
       id: String(s.id),
       current,
@@ -2101,9 +2153,11 @@ export function createSidebar(host, cb, rail = null) {
       // A chat another machine's agents started here (the remote-agents plan's s-ui): whose, on a line under its name —
       // beside it, the words cut a narrow bar's title to its first letters, as the place's mark once did.
       from: fromAgentsWords(s) || "",
+      // A thread on another machine: where it runs, on a line under its name (lib/threads-pane.js `thereRowWords`).
+      there: there ? thereRowWords(there) : "",
       where,
       apart,
-      two: twoLine(s, { busy, paused, failed: !!failed, unread: !!unread, again }, where),
+      two: twoLine(s, { busy: busy || thereWorks, paused: paused || thereAsks, failed: !!failed, unread: !!unread, again }, where),
       timeline: !!o.timeline,
       proj: s.projectName || s.cwd || "",
       when: s.when ?? null,
@@ -2124,8 +2178,9 @@ export function createSidebar(host, cb, rail = null) {
     const open = leadsOpen.has(id);
     const { shown, said } = threadsFolded(open ? [] : threads.map((t) => {
       const chat = chatFor(t);
-      const paused = state.pausedChains.has(t.id);
-      const run = !paused && (!!state.holders.get(t.id) || atWork(t.id, chat));
+      // A thread on another machine by its state there (`rowFacts`).
+      const paused = state.pausedChains.has(t.id) || t.there?.state === "asks";
+      const run = !paused && (!!state.holders.get(t.id) || atWork(t.id, chat) || t.there?.state === "works");
       /** @type {"needs" | "err" | null} */
       const badge = paused ? "needs" : !run && state.erroredChains?.has(t.id) ? "err" : null;
       return { on: ranOnNow(t, chat, run || paused), run, badge };
@@ -2175,6 +2230,10 @@ export function createSidebar(host, cb, rail = null) {
         ? h("span", { class: "row-from row-thread" },
           h("span", { class: "row-where-ic", html: ICONS.messagesSquare }), h("span", { class: "row-where-text" }, f.threadOf))
         : null,
+      f.there
+        ? h("span", { class: "row-from row-there" },
+          h("span", { class: "row-where-ic", html: ICONS.monitor }), h("span", { class: "row-where-text" }, f.there))
+        : null,
       where
         ? h("span", { class: "row-where" },
           h("span", { class: "row-where-ic", html: icon("gitBranch") }), h("span", { class: "row-where-text" }, where.text), mark())
@@ -2213,7 +2272,7 @@ export function createSidebar(host, cb, rail = null) {
       : null;
 
     const row = h("div", {
-      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.step ? " is-thread" : ""}${fold ? " is-lead" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
+      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf || f.there ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.step ? " is-thread" : ""}${fold ? " is-lead" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
       role: "button",
       tabindex: "0",
       // Its key in either place, so a move between Now and here is drawn as one (bar-flight.js), and a draw keeps it.
@@ -2840,7 +2899,7 @@ export function createSidebar(host, cb, rail = null) {
     const hidden = only ? new Set((desk?.machines || []).map((m) => m.id).filter((id) => id !== only || left.has(id))) : left;
     /** @type {import("./lib/desk.js").DeskKept} */
     const kept = only ? (id, chain) => id === only && keptThere(id, chain) : keptThere;
-    return deskProjects(desk, only ? new Map() : ownKeysOf(state.projects || []), hidden, { merge: !only, inNow: now.theirsShown(), kept });
+    return deskProjects(desk, only ? new Map() : ownKeysOf(state.projects || []), hidden, { merge: !only, inNow: now.theirsShown(), kept, standIns: standIns() });
   }
 
   /**
@@ -3239,12 +3298,14 @@ export function createSidebar(host, cb, rail = null) {
       const fact = now.factOf(chain);
       const works = !!state.holders.get(chain) || atWork(chain, chat);
       const row = now.rowOf(chain);
+      // A thread on another machine: its state there (lib/threads-pane.js `thereState`).
+      const there = s?.there || null;
       return {
         listed: !!s,
         archived: !!s?.archived,
         title: s ? labelOf(s, chat) : String(chat?.title || ""),
         on: s ? ranOnNow(s, chat, works || paused) : chat?.model ? { model: String(chat.model) } : null,
-        state: paused || fact ? "needs" : works ? "works" : state.erroredChains?.has(chain) ? "failed" : "done",
+        state: there ? thereState(there.state) : paused || fact ? "needs" : works ? "works" : state.erroredChains?.has(chain) ? "failed" : "done",
         fact,
         cwd: String(s?.cwd || chat?.cwd || ""),
         place: s?.cwd ? whereOf(s.cwd) : null,
@@ -3253,6 +3314,7 @@ export function createSidebar(host, cb, rail = null) {
         at: s ? rowMoment(s) : 0,
         threadOf: String(s?.threadOf || ""),
         ofWords: s ? threadOfWords(s, state.sessions || []) : "",
+        there,
       };
     },
     /** The Spaces of your own as the bar lists them (E50): where work handed from one may go (A4). */

@@ -75,7 +75,7 @@ import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, sho
 import { agentsMark } from "./panes/agents-band.js";
 import { renderOutputs, refreshOutputs } from "./panes/outputs.js";
 import { renderThreadsPane, refreshThreadsPane, threadCardsHeard } from "./panes/threads-pane.js";
-import { holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
+import { OPEN_ON_NEEDS, broughtWords, holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
 import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
@@ -90,10 +90,10 @@ import { renderArtifactsPage } from "./artifacts-page.js";
 import { artifactFrame, artifactsPlaced, artifactsPlacedAgain, passArtifactLinks } from "./artifact-frame.js";
 import { openOut } from "./artifact-acts.js";
 import { sessionStartBody, chipStanding } from "./session-start.js";
-import { dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
+import { button, dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
-import { threadHeadOf } from "./lib/thread-head.js";
+import { standInWords, threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
 import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, letGoOfLog, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
@@ -663,6 +663,7 @@ function threadsCtx(ctx) {
     now: (chain) => sidebar.chatNow(chain),
     known: () => ({ accounts: state.accounts, models: state.models, upstreams: state.config?.upstreams }),
     open: (chain) => { location.hash = routeFor("task", { id: chain }); },
+    openOn: chipActions.openOnMachine,
     archived: (chains) => threadArchived(chains),
     onToast: toast,
   };
@@ -5648,6 +5649,9 @@ async function hydrate(chat, { whole = false } = {}) {
   chat.helpersMade = Array.isArray(tr.helpersMade) ? tr.helpersMade : [];
   // The chats linked to it as threads, named (core/threads.js): the header's chip reads them (`paintThreads`).
   chat.threads = tr.threads || null;
+  // A thread on another machine's stand-in: that machine, its chat there, its branch here and its state there; the
+  // feed's `there` says each move after (`thereHeard`).
+  chat.remote = tr.remote || null;
   // …and those it waits on while it rests (the owner's design of 11-30): the feed says each change after.
   setThreadWaits(String(chat.chainId), tr.waits);
   // The agents asked in a session that has no turn yet (AG-24): with a turn, the turns hold their marks.
@@ -6047,6 +6051,7 @@ onBus((msg) => {
 // two the page holds; and a thread archived or brought back, however it was, which the chats naming it hold so.
 onBus((msg) => {
   if (msg?.type === "waits" && msg.chainId) setThreadWaits(String(msg.chainId), msg.waits);
+  if (msg?.type === "there" && msg.chainId) thereHeard(String(msg.chainId), msg.there || null);
   if (msg?.type === "settings" && msg.chainId && (msg.archived === true || msg.unarchived === true)) threadArchivedNow(String(msg.chainId), msg.archived === true);
   if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) for (const id of new Set(msg.chainIds.map(String))) void readThreadCards(chatByChain(id));
   // The Threads pane on screen reads its cards of them again too: a thread's last letter, one started.
@@ -7567,9 +7572,67 @@ function paintThreadHead(chat) {
     mode: chat?.view?.settings?.effective?.loop?.permissions ?? null,
     lead: chat?.threads?.from?.permissions ?? null,
     branch: p?.ok ? branchWords(p) : "",
+    there: chat?.remote || null,
   });
   headerModule.setThreadHead(head);
-  composer.setThread(!!head);
+  composer.setThread(!!head && !chat?.remote);
+  paintStandIn(chat);
+}
+/** Bring back on its way from a stand-in's own page, by its chat. @type {Set<string>} */
+const standInBringing = new Set();
+/**
+ * A thread on another machine's stand-in's own page (the remote threads plan's rt3a): its box takes no words, and its
+ * bar says where it runs and its state there (lib/thread-head.js `standInWords`), with Open on <machine> — the desktop
+ * app's, greyed with why in a browser — and Bring back where it rests with a branch here. Whether or not it still has a
+ * lead: a detached one runs there all the same. Nothing for any other chat.
+ * @param {any} chat
+ */
+function paintStandIn(chat) {
+  const t = chat?.remote || null;
+  if (!t?.machine) return composer.setThere(null);
+  const name = String(t.machine.name);
+  const openOn = chipActions.openOnMachine;
+  const off = `Open on ${name} ${OPEN_ON_NEEDS}`;
+  const open = button({ size: "sm", variant: "outline", label: `Open on ${name}`, title: openOn ? `Open its chat on ${name}, where it runs` : off, class: openOn ? "" : "is-off", onClick: () => (openOn ? openOn(t.machine, String(t.chat)) : toast(off)) });
+  if (!openOn) open.setAttribute("aria-disabled", "true");
+  const chain = String(chat.chainId);
+  const bringing = standInBringing.has(chain);
+  const bring = t.branch && (t.state === "rests" || bringing)
+    ? button({ size: "sm", variant: "outline", label: bringing ? "Bringing back…" : "Bring back", title: `Bring what it changed on ${name} onto ${t.branch} here now: never into its lead's folder`, disabled: bringing, writes: true, onClick: () => void bringStandIn(chain) })
+    : null;
+  composer.setThere({ machine: name, words: standInWords(t), acts: bring ? [open, bring] : [open] });
+}
+/**
+ * Bring back pressed on a stand-in's own page (POST /sessions/:id/bring-back): what came, or why not, in a toast — the
+ * Threads pane's card says it in its own line.
+ * @param {string} chain
+ */
+async function bringStandIn(chain) {
+  if (standInBringing.has(chain)) return;
+  standInBringing.add(chain);
+  paintStandIn(chatOf(state.currentId));
+  /** @type {{ words: string, ok: boolean }} */
+  let said;
+  try {
+    said = broughtWords(await api(`/sessions/${encodeURIComponent(chain)}/bring-back`, { method: "POST", body: {} }));
+  } catch (/** @type {any} */ e) {
+    said = broughtWords({ ok: false, error: e?.body?.error || e?.message || String(e), again: e?.body?.again === true });
+  }
+  standInBringing.delete(chain);
+  toast(said.words, said.ok ? undefined : "err");
+  paintStandIn(chatOf(state.currentId));
+}
+/**
+ * A thread on another machine moved there (the feed's `there`, app/remote-threads.js `standIn`): the page's chat of its
+ * stand-in holds it now, its own page draws it where it shows, and the Threads button and pane read it from the left
+ * bar's row, which the sidebar wrote it into.
+ * @param {string} chain @param {any} there
+ */
+function thereHeard(chain, there) {
+  const chat = chatByChain(chain);
+  if (chat) chat.remote = there;
+  if (chat && chat === chatOf(state.currentId)) paintThreadHead(chat);
+  threadsSoon();
 }
 
 /**

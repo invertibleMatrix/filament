@@ -193,9 +193,11 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     assert.match(app, /if \("write" in c\) done = await writeSessionSettings\(chat, c\.write\);\n {2}else if \("tune" in c\) done = composer\.tune\(c\.tune, c\.value\);\n {2}else if \("family" in c\) done = composer\.pickFamilyById\(c\.family\);/);
     assert.match(app, /may: may \? \{ tags: \[\.\.\.may\.tags\], cards: may\.cards\.filter\(\(c\) => !c\.partOf\)/);
     const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
-    // A view-only device's page picks nothing (remote-view-ui.test.js).
-    assert.match(composer, /pickFamilyById\(id\) \{\n\s+if \(viewOnly\) return false;\n\s+const f = families\.find\(\(x\) => String\(x\.id\) === id\);\n\s+if \(f\) pickFamily\(f\);/);
-    assert.match(composer, /tune\(key, value\) \{ return viewOnly \? false : effort\.pick\(key, value\); \},/);
+    // A view-only device's page picks nothing, nor a thread on another machine's stand-in, whose box is shut
+    // (remote-view-ui.test.js).
+    assert.match(composer, /const shut = \(\) => viewOnly \|\| thereOn !== null;/);
+    assert.match(composer, /pickFamilyById\(id\) \{\n\s+if \(shut\(\)\) return false;\n\s+const f = families\.find\(\(x\) => String\(x\.id\) === id\);\n\s+if \(f\) pickFamily\(f\);/);
+    assert.match(composer, /tune\(key, value\) \{ return shut\(\) \? false : effort\.pick\(key, value\); \},/);
   });
 });
 

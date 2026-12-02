@@ -240,6 +240,9 @@
 .read-only-bar .ro-ic { display: inline-flex; flex: none; }
 .read-only-bar .ro-ic svg { width: 15px; height: 15px; }
 .read-only-bar .ro-words { flex: 1; min-width: 0; }
+/* A thread on another machine's stand-in: its bar holds the page's presses for it, Open on <machine> and Bring back. */
+.read-only-bar .ro-acts { display: inline-flex; flex: none; gap: 6px; }
+.read-only-bar .ro-acts .zc-btn.is-off { opacity: 0.55; cursor: default; }
 /* The plan's notice (HarnessV3-ACP AC3-6): a line over the box — the gauge's glyph in amber, red once a window is
    spent — the words, Details, and its ✕. */
 .plan-bar {

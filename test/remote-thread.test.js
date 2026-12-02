@@ -21,7 +21,7 @@ import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createRemoteAgents, SEND_COPY } from "../src/app/agent/remote-agents.js";
-import { createRemoteThreads } from "../src/app/remote-threads.js";
+import { createRemoteThreads, standInOf } from "../src/app/remote-threads.js";
 import { OUTBOX_MOST, createLetters } from "../src/app/letters.js";
 import { briefBlock } from "../src/core/threads.js";
 import { LEAD_KEEPS_MAX, keepsProblem, threadKeepsOf } from "../src/services/session-settings.js";
@@ -46,6 +46,31 @@ const toolsAt = async (url) => {
   const j = await r.json();
   return Object.fromEntries(/** @type {any[]} */ (j.result?.tools || []).map((t) => [String(t.name), t]));
 };
+
+// (fails before: yes — the remote threads plan's rt3a: no page or command said where a thread on another machine stood)
+test("a stand-in's thread as its pages show it: archived here or out of reach before what was last read there, then its machine away, then its state there; its branch, whether its work came, why it last did not", () => {
+  const rt = { machine: { id: "m-mac", name: "Mac" }, chat: "c9", branch: "thread/hello", back: { capture: null, tip: "a1", last: null, why: null, left: [] } };
+  /** @param {any} there @param {any} [away] */
+  const f = (there, away = null) => ({ there, away, ended: null });
+  const state = (/** @type {any} */ r, /** @type {any} */ followed, archived = false) => {
+    const s = standInOf(r, followed, archived);
+    return [s?.state, s?.why];
+  };
+  assert.deepEqual(standInOf(rt, null, false), { machine: { id: "m-mac", name: "Mac" }, chat: "c9", branch: "thread/hello", state: "rests", why: null, came: false, back: null }, "not followed now: at rest, as last kept");
+  assert.deepEqual(state(rt, f({ asking: true, busy: true })), ["asks", null], "a question waits there over a turn that runs");
+  assert.deepEqual(state(rt, f({ busy: true })), ["works", null]);
+  assert.deepEqual(state(rt, f({ goesOn: true })), ["works", null], "its work stretch goes on between its turns");
+  assert.deepEqual(state(rt, f({ archived: true, asking: true })), ["archived", "archived on Mac"]);
+  assert.deepEqual(state(rt, f({ busy: true }, { since: 1, why: "connection refused" })), ["away", "connection refused"], "away: what was last read says nothing now");
+  assert.deepEqual(state({ ...rt, ended: { why: "this device was revoked there", at: 1 } }, f({ busy: true }, { since: 1, why: "x" })), ["ended", "this device was revoked there"]);
+  assert.deepEqual(state({ ...rt, ended: { why: "gone", at: 1 } }, null, true), ["archived", null], "archived here goes first");
+  assert.equal(standInOf({ ...rt, back: { ...rt.back, capture: "b2" } }, null, false)?.came, true, "its work came onto its branch");
+  assert.equal(standInOf({ ...rt, back: { came: true } }, null, false)?.came, true, "as the memory list's row says it (services/memory/brain.js `standInRow`)");
+  assert.equal(standInOf({ ...rt, back: { ...rt.back, why: "the branch moved meanwhile" } }, null, false)?.back, "the branch moved meanwhile");
+  assert.equal(standInOf({ ...rt, branch: undefined }, null, false)?.branch, null, "what it changes stays there");
+  assert.equal(standInOf({ machine: { id: "m-mac" }, chat: "c9" }, null, false)?.machine.name, "m-mac", "a machine kept by its id alone");
+  for (const bad of [null, "x", { chat: "c9" }, { machine: { id: "m" } }, { machine: { id: 7 }, chat: "c9" }]) assert.equal(standInOf(bad, null, false), null);
+});
 
 // (fails before: yes — the remote threads plan's rt2a: nothing read what a chat keeps a thread on another machine to)
 test("what a chat keeps its thread on another machine to: its rules that refuse or ask, its refused commands, its second look, its tools off, memory's learn and index off; what widens stays here, counted; that machine's gate takes it", () => {
@@ -864,6 +889,14 @@ describe("a thread on another machine, from the machine of the chat that starts 
   const archiveHere = () => /** @type {any} */ (two.here.app).memory.archive;
   /** The threads a chat here started. @param {string} id @returns {string[]} */
   const threadsOf = (id) => archiveHere().threadsOf(id).started.map(String);
+  /** A command here as an agent runs it: no terminal. @param {string[]} argv */
+  const cli = async (argv) => {
+    /** @type {string[]} */
+    const said = [];
+    const term = /** @type {any} */ ({ input: Readable.from([]), output: new PassThrough(), tty: false });
+    const code = await runCli(argv, { dataDir: two.here.dataDir, term, out: (s) => said.push(s), err: (s) => said.push(s), write: () => {} });
+    return { code, text: said.join("\n") };
+  };
   /** The chats there, as its archive lists them. */
   const theirChats = async () => ((await (await two.there.api("/api/memory/sessions?limit=50")).json()).sessions || []).length;
   /** The first turn of a chat there, once it ended: its brief's. @param {string} id */
@@ -1057,14 +1090,6 @@ describe("a thread on another machine, from the machine of the chat that starts 
     gitIn(tools, "remote", "add", "origin", "https://github.com/acme/tools.git");
     const lead = await chat(tools, "m-1");
     const chats = await theirChats();
-    /** A command as an agent runs it: no terminal. @param {string[]} argv */
-    const cli = async (argv) => {
-      /** @type {string[]} */
-      const said = [];
-      const term = /** @type {any} */ ({ input: Readable.from([]), output: new PassThrough(), tty: false });
-      const code = await runCli(argv, { dataDir: two.here.dataDir, term, out: (s) => said.push(s), err: (s) => said.push(s), write: () => {} });
-      return { code, text: said.join("\n") };
-    };
     const start = ["threads", "start", lead, "--brief", "Say hello to your lead.", "--title", "CLI hello", "--on-machine", "Workstation"];
     const asked = await cli(start);
     assert.equal(asked.code, EXIT.usage, asked.text);
@@ -1079,7 +1104,10 @@ describe("a thread on another machine, from the machine of the chat that starts 
     assert.match(said.text, new RegExp(`^Started the thread "CLI hello" \\(${standIn}\\) on \\S*m-1 on Workstation, in edit mode there, in a copy of this chat's folder there \\(.+\\), which the person allowed, its work coming back onto the branch thread/cli-hello here as each of its turns there ends: it reads its brief now\\. filament threads ${lead} lists it; it is chat ${there} on Workstation: write in it there, or send it a letter with the envelope tool\\.$`));
     assert.equal(textOf((await firstThere(there)).final), "HELLO FROM THE THREAD");
     const listed = await cli(["threads", lead]);
-    assert.match(listed.text, new RegExp(`^- ${standIn}  CLI hello  (rests|at work) · on Workstation$`, "m"));
+    // (fails before: yes — rt3a: the list named no branch its work comes back onto)
+    assert.match(listed.text, new RegExp(`^- ${standIn}  CLI hello  (rests|at work) · on Workstation · branch thread/cli-hello$`, "m"));
+    const [row] = JSON.parse((await cli(["threads", lead, "--json"])).text).threads;
+    assert.deepEqual([row.branch, row.remote.machine.name, row.remote.chat, row.remote.branch, Object.keys(row.remote).sort()], ["thread/cli-hello", "Workstation", there, "thread/cli-hello", ["back", "branch", "came", "chat", "machine", "state", "why"]], "its stand-in's state whole, as the page reads it");
   });
 
   // (fails before: yes — rt2d: what a thread on another machine changed stayed there)
@@ -1130,6 +1158,48 @@ describe("a thread on another machine, from the machine of the chat that starts 
     assert.deepEqual([gitIn(widgets, "show", `${next_}:second.txt`), gitIn(widgets, "show", `${next_}:made.txt`)], ["second", "made there"]);
     await until(() => rtOf()?.back?.tip === next_, "kept on its stand-in");
     assert.equal(rtOf().back.why, null);
+  });
+
+  // (fails before: yes — rt3a: what a thread on another machine changed came back only as a turn of it ended there; the
+  // person had no press, and no command, to bring it now)
+  test("Bring back on its stand-in brings what it changed there now onto its branch, then nothing new; filament threads back says the same; a chat that is none is refused, as no busy chat", async () => {
+    const lead = await chat(widgets, "m-1");
+    next = { title: "Fetcher", brief: "Say hello.", machine: "Workstation" };
+    const said = textOf(await turn(lead, "CALL THREAD"));
+    const standIn = String(/^HEARD: Started the thread "Fetcher" \(([\w-]+)\)/.exec(said)?.[1]);
+    const rtOf = () => archiveHere().metaOf(standIn, ["remoteThread"])?.remoteThread;
+    const rt = rtOf();
+    assert.equal(rt?.branch, "thread/fetcher", said);
+    await until(() => rtOf()?.back?.last != null, "its brief's turn read", { timeoutMs: 20_000 });
+    const tip = () => gitIn(widgets, "rev-parse", "refs/heads/thread/fetcher");
+    const asSent = tip();
+    // It edits a file in its copy there, and no turn of it ends: nothing brings it but the person's press.
+    writeFileSync(join(rt.cwd, "fetched.txt"), "fetched there\n");
+    const pressed = await two.here.api(`${S(standIn)}/bring-back`, { method: "POST", body: {} });
+    assert.equal(pressed.status, 200, await pressed.clone().text());
+    const came = await pressed.json();
+    assert.deepEqual([came.ok, came.moved, came.tip, came.marked, came.left, came.branch], [true, true, tip(), [], [], "thread/fetcher"]);
+    assert.equal(gitIn(widgets, "rev-parse", `${tip()}^`), asSent);
+    assert.equal(gitIn(widgets, "show", `${tip()}:fetched.txt`), "fetched there");
+    assert.ok(!existsSync(join(widgets, "fetched.txt")), "never into its lead's folder");
+    // Nothing since: nothing new, its branch where it stands.
+    const again = await (await two.here.api(`${S(standIn)}/bring-back`, { method: "POST", body: {} })).json();
+    assert.deepEqual([again.ok, again.moved, again.tip], [true, false, tip()]);
+    // The command line's, in a line.
+    const line = await cli(["threads", "back", standIn]);
+    assert.equal(line.code, 0, line.text);
+    assert.equal(line.text, `Nothing new came from thread ${standIn}: its branch thread/fetcher stands at ${tip().slice(0, 10)}.`);
+    writeFileSync(join(rt.cwd, "second.txt"), "second\n");
+    const moved = await cli(["threads", "back", standIn]);
+    assert.equal(moved.code, 0, moved.text);
+    assert.equal(moved.text, `What thread ${standIn} changed there came onto its branch thread/fetcher here, now at ${tip().slice(0, 10)}. Look at it before you merge it.`);
+    // A chat that is no thread on another machine: refused in words, never as a busy chat (exit 5).
+    const plain = await two.here.api(`${S(lead)}/bring-back`, { method: "POST", body: {} });
+    assert.equal(plain.status, 409);
+    assert.equal((await plain.json()).noThread, true);
+    const none = await cli(["threads", "back", lead]);
+    assert.equal(none.code, EXIT.usage, none.text);
+    assert.match(none.text, /is no thread on another machine: what it changes is in its own folder here/);
   });
 
   // (fails before: yes — rt2e: archiving or deleting its stand-in here left its chat there as it was)

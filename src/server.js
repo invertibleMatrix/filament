@@ -2369,6 +2369,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     wakeComing: (chainId, o) => wakeComing(chainId, o),
     // A thread on another machine at work there, as its follower read it: its lead waits on it.
     remoteAtWork: (chainId) => !!remoteThreads?.atWork(chainId),
+    // …and as its pages show it: its machine, its chat there, its branch here and its state there.
+    remoteStandIn: (chainId, read) => remoteThreads?.standIn(chainId, read) ?? null,
     // A turn Filament started by itself that failed before its model did any work gave back what it carried (the owner's
     // of 11-11): the waker wakes the chat for it again, a few times.
     wakeEnded: (chainId, kept) => wakeEnded(chainId, kept),
@@ -3153,6 +3155,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     letters,
     remove: (chainId) => memory.deleteSession(chainId),
     moved: (standIn) => threadWaitsMoved(standIn),
+    // What a page shows of it moved (its state there, its machine away, its work come onto its branch or refused): said
+    // on the `turns` topic whole, so its row, its card in its lead's Threads pane and its own page draw it with no read.
+    shown: (standIn) => events.publish("turns", { type: "there", chainId: standIn, there: remoteThreads?.standIn(standIn) ?? null }),
     owedFile: join(dataDir, "remote-threads-owed.json"),
     log,
   });

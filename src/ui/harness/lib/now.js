@@ -294,9 +294,11 @@ export async function readInTurns(items, read, n) {
  * and what its newest turn ran on (`ranOn`). `threadOf`: the chat it stands under as a thread (core/threads.js) — the
  * one whose agent started it, or, that one archived, the nearest above it (labels.js `threadParent`); `startedBy`: the
  * one whose agent started it; `ofWords`: its byline naming that one (labels.js `threadOfWords`); `threads`: the chats
- * that stand under it so, as the chats' list links them (labels.js `threadsNested`).
+ * that stand under it so, as the chats' list links them (labels.js `threadsNested`). `there`: a thread on another
+ * machine's state there (app/remote-threads.js `StandIn`), which runs no turn here: a question of it waits for you
+ * there, or a turn of it works there.
  * @typedef {{ title: string, project: string, when: number, unread: boolean, where?: PlaceWords | null, apart?: PlaceWords | null, from?: string, ranOn?: RanOn | null,
- *   threadOf?: string, startedBy?: string, ofWords?: string, threads?: readonly string[] }} ChatFacts
+ *   threadOf?: string, startedBy?: string, ofWords?: string, threads?: readonly string[], there?: { state: string, machine: { name: string } } | null }} ChatFacts
  */
 
 /**
@@ -309,7 +311,7 @@ export async function readInTurns(items, read, n) {
  *   wakesAgain?: ReadonlyMap<string, import("./come-back.js").WakeAgain>, stretches?: ReadonlyMap<string, Stretch>,
  *   flows?: ReadonlyMap<string, readonly FlowAtWork[]>, apps?: readonly AppRun[],
  *   asked?: ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
- *   compacting?: ReadonlyMap<string, { at: number }> }} o
+ *   compacting?: ReadonlyMap<string, { at: number }>, there?: ReadonlyMap<string, { state: string, machine: { name: string } }> }} o
  *   `chats`: a chain's title, project and newest activity; `unread`: the chains finished since you looked; `holders`:
  *   who holds each session's turn (another tab's turn shows as working); `commands`: the commands each chat's agents
  *   run in the background (HarnessV4_Background_Plan E38-D1) — a working row counts them, and a chat whose turn ended
@@ -331,7 +333,9 @@ export async function readInTurns(items, read, n) {
  *   or, `working`, the page at work for that message — room made for it, or the message gone again, its answer on its
  *   way —, in its words, under Working where neither a run nor a holder says more; `compacting`: each chat whose
  *   compaction is written between its turns, and when it began (0: asked, its start not said yet) — under Working while
- *   it is, saying so (the owner's of 11-21).
+ *   it is, saying so (the owner's of 11-21); `there`: each thread on another machine whose stand-in here has a row of its
+ *   own (the remote threads plan's rt3a), which runs no turn here — under Working while it works there, under Needs you
+ *   while a question of it waits there that no row of that machine's says here (sidebar.js `standInsNow`).
  * @returns {{ needs: NowRow[], works: NowRow[], done: NowRow[] }}
  */
 export function nowRows(o) {
@@ -579,6 +583,17 @@ export function nowRows(o) {
     const newestRun = o.runs.find((r) => isTurn(r) && String(r.meta?.chain || "") === chain);
     works.push(row(chain, { fact: "compacting", model: newestRun ? modelOf(newestRun) : "", at: Number(c?.at) || o.now }));
   }
+  // A thread on another machine (the remote threads plan's rt3a): no run of it is here, so its stand-in's state there
+  // says where it stands, as a thread here's turn would — and its lead's group with it.
+  for (const [chain, t] of o.there || []) {
+    const key = `chat:${chain}`;
+    if (needs.some((r) => r.key === key) || works.some((r) => r.key === key)) continue;
+    const ended = done.findIndex((r) => r.key === key);
+    if (ended >= 0) done.splice(ended, 1);
+    const at = facts(chain).when || o.now;
+    if (t.state === "asks") needs.push(row(chain, { group: "needs", fact: thereFact(t), tone: "asks", tile: "needs", icon: "hand", at }));
+    else if (t.state === "works") works.push(row(chain, { fact: thereFact(t), at }));
+  }
   // What works for a chat, as lines under its row wherever it stands — after a lead's workers — in the order they
   // started, so a new one comes in at the foot: the agents at work, yours marked, and its teams on the side.
   for (const r of [...needs, ...works]) {
@@ -754,12 +769,23 @@ const failedWords = (r) => {
 };
 
 /**
+ * A thread on another machine's state there in its row's words, naming that machine: "asks you on Mac", "working on
+ * Mac", "finished on Mac"; its machine away or out of reach, so. @param {{ state: string, machine: { name: string } }} t
+ */
+const thereFact = (t) => {
+  const on = t.machine.name;
+  return t.state === "asks" ? `asks you on ${on}` : t.state === "works" ? `working on ${on}` : t.state === "away" ? `${on} does not answer now` : t.state === "ended" ? `out of reach on ${on}` : `finished on ${on}`;
+};
+
+/**
  * A chat that stands in the left bar's Now with nothing at work or waiting for it — in its quiet minute, or open —
  * under Done: its last turn's end in a word, seen already. A failure keeps its words and its alert, in the error's
  * tone, on Done's tile (the Designer's of 10-27, on the Hunter's find: the chat open on screen failed under a check).
  * One at work — `working`: a team on the side's, a line under the row of the chat it works for, where the pointer on
  * the bar keeps that row from coming, its lead's turn going or its workers on after it — or whose newest turn goes is
- * at work, under Working (the review of 11-01: it read "finished").
+ * at work, under Working (the review of 11-01: it read "finished"). A thread on another machine (`ChatFacts`' `there`)
+ * stands as its state there says — under Needs you where a question of it waits there, under Working where it works —,
+ * its fact naming that machine (`thereFact`).
  * @param {string} chain @param {number} since  when its row went
  * @param {{ runs: readonly RunRow[], chats: (chain: string) => ChatFacts | null, working?: boolean }} o
  * @returns {NowRow}
@@ -768,11 +794,13 @@ export function stayRow(chain, since, o) {
   const facts = o.chats(chain) || { title: "a chat", project: "", when: 0, unread: false };
   const last = o.runs.find((r) => isTurn(r) && String(r.meta?.chain || "") === chain) || null;
   const status = String(last?.status || "");
-  const working = o.working === true || (!!last && goes(last));
-  const failed = !working && (status === "error" || status === "failed");
-  const fact = working ? "working" : status === "stopped" || status === "aborted" ? "stopped" : failed ? failedWords(last) : "finished";
+  const there = facts.there || null;
+  const asks = there?.state === "asks";
+  const working = !asks && (o.working === true || (!!last && goes(last)) || there?.state === "works");
+  const failed = !working && !asks && (status === "error" || status === "failed");
+  const fact = there ? thereFact(there) : working ? "working" : status === "stopped" || status === "aborted" ? "stopped" : failed ? failedWords(last) : "finished";
   const at = Number.isFinite(since) && since > 0 ? since : Number(last?.endedAt) || facts.when;
-  return { key: `chat:${chain}`, chain, thread: null, group: working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", ...(facts.threadOf ? { threadOf: facts.threadOf } : {}), fact, tone: failed ? "error" : "", icon: working ? "messageSquare" : failed ? "circleAlert" : "check", tile: working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true, ranOn: facts.ranOn || null };
+  return { key: `chat:${chain}`, chain, thread: null, group: asks ? "needs" : working ? "works" : "done", title: facts.title, project: facts.project, where: facts.where || null, apart: facts.apart || null, from: facts.from || "", ...(facts.threadOf ? { threadOf: facts.threadOf } : {}), fact, tone: asks ? "asks" : failed ? "error" : "", icon: asks ? "hand" : working ? "messageSquare" : failed ? "circleAlert" : "check", tile: asks ? "needs" : working ? "model" : "done", model: modelOf(last), at, under: [], team: "", step: "", stay: true, ranOn: facts.ranOn || null };
 }
 
 /** Now's groups, highest first (the owner's design of 11-30, "Left bar, limits and threads": Needs you > Working > Done). */

@@ -16,7 +16,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { asSentOf, carryOntoBranch, dropThreadBranch, dropThreadHolds, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
-import { THREAD_LIMITS, briefBlock, threadBranch } from "../core/threads.js";
+import { THREAD_BACK_MS, THREAD_LIMITS, briefBlock, threadBranch } from "../core/threads.js";
 import { threadKeepsOf } from "../services/session-settings.js";
 import { PERMISSION_MODES } from "./agent/prompt.js";
 import { FOLLOW_MAX_MS, wordsThere } from "./agent/remote-agents.js";
@@ -34,7 +34,7 @@ const WHY_CHARS = 300;
 /** A letter's id, as Filament gives it here and on another machine (letters.js). */
 const LETTER_ID = /^lt_[0-9a-f]{8,32}$/;
 /** How long what a thread changed in its copy there may take to come back: a large change, slowly. */
-const BACK_MS = 60 * 60_000;
+const BACK_MS = THREAD_BACK_MS;
 /** How long a bring back cut short waits before a read of its thread asks for it again: twice as long after each one more, BACK_AGAIN_MOST_MS at most. */
 const BACK_AGAIN_MS = 60_000;
 /** The longest wait before a bring back cut short is asked for again. */
@@ -128,6 +128,52 @@ const MODELS_SAID = 8;
  * it is followed no more (`ended`, kept on its stand-in).
  * @typedef {{ there: ThreadThere | null, away: { since: number, why: string } | null, ended: { why: string, at: number } | null }} Followed
  */
+/**
+ * A thread on another machine as its lead's pages and `filament threads` show it, by its stand-in (`standInOf`): its
+ * machine, its chat there, its branch here (null where what it changes stays there), its state — a question of it
+ * waits for the person there (`asks`), a turn of it runs or its work stretch goes on there (`works`), it rests, its
+ * machine does not answer (`away`), it is followed no more (`ended`), or it is archived here or there —, why where it
+ * is away or ended, whether any of its work came onto its branch yet (`came`: what may be left to merge), and why its
+ * work last did not come onto it (`back`, null where it came or none was asked).
+ * @typedef {{ machine: { id: string, name: string }, chat: string, branch: string | null, state: StandInState, why: string | null, came: boolean, back: string | null }} StandIn
+ */
+/** @typedef {"asks" | "works" | "rests" | "away" | "ended" | "archived"} StandInState */
+/**
+ * A stand-in's thread as its pages show it (`StandIn`), from its record, what its follower knows of it, and whether the
+ * stand-in is archived here; null for a record that names no machine or chat there. Archived here or ended goes before
+ * what was last read there, which no read since says again; then its machine away, then its state there.
+ * @param {any} rt @param {Followed | null} f @param {boolean} archived
+ * @returns {StandIn | null}
+ */
+export function standInOf(rt, f, archived) {
+  if (!rt || typeof rt !== "object" || typeof rt.chat !== "string" || typeof rt.machine?.id !== "string") return null;
+  const machine = { id: rt.machine.id, name: String(rt.machine.name || rt.machine.id) };
+  const there = f?.there ?? null;
+  const ended = rt.ended && typeof rt.ended === "object" ? rt.ended : null;
+  /** @type {[StandInState, string | null]} */
+  const [state, why] = archived
+    ? ["archived", null]
+    : ended
+      ? ["ended", String(ended.why || "it is followed no more")]
+      : f?.away
+        ? ["away", String(f.away.why || "")]
+        : there?.archived
+          ? ["archived", `archived on ${machine.name}`]
+          : there?.asking
+            ? ["asks", null]
+            : there?.busy || there?.goesOn
+              ? ["works", null]
+              : ["rests", null];
+  return {
+    machine,
+    chat: rt.chat,
+    branch: typeof rt.branch === "string" && rt.branch ? rt.branch : null,
+    state,
+    why,
+    came: !!rt.back?.capture || rt.back?.came === true,
+    back: typeof rt.back?.why === "string" && rt.back.why ? rt.back.why : null,
+  };
+}
 /** A bring back cut short: the turn's end it read, when, and how many in a row (`backDue`). @typedef {{ last: number, at: number, tries: number }} BackFailed */
 /**
  * A call a thread's machine is owed (`owe`): its chat there archived (`archived` true) or brought back, why, and since
@@ -162,6 +208,7 @@ const owedIn = (file) => {
  *     threadOut: (standIn: string) => { out: import("./letters.js").OutThere[], heard: number }, threadSent: (standIn: string, o: { id?: string | null, heard?: number }) => void },
  *   remove: (chainId: string) => Promise<unknown>,
  *   moved?: (standIn: string) => void,
+ *   shown?: (standIn: string) => void,
  *   owedFile?: string | null,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
@@ -170,7 +217,9 @@ const owedIn = (file) => {
  * }} deps
  *   `sent`: the projects each machine was sent a copy of with the person's yes, the sub-agents' own (subagents.js), so a
  *   project's first copy to a machine is asked once whoever sends it; `moved`: what a thread's lead waits on moved — its
- *   state there, its machine away or back, its follower ended — (server.js, which says it again); `owedFile`: where what
+ *   state there, its machine away or back, its follower ended — (server.js, which says it again); `shown`: what a page
+ *   shows of a thread moved — those, and its work come onto its branch or refused (`standIn`; server.js says it on the
+ *   `turns` topic); `owedFile`: where what
  *   the threads' machines are owed is kept, so a restart owes it still (none: kept while Filament runs); `wait`: a
  *   brief's wait for its machine's word (REMOTE_STARTS_MS); `pause`: a follower's wait before it asks a machine that did
  *   not answer again, ended early by its stop (tests shorten both)
@@ -285,6 +334,11 @@ export function createRemoteThreads(deps) {
     if (!f) return;
     followers.delete(id);
     f.stop.abort();
+  };
+  /** What a thread's lead waits on moved, and what its pages show of it (`moved`, `shown`). @param {string} id */
+  const movedThere = (id) => {
+    deps.moved?.(id);
+    deps.shown?.(id);
   };
   /** The stand-ins a start taken back removes now: their delete is theirs to settle, not `gone`'s. @type {Set<string>} */
   const taking = new Set();
@@ -532,6 +586,7 @@ export function createRemoteThreads(deps) {
      */
     const notCome = (why, refusal) => {
       change(id, { back: { ...b, why, ...(refusal ? { last, told: refusal } : {}) } });
+      deps.shown?.(id);
       log(refusal ? "warn" : "info", `threads: what thread ${id} changed on ${machine.name} did not come onto its branch ${branch} here (${why})${refusal ? "" : "; asked for again"}`);
       if (refusal && refusal !== b.told) {
         const after =
@@ -563,12 +618,14 @@ export function createRemoteThreads(deps) {
       // Nothing since: the capture it holds already, or the copy as sent where it was never brought.
       if (got.commit === from) {
         change(id, { back: { ...b, last, why: null, told: null } });
+        if (b.why) deps.shown?.(id);
         return { ok: true, moved: false, tip: b.tip, marked: [], left: b.left };
       }
       if (!(await holdThreadCommit(repo, id, "back", got.commit))) log("warn", `threads: thread ${id}'s newest capture is not held in ${repo}: its next bring back may come whole`);
       const carried = await carryOntoBranch(repo, { branch, from, to: got.commit, message: `Filament: the thread "${title.replace(/\s+/g, " ")}" on ${machine.name}, its copy there as it stood` });
       if (!carried.ok) return notCome(carried.error, branchRefusal(carried));
       change(id, { back: { capture: got.commit, tip: carried.tip, last, why: null, told: null, left: carried.left } });
+      deps.shown?.(id);
       log("info", `threads: what thread ${id} changed on ${machine.name} came onto its branch ${branch} here (${carried.tip.slice(0, 10)})`);
       const marked = carried.marked.length ? `, with git's conflict markers in ${carried.marked.slice(0, LEFT_SAID).join(", ")}${carried.marked.length > LEFT_SAID ? `, and ${carried.marked.length - LEFT_SAID} more` : ""}` : "";
       const left = carried.left.length
@@ -643,7 +700,7 @@ export function createRemoteThreads(deps) {
           if (!f.away) {
             f.away = { since: now(), why };
             log("info", `threads: thread ${id}'s machine ${rt.machine.name} does not answer (${why}); asked again until it does`);
-            deps.moved?.(id);
+            movedThere(id);
           } else f.away.why = why;
           await pause(gap, signal);
           gap = Math.min(FOLLOW_MAX_MS, gap * 2);
@@ -672,7 +729,7 @@ export function createRemoteThreads(deps) {
         const state = stateThere(got?.state);
         const moved = back || (state?.key ?? null) !== (f.there?.key ?? null);
         f.there = state;
-        if (moved) deps.moved?.(id);
+        if (moved) movedThere(id);
         // A turn of it ended there since its work last came back: what it changed comes onto its branch here.
         if (state && backDue(id, state, f)) {
           const at = /** @type {number} */ (state.last);
@@ -691,8 +748,8 @@ export function createRemoteThreads(deps) {
       .finally(() => {
         if (followers.get(id) !== f) return;
         followers.delete(id);
-        // What its lead waits on drops it.
-        deps.moved?.(id);
+        // What its lead waits on drops it, and its pages say why.
+        movedThere(id);
       });
   };
 
@@ -712,6 +769,26 @@ export function createRemoteThreads(deps) {
     stateOf(id) {
       const f = followers.get(String(id));
       return { there: f?.there ?? null, away: f?.away ?? null, ended: threadOf(String(id))?.ended ?? null };
+    },
+    /**
+     * A thread on another machine as its pages show it, by its stand-in (`standInOf`): from its record and whether it is
+     * archived, as a list read them in one go (`rt`, `archived`), else read now; null for a chat that is no stand-in.
+     * @param {string} id @param {{ rt?: any, archived?: boolean }} [read]
+     * @returns {StandIn | null}
+     */
+    standIn(id, read = {}) {
+      const key = String(id);
+      const rt = read.rt ?? threadOf(key);
+      if (!rt) return null;
+      let archived = read.archived;
+      if (archived == null)
+        try {
+          archived = !!deps.archive().metaOf(key, ["archived"])?.archived;
+        } catch {
+          archived = false;
+        }
+      const f = followers.get(key);
+      return standInOf(rt, f ? { there: f.there, away: f.away, ended: null } : null, archived);
     },
     /** Something waits on a thread's stand-in for its machine (letters.js): sent now, where that machine answers. @param {string} id */
     queued(id) {
@@ -744,6 +821,7 @@ export function createRemoteThreads(deps) {
       if (!rt || rt.ended) return;
       unfollow(key);
       log("info", `threads: thread ${key} on ${rt.machine.name}, archived here, is followed no more until it is brought back`);
+      deps.shown?.(key);
       void owe(rt.machine, rt.chat, true, "its stand-in here was archived");
     },
     /**
@@ -757,6 +835,7 @@ export function createRemoteThreads(deps) {
       if (!rt || rt.ended) return;
       void owe(rt.machine, rt.chat, false, "its stand-in here was brought back");
       follow(key, !rt.briefed);
+      deps.shown?.(key);
     },
     /**
      * A thread detached from its lead here (app/thread-archive.js `detach`): letters between them end both ways — it is
@@ -772,6 +851,7 @@ export function createRemoteThreads(deps) {
       change(key, { ended: { why, at: now() } });
       unfollow(key);
       log("info", `threads: thread ${key} on ${rt.machine.name} (its chat there ${rt.chat}) ${why}: followed no more, its chat there archived`);
+      deps.shown?.(key);
       void owe(rt.machine, rt.chat, true, why);
     },
     /**

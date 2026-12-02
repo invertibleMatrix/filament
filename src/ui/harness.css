@@ -3374,15 +3374,16 @@ textarea.zc-input { height: auto; padding: 8px; }
 .thp-who { flex: 1; min-width: 0; }
 .thp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-base); font-weight: 600; color: var(--color-foreground); }
 .thp-line { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.thp-branch-ic, .thp-of-ic { flex: none; display: inline-flex; }
-.thp-branch-ic svg, .thp-of-ic svg { width: 12px; height: 12px; }
-.thp-branch-name, .thp-of-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.thp-branch-ic, .thp-of-ic, .thp-there-ic { flex: none; display: inline-flex; }
+.thp-branch-ic svg, .thp-of-ic svg, .thp-there-ic svg { width: 12px; height: 12px; }
+.thp-branch-name, .thp-of-words, .thp-there-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .thp-merged { flex: none; }
 .thp-state { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; line-height: 20px; border-radius: 6px; font-size: var(--text-ui-xs); font-weight: 600; white-space: nowrap; }
 .thp-state.is-needs { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 16%, transparent); }
 .thp-state.is-works { color: var(--color-foreground-subtle); background: var(--color-hover); }
 .thp-state.is-failed { color: var(--color-sys-red-text); background: color-mix(in oklab, var(--color-sys-red) 16%, transparent); }
 .thp-state.is-done { color: var(--color-sys-green-text); background: color-mix(in oklab, var(--color-sys-green) 16%, transparent); }
+.thp-state.is-off { color: var(--color-foreground-subtle); background: var(--color-hover); }
 .thp-ring { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid color-mix(in oklab, currentColor 22%, transparent); border-top-color: currentColor; border-right-color: currentColor; animation: spin 1.1s steps(33) infinite; }
 [data-motion="off"] .thp-ring, [data-motion="reduced"] .thp-ring { animation: none; }
 @media (prefers-reduced-motion: reduce) { .thp-ring { animation: none; } }
@@ -3392,6 +3393,8 @@ textarea.zc-input { height: auto; padding: 8px; }
 .thp-went, .thp-apart { margin-top: 6px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .thp-said { margin-top: 6px; font-size: var(--text-ui-sm); color: var(--color-sys-red-text); }
 .thp-card > .thp-said { margin-left: 34px; }
+.thp-brought { margin: 6px 0 0 34px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.thp-acts .zc-btn.is-off { opacity: 0.55; cursor: default; }
 .thp-letter-text { padding-left: 8px; border-left: 2px solid var(--color-border-hover); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--color-foreground-subtle); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .thp-note { margin-top: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
 .thp-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 34px; }

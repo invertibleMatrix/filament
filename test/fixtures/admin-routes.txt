@@ -402,6 +402,7 @@ POST /api/sessions/*/beside
 POST /api/sessions/*/beside/*/notify
 POST /api/sessions/*/beside/*/sent
 POST /api/sessions/*/beside/*/stop
+POST /api/sessions/*/bring-back
 POST /api/sessions/*/browser
 POST /api/sessions/*/come-back/cancel
 POST /api/sessions/*/commands/*/stop

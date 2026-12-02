@@ -597,6 +597,8 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["filament threads", /^filament threads is not one of its forms/],
       // A chat's letters are its words, as its transcript is: read on the person's yes.
       ["filament threads letters f23ad0l2", /^filament threads letters f23ad0l2 is not one of its forms that only read: status, models, chats, threads <chat>, desk, agents/],
+      // A thread on another machine's work brought onto its branch here writes that branch: judged as any command.
+      ["filament threads back f23ad0l2", /^filament threads back f23ad0l2 is not one of its forms that only read/],
       // The left bar's machines listed unasked; one moved is the person's setting, judged as any command.
       ["filament desk hide m-mac", /^filament desk hide m-mac is not one of its forms/],
       ["filament desk show m-mac", /^filament desk show m-mac is not one of its forms/],

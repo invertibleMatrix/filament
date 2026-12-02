@@ -511,6 +511,7 @@ export function settingsChangeOfLine(line) {
  *   withPlugins?: ((doc: any, where: { project?: string | null, chat?: string | null, cwd?: string }) => any) | null,
  *   wakeComing?: ((chainId: string, o?: { held?: boolean }) => boolean) | null,
  *   remoteAtWork?: ((chainId: string) => boolean) | null,
+ *   remoteStandIn?: ((chainId: string, read?: { rt?: any, archived?: boolean }) => import("../remote-threads.js").StandIn | null) | null,
  *   wakeEnded?: ((chainId: string, kept: boolean) => void) | null,
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
@@ -546,6 +547,8 @@ export function settingsChangeOfLine(line) {
  *   chat's task graph's checks Filament runs now, whose verdict wakes its agent — they keep its stretch going too.
  *   `remoteAtWork`: whether a thread on another machine is at work there, by its stand-in here, which runs no turn here
  *   (app/remote-threads.js `atWork`): its lead waits on it as on a thread here (`threadsWaited`). Absent, none is.
+ *   `remoteStandIn`: such a thread as its pages show it (remote-threads.js `standIn`): `filament threads` lists it with
+ *   its machine, its branch here and its state there, and its stand-in's transcript says them. Absent, none does.
  *   `wakeEnded` hears a chat's turn that ended (the server's waker, wake.js `ended`): one the model's history keeps
  *   (`kept`), or one Filament started by itself that failed before its model did any work and gave back what it carried
  *   (`carriedEnded`), which the waker wakes the chat for again, a few times. Absent, what went back waits for the chat's
@@ -595,7 +598,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -5206,7 +5209,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * or on another machine (`agentLead`), and each thread its agent started, newest first — its title, what it does now
    * (`state`: waits on the person; works, as a turn of its runs or its work stretch goes on between its turns, stretch.js
    * `goesOn`, as its lead waits on it; or rests), the branch of its own worktree, whether it is archived, and for one on
-   * another machine its stand-in's record (`remote`: the machine, its chat there, why it is out of reach where it is).
+   * another machine its stand-in's record as its pages show it (`remote`, remote-threads.js `StandIn`): its state is
+   * its state there — away or ended too, where that machine does not answer for it now or ever —, its branch the one
+   * its work comes back onto here.
    * @param {string} id
    */
   function threadList(id) {
@@ -5224,15 +5229,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       if (!head) return [];
       const meta = a.metaOf(head.id, ["paused", "archived", "threadTree", "remoteThread"]) || {};
       const at = { ...head, meta };
-      const rt = meta.remoteThread;
+      const remote = meta.remoteThread ? (remoteStandIn?.(String(head.id), { rt: meta.remoteThread, archived: !!meta.archived }) ?? null) : null;
       return [
         {
           id: String(head.id),
           title: String(head.title || ""),
-          state: waitingNow(at) ? "asks" : liveOf(at) || goesOn(waitsOf(String(head.id))) ? "works" : "rests",
-          branch: typeof meta.threadTree?.branch === "string" ? meta.threadTree.branch : null,
+          state: remote ? remote.state : waitingNow(at) ? "asks" : liveOf(at) || goesOn(waitsOf(String(head.id))) ? "works" : "rests",
+          branch: typeof meta.threadTree?.branch === "string" ? meta.threadTree.branch : (remote?.branch ?? null),
           archived: !!meta.archived,
-          ...(rt ? { remote: { machine: String(rt.machine?.name || ""), chat: String(rt.chat || ""), ended: rt.ended ? String(rt.ended.why || "it is followed no more") : null } } : {}),
+          ...(remote ? { remote } : {}),
         },
       ];
     });
@@ -5570,6 +5575,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // The threads it waits on now (`threadsWaited`): the line after its last turn; the `turns` topic says them again as
       // a turn of it or of one of them takes or lets go of its chat.
       ...(threads.started.length ? { waits: threadsWaited(chain.id) } : {}),
+      // A thread on another machine's stand-in, which runs no turn here: that machine, its chat there, its branch here
+      // and its state there (`remoteStandIn`); its own page says where it runs and offers what it can do from here. The
+      // `turns` topic says it again as it moves (`there`).
+      ...(chain.meta?.remoteThread ? { remote: remoteStandIn?.(chain.id, { rt: chain.meta.remoteThread, archived: !!chain.meta.archived }) ?? null } : {}),
       // The visuals the session keeps itself (HarnessV4_Visuals_Plan VS-D48): a helper's that no turn launched, each by
       // who drew it and in which exchange; the page fetches one's code as it draws it (`sessionVisual`).
       ...(Array.isArray(chain.meta?.visuals) && chain.meta.visuals.length ? { visuals: chain.meta.visuals.map(({ hash: _hash, ...v }) => v) } : {}),

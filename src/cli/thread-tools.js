@@ -7,16 +7,23 @@
 // the command line: --yes for a folder that is not the chat's own, where the chat's mode and rules would ask (they run
 // it unasked or refuse it as they would its agent's write there), --copy for a project's first copy to another machine,
 // which is the person's press while the desktop app runs here, as Run on's send is. The chat's letters with its threads
-// and its lead are read too (`letters`); a letter is written by a chat's agent, with its envelope tool.
+// and its lead are read too (`letters`); a letter is written by a chat's agent, with its envelope tool. A thread on
+// another machine's work is brought onto its branch here on the person's word too (`back`), as each of its turns there
+// ending brings it.
+import { THREAD_BACK_MS } from "../core/threads.js";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { need } from "./library.js";
 
-export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat>";
+export const THREADS_USAGE = "threads [list] <chat> | threads start <chat> --brief <words> [--title <t>] [--model <m>] [--provider <p>] [--effort <level>] [--folder <path>] [--on-machine <name>] [--notify] [--yes] [--copy] | threads letters <chat> | threads back <thread>";
 
 const enc = encodeURIComponent;
-/** What a thread does now, in words. */
-const STATE_WORDS = /** @type {Record<string, string>} */ ({ asks: "waits on you", works: "at work", rests: "rests" });
+/** What a thread does now, in words: one on another machine as its follower here last read it. */
+const STATE_WORDS = /** @type {Record<string, string>} */ ({ asks: "waits on you", works: "at work", rests: "rests", away: "its machine does not answer now", ended: "out of reach", archived: "archived" });
+/** How many of the files a bring back left with conflict markers, or kept off the branch, its line names: the rest are counted. */
+const BACK_SAID = 8;
+/** How long a bring back may take: its transfer at most (core/threads.js), and the redo on the branch after it. */
+const BACK_WAIT_MS = THREAD_BACK_MS + 5 * 60_000;
 /**
  * The start's flags that take words, by the thread tool's field each fills: `--on-machine` its machine, as `--machine`
  * names the Filament a command talks to (commands.js `ready`).
@@ -26,10 +33,32 @@ const WORD_FLAGS = /** @type {const} */ ([["title", "title"], ["model", "model"]
 /** A chat in a line's words: its title and id. @param {{ id: string, title?: string }} c */
 const chatWords = (c) => `${c.title ? `"${c.title}" ` : ""}(${c.id})`;
 
-/** One thread's line: its id, title, state, and where it runs. @param {any} t */
+/**
+ * One thread's line: its id, title, state, where it runs, its branch, and for one on another machine why its work last
+ * did not come back. @param {any} t
+ */
 const threadLine = (t) => {
-  const where = t.remote ? ` · on ${t.remote.machine}${t.remote.ended ? `, out of reach: ${t.remote.ended}` : t.remote.away ? `, which does not answer now (${t.remote.away})` : ""}` : "";
-  return `- ${t.id}  ${t.title || "(untitled)"}  ${STATE_WORDS[t.state] || t.state}${where}${t.branch ? ` · branch ${t.branch}` : ""}${t.archived ? " · archived" : ""}`;
+  const r = t.remote;
+  const why = r?.why && (r.state === "away" || r.state === "ended") ? ` (${r.why})` : "";
+  const where = r ? ` · on ${r.machine?.name || "another machine"}` : "";
+  const back = r?.back ? ` · its work did not come back: ${r.back}` : "";
+  return `- ${t.id}  ${t.title || "(untitled)"}  ${STATE_WORDS[t.state] || t.state}${why}${where}${t.branch ? ` · branch ${t.branch}` : ""}${back}${t.archived && t.state !== "archived" ? " · archived" : ""}`;
+};
+
+/** Paths said, the first BACK_SAID of them, the rest counted. @param {string[]} paths */
+const pathsSaid = (paths) => `${paths.slice(0, BACK_SAID).join(", ")}${paths.length > BACK_SAID ? `, and ${paths.length - BACK_SAID} more` : ""}`;
+
+/**
+ * What a bring back came to, in a line: nothing new, or onto its branch, with the files left with git's conflict
+ * markers and those kept off it. @param {string} chat @param {any} said
+ */
+const backLine = (chat, said) => {
+  const tip = String(said.tip || "").slice(0, 10);
+  const branch = said.branch ? `its branch ${said.branch}` : "its branch";
+  if (!said.moved) return `Nothing new came from thread ${chat}: ${branch} stands at ${tip}.`;
+  const marked = Array.isArray(said.marked) && said.marked.length ? `; git's conflict markers in ${pathsSaid(said.marked)}` : "";
+  const left = Array.isArray(said.left) && said.left.length ? `; ${said.left.length === 1 ? "1 file stays" : `${said.left.length} files stay`} off it: ${pathsSaid(said.left.map((/** @type {any} */ l) => `${l.path} (${l.why})`))}` : "";
+  return `What thread ${chat} changed there came onto ${branch} here, now at ${tip}${marked}${left}. Look at it before you merge it.`;
 };
 
 /** A letter's line: when, which way, with whom, its subject and its first words. @param {any} l */
@@ -78,9 +107,22 @@ const START_MS = 3 * 3600_000;
  */
 export async function runThreads(client, r) {
   const [first, ...rest] = r.words;
-  const sub = first === "start" || first === "letters" || first === "list" ? first : "list";
+  const sub = first === "start" || first === "letters" || first === "list" || first === "back" ? first : "list";
   const chat = need(sub === "list" && first !== "list" ? first : rest[0], THREADS_USAGE);
   const at = `/sessions/${enc(chat)}`;
+  if (sub === "back") {
+    try {
+      /** @type {any} */
+      const said = await client.post(`${at}/bring-back`, {}, { timeoutMs: BACK_WAIT_MS });
+      return { lines: [backLine(chat, said)], json: said };
+    } catch (/** @type {any} */ e) {
+      const b = e?.body;
+      if (b?.noThread) throw new CliError(`Chat ${chat} is no thread on another machine: what it changes is in its own folder here. filament threads <lead> marks one "on <machine>".`, EXIT.usage, b);
+      if (b?.again === false) throw new CliError(`Thread ${chat}'s work did not come back: ${b.error}.`, EXIT.failed, b);
+      if (b?.again === true) throw new CliError(`Thread ${chat}'s work did not come back now: ${b.error}. It is asked for again as its next turn there ends, or try again later.`, EXIT.busy, b);
+      throw e;
+    }
+  }
   if (sub === "letters") {
     /** @type {any} */
     const cards = await client.get(`${at}/thread-cards`);

@@ -16,7 +16,7 @@ import { transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { createHeader } from "../src/ui/harness/header.js";
 import { createComposer } from "../src/ui/harness/composer/composer.js";
-import { THREAD_HINT, THREAD_LETTERS, THREAD_TAG, accountPillOf, threadAsksWords, threadHeadOf } from "../src/ui/harness/lib/thread-head.js";
+import { THREAD_HINT, THREAD_LETTERS, THREAD_TAG, accountPillOf, standInWords, threadAsksWords, threadHeadOf } from "../src/ui/harness/lib/thread-head.js";
 import { threadsChip, threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 
@@ -53,6 +53,20 @@ describe("what a thread says of itself, as lib/thread-head.js words it", () => {
     assert.equal(threadHeadOf(inputs({ effort: null }))?.model, "GPT-5.5", "no effort set: the model alone");
     assert.equal(threadHeadOf(inputs({ account: null, rows: [] }))?.account, null, "a model no coding agent runs: no account's pill");
     assert.equal(threadHeadOf(inputs({ branch: "" }))?.branch, "", "git names no branch: none said");
+  });
+
+  // (fails before: yes — the remote threads plan's rt3a: a thread on another machine's stand-in said this page's model
+  // and account as its own, and its box offered a turn here)
+  test("a thread on another machine's stand-in: where it runs instead of a model and an account, the branch its work comes onto here, its letters; its box's words", () => {
+    const head = threadHeadOf({ ...inputs({ branch: "main" }), there: { machine: { name: "Mac" }, branch: "thread/hello" } });
+    assert.deepEqual([head?.there, head?.model, head?.account, head?.asks, head?.branch, head?.letters], ["Runs on Mac", "", null, "", "thread/hello", THREAD_LETTERS], "its branch here, not the folder's");
+    assert.equal(threadHeadOf({ ...inputs(), there: { machine: { name: "Mac" }, branch: null } })?.branch, "", "no branch kept here: none said");
+    const words = (/** @type {string} */ state, /** @type {string | null} */ why = null) => standInWords({ machine: { name: "Mac" }, state, why });
+    assert.equal(words("rests"), "This thread runs on Mac. Write in it there; its lead's agent writes to it by letter.");
+    assert.equal(words("works"), "This thread runs on Mac; it is at work there. Write in it there; its lead's agent writes to it by letter.");
+    assert.equal(words("asks"), "This thread runs on Mac; it asks you there. Write in it there; its lead's agent writes to it by letter.");
+    assert.equal(words("away", "connection refused"), "This thread runs on Mac; Mac does not answer now (connection refused). Write in it there; its lead's agent writes to it by letter.");
+    assert.equal(words("ended", "this device was revoked there"), "This thread runs on Mac; it is out of reach: this device was revoked there. Write in it there; its lead's agent writes to it by letter.");
   });
 
   // (fails before: yes — no words for a thread's mode beside its lead's)
@@ -117,6 +131,16 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     hd.setThreadHead(threadHeadOf(inputs({ from: null })));
     assert.deepEqual([hidden(tag), hidden(hd.el.querySelector(".c-run")), hidden(hd.briefFoot)], [true, true, true]);
     assert.deepEqual([texts(hd.el, ".c-run-words"), texts(hd.briefFoot, ".brief-fact")], [[], []], "nothing left behind");
+  });
+
+  // (fails before: yes — rt3a: a stand-in's header said this page's model and account)
+  test("the header of a thread on another machine's stand-in: its tag, no model or account pill, its foot saying where it runs first", () => {
+    const hd = header();
+    hd.setThreadHead(threadHeadOf({ ...inputs(), there: { machine: { name: "Mac" }, branch: "thread/hello" } }));
+    assert.deepEqual([hidden(hd.el.querySelector(".c-thread-tag")), hidden(hd.el.querySelector(".c-run")), hidden(hd.briefFoot)], [false, true, false]);
+    assert.deepEqual(texts(hd.briefFoot, ".brief-fact"), ["Runs on Mac", "thread/hello", "Writes to the lead by letter"]);
+    hd.setThreadHead(threadHeadOf(inputs()));
+    assert.equal(hidden(hd.el.querySelector(".c-run")), false, "a thread here: its pills again");
   });
 
   // (fails before: yes — the pills were words alone; the owner's answer of 12-02: a press opens the box's own control)
@@ -274,7 +298,8 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     assert.match(app, /headerModule\.setThreads\(threadsChip\(String\(chat\?\.chainId \|\| ""\), chat\?\.threads, \(c\) => sidebar\.chatNow\(c\), linked\)\);\n\s+paintThreadHead\(chat\);/);
     assert.match(app, /lead: chat\?\.threads\?\.from\?\.permissions \?\? null,/, "its lead's mode, as the transcript names it");
     assert.match(app, /mode: chat\?\.view\?\.settings\?\.effective\?\.loop\?\.permissions \?\? null,/);
-    assert.match(app, /headerModule\.setThreadHead\(head\);\n\s+composer\.setThread\(!!head\);/);
+    // A thread on another machine's stand-in: its box says where it runs (paintStandIn), not the thread's words.
+    assert.match(app, /headerModule\.setThreadHead\(head\);\n\s+composer\.setThread\(!!head && !chat\?\.remote\);\n\s+paintStandIn\(chat\);/);
     assert.match(app, /meterFollows\(chat\); paintThreadHead\(chat\);/, "the chat's settings moved: its mode, its effort");
     assert.match(app, /composer\.setAccounts\(state\.accounts\);\n\s+paintThreadHead\(chatOf\(state\.currentId\)\);/, "the accounts or the model moved");
     assert.match(app, /rail\.refreshInPlace\(\);\n\s+paintThreadHead\(chatOf\(state\.currentId\)\);/, "its place read: its branch");

@@ -1555,20 +1555,8 @@ export function sessionRoutes(a) {
     // `turns` topic says a letter was kept or a thread started.
     ["GET", "/sessions/:id/thread-cards", guard((r) => sendJson(r.res, 200, native().threadCards(r.params.id)))],
     // A chat's threads as `filament threads` lists them (sessions/service.js `threadList`); one on another machine with
-    // what its follower knows of it now (app/remote-threads.js `stateOf`): at work or asking there, or that machine away.
-    [
-      "GET",
-      "/sessions/:id/threads",
-      guard((r) => {
-        const list = native().threadList(r.params.id);
-        const threads = list.threads.map((/** @type {any} */ t) => {
-          if (!t.remote) return t;
-          const s = a.remoteThreads?.stateOf(t.id);
-          return { ...t, state: s?.there?.asking ? "asks" : s?.there?.busy || s?.there?.goesOn ? "works" : "rests", remote: { ...t.remote, away: s?.away ? String(s.away.why || "") : null } };
-        });
-        return sendJson(r.res, 200, { ...list, threads });
-      }),
-    ],
+    // what its follower knows of it now (app/remote-threads.js `standIn`): its state there, or that machine away.
+    ["GET", "/sessions/:id/threads", guard((r) => sendJson(r.res, 200, native().threadList(r.params.id)))],
     // A thread of the chat, started as its agent's thread tool starts one (`filament threads start`; app/threads.js
     // `start`): the same checks, its slot among the starts the person's last message allows, the chat's switch for the
     // tool, each refusal with its own status (none reads as a busy chat). No turn runs to ask the person, so the body
@@ -1688,6 +1676,24 @@ export function sessionRoutes(a) {
       "POST",
       "/sessions/:id/detach",
       guard(writes(async (r) => sendJson(r.res, 200, await threadArchiveOf().detach(r.params.id)))),
+    ],
+    [
+      // The person's Bring back for a thread on another machine (app/remote-threads.js `bringBack`): what it changed in
+      // its copy there since its work last came back, brought onto its branch here now, as each of its turns there ends
+      // brings it — never into its lead's folder; one at a time a thread, after one under way → `{ ok, moved, tip,
+      // marked, left, branch }`; 409 with `error` and `again` (whether a later try may bring it) where it did not come,
+      // and with `noThread` for a chat that is no thread on another machine. It runs on where its caller goes: what comes
+      // is kept.
+      "POST",
+      "/sessions/:id/bring-back",
+      guard(writes(async (r) => {
+        if (!a.remoteThreads) return sendJson(r.res, 503, { error: "threads on other machines are not wired in this Filament" });
+        if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        const standIn = a.remoteThreads.standIn(r.params.id);
+        if (!standIn) return sendJson(r.res, 409, { error: "this chat is no thread on another machine: what it changes is in its own folder here", noThread: true });
+        const said = await a.remoteThreads.bringBack(r.params.id);
+        return sendJson(r.res, said.ok ? 200 : 409, said.ok ? { ...said, branch: standIn.branch } : { error: said.why, ...said });
+      })),
     ],
     [
       "PUT",

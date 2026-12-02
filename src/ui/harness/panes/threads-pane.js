@@ -15,7 +15,7 @@ import { ICONS } from "../lib/icons.js";
 import { button } from "../lib/ui.js";
 import { makerMark, makerNamed, makerTile } from "../lib/makers.js";
 import { runnerWords } from "../lib/thread-letters.js";
-import { ALLOW_ONCE, DENY, NO_THREADS, THREADS_FOOT, lastLetterFrom, threadCardFacts, threadsUnder } from "../lib/threads-pane.js";
+import { ALLOW_ONCE, DENY, NO_THREADS, OPEN_ON_NEEDS, THREADS_FOOT, broughtWords, lastLetterFrom, threadCardFacts, threadsUnder } from "../lib/threads-pane.js";
 import { archivedWords } from "../lib/thread-archive.js";
 import { archiveAsking } from "../archive-chat.js";
 import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
@@ -23,11 +23,13 @@ import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
 /**
  * What the pane is handed beside the host's own: the admin API; what the page knows of a chat now (sidebar.js
  * `chatNow`); what names who runs a thread (lib/thread-letters.js `runnerWords`); Open, which shows a thread's chat;
- * what the page does once chats are archived here (its list read again); and its toasts. `later`: the page's timer,
- * a test's own.
+ * Open on <machine>, which shows a thread on another machine's chat there in place — the desktop app's alone, null in a
+ * browser (app.js `chipActions.openOnMachine`) —; what the page does once chats are archived here (its list read
+ * again); and its toasts. `later`: the page's timer, a test's own.
  * @typedef {{ chat: any, setBadge?: (n: number) => void, api: (path: string, init?: any) => Promise<any>,
  *   now: (chain: string) => import("../lib/threads-pane.js").ChatNow, known: () => Parameters<typeof runnerWords>[1],
- *   open: (chain: string) => void, archived: (chains: readonly string[]) => void, onToast?: (msg: string, kind?: string) => void,
+ *   open: (chain: string) => void, openOn?: ((machine: { id: string, name: string }, chat: string) => void) | null,
+ *   archived: (chains: readonly string[]) => void, onToast?: (msg: string, kind?: string) => void,
  *   later?: (fn: () => void, ms: number) => unknown }} ThreadsCtx
  */
 
@@ -100,6 +102,10 @@ function createPane(body, first) {
    */
   const archiving = new Set();
   const gone = new Set();
+  /** Bring back on its way, by thread, and what the last one came to (`broughtWords`). @type {Set<string>} */
+  const bringing = new Set();
+  /** @type {Map<string, { words: string, ok: boolean }>} */
+  const brought = new Map();
 
   /**
    * A chat as the page knows it: one archived here so; one whose Archive here is on its way not yet — its card stands,
@@ -224,6 +230,28 @@ function createPane(body, first) {
     });
   }
 
+  /**
+   * Bring back pressed on a thread on another machine at rest (POST /sessions/:id/bring-back): what it changed in its
+   * copy there since its work last came, brought onto its branch here now, never into this chat's folder. Its card says
+   * Bringing back… until the server answers — after a bring back already under way, which a turn's end there began —,
+   * then what came, or why not.
+   * @param {string} id
+   */
+  function bring(id) {
+    if (bringing.has(id)) return;
+    bringing.add(id);
+    brought.delete(id);
+    paint();
+    ctx.api(`/sessions/${part(id)}/bring-back`, { method: "POST", body: {} }).then(
+      (r) => broughtWords(r),
+      (e) => broughtWords({ ok: false, error: refusal(e), again: e?.body?.again === true }),
+    ).then((w) => {
+      bringing.delete(id);
+      brought.set(id, w);
+      if (alive()) paint();
+    });
+  }
+
   /** A card's request: what it asks, its command, and Allow once and Deny — or what went, or why it is answered there. @param {import("../lib/threads-pane.js").ThreadCard} f */
   function askEl(f) {
     const a = /** @type {import("../lib/threads-pane.js").CardAsk} */ (f.ask);
@@ -237,6 +265,19 @@ function createPane(body, first) {
       said.has(k) ? h("div", { class: "thp-said", role: "status" }, said.get(k)) : null);
   }
 
+  /**
+   * Open on <machine>: its chat there shown in place, in the desktop app; in a browser greyed, saying why on hover and
+   * on a press, as the desktop app's own buttons are.
+   * @param {import("../lib/threads-pane.js").CardThere} there
+   */
+  function openOnEl(there) {
+    const name = there.machine.name;
+    const off = `Open on ${name} ${OPEN_ON_NEEDS}`;
+    const b = button({ size: "sm", variant: "outline", label: `Open on ${name}`, key: "open-on", title: ctx.openOn ? `Open its chat on ${name}, where it runs` : off, class: ctx.openOn ? "" : "is-off", onClick: () => (ctx.openOn ? ctx.openOn(there.machine, there.chat) : ctx.onToast?.(off)) });
+    if (!ctx.openOn) b.setAttribute("aria-disabled", "true");
+    return b;
+  }
+
   /** A card. @param {import("../lib/threads-pane.js").ThreadCard} f */
   function cardEl(f) {
     const a = f.ask;
@@ -247,10 +288,15 @@ function createPane(body, first) {
         h("div", { class: "thp-name", title: f.title }, f.title),
         f.of ? h("div", { class: "thp-line thp-of" }, h("span", { class: "thp-of-ic", html: ICONS.messagesSquare }), h("span", { class: "thp-of-words" }, f.of)) : null,
         f.sub ? h("div", { class: "thp-line" }, f.sub) : null,
+        f.there
+          ? h("div", { class: "thp-line thp-there", title: f.there.line }, h("span", { class: "thp-there-ic", html: ICONS.monitor }), h("span", { class: "thp-there-words" }, f.there.line))
+          : null,
         f.branch
           ? h("div", { class: "thp-line thp-branch" }, h("span", { class: "thp-branch-ic", html: ICONS.gitBranch }), h("span", { class: "thp-branch-name" }, f.branch), f.merged ? h("span", { class: "thp-merged" }, " · merged") : null)
           : null),
-      h("span", { class: `thp-state is-${f.state}` }, f.state === "works" ? h("span", { class: "thp-ring", "aria-hidden": "true" }) : null, f.stateWords));
+      h("span", { class: `thp-state is-${f.there && ["away", "ended", "archived"].includes(f.there.state) ? "off" : f.state}` }, f.state === "works" ? h("span", { class: "thp-ring", "aria-hidden": "true" }) : null, f.stateWords));
+    const there = f.there;
+    const backWent = brought.get(f.id);
     const body = a
       ? askEl(f)
       : f.letter || f.letterNote
@@ -267,12 +313,18 @@ function createPane(body, first) {
         ? h("span", { class: "thp-agents", "data-key": "agents", title: `Its agents at work: ${f.agentsWords}` }, ...f.agents.slice(0, 3).map((m) => makerMark(h, m, { small: true, run: true, tip: false })), h("span", { class: "thp-agents-n" }, f.agentsWords))
         : null,
       h("span", { class: "grow" }),
-      f.archivable
-        ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), writes: true, onClick: () => archive(f.id, f.title) })
+      there?.bring || bringing.has(f.id)
+        ? button({ size: "sm", variant: "outline", label: bringing.has(f.id) ? "Bringing back…" : "Bring back", key: "bring", title: `Bring what it changed on ${there?.machine.name || "its machine"} onto its branch here now: never into this chat's folder`, disabled: bringing.has(f.id), writes: true, onClick: () => bring(f.id) })
         : null,
-      button({ size: "sm", variant: "outline", label: "Open", key: "open", title: "Open this thread's chat", onClick: () => ctx.open(f.id) }));
+      f.archivable
+        ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: there ? `Archive this thread: it is done, with nothing come onto its branch; its chat on ${there.machine.name} is archived too` : "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), writes: true, onClick: () => archive(f.id, f.title) })
+        : null,
+      there ? openOnEl(there) : null,
+      button({ size: "sm", variant: "outline", label: "Open", key: "open", title: there ? "Open its stand-in here: its letters and what came of it" : "Open this thread's chat", onClick: () => ctx.open(f.id) }));
     return h("section", { class: `thp-card is-${f.state}${f.step > 1 ? " is-under" : ""}`, "data-key": `thread:${f.id}`, "aria-label": `${f.title}: ${f.stateWords}` },
-      head, body, acts, said.has(f.id) ? h("div", { class: "thp-said", role: "status" }, said.get(f.id)) : null);
+      head, body, acts,
+      backWent ? h("div", { class: backWent.ok ? "thp-brought" : "thp-said", role: "status", "data-key": "brought" }, backWent.words) : null,
+      said.has(f.id) ? h("div", { class: "thp-said", role: "status" }, said.get(f.id)) : null);
   }
 
   /** The cards as the page knows the chat's threads now; the reads they want started. */
@@ -284,7 +336,8 @@ function createPane(body, first) {
     const known = ctx.known();
     const facts = at.map((t) => {
       const f = nowOf(t.id);
-      if (f.state === "needs") readAsksOf(t.id, f.fact);
+      // A thread on another machine's questions are answered there: none read here.
+      if (f.state === "needs" && !f.there) readAsksOf(t.id, f.fact);
       else if (asked.delete(t.id)) for (const m of [sent, said]) for (const k of [...m.keys()]) if (k.startsWith(`${t.id}/`)) m.delete(k);
       const starter = cards.get(t.parent);
       const started = starter?.started.flatMap((r) => (Array.isArray(r?.threads) ? r.threads : [])).find((x) => String(x?.id) === t.id) || null;

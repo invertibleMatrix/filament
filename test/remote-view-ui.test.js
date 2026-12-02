@@ -114,7 +114,7 @@ describe("the composer", () => {
   // and another tab's claim put Take over here over the view-only bar; the review of p4-view-ui)
   test("on a view-only page its shortcuts' doors write nothing, and another tab's claim offers no Take over here", () => {
     const b = box();
-    const takeOver = () => b.host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar"));
+    const takeOver = () => b.host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar"));
     b.c.setViewOnly(true);
     b.c.cycleMode();
     assert.deepEqual(b.changes, [], "the mode stays as the chat has it");
@@ -144,7 +144,7 @@ describe("the composer", () => {
       getChat: () => ({ chainId: "c1", turns: [] }),
       onTakeOver: () => void takes++,
     });
-    const line = () => host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar"));
+    const line = () => host.querySelectorAll(".read-only-bar").find((/** @type {any} */ x) => !x.classList.contains("view-only-bar") && !x.classList.contains("there-bar"));
     const ta = host.querySelector(".composer-input");
     c.setReadOnly(true, "Open on MacBook Pro — type here to take it over");
     assert.equal(line().classList.contains("hidden"), false);
@@ -221,6 +221,35 @@ describe("the composer", () => {
       if (hadReader === undefined) delete g.FileReader;
       else g.FileReader = hadReader;
     }
+  });
+
+  // (fails before: yes — the remote threads plan's rt3a: a thread on another machine's stand-in took words and sent a
+  // turn here, which its machine runs, not this one)
+  test("a thread on another machine's stand-in: its bar says where it runs with the page's presses, the box takes no words and sends nothing; open again once it is none", () => {
+    const b = box();
+    const there = () => b.host.querySelector(".there-bar");
+    const act = /** @type {any} */ (h("button", { type: "button" }, "Bring back"));
+    b.c.setThere({ machine: "Mac", words: "This thread runs on Mac. Write in it there; its lead's agent writes to it by letter.", acts: [act] });
+    assert.deepEqual([there().classList.contains("hidden"), there().querySelector(".ro-words").textContent, there().getAttribute("role")], [false, "This thread runs on Mac. Write in it there; its lead's agent writes to it by letter.", "status"]);
+    assert.equal(there().querySelector(".ro-acts").children[0], act, "the page's own presses on it");
+    assert.equal(b.ta.placeholder, "This thread runs on Mac: write in it there");
+    assert.deepEqual([b.ta.getAttribute("contenteditable"), b.ta.getAttribute("aria-readonly")], ["false", "true"]);
+    assert.deepEqual(b.standing(), ["grow", "widget-slot slot-bar"], "nothing that acts on a turn here");
+    b.press("hello");
+    b.sendBtn.onclick();
+    assert.deepEqual(b.sent, [], "Enter and Send send nothing");
+    b.c.cycleMode();
+    assert.deepEqual(b.changes, [], "nor a setting written");
+    // A view-only page says what it is over it; the stand-in's bar comes back as that goes.
+    b.c.setViewOnly(true);
+    assert.equal(there().classList.contains("hidden"), true);
+    b.c.setViewOnly(false);
+    assert.equal(there().classList.contains("hidden"), false);
+    b.c.setThere(null);
+    assert.equal(there().classList.contains("hidden"), true);
+    assert.equal(b.ta.getAttribute("contenteditable"), "true");
+    b.press("hello");
+    assert.deepEqual(b.sent, ["hello"], "another chat's box sends again");
   });
 
   // (fails before: yes — setViewOnly was no part of the composer)
