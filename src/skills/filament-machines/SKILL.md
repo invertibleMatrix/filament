@@ -166,8 +166,8 @@ stay there whatever is switched on.
 - **A thread there**: the `thread` tool's `machine` starts a chat of its own on that machine, linked to this one, on
   the model named or this chat's where it answers there, in a copy of this folder (the person is asked before a
   project's first copy to a machine) or a folder there. It runs no turn here; the two write letters, held here while
-  that machine does not answer. `filament threads start <chat> --on-machine <name>` does it from a terminal. Skill
-  **filament-threads**.
+  that machine does not answer; its work in a copy comes back as a branch here. `filament threads start <chat>
+  --on-machine <name>` from a terminal. Skill **filament-threads**.
 - **Background commands**: `bash_background` (Filament's loop) and `background_command` (Claude Code, Codex, Cursor)
   take `machine` and `cwd`. Up to an hour each, at most 8 at once on a machine. A coding agent's call that asks returns
   as soon as its permission card shows; **Deny**, or a card let go at the turn's end, ends the command. A dropped

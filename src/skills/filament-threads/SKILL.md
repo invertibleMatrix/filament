@@ -19,7 +19,7 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 2. Its first message is your `brief`: who leads, what it does, what it sends back and when. It sees nothing else of
    this chat, and its agent is told the brief is not the person's words.
 3. In this chat's folder it works on a branch of its own: what is not committed here is not there. A copy sent to
-   another machine carries what is not committed too.
+   another machine carries what is not committed too, and what it changes there comes back as its branch here.
 4. Nothing comes back by itself: it writes you a letter, or `notify` brings its first finished reply.
 5. Write it with the `envelope` tool, `to` its id (the tool's answer gives it); it writes you the same way.
 6. Only as many as you can keep track of, each with its own files and branch.
@@ -90,8 +90,14 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   git repository, and carries its files as they are, committed or not. Before a project's first copy to a machine the
   person is asked on the turn's card (*Send a copy of … to … for the thread … to work in? N files, … as a bundle.*),
   once whoever sends it; later starts send what changed.
-- **What it changes stays there**, in its copy or its folder: brief it to say what it changed in its letters, or,
-  where its folder there is a clone, to commit on a branch of its own and push it, for you to fetch here.
+- **Its work comes back as a branch here**, `thread/<its title>` in this chat's repository (the start's answer names
+  it), made from this folder as the copy went. As each of its turns there ends and it rests, what it changed in its
+  copy, committed or not, comes back as one commit on that branch: never into this chat's folder, its index or HEAD.
+  Merge it once you have looked at it. Where it did not come, you get a letter, *<title>: its work did not come back*
+  (why: too big, its copy gone there, the branch gone or checked out), asked again as its next turn ends; files left
+  with conflict markers or kept off the branch: *<title>: its work came back, some of it apart*. In a folder named
+  there, or where that machine sends nothing back, what it changes stays there: brief it to commit on a branch of its
+  own and push it.
 - **Here** it is a stand-in under its lead that runs no turn: a message to it is refused (*this thread runs on
   <machine>: write in it there, or send it a letter with the envelope tool*). The person writes in it on that machine,
   where it is a chat of this machine's agents.
@@ -101,7 +107,14 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 - **Out of reach**: a machine that does not answer is asked again, up to every 30 seconds, and nothing is lost. A
   pairing revoked or run out there ends it, and the lead gets a letter, *<title>: out of reach*. A letter that machine
   refuses goes no more: *<title>: a letter not taken*.
-- Archiving, deleting or detaching the stand-in here leaves its chat there as it is: the person archives it there.
+- **Archived here, archived there**: archiving the stand-in (alone, or with its lead's Archive all) archives its chat
+  there, its running turn stopped; brought back here, it comes back there and is followed again, held letters going.
+  Deleting the stand-in archives its chat there, which that machine keeps; its branch here stays. **Detach from its
+  lead** ends letters both ways and archives its chat there. While that machine does not answer, each waits and goes
+  as it answers, after a restart too.
+- **On its own machine** it reads *Thread of <lead> on <machine>*: its row, its header's chip, its brief and its
+  letters name its lead there, never as a chat of that machine's; in the desktop app the lead's name opens it here.
+  A rule this chat keeps it to reads *Kept by its lead on <machine>* there, with no Forget.
 
 ## Letters with the lead
 
@@ -137,6 +150,13 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   made again on its branch.
 - **Detach from its lead** (the thread's right-click) makes it a chat of its own: letters stop, *Thread of …* goes, and
   it keeps its folder and branch.
+- **A thread on another machine** shows under its lead as any thread. Its Threads pane card says *On <machine>* (and
+  why where it does not answer or is out of reach), its state there (Needs you, Working, Done, Away, Out of reach,
+  Archived), its branch here, **Bring back** where it rests with a branch (what came, or why not, on the card), and
+  **Open on <machine>** (the desktop app's); its questions are answered there. Its row in the left bar says *On
+  <machine>*; in Now, at work there it stands under Working with its lead, and asking there its chat on that machine
+  stays in Needs you with its answer cards. Its own page here takes no words: its bar says where it runs, with Open on
+  and Bring back.
 
 ## From a terminal
 
@@ -146,6 +166,7 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 | The letters between a chat and its threads and lead | `filament threads letters <chat>` | yes (asked first: a chat's letters are its words) |
 | A thread started as the chat's agent starts one | `filament threads start <chat> --brief <words>`, with `--title`, `--model`, `--provider`, `--effort`, `--folder`, `--on-machine <name>`, `--notify` | no |
 | A thread archived, brought back, detached | `filament chats archive <id> [--threads]`, `chats unarchive <id>`, `chats detach <id>` | no |
+| What a thread on another machine changed, onto its branch here now | `filament threads back <thread>` | no |
 
 `threads start` is held to the tool's checks. No turn runs to ask the person, so their yes comes on the command line:
 `--yes` for a folder the chat's mode and rules would ask about (one they refuse stays refused), `--copy` for a
@@ -157,5 +178,8 @@ wrong, 1 where it is
 refused (the refusal's words); never 5, so a script does not wait on it as on a busy chat. The chat's agent is told of
 a thread started so once, as Filament's word with its next turn (at its next step where one runs): its id, where it
 runs and how to write it.
-Your shell runs `threads <chat>` without asking; `threads letters` and a start are judged as any command it runs. A
-letter is written by a chat's agent, with its envelope tool.
+`threads back` waits for that machine, an hour at most, and says what came onto the branch (conflict markers, files
+kept off it) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no
+branch here or its machine refuses until its next turn ends, 5 where it was cut short (asked again later).
+Your shell runs `threads <chat>` without asking; `threads letters`, `threads back` and a start are judged as any
+command it runs. A letter is written by a chat's agent, with its envelope tool.
