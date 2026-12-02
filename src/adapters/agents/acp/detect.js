@@ -1,3 +1,4 @@
+// @ts-check
 // Which of the known agents are installed on this machine and, where their CLI or their files can say, signed in — and as
 // whom; and a visible console opened on an agent's login command so the person can follow the browser or code prompts.
 import { spawn } from "node:child_process";

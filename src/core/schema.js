@@ -1,3 +1,4 @@
+// @ts-check
 // Single source of truth for every configurable parameter.
 // The settings UI, the docs generator, validation and the default config are all derived from this file,
 // so every parameter carries a human explanation of what it does and what effect it has.

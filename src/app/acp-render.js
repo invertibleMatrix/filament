@@ -1,3 +1,4 @@
+// @ts-check
 // Rendering of an agent's activity for a chat client that can only show text.
 //
 // ACP agents narrate what they do: tool calls with a kind and a status, edits with the full old and new text,
@@ -172,10 +173,11 @@ export function capPatch(patch, { file, maxLines, maxChars, maxRow, shown = (s) 
   const first = lines.findIndex((l) => l.startsWith("@@"));
   if (first < 0) return { patch: "", omitted: 0 };
   const heads = lines.slice(0, first).filter((l) => l.startsWith("--- ") || l.startsWith("+++ "));
+  /** @type {{ head: string, rows: string[] }[]} */
   const hunks = [];
   for (const l of lines.slice(first)) {
     if (l.startsWith("@@")) hunks.push({ head: l, rows: [] });
-    else if (/^[ +\-]/.test(l) || l === "") hunks.at(-1).rows.push(l === "" ? " " : l);
+    else if (/^[ +\-]/.test(l) || l === "") /** @type {{ head: string, rows: string[] }} */ (hunks.at(-1)).rows.push(l === "" ? " " : l);
   }
   const row = (l) => {
     const s = shown(l);
@@ -310,6 +312,7 @@ export const notRunWords = (how, why) =>
 // Plans arrive whole on every update. The first one is shown as a checklist; afterwards only the steps that
 // changed state are announced, so a ten-step plan does not repeat ten lines every time one box is ticked.
 const BOX = { pending: "[ ]", in_progress: "[~]", completed: "[x]" };
+/** @param {any} entries @param {{ content: string, status: string, priority: string }[] | null} [prev] */
 export function renderPlan(entries, prev = null) {
   const list = (Array.isArray(entries) ? entries : []).filter((e) => e && typeof e.content === "string");
   if (!list.length) return { text: null, state: prev };

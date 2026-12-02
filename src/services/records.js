@@ -1,3 +1,4 @@
+// @ts-check
 // Per-request records: in-memory ring for the UI, JSONL file on disk, cost estimation, live events.
 import { statSync, openSync, readSync, closeSync, existsSync } from "node:fs";
 import { appendFile, stat, rename, mkdir, unlink } from "node:fs/promises";
@@ -560,7 +561,7 @@ export class UsageStore extends EventEmitter {
           liveTpsNow: streaming ? rateNow(r._samples, now) : null,
           liveTpsWriting: streaming ? writingRate(r._writing) : null,
           sinceOutputMs,
-          stalled: streaming && sinceOutputMs > 3000,
+          stalled: streaming && /** @type {number} */ (sinceOutputMs) > 3000,
           stage: r.liveStage || null,
         };
       });
@@ -1071,6 +1072,7 @@ export class UsageStore extends EventEmitter {
       })
       .catch((e) => this.emit("warn", `could not write ${file}: ${e.message}`));
   }
+  /** @type {Promise<unknown> | null} */
   #writes = null;
   // Every promise chained, not fired-and-forgotten: the daily stores now write asynchronously, so a shutdown that did
   // not wait for them could exit mid-write and lose the last of the usage data. `allSettled` because one store
@@ -1091,6 +1093,7 @@ export { redactSecrets, redactUnterminatedSecretTail };
 
 // Working fields (timers, progress samples) start with an underscore and never leave the process.
 function stripPrivate(rec) {
+  /** @type {any} */
   const out = {};
   for (const k of Object.keys(rec)) if (k[0] !== "_") out[k] = rec[k];
   return out;

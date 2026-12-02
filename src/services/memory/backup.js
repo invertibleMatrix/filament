@@ -1,3 +1,4 @@
+// @ts-check
 // Backups of the memory folder (docs/memory-architecture.md §2, §11): a consistent copy of archive.db and the
 // Mnemosyne database through SQLite's online backup API (a plain file copy is wrong under WAL), plus memory.json,
 // gzipped with SHA-256 checksums, into `<destination>/filament-memory-<timestamp>/`. Daily at the configured hour,
@@ -64,7 +65,7 @@ export async function consistentCopy(srcFile, dest) {
   const db = new sqlite.DatabaseSync(srcFile, { readOnly: true });
   try {
     if (typeof sqlite.backup === "function") await sqlite.backup(db, dest);
-    else if (typeof db.backup === "function") await db.backup(dest);
+    else if (typeof (/** @type {any} */ (db)).backup === "function") await (/** @type {any} */ (db)).backup(dest);
     else {
       if (existsSync(dest)) rmSync(dest);
       db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
@@ -77,8 +78,12 @@ export async function consistentCopy(srcFile, dest) {
 
 export class BackupManager {
   // service: MemoryService (folder, archive, store); getConfig: () => memory config group
-  constructor({ service, getConfig = () => ({}), log = () => {}, now = () => Date.now() } = {}) {
-    Object.assign(this, { service, getConfig, log, now });
+  /** @param {{ service: import("./index.js").MemoryService, getConfig?: () => any, log?: (level: string, msg: string) => void, now?: () => number }} o */
+  constructor({ service, getConfig = () => ({}), log = () => {}, now = () => Date.now() } = /** @type {any} */ ({})) {
+    this.service = service;
+    this.getConfig = getConfig;
+    this.log = log;
+    this.now = now;
     this.timer = null;
     this.running = null;
     this.lastRunDay = null;

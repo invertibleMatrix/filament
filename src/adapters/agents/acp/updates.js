@@ -1,3 +1,4 @@
+// @ts-check
 // The agent's side of a turn, read: session/update notifications become the events the application renders and
 // the totals the record keeps; a finished prompt's usage becomes token counts. Cursor's own extensions for a call
 // (its to-do list, a sub-agent's facts, an image's) are read here too.
@@ -1156,7 +1157,7 @@ export function turnUsage(results, cycles = [], how = null) {
     add(answerUsage(res, mu, how), mu);
   }
   for (const c of cycles) add(c.usage, c.modelUsage);
-  return { usage, modelUsage: byModel ? [...byModel.values()] : null };
+  return { usage: /** @type {ReturnType<typeof readUsage>} */ (usage), modelUsage: byModel ? [.../** @type {Map<string, any>} */ (byModel).values()] : null };
 }
 
 /**

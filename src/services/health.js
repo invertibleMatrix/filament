@@ -1,3 +1,4 @@
+// @ts-check
 // Upstream health board and candidate ordering: cooldowns after failures, latency/cost/quota-aware selection,
 // and the state the dashboard shows as "healthy / cooling down / rate limited".
 import { estimateCost } from "../core/pricing.js";
@@ -87,6 +88,7 @@ export class HealthBoard {
     return s && s.cooldownUntil > now ? s.cooldownUntil - now : 0;
   }
 
+  /** @param {string} id @param {{ ttftMs?: number | null, totalMs?: number | null }} [o] */
   recordSuccess(id, { ttftMs, totalMs } = {}) {
     const s = this.#s(id);
     s.failures = 0;
@@ -102,6 +104,7 @@ export class HealthBoard {
     if (walled) this.#wallWent(id);
   }
   // Only failures that look like the upstream's fault (rate limits, 5xx, unreachable, stalled) earn a cooldown.
+  /** @param {string} id @param {{ status?: number | null, message?: string | null, retryable?: boolean | null }} [o] */
   recordFailure(id, { status, message, retryable } = {}) {
     const s = this.#s(id);
     s.lastError = {
@@ -340,6 +343,7 @@ export class HealthBoard {
 
   // Order candidates for one request. Cooled-down and quota-exceeded upstreams go last but are still tried, and so does
   // one that said it cannot serve this account while that holds (TG2-D54).
+  /** @param {any[]} candidates @param {{ strategy?: string, routeKey?: string, cfg?: any, modelFor?: (c: any) => string }} [o] */
   order(candidates, { strategy = "in_order", routeKey = "", cfg, modelFor } = {}) {
     const now = Date.now();
     const ready = [],

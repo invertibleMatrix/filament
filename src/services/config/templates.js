@@ -1,3 +1,4 @@
+// @ts-check
 // Templates: documented presets. Applying a template merges its patch into the config; each template
 // explains what it does and the effect of each part so you can apply it without hand-editing parameters.
 import { CURSOR_SDK, CURSOR_SDK_OFF, KNOWN_AGENTS, agentUpstream, agentRoute, catalogueUpstream, cursorSdkOn, installCommand, QODER_MODELS, viaRegistry } from "../../core/catalogues.js";
@@ -313,6 +314,6 @@ export function applyTemplate(cfg, template) {
     else (out.routes ||= []).push({ ...r });
   }
   // Keep catch-all routes last so specific ones keep priority.
-  out.routes = [...(out.routes || [])].sort((a, b) => (a.match === "*") - (b.match === "*"));
+  out.routes = [...(out.routes || [])].sort((a, b) => Number(a.match === "*") - Number(b.match === "*"));
   return out;
 }

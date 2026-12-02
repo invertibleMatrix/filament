@@ -112,6 +112,8 @@ describe("ratchets: the fixture", () => {
 // Phase 6's exit as a ratchet: every module opts into the type checker (`// @ts-check` on line 1, so `tsc --noEmit`
 // checks its JSDoc contracts). The fixture's `untyped` list is the work list — it only shrinks (UPDATE_RATCHETS=1
 // drops the files that opted in) and a new source file is never allowed onto it: it is typed from its first line.
+// The list is empty since 2026-12-02: every source file but the vendored ones is checked. A file without the line is
+// skipped by the checker whole, so a mistake in it (a parameter declared again in its body) shows only when Node loads it.
 describe("ratchets: typed modules", () => {
   test("every source file not on the fixture's untyped list is // @ts-check", () => {
     const listed = new Set(budgets.untyped);

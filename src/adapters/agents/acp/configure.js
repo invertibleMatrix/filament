@@ -1,3 +1,4 @@
+// @ts-check
 // The requested mode, model and effort applied to an agent session, in that order, with a note on the record for
 // every request the agent honoured, refused or does not offer. Two model shapes: an agent whose "model" option lists
 // complete ids, and one that lists base models plus one option per parameter (Cursor), where a flat model name is
@@ -68,8 +69,8 @@ export async function applySessionSettings({
   asks = false,
   notes,
   structured,
-  signal = null,
-  step = null,
+  signal = /** @type {AbortSignal | null} */ (null),
+  step = /** @type {((s: { step: "mode" | "model" | "effort", to: string }) => void) | null} */ (null),
   facts = /** @type {Record<string, any> | null} */ (null),
 }) {
   /** @param {string} method @param {any} params */
@@ -116,7 +117,7 @@ export async function applySessionSettings({
       await ask("session/set_mode", { sessionId: conv.sessionId, modeId: wanted });
       notes.push(`acp: mode ${conv.mode} -> ${wanted}${wanted !== mode ? ` (alias of ${mode})` : ""}`);
       conv.mode = wanted;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       stopped(e);
       notes.push(`acp: mode ${wanted} not applied (${e.message})`);
     }
@@ -223,19 +224,19 @@ export async function applySessionSettings({
       if (variant.unknown.length)
         pushNote(notes, structured, { kind: "model-name-ignored", ignored: variant.unknown });
       effortHandled = true;
-      if (effort && !applied.some(([k]) => k === variant.effortParam))
+      if (effort && !applied.some(([k]) => k === variant?.effortParam))
         pushNote(notes, structured, {
           kind: "effort-not-applied",
           effort,
           reason: variant.effortParam
             ? `${variant.base} offers ${paramsNow()
-                .find((x) => x.id === variant.effortParam)
+                .find((x) => x.id === variant?.effortParam)
                 ?.values.join("/")}`
             : `${variant.base} has no effort setting`,
         });
-      const eff = paramsNow().find((x) => x.id === variant.effortParam);
+      const eff = paramsNow().find((x) => x.id === variant?.effortParam);
       if (eff) conv.effort = eff.current;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       stopped(e);
       notes.push(`acp: model ${variant.base} not applied (${e.message})`);
     }
@@ -277,7 +278,7 @@ export async function applySessionSettings({
         else {
           try {
             await ask("session/set_model", { sessionId: conv.sessionId, modelId: target });
-          } catch (e) {
+          } catch (/** @type {any} */ e) {
             if (!/method not found/i.test(e.message)) throw e;
             await ask("session/set_config_option", { sessionId: conv.sessionId, configId: "model", value: target });
             conv.modelConfig = true;
@@ -291,7 +292,7 @@ export async function applySessionSettings({
         );
         conv.modelId = target;
         verified(target, now);
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         stopped(e);
         notes.push(`acp: model ${target} not applied (${e.message})`);
       }
@@ -308,7 +309,7 @@ export async function applySessionSettings({
           await ask("session/set_config_option", { sessionId: conv.sessionId, configId: conv.effortConfigId || "effort", value: tgt });
           notes.push(`acp: effort ${conv.effort || "default"} -> ${tgt}`);
           conv.effort = tgt;
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           stopped(e);
           notes.push(`acp: effort ${tgt} not applied (${e.message})`);
         }
@@ -323,7 +324,7 @@ export async function applySessionSettings({
         conv.effortConfigId = "effort";
         conv.effort = String(effort).toLowerCase();
         notes.push(`acp: effort -> ${conv.effort}`);
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         stopped(e);
         conv.effortOptions = [];
         pushNote(notes, structured, {

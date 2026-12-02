@@ -1,3 +1,4 @@
+// @ts-check
 // `Filament doctor`: one command that tells a person what works and what does not, in plain words.
 // Checks the config, the data folder, the running server, every enabled coding agent (command found, handshake,
 // session, capabilities, login; Codex: its app-server, its sign-in, its models), the housekeeping detection, and
@@ -18,25 +19,31 @@ import { cursorHooksBefore } from "../adapters/agents/cursor-hooks.js";
 import { CodexBridge } from "../adapters/agents/codex/bridge.js";
 import { ownerHeaders } from "../services/owner.js";
 
+/** @typedef {{ level: string, what: string, detail: string, fix?: string }} DoctorItem */
+/** @typedef {{ title: string, items: DoctorItem[] }} DoctorSection */
+/** @typedef {{ sections: DoctorSection[], startedAt: string, summary?: { ok: number, warn: number, fail: number } }} DoctorReport */
+
 const ok = (what, detail = "") => ({ level: "ok", what, detail });
 const warn = (what, detail = "", fix = "") => ({ level: "warn", what, detail, fix });
 const fail = (what, detail = "", fix = "") => ({ level: "fail", what, detail, fix });
 
 /**
  * Every check, as sections of findings (`formatDoctor` prints them).
- * @param {{ dataDir?: string, turn?: boolean, agentFilter?: string | null, log?: (level: string, msg: string) => void }} [o]
+ * @param {{ dataDir: string, turn?: boolean, agentFilter?: string | null, log?: (level: string, msg: string) => void }} [o]
  *   the data folder; `turn`: one real one-word turn per agent; `agentFilter`: that upstream's agent alone; `log`: the
  *   agents' processes' log
  */
-export async function runDoctor({ dataDir, turn = false, agentFilter = null, log = () => {} } = {}) {
+export async function runDoctor({ dataDir, turn = false, agentFilter = null, log = () => {} } = /** @type {any} */ ({})) {
+  /** @type {DoctorReport} */
   const report = { sections: [], startedAt: new Date().toISOString() };
-  const section = (title) => { const s = { title, items: [] }; report.sections.push(s); return s; };
+  /** @param {string} title */
+  const section = (title) => { const s = /** @type {DoctorSection} */ ({ title, items: [] }); report.sections.push(s); return s; };
 
   // ---- config and data folder
   const cfgSec = section("Configuration");
   let config = null, file = null;
   try { const l = loadConfig(dataDir, { agents: detectedAgentSeed }); config = l.config; file = l.file; cfgSec.items.push(ok("config loads", file)); }
-  catch (e) { cfgSec.items.push(fail("config does not load", e.message, "fix or delete config.json; a broken copy is kept next to it")); return finish(report); }
+  catch (/** @type {any} */ e) { cfgSec.items.push(fail("config does not load", e.message, "fix or delete config.json; a broken copy is kept next to it")); return finish(report); }
   const v = validateConfig(config); if (v.ok) cfgSec.items.push(ok("config is valid")); else for (const e of v.errors) cfgSec.items.push(fail("config error", e, "open Destinations / Settings in the console and correct the field"));
   try { accessSync(dataDir, constants.W_OK); cfgSec.items.push(ok("data folder is writable", dataDir)); } catch { cfgSec.items.push(fail("data folder is not writable", dataDir, "check the folder's permissions")); }
   cfgSec.items.push(existsSync(join(dataDir, "secret.key")) ? ok("secret.key present") : warn("secret.key missing", "encrypted values cannot be read", "it is created on first start; if the config has encrypted values, restore the key from a backup"));
@@ -58,7 +65,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     else if (r.ok) srv.items.push(ok(`Filament ${state.version} answers at ${base}`, `up ${Math.round((state.uptimeMs || 0) / 60000)} min`));
     else throw new Error(`HTTP ${r.status}`);
   }
-  catch (e) { srv.items.push(warn(`no Filament answering at ${base}`, e.message, "start it (the Filament app, `npm run desktop`, or `node bin/filament.js`); the agent checks below still run")); }
+  catch (/** @type {any} */ e) { srv.items.push(warn(`no Filament answering at ${base}`, e.message, "start it (the Filament app, `npm run desktop`, or `node bin/filament.js`); the agent checks below still run")); }
   // Any program here let in with no key (server.loopbackTrust "legacy"), and this computer's calls without its owner key (services/owner.js), each program named.
   if (config.server.loopbackTrust === "legacy") srv.items.push(warn("server.loopbackTrust is \"legacy\": any program on this computer reaches Filament's admin API as you, with no key", "every other account here, and whatever hands calls on over loopback, too", "set it back to \"token\" in Settings › Remote access › Programs on this computer, in this computer's app or browser; with the app closed, `filament settings set server.loopbackTrust token` does too (while it runs, that change is the app's press)"));
   // Filament's port at the other loopback address held by another program (server.js `holdTwin`): no browser here pairs.
@@ -69,7 +76,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
   const ownerless = state?.ownerless;
   if (running && ownerless) srv.items.push(ownerless.count ? warn(`${ownerless.count} call${ownerless.count === 1 ? "" : "s"} from this computer came to Filament without its owner key since it started`, (ownerless.programs || []).slice(0, 5).map((p) => `${p.agent} (${p.count})`).join(", "), `${ownerless.refused ? "refused" : "answered all the same"}: a browser here pairs with \`filament open\`; a program here that calls Filament's API sends the key from owner.key in the data folder as x-filament-owner, or uses the \`filament\` command line`) : ok("every call from this computer carried Filament's owner key or a pairing"));
   if (running) { // the first model list after a start asks every agent for its models, so allow it time
-    try { const r = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${config.server.inboundKeys?.[0] || ""}` }, signal: AbortSignal.timeout(90000) }); const j = await r.json(); const n = (j.data || []).length; srv.items.push(r.ok ? ok(`model list works (${n} names)`) : fail(`model list failed (HTTP ${r.status})`, JSON.stringify(j).slice(0, 200), "check the inbound key")); } catch (e) { srv.items.push(fail("model list failed", e.message)); }
+    try { const r = await fetch(`${base}/v1/models`, { headers: { authorization: `Bearer ${config.server.inboundKeys?.[0] || ""}` }, signal: AbortSignal.timeout(90000) }); const j = await r.json(); const n = (j.data || []).length; srv.items.push(r.ok ? ok(`model list works (${n} names)`) : fail(`model list failed (HTTP ${r.status})`, JSON.stringify(j).slice(0, 200), "check the inbound key")); } catch (/** @type {any} */ e) { srv.items.push(fail("model list failed", e.message)); }
   }
 
   // ---- agents
@@ -98,7 +105,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
       if (auth.length) s.items.push(ok(`login methods: ${auth.join(", ")}`, acp.authenticate ? "Filament calls authenticate at start" : "uses the login the CLI already has"));
       let sess = null;
       try { sess = await withTimeout(p.request("session/new", { cwd: process.cwd(), mcpServers: [] }, 120000), 120000, "session/new"); }
-      catch (e) {
+      catch (/** @type {any} */ e) {
         const authy = e.code === -32000 || /auth/i.test(e.message);
         s.items.push(authy ? fail("not logged in", e.message.slice(0, 160), signInAdvice(u, process.platform)) : fail("could not open a session", e.message.slice(0, 200)));
       }
@@ -121,7 +128,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
       const bridge = acp.clientBridge || "prompts"; s.items.push(ok(`permissions ${acp.permissions || "allow-all"} · client bridge ${bridge}`, bridge === "native" && !(acp.nativeTools || known?.nativeTools) ? "native only applies to Claude Code; this agent gets full" : acp.permissions === "ask" && bridge === "off" ? "ask needs the client bridge; with off it behaves as allow-once" : ""));
       if (acp.permissions === "ask" && bridge === "off") s.items[s.items.length - 1] = warn(`permissions ask with client bridge off`, "prompts fall back to allow-once", "set clientBridge to prompts");
       for (const e of acp.cwdAllowlist || []) if (!/^([A-Za-z]:[\\/]|\/)/.test(String(e))) s.items.push(fail(`cwdAllowlist entry "${e}" is not a folder path`, "it blocks every folder", "remove it or list full folder paths"));
-    } catch (e) { s.items.push(fail("handshake failed", e.message.slice(0, 200), "run the agent's own CLI once by hand to see its error")); }
+    } catch (/** @type {any} */ e) { s.items.push(fail("handshake failed", e.message.slice(0, 200), "run the agent's own CLI once by hand to see its error")); }
     finally { try { p.kill(); } catch {} }
   }
 
@@ -150,7 +157,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
     if (!found) { s.items.push(fail("@cursor/sdk is not installed", "", `run \`${SDK_INSTALL_HINT}\` once (about 50 MB), then restart Filament; or press Install on the upstream's card`)); }
     else { const l = await loadCursorSdk(); s.items.push(l.ok ? ok(`@cursor/sdk ${l.version} loads`, l.path) : fail("@cursor/sdk is installed but does not load", l.error, "reinstall it; Node 22.13 or newer is required")); }
     if (!String(u.apiKey || "").trim()) s.items.push(fail("no Cursor API key", "", `create one at ${SDK_KEY_URL} and paste it under Destinations → Upstreams → ${u.name || u.id}`));
-    else if (found) { try { const l = await loadCursorSdk(); if (l.ok) { const me = await withTimeout(l.mod.Cursor.me({ apiKey: u.apiKey }), 20000, "Cursor.me"); s.items.push(ok(`API key works`, `${me.userEmail || ""}${me.apiKeyName ? ` (key “${me.apiKeyName}”)` : ""}`.trim())); const models = await withTimeout(l.mod.Cursor.models.list({ apiKey: u.apiKey }), 20000, "Cursor.models.list"); s.items.push(ok(`${models.length} models`, models.slice(0, 8).map((m) => m.id).join(", "))); } } catch (e) { s.items.push(fail("the API key was refused or Cursor is unreachable", e.message.slice(0, 160), "check the key in the Cursor Dashboard; keys can expire")); } }
+    else if (found) { try { const l = await loadCursorSdk(); if (l.ok) { const me = await withTimeout(l.mod.Cursor.me({ apiKey: u.apiKey }), 20000, "Cursor.me"); s.items.push(ok(`API key works`, `${me.userEmail || ""}${me.apiKeyName ? ` (key “${me.apiKeyName}”)` : ""}`.trim())); const models = await withTimeout(l.mod.Cursor.models.list({ apiKey: u.apiKey }), 20000, "Cursor.models.list"); s.items.push(ok(`${models.length} models`, models.slice(0, 8).map((m) => m.id).join(", "))); } } catch (/** @type {any} */ e) { s.items.push(fail("the API key was refused or Cursor is unreachable", e.message.slice(0, 160), "check the key in the Cursor Dashboard; keys can expire")); } }
     s.items.push(ok(`permissions ${acp.permissions || "allow-all"} · client bridge ${acp.clientBridge || "prompts"}`, (acp.clientBridge === "full" || acp.clientBridge === "native") ? "Cursor's read/edit/write/shell/delete are replaced by Filament's tools (through the client)" : "Cursor runs its own tools, which the SDK approves itself, in a chat set to Auto; any stricter chat runs them off, Filament's checked tools in their place"));
     if (!routesFor(u.id).length) s.items.push(warn("no route points at it", "", "add a route such as cursor-sdk/* under Destinations → Routes"));
   }
@@ -167,7 +174,7 @@ export async function runDoctor({ dataDir, turn = false, agentFilter = null, log
       const route = routesFor(u.id)[0]; if (!route) continue; const prefix = route.match.replace(/\*.*$/, ""); const model = `${prefix}${u.id === "claude-code" ? "haiku" : u.id === "cursor" ? "composer-2.5" : "auto"}`;
       const t0 = Date.now();
       try { const r = await fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}`, "x-session-id": `doctor-${Date.now()}` }, body: JSON.stringify({ model, messages: [{ role: "system", content: `Working directory: ${process.cwd()}` }, { role: "user", content: "Reply with the single word pong and nothing else." }] }), signal: AbortSignal.timeout(180000) }); const j = await r.json(); const text = j.choices?.[0]?.message?.content || JSON.stringify(j).slice(0, 200); t.items.push(r.ok && /pong/i.test(text) ? ok(`${u.id}: answered in ${Math.round((Date.now() - t0) / 1000)} s`, text.replace(/\s+/g, " ").slice(0, 80)) : warn(`${u.id}: unexpected answer (HTTP ${r.status})`, text.replace(/\s+/g, " ").slice(0, 160), "open Traffic in the console for the record")); }
-      catch (e) { t.items.push(fail(`${u.id}: turn failed`, e.message.slice(0, 160))); }
+      catch (/** @type {any} */ e) { t.items.push(fail(`${u.id}: turn failed`, e.message.slice(0, 160))); }
     }
   }
   return finish(report);

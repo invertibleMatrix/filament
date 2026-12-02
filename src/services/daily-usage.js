@@ -1,3 +1,4 @@
+// @ts-check
 // Durable per-day usage: tokens, cost, speed and cache numbers per (upstream, model), kept in daily-usage.json.
 // The request log (requests.jsonl) rotates at 50 MB into a few numbered generations and the dashboard keeps only the
 // last few hundred records; this file is small, grows by one entry per day and survives both, so "what did I use last
@@ -220,6 +221,7 @@ export class DailyUsage {
     if (this.persist) this.#load();
   }
   #timer;
+  /** @type {Promise<unknown> | null} */
   #writing = null; // the in-flight write, so two never overlap and flush() can be awaited
   #again = false; // a save was requested while one was in flight: run once more when it finishes
   // Each day's text as a save last wrote it, by day, until a record changes the day: a save stringifies only the days
@@ -236,13 +238,13 @@ export class DailyUsage {
   // starts; one of another build's version under its version's name, which that build takes back (r-itself, 11-12;
   // services/store-files.js).
   #load() {
-    const p = this.path;
+    const p = /** @type {string} */ (this.path);
     try {
       const j = readStoreFile(p, STORE_FILES.usage, (level, msg) => this.log?.(level, msg));
       if (j?.version !== USAGE_VERSION || !j.days || typeof j.days !== "object" || Array.isArray(j.days))
         throw new Error(`it is not a version ${USAGE_VERSION} usage file`);
       this.days = j.days;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       if (e?.code === "ENOENT") return;
       this.log?.("warn", `${this.file} is unreadable (${e.message}); starting a new one, the old file is kept as ${this.file}.broken`);
       try {
@@ -350,18 +352,18 @@ export class DailyUsage {
       });
       const body = `{"version":${JSON.stringify(USAGE_VERSION)},"savedAt":${JSON.stringify(new Date().toISOString())},"days":{${days.join(",")}}}`;
       this.dirty = false; // cleared before the await: a record arriving mid-write re-dirties and is picked up next time
-      await mkdir(this.dataDir, { recursive: true });
+      await mkdir(/** @type {string} */ (this.dataDir), { recursive: true });
       const tmp = this.path + ".tmp";
       await writeFile(tmp, body);
       try {
-        await rename(tmp, this.path);
+        await rename(tmp, /** @type {string} */ (this.path));
       } catch {
-        await copyFile(tmp, this.path);
+        await copyFile(tmp, /** @type {string} */ (this.path));
         try {
           await unlink(tmp);
         } catch {}
       }
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.dirty = true;
       this.log?.("warn", `could not write ${this.file}: ${e.message}`);
     }

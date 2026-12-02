@@ -1,3 +1,4 @@
+// @ts-check
 // Cross-format translation between Anthropic Messages and OpenAI Chat Completions: requests, JSON responses and
 // SSE streams in both directions. Lossy steps are reported in `notes` so the request record can show them.
 import { usageFromAnthropic, usageFromOpenAI } from "./usage.js";
@@ -107,7 +108,7 @@ function anthropicPart(p, notes) {
 // the model can write inside its window (HarnessV3-FailurePoints §13).
 export function openaiToAnthropicRequest(src, { defaultMaxTokens = DEFAULT_OUTPUT_TOKENS } = {}) {
   const notes = [];
-  const out = { model: src.model, messages: [] };
+  const out = { model: src.model, messages: /** @type {any[]} */ ([]) };
   const systemParts = [];
   const pushMsg = (role, blocks) => {
     if (!blocks.length) return;
@@ -341,7 +342,7 @@ function openaiPart(b, notes, origin) {
 
 export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", includeUsage = true } = {}) {
   const notes = [];
-  const out = { model: src.model, messages: [] };
+  const out = { model: src.model, messages: /** @type {any[]} */ ([]) };
   /** Each call's tool by its id: a result's images are named by the call that showed them. */
   const callNames = new Map();
   for (const m of src.messages || [])
@@ -365,7 +366,7 @@ export function anthropicToOpenaiRequest(src, { maxTokensField = "max_tokens", i
           ? m.content
           : [];
     if (m.role === "assistant") {
-      const msg = { role: "assistant", content: null };
+      const msg = { role: "assistant", content: /** @type {string | null} */ (null) };
       const parts = [];
       const calls = [];
       for (const b of blocks) {
@@ -589,7 +590,7 @@ export function sseReader(onEvent, { onOver = () => {} } = {}) {
 // Anthropic SSE -> OpenAI chunks
 /** @param {TranslateOptions} [opts] */
 export function createAnthropicToOpenaiStream({ model, reasoning = true, now = Date.now, onOver = () => {} } = {}) {
-  const state = { usage: {}, stopReason: null, error: null, thinkingChars: 0, textChars: 0, events: 0 };
+  const state = { usage: {}, stopReason: null, error: /** @type {string | null} */ (null), thinkingChars: 0, textChars: 0, events: 0 };
   let id = `chatcmpl-${now()}`,
     created = Math.floor(now() / 1000),
     out = "",
@@ -598,6 +599,7 @@ export function createAnthropicToOpenaiStream({ model, reasoning = true, now = D
     doneSent = false;
   const blocks = {};
   let toolIndex = -1;
+  /** @param {any} delta @param {string | null} [finish] @param {any} [extra] */
   const chunk = (delta, finish = null, extra = {}) => {
     out += `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`;
   };
@@ -713,7 +715,7 @@ export function createAnthropicToOpenaiStream({ model, reasoning = true, now = D
 // OpenAI chunks -> Anthropic SSE
 /** @param {TranslateOptions} [opts] */
 export function createOpenaiToAnthropicStream({ model, reasoning = true, now = Date.now, onOver = () => {} } = {}) {
-  const state = { usage: {}, stopReason: null, error: null, thinkingChars: 0, textChars: 0, events: 0 };
+  const state = { usage: {}, stopReason: null, error: /** @type {string | null} */ (null), thinkingChars: 0, textChars: 0, events: 0 };
   let out = "",
     started = false,
     finished = false,

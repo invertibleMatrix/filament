@@ -1,3 +1,4 @@
+// @ts-check
 // Redact obvious secrets from anything we store. A leaf module on purpose: the op log (services/oplog.js) redacts at
 // the sink, and the records, the memory import and the agent's tools import these from here too.
 // The key list is a single source shared by the quoted-value pattern below and `redactUnterminatedSecretTail`, so the

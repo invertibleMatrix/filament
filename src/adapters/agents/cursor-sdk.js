@@ -1,3 +1,4 @@
+// @ts-check
 // Cursor through its official TypeScript SDK (@cursor/sdk): a second way to run Cursor's agent, next to the
 // `agent acp` CLI in acp.js. The SDK is optional: Filament never depends on it, loads it only when an upstream of
 // type "cursor-sdk" is used, and explains in words when it is missing. Runs use the person's Cursor API key
@@ -141,12 +142,13 @@ export function findSdkDir() {
 }
 let cache = null;
 // Load the SDK once; `loader` lets tests inject a fake module. Never throws: the result says what is wrong.
+/** @param {{ loader?: (() => Promise<any>) | null, force?: boolean }} [o] */
 export async function loadCursorSdk({ loader = null, force = false } = {}) {
   if (loader) {
     try {
       const mod = await loader();
       return { ok: true, mod, version: mod.VERSION || "test", path: "injected" };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { ok: false, error: e.message, hint: SDK_INSTALL_HINT };
     }
   }
@@ -157,7 +159,7 @@ export async function loadCursorSdk({ loader = null, force = false } = {}) {
     const found = findSdkDir();
     cache = { ok: true, mod, version: found?.version || "?", path: found?.dir || SDK_PACKAGE };
     return cache;
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     errors.push(
       e.code === "ERR_MODULE_NOT_FOUND" ? "not in Filament's node_modules" : e.message.slice(0, 160),
     );
@@ -168,7 +170,7 @@ export async function loadCursorSdk({ loader = null, force = false } = {}) {
       const mod = await import(pathToFileURL(join(found.dir, found.entry)).href);
       cache = { ok: true, mod, version: found.version, path: found.dir };
       return cache;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       errors.push(`found at ${found.dir} but it did not load: ${e.message.slice(0, 200)}`);
     }
   }
@@ -292,7 +294,7 @@ export function selectSdkModel(modelId, effort, items) {
     return { selection: { id: wanted }, notes };
   }
   const labels = modelLabels(list);
-  const first = planVariant(wanted, null, { models: ids, params: [], labels });
+  const first = planVariant(wanted, null, { models: /** @type {any} */ (ids), params: [], labels });
   if (!first) {
     const sel = fallback();
     notes.push(
@@ -314,7 +316,7 @@ export function selectSdkModel(modelId, effort, items) {
         ? "model_config"
         : "",
   }));
-  const v = planVariant(wanted, effort, { models: ids, params, labels }) || first;
+  const v = planVariant(wanted, effort, { models: /** @type {any} */ (ids), params, labels }) || first;
   const set = v.set.filter(([id]) => params.some((p) => p.id === id));
   const label = (k, val) =>
     /^(true|false)$/i.test(val) ? `${k} ${/^true$/i.test(val) ? "on" : "off"}` : `${k} ${val}`;
@@ -535,6 +537,7 @@ function runEnd() {
 
 // ---- the bridge ---------------------------------------------------------------------------------------------
 export class CursorSdkBridge extends TurnBridge {
+  /** @param {{ log?: (level: string, msg: string) => void, stateFile?: string | null, loader?: (() => Promise<any>) | null, cli?: string }} [o] */
   constructor({ log = () => {}, stateFile = null, loader = null, cli = "filament" } = {}) {
     super({ log });
     this.stateFile = stateFile;
@@ -569,6 +572,10 @@ export class CursorSdkBridge extends TurnBridge {
      * @type {Map<string, { convKey: string, upstream: any, cwd: string, chain: string | null, door: import("../../core/ports.js").McpDoor }>}
      */
     this.doors = new Map();
+    /** Agent lifecycle as durable operations (the server's hook). @type {((title: string, opts?: any) => void) | null} */
+    this.onOp = null;
+    /** The archive's version of a chat, for seeding a new agent (the server's hook; null without memory). @type {((args: any, opts: any) => any) | null} */
+    this.archivedTranscript = null;
     this.#load();
     this.timer = setInterval(() => this.sweep(), 60000);
     this.timer.unref?.();
@@ -628,7 +635,8 @@ export class CursorSdkBridge extends TurnBridge {
       for (const [k, c] of Object.entries(j.conversations || {})) this.convs.set(k, c);
     } catch {}
   }
-  #saveTimer = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #saveTimer = undefined;
   #save() {
     if (!this.stateFile) return;
     clearTimeout(this.#saveTimer);
@@ -672,7 +680,7 @@ export class CursorSdkBridge extends TurnBridge {
       const tmp = `${this.stateFile}.tmp`;
       writeFileSync(tmp, JSON.stringify({ version: 1, conversations }, null, 1));
       renameSync(tmp, this.stateFile);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `[sdk] could not save session map: ${e.message}`);
     }
   }
@@ -863,7 +871,7 @@ export class CursorSdkBridge extends TurnBridge {
       // table: an SDK conversation without them rendered as "not run" beside real ACP ones that had run.
       conversations: [...this.convs.entries()].map(([key, c]) => {
         const t = c.agentId ? this.turns.get(c.agentId) : null;
-        const divergence = (t?.notes || []).find((n) =>
+        const divergence = (/** @type {import("./acp/bridge.js").BridgeTurn | null | undefined} */ (t)?.notes || []).find((n) =>
           /declares no tools; Filament's own hands/.test(String(n)),
         );
         return {
@@ -918,7 +926,7 @@ export class CursorSdkBridge extends TurnBridge {
       }
       const sessions = [...found.values()].sort((x, y) => String(y.updatedAt || "").localeCompare(String(x.updatedAt || "")));
       return { ok: true, sessions: sessions.slice(0, 50) };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { ok: false, error: e.message, sessions: [] };
     }
   }
@@ -969,7 +977,7 @@ export class CursorSdkBridge extends TurnBridge {
           : [],
         params: [],
       };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { ok: false, error: e.message, commands: [], models: [], modes: [...SDK_MODES], efforts: [] };
     }
   }
@@ -1000,7 +1008,7 @@ export class CursorSdkBridge extends TurnBridge {
         efforts,
         cwd: determineCwd(upstream.acp || {}, [], null).cwd,
       };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { ok: false, ms: Date.now() - t0, error: e.message, code: e.code };
     }
   }
@@ -1098,7 +1106,7 @@ export class CursorSdkBridge extends TurnBridge {
 
   /**
    * One turn (`#turnOn`): the agent's lock, once the turn takes it, is let go of at its end.
-   * @param {any} opts @param {{ flat: any[], convKey: string, cwd: string, turn: LiveTurn }} at
+   * @param {any} opts @param {{ flat: any[], convKey: string, cwd: string, turn: import("./acp/bridge.js").BridgeTurn }} at
    */
   async #runTurn(opts, at) {
     const held = { release: () => {} };
@@ -1111,7 +1119,7 @@ export class CursorSdkBridge extends TurnBridge {
 
   /**
    * The turn's work (`#runTurn`): `held.release` lets go of the agent's lock once the turn takes it.
-   * @param {any} opts @param {{ flat: any[], convKey: string, cwd: string, turn: LiveTurn }} at
+   * @param {any} opts @param {{ flat: any[], convKey: string, cwd: string, turn: import("./acp/bridge.js").BridgeTurn }} at
    * @param {{ release: () => void }} held
    */
   async #turnOn(
@@ -1400,7 +1408,7 @@ export class CursorSdkBridge extends TurnBridge {
             ref: { upstreamId: upstream.id, sessionId: conv.agentId },
           });
           if (!resumed) notes.push(`sdk: agent ${short(conv.agentId)} loaded again`);
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           notes.push(
             `sdk: could not resume agent ${short(conv.agentId)} (${e.message.slice(0, 120)}); starting a new one`,
           );
@@ -1531,6 +1539,11 @@ export class CursorSdkBridge extends TurnBridge {
       .filter((i) => i.data || i.url);
     if (images.length) notes.push(`sdk: ${images.length} image(s) attached`);
 
+    /**
+     * @type {{ text: string, tools: any[], stopReason: string | null, sessionId: string, reused: boolean, seeded: boolean, resumed: boolean,
+     *   cwd: string, notes: string[], structured: { at: number, note: any }[], linesAdded: number, linesRemoved: number, bridge: string | null,
+     *   steering: boolean, opensEnvelopes: boolean, agentModel: string, account: any, given?: import("./context.js").GivenRecord, usage?: any, context?: any }}
+     */
     const out = {
       text: "",
       tools: [],
@@ -1565,6 +1578,10 @@ export class CursorSdkBridge extends TurnBridge {
       return onEvent(ev);
     };
     // `door`: its calls of Filament's own server, holding the door alone, are Filament's (`mcpToolOf`).
+    /**
+     * @type {{ onEvent: (ev: any) => any, out: typeof out, turn: import("./acp/bridge.js").BridgeTurn, conv: any, tools: Map<string, any>, parent: string | null,
+     *   door: boolean, appended?: number, compacted?: boolean, turnUsage?: any, turnCount?: number, summary?: string | null }}
+     */
     const ctx = { onEvent: heard, out, turn, conv, tools: new Map(), parent: null, door: !!doorToken };
     let run = null;
     // A stop cancels the run where it takes a cancel, else lets go of it (`runEnd`) — and ends the commands Filament's
@@ -1575,7 +1592,7 @@ export class CursorSdkBridge extends TurnBridge {
       return ending.stop(run);
     };
     const onAbort = () => {
-      turn.cancel();
+      /** @type {() => Promise<void> | void} */ (turn.cancel)();
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     /** Settles once: the turn's run exists (true), or the turn ended before it did (false). */
@@ -1636,7 +1653,7 @@ export class CursorSdkBridge extends TurnBridge {
       const deliver = async (opts) => {
         try {
           return await agent.send(message, opts);
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           if (!wedgedRun(e)) throw e;
           notes.push(
             `sdk: a previous run was still marked active (${String(e.message).slice(0, 80)}); expired it and continued`,
@@ -1648,7 +1665,7 @@ export class CursorSdkBridge extends TurnBridge {
       try {
         try {
           run = await deliver(sendOpts);
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           if (e?.isRetryable === true && !signal?.aborted) {
             notes.push(`sdk: the run never started (${String(e.message).slice(0, 80)}); retrying once`);
             run = await deliver(sendOpts);
@@ -1704,7 +1721,7 @@ export class CursorSdkBridge extends TurnBridge {
       if (steered && !ctx.compacted) conv.steerSaid = true;
       this.#save();
       return out;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       // A run whose wait threw keeps what its model calls said they spent (`turn-ended`), as one that ended in an error
       // does: no result of the run's came to say it.
       if (!out.usage && ctx.turnUsage) out.usage = runUsage(ctx.turnUsage);
@@ -1923,6 +1940,7 @@ export class CursorSdkBridge extends TurnBridge {
           tools.set(update.callId, rec);
           out.tools.push(rec);
         }
+        /** @type {Record<string, any>} */
         const ev = {
           type: "tool",
           phase: "update",
@@ -2024,7 +2042,7 @@ export class CursorSdkBridge extends TurnBridge {
           },
         ) || null
       );
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `[sdk] archived seed unavailable (${e.message.slice(0, 120)})`);
       return null;
     }
@@ -2057,7 +2075,7 @@ export class CursorSdkBridge extends TurnBridge {
    * tools did, save its caller, whom no turn places: memory's tools keep to the project's sessions then. A call stops with
    * the turn it stands in (`signal`, the turn's `over`), as one over Filament's MCP server does: the SDK hands its tools
    * no signal of its own, so a language server's answer, a wait or the browser never runs on past Stop or the turn's end.
-   * @param {LiveTurn} turn @param {any} upstream @param {string} cwd
+   * @param {import("./acp/bridge.js").BridgeTurn} turn @param {any} upstream @param {string} cwd
    * @returns {Record<string, { description: string, inputSchema: any, execute: (a: any) => Promise<any> }>}
    */
   #ownTools(turn, upstream, cwd) {
@@ -2065,7 +2083,7 @@ export class CursorSdkBridge extends TurnBridge {
     if (!tools) return {};
     /** @returns {import("../../core/ports.js").AgentToolCtx} */
     const at = () => {
-      const held = this.turns.get(turn.sessionId);
+      const held = /** @type {import("./acp/bridge.js").BridgeTurn | undefined} */ (this.turns.get(/** @type {string} */ (turn.sessionId)));
       const now = held || turn;
       const live = now.done ? null : now;
       return { cwd, upstream: upstream.id, chain: now.toolsAt?.chain ?? null, turn: live?.toolsAt?.turn ?? null, ...(live?.toolsAt?.run ? { run: String(live.toolsAt.run) } : {}), graph: !!now.toolsAt?.graph, report: !!now.toolsAt?.report, asksLead: now.toolsAt?.asksLead || null, team: !!now.toolsAt?.team, launch: !!now.toolsAt?.launch && !now.toolsAt?.team, held: !!now.toolsAt?.launch && !now.toolsAt?.team, reads: !!now.toolsAt?.team && !!now.toolsAt?.reads, ...(!held || now.toolsAt?.confined ? { confined: true } : {}), ...(now.toolsAt?.leftOut ? { leftOut: true } : {}), ...(now.toolsAt?.rowless ? { rowless: true } : {}), visuals: !!now.toolsAt?.visuals, artifacts: !!now.toolsAt?.artifacts, beside: !!now.toolsAt?.beside, thread: !!now.toolsAt?.thread, flow: !!now.toolsAt?.flow, browser: !!now.toolsAt?.browser, skills: !!now.toolsAt?.skills, ...(now.toolsAt?.ask ? { ask: true } : {}), tell: live?.toolsAt?.tell ?? null, ...(now.toolsAt?.space === false ? { space: false } : {}), model: String(now.toolsAt?.model || ""), dirs: now.toolsAt?.dirs || [], by: now.toolsAt?.by ?? null, callOf: live?.toolsAt?.callOf ?? null, callIsOwn: live?.toolsAt?.callIsOwn ?? null, emit: live ? live.sayer() : null, permit: (calls, what, o) => this.permitCalls(live, upstream, calls, what, o), judgeNow: (calls) => this.judgeNow(live, calls), modeNow: () => this.modeNow(live), askPerson: (form, o) => this.askPerson(live, form, o), rulesAsk: (calls) => this.rulesAsk(live, calls), signal: live?.over.signal ?? null, ...(live?.toolsAt?.agentsChat === true ? { fenced: true } : {}) };

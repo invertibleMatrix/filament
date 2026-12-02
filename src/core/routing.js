@@ -1,3 +1,4 @@
+// @ts-check
 // Upstream resolution: which URL and which auth header to use for a given upstream and wire format.
 import { UPSTREAM_TYPES } from "./schema.js";
 import { CURSOR_SDK_OFF, CURSOR_SDK_SWITCH, agentKey, cursorSdkHeld } from "./catalogues.js";

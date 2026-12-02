@@ -1,3 +1,4 @@
+// @ts-check
 // The slice pass (model calls, the slice cache, the hollow-summary retry): a summary of a conversation too big for one
 // call of its writer, read in sequential slices. The maths it runs on — sizing slices, picking them, the prompts — is
 // core/trim.js, pure, and is re-exported here; the design notes are at its top.
@@ -31,7 +32,7 @@ export * from "../core/trim.js";
 /**
  * @param {{ groups: { from: number, to: number }[], rendered: string[], tokens: number[],
  *   policy: ReturnType<typeof normalizeTrimPolicy>, room: ReturnType<typeof sliceRoom>,
- *   callModel: import("../core/ports.js").Summarizer, cache?: import("../core/ports.js").SliceCache | null,
+ *   callModel: (call: { system: string, user: string }) => Promise<string>, cache?: import("../core/ports.js").SliceCache | null,
  *   onProgress?: import("../core/ports.js").ProgressSink, signal?: AbortSignal | null, model?: string, notes: string[] }} a
  *   `model` names the writer on each cached slice.
  */
@@ -112,7 +113,7 @@ export async function sliceSummaries({ groups: given, rendered, tokens, policy: 
         notes.push(
           `the carried summaries passed ${digestCap.toLocaleString()} tokens and were merged into one rolling digest (${recompactions} time${recompactions === 1 ? "" : "s"}); that one call loses prompt-cache reuse, the prefix is append-only again afterwards`,
         );
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         // Never lose the pass because a digest call failed: keep the oldest summaries as a mechanical digest.
         digest = `${digest ? digest + "\n" : ""}${before.slice(0, Math.max(2000, digestCap * 4))}`;
         digestTokens = estTokens(digest);
@@ -243,7 +244,7 @@ export async function sliceSummaries({ groups: given, rendered, tokens, policy: 
             );
           }
         }
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         calls++;
         summary = null;
         mechanical++;
@@ -298,7 +299,7 @@ export async function sliceSummaries({ groups: given, rendered, tokens, policy: 
  * its steps — and the summaries joined (`joinSlices`), with a line for what no summary covers. `policy` is
  * `rules.trim` (normalizeTrimPolicy reads it); `windowTokens`, the writer's window; `callModel` makes one call and
  * names its purpose; `cache`, the slice cache. `text` is "" where no summary landed.
- * @param {{ messages: any[], policy?: any, windowTokens: number, callModel: import("../core/ports.js").Summarizer,
+ * @param {{ messages: any[], policy?: any, windowTokens: number, callModel: (call: { system: string, user: string }) => Promise<string>,
  *   cache?: import("../core/ports.js").SliceCache | null, onProgress?: import("../core/ports.js").ProgressSink,
  *   signal?: AbortSignal | null, model?: string }} a
  */

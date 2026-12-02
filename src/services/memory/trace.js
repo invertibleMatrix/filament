@@ -1,3 +1,4 @@
+// @ts-check
 // The memory trace: everything the memory layer did for one request, as timed steps, without any memory content.
 //
 // One `MemoryTrace` per request travels through the pipeline in an AsyncLocalStorage so the brain, the engine and
@@ -64,6 +65,7 @@ export class MemoryTrace {
   }
   // A point in time (or something that already happened, with `ms`).
   step(name, meta = {}) {
+    /** @type {{ at: number, phase: string, depth: number, name: any, ms?: number, error?: string, [k: string]: any }} */
     const s = { at: round(this.now() - this.t0), phase: this.phase, depth: this.depth, name, ...clean(meta) };
     if (this.steps.length >= MAX_STEPS) {
       this.dropped++;
@@ -81,7 +83,7 @@ export class MemoryTrace {
       const r = await fn(s);
       s.ms = round(this.now() - t);
       return r;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       s.ms = round(this.now() - t);
       s.error = String(e?.message || e).slice(0, 200);
       throw e;
@@ -97,7 +99,7 @@ export class MemoryTrace {
       const r = fn(s);
       s.ms = round(this.now() - t);
       return r;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       s.ms = round(this.now() - t);
       s.error = String(e?.message || e).slice(0, 200);
       throw e;

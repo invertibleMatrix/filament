@@ -1,3 +1,4 @@
+// @ts-check
 // Learning at boundaries (docs/memory-architecture.md §9): when a session compacts, goes idle, or is asked to, the
 // cheap model reads the turns since the last boundary, in passes oldest first with each turn's calls, and returns a
 // title, an end state (summary, done, and the open threads: open, next) and typed items (decision, rule, convention,
@@ -212,6 +213,11 @@ export class MemoryLearner {
   // queues its engine copy (HarnessV3-Memory M2-5). model: (chainId) => the model memory learns that chat with ("" for
   // none, the memory plan's m1), or null when the caller does not say (callModel then answers for itself). whyNoModel:
   // (chainId) => why `model` names none, in words.
+  /**
+   * @param {{ archive: import("./archive.js").Archive, brain?: import("./brain.js").MemoryBrain | null, callModel: (a: any) => Promise<any>,
+   *   model?: ((chainId: string | null | undefined) => string) | null, whyNoModel?: (chainId: string | null | undefined) => string,
+   *   getConfig?: () => any, log?: (level: string, msg: string) => void, now?: () => number }} o
+   */
   constructor({
     archive,
     brain = null,
@@ -221,12 +227,24 @@ export class MemoryLearner {
     getConfig = () => ({}),
     log = () => {},
     now = () => Date.now(),
-  } = {}) {
-    Object.assign(this, { archive, brain, callModel, model, whyNoModel, getConfig, log, now });
+  } = /** @type {any} */ ({})) {
+    this.archive = archive;
+    this.brain = brain;
+    this.callModel = callModel;
+    this.model = model;
+    this.whyNoModel = whyNoModel;
+    this.getConfig = getConfig;
+    this.log = log;
+    this.now = now;
+    /** Runs as durable operations: the service's forwarder, set where it builds the learner. @type {((title: string, opts: any) => void) | null} */
+    this.onOp = null;
+    /** A run that landed, by its project: the service pokes the curator with it. @type {((projectId: string | null) => void) | null} */
+    this.onLearned = null;
     this.pending = new Set();
     this.running = new Set();
     this.daily = { day: dayKey(now()), count: 0 };
     this.timer = null;
+    /** @type {{ runs: number, items: number, skipped: number, errors: number, lastRun: string | null, lastError: string | null }} */
     this.stats = { runs: 0, items: 0, skipped: 0, errors: 0, lastRun: null, lastError: null };
     this.recent = []; // the last runs, for the dashboard: { at, chain, reason, ms, modelCalls, items, dedupedItems, turns, title, state, skipped, error }
   }
@@ -256,6 +274,7 @@ export class MemoryLearner {
   // and its title, and ops.jsonl is durable and shown in the UI. Spreading it would put conversation content into a file
   // that is kept for weeks. Counts and booleans only.
   // `from`: what the run read, when it is not the session's turns (a sub-agent's report, M7-D21).
+  /** @param {Record<string, any> | null} [extra] @param {string | null} [from] */
   #opEnd(row, chainId, reason, extra = null, from = null) {
     const skipped = row?.skipped || null;
     const error = row?.error ? String(row.error).slice(0, 160) : null;
@@ -303,7 +322,7 @@ export class MemoryLearner {
   #learned(projectId) {
     try {
       this.onLearned?.(projectId);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: the curator could not be told of a learning run (${e.message})`);
     }
   }
@@ -785,7 +804,7 @@ export class MemoryLearner {
           capped = true;
           break;
         }
-        const filed = await this.brain.fileLearned(
+        const filed = await /** @type {import("./brain.js").MemoryBrain} */ (this.brain).fileLearned(
           {
             projectId: ch.project_id,
             chainId,
@@ -826,7 +845,16 @@ export class MemoryLearner {
   // said at (M7-D28), the session's newest without one. `through`: the turn the cursor moves to once everything is
   // filed, never back (`out.through`, where it stands); null leaves it. `notes`: the ids of the claims the session was
   // shown that the model was given (d4), the only ones it may say were contradicted or held.
+  /**
+   * @param {any} parsed @param {any} ch @param {string} chainId
+   * @param {{ reason?: string, uncapped?: boolean, through?: number | null, shown?: string[], notes?: number[],
+   *   span?: readonly { n: number, id: number, startedAt: number | null, text: string }[] | null }} [o]
+   */
   async ingest(parsed, ch, chainId, { reason = "manual", uncapped = false, through = null, shown = [], notes = [], span = null } = {}) {
+    /**
+     * @type {{ title: string | null, state: Record<string, any> | null, turns: number, items: number, dedupedItems: number, junk: number, long: number, reason: string,
+     *   threads: { closed: number, asked: number, still: number } | null, corrected: number, contradicted: number, held: number, capped?: boolean, through?: any }}
+     */
     const out = { title: null, state: null, turns: 0, items: 0, dedupedItems: 0, junk: 0, long: 0, reason, threads: null, corrected: 0, contradicted: 0, held: 0 };
     const turns = this.archive.getTurns(chainId);
     const tail = (span?.length && turns.find((t) => t.n === span[span.length - 1].n)) || turns.at(-1);
@@ -847,7 +875,7 @@ export class MemoryLearner {
       this.archive.setState(chainId, st);
       out.state = st;
       // The open threads the session finished close, and the ones it worked on are said again (M5-5).
-      out.threads = await this.brain.settleThreads({ projectId: ch.project_id, chainId, turnId: tail?.id ?? null, shown, closed: parsed.state.closed, still: parsed.state.still });
+      out.threads = await /** @type {import("./brain.js").MemoryBrain} */ (this.brain).settleThreads({ projectId: ch.project_id, chainId, turnId: tail?.id ?? null, shown, closed: parsed.state.closed, still: parsed.state.still });
     }
     const byN = new Map(turns.map((t) => [t.n, t]));
     for (const t of Array.isArray(parsed.turns) ? parsed.turns : []) {
@@ -911,7 +939,7 @@ export class MemoryLearner {
           Number(it.importance) || (it.kind === "rule" ? 0.9 : it.kind === "decision" ? 0.75 : 0.6),
         ),
       );
-      const filed = await this.brain.fileLearned(
+      const filed = await /** @type {import("./brain.js").MemoryBrain} */ (this.brain).fileLearned(
         {
           projectId: ch.project_id,
           chainId,

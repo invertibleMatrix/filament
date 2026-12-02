@@ -1,3 +1,4 @@
+// @ts-check
 // ACP bridge: drive an Agent Client Protocol agent (Cursor CLI `agent acp`, Claude Code, Antigravity, Qoder CLI…)
 // as if it were a chat model. Filament plays the editor role: it spawns the agent, opens one session per
 // conversation, forwards the newest user message, auto-answers permission requests, and streams the agent's
@@ -242,6 +243,24 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  * @typedef {{ judging: ReturnType<TurnBridge["judged"]>, withdraw: () => void, grace?: NodeJS.Timeout }} PreJudged
  */
 /**
+ * Where Filament's own tools stand while a turn runs, with what app/acp-turn.js gives beyond the turn bridge's `ToolsAt`.
+ * @typedef {import("../turn-bridge.js").ToolsAt & { run?: string, launch?: string, beside?: boolean, thread?: boolean, flow?: boolean,
+ *   browser?: boolean, skills?: boolean, ask?: boolean, agentsChat?: boolean, trailer?: boolean, off?: string[],
+ *   ownPlugins?: import("../../../core/plugins.js").OwnPlugins, commandEnv?: Record<string, string>, tell?: (text: string) => void }} ToolsAtGiven
+ */
+/**
+ * A turn as the bridge holds it: its record's notes kept on it (`#runTurn`), and its `toolsAt` as given.
+ * @typedef {LiveTurn & { notes?: string[], structured?: import("../../../core/notes.js").Positioned[], toolsAt: ToolsAtGiven | null }} BridgeTurn
+ */
+/**
+ * What a turn produced (`#runTurn`, `#listenTurn`), which its reader fills as the session's updates come (updates.js).
+ * @typedef {{ tools: any[], stopReason: string | null, sessionId: string, reused: boolean, seeded: boolean, resumed: boolean, cwd: string,
+ *   notes: string[], structured: import("../../../core/notes.js").Positioned[], bridge: string | null, steering: boolean,
+ *   opensEnvelopes?: boolean, ownTools?: boolean, given?: import("../context.js").GivenRecord, point?: { at: number, line: number },
+ *   agentModel?: string | null, account?: any, planBack?: boolean, keptEnd?: "declined" | "refused" | "stopped", usage?: any,
+ *   modelUsage?: any[] | null, context?: any, title?: string | null }} TurnOut
+ */
+/**
  * How long a card Claude Code's hook before a call handed over waits for Claude's own ask to claim it, in ms: the hook
  * ran out or was hung up, and Claude asks at once where its own settings ask — where they run the call or refuse it,
  * no ask comes, and the card goes.
@@ -388,6 +407,7 @@ export function modeSaidAsText(params) {
 const imageLink = (uri) => ({ type: "resource_link", uri, name: uri.split(/[?#]/)[0].split("/").filter(Boolean).pop() || "image" });
 
 // Image parts of the newest user message, as ACP content blocks (Anthropic base64 blocks or OpenAI data: URLs).
+/** @param {string} format @param {any} body @returns {{ type: string, mimeType?: string, data?: string, uri?: string, name?: string }[]} */
 export function extractImages(format, body) {
   const msgs = body.messages || [];
   let last = null;
@@ -422,6 +442,7 @@ export function extractAttachments(format, body, caps = {}) {
       last = msgs[i];
       break;
     }
+  /** @type {{ blocks: any[], inlineText: string, notes: string[], structured: import("../../../core/notes.js").Positioned[] }} */
   const out = { blocks: [], inlineText: "", notes: [], structured: [] };
   if (!last || !Array.isArray(last.content)) return out;
   let images = 0,
@@ -431,6 +452,7 @@ export function extractAttachments(format, body, caps = {}) {
     dropped = 0,
     n = 0;
   const dataUri = (u) => /^data:([^;]+);base64,(.+)$/s.exec(u || "");
+  /** @param {string | undefined} name @param {string} mime @param {{ blob?: string, text?: string, uri?: string }} f */
   const file = (name, mime, { blob, text, uri }) => {
     n++;
     const nm =
@@ -775,6 +797,12 @@ export class AcpBridge extends TurnBridge {
      * @type {((upstreamId: string) => string[] | null) | null}
      */
     this.listedOf = null;
+    /** Agent lifecycle as durable operations (the server's hook). @type {((title: string, opts?: any) => void) | null} */
+    this.onOp = null;
+    /** The archive's version of a chat, for seeding a new session (the server's hook; null without memory). @type {((args: any, opts: any) => any) | null} */
+    this.archivedTranscript = null;
+    /** What each agent offers, by upstream, for ten minutes (`offer`). @type {Map<string, { at: number, value: any }> | undefined} */
+    this.offerCache = undefined;
     this.convs.load();
     this.timer = setInterval(() => this.sweep(), 60000);
     this.timer.unref?.();
@@ -806,7 +834,7 @@ export class AcpBridge extends TurnBridge {
         // Matched against the notes the bridge actually writes (see the `native`/`fullBridge` branch below): the
         // two cases where what the turn got is not what the upstream asked for. Spelling either one wrong here is
         // silent — the column just stops explaining itself — so both are pinned by a test.
-        const divergence = (t?.notes || []).find((n) =>
+        const divergence = (/** @type {BridgeTurn | null | undefined} */ (t)?.notes || []).find((n) =>
           /clientBridge native is only for|client bridge full \(client has no tools|no client tools: Filament's own hands|declares no HTTP MCP support/.test(
             String(n),
           ),
@@ -865,6 +893,7 @@ export class AcpBridge extends TurnBridge {
   }
   // The session new/resume operation, shared by the three paths that can start or reopen one (a fresh session,
   // an auth retry, and a same-session reopen after a model switch or restart) so no path can silently skip the history.
+  /** @param {any} upstream @param {string} method @param {string | null | undefined} sessionId @param {Record<string, any> | null} [extra] */
   #sessionOp(upstream, method, sessionId, extra = null) {
     const sid = sessionId || null;
     this.#op(
@@ -933,6 +962,7 @@ export class AcpBridge extends TurnBridge {
   }
   // The handshake, and what the agent declared in it kept as its profile (HarnessV3-ACP AC0-1), with what drives saw:
   // a probe's wait for it bounded (`PROBE_WAIT_MS`), a turn's ended by its stop alone.
+  /** @param {any} p @param {any} upstream @param {{ waitMs?: number, signal?: AbortSignal | null }} [o] */
   async #initialize(p, upstream, { waitMs = PROBE_WAIT_MS, signal = null } = {}) {
     const init = await p.initialize({ waitMs, signal });
     this.profiles.put(upstream.id, readProfile(init, confirmedOf(upstream)));
@@ -1687,7 +1717,7 @@ export class AcpBridge extends TurnBridge {
       await this.#closeSession(proc.key, found.sessionId);
       this.convs.save();
       return { ok: true, session: found, cwd: useCwd };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { ok: false, error: AcpBridge.explainLoadError(e.message), raw: e.message };
     }
   }
@@ -1872,7 +1902,7 @@ export class AcpBridge extends TurnBridge {
    * wants held back (own-agents.js `heldWanted`), so an agent that takes that switch only as it starts runs in a process
    * started without them.
    * @param {any} upstream @param {string | null | undefined} modelId
-   * @param {{ full?: boolean, held?: import("./own-agents.js").HeldWants | null, turn?: LiveTurn | null }} [o]
+   * @param {{ full?: boolean, held?: import("./own-agents.js").HeldWants | null, turn?: LiveTurn | null, signal?: AbortSignal | null }} [o]
    */
   async getProcess(upstream, modelId, { full = false, held = null, turn = null, signal = null } = {}) {
     // A turn waits for the handshake until its stop; anyone else is a probe (`PROBE_WAIT_MS`). A turn names the wait
@@ -2033,7 +2063,7 @@ export class AcpBridge extends TurnBridge {
         kept = { how: "refused", why: `Filament, as ${heldBack.why}` };
         refusedText = heldBack.text;
         turn?.sayer()({ type: "note", text: `permission: ${agentName} asked to ${Array.isArray(calls) ? askedWhat(calls, tc) : describeToolCall(tc)} — refused: ${heldBack.why}` });
-      } else if (calls && calls !== "plan" && callId && (ruled = await this.#askRuled(turn, calls, callId, (h) => (ruledHeard = h)))) {
+      } else if (calls && calls !== "plan" && callId && (ruled = await this.#askRuled(/** @type {BridgeTurn} */ (turn), calls, callId, (h) => (ruledHeard = h)))) {
         // The turn's own rules refused it at its agent's ask (`#askRuled`): their words are the refusal's, the switch not
         // asked. Kept from running as a refusal is below: its reject for this once, else the request failing; the words
         // reach its model in the prompt that carries its turn on (`untold`).
@@ -2045,7 +2075,7 @@ export class AcpBridge extends TurnBridge {
         // Claude titles a command by its description: the record names the command itself.
         const what = askedWhat(calls, tc);
         // Its notes go to the request that read the turn as it was judged, should the turn end meanwhile (`sayer`).
-        const say = turn.sayer();
+        const say = /** @type {BridgeTurn} */ (turn).sayer();
         // One that offers no allow-once but an always is asked about whatever the mode, its card saying so: the grant
         // would stay in the agent, past the switch's later verdicts, so only a yes takes it. One Claude Code's pre-tool
         // hook judged already (`#preToolAnswer`) is that judgement — the switch's run or the person's yes there, which
@@ -2053,10 +2083,10 @@ export class AcpBridge extends TurnBridge {
         // its time ran out or it was hung up —, never a second card for the same call. Claimed, it is this ask's alone:
         // only its withdrawal or the turn's end takes the card down. An ask that offers only an always is asked on a card
         // of its own, which says so: the hook's card goes at once, never two up for one call.
-        const held = callId ? this.#preJudged.get(turn)?.get(String(callId)) : null;
+        const held = callId ? this.#preJudged.get(/** @type {BridgeTurn} */ (turn))?.get(String(callId)) : null;
         const pre = held && !onlyAlways ? held : null;
         if (held) {
-          this.#preJudged.get(turn)?.delete(String(callId));
+          this.#preJudged.get(/** @type {BridgeTurn} */ (turn))?.delete(String(callId));
           clearTimeout(held.grace);
           if (!pre) held.withdraw();
         }
@@ -2064,7 +2094,7 @@ export class AcpBridge extends TurnBridge {
           if (signal?.aborted) pre.withdraw();
           else signal?.addEventListener("abort", pre.withdraw, { once: true });
         }
-        const j = pre ? await pre.judging : await this.judged(turn, calls, { agent: agentName, what, call: callId, signal, always: onlyAlways });
+        const j = pre ? await pre.judging : await this.judged(/** @type {BridgeTurn} */ (turn), calls, { agent: agentName, what, call: callId, signal, always: onlyAlways });
         if (pre) signal?.removeEventListener("abort", pre.withdraw);
         if (j.outcome === "refused" && j.text) refusedText = j.text;
         // A no that says why, in the words Filament's own loop gives its model for it (as `#preToolAnswer` does).
@@ -2088,7 +2118,7 @@ export class AcpBridge extends TurnBridge {
         const form = fromAgentPlan({ title: ask, plan: planWords(tc), call: callId, options, agent: agentName });
         d = toPermission(await this.askPerson(turn, form, { signal }));
         how = d.outcome.outcome === "selected" ? "asked on the page" : "asked on the page (no answer)";
-        if (d.outcome.outcome === "selected") this.#planAnswered(turn, options.find((o) => o?.optionId === d.outcome.optionId));
+        if (d.outcome.outcome === "selected") this.#planAnswered(/** @type {BridgeTurn} */ (turn), options.find((o) => o?.optionId === d.outcome.optionId));
       } else if (askingPolicy(policy) && turn && !turn.done && turn.bridge !== "off" && turn.clientTools.has("ask")) {
         asked = true;
         const question = `${agentName} wants to ${describeToolCall(params.toolCall)}. Allow it?`;
@@ -2103,7 +2133,7 @@ export class AcpBridge extends TurnBridge {
             ? { outcome: { outcome: "selected", optionId } }
             : { outcome: { outcome: "cancelled" } };
           how = optionId ? "asked the user" : "asked the user (no clear answer)";
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           d = { outcome: { outcome: "cancelled" } };
           how = `asked the user (${e.message})`;
         }
@@ -2137,7 +2167,7 @@ export class AcpBridge extends TurnBridge {
       // A reject says why in its `_meta` (ACP's answer has no words of its own), for an agent that reads them.
       if (kept?.how === "refused" && kept.why && d.outcome.outcome === "selected") d = { ...d, _meta: { filament: { refused: kept.why.replace(/,\s*$/, "") } } };
       if (failing) how = `${how}; no reject offered, so the request fails rather than cancel the turn`;
-      this.#permissionSaid(upstream.id, how, params?.toolCall, d.outcome.optionId || d.outcome.outcome);
+      this.#permissionSaid(upstream.id, how, params?.toolCall, /** @type {{ optionId?: string }} */ (d.outcome).optionId || d.outcome.outcome);
       const end = kept;
       // How the asks since the turn's last prompt kept their calls, the strictest of them (`KEPT_ENDS`), for an agent that
       // ends its turn there as a cancel of its own (`keptEnd`): an ask its agent withdrew keeps nothing.
@@ -2157,7 +2187,7 @@ export class AcpBridge extends TurnBridge {
       const hookSaid = !!callId && !!turn && !!this.#ruledAtHook.get(turn)?.has(String(callId));
       if (words && turn?.permits && turn.carriesOn && !turn.done && (readProfile(p.initResult, confirmedOf(upstream)).refusalEndsTurn || (!hookSaid && !failing && !toldByTurn)))
         turn.untold.push({ what: Array.isArray(calls) ? askedWhat(calls, tc) : describeToolCall(tc), text: words, ...(ruledHeard ? { heard: ruledHeard } : {}) });
-      else ruledHeard?.(false);
+      else /** @type {((ok: boolean) => void) | null} */ (ruledHeard)?.(false);
       if (failing && end) throw Object.assign(new Error(words ?? "Not run: the person declined it."), { code: -32000 });
       return d;
     };
@@ -2284,7 +2314,7 @@ export class AcpBridge extends TurnBridge {
     if (auth && acp.authenticate === true) {
       try {
         await p.request("authenticate", { methodId: auth }, turn ? 0 : 15000, signal);
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         this.log("debug", `[acp] authenticate (${auth}) skipped: ${e.message}`);
       }
     }
@@ -2295,6 +2325,7 @@ export class AcpBridge extends TurnBridge {
   // agent's first non-terminal method (it uses the login the CLI already has) and try again; if that fails too, the
   // error names the command that logs in, instead of a bare JSON-RPC code. No clock: the turn's stop (`signal`) ends
   // the wait (HarnessV3-FailurePoints §4 B).
+  /** @param {any} proc @param {any} upstream @param {string} method @param {any} params @param {{ signal?: AbortSignal | null }} [o] */
   async newSession(proc, upstream, method, params, { signal = null } = {}) {
     // A session the agent opens after a stop cut the wait for it is held by nothing: let go of (HarnessV4_Tasks B9).
     const late = (/** @type {any} */ res) => void this.#closeSession(proc.key, String(res?.sessionId || ""));
@@ -2303,7 +2334,7 @@ export class AcpBridge extends TurnBridge {
       this.#sessionOp(upstream, method, res?.sessionId);
       this.#heardTier(upstream, res);
       return res;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       if (!(
         e.code === -32000 ||
         /auth(entication)? required|not (logged|signed) in|unauthori[sz]ed/i.test(e.message)
@@ -2318,7 +2349,7 @@ export class AcpBridge extends TurnBridge {
           this.#sessionOp(upstream, method, res?.sessionId, { afterAuth: true });
           this.#heardTier(upstream, res);
           return res;
-        } catch (e2) {
+        } catch (/** @type {any} */ e2) {
           if (signal?.aborted) throw e2;
           throw Object.assign(
             new Error(
@@ -2882,7 +2913,7 @@ export class AcpBridge extends TurnBridge {
     else if (u.capabilities && typeof u.capabilities.cancel === "object" && u.capabilities.cancel !== null) {
       this.#cancellable.delete(child);
       this.#cancellable.add(child);
-      if (this.#cancellable.size > MAX_SUBAGENT_SESSIONS) this.#cancellable.delete(this.#cancellable.values().next().value);
+      if (this.#cancellable.size > MAX_SUBAGENT_SESSIONS) this.#cancellable.delete(/** @type {string} */ (this.#cancellable.values().next().value));
     }
     if (had === this.#cancellable.has(child)) return;
     const root = this.#rootOf(child);
@@ -2998,7 +3029,7 @@ export class AcpBridge extends TurnBridge {
    * that turn shows, its own (`#pastOwn`) — else, while the agent's own turn is asked for and the session's words wait
    * for it, the turn that takes them, or none when nobody will.
    * @param {string} sessionId
-   * @returns {Promise<LiveTurn | null | undefined>}
+   * @returns {Promise<BridgeTurn | null | undefined>}
    */
   async #turnFor(sessionId) {
     const root = this.#rootOf(sessionId);
@@ -3362,7 +3393,7 @@ export class AcpBridge extends TurnBridge {
           },
         ) || null
       );
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `[acp] archived seed unavailable (${e.message.slice(0, 120)})`);
       return null;
     }
@@ -3416,8 +3447,8 @@ export class AcpBridge extends TurnBridge {
    * of that chat's conversation — what the session said while no turn read it first, then what it says until the
    * cycle's result. No prompt goes out. Resolves as `run` does.
    * `place`: the cycle's user turn in the chat's history (`#listenTurn`).
-   * @param {{ upstream: any, sessionId: string, onEvent?: (ev: any) => void, signal?: AbortSignal | null,
-   *   asker?: import("../turn-bridge.js").Asker | null, permits?: any, place?: number | null, asks?: { n: number } | null }} opts
+   * @param {{ upstream: any, sessionId: string, onEvent?: (ev: any) => void, signal?: AbortSignal | null, force?: AbortSignal | null,
+   *   asker?: import("../turn-bridge.js").Asker | null, permits?: any, place?: number | null, asks?: { n: number } | null, toolsAt?: ToolsAtGiven | null }} opts
    */
   listen(opts) {
     const entry = [...this.convs.entries()].find(([, c]) => c.sessionId === opts.sessionId && c.upstreamId === opts.upstream.id && c.chain);
@@ -4043,7 +4074,7 @@ export class AcpBridge extends TurnBridge {
    * bridge mode — including `off`, whose whole promise is that the chat client is never involved. The pending token is
    * consulted too, because it is set before the session is opened and so covers the window where the agent connects
    * while this turn is still establishing the session.
-   * @param {any} c @param {string} token @param {LiveTurn | null} turn
+   * @param {any} c @param {string} token @param {BridgeTurn | null} turn
    * @returns {import("../../../core/ports.js").McpContext}
    */
   #mcpAt(c, token, turn) {
@@ -4124,7 +4155,7 @@ export class AcpBridge extends TurnBridge {
       // What a hook of its agent's is answered (http/agent-hooks.js): by the running turn (its `toolsAt.hookAnswer`,
       // app/acp-turn.js), none between turns; and a fault of Filament's own in answering one, said on that turn's record
       // once a turn.
-      hookAnswer: live && typeof live.toolsAt?.hookAnswer === "function" ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold} */ o) => this.#hookAnswer(live, c, event, payload, o) : null,
+      hookAnswer: live && typeof live.toolsAt?.hookAnswer === "function" ? (/** @type {string} */ event, /** @type {any} */ payload, /** @type {import("../turn-bridge.js").HookHold | undefined} */ o) => this.#hookAnswer(live, c, event, payload, o) : null,
       hookFault: live
         ? (/** @type {string} */ why) => {
             if (live.hookFaulted || live.done) return;
@@ -4245,7 +4276,7 @@ export class AcpBridge extends TurnBridge {
     if (event !== "PreToolUse") return {};
     const name = String(payload?.tool_name || "");
     const own = /^mcp__filament__(.+)$/.exec(name);
-    if (own) return this.ownListed.get(w.token)?.has(own[1]) ? preToolDecision("allow", "Filament's own tool: its server answers a fork that weighs") : preToolDecision("deny", WEIGH_REFUSAL);
+    if (own) return this.ownListed.get(w.token)?.has(own[1]) ? preToolDecision(/** @type {any} */ ("allow"), "Filament's own tool: its server answers a fork that weighs") : preToolDecision("deny", WEIGH_REFUSAL);
     if (!CLAUDE_READS.has(name)) return preToolDecision("deny", WEIGH_REFUSAL);
     // A tool search reads no file: nothing of the chat's judges it.
     if (name === "ToolSearch") return {};
@@ -4422,7 +4453,7 @@ export class AcpBridge extends TurnBridge {
    * is answered from what was read by then. Its clock ends only after a turn of the event loop's reading: where
    * Filament itself was held up past it, the answer that waits on the pipe is read first, and counts — a stall of its
    * own runs its timers ahead of what came meanwhile.
-   * @param {LiveTurn} live
+   * @param {BridgeTurn} live
    */
   async #readUp(live) {
     const proc = live.proc;
@@ -4451,7 +4482,7 @@ export class AcpBridge extends TurnBridge {
    * refusal, its words and why, or null, the switch's to judge. `heard` takes what tells the rules whether the refusal's
    * words reached the agent's model (their `sent`), which only the turn's carrying on can say (`refusedPrompt`). A fault
    * of the rules is said on the turn's record once, and leaves the call to the switch.
-   * @param {LiveTurn} turn @param {any[]} calls  the loop's calls (`loopCalls`) @param {string} callId
+   * @param {BridgeTurn} turn @param {any[]} calls  the loop's calls (`loopCalls`) @param {string} callId
    * @param {(heard: (ok: boolean) => void) => void} heard
    * @returns {Promise<{ text: string, why: string, how?: "vetoed" | "refused" } | null>}
    */
@@ -4766,6 +4797,7 @@ export class AcpBridge extends TurnBridge {
       }
       case "terminal/create": {
         const id = `term_${randomBytes(4).toString("hex")}`;
+        /** @type {{ id: string, output: string, exit: { exitCode: number | null, signal: string | null } | null, truncated: boolean, promise: Promise<void> | null, child: any, viaClient: boolean }} */
         const term = {
           id,
           output: "",
@@ -4868,11 +4900,11 @@ export class AcpBridge extends TurnBridge {
     body,
     headers,
     cwdHint,
-    reopen = null,
+    reopen = /** @type {string | null} */ (null),
     keepOpening = false,
     bare = false,
-    signal = null,
-    hooksAt = null,
+    signal = /** @type {AbortSignal | null} */ (null),
+    hooksAt = /** @type {string | null} */ (null),
   }) {
     let conv = this.convs.get(convKey);
     // Filament's hooks folder for Antigravity, among `sessionMeta`'s folders (`hooksAt`), which every open carries. A
@@ -4927,7 +4959,7 @@ export class AcpBridge extends TurnBridge {
             `acp: resumed agent session ${found.sessionId.slice(0, 8)}${found.title ? ` “${String(found.title).slice(0, 60)}”` : ""} in ${useCwd}; its own history is kept`,
           );
         }
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         if (signal?.aborted) throw e;
         const why = AcpBridge.explainLoadError(e.message);
         notes.push(`acp: could not resume session "${resumeSessionId}": ${e.message}; continuing without it`);
@@ -5005,7 +5037,7 @@ export class AcpBridge extends TurnBridge {
             : `acp: session ${conv.sessionId.slice(0, 8)} ${method === "session/resume" ? "resumed" : "loaded"} into ${proc.key.split("|")[1] || "default"} process${proc.heldNames?.length ? `, started without its own ${proc.heldNames.join(", ")} (own-agents.js)` : ""}`,
         );
         reused = true;
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         if (signal?.aborted) throw e;
         this.log("debug", `[acp] reopening session ${conv.sessionId.slice(0, 8)} failed (${e.message}); starting a new session`);
         notes.push(`acp: could not open session ${conv.sessionId.slice(0, 8)} again (${String(e.message).slice(0, 120)}); starting a new one`);
@@ -5125,6 +5157,13 @@ export class AcpBridge extends TurnBridge {
     return standIn;
   }
 
+  /**
+   * @param {{ upstream: any, modelId?: string | null, format: string, body: any, cwdHint?: string, headers?: Record<string, any>,
+   *   onEvent?: (ev: any) => any, signal?: AbortSignal | null, force?: AbortSignal | null, mode?: string | null,
+   *   conversationId?: string | null, effort?: string | null, resumeSessionId?: string | null, mcpBase?: string | null,
+   *   chain?: string | null, context?: import("../context.js").AgentContext | null, bare?: boolean, tasksHeldMs?: number }} opts
+   * @param {{ flat: any[], convKey: string, cwd: string, turn?: BridgeTurn | null }} at
+   */
   async #runTurn(
     {
       upstream,
@@ -5678,6 +5717,7 @@ export class AcpBridge extends TurnBridge {
     // `opensEnvelopes`: Filament's envelope tool reached the session (HarnessV4_Envelopes_Plan EN3) — without it another
     // agent's result comes whole (EN-D10). `ownTools`: the session holds Filament's MCP server at all, recall's tool among
     // its own, so the words after its compaction name recall's list only there (the owner's of 11-08).
+    /** @type {TurnOut} */
     const out = {
       tools: [],
       stopReason: null,
@@ -6268,8 +6308,8 @@ export class AcpBridge extends TurnBridge {
    * (`ownEnd`) or a stop. A turn stopped before it opened lets what the session held go with it, as the stop cancels the
    * agent's cycle.
    * `place`: the cycle's user turn in the chat's history, counted as a prompt's catch-up counts them; null where unknown.
-   * @param {{ upstream: any, onEvent: (ev: any) => void, signal?: AbortSignal | null, place?: number | null }} opts
-   * @param {{ convKey: string, conv: any, turn: LiveTurn }} at
+   * @param {{ upstream: any, onEvent: (ev: any) => void, signal?: AbortSignal | null, force?: AbortSignal | null, place?: number | null }} opts
+   * @param {{ convKey: string, conv: any, turn: BridgeTurn }} at
    */
   async #listenTurn({ upstream, onEvent, signal = null, force = null, place = null }, { convKey, conv, turn }) {
     const acp = upstream.acp || {};
@@ -6284,6 +6324,7 @@ export class AcpBridge extends TurnBridge {
       structured = [];
     // What the session's last turn had in force: no prompt goes out to change it.
     turn.bridgeEffective = this.turns.get(conv.sessionId)?.bridgeEffective;
+    /** @type {TurnOut} */
     const out = {
       tools: [],
       stopReason: null,
@@ -6521,7 +6562,7 @@ export class AcpBridge extends TurnBridge {
       const own = { names: ["default"], labels: { default: { label: "Its own model", note: "The model the agent runs by itself: it lists none to choose from" } } };
       this.modelCache.set(upstream.id, { at: Date.now(), ...own });
       return { ...own, source: "discovered" };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       // Why it could not list them is the models list's to say (app/models.js), not a debug line's.
       return cached ? { ...this.#listed(cached, "cache"), error: e.message } : { names: [], labels: undefined, source: "none", error: e.message };
     } finally {
@@ -6585,7 +6626,7 @@ export class AcpBridge extends TurnBridge {
       };
       this.offerCache.set(upstream.id, { at: Date.now(), value });
       return value;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { ok: false, error: e.message };
     } finally {
       p.off("notification", onNotif);
@@ -6617,10 +6658,10 @@ export class AcpBridge extends TurnBridge {
           title: x.title || null,
           updatedAt: x.updatedAt || null,
         }))
-        .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+        .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
       this.convs.adoptTitles(sessions);
       return { ok: true, sessions };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { ok: false, error: e.message, sessions: [] };
     } finally {
       if (!running) p.kill();
@@ -6649,7 +6690,7 @@ export class AcpBridge extends TurnBridge {
         try {
           await p.request("authenticate", { methodId: auth }, 15000);
           authed = `ok (${auth})`;
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           authed = `failed (${auth}): ${e.message}`;
         }
       }
@@ -6670,7 +6711,7 @@ export class AcpBridge extends TurnBridge {
         efforts: offer.efforts,
         cwd,
       };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return {
         ok: false,
         ms: Math.round(performance.now() - t0),

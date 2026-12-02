@@ -1,3 +1,4 @@
+// @ts-check
 /* Filament settings UI. Vanilla JS, no build step. Every form is generated from the server's schema so each
    parameter shows its description and effect. Shared helpers live in ./lib so the future harness page
    (and an Electron shell that loads the same files) never copies them. */
@@ -20,7 +21,7 @@ import { createGetStarted, createStartReader, startActions } from "./components/
 import { engineLine } from "./components/engine-line.js";
 import { followEngine, RESTART_WORDS, restartEngine } from "./lib/engine.js";
 import { followAccounts } from "./lib/accounts.js";
-import { isAgentUp } from "./lib/upstream-kinds.js";
+import { isAgentUp, kindOf } from "./lib/upstream-kinds.js";
 import { state, bindUi, setReqFilter, REQ_FILTER_DEFAULTS } from "./runtime.js";
 import { PAGES, HOME_PANES, HOME_SUB, HUBS, TAB_ALIAS, CONFIG_TABS, navId, parseHash, formatHash, palettePages } from "./nav.js";
 import { copyBtn, copyline, copySaid, secretLine, CHROME } from "./copy.js";
@@ -62,19 +63,19 @@ function applyTheme(t) {
   if (t === "auto") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", t);
   store.set("theme", t);
-  for (const b of document.querySelectorAll("#theme button")) b.classList.toggle("on", b.dataset.theme === t);
+  for (const b of Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#theme button")))) b.classList.toggle("on", b.dataset.theme === t);
 }
 function applyAccent(a) {
   a = ["indigo", "teal", "amber", "mono"].includes(a) ? a : "indigo";
   document.documentElement.setAttribute("data-accent", a);
   store.set("accent", a);
-  for (const b of document.querySelectorAll("#accent button")) b.classList.toggle("on", b.dataset.accent === a);
+  for (const b of Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#accent button")))) b.classList.toggle("on", b.dataset.accent === a);
 }
 function applyDensity(d) {
   d = d === "compact" ? "compact" : "comfortable";
   document.documentElement.setAttribute("data-density", d);
   store.set("density", d);
-  for (const b of document.querySelectorAll("#density button")) b.classList.toggle("on", b.dataset.density === d);
+  for (const b of Array.from(/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#density button")))) b.classList.toggle("on", b.dataset.density === d);
 }
 function applyNav(mode) {
   mode = mode === "collapsed" ? "collapsed" : "expanded";
@@ -112,7 +113,7 @@ $("#appear-btn").onclick = (e) => { e.stopPropagation(); const pop = $("#appear-
 $("#help-pop").onclick = (e) => { const t = e.target.closest("button")?.dataset.tab; if (t) go(t); };
 $("#btn-assistant").onclick = () => go("assistant");
 document.addEventListener("click", (e) => {
-  if (!e.target.closest("#help-pop, #appear-pop, #btn-help, #appear-btn")) closePops();
+  if (!/** @type {Element} */ (e.target).closest("#help-pop, #appear-pop, #btn-help, #appear-btn")) closePops();
 });
 // Small counters on the sidebar: requests in flight, errors in the last hour.
 function navBadges() {
@@ -139,7 +140,9 @@ function intro(key, ...content) {
   d.addEventListener("toggle", () => { store.set(`intro.${key}`, d.open ? "open" : "closed"); d.querySelector("summary .grow").textContent = d.open ? "click to hide" : "click to show"; });
   return d;
 }
+/** @param {string} tab @param {any} [label] @param {string | null} [section] */
 const goto = (tab, label, section = null) => h("a", { href: `#${tab}${section ? ":" + section : ""}`, class: "golink", onclick: (e) => { e.preventDefault(); go(tab, section); } }, label || PAGES[tab]?.[0] || tab);
+/** @param {string} tab @param {string | null} [section] */
 function go(tab, section = null) {
   if (tab === "overview" && section && HOME_PANES.some(([id]) => id === section)) { state.tab = "overview"; state.homePane = section; store.set("home.pane", section); state.section = null; }
   else { state.tab = TAB_ALIAS[tab] || tab; state.section = section; }
@@ -280,7 +283,7 @@ function routeTester(placeholder = "claude-fable-5-1-max") {
       if (!r.ok) return out.replaceChildren(h("ul", { class: "steps-list" }, suffix, h("li", { class: "err" }, r.error), h("li", {}, "Fix: add a route whose match covers this name, for example ", h("code", {}, (r.requested?.base || model).split("-")[0] + "-*"), ".")));
       const sentModel = r.body?.model;
       out.replaceChildren(h("ul", { class: "steps-list" }, suffix, h("li", {}, "Matched route ", h("code", {}, r.route), " (first match from the top)"), h("li", {}, "Goes to upstream ", h("b", {}, r.upstream), " at ", h("code", {}, r.url)), h("li", {}, "Model name the upstream receives: ", h("code", {}, sentModel)), h("li", {}, r.changes?.length ? `${r.changes.length} rule change(s) would apply: ${r.changes.join("; ")}` : "No rule changes for this minimal request.")), ...(state.dirty ? [h("p", { class: "warn small" }, "You have unsaved edits. The tester uses the last saved routes; press Save changes first to test the new ones.")] : []));
-    } catch (e) { out.replaceChildren(h("span", { class: "err" }, e.message)); }
+    } catch (/** @type {any} */ e) { out.replaceChildren(h("span", { class: "err" }, e.message)); }
   };
   inp.onkeydown = (e) => { if (e.key === "Enter") run(); };
   return h("div", { class: "tester" }, h("div", { class: "row", style: "margin:0 0 8px" }, h("label", { class: "grow" }, "model name the agent asks for ", inp), h("button", { class: "primary", onclick: run }, "Test")), out);
@@ -315,8 +318,8 @@ const views = {
 // ---------------------------------------------------------------------------------------------------
 // Memory hub helpers. Memory and archive content is user data: it is always placed as text nodes, never as HTML.
 // ---------------------------------------------------------------------------------------------------
-const memAgo = (ts) => { if (!ts) return "–"; const d = new Date(ts); if (isNaN(d)) return String(ts); const ms = Date.now() - d.getTime(); if (ms < 60000) return "just now"; if (ms < 3600000) return `${Math.max(1, Math.round(ms / 60000))} min ago`; if (ms < 86400000) return `${(ms / 3600000).toFixed(1)} h ago`; if (ms < 7 * 86400000) return `${Math.round(ms / 86400000)} d ago`; return d.toLocaleDateString(); };
-const memWhen = (ts) => { if (!ts) return "–"; const d = new Date(ts); return isNaN(d) ? String(ts) : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); };
+const memAgo = (ts) => { if (!ts) return "–"; const d = new Date(ts); if (isNaN(/** @type {any} */ (d))) return String(ts); const ms = Date.now() - d.getTime(); if (ms < 60000) return "just now"; if (ms < 3600000) return `${Math.max(1, Math.round(ms / 60000))} min ago`; if (ms < 86400000) return `${(ms / 3600000).toFixed(1)} h ago`; if (ms < 7 * 86400000) return `${Math.round(ms / 86400000)} d ago`; return d.toLocaleDateString(); };
+const memWhen = (ts) => { if (!ts) return "–"; const d = new Date(ts); return isNaN(/** @type {any} */ (d)) ? String(ts) : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }); };
 const memBytes = (n) => (n == null ? "–" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} MB` : `${(n / 1073741824).toFixed(2)} GB`);
 const memPrefix = () => state.config?.memory?.commands?.prefix || "@mem";
 // GET /memory/status, cached for five seconds so the Home card and the hub tabs do not hammer it on re-renders.
@@ -390,7 +393,7 @@ function memJobPanel(job, onDone) {
   // not as a green 100% bar: the bar keeps the real percent it died at and the reason is shown in red.
   const refusedJob = (j) => j.status === "done" && !engineJob && j.result && typeof j.result === "object" && j.result.ok === false;
   let stopping = false;
-  const stop = async () => { stopping = true; draw(shown); try { const r = await api(`/memory/jobs/${encodeURIComponent(job.id)}/stop`, { method: "POST" }); if (!r?.stopped) { stopping = false; toast("It had ended already"); } } catch (e) { stopping = false; draw(shown); toast(e.message, "err"); } };
+  const stop = async () => { stopping = true; draw(shown); try { const r = await api(`/memory/jobs/${encodeURIComponent(job.id)}/stop`, { method: "POST" }); if (!r?.stopped) { stopping = false; toast("It had ended already"); } } catch (/** @type {any} */ e) { stopping = false; draw(shown); toast(e.message, "err"); } };
   let shown = job;
   const draw = (j) => {
     shown = j;
@@ -411,7 +414,7 @@ function memJobPanel(job, onDone) {
   if (job.status === "running") {
     const tick = async () => {
       if (!box.isConnected) return;
-      let j; try { j = await api(`/memory/jobs/${encodeURIComponent(job.id)}`); } catch (e) { box.append(h("div", { class: "err small" }, `Lost the job: ${e.message}`)); return; }
+      let j; try { j = await api(`/memory/jobs/${encodeURIComponent(job.id)}`); } catch (/** @type {any} */ e) { box.append(h("div", { class: "err small" }, `Lost the job: ${e.message}`)); return; }
       draw(j);
       if (j.status === "running") setTimeout(tick, 1000); else { state.memStatus = null; const refused = refusedJob(j); toast(j.status === "done" ? (refused ? `${titleFor(j.kind)} refused: ${j.result?.reason || ""}` : engineJob ? "Memory engine ready" : `${titleFor(j.kind)}: done`) : j.stopped ? `${titleFor(j.kind)}: stopped` : `${titleFor(j.kind)} failed: ${j.error || ""}`, (j.status === "done" && !refused) || j.stopped ? "ok" : "err"); onDone?.(j); }
     };
@@ -444,10 +447,10 @@ function memBackupsPanel({ compact = false } = {}) {
   const load = () => api("/memory/backups").then((b) => {
     const list = Array.isArray(b.backups) ? b.backups : [];
     const canRun = !!b.folder && b.destinationExists !== false;
-    const runBtn = h("button", { class: compact ? "sm" : "", disabled: !canRun || b.running ? "" : null, title: canRun ? "Take a consistent copy of the memory folder now (SQLite online backup, gzipped, with checksums)" : "Set a destination folder under Settings → Backups first", onclick: async () => { runBtn.disabled = true; runBtn.textContent = "backing up…"; try { const m = await api("/memory/backup", { method: "POST", body: {} }); toast(`Backup written · ${memBytes(m?.bytes)}`); } catch (e) { toast(e.message, "err"); } load(); } }, b.running ? "backing up…" : "Back up now");
+    const runBtn = h("button", { class: compact ? "sm" : "", disabled: !canRun || b.running ? "" : null, title: canRun ? "Take a consistent copy of the memory folder now (SQLite online backup, gzipped, with checksums)" : "Set a destination folder under Settings → Backups first", onclick: async () => { runBtn.disabled = true; runBtn.textContent = "backing up…"; try { const m = await api("/memory/backup", { method: "POST", body: {} }); toast(`Backup written · ${memBytes(m?.bytes)}`); } catch (/** @type {any} */ e) { toast(e.message, "err"); } load(); } }, b.running ? "backing up…" : "Back up now");
     const restore = async (e) => {
       if (!confirm(`Restore the backup ${e.name} from ${memWhen(e.at)}?\n\nIts checksums are verified, then the live archive and Mnemosyne database are replaced by the backup's copies. The memory engine stops for a moment and starts again afterwards. Anything remembered since that backup is lost, and so are the chats made since. Chats deleted since come back; any of their Undo points you ticked away in a Space's Clean up are gone, so those chats cannot fork or rewind at those turns.`)) return;
-      try { const r = await api("/memory/restore", { method: "POST", body: { dir: e.dir } }); toast(Array.isArray(r?.restored) ? `Restored ${r.restored.length} file${r.restored.length === 1 ? "" : "s"}` : "Backup restored"); state.memStatus = null; render(); } catch (err) { toast(err.message, "err"); }
+      try { const r = await api("/memory/restore", { method: "POST", body: { dir: e.dir } }); toast(Array.isArray(r?.restored) ? `Restored ${r.restored.length} file${r.restored.length === 1 ? "" : "s"}` : "Backup restored"); state.memStatus = null; render(); } catch (/** @type {any} */ err) { toast(err.message, "err"); }
     };
     const head = h("div", { class: "row", style: "margin:0 0 6px;align-items:center;gap:10px" },
       h("span", { class: "small" }, b.last ? h("span", {}, "Last backup ", h("b", {}, memAgo(b.last.at)), ` · ${memBytes(b.last.bytes)} · ${fmt.n(b.count)} kept`) : h("span", { class: "muted" }, !b.folder ? "No destination folder yet." : b.destinationExists === false ? "The destination folder does not exist yet." : "No backup taken yet.")),
@@ -474,7 +477,7 @@ function memImportPanel() {
   Promise.all([api("/memory/sources"), memStatus()]).then(([src, st]) => {
     if (src.error) return box.replaceChildren(h("p", { class: "err small" }, src.error));
     for (const j of (st.jobs || []).filter((j) => j.status === "running" && /^import-/.test(j.kind || ""))) jobs.append(memJobPanel(j, () => { state.memStatus = null; }));
-    const start = async (body, label) => { try { const { job } = await api("/memory/import", { method: "POST", body: { ...body, learn: learnCb.checked } }); jobs.append(memJobPanel(job, () => { state.memStatus = null; })); toast(label); } catch (e) { toast(e.message, "err"); } };
+    const start = async (body, label) => { try { const { job } = await api("/memory/import", { method: "POST", body: { ...body, learn: learnCb.checked } }); jobs.append(memJobPanel(job, () => { state.memStatus = null; })); toast(label); } catch (/** @type {any} */ e) { toast(e.message, "err"); } };
     const cc = src.claudeCode || {}, hz = src.hermes || {}; const cands = Array.isArray(hz.candidates) ? hz.candidates : [];
     const source = (name, pill, what, ...rest) => h("div", { class: "mem-source" }, h("div", { class: "mem-source-main" }, h("div", { class: "row", style: "margin:0;align-items:center;gap:8px" }, h("b", {}, name), pill), h("div", { class: "muted small" }, what), ...rest.slice(0, -1)), h("div", { class: "mem-source-act" }, rest[rest.length - 1]));
     const found = (ok, label = "found") => (ok ? h("span", { class: "pill ok" }, label) : h("span", { class: "pill" }, "not found"));
@@ -501,7 +504,7 @@ function memImportPanel() {
 function memBackfillControl(st) {
   const jobs = h("div", {});
   for (const j of (st?.jobs || []).filter((j) => j.status === "running" && j.kind === "learn-backfill")) jobs.append(memJobPanel(j, () => { state.memStatus = null; }));
-  const btn = h("button", { disabled: jobs.childElementCount ? "" : null, onclick: async () => { btn.disabled = true; try { const { job } = await api("/memory/backfill", { method: "POST", body: { limit: 200 } }); jobs.append(memJobPanel(job, () => { btn.disabled = false; state.memStatus = null; })); toast("Learning from archived sessions…"); } catch (e) { btn.disabled = false; toast(e.message, "err"); } } }, "Learn from imported sessions now");
+  const btn = h("button", { disabled: jobs.childElementCount ? "" : null, onclick: async () => { btn.disabled = true; try { const { job } = await api("/memory/backfill", { method: "POST", body: { limit: 200 } }); jobs.append(memJobPanel(job, () => { btn.disabled = false; state.memStatus = null; })); toast("Learning from archived sessions…"); } catch (/** @type {any} */ e) { btn.disabled = false; toast(e.message, "err"); } } }, "Learn from imported sessions now");
   return h("div", {}, h("div", { class: "row", style: "margin:12px 0 0;align-items:center;gap:10px" }, btn, h("span", { class: "muted small" }, "Titles, end states and learned facts for archived sessions that were never learned from, newest first, 200 per run. Uses the cheap model; its calls appear in Usage.")), jobs);
 }
 // Recall results as rows: kind, date, text, score, session link, Forget.
@@ -509,7 +512,7 @@ function memResultsTable(results) {
   const canForget = (m) => m.id != null && !/^(chain|canon):/.test(String(m.id));
   return h("div", { class: "table-wrap" }, h("table", { class: "small" }, h("thead", {}, h("tr", {}, ...["kind", "when", "memory", "score", "session", ""].map((t) => h("th", {}, t)))), h("tbody", {}, ...results.map((m) => {
     const tr = h("tr", {}, h("td", {}, memKindPill(m.kind)), h("td", { class: "muted small", style: "white-space:nowrap" }, m.when || "–"), h("td", { class: "mem-text" }, String(m.text ?? "")), h("td", { class: "num", title: "relevance, 0 to 1" }, m.score != null ? Number(m.score).toFixed(2) : "–"), h("td", {}, m.chainId ? memSessionLink(m.chainId) : h("span", { class: "muted" }, "–")),
-      h("td", { class: "acts" }, canForget(m) ? h("button", { class: "sm ghost danger", title: `Forget ${m.id}`, onclick: async (e) => { if (!confirm("Forget this memory? It is removed from the engine; a learned item is dismissed instead.")) return; e.target.disabled = true; try { const r = await api("/memory/forget", { method: "POST", body: { id: m.id } }); if (r && r.ok === false) throw new Error(r.error || "could not forget"); tr.remove(); toast("Forgotten"); } catch (err) { e.target.disabled = false; toast(err.message, "err"); } } }, "Forget") : null));
+      h("td", { class: "acts" }, canForget(m) ? h("button", { class: "sm ghost danger", title: `Forget ${m.id}`, onclick: async (e) => { if (!confirm("Forget this memory? It is removed from the engine; a learned item is dismissed instead.")) return; e.target.disabled = true; try { const r = await api("/memory/forget", { method: "POST", body: { id: m.id } }); if (r && r.ok === false) throw new Error(r.error || "could not forget"); tr.remove(); toast("Forgotten"); } catch (/** @type {any} */ err) { e.target.disabled = false; toast(err.message, "err"); } } }, "Forget") : null));
     return tr;
   }))));
 }
@@ -518,7 +521,7 @@ function memResultsTable(results) {
 function memSummary(v) {
   if (v == null) return h("p", { class: "muted small" }, "No details were returned.");
   if (typeof v !== "object") return h("p", { class: "small" }, String(v));
-  const rows = [], lists = [];
+  const rows = /** @type {[string, string][]} */ ([]), lists = /** @type {[string, string[]][]} */ ([]);
   for (const [k, val] of Object.entries(v)) {
     if (val == null || ["string", "number", "boolean"].includes(typeof val)) rows.push([k, String(val)]);
     else if (Array.isArray(val) && val.every((x) => typeof x !== "object")) { if (val.length) lists.push([k, val.map(String)]); else rows.push([k, "none"]); }
@@ -533,6 +536,7 @@ function memSummary(v) {
 // "What the model knew" on a request record: counts and ids from rec.memory plus the memory: change notes.
 // Docs → Commands: rendered from /api/commands so the words match THIS configuration (a custom
 // memory prefix), unlike the generated docs/COMMANDS.md which can only know the defaults.
+/** @param {any} wanted @param {HTMLElement | null} [toc] */
 function commandsDoc(wanted, toc = null) {
   const box = h("div", { class: "doc commands-doc" }, h("span", { class: "muted small" }, "loading…"));
   const WHERE = { api: ["API-model chats", "a chat whose route points at a provider (Anthropic, OpenAI, a compatible server)"], agent: ["agent chats", "a chat whose route points at a coding agent through Filament's bridge"] };
@@ -573,7 +577,7 @@ function memKnewCard(d) {
     m.ids?.length ? (() => { // resolve the ids to their text on demand, exactly like the Activity tab does
       const list = h("ul", { class: "small mem-itemlist", style: "display:none" });
       const btn = h("button", { class: "sm ghost", title: "Fetch the items themselves from the archive (the record only keeps ids)", onclick: async () => {
-        if (list.style.display === "none") { list.style.display = ""; if (!list.childElementCount) { list.append(h("li", { class: "muted small" }, "resolving…")); try { const { items } = await api("/memory/injection-items", { method: "POST", body: { ids: m.ids } }); list.replaceChildren(...items.map((it) => h("li", {}, memKindPill(it.kind), " ", it.text ? h("span", {}, String(it.text).slice(0, 240)) : h("span", { class: "muted" }, `(${it.id})`), it.chainId ? h("span", {}, " · from ", memSessionLink(it.chainId)) : null))); } catch (e) { list.replaceChildren(h("li", { class: "err small" }, e.message)); } } }
+        if (list.style.display === "none") { list.style.display = ""; if (!list.childElementCount) { list.append(h("li", { class: "muted small" }, "resolving…")); try { const { items } = await api("/memory/injection-items", { method: "POST", body: { ids: m.ids } }); list.replaceChildren(...items.map((it) => h("li", {}, memKindPill(it.kind), " ", it.text ? h("span", {}, String(it.text).slice(0, 240)) : h("span", { class: "muted" }, `(${it.id})`), it.chainId ? h("span", {}, " · from ", memSessionLink(it.chainId)) : null))); } catch (/** @type {any} */ e) { list.replaceChildren(h("li", { class: "err small" }, e.message)); } } }
         else list.style.display = "none";
       } }, `what were these ${m.ids.length} item${m.ids.length === 1 ? "" : "s"}?`);
       return h("div", { style: "margin:6px 0 0" }, btn, list);
@@ -696,6 +700,7 @@ function liveTree(active, { fold = true } = {}) {
   for (const r of rows) if (!r.parentId || !ids.has(r.parentId)) walk(r, 0);
   return out;
 }
+/** @param {any} r @param {{ depth?: number, call?: any }} [o] */
 function liveRow(r, { depth = 0, call = null } = {}) {
   const indent = depth ? { style: `margin-left:${depth * 22}px` } : {};
   if (isTurnRow(r) && r.now) {
@@ -739,16 +744,16 @@ function stopLiveTicker() { if (liveTimer) { clearInterval(liveTimer); liveTimer
 // come for a while (`liveCells`; HarnessV4_Tasks U1): a stuck call and a working one read apart.
 function applyLiveToTable(live) {
   const byId = new Map((live.active || []).map((r) => [r.id, r]));
-  for (const tr of document.querySelectorAll("table.requests tr[data-id]")) {
+  for (const tr of Array.from(/** @type {NodeListOf<HTMLTableRowElement>} */ (document.querySelectorAll("table.requests tr[data-id]")))) {
     const r = byId.get(tr.dataset.id); if (!r) continue;
     const streaming = phaseOf(r) === "streaming";
     const cells = liveCells(r);
     tr.querySelector(".c-status")?.replaceChildren(...[statusPill(r), cells.quiet ? h("span", { class: "pill warn", title: QUIET_WORDS }, cells.quiet) : null, failoverPill(r), memPill(r), sourcePill(r), r.replayOf ? h("span", { class: "pill", title: `a replay of request ${r.replayOf}` }, "↻") : null, r.status === "pending" ? stopReqBtn(r.id) : null].filter(Boolean)); // replaceChildren prints null args as text; h() filters them
     const ttft = tr.querySelector(".c-ttft"); if (ttft) ttft.textContent = streaming ? fmt.ms(r.waitMs) : `waiting ${fmt.ms(r.elapsedMs)}`;
-    const tot = tr.querySelector(".c-total"); if (tot) { tot.textContent = fmt.ms(r.elapsedMs); tot.title = cells.lastByte; }
-    const out = tr.querySelector(".c-out"); if (out) { out.textContent = cells.out; out.title = cells.outTitle; }
+    const tot = /** @type {HTMLElement | null} */ (tr.querySelector(".c-total")); if (tot) { tot.textContent = fmt.ms(r.elapsedMs); tot.title = cells.lastByte; }
+    const out = /** @type {HTMLElement | null} */ (tr.querySelector(".c-out")); if (out) { out.textContent = cells.out; out.title = cells.outTitle; }
     const think = tr.querySelector(".c-think"); if (think) think.textContent = cells.think;
-    const tps = tr.querySelector(".c-tps"); if (tps) { tps.textContent = streaming ? `${r.liveTpsNow ?? 0} now` : "…"; tps.title = streaming ? `${r.liveTps ?? "–"} tok/s average since the first byte` : "no reply yet"; }
+    const tps = /** @type {HTMLElement | null} */ (tr.querySelector(".c-tps")); if (tps) { tps.textContent = streaming ? `${r.liveTpsNow ?? 0} now` : "…"; tps.title = streaming ? `${r.liveTps ?? "–"} tok/s average since the first byte` : "no reply yet"; }
   }
 }
 
@@ -1178,7 +1183,7 @@ function paletteCommands() {
     { id: "copy-url", label: "Copy base URL", hint: base ? `${base}/v1` : "", run: () => { if (base) void copySaid(`${base}/v1`, "base URL"); } },
     { id: "copy-key", label: "Copy inbound API key", hint: "Current key", run: () => { const k = state.keys?.[0]; if (k) void copySaid(k, "inbound key"); else toast(state.keysWhy || "No inbound key", "err"); } },
     { id: "last-error", label: "Open last failed request", hint: "Traffic drawer", run: () => { const r = state.requests.find((x) => x.status === "error"); if (r) openRequest(r.id); else toast("No failed requests in memory", "err"); } },
-    { id: "failover", label: "Toggle failover", hint: c?.rules?.resilience?.failover === true ? "currently on" : "currently off", run: async () => { try { const on = c?.rules?.resilience?.failover === true; await api("/failover", { method: "POST", body: { enabled: !on } }); toast(!on ? "Failover on" : "Failover off"); await loadAll({ force: true }); } catch (e) { toast(e.message, "err"); } } },
+    { id: "failover", label: "Toggle failover", hint: c?.rules?.resilience?.failover === true ? "currently on" : "currently off", run: async () => { try { const on = c?.rules?.resilience?.failover === true; await api("/failover", { method: "POST", body: { enabled: !on } }); toast(!on ? "Failover on" : "Failover off"); await loadAll({ force: true }); } catch (/** @type {any} */ e) { toast(e.message, "err"); } } },
     { id: "theme-dark", label: "Theme: Slate", hint: "Dark", run: () => applyTheme("dark") },
     { id: "theme-light", label: "Theme: Paper", hint: "Light", run: () => applyTheme("light") },
     { id: "theme-midnight", label: "Theme: Midnight", hint: "Cool dark", run: () => applyTheme("midnight") },
@@ -1191,7 +1196,7 @@ function paletteCommands() {
 }
 const { openPalette } = createPalette({ closePops, closePalette, commands: paletteCommands });
 document.addEventListener("keydown", (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(/** @type {HTMLElement} */ (e.target).tagName) || /** @type {HTMLElement} */ (e.target).isContentEditable;
   const pal = $("#palette"); const palOpen = pal && !pal.classList.contains("hidden");
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); palOpen ? closePalette() : openPalette(); return; }
   // The field being typed in keeps its edit on its `change`, which a press on Save fires by taking the focus: Ctrl+S
@@ -1261,7 +1266,7 @@ function render() {
   const moved = state._viewSig !== sig;
   state._viewSig = sig;
   try { view.replaceChildren(...(engineBar.shown() ? [engineBar.el] : []), ...(state.alerts?.length ? [alertsBanner()] : []), v ? v() : empty("Unknown page", state.tab)); }
-  catch (e) { console.error(e); view.replaceChildren(empty("This page failed to render", `${e.message} — reload the page; if it persists, report it with this message.`), h("pre", { class: "small" }, e.stack || "")); }
+  catch (/** @type {any} */ e) { console.error(e); view.replaceChildren(empty("This page failed to render", `${e.message} — reload the page; if it persists, report it with this message.`), h("pre", { class: "small" }, e.stack || "")); }
   if (moved) { view.classList.remove("enter"); void view.offsetWidth; view.classList.add("enter"); }
   const nid = navId(state.tab);
   for (const b of $("#tabs").querySelectorAll("button")) b.classList.toggle("active", b.dataset.nav === nid);
@@ -1296,7 +1301,7 @@ $("#tabs").onclick = (e) => { const t = e.target.closest("button")?.dataset.tab;
 window.addEventListener("hashchange", () => { const key = () => `${state.tab}:${state.homePane || ""}:${state.section || ""}:${state.memSel || ""}:${state.reqFilter?.tab || ""}`; const before = key(); if (applyHash() && key() !== before) render(); });
 
 $("#discard").onclick = () => { if (!state.dirty || !confirm("Throw away your unsaved edits?")) return; state.config = structuredClone(state.saved); markDirty(false); closeDrawer({ force: true }); toast("Unsaved edits discarded"); render(); configFollow.settled(); };
-$("#save").onclick = async () => { try { const r = await putConfig(state.config); state.config = r.config; state.saved = structuredClone(r.config); markDirty(false); closeDrawer(); const btn = $("#save"); btn.classList.add("ok"); btn.textContent = CHROME.saved; setTimeout(() => { btn.classList.remove("ok"); btn.textContent = CHROME.save; }, 900); toast(CHROME.saved); render(); } catch (e) { toast(e.message, "err"); } };
+$("#save").onclick = async () => { try { const r = await putConfig(state.config); state.config = r.config; state.saved = structuredClone(r.config); markDirty(false); closeDrawer(); const btn = $("#save"); btn.classList.add("ok"); btn.textContent = CHROME.saved; setTimeout(() => { btn.classList.remove("ok"); btn.textContent = CHROME.save; }, 900); toast(CHROME.saved); render(); } catch (/** @type {any} */ e) { toast(e.message, "err"); } };
 
 // Re-render at most every 1.5 s while traffic flows (a burst of events must not rebuild the page for each one), and
 // never while the user is typing into a field on the page.
@@ -1366,7 +1371,7 @@ function putConfig(body) {
       configFollow.loaded(r.version);
       state.unreadable = r.unreadable || [];
       return r;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       if (e.status === 409 && e.body?.stale) configFollow.refused(e.body);
       throw e;
     }

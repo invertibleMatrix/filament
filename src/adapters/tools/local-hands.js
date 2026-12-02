@@ -1,3 +1,4 @@
+// @ts-check
 // Filament's own hands: file and terminal services for an agent that delegates them (Qoder) when the
 // chat client has no matching tools of its own. Same machine, same user as the agent would use itself; the
 // upstream's permission policy decides what is allowed. Output is capped and truncated from the start, as the
@@ -21,7 +22,7 @@ export class LocalHands {
     let text;
     try {
       text = await readFile(path, "utf8");
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       throw Object.assign(new Error(`cannot read ${path}: ${e.code || e.message}`), { code: -32002 });
     }
     // Split on "\n" ONLY, so each line keeps its own trailing "\r" and the join reproduces the file's real line
@@ -43,7 +44,7 @@ export class LocalHands {
     try {
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, String(content ?? ""), "utf8");
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       throw Object.assign(new Error(`cannot write ${path}: ${e.code || e.message}`), { code: -32000 });
     }
     return null;
@@ -73,12 +74,14 @@ export class LocalHands {
   // same environment. The agent's own variables come over it, and replace their namesakes in any case (`withEnv`): on
   // Windows `PATH` and `Path` are one name. Filament's own for the command (`given`: a worker's worktree and the
   // developer's folder, for one in its own worktree) come last, apart from what the agent sent.
+  /** @returns {Promise<void>} */
   runTerminal({ command, args = [], env = [], cwd = null, outputByteLimit = null }, term, { env: given = null } = /** @type {{ env?: Record<string, string> | null }} */ ({})) {
     const line = String(command ?? "");
     const argv = (Array.isArray(args) ? args : []).map(String);
     const limit = Number(outputByteLimit) > 0 ? Number(outputByteLimit) : 1_000_000;
     const vars = Object.fromEntries((Array.isArray(env) ? env : []).filter((e) => e?.name).map((e) => [e.name, String(e.value ?? "")]));
     const envObj = withEnv(withEnv(safeEnv(), vars), given);
+    /** @type {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, import("node:stream").Readable>} */
     let child;
     try {
       const how = argv.length
@@ -96,10 +99,10 @@ export class LocalHands {
         });
       } else {
         const started = startCommand(this.shell, line, { cwd: cwd || process.cwd(), env: envObj });
-        child = started.proc;
+        child = /** @type {typeof child} */ (started.proc);
         term.stop = started.stop;
       }
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       term.output = `Filament: could not start the command: ${e.message}`;
       term.exit = { exitCode: 1, signal: null };
       return Promise.resolve();

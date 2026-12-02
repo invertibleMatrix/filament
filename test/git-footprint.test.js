@@ -445,7 +445,7 @@ describe("the archive's and the registry's reads", () => {
     const now = Date.parse("2026-11-03T12:00:00.000Z");
     const day = 24 * 60 * 60 * 1000;
     /** @param {any} backups */
-    const held = (backups) => new BackupManager({ getConfig: () => ({ backups }), now: () => now }).heldSince();
+    const held = (backups) => new BackupManager(/** @type {any} */ ({ getConfig: () => ({ backups }), now: () => now })).heldSince();
     assert.equal(held({ enabled: false, folder }), Date.parse("2026-10-20T03:00:00.000Z"), "the oldest backup kept");
     assert.equal(held({ enabled: true, folder, keep: 30 }), now - 30 * day, "daily backups kept 30 days hold a month, listed or not");
     assert.equal(held({ enabled: true, folder: join(dir, "away"), keep: 7 }), now - 7 * day, "a destination that does not read still holds what it keeps");

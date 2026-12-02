@@ -1,3 +1,4 @@
+// @ts-check
 // A session's own settings, read from and written to its settings document (services/session-settings.js), one
 // store for every client (HarnessV3 Step 1): an outside client's chain and a harness chain
 // resolve the same three layers, so a command typed in any chat, the dashboard and the facade all change the same
@@ -15,7 +16,10 @@ import { applyPatch, chainBeneath, flatten, globalLayer, resolveChainSettings, r
  */
 export class SessionPolicies {
   constructor({ archive, archiveWhy, config, now }) {
-    Object.assign(this, { archive, archiveWhy, config, now });
+    this.archive = archive;
+    this.archiveWhy = archiveWhy;
+    this.config = config;
+    this.now = now;
   }
 
   /**

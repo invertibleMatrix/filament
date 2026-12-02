@@ -1,3 +1,4 @@
+// @ts-check
 // Qoder cloud provider: talk to Qoder's chat service directly with your Qoder account (device login) or a
 // personal access token, the way Qoder's own CLI does. Wire protocol reconstructed from the Qoder CLI as
 // implemented by 9router: PKCE device login, "cosy" request signing, an obfuscated JSON body, and an SSE
@@ -15,6 +16,7 @@ import { LINE_MAX, createLineReader } from "../../core/lines.js";
 import { INCOMPLETE_STREAM } from "../../core/wire/errors.js";
 // The old src/qoder.js path exported the catalogue; it lives in core now and stays reachable from here.
 export { QODER_MODELS } from "../../core/catalogues.js";
+/** `fetch`, or the provider's (fetch.js `providerFetch`). @typedef {(url: string | URL, init?: RequestInit) => Promise<Response>} FetchImpl */
 
 export const QODER = {
   openApi: "https://openapi.qoder.sh",
@@ -157,6 +159,7 @@ export const QODER_ATTACH = {
 const uploadCache = new Map(); // sha256 of the bytes -> hosted url (an image pasted once is uploaded once per process)
 
 // Upload one image to Qoder's image service; resolves to the hosted URL Qoder's models can fetch.
+/** @param {{ buffer: Buffer, mediaType: string, creds: any, fetchImpl?: FetchImpl, signal?: AbortSignal | null }} o */
 export async function uploadImage({ buffer, mediaType, creds, fetchImpl = fetch, signal }) {
   const requestId = randomUUID();
   const url = `${chatBase(creds)}${QODER_ATTACH.uploadPath}?request_id=${requestId}`;
@@ -236,6 +239,10 @@ const dataUri = (u) => /^data:([^;]+);base64,(.+)$/s.exec(String(u || ""));
 const b64Bytes = (b64) => Math.floor((String(b64 || "").replace(/\s/g, "").length * 3) / 4);
 // Make every attachment in an OpenAI-shaped body deliverable to Qoder: inline images are uploaded and replaced by
 // hosted URLs (kept inline when the upload fails and they are small); text files are inlined; other files are named.
+/**
+ * @param {any} body @param {any} creds
+ * @param {{ fetchImpl?: FetchImpl, signal?: AbortSignal | null, log?: (level: string, msg: string) => void }} [o]
+ */
 export async function prepareAttachments(body, creds, { fetchImpl = fetch, signal, log = () => {} } = {}) {
   const notes = [];
   let uploaded = 0,
@@ -281,7 +288,7 @@ export async function prepareAttachments(body, creds, { fetchImpl = fetch, signa
       uploadCache.set(key, hosted);
       uploaded++;
       return { type: "image_url", image_url: { url: hosted } };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       log("warn", `qoder image upload failed: ${e.message}`);
       if (bytes <= QODER_ATTACH.inlineCapBytes) {
         kept++;
@@ -457,6 +464,7 @@ export function parseExpiry(at, inSec) {
   if (typeof inSec === "number" && inSec >= 0) return Date.now() + inSec * 1000;
   return Date.now() + 30 * 86400_000;
 }
+/** @param {string} token @param {string | FetchImpl} [fetchImplOrRegion] @param {FetchImpl | null} [maybeFetch] */
 export async function fetchUserInfo(token, fetchImplOrRegion = fetch, maybeFetch = null) {
   // fetchUserInfo(token, region) and fetchUserInfo(token, fetchImpl) both stay valid (older callers, tests)
   const region = typeof fetchImplOrRegion === "string" ? fetchImplOrRegion : "";
@@ -482,6 +490,7 @@ export async function fetchUserInfo(token, fetchImplOrRegion = fetch, maybeFetch
     return {};
   }
 }
+/** @param {string} pat @param {string | FetchImpl} [fetchImplOrRegion] @param {FetchImpl | null} [maybeFetch] */
 export async function exchangePersonalToken(pat, fetchImplOrRegion = fetch, maybeFetch = null) {
   const region = typeof fetchImplOrRegion === "string" ? fetchImplOrRegion : "";
   const fetchImpl = typeof fetchImplOrRegion === "string" ? maybeFetch || fetch : fetchImplOrRegion;
@@ -515,6 +524,7 @@ export async function exchangePersonalToken(pat, fetchImplOrRegion = fetch, mayb
     email: info.email || "",
   };
 }
+/** @param {string} token @param {string | FetchImpl} [fetchImplOrRegion] @param {FetchImpl | null} [maybeFetch] */
 export async function fetchQuota(token, fetchImplOrRegion = fetch, maybeFetch = null) {
   const region = typeof fetchImplOrRegion === "string" ? fetchImplOrRegion : "";
   const fetchImpl = typeof fetchImplOrRegion === "string" ? maybeFetch || fetch : fetchImplOrRegion;
@@ -550,6 +560,7 @@ export async function fetchQuota(token, fetchImplOrRegion = fetch, maybeFetch = 
 // A personal token in `apiKey` is exchanged (and cached) on demand.
 // ---------------------------------------------------------------------------------------------------
 const patCache = new Map(); // pat -> creds
+/** @param {any} upstream @param {FetchImpl} [fetchImpl] */
 export async function resolveCredentials(upstream, fetchImpl = fetch) {
   const q = upstream.qoder || {};
   if (q.accessToken && q.userId)
@@ -580,6 +591,7 @@ export const chatBase = (creds) => {
 // Model list (signed GET). Cached per user for an hour.
 // ---------------------------------------------------------------------------------------------------
 const modelCache = new Map();
+/** @param {any} upstream @param {{ force?: boolean, fetchImpl?: FetchImpl }} [o] */
 export async function listModels(upstream, { force = false, fetchImpl = fetch } = {}) {
   const creds = await resolveCredentials(upstream, fetchImpl);
   const key = creds.userId || creds.accessToken;
@@ -880,7 +892,7 @@ export function unwrapStream(upstreamBody, { model }) {
           }
           if (sent > had) return; // the next pull reads on
         }
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         try {
           emit(chunk(JSON.stringify({ error: { message: e.message, type: "api_error" } })));
           emit("data: [DONE]\n\n");
@@ -980,6 +992,7 @@ export async function chat({
 // The Qoder cloud as a destination (core/ports.js `Destination`): the signed, obfuscated chat call behind `open`,
 // the account's model list, and the connection test the dashboard shows.
 // ---------------------------------------------------------------------------------------------------
+/** @param {any} u @param {{ fetchImpl?: FetchImpl }} [o] */
 export async function testQoder(u, { fetchImpl = fetch } = {}) {
   const t0 = performance.now();
   try {
@@ -1002,7 +1015,7 @@ export async function testQoder(u, { fetchImpl = fetch } = {}) {
       expiresAt: creds.expiresAt || null,
       quota,
     };
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     return { ok: false, status: 0, ms: Math.round(performance.now() - t0), error: e.message };
   }
 }

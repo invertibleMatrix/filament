@@ -1,3 +1,4 @@
+// @ts-check
 // The memory engine: Mnemosyne running as a child process of Filament (sidecar/mnemosyne_sidecar.py), spoken to
 // over newline-delimited JSON on stdin/stdout. No network, no MCP. This module owns the process: lazy start,
 // health (`hello`), one outstanding request set, restart with backoff after a crash, `degraded` after three failures
@@ -144,6 +145,12 @@ export class MemoryEngine {
   // trace: the request's memory trace, looked up per call (the memory service keeps it in an AsyncLocalStorage);
   // handed in like `onOp` so the engine records its calls there without importing the service.
   // pingMs/stallMs: the watch over an engine with calls in flight (PING_MS, STALL_MS; tests give shorter ones).
+  /**
+   * @param {{ command?: string, args?: string[], env?: Record<string, string>, cwd?: string, memoryFolder?: string,
+   *   log?: (level: string, msg: string) => void, spawnImpl?: typeof spawn, backoffMs?: number[], writeConfig?: boolean,
+   *   trace?: () => { engineCall: (op: string, ms: number, ok: boolean, extra?: any) => void } | null | undefined,
+   *   pingMs?: number, stallMs?: number }} [o]
+   */
   constructor({
     command,
     args = [],
@@ -158,20 +165,18 @@ export class MemoryEngine {
     pingMs = PING_MS,
     stallMs = STALL_MS,
   } = {}) {
-    Object.assign(this, {
-      command,
-      args,
-      env,
-      cwd,
-      memoryFolder,
-      log,
-      spawnImpl,
-      backoffMs,
-      writeConfig,
-      trace,
-      pingMs,
-      stallMs,
-    });
+    this.command = /** @type {string} */ (command);
+    this.args = args;
+    this.env = env;
+    this.cwd = cwd;
+    this.memoryFolder = memoryFolder;
+    this.log = log;
+    this.spawnImpl = spawnImpl;
+    this.backoffMs = backoffMs;
+    this.writeConfig = writeConfig;
+    this.trace = trace;
+    this.pingMs = pingMs;
+    this.stallMs = stallMs;
     this.child = null;
     this.state = "stopped";
     this.pending = new Map();
@@ -193,6 +198,10 @@ export class MemoryEngine {
      */
     this.stalled = null;
     this.stalls = 0;
+    /** Engine lifecycle as durable operations (the memory service's hook, `#op`). @type {((title: string, opts?: any) => void) | null} */
+    this.onOp = null;
+    /** Each engine call as a durable operation (the memory service's hook, `#callOp`). @type {((title: string, opts?: any) => void) | null} */
+    this.onCallOp = null;
   }
   /** The stalls in a row, each within `STALL_RUN_SPAN` stall-times of the one before, and when the last came. */
   #stallRun = 0;
@@ -271,7 +280,7 @@ export class MemoryEngine {
     if (this.writeConfig && this.memoryFolder) {
       try {
         writeMnemosyneConfig(this.memoryFolder, this.env);
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         this.log("warn", `memory: could not write config.yaml: ${e.message}`);
       }
     }
@@ -288,7 +297,7 @@ export class MemoryEngine {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
       });
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.#failed(`spawn failed: ${e.message}`);
       throw e;
     }
@@ -354,7 +363,7 @@ export class MemoryEngine {
         },
       );
       return hello;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       // Stopped on purpose while it said hello — its replacement, its removal, a restart —: no failure of the engine's,
       // and none is counted or said (the hunt of 10-28: every replacement at start logged "hello failed" as one).
       if (e?.stopped) throw Object.assign(new Error("memory engine stopped before it was ready"), { stopped: true });
@@ -455,7 +464,7 @@ export class MemoryEngine {
     this.log("warn", `memory engine: ${p ? `its answer to ${p.op}` : "an answer"} was ${words}: dropped unread`);
     if (!p) return;
     this.pending.delete(id);
-    const e = new Error(`the memory engine answered ${p.op} with ${words}: Filament dropped the answer unread`);
+    const e = /** @type {Error & { kind?: string }} */ (new Error(`the memory engine answered ${p.op} with ${words}: Filament dropped the answer unread`));
     e.kind = "mnemosyne";
     p.reject(e);
   }
@@ -481,7 +490,7 @@ export class MemoryEngine {
     this.pending.delete(msg.id);
     if (msg.ok) p.resolve(msg.result);
     else {
-      const e = new Error(msg.error || "engine error");
+      const e = /** @type {Error & { kind?: string }} */ (new Error(msg.error || "engine error"));
       e.kind = msg.kind || "mnemosyne";
       p.reject(e);
     }
@@ -608,7 +617,7 @@ export class MemoryEngine {
       });
       this.#callOp(op, true, performance.now() - t, cold, r);
       return r;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       tr?.engineCall(op, performance.now() - t, false, {
         error: String(e?.message || e).slice(0, 160),
         started: cold || undefined,
@@ -622,6 +631,7 @@ export class MemoryEngine {
   // The request trace already records these per request; this is the durable copy that outlives it — including the
   // calls no request is tracing. `op` is a fixed enum (remember, recall, stats...), so it is content-free by
   // construction; `rows` is a count. Never the arguments or the result, because those are memories.
+  /** @param {string} op @param {boolean} ok @param {number} ms @param {boolean} cold @param {any} r @param {any} [err] */
   #callOp(op, ok, ms, cold, r, err = null) {
     try {
       this.onCallOp?.(`engine ${op} ${ok ? "ok" : "failed"}`, {
@@ -735,6 +745,10 @@ export class MemoryEngine {
   async helloInfo() {
     return this.ensure();
   }
+  /**
+   * @param {string} query
+   * @param {{ topK?: number, temporalWeight?: number, source?: string | null, fromDate?: string | null, toDate?: string | null, hydrate?: boolean }} [o]
+   */
   async recall(query, { topK = 8, temporalWeight = 0, source, fromDate, toDate, hydrate = true } = {}) {
     return this.call("recall", {
       query,
@@ -755,6 +769,10 @@ export class MemoryEngine {
   async dense(text, { topK = 8, minSim = 0, strict = false } = {}) {
     return this.call("dense", { text, top_k: topK, min_sim: minSim, ...(strict ? { strict: true } : {}) });
   }
+  /**
+   * @param {{ content?: string, source?: string, importance?: number, scope?: string, veracity?: string, memoryType?: string | null,
+   *   metadata?: any, pin?: boolean, dedupe?: boolean, extractEntities?: boolean, valid?: boolean }} [o]
+   */
   async remember({
     content,
     source = "filament",
@@ -787,6 +805,7 @@ export class MemoryEngine {
   async get(id) {
     return this.call("get", { id });
   }
+  /** @param {string} id @param {{ content?: string, importance?: number }} [o] */
   async update(id, { content, importance } = {}) {
     return this.call("update", { id, content, importance });
   }
@@ -815,6 +834,7 @@ export class MemoryEngine {
   async pin(id, on = true) {
     return this.call("pin", { id, on });
   }
+  /** @param {{ owner?: string, category?: string }} [o] */
   async canonical({ owner = "user", category } = {}) {
     return this.call("canonical_list", { owner, category });
   }
@@ -827,6 +847,7 @@ export class MemoryEngine {
   async stats() {
     return this.call("stats", {});
   }
+  /** @param {{ action?: string, limit?: number, minScore?: number, ids?: string[], dryRun?: boolean }} [o] */
   async hygiene({ action = "audit", limit = 200, minScore = 0.3, ids, dryRun = false } = {}) {
     return action === "audit"
       ? this.call("hygiene_audit", { limit, min_score: minScore })

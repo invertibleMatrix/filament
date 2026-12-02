@@ -1,3 +1,4 @@
+// @ts-check
 // Puts the Python engine for Mnemosyne under <dataDir>/memory-engine with no prerequisites on the machine, from the bundle
 // that comes with Filament and from nothing else: offline, the engine exactly as it was built and proved for this
 // release. It is never updated — a new engine comes with a new Filament, whose bundle replaces it — so no install can
@@ -172,6 +173,10 @@ export function engineState(dataDir) {
 
 // The environment Filament gives the sidecar (docs/memory-architecture.md §4). process.env is not included; the
 // caller merges. `engine` is the engine dir or an engineState(); the fastembed cache lives inside it.
+/**
+ * @param {{ memoryFolder?: string, base?: string, apiKey?: string, model?: string, llmEnabled?: boolean, embeddings?: boolean,
+ *   bank?: string, engine?: string | { dir?: string, embeddingModel?: string } | null, dataDir?: string, session?: string }} [o]
+ */
 export function sidecarEnv({
   memoryFolder,
   base,
@@ -298,7 +303,7 @@ export async function bundleDamage(b, { signal, step = "check" } = {}) {
     let got;
     try {
       got = await sha256Of(file);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return `${rel} can't be read (${e.code || e.message})`;
     }
     if (got !== sum) return `${rel} differs from its manifest`;
@@ -320,15 +325,15 @@ const uvOffline = (c) => (c.bundle ? { UV_OFFLINE: "1" } : {});
 
 // ---- errors: every failure names its step and carries the last lines of output (never the environment) ----
 function stepError(step, message, tail = []) {
-  const e = new Error(
+  const e = /** @type {Error & { step?: string, output?: string[] }} */ (new Error(
     `memory engine ${step}: ${message}${tail.length ? "\n" + tail.slice(-30).join("\n") : ""}`,
-  );
+  ));
   e.step = step;
   e.output = tail.slice(-30);
   return e;
 }
 function abortError(step) {
-  const e = new Error(`memory engine install aborted during ${step}`);
+  const e = /** @type {Error & { step?: string, aborted?: boolean }} */ (new Error(`memory engine install aborted during ${step}`));
   e.name = "AbortError";
   e.step = step;
   e.aborted = true;
@@ -370,6 +375,10 @@ function makeCtx({ dataDir, onProgress, signal, spawnImpl, fetchImpl, log }) {
 // or build isn't a failure, its lines say how it goes, and the person stops it (HarnessV3-FailurePoints FP-D3).
 // Resolves with the output on exit code 0; otherwise rejects with an error naming the step and quoting the last 30
 // lines.
+/**
+ * @param {any} c @param {string} step @param {string} file @param {string[]} args
+ * @param {{ env?: Record<string, string>, cwd?: string, onLine?: (line: string, name: string) => void }} [o]
+ */
 function runChild(c, step, file, args, { env = {}, cwd, onLine } = {}) {
   return new Promise((resolve, reject) => {
     if (c.signal?.aborted) return reject(abortError(step));
@@ -414,7 +423,7 @@ function runChild(c, step, file, args, { env = {}, cwd, onLine } = {}) {
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       });
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return settle(reject, stepError(step, `could not start ${basename(file)} (${e.code || e.message})`));
     }
     c.signal?.addEventListener("abort", onAbort, { once: true });
@@ -484,7 +493,7 @@ async function download(c, step, url, file) {
         });
       }
     }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+    await /** @type {Promise<void>} */ (new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve()))));
   } catch (e) {
     out.destroy();
     throw wrap(e);
@@ -501,7 +510,7 @@ async function download(c, step, url, file) {
     if (expected && expected.toLowerCase() !== hash.digest("hex"))
       throw stepError(step, `sha256 mismatch for ${basename(url)}`);
     c.report(step, "progress", expected ? "checksum verified" : "no checksum published; continuing");
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     if (e.step) throw e;
     if (c.signal?.aborted) throw abortError(step);
     c.report(step, "progress", "checksum not available; continuing");
@@ -559,7 +568,7 @@ async function uvVersion(c, uv, { soft = false } = {}) {
   try {
     const r = await c.run("uv", uv, ["--version"]);
     return /uv\s+(\S+)/.exec(r.stdout)?.[1] || r.stdout.trim().split(/\s+/)[1] || "?";
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     if (soft && !e.aborted) return "";
     throw e;
   }
@@ -852,6 +861,8 @@ async function runSteps(c, { spec, embeddings, saved }) {
  * Install the engine from this machine's bundle under `bundle` (`bundleRoot()`), offline: the only install Filament
  * makes. Without a bundle that serves the engine this Filament pins (`version`), refused before anything is touched,
  * saying why; a damaged one stops at the damage. It never downloads. Returns engineState(dataDir).
+ * @param {{ dataDir?: string, bundle?: string, version?: string, commits?: Readonly<Record<string, string>>,
+ *   onProgress?: (ev: any) => void, signal?: AbortSignal, spawnImpl?: typeof spawn }} [o]
  */
 export async function installEngine({
   dataDir,
@@ -881,6 +892,8 @@ const noFetch = () => Promise.reject(new Error("an install from the bundle never
  * and its dependencies as they resolve today, the model from the Hub. What a bundle is built from
  * (scripts/build-memory-bundle.mjs) and nothing else: Filament itself installs from the bundle alone. Returns
  * engineState(dataDir).
+ * @param {{ dataDir?: string, version?: string, commits?: Readonly<Record<string, string>>, onProgress?: (ev: any) => void,
+ *   signal?: AbortSignal, fetchImpl?: typeof fetch, spawnImpl?: typeof spawn }} [o]
  */
 export async function downloadEngine({
   dataDir,
@@ -910,7 +923,7 @@ export async function uninstallEngine(dataDir) {
     try {
       await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
       return { ok: true, removed: existed, dir };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       if (i >= 5 || !["EBUSY", "EPERM", "ENOTEMPTY", "EACCES"].includes(e.code))
         throw new Error(
           `could not remove ${dir} (${e.code || e.message}); stop the memory engine and try again`,

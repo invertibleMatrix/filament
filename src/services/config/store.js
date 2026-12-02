@@ -1,3 +1,4 @@
+// @ts-check
 // Config persistence, defaults, validation, and the live store the running app reads through.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, copyFileSync } from "node:fs";
 import { join, isAbsolute, resolve } from "node:path";
@@ -494,7 +495,7 @@ export function loadConfig(dataDir, { agents = [] } = {}) {
   const text = readFileSync(file, "utf8");
   try {
     raw = JSON.parse(text);
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     const backup = `${file}.broken-${new Date().toISOString().replace(/[:.]/g, "-")}`;
     try {
       copyFileSync(file, backup);

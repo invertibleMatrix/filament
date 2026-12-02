@@ -1,3 +1,4 @@
+// @ts-check
 // OpenAI Responses API (`POST /v1/responses`) on top of Filament's Chat Completions pipeline.
 //
 // A Responses request becomes a Chat Completions request, which then goes through routing, rules, translation and the
@@ -13,6 +14,7 @@ const rid = (prefix) => `${prefix}_${randomBytes(12).toString("hex")}`;
 export const newResponseId = (now = Date.now) =>
   `resp_${now().toString(36)}${randomBytes(6).toString("hex")}`;
 
+/** @param {string} message @param {string | null} [param] */
 const invalid = (message, param = null) =>
   Object.assign(new Error(message), { status: 400, param, code: "invalid_request" });
 
@@ -319,13 +321,13 @@ export function responseSkeleton(src, { id, created, model }) {
     created_at: created,
     status: "in_progress",
     background: false,
-    error: null,
+    error: /** @type {{ code: string, message: string | null } | null} */ (null),
     incomplete_details: null,
     instructions: src.instructions ?? null,
     max_output_tokens: src.max_output_tokens ?? null,
     max_tool_calls: null,
     model: model || src.model,
-    output: [],
+    output: /** @type {any[]} */ ([]),
     parallel_tool_calls: src.parallel_tool_calls ?? true,
     previous_response_id: src.previous_response_id ?? null,
     prompt_cache_key: src.prompt_cache_key ?? null,
@@ -340,7 +342,7 @@ export function responseSkeleton(src, { id, created, model }) {
     top_logprobs: 0,
     top_p: src.top_p ?? 1,
     truncation: src.truncation ?? "disabled",
-    usage: null,
+    usage: /** @type {ReturnType<typeof usageToResponses>} */ (null),
     user: null,
     metadata: src.metadata ?? {},
   };
@@ -426,7 +428,7 @@ export function chatToResponse(completion, src, { id, created }) {
 /** @param {any} src @param {{ id?: string, created?: number, model?: string, onOver?: (over: import("../lines.js").Over) => void }} [o] */
 export function createChatToResponsesStream(src, { id, created, model, onOver = () => {} } = {}) {
   const resp = responseSkeleton(src, { id, created, model: model || src.model });
-  const state = { status: "in_progress", error: null, usage: null, finish: null, events: 0 };
+  const state = { status: "in_progress", error: /** @type {string | null} */ (null), usage: null, finish: null, events: 0 };
   let out = "",
     seq = 0,
     started = false,
@@ -644,7 +646,7 @@ const responsesPart = (p) => {
 
 // Chat Completions request -> Responses request
 export function chatToResponsesRequest(chat) {
-  const out = { model: chat.model, input: [], store: false };
+  const out = { model: chat.model, input: /** @type {any[]} */ ([]), store: false };
   const sys = [];
   for (const m of chat.messages || []) {
     if (m.role === "system" || m.role === "developer") {
@@ -741,7 +743,7 @@ export function responseToChat(resp, { model, now = Date.now } = {}) {
         type: resp?.error?.code || "server_error",
       },
     };
-  const msg = { role: "assistant", content: null };
+  const msg = { role: "assistant", content: /** @type {string | null} */ (null) };
   const texts = [],
     reasons = [],
     calls = [];

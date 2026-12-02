@@ -1,3 +1,4 @@
+// @ts-check
 // One-way import of provider connections from a local 9router install (its SQLite database), so a user can
 // switch to Filament without re-entering keys or logging in again. Read-only; nothing in 9router is modified.
 import { existsSync } from "node:fs";
@@ -35,7 +36,7 @@ export async function read9routerConnections(dbPath = nineRouterDbPath()) {
       connections: rows.map((r) => {
         let data = {};
         try {
-          data = JSON.parse(r.data || "{}");
+          data = JSON.parse(/** @type {string} */ (r.data || "{}"));
         } catch {}
         return {
           id: r.id,

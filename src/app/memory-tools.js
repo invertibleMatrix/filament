@@ -1,3 +1,4 @@
+// @ts-check
 // Memory as a tool the model can call (docs/memory-architecture.md §7).
 //
 // Filament appends its `filament_memory_*` tools (`MEMORY_TOOL_NAMES`) to a request. When the upstream reply calls them, Filament executes
@@ -330,7 +331,7 @@ export async function executeMemoryTool(scope, name, input = {}, tally = {}) {
       // its tools' answers (agent/turn.js), a part at a time within the reply's room.
       const key = scope.chain ? `chain:${scope.chain}` : null;
       return cap(recall(scope.archive || null, scope.conversation || null, a, { results: scope.results ?? null, key }), 60000);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return JSON.stringify({ error: e.message.slice(0, 300) });
     }
   }
@@ -432,7 +433,7 @@ async function memoryCall(scope, name, a, tally) {
     if (op === "confirm") return JSON.stringify(await scope.confirm(String(a.id || "")));
     if (op === "forget") return JSON.stringify(await scope.forget(String(a.id || ""), { reason: a.reason == null ? null : String(a.reason) }));
     return JSON.stringify({ error: `unknown memory tool ${name}` });
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     return JSON.stringify({ error: e.message.slice(0, 300) });
   }
 }
@@ -567,7 +568,9 @@ export async function callAgentMemoryTool(memory, name, args, { cwd = "", upstre
 // Parsing replies (JSON) into a generic assistant turn
 // ---------------------------------------------------------------------------------------------------
 // generic: { blocks: [{type:"text",text}|{type:"thinking",thinking,signature}|{type:"redacted_thinking",data}|{type:"tool_use",id,name,input}], stopReason, usage, id, model, reasoning }
+/** @typedef {{ blocks: any[], stopReason: string | null, usage: any, id: string | null, model: string | null, reasoning: string }} GenericReply */
 export function parseReply(fmt, json) {
+  /** @type {GenericReply} */
   const g = {
     blocks: [],
     stopReason: null,
@@ -772,6 +775,10 @@ export function totalUsageOf(fmt, usages) {
 
 // Append the assistant turn and the memory tool results to the outbound body in the client's format.
 // `sameFormat` says whether thinking blocks can be passed back verbatim (Anthropic to Anthropic).
+/**
+ * @param {{ format: string, body: any, responsesBody?: any, passthrough?: boolean, generic: any, results: any[], sameFormat?: boolean,
+ *   responseId?: string | null }} a
+ */
 export function appendFollowUp({
   format,
   body,
@@ -865,13 +872,22 @@ export function appendFollowUp({
 // reply and says whether a follow-up is needed; nextResponse() prepares for the follow-up's stream; finish() returns
 // the terminal events to send when rounds happened. Its events are read as core/wire/sse.js `createSseEventReader`
 // reads them: one with a line past what Filament reads of one is dropped from what it forwards, `onOver` told.
+/**
+ * A reply as the stream reads it: its generic turn, with its blocks by index, and whether it said words, its end, an error.
+ * @typedef {GenericReply & { byIndex: Map<any, any>, toolIdx: Map<any, any>, saidText: boolean, ended: boolean, failed: boolean }} StreamReply
+ */
 /** @param {string} fmt @param {{ onOver?: (over: import("../core/lines.js").Over) => void }} [o] */
 export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
   /** The frames the push under way forwarded as they came, with their parse (core/wire/sse.js `Parsed`). @type {[string, any][]} */
   let parsed = [];
+  /**
+   * @type {{ rounds: number, generic: StreamReply, sawOurs: boolean, sawOthers: boolean, usages: any[], clientBlocks: number, seq: number,
+   *   firstDone: boolean, held: any[], messageStopHeld: any, doneHeld: boolean, finalIds: any[], stopReason: string | null,
+   *   model: string | null, responseId: string | null, visibleItems: any[], createdSeen: boolean, textSent: boolean, priorItems?: any[] }}
+   */
   const st = {
     rounds: 0,
-    generic: null,
+    generic: /** @type {any} */ (null),
     sawOurs: false,
     sawOthers: false,
     usages: [],
@@ -890,6 +906,7 @@ export function createMemoryToolStream(fmt, { onOver = () => {} } = {}) {
     // An earlier round sent words: a later round's first goes on after a paragraph's break.
     textSent: false,
   };
+  /** @type {() => StreamReply} */
   const newGeneric = () => ({
     blocks: [],
     stopReason: null,

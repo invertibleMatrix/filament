@@ -1,3 +1,4 @@
+// @ts-check
 // The archive: Filament's own byte-exact record of what happened. One SQLite file (node:sqlite, WAL) holding
 // projects → chains (conversations) → turns (one user message, the work it caused, the final answer). Every message
 // is stored once by content hash, AES-256-GCM encrypted at rest when a key is given. A plaintext FTS5 copy of user
@@ -464,7 +465,7 @@ export class Archive {
   // layer holds (an MCP server's, HarnessV4_Settings_Plan HS-D8) — Filament's secret key, so they are sealed whether
   // or not the bodies are; `key` when not given. `index: false` skips the FTS copy (privacy.searchIndex).
   // `now` is injectable so tests get deterministic timestamps.
-  /** @param {{ file?: string, key?: Buffer | null, secretKey?: Buffer | null, caps?: Record<string, number>, now?: () => number, index?: boolean, upgrades?: readonly UpgradeStep[] }} [o] */
+  /** @param {{ file?: string, key?: Buffer | null, secretKey?: Buffer | null, caps?: Record<string, number>, now?: () => number, index?: boolean, blockKeyOf?: ((message: any) => string) | null, upgrades?: readonly UpgradeStep[] }} [o] */
   // `blockKeyOf`: memory's key of a message, which its blocks are kept under (brain.js `messageHash`) — a fork copies
   // the blocks of the messages it copies by it; without it a fork copies none. `upgrades`: the steps an older file
   // takes (UPGRADES; a test's own).
@@ -1327,6 +1328,7 @@ export class Archive {
       /**
        * Memories a session's agent looked up again (its search answered them): each one's latest showing in that session
        * counts as a use. → the refs credited, each once; one never shown there is not. @param {string} chainId @param {string[]} refs
+       * @param {string | null} [kind]
        */
       creditShownIn: (chainId, refs, kind = null) => this.#injCreditShownIn(chainId, refs, kind),
       /**
@@ -1597,7 +1599,7 @@ export class Archive {
   // caller's to mint. → the new chain row, or { error }.
   /**
    * @param {string} chainId
-   * @param {{ atTurn: number, key?: string, title?: string | null }} opts
+   * @param {{ atTurn: number, key?: string, title?: string | null, turns?: number[] | null, unmark?: string | null }} opts
    * @returns {any}
    */
   forkChain(chainId, { atTurn, key, title = null, turns: turnList = null, unmark = null }) {
@@ -1733,7 +1735,7 @@ export class Archive {
       /** Memory's key of a copied message, null where its body is not whole. @param {string} h */
       const keyOf = (h) => {
         const m = this.getMessage(h);
-        return m && !m.truncated ? this.blockKeyOf(m.message) : null;
+        return m && !m.truncated ? /** @type {(message: any) => string} */ (this.blockKeyOf)(m.message) : null;
       };
       const base = (/** @type {any} */ b) => String(b.hash).split("#")[0];
       /** Each copied person message's key, and when the newest copied turn that sent it ended (0 where none did). */
@@ -2948,6 +2950,7 @@ export class Archive {
   // `nth` is the 1-based occurrence of the hash among user messages when the block was created, so a later
   // duplicate of the same text does not get an older twin's block (that would change already-sent history).
   blocksFor(chainId) {
+    /** @type {Record<string, { text: string, nth: number, kind: string }>} */
     const out = {};
     for (const r of this.#q("SELECT hash, block, nth, kind FROM blocks WHERE chain_id = ?").all(
       String(chainId),
@@ -2986,7 +2989,7 @@ export class Archive {
   /**
    * The pin identity of an archived turn (D3), the one answer beginTurn, turnForUser and alignment share: its
    * `meta.key` stamp, written when the turn opened. "" for a turn without one, which matches no person message.
-   * @param {{ id: number, user_hash?: string | null, meta?: Record<string, any> | null }} turn
+   * @param {{ id?: number, user_hash?: string | null, meta?: Record<string, any> | null }} turn
    */
   pinOfTurn(turn) {
     return turn?.meta?.key ? String(turn.meta.key) : "";
@@ -3008,7 +3011,13 @@ export class Archive {
   // thread's brief (core/threads.js), the starter's agent's words posted by Filament (`meta.brief`): none of the
   // person's to quote (`personTurns`), and drawn as a brief wherever it stands in its chat. `by`: who began the turn where
   // it is not the person (core/turn-by.js, `meta.by`): none of theirs to quote, and kept by a try going on in its row.
-  beginTurn(chainId, { requestId = null, model = null, upstream = null, client = null, window = null, format = null, engine = null, userMessage, command = false, startedAt = null, own = null, running = false, alongside = false, joinsRunning = false, send = null, apart = null, brief = false, by = null } = {}) {
+  /**
+   * @param {string} chainId
+   * @param {{ requestId?: string | null, model?: string | null, upstream?: string | null, client?: string | null, window?: string | null,
+   *   format?: string | null, engine?: any, userMessage: any, command?: boolean, startedAt?: number | null, own?: any, running?: boolean,
+   *   alongside?: boolean, joinsRunning?: boolean, send?: string | null, apart?: string | null, brief?: boolean, by?: string | null }} o
+   */
+  beginTurn(chainId, { requestId = null, model = null, upstream = null, client = null, window = null, format = null, engine = null, userMessage, command = false, startedAt = null, own = null, running = false, alongside = false, joinsRunning = false, send = null, apart = null, brief = false, by = null } = /** @type {any} */ ({})) {
     if (userMessage === undefined) throw new Error("Archive: beginTurn needs a userMessage");
     return this.#tx(() => {
       const t = this.now();
@@ -3329,7 +3338,8 @@ export class Archive {
   }
   // The final assistant message closes the turn: final_hash, ended_at, output_chars (given, else the text length), the
   // answer's text in the search index (replacing an earlier one if a turn is finished twice) and chains.turns = finished turns.
-  finishTurn(turnId, { finalMessage, requestId = null, outputChars = null } = {}) {
+  /** @param {number} turnId @param {{ finalMessage: any, requestId?: string | null, outputChars?: number | null }} o */
+  finishTurn(turnId, { finalMessage, requestId = null, outputChars = null } = /** @type {any} */ ({})) {
     return this.#tx(() => {
       const row = this.#q("SELECT id, chain_id, n, request_ids_json, ended_at FROM turns WHERE id = ?").get(
         turnId,
@@ -3950,7 +3960,7 @@ export class Archive {
       const back = attached?.text ? this.putMessage("system", { role: "system", content: String(attached.text) }) : null;
       const files = listOf(attached?.files);
       const said = back
-        ? { ...(detail || {}), attached: { hash: back.hash, shown: files.filter((f) => f.shown).length, named: files.filter((f) => !f.shown).length, plan: !!attached.plan, ...(attached.graph ? { graph: true } : {}), tokens: Number(attached.tokens) || 0 } }
+        ? { ...(detail || {}), attached: { hash: back.hash, shown: files.filter((f) => f.shown).length, named: files.filter((f) => !f.shown).length, plan: !!attached?.plan, ...(attached?.graph ? { graph: true } : {}), tokens: Number(attached?.tokens) || 0 } }
         : detail;
       const id = this.#nextCompactionId();
       this.#q(
@@ -3985,7 +3995,7 @@ export class Archive {
       const { id } = this.addCompaction(chainId, { fromTurn, toTurn, summaryText: null, kind, window, method, detail });
       const at = this.now();
       let marked = 0;
-      for (const m of marks || turnIds.map((turnId) => ({ turnId, shape }))) {
+      for (const m of marks || turnIds.map((turnId) => (/** @type {{ turnId: number, shape: string, cutAfter?: string }} */ ({ turnId, shape })))) {
         const was = parseJson(this.#q("SELECT meta_json FROM turns WHERE id = ?").get(m.turnId)?.meta_json, null)?.compacted;
         // One mark deep: only the newest compaction is undone, so what lies under the one it covers is never asked for.
         const { under: _deeper, ...under } = was && typeof was === "object" ? was : {};
@@ -4086,6 +4096,7 @@ export class Archive {
         }
       : null;
   }
+  /** @param {string} hash @param {{ summaryText: string, tokens?: number | null, model?: string | null }} o */
   trimSlicePut(hash, { summaryText, tokens = null, model = null }) {
     if (!hash || !summaryText) return null;
     return this.#tx(() => {
@@ -4102,7 +4113,7 @@ export class Archive {
       ).run(
         h,
         m.hash,
-        Number.isFinite(tokens) ? tokens | 0 : estTokens(text.length),
+        Number.isFinite(tokens) ? /** @type {number} */ (tokens) | 0 : estTokens(text.length),
         text.length,
         model ? String(model).slice(0, 120) : null,
         this.now(),
@@ -4418,6 +4429,10 @@ export class Archive {
   // a turn of another machine's agents' chat (`agentsChat`), theirs, never the person's (the remote-agents plan's fc-word).
   // `texts`: each row has the indexed text whole too (`text`), which recall quotes a sentence of (said.js).
   // → [{ chainId, turnId, n, role, snippet, at, projectId, title, hash, score, text? }]
+  /**
+   * @param {string} query
+   * @param {{ project?: string | null, limit?: number, notChainId?: string | null, distinct?: boolean, kinds?: readonly string[] | null, apartToo?: boolean, texts?: boolean }} [o]
+   */
   searchInputs(query, { project = null, limit = 20, notChainId = null, distinct = false, kinds = null, apartToo = true, texts = false } = {}) {
     const q = String(query ?? "").trim();
     if (!q) return [];
@@ -4532,6 +4547,11 @@ export class Archive {
   // the older a turn, the less it bears on where the session stands).
   // `standIn` gives the chat and summary views a turn's line in place of its own words, where the caller has one for it
   // (recall's list: a turn the model's provider refused, whose words sent again are refused again — the hunt of 11-08).
+  /**
+   * @param {string} chainId
+   * @param {{ view?: string, budgetTokens?: number, fromTurn?: number | null, toTurn?: number | null, apartToo?: boolean,
+   *   words?: ((message: any) => { said: string, rode: string, notices: string[] }) | null, newestFirst?: boolean, standIn?: ((t: any) => string | null | undefined) | null }} [o]
+   */
   render(chainId, { view = "chat", budgetTokens = 4000, fromTurn = null, toTurn = null, apartToo = true, words = null, newestFirst = false, standIn = null } = {}) {
     const chain = this.getChain(chainId);
     if (!chain) return null;
@@ -4783,6 +4803,11 @@ export class Archive {
 
   // ---- learned items ---------------------------------------------------------------------------------------------
   // Same project + kind + normalised text (case, whitespace, trailing punctuation) is one item → { id, deduped }.
+  /**
+   * @param {{ projectId?: string | null, chainId?: string | null, turnId?: number | null, kind: string, text: string, status?: string, importance?: number,
+   *   memoryId?: string | null, origin?: string | null, slot?: { slot: string, value?: string | null, multi?: boolean } | null, finder?: any,
+   *   quoted?: { quote: string, turn?: number | null, by?: string | null } | null }} o
+   */
   #itemAdd({
     projectId = null,
     chainId = null,
@@ -4796,7 +4821,7 @@ export class Archive {
     slot = null,
     finder = null,
     quoted = null,
-  } = {}) {
+  } = /** @type {any} */ ({})) {
     if (!kind || !text) throw new Error("Archive: items.add needs kind and text");
     if (!ITEM_STATUSES.includes(status)) throw new Error(`Archive: bad item status ${status}`);
     if (origin != null && !ITEM_ORIGINS.includes(origin)) throw new Error(`Archive: bad item origin ${origin}`);
@@ -4818,6 +4843,7 @@ export class Archive {
       return { id, deduped: false };
     });
   }
+  /** @param {{ projectId?: string | null, chainId?: string | null, status?: string, kind?: string, limit?: number }} [o] */
   #itemList({ projectId, chainId, status, kind, limit = 100 } = {}) {
     const where = [],
       args = [];
@@ -4890,6 +4916,7 @@ export class Archive {
   }
   // `run`: the curator's pass that made it (M4-1), so the pass can be undone. The claims feed gets its row in the same
   // transaction (M7-D32). Returns the event's id.
+  /** @param {number} itemId @param {string} action @param {{ by?: string | null, reason?: string | null, detail?: any, run?: number | null }} [o] */
   #itemEvent(itemId, action, { by = null, reason = null, detail = null, run = null } = {}) {
     return this.#tx(() => {
       const id = Number(
@@ -5006,6 +5033,7 @@ export class Archive {
 
   // ---- injection log ---------------------------------------------------------------------------------------------
   // What was injected for a request (ids only, never content); `used` stays null until markUsed decides.
+  /** @param {{ requestId?: string | null, chainId?: string | null, turnId?: number | null, kind?: string | null, ids?: readonly (string | number)[], tokens?: number }} [o] */
   #injAdd({ requestId, chainId = null, turnId = null, kind, ids = [], tokens = 0 } = {}) {
     return this.#tx(() => {
       const list = (ids || []).map(String);
@@ -5028,6 +5056,7 @@ export class Archive {
   // verdict never takes it back. `judged`: the ids the reply could be judged against, where not all were (a request
   // that went on with its failed try's showings, whose texts it lacks for some): the others keep no verdict, and a
   // showing that holds none of them keeps its own.
+  /** @param {readonly (string | number)[] | null} [usedIds] @param {readonly (string | number)[] | null} [judged] */
   #injMarkUsed(requestId, used, usedIds = null, judged = null) {
     return this.#tx(() => {
       const all = used == null ? [] : this.#q("SELECT j.injection_id AS inj, j.memory_id AS id, j.used AS used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.request_id = ?").all(requestId);
@@ -5243,7 +5272,7 @@ export class Archive {
   async backupTo(file) {
     mkdirSync(dirname(file), { recursive: true });
     if (typeof sqlite.backup === "function") await sqlite.backup(this.db, file);
-    else if (typeof this.db.backup === "function") await this.db.backup(file);
+    else if (typeof (/** @type {any} */ (this.db)).backup === "function") await (/** @type {any} */ (this.db)).backup(file);
     else {
       rmSync(file, { force: true });
       this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);

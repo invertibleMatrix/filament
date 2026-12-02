@@ -1,3 +1,4 @@
+// @ts-check
 // MemoryService: the one object the server talks to for long-term memory (docs/memory-architecture.md).
 //
 // It owns the memory folder (archive.db, mnemosyne/, memory.json), runs the Mnemosyne engine as a child process,
@@ -237,6 +238,13 @@ const ranOnWithAgent = (cfg, on) => {
   return isAgentUpstream(u) ? { ...on, upstream: String(upstream), agent: agentKey(u) } : on;
 };
 
+/**
+ * A background job the dashboard polls (`startJob`); `done` settles as it ends.
+ * @typedef {{ id: string, kind: string, status: string, startedAt: string, progress: any[], percent: number, message: string,
+ *   error: string | null, result: any, done: Promise<any>, endedAt?: string, refused?: boolean, reason?: string, stopped?: boolean,
+ *   stoppable?: boolean, auto?: boolean, source?: string }} MemoryJob
+ */
+
 export class MemoryService {
   /** What hears that the claims feed may have grown (M7-D35): each stream's "read again". @type {Set<() => void>} */
   #claimWatchers = new Set();
@@ -258,6 +266,34 @@ export class MemoryService {
   onEngine = null;
   /** Raises an alert in the console's banner and on the tray card: server.js hands in its own. @type {((kind: string, text: string, key: string) => void) | null} */
   onAlert = null;
+  /** The op log's recorders (services/oplog.js `wireMemoryOps`): an archive operation's. @type {((title: string, opts?: any) => void) | null} */
+  onArchiveOp = null;
+  /** The engine's lifecycle ops, forwarded to the engine start() builds. @type {((title: string, opts?: any) => void) | null} */
+  onEngineOp = null;
+  /** The engine's per-call ops, forwarded the same way. @type {((title: string, opts?: any) => void) | null} */
+  onEngineCallOp = null;
+  /** The brain's search ops, forwarded the same way. @type {((title: string, opts?: any) => void) | null} */
+  onSearchOp = null;
+  /** The learner's ops, forwarded the same way. @type {((title: string, opts?: any) => void) | null} */
+  onLearnerOp = null;
+  /** The curator's ops, forwarded the same way. @type {((title: string, opts?: any) => void) | null} */
+  onCuratorOp = null;
+  /** A job's start and end (`startJob`). @type {((job: any, phase: string, err?: any) => void) | null} */
+  onJobEvent = null;
+  /** @type {((t: { chainId: string, turnId: number }) => void) | null} */
+  onMessageSent = null;
+  /** @type {((t: { chainId: string, turnId: number, stopReason: string | null }) => void) | null} */
+  onTurnFinished = null;
+  /** @type {((ids: string[]) => void) | null} */
+  onSessionsDeleted = null;
+  /** @type {((chains: string[] | null) => void) | null} */
+  onListMoved = null;
+  /** @type {((chainId: string, turn: number | null, failed: boolean) => void) | null} */
+  onClientTurnEnded = null;
+  /** @type {((chainId: string, event: { type: string, archived?: boolean, unarchived?: boolean }) => void) | null} */
+  onSessionEvent = null;
+  /** @type {(() => ReadonlySet<string>) | null} */
+  agentSessionIds = null;
   /** Whether this process installs a missing engine by itself (AH-D2): armed once the server listens. */
   #autoArmed = false;
   /** Whether it tried in this run, or the person removed the engine: either way it waits for the next start. */
@@ -285,6 +321,11 @@ export class MemoryService {
   #cutAtStop = new Set();
   /** Whether Filament's stop has cut the turns still running (`cutAtStop`, `stopCut`). */
   #stopCut = false;
+  /**
+   * @param {{ getConfig: () => any, dataDir: string, log?: (level: string, msg: string) => void, selfBase?: () => string,
+   *   windowFor?: (model: string) => number | null, now?: () => number, sidecar?: any, records?: { byId: Map<string, any> } | null,
+   *   home?: string, repoState?: ((folder: string) => any) | null, mayAsk?: (folder: string) => boolean }} o
+   */
   constructor({
     getConfig,
     dataDir,
@@ -297,31 +338,29 @@ export class MemoryService {
     home = homedir(),
     repoState = null,
     mayAsk = () => true,
-  } = {}) {
+  } = /** @type {any} */ ({})) {
     // Where other coding agents keep their chats (the Import section reads under it).
     this.home = home;
     // The Mnemosyne client and installer (adapters/sidecar) come from the composition root: this service imports no adapter.
     if (!sidecar)
       throw new Error("MemoryService needs the sidecar (client and installer) from the composition root");
-    Object.assign(this, {
-      getConfig,
-      dataDir,
-      log,
-      // Where Filament reaches itself (services/config/store.js `selfAddress`): memory's own model calls and its engine's
-      // come back through it.
-      selfBase,
-      windowFor,
-      now,
-      sidecar,
-      // The request records store (services/records.js): the facts fold's lineage walk reads a record's ancestors
-      // from the ring (Facade D2).
-      records,
-      // Where a folder's repository stands (adapters/git/standing.js), for the briefing: this service imports no adapter.
-      repoState,
-      // Whether the disk may be asked of a folder a request names, as the folder rules say (the composition root's): a
-      // network share they keep out is never asked, and stands in its own project, as written.
-      mayAsk,
-    });
+    this.getConfig = getConfig;
+    this.dataDir = dataDir;
+    this.log = log;
+    // Where Filament reaches itself (services/config/store.js `selfAddress`): memory's own model calls and its engine's
+    // come back through it.
+    this.selfBase = selfBase;
+    this.windowFor = windowFor;
+    this.now = now;
+    this.sidecar = sidecar;
+    // The request records store (services/records.js): the facts fold's lineage walk reads a record's ancestors
+    // from the ring (Facade D2).
+    this.records = records;
+    // Where a folder's repository stands (adapters/git/standing.js), for the briefing: this service imports no adapter.
+    this.repoState = repoState;
+    // Whether the disk may be asked of a folder a request names, as the folder rules say (the composition root's): a
+    // network share they keep out is never asked, and stands in its own project, as written.
+    this.mayAsk = mayAsk;
     this.policies = new SessionPolicies({
       archive: () => this.archive,
       archiveWhy: () => this.archiveWhy(),
@@ -482,7 +521,7 @@ export class MemoryService {
    * where Node's fetch would end a wait past 300 s on its own. Background work names itself, so its slot comes after
    * the person's work.
    * @param {{ system: string, user: string, mdl: string, cap: number, purpose: string, chainId: string | null,
-   *   parentRequest: string | null, jobId: string | null, signal: AbortSignal | null, background: boolean }} a
+   *   parentRequest: string | null, jobId: string | null, signal: AbortSignal | null, background: boolean, effort?: string | null }} a
    * @returns {Promise<{ j: any, r: Response }>}
    */
   async #ask({ system, user, mdl, cap, purpose, chainId, parentRequest, jobId, signal, background, effort = null }) {
@@ -546,7 +585,7 @@ export class MemoryService {
     // goes on.
     const tried = RETRIED.has(purpose)
       ? await withRetries(once, { signal, onWait: (w) => w && this.log("info", `memory: the ${purpose} call: ${w.words}`) })
-      : { r: await once() };
+      : /** @type {{ r: Awaited<ReturnType<typeof once>>, tooLong?: string }} */ ({ r: await once() });
     if (!tried.r.ok) throw new Error(tried.tooLong ? `${tried.r.failed} (${tried.tooLong})` : tried.r.failed);
     return { j: tried.r.json, r: tried.r.r };
   }
@@ -623,7 +662,7 @@ export class MemoryService {
   /** The chain an MCP session already has (M7-D41), or null: none yet, or memory closed. @param {string} key */
   mcpChainOf(key) {
     const id = this.archive?.chainIdForKey(key);
-    return id ? this.archive.getChain(id) : null;
+    return id ? /** @type {Archive} */ (this.archive).getChain(id) : null;
   }
   /**
    * An MCP session its client ended (M7-D41): its chain says so, so its id stays ended after a restart. What it declared
@@ -631,7 +670,7 @@ export class MemoryService {
    */
   mcpEnd(key) {
     const chain = this.mcpChainOf(key);
-    if (chain) this.archive.mergeMeta(chain.id, { mcp: { ended: this.archive.now() } });
+    if (chain) /** @type {Archive} */ (this.archive).mergeMeta(chain.id, { mcp: { ended: /** @type {Archive} */ (this.archive).now() } });
   }
   folderPath() {
     const f = String(this.cfg().folder || "").trim();
@@ -667,7 +706,7 @@ export class MemoryService {
     this.folder = folder;
     try {
       mkdirSync(folder, { recursive: true });
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.archiveError = `cannot create the memory folder ${folder}: ${e.message}`;
       this.log("error", `memory: ${this.archiveError}`);
       return;
@@ -694,7 +733,7 @@ export class MemoryService {
         const up = this.archive.upgraded;
         if (up) this.log("info", `memory: the archive was upgraded from version ${up.from} to ${SCHEMA_VERSION}${up.copy ? `; the file as it was is kept at ${up.copy}` : ""}`);
       }
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("error", `memory: cannot open the archive: ${e.message}`);
       // Kept for the Memory page, which says it in the archive's own words or the key's (a refusal says how to start
       // over where Filament runs).
@@ -760,7 +799,7 @@ export class MemoryService {
     }
     this.brain = new MemoryBrain({
       store: this.store,
-      archive: this.archive,
+      archive,
       getConfig: () => this.cfg(),
       log: this.log,
       now: this.now,
@@ -769,7 +808,7 @@ export class MemoryService {
       // first request's chain agrees.
       chainFor: (sit, o) => this.chainFor(sit, o),
       observe: (e) => this.observe(e),
-      settingsOf: (chainId) => resolveChainSettings(this.archive, this.getConfig(), chainId),
+      settingsOf: (chainId) => resolveChainSettings(/** @type {Archive} */ (this.archive), this.getConfig(), chainId),
       chatModelOf: (chainId) => this.chatModelOf(chainId),
       // A request's record (M7-D20): the run a loop's tick belongs to, and the sub-agent that run is.
       runOf: (requestId) => (requestId ? this.records?.byId?.get(String(requestId)) || null : null),
@@ -782,7 +821,7 @@ export class MemoryService {
     this.brain.onOp = (title, opts) => this.onSearchOp?.(title, opts);
     if (on) {
       this.learner = new MemoryLearner({
-        archive: this.archive,
+        archive,
         brain: this.brain,
         callModel: (a) => this.callModel(a),
         model: (/** @type {string | null | undefined} */ chainId) => this.modelFor({ chainId }).model,
@@ -861,8 +900,8 @@ export class MemoryService {
     this.log(
       "info",
       on
-        ? `memory: on, folder ${folder}, archive ${this.archive.chainTotal()} sessions`
-        : `memory: off — recording only (the archive at ${folder}, ${this.archive.chainTotal()} sessions); nothing is recalled, learned or offered as a tool`,
+        ? `memory: on, folder ${folder}, archive ${/** @type {Archive} */ (this.archive).chainTotal()} sessions`
+        : `memory: off — recording only (the archive at ${folder}, ${/** @type {Archive} */ (this.archive).chainTotal()} sessions); nothing is recalled, learned or offered as a tool`,
     );
     // Memory on: armed, it installs a missing engine (AH-D2), or replaces one this release's bundle did not put in,
     // whether at the first start or switched on later.
@@ -966,7 +1005,7 @@ export class MemoryService {
   #writeManifest(folder, m) {
     try {
       writeFileSync(join(folder, "memory.json"), JSON.stringify({ ...m, version: 1 }, null, 2));
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log(
         "warn",
         `memory: could not write the memory folder's manifest (${join(folder, "memory.json")}): ${e.message}`,
@@ -998,8 +1037,8 @@ export class MemoryService {
     let head = chainId && this.archive ? this.archive.chainHead(String(chainId)) : null;
     // A sub-agent's chat (a sub-agent's sub-agent's too) stands on the chat that launched it.
     for (let up = 0; head?.kind === "subagent" && up < 8; up++) {
-      const parent = this.archive.parentIdOf(head.id);
-      const next = parent ? this.archive.chainHead(parent) : null;
+      const parent = /** @type {Archive} */ (this.archive).parentIdOf(head.id);
+      const next = parent ? /** @type {Archive} */ (this.archive).chainHead(parent) : null;
       if (!next) break;
       head = next;
     }
@@ -1008,7 +1047,7 @@ export class MemoryService {
       head = newest ? this.archive.chainHead(newest) : null;
     }
     const defaults = resolveSettings({ global: harnessGlobalLayer(cfg) }).effective;
-    const doc = (head && resolveChainSettings(this.archive, cfg, head.id)?.effective) || defaults;
+    const doc = (head && resolveChainSettings(/** @type {Archive} */ (this.archive), cfg, head.id)?.effective) || defaults;
     return chooseMemoryModel({
       set,
       compaction: String(doc?.context?.compaction?.model || ""),
@@ -1046,7 +1085,7 @@ export class MemoryService {
   #chatModelBase(chainId) {
     const head = this.archive?.chainHead(String(chainId)) || null;
     if (!head?.native) return String(head?.model || "");
-    const eff = resolveChainSettings(this.archive, this.getConfig(), head.id)?.effective;
+    const eff = resolveChainSettings(/** @type {Archive} */ (this.archive), this.getConfig(), head.id)?.effective;
     return String(eff?.model?.name || head.model || "").trim();
   }
   /** Why memory learns a chat with no model, in words. @param {string | null} [chainId] */
@@ -1083,10 +1122,10 @@ export class MemoryService {
     return withTrace(trace, () => {
       try {
         const sit = trace
-          ? trace.spanSync("situate", () => this.brain.situate(args), {
+          ? trace.spanSync("situate", () => /** @type {MemoryBrain} */ (this.brain).situate(args), {
               note: "who is talking, from where, which session",
             })
-          : this.brain.situate(args);
+          : /** @type {MemoryBrain} */ (this.brain).situate(args);
         if (!sit) return null;
         sit.trace = trace;
         // A chat Memory settings leave out (`sit.leftOut`) is loaded nothing into.
@@ -1100,14 +1139,14 @@ export class MemoryService {
             });
         }
         return sit;
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         this.log("warn", `memory: situate failed (${e.message.slice(0, 120)})`);
         failed?.(String(e?.message || e).slice(0, 120));
         try {
-          const sit = this.brain.missedSituation(args, String(e?.message || e).slice(0, 120));
+          const sit = /** @type {MemoryBrain} */ (this.brain).missedSituation(args, String(e?.message || e).slice(0, 120));
           if (sit) sit.trace = trace;
           return sit;
-        } catch (e2) {
+        } catch (/** @type {any} */ e2) {
           this.log("warn", `memory: the turn is not kept: the archive could not read its chat (${String(e2?.message || e2).slice(0, 120)})`);
           return null;
         }
@@ -1128,7 +1167,7 @@ export class MemoryService {
     if (!this.brain) return null;
     try {
       return this.brain.excludedWhy(args);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       const ref = chainRefOf(args?.headers || {});
       this.log("warn", `memory: why it leaves a request out could not be read (${String(e?.message || e).slice(0, 120)})${ref ? "; the chat it names is asked" : ""}`);
       return ref ? this.chatLeftOut(String(ref)) : unread;
@@ -1145,7 +1184,7 @@ export class MemoryService {
     if (!this.brain) return null;
     try {
       return this.brain.chatLeftOut(chainId, undefined, model);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: why it leaves a chat out could not be read (${String(e?.message || e).slice(0, 120)}); it is left out`);
       return "Memory settings could not be read";
     }
@@ -1168,7 +1207,7 @@ export class MemoryService {
     if (!this.brain) return null;
     try {
       return this.brain.subagentLeftOut(chainId, model);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: why it leaves a sub-agent out could not be read (${String(e?.message || e).slice(0, 120)})`);
       return "Memory settings could not be read";
     }
@@ -1182,7 +1221,7 @@ export class MemoryService {
     const head = this.archive?.chainHead(String(chainId)) || null;
     if (!head?.native) return String(head?.model || "");
     const cfg = this.getConfig();
-    const eff = resolveChainSettings(this.archive, cfg, head.id)?.effective;
+    const eff = resolveChainSettings(/** @type {Archive} */ (this.archive), cfg, head.id)?.effective;
     const name = String(eff?.model?.name || head.model || "").trim();
     return name ? turnModelName(cfg, eff, name) : "";
   }
@@ -1197,6 +1236,10 @@ export class MemoryService {
   // costs no model call, because the archive already stores them. `budgetTokens`: the upstream's budget for the seed;
   // without one (0), half of `window`, the window Filament knows for the agent's model (`seedBudgetOf`). The result says
   // the budget it used.
+  /**
+   * @param {{ format?: string, body?: any, responsesBody?: any, headers?: Record<string, any>, cwdHint?: string, acpCwd?: string,
+   *   model?: string, newestText?: string }} [req] @param {{ view?: string, budgetTokens?: number, window?: number }} [o]
+   */
   archivedTranscript(
     {
       format,
@@ -1263,7 +1306,7 @@ export class MemoryService {
         excludedInFlight: toTurn != null,
         budget,
       };
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: archived transcript failed (${e.message.slice(0, 120)})`);
       return null;
     }
@@ -1290,7 +1333,7 @@ export class MemoryService {
       try {
         // A client's own rewind (D11) is marked before anything else prepare does: before the new turn opens.
         if (!dryRun) this.alignHistory(sit);
-        const run = () => this.brain.prepare(sit, { requestId, upstream, captureOnly, dryRun, engine, waiting, opened });
+        const run = () => /** @type {MemoryBrain} */ (this.brain).prepare(sit, { requestId, upstream, captureOnly, dryRun, engine, waiting, opened });
         const out = tr
           ? await tr.span("prepare", run, {
               note: "everything memory does to the request before the upstream is called",
@@ -1314,7 +1357,7 @@ export class MemoryService {
             });
         }
         return out;
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         this.log(
           "warn",
           `memory: prepare failed (${e.message.slice(0, 160)}); the request goes on without memory`,
@@ -1331,8 +1374,8 @@ export class MemoryService {
           else {
             sit.missed = e.message.slice(0, 80);
             try {
-              return await this.brain.prepare(sit, { requestId, upstream, captureOnly, dryRun, engine, waiting, opened });
-            } catch (e2) {
+              return await /** @type {MemoryBrain} */ (this.brain).prepare(sit, { requestId, upstream, captureOnly, dryRun, engine, waiting, opened });
+            } catch (/** @type {any} */ e2) {
               unkept = String(e2?.message || e2).slice(0, 80);
             }
           }
@@ -1373,7 +1416,7 @@ export class MemoryService {
       this.archive.finishTurn(t.turnId, { finalMessage: { role: "assistant", content: [{ type: "text", text: String(answerText || "") }] }, requestId, outputChars: String(answerText || "").length });
       if (card) this.archive.mergeTurnMeta(t.turnId, { card });
       return t;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: a command's turn was not recorded (${e?.message || e})`);
       return null;
     }
@@ -1411,7 +1454,7 @@ export class MemoryService {
       // newest written is the newest that served; one that says the same is not written again.
       const ranOn = ranOnOf(rec, as);
       if (ranOn && root.memory?.chain) a.mergeMeta(String(root.memory.chain), { ranOn });
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `records: ${rec.id}'s facts were not written (${e?.message || e})`);
     }
   }
@@ -1440,7 +1483,7 @@ export class MemoryService {
     if (a && turnId != null && !cut)
       try {
         if (a.turnMeta(turnId)?.running != null) a.mergeTurnMeta(turnId, { running: undefined });
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         this.log("warn", `records: ${rec.id}'s turn still reads as running (${e?.message || e})`);
       }
     if (ran && endsClientTurn(rec) && ![...this.#turnsRunning.values()].some((r) => r.chain === ran.chain))
@@ -1486,7 +1529,7 @@ export class MemoryService {
     while (lineageParentOf(cur)) {
       if (seen.has(cur.id)) return null;
       seen.add(cur.id);
-      const parent = this.records?.byId?.get(lineageParentOf(cur));
+      const parent = this.records?.byId?.get(/** @type {string} */ (lineageParentOf(cur)));
       if (!parent) return null;
       cur = parent;
     }
@@ -1522,7 +1565,7 @@ export class MemoryService {
     tr?.setPhase("after");
     withTrace(tr, () => {
       const run = () => {
-        const compacted = this.brain.afterReply(args);
+        const compacted = /** @type {MemoryBrain} */ (this.brain).afterReply(args);
         // A session's turn finished (HarnessV3 Step 5 D7), whichever client ran it: the composition root hears it.
         if (args?.chainId && args.turnId && args.finalMessage) this.#turnFinished(args.chainId, args.turnId, args.stopReason ?? null);
         if (args?.chainId && this.learner) {
@@ -1569,7 +1612,7 @@ export class MemoryService {
   compacted(chainId, { door }) {
     const off = this.#learningOff(chainId);
     if (off) return off;
-    this.learner.learnChain(chainId, { reason: "compaction", door }).catch(() => {});
+    /** @type {MemoryLearner} */ (this.learner).learnChain(chainId, { reason: "compaction", door }).catch(() => {});
     return { learning: true, model: this.modelFor({ chainId }).model };
   }
   /**
@@ -1604,7 +1647,7 @@ export class MemoryService {
     if (!this.brain) return null;
     try {
       return this.brain.turnsAsideWhy(chainId);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: whether a chat's turns are its own alone could not be read (${String(e?.message || e).slice(0, 120)})`);
       return "Memory settings could not be read";
     }
@@ -1735,6 +1778,7 @@ export class MemoryService {
   // One store for every client (HarnessV3 Step 1): the chat commands read from and write to the session's
   // settings document — the same layers the harness inspector and the dashboard's session pages write — never a
   // second policy column on the chain.
+  /** @param {string | null} [chainId] */
   docFor(chainId = null) {
     return this.policies.docFor(chainId);
   }
@@ -1745,7 +1789,7 @@ export class MemoryService {
    * operation (kind archive, sub session-settings): "session X: a, b changed (via)". Display knobs are not audited
    * (a write that changes only them records nothing); the harness marks sessions read and unread constantly.
    * @param {string} chainId @param {{ patch?: any, unset?: string[] }} change
-   * @param {{ via?: string, audit?: boolean, title?: string, card?: boolean }} [o] `title` overrides the operation's
+   * @param {{ via?: string, audit?: boolean, title?: string | null, card?: boolean }} [o] `title` overrides the operation's
    *   line (a create says what it started with, not which knobs it set); `card` asks for the change card (Facade D4),
    *   which only the chat commands that answer with one need
    * @returns {{ layer: any, changes: { path: string, from: any, to: any, live: boolean }[], errors: string[], card?: any }}
@@ -1757,6 +1801,7 @@ export class MemoryService {
     const before = card ? this.#cardState(chainId) : null;
     // Who answered before, read only where the write names the engine.
     const ledBefore = touchesEngine(patch, unset) ? leaderOf(this.docFor(String(chainId)).effective) : undefined;
+    /** @type {ReturnType<MemoryService["patchSessionSettings"]>} */
     const r = this.policies.patchSession(chainId, { patch, unset });
     if (r.errors.length || !r.changes.length) return r;
     this.#mirrorSession(chainId, r.changes);
@@ -1914,7 +1959,7 @@ export class MemoryService {
   recordLocalText(chainId, kind, text) {
     const norm = String(text ?? "").replace(/\r\n?/g, "\n").trim();
     if (!this.archive || !chainId || !norm) return null;
-    return this.#bookkeep("recording Filament's own text", () => this.archive.addLocalText(chainId, sha256(norm), kind), null);
+    return this.#bookkeep("recording Filament's own text", () => /** @type {Archive} */ (this.archive).addLocalText(chainId, sha256(norm), kind), null);
   }
   /**
    * Leave Filament's own texts out of what the model sees (D11): an assistant message whose whole text matches a
@@ -2017,14 +2062,14 @@ export class MemoryService {
     return {
       get: (/** @type {string} */ h) => {
         try {
-          return this.archive.trimSlice(h)?.summary || null;
+          return /** @type {Archive} */ (this.archive).trimSlice(h)?.summary || null;
         } catch {
           return null;
         }
       },
       put: (/** @type {string} */ h, /** @type {any} */ v) => {
         try {
-          this.archive.trimSlicePut(h, {
+          /** @type {Archive} */ (this.archive).trimSlicePut(h, {
             summaryText: typeof v === "string" ? v : v?.text,
             tokens: v?.tokens ?? null,
             model: v?.model || model,
@@ -2075,7 +2120,7 @@ export class MemoryService {
    *  @param {any} sit @returns {"turn" | "leg" | "compaction" | "none"} */
   turnIntent(sit) {
     if (!this.brain) return "none";
-    return this.#bookkeep("telling what this request is to its session", () => this.brain.turnIntent(sit), "none");
+    return this.#bookkeep("telling what this request is to its session", () => /** @type {MemoryBrain} */ (this.brain).turnIntent(sit), "none");
   }
   /**
    * Session bookkeeping that rides a live request (the window marks, the intent, a stopped turn's stamp): it must
@@ -2230,6 +2275,7 @@ export class MemoryService {
    * @returns {{ alongside: boolean, joinsRunning: boolean }}
    */
   #beside(chainId, window, marks, msgs, personIdx, pins) {
+    /** @type {Map<number | null, (typeof marks)[number]>} */
     const mine = new Map(marks.filter((t) => t.window === window).map((t) => [t.n, t]));
     const running = [...this.#turnsRunning.values()].filter((r) => r.chain === String(chainId) && mine.has(r.n));
     const own = pins.length ? pins[pins.length - 1] : null;
@@ -2239,7 +2285,7 @@ export class MemoryService {
       const before = pins[pins.length - 2];
       let replies = 0;
       for (let i = personIdx[personIdx.length - 2] + 1; i < personIdx[personIdx.length - 1]; i++) if (msgs[i]?.role === "assistant") replies++;
-      alongside = this.archive.loopsWaiting(chainId, window, before).some((l) => replies <= l.legs);
+      alongside = /** @type {Archive} */ (this.archive).loopsWaiting(chainId, window, before).some((l) => replies <= l.legs);
     }
     return { alongside, joinsRunning: alongside && twin };
   }
@@ -2256,9 +2302,9 @@ export class MemoryService {
     const at = this.archiveTurnTime();
     const line = `r${at.toString(36)}${randomBytes(3).toString("hex")}`;
     let to = from;
-    for (const t of this.archive.getTurns(chainId)) {
+    for (const t of /** @type {Archive} */ (this.archive).getTurns(chainId)) {
       if (t.n < from || t.meta?.rewound || keep?.has(t.n)) continue;
-      this.archive.mergeTurnMeta(t.id, { rewound: { line, by: String(by), at, ...(what ? { what: String(what) } : {}) } });
+      /** @type {Archive} */ (this.archive).mergeTurnMeta(t.id, { rewound: { line, by: String(by), at, ...(what ? { what: String(what) } : {}) } });
       to = Math.max(to, t.n);
     }
     return { from, to, line };
@@ -2275,7 +2321,7 @@ export class MemoryService {
   forkLine(chainId, line) {
     let r;
     try {
-      r = this.archive.forkLine(chainId, line);
+      r = /** @type {Archive} */ (this.archive).forkLine(chainId, line);
     } catch (/** @type {any} */ e) {
       return { error: String(e?.message || e) };
     }
@@ -2301,7 +2347,7 @@ export class MemoryService {
    */
   markLastStop(chainId) {
     this.#bookkeep("marking the person's stop", () =>
-      this.archive.mergeMeta(chainId, { lastStop: { turn: this.archive.newestTurnN(chainId), at: this.archiveTurnTime() } }));
+      /** @type {Archive} */ (this.archive).mergeMeta(chainId, { lastStop: { turn: /** @type {Archive} */ (this.archive).newestTurnN(chainId), at: this.archiveTurnTime() } }));
   }
   /**
    * Stamp the turn a stopped run belongs to: `meta.stopped = { by, at, forced? }` (§5's turn meta). The turn is found by
@@ -2310,12 +2356,12 @@ export class MemoryService {
    */
   markStopped(chainId, { requestId = null, by = "harness", forced = false } = {}) {
     this.#bookkeep("stamping the stopped turn", () => {
-      const turns = this.archive.getTurns(chainId);
+      const turns = /** @type {Archive} */ (this.archive).getTurns(chainId);
       // A named request that matches nothing stamps nothing: the fallback to the newest turn would mark an
       // unrelated turn under a race (the request belongs to another session or never archived).
       const t = requestId ? turns.find((x) => (x.requestIds || []).includes(String(requestId))) : turns.at(-1);
       // A Force stop says so (HarnessV3-FixRound F2 item 13): the turn did not wait for the loop's next step.
-      if (t) this.archive.mergeTurnMeta(t.id, { stopped: { by: String(by), at: this.archiveTurnTime(), ...(forced ? { forced: true } : {}) } });
+      if (t) /** @type {Archive} */ (this.archive).mergeTurnMeta(t.id, { stopped: { by: String(by), at: this.archiveTurnTime(), ...(forced ? { forced: true } : {}) } });
     });
   }
   /**
@@ -2361,7 +2407,7 @@ export class MemoryService {
       try {
         await this.store?.forget?.(id);
         forgotten++;
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         failed.push(`${String(id).slice(0, 24)}: ${String(e?.message || e).slice(0, 80)}`);
       }
     }
@@ -2375,12 +2421,12 @@ export class MemoryService {
   async deleteSession(chainId) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     // The teams beside it go with it (team_v2_plan §9 Q9): read before its links go.
-    const beside = this.archive.besideOf(String(chainId));
-    const r = this.archive.deleteChain(chainId);
+    const beside = /** @type {Archive} */ (this.archive).besideOf(String(chainId));
+    const r = /** @type {Archive} */ (this.archive).deleteChain(chainId);
     if (!r) throw new Error("no such session");
     const gone = [String(r.id)];
     for (const id of beside) {
-      const t = this.archive.deleteChain(id);
+      const t = /** @type {Archive} */ (this.archive).deleteChain(id);
       if (!t) continue;
       gone.push(String(t.id));
       r.turns += t.turns;
@@ -2427,7 +2473,7 @@ export class MemoryService {
   }
   async deleteProject(projectId) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    const r = this.archive.deleteProject(projectId);
+    const r = /** @type {Archive} */ (this.archive).deleteProject(projectId);
     if (!r) throw new Error("no such project");
     noteRemoved(this.archive, r.keys);
     this.#listMoved(null);
@@ -2457,7 +2503,7 @@ export class MemoryService {
   }
   moveSession(chainId, projectId) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    const r = this.archive.moveChain(chainId, String(projectId));
+    const r = /** @type {Archive} */ (this.archive).moveChain(chainId, String(projectId));
     if (r?.error) throw new Error(r.error);
     this.#listMoved([String(chainId)]);
     return r;
@@ -2465,9 +2511,10 @@ export class MemoryService {
   // Fork a session at a turn: a new chain that is the source through `atTurn` (the archive shares the message bodies;
   // see Archive.forkChain for what is inherited and what deliberately is not), under a key no client conversation
   // reaches (`n:`): a fork is the harness's own chat, which the sessions route makes (app/sessions/service.js `fork`).
-  forkSession(chainId, { atTurn } = {}) {
+  /** @param {string} chainId @param {{ atTurn: number }} o */
+  forkSession(chainId, { atTurn } = /** @type {any} */ ({})) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
-    const r = this.archive.forkChain(String(chainId), { atTurn, key: `n:fork-${randomBytes(9).toString("base64url")}` });
+    const r = /** @type {Archive} */ (this.archive).forkChain(String(chainId), { atTurn, key: `n:fork-${randomBytes(9).toString("base64url")}` });
     if (r?.error) throw new Error(r.error);
     this.#listMoved([String(r.id)]);
     // A fork is a new session that was never lived: worth a durable line. Ids and counts only.
@@ -2487,11 +2534,12 @@ export class MemoryService {
   }
   // A working-tree snapshot the agent loop took while a turn ran (WP-J.2), onto the turn's row. Never throws — a
   // snapshot must not break the round it followed.
+  /** @param {number} turnId @param {{ ref?: string, commit?: string, round?: number | null }} [o] */
   recordTreeSnapshot(turnId, { ref, commit, round = null } = {}) {
     if (!this.archive || !turnId || !ref || !commit) return null;
     try {
       return this.archive.setTurnTree(turnId, { ref, commit, round });
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: tree snapshot not recorded (${String(e?.message || e).slice(0, 120)})`);
       return null;
     }
@@ -2505,7 +2553,7 @@ export class MemoryService {
     if (!this.archive || !turnId) return null;
     try {
       return this.archive.mergeTurnMeta(turnId, { treeUnheld: note ? { round: note.round, files: note.files.slice(0, 50), command: !!note.command } : undefined });
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: what a turn's snapshot missed not recorded (${String(e?.message || e).slice(0, 120)})`);
       return null;
     }
@@ -2517,7 +2565,7 @@ export class MemoryService {
     if (!this.archive || !turnId || c?.place == null) return null;
     try {
       return this.archive.addRoundChange(turnId, c);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: a turn's round not recorded (${String(e?.message || e).slice(0, 120)})`);
       return null;
     }
@@ -2531,6 +2579,7 @@ export class MemoryService {
     try {
       const n = this.archive.newestTurnN(chainId);
       const turnId = n ? this.archive.getTurns(chainId, { from: n, to: n })[0]?.id : null;
+      /** @type {import("../../core/types.js").RoundChange} */
       const c = { place, round: null, agent, before: null, after: null, base: "apply", own, command: false };
       if (!turnId) return this.archive.addChainChange(chainId, c);
       return this.recordRoundChange(turnId, c);
@@ -2546,7 +2595,7 @@ export class MemoryService {
     if (!this.archive || !turnId || !seqs.length) return;
     try {
       this.archive.dropRoundChanges(turnId, seqs);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: a move's rounds not taken back (${String(e?.message || e).slice(0, 120)})`);
     }
   }
@@ -2625,7 +2674,7 @@ export class MemoryService {
       const have = this.placesOf(chainId);
       if (!this.archive || have.includes(String(place))) return;
       this.archive.mergeMeta(String(chainId), { places: [...have, String(place)] });
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: a place not followed (${String(e?.message || e).slice(0, 120)})`);
     }
   }
@@ -2694,12 +2743,19 @@ export class MemoryService {
         ["spend"],
       );
       return spend;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: spend ledger append failed (${String(e?.message || e).slice(0, 120)})`);
       return null;
     }
   }
-  /** The spend ledger `cur` with one model call's entry added (`spendAdd`). */
+  /**
+   * The spend ledger `cur` with one model call's entry added (`spendAdd`).
+   * @param {any} cur
+   * @param {{ usd?: number, listUsd?: number, inputTokens?: number, outputTokens?: number, cacheReadTokens?: number, cacheWriteTokens?: number,
+   *   cacheWrite1hTokens?: number, savedUsd?: number, unpriced?: number, listUnpriced?: number, model?: string, at?: number,
+   *   call?: { input?: number, cacheRead?: number, cacheWrite?: number, ttlMs?: number } | null, own?: boolean, agent?: boolean,
+   *   cacheSeen?: boolean, upstream?: string }} [entry]
+   */
   #spendAfter(cur, { usd = 0, listUsd = 0, inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0, savedUsd = 0, unpriced = 0, listUnpriced = 0, model = "", at = 0, call = null, own = true, agent = false, cacheSeen = undefined, upstream = "" } = {}) {
     const round6 = (n) => Math.round(n * 1e6) / 1e6;
     const p = call || { input: inputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens };
@@ -2809,7 +2865,7 @@ export class MemoryService {
         },
       );
       return r;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.#archiveOp(`memory backup failed: ${String(e.message).slice(0, 160)}`, {
         sub: "backup",
         level: "error",
@@ -2842,7 +2898,7 @@ export class MemoryService {
         detail: { restored },
       });
       return out;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.#archiveOp(`memory restore failed: ${String(e.message).slice(0, 160)}`, {
         sub: "restore",
         level: "error",
@@ -2927,7 +2983,7 @@ export class MemoryService {
   /**
    * A job the person can stop: its steps have no clock (HarnessV3-FailurePoints FP-D3), so a stuck one ends by
    * their hand. Kept while it runs.
-   * @param {{ id: string, done: Promise<any> }} job @param {AbortController} stop
+   * @param {MemoryJob} job @param {AbortController} stop
    */
   #stoppable(job, stop) {
     this.#jobStops.set(job.id, stop);
@@ -2950,19 +3006,20 @@ export class MemoryService {
   // Background jobs (install, update, import) polled by the dashboard. `job.done` resolves when the run ends, so a
   // caller that must wait for the result can await the SAME job
   // the dashboard is polling — one job, two observers, no duplicate work.
+  /** @param {string} kind @param {(onProgress: (p: any) => void, job: MemoryJob) => Promise<any>} run */
   startJob(kind, run) {
     const id = `${kind}-${this.now().toString(36)}`;
-    const job = {
+    const job = /** @type {MemoryJob} */ ({
       id,
       kind,
       status: "running",
       startedAt: new Date().toISOString(),
-      progress: [],
+      progress: /** @type {any[]} */ ([]),
       percent: 0,
       message: "",
       error: null,
       result: null,
-    };
+    });
     this.jobs.set(id, job);
     if (this.jobs.size > 20) this.jobs.delete(this.jobs.keys().next().value);
     const onProgress = (p) => {
@@ -3360,7 +3417,7 @@ export class MemoryService {
   claimChanges({ after = 0, limit = FEED_PAGE, project = undefined } = {}) {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
     const { rows, through } = this.archive.feed.after({ after, limit, project });
-    return { changes: rows.map((r) => claimChange(this.archive.feedEpoch, r)), through };
+    return { changes: rows.map((r) => claimChange(/** @type {Archive} */ (this.archive).feedEpoch, r)), through };
   }
   /** Tells `fn` whenever the claims feed may have grown, after the write that grew it (M7-D35); returns its undo. @param {() => void} fn */
   watchClaims(fn) {
@@ -3566,7 +3623,7 @@ export class MemoryService {
       if (sc && add(sc, -1)) edges.push({ src: chain.id, dst: sc.id, type: "forked", atTurn: source.atTurn });
     }
     const kidEdges = (id) =>
-      this.archive.linksFor(id).filter((l) => l.dst === id && ["continues", "child", "forked"].includes(l.type));
+      /** @type {Archive} */ (this.archive).linksFor(id).filter((l) => l.dst === id && ["continues", "child", "forked"].includes(l.type));
     let frontier = [chain.id];
     for (let depth = 1; depth <= 4 && nodes.size < 40; depth++) {
       const next = [];
@@ -3670,7 +3727,7 @@ export class MemoryService {
   sources() {
     try {
       return detectSources();
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       return { error: e.message };
     }
   }
@@ -3851,6 +3908,7 @@ export class MemoryService {
   /**
    * The console's Import: every chat of Claude Code (`claude-code`), or an existing Mnemosyne database.
    * The chats go through the door the Import section's runs go through: one import at a time, and it can be stopped.
+   * @param {{ source?: string, root?: string, srcFile?: string, replace?: boolean, learn?: boolean }} [o]
    */
   import({ source, root, srcFile, replace = false, learn = true } = {}) {
     if (!this.archive) throw new Error(`no archive: ${this.archiveWhy()}`);
@@ -3873,10 +3931,10 @@ export class MemoryService {
           } catch {}
         }
         try {
-          r = await importMnemosyneDb({ srcFile, memoryFolder: this.folder, onProgress, replace });
+          r = await importMnemosyneDb({ srcFile, memoryFolder: /** @type {string} */ (this.folder), onProgress, replace });
         } finally {
           // A new engine: its rows are adopted at the restart, like a first start's (M2-3).
-          this.archive.schemaMetaSet("engineAdoption", null);
+          /** @type {Archive} */ (this.archive).schemaMetaSet("engineAdoption", null);
           this.openedWith = null;
           this.start();
         }
@@ -3888,7 +3946,7 @@ export class MemoryService {
           if (brain) brain.reembedding = true;
           try {
             r.reindex = await this.store.reindex();
-          } catch (e) {
+          } catch (/** @type {any} */ e) {
             r.reindexError = e.message;
           } finally {
             if (brain) brain.reembedding = false;
@@ -3903,6 +3961,7 @@ export class MemoryService {
   // `signal`: the person's stop, heard between sessions: the one being read is read to its end.
   // Says how many it read, how many held nothing to read, and why each other was left unread (`unread`, by reason);
   // its progress counts the unread as it goes, so a reading that goes wrong is seen before its end.
+  /** @param {{ limit?: number, onProgress?: (p: any) => void, imported?: boolean, signal?: AbortSignal | null }} [o] */
   async backfillLearning({ limit = 200, onProgress = () => {}, imported = false, signal = null } = {}) {
     if (!this.learner || !this.archive) return { learned: 0 };
     const waiting = imported
@@ -3945,6 +4004,7 @@ export class MemoryService {
   }
   // The reindex: every standing item the engine holds no copy of (a write set aside, or made before the outbox) is
   // queued again through the outbox (HarnessV3-Memory M2-2), and the run waits for it to drain.
+  /** @param {{ limit?: number, onProgress?: (p: any) => void }} [o] */
   async mirrorItems({ limit = 2000, onProgress = () => {} } = {}) {
     if (!this.archive || !this.store || !this.brain) throw new Error("memory engine unavailable");
     const items = this.archive.items
@@ -3953,10 +4013,10 @@ export class MemoryService {
       .slice(0, limit);
     onProgress({ step: "mirror", message: `${items.length} items queued`, done: 0, total: items.length });
     this.archive.transaction(() => {
-      for (const it of items) this.brain.enqueue(it.id, "mirror", { via: "filament-reindex" });
+      for (const it of items) /** @type {MemoryBrain} */ (this.brain).enqueue(it.id, "mirror", { via: "filament-reindex" });
     });
     await this.brain.outbox.drain();
-    const stored = items.filter((it) => this.archive.items.get(it.id)?.memory_id).length;
+    const stored = items.filter((it) => /** @type {Archive} */ (this.archive).items.get(it.id)?.memory_id).length;
     return { considered: items.length, stored, failed: items.length - stored };
   }
   mirror(opts = {}) {
@@ -4071,7 +4131,7 @@ export class MemoryService {
         detail: { ok: true },
       });
       return r;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.#archiveOp(`memory reindex failed: ${String(e.message).slice(0, 160)}`, {
         sub: "reindex",
         level: "error",

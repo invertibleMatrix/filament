@@ -1,3 +1,4 @@
+// @ts-check
 // Housekeeping requests: calls a client makes to "its model" that are not conversation at all.
 // A chat client may, for example, ask the model for a 3-7 word session title after the first message. Sent to a coding
 // agent, that instruction reads like a task: the agent opens a second session and starts working on the user's

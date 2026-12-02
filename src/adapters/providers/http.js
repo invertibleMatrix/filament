@@ -1,3 +1,4 @@
+// @ts-check
 // Upstream forwarding, streaming passthrough with usage scanning, and stream<->JSON conversion.
 import { StringDecoder } from "node:string_decoder";
 import { usageFromAnthropic, usageFromOpenAI, usageFromResponses } from "../../core/wire/usage.js";
@@ -133,6 +134,7 @@ export class ReplyReadError extends Error {
 
 // Resolve when the socket can take more data, or when it is gone. Awaiting a bare "drain" hangs forever if the
 // client disconnects while the write buffer is full, which left ghost in-flight requests behind.
+/** @param {import("node:stream").Writable | null | undefined} stream @returns {Promise<void>} */
 export function waitDrain(stream) {
   return new Promise((resolve) => {
     if (!stream || stream.destroyed || stream.writableEnded || stream.closed) return resolve();
@@ -232,7 +234,7 @@ export function createErrorWatch(format) {
 // last of them parsed, for the reader after it. A line past what Filament reads of one is dropped, `onOver` told.
 /** @param {string} format @param {{ onOver?: (over: import("../../core/lines.js").Over) => void }} [o] */
 export function createSseScanner(format, { onOver = () => {} } = {}) {
-  const state = { usage: {}, stopReason: null, error: null, errorType: /** @type {string | null} */ (null), errorStatus: /** @type {number | null} */ (null), thinkingChars: 0, textChars: 0, toolCalls: 0, events: 0, ended: false };
+  const state = { usage: {}, stopReason: null, error: /** @type {string | null} */ (null), errorType: /** @type {string | null} */ (null), errorStatus: /** @type {number | null} */ (null), thinkingChars: 0, textChars: 0, toolCalls: 0, events: 0, ended: false };
   /** The error an event said, as the stream's (`errorOfEvent`). @param {EventError | null} e */
   const said = (e) => {
     if (!e) return;
@@ -384,7 +386,7 @@ export async function gateSseFirstEvent(body, format, { firstEventMs = 1500, max
             return;
           }
         }
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         resolve(settle({ verdict: "error", error: `the reply could not be read: ${e.message}`, broke: e }));
       }
     })();
@@ -462,7 +464,7 @@ export async function pipeStream({
   watch = null,
 }) {
   const decoder = new TextDecoder();
-  const folding = fold ? { reply: createSseFold(typeof fold === "string" ? fold : format, { onOver, whole: true }), text: new StringDecoder("utf8") } : null;
+  const folding = fold ? { reply: createSseFold(typeof fold === "string" ? fold : /** @type {import("../../core/types.js").WireFormat} */ (format), { onOver, whole: true }), text: new StringDecoder("utf8") } : null;
   let first = true;
   /** The read that failed with its client still there: the provider's failure. @type {ReplyReadError | null} */
   let broke = null;
@@ -788,7 +790,7 @@ export async function fetchUpstreamModels(upstream, { force = false, read = read
     const { names, windows, caps } = namesOfListing(got.list || []);
     modelCache.set(upstream.id, { at: Date.now(), names, windows, caps });
     return { names: [...new Set([...names, ...manual])], source: "discovered", windowCount: Object.keys(windows).length, capsCount: Object.keys(caps).length };
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     return { names: manual, source: "error", error: e.message, cached: cached?.names || [] };
   }
 }

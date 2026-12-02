@@ -1,3 +1,4 @@
+// @ts-check
 // Filament's MCP toolset: Claude Code's own tool names (Read, Write, Edit, Bash, Glob, Grep) served over MCP's
 // Streamable HTTP transport, so that an agent whose built-in tools are switched off ("native" client bridge) does
 // every read, edit and command through the chat client's own tools, with the client's cards and permission mode.
@@ -357,6 +358,8 @@ export class McpToolServer {
      * @type {typeof callClock}
      */
     this.clockOf = callClock;
+    /** Tool calls as durable operations (the server's hook, `#op`). @type {((title: string, opts?: any) => void) | null} */
+    this.onOp = null;
   }
   /**
    * Each session's door, by its token, the one asked longest ago let go first past READ_MAX: the tools it read through
@@ -385,6 +388,7 @@ export class McpToolServer {
   // own Read/Bash, so it rendered a native card — or `filament`, meaning the client had no such tool and Filament's own
   // hands ran it under the permission policy), and whether the result was paged. Per call rather than per server,
   // because a batched JSON-RPC message runs its calls concurrently and an instance field would interleave.
+  /** @param {any} token @param {string} method @param {string | null} tool @param {boolean} ok @param {string | null} [error] @param {any} [sink] */
   #hit(token, method, tool, ok, error = null, sink = null) { this.hits.push({ at: Date.now(), token: String(token || "").slice(0, 6), method, tool: tool || null, ok, via: sink?.via || null, paged: sink?.paged || null, ...(error ? { error: String(error).slice(0, 200) } : {}) }); if (this.hits.length > 100) this.hits.shift(); this.log(ok ? "debug" : "info", `[mcp] ${method}${tool ? " " + tool : ""} (${String(token || "").slice(0, 6)}) ${ok ? "ok" : "error: " + error}${sink?.via ? ` via ${sink.via}` : ""}${sink?.paged ? " (paged)" : ""}`);
     // The durable copy. `via` is the useful half: it says whether the client's own tool or Filament's hands did the
     // work, which is the divergence the Agents tab measures. A failure is a warning so it reaches the badge. A hook's
@@ -431,7 +435,7 @@ export class McpToolServer {
       sinks.push(sink);
       // Recorded by the tool the call ran: a call through the door by the server's own tool (`sink.tool`, s6 g-door).
       try { const result = await this.#dispatch(m, ctx, sink, hungUp.signal, token); this.#hit(token, m.method, sink.tool || m.params?.name, !result?.isError, result?.isError ? refusalOf(result) : null, sink); sink.answered = true; return { jsonrpc: "2.0", id: m.id, result }; }
-      catch (e) { this.#hit(token, m.method, sink.tool || m.params?.name, false, e.message, sink); return { jsonrpc: "2.0", id: m.id, error: { code: e.code && Number.isInteger(e.code) ? e.code : -32000, message: e.message } }; }
+      catch (/** @type {any} */ e) { this.#hit(token, m.method, sink.tool || m.params?.name, false, e.message, sink); return { jsonrpc: "2.0", id: m.id, error: { code: e.code && Number.isInteger(e.code) ? e.code : -32000, message: e.message } }; }
     };
     const progressToken = !Array.isArray(msg) && msg?.method === "tools/call" && msg.id != null ? msg.params?._meta?.progressToken : undefined;
     const clock = progressToken != null && /\btext\/event-stream\b/i.test(String(req.headers?.accept || "")) ? this.clockOf(limitsNamed(ctx.shape)) : null;
@@ -553,12 +557,12 @@ export class McpToolServer {
     if (!ctx || !limits?.budget) return null;
     const f = this.#fitted({ ...ctx, split: null }, String(token));
     const chat = ctx.door?.servers?.length && this.connectors ? String(ctx.door.chat || "") : "";
-    const theirs = chat ? (await this.connectors.tools(chat, { limits, door: true, split: null }, ctx.door.servers)).filter((s) => !s.problem) : [];
+    const theirs = chat ? (await /** @type {NonNullable<McpToolServer["connectors"]>} */ (this.connectors).tools(chat, { limits, door: true, split: null }, ctx.door.servers)).filter((s) => !s.problem) : [];
     const shape = shapeTools(limits, [{ name: "filament", tools: f.whole, core: f.core, first: [MCP_DOOR] }, ...theirs.map((s) => ({ name: s.server, tools: s.tools }))], { reserve: Math.max(0, Number(ctx.reserve) || 0) });
     if (!shape) return null;
     const declared = shape.declared;
     const key = shortHash(JSON.stringify([...Object.entries(declared)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), 12);
-    if (chat) this.connectors.holdSplit?.(chat, key, declared);
+    if (chat) /** @type {NonNullable<McpToolServer["connectors"]>} */ (this.connectors).holdSplit?.(chat, key, declared);
     const door = Object.fromEntries(shape.servers.filter((s) => s.door.length).map((s) => [s.name, s.door]));
     this.log(shape.over ? "warn" : "debug", `[mcp] split (${String(token).slice(0, 6)}): ${Object.entries(declared).map(([s, n]) => `${s} ${n.length}`).join(", ")} declared, ${Number(shape.bytes).toLocaleString("en-US")} of ${Number(shape.room).toLocaleString("en-US")} bytes${shape.over ? " — Filament's core set alone is past it" : ""}`);
     return { key, declared, door, bytes: Number(shape.bytes), room: Number(shape.room), over: shape.over };
@@ -613,6 +617,7 @@ export class McpToolServer {
     return ctx ? this.#fitted(ctx, String(token)).whole : null;
   }
 
+  /** @param {any} m @param {any} ctx @param {any} [sink] @param {AbortSignal | null} [hungUp] @param {string} [token] */
   async #dispatch(m, ctx, sink = {}, hungUp = null, token = "") {
     switch (m.method) {
       case "initialize": return { protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-03-26", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "filament", version: VERSION }, instructions: this.#instructions(ctx, token) };
@@ -704,7 +709,7 @@ export class McpToolServer {
       return { content: [{ type: "text", text: said(String((await this.call(name, args, at, sink, clean)) ?? "")) }] };
     };
     try { return await run(); }
-    catch (e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
+    catch (/** @type {any} */ e) { if (e.code === -32601) throw e; return { content: [{ type: "text", text: said(`Error: ${e.message}`) }], isError: true }; }
   }
 
   /**
@@ -1020,6 +1025,7 @@ export class McpToolServer {
 
   // One tool call, through the client when possible, otherwise locally. `clean`: the chat's redaction, which what a
   // read or a command brings back goes through before it is paged (the caller redacts the rest of the answer).
+  /** @param {string} name @param {any} args @param {any} ctx @param {any} [sink] @param {((text: string) => string) | null} [clean] */
   async call(name, args, ctx, sink = {}, clean = null) {
     const turn = ctx.turn && !ctx.turn.done ? ctx.turn : null; const tools = turn?.clientTools; const cwd = ctx.cwd || process.cwd();
     const abs = (p) => (p && !/^([A-Za-z]:[\\/]|\/)/.test(p) ? join(cwd, p) : p);
@@ -1108,12 +1114,12 @@ export class McpToolServer {
         } else {
           sink.via = "filament";
           await this.bridge.permitLocal(turn, ctx.upstream, "execute", command, { chat: ctx.chat === true });
-          const term = { output: "", exit: null }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null });
-          const ms = Math.min(600000, Math.max(1000, Number(args.timeout) || 120000)); let timedOut = false; let timer = null;
+          const term = { output: "", exit: /** @type {{ exitCode: number | null, signal: string | null } | null} */ (null) }; const p = this.hands.runTerminal({ command, cwd }, term, { env: ctx.turn?.toolsAt?.commandEnv ?? null });
+          const ms = Math.min(600000, Math.max(1000, Number(args.timeout) || 120000)); let timedOut = false; let timer = /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined);
           // The timer must not outlive the command it guards: left running, every Bash call held a 120 s timer after
           // the command had already finished — one per call in production, and a two-minute wait for the process to
           // exit in any test that ran one.
-          try { await Promise.race([p, new Promise((r) => { timer = setTimeout(() => { timedOut = true; r(); }, ms); })]); } finally { clearTimeout(timer); }
+          try { await Promise.race([p, new Promise((/** @type {(v: void) => void} */ r) => { timer = setTimeout(() => { timedOut = true; r(); }, ms); })]); } finally { clearTimeout(timer); }
           if (timedOut) this.hands.kill(term);
           raw = term.output.trimEnd() || "(no output)";
           // Built separately and appended AFTER paging: a long output must never be able to push the timeout or the

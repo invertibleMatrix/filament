@@ -1,3 +1,4 @@
+// @ts-check
 // The operation log: everything Filament does that is NOT a model call, as durable, filterable events.
 //
 // Before this, an operation was observable only if it happened to leave a mark on a request record. Health cooldowns,
@@ -89,7 +90,9 @@ export class OpLog extends EventEmitter {
   // The log file's size as this log knows it, and the file it is of: read once with a stat, then kept as it appends and
   // rotates — this log is the file's one writer — so an append costs no stat. Null where it is not known (not read yet,
   // or a write failed part way), and read again then.
+  /** @type {number | null} */
   #size = null;
+  /** @type {string | null} */
   #sizeOf = null;
 
   configure(options) {
@@ -117,6 +120,10 @@ export class OpLog extends EventEmitter {
 
   // Record one operation. Returns the stored event (or null when the log is off), so a caller can pass its id on.
   // Never throws: observability must not be able to break the thing it is observing.
+  /**
+   * @param {string} kind @param {string} title
+   * @param {{ sub?: string | null, level?: string, detail?: any, ms?: number | null, ref?: Record<string, any> | null }} [o]
+   */
   record(kind, title, { sub = null, level = "info", detail = null, ms = null, ref = null } = {}) {
     if (!this.enabled || !OP_KIND_KEYS.includes(kind)) return null;
     try {
@@ -148,13 +155,14 @@ export class OpLog extends EventEmitter {
       this.#persist(op);
       this.emit("op", op);
       return op;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log?.("warn", `ops: could not record a ${kind} event (${String(e?.message || e).slice(0, 120)})`);
       return null;
     }
   }
 
   // Newest first, filtered. `kinds` may be a single kind or a list; `q` matches the title and any detail value.
+  /** @param {{ kinds?: string | string[] | null, since?: number, limit?: number, q?: string, before?: string | null }} [o] */
   list({ kinds = null, since = 0, limit = 200, q = "", before = null } = {}) {
     const want = kinds
       ? (Array.isArray(kinds) ? kinds : [kinds]).filter((k) => OP_KIND_KEYS.includes(k))
@@ -215,7 +223,7 @@ export class OpLog extends EventEmitter {
         if (this.#size === null)
           try {
             this.#size = (await stat(path)).size;
-          } catch (e) {
+          } catch (/** @type {any} */ e) {
             if (e?.code === "ENOENT") this.#size = 0;
           }
         // A full log another program holds open stays as it is, its generations with it, and takes this operation; the

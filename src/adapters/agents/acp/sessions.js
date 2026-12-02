@@ -1,3 +1,4 @@
+// @ts-check
 // The conversation → agent-session map of one ACP bridge, with its persistence. A conversation (one chat, keyed by
 // `conversationKey`) maps to the agent session that continues it; the map survives a restart (the agent reopens the
 // session). Idle past its own limit, an outside client's conversation is forgotten, and a harness chat's keeps its
@@ -212,7 +213,8 @@ const EARLY_SESSIONS = 32;
 
 /** Everything opening the session (session/new, /load or /resume) told us about it, as read by `readSessionOffer`. */
 export class SessionMap extends Map {
-  #saveTimer = null;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  #saveTimer = undefined;
   /**
    * The commands an agent published for a session no conversation holds yet, by the session's id: it says them as the
    * session opens, and its word can come in with the open's answer, ahead of the record made from it. The record takes
@@ -259,7 +261,7 @@ export class SessionMap extends Map {
       for (const [k, c] of Object.entries(j.conversations || {})) this.set(k, { ...c, procKey: null });
       for (const [chain, spent] of Object.entries(j.unshown || {})) this.unshown.set(chain, spent);
       this.log("debug", `[acp] restored ${this.size} conversation(s)`);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       if (e?.code !== "ENOENT")
         this.log(
           "warn",
@@ -286,7 +288,7 @@ export class SessionMap extends Map {
       const tmp = `${this.stateFile}.tmp`;
       writeFileSync(tmp, JSON.stringify({ version: 1, conversations, ...(this.unshown.size ? { unshown: Object.fromEntries(this.unshown) } : {}) }, null, 1));
       renameSync(tmp, this.stateFile);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `[acp] could not save session map: ${e.message}`);
     }
   }
@@ -353,7 +355,7 @@ export class SessionMap extends Map {
       if (commands && !held && sessionId != null) {
         this.#early.delete(sessionId);
         this.#early.set(sessionId, commands);
-        if (this.#early.size > EARLY_SESSIONS) this.#early.delete(this.#early.keys().next().value);
+        if (this.#early.size > EARLY_SESSIONS) this.#early.delete(/** @type {string} */ (this.#early.keys().next().value));
       }
     }
   }

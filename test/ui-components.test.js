@@ -59,7 +59,7 @@ describe("ui/components/requests-table", () => {
     // The page's side (source contract: the dashboard boots a DOM at import).
     const app = readFileSync("src/ui/app.js", "utf8");
     assert.match(app, /const cells = liveCells\(r\);\n\s*tr\.querySelector\("\.c-status"\)\?\.replaceChildren\(\.\.\.\[statusPill\(r\), cells\.quiet \? h\("span", \{ class: "pill warn", title: QUIET_WORDS \}, cells\.quiet\) : null,/);
-    assert.match(app, /if \(tot\) \{ tot\.textContent = fmt\.ms\(r\.elapsedMs\); tot\.title = cells\.lastByte; \}\n\s*const out = tr\.querySelector\("\.c-out"\); if \(out\) \{ out\.textContent = cells\.out; out\.title = cells\.outTitle; \}\n\s*const think = tr\.querySelector\("\.c-think"\); if \(think\) think\.textContent = cells\.think;/);
+    assert.match(app, /if \(tot\) \{ tot\.textContent = fmt\.ms\(r\.elapsedMs\); tot\.title = cells\.lastByte; \}\n\s*const out = \/\*\* @type \{HTMLElement \| null\} \*\/ \(tr\.querySelector\("\.c-out"\)\); if \(out\) \{ out\.textContent = cells\.out; out\.title = cells\.outTitle; \}\n\s*const think = tr\.querySelector\("\.c-think"\); if \(think\) think\.textContent = cells\.think;/);
   });
   // (fails before: yes — HarnessV4_Tasks U1; §5.1 item 4: the record of a call that failed mid-stream kept what had
   // streamed and no page read it — its row showed no output at all)

@@ -1,3 +1,4 @@
+// @ts-check
 // The prompt text one turn sends, for the ACP agents and Cursor's SDK alike: the newest user message with the recall
 // memory gave it after its words, preceded — when the session needs it — by the turns it missed (another model
 // handled them), the earlier conversation it is seeded with (a harness chat's: the harness's composition of it,
@@ -185,7 +186,7 @@ export function transcript(history) {
  * needs it: what the harness composed whole reaches the agent whole. Null for an outside client's.
  * @param {{ acp: any, flat: any[], history: any[], last: { text?: string }, conv: any, reused: boolean,
  *   resumed: boolean, seeded: boolean, archSeed: any, notes: string[], who?: string, composed?: number | null,
- *   context?: { update: { text: string } | null, prompt: { text: string }[] } | null,
+ *   context?: { update: { text: string } | null, prompt: import("../context.js").ContextBlock[] } | null,
  *   commands?: readonly (string | { name?: string })[] | null, tried?: number, seen?: { head: number, seen: number } | null,
  *   whole?: (() => any[]) | null }} o
  */

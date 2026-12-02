@@ -1,3 +1,4 @@
+// @ts-check
 // The catalogue of everything you can TYPE into a chat that goes through Filament: the commands Filament answers itself
 // (most with no model, agent or tokens; a row says where one calls a model or an agent), the memory prefix, and the
 // tricks that ride on a model name. One source, three readers: `/api/commands` (the dashboard's Commands page, live

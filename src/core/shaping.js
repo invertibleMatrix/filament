@@ -1,3 +1,4 @@
+// @ts-check
 // Request shaping engine. Pure functions: take a parsed body plus merged rules, return a new body and a
 // list of human-readable changes. No I/O here so it is easy to unit test and to preview ("dry run").
 import { EFFORT_LEVELS, RULES, defaultsOf } from "./schema.js";
@@ -75,9 +76,9 @@ export function parseModelSuffix(model, rules) {
 
 // Strip provider prefixes ("anthropic/claude-opus-5" -> "claude-opus-5") for family matching only.
 export const bareModel = (model) =>
-  String(model || "")
+  /** @type {string} */ (String(model || "")
     .split("/")
-    .pop();
+    .pop());
 
 // The levels a model may be sent: the rules' `allowed`, narrowed by what the model takes. With `caps` (the planner's
 // model-caps answer for this upstream) its resolved levels decide — the model's row on the Upstreams page, else the

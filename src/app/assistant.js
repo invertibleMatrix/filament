@@ -1,3 +1,4 @@
+// @ts-check
 // Dashboard assistant: a chat agent that configures Filament by calling tools against a draft config.
 // The model is reached through Filament itself (any non-ACP route), so it works with whatever the user has set up.
 // Nothing is saved until the user presses Apply in the UI; every tool works on a per-chat draft.
@@ -473,6 +474,13 @@ const WRITES = new Set(["set_config_value", "add_upstream", "add_route"]);
 
 export class Assistant {
   // `unreadable`: the places whose stored value this secret.key cannot open (the store's `unreadable()`).
+  /**
+   * @param {{ getConfig: () => any, describeDiff: typeof import("../services/config/diff.js").describeDiff,
+   *   dryRun: (input: any, draft?: any) => any, listModels: () => Promise<{ models: any[] }>, testUpstream: (id: string) => Promise<any>,
+   *   usage: import("../services/records.js").UsageStore, callModel: (body: any, o?: { signal?: AbortSignal | null }) => Promise<any>,
+   *   dataDir: string, memory?: import("../services/memory/index.js").MemoryService | null, alertsList?: (() => any[]) | null,
+   *   log?: (level: string, msg: string) => void, unreadable?: () => string[] }} o
+   */
   constructor({
     getConfig,
     describeDiff,
@@ -487,20 +495,18 @@ export class Assistant {
     log = () => {},
     unreadable = () => [],
   }) {
-    Object.assign(this, {
-      getConfig,
-      describeDiff,
-      dryRun,
-      listModels,
-      testUpstream,
-      usage,
-      callModel,
-      dataDir,
-      memory,
-      alertsList,
-      log,
-      unreadable,
-    });
+    this.getConfig = getConfig;
+    this.describeDiff = describeDiff;
+    this.dryRun = dryRun;
+    this.listModels = listModels;
+    this.testUpstream = testUpstream;
+    this.usage = usage;
+    this.callModel = callModel;
+    this.dataDir = dataDir;
+    this.memory = memory;
+    this.alertsList = alertsList;
+    this.log = log;
+    this.unreadable = unreadable;
     this.sessions = new Map();
     setInterval(() => {
       const cutoff = Date.now() - 6 * 3600_000;
@@ -798,7 +804,7 @@ export class Assistant {
           };
         try {
           return await this.memory.status({});
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           return { error: e.message };
         }
       }
@@ -813,7 +819,7 @@ export class Assistant {
               others: true,
             }),
           };
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           return { error: e.message };
         }
       }
@@ -827,7 +833,7 @@ export class Assistant {
               limit: Math.min(input.limit || 20, 100),
             }),
           };
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           return { error: e.message };
         }
       }
@@ -836,7 +842,7 @@ export class Assistant {
         try {
           // The console's assistant stands in no project: the owner's memory is every project's, each line naming its own.
           return { results: await this.memory.scope({ role: "owner" }).search(String(input.query || ""), { limit: 8, everywhere: true }) };
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           return { error: e.message };
         }
       }
@@ -846,7 +852,7 @@ export class Assistant {
           // The owner's console: it stores what the owner asked for, in the owner's word.
           const r = await this.memory.scope({ role: "owner" }).remember(String(input.text || ""), { kind: input.kind || "fact", importance: 0.85 });
           return { ...r, note: "stored now (confirmed); it joins briefings or recall from here on" };
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           return { error: e.message };
         }
       }
@@ -854,7 +860,7 @@ export class Assistant {
         if (!this.memory?.enabled?.()) return { error: "memory is off" };
         try {
           return await this.memory.scope({ role: "owner" }).forget(String(input.id || ""), { reason: "the owner asked the assistant to forget it" });
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           return { error: e.message };
         }
       }
@@ -862,14 +868,14 @@ export class Assistant {
         if (!this.memory?.enabled?.()) return { error: "memory is off" };
         try {
           return await this.memory.learn(String(input.sessionId || ""));
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           return { error: e.message };
         }
       }
       case "get_usage": {
         const hours = Math.min(Math.max(Number(input.hours) || 24, 1), 24 * 30);
         // Projects in words (LD-D8): memory names each folder; the id stays beside it, which the memory tools take.
-        const t = this.usage.summary(hours * 3600_000, { projectNamed: this.memory?.projectNamed ? (id) => this.memory.projectNamed(id) : null });
+        const t = this.usage.summary(hours * 3600_000, { projectNamed: this.memory?.projectNamed ? (id) => /** @type {import("../services/memory/index.js").MemoryService} */ (this.memory).projectNamed(id) : null });
         const slim = (obj, key = "name") =>
           Object.entries(obj || {})
             .slice(0, 12)
@@ -905,6 +911,7 @@ export class Assistant {
   }
 
   // One user turn. onEvent gets {type:'text'|'tool'|'tool_result'|'done'|'error', ...}; `signal`: the chat hung up.
+  /** @param {{ sessionId?: string, message: string, model?: string, onEvent?: (ev: any) => void, signal?: AbortSignal | null }} o */
   async turn({ sessionId, message, model, onEvent = () => {}, signal = null }) {
     const s = this.session(sessionId);
     s.model = model || s.model;
@@ -929,7 +936,7 @@ export class Assistant {
         const ask = { model: s.model, system, tools: TOOLS, messages: s.messages };
         // The most the model can write, inside its window (HarnessV3-FailurePoints §13).
         res = await this.callModel({ ...ask, max_tokens: callRoom(this.getConfig(), s.model, estimateBodyTokens(ask, "request")) }, { signal });
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         onEvent({ type: "error", message: e.message });
         s.messages.length = turnStart;
         return { error: e.message };
@@ -959,7 +966,7 @@ export class Assistant {
           isError = false;
         try {
           out = await this.runTool(s, u.name, u.input || {});
-        } catch (e) {
+        } catch (/** @type {any} */ e) {
           out = { error: e.message };
           isError = true;
         }

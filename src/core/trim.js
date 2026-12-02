@@ -1,3 +1,4 @@
+// @ts-check
 // The slice pass's maths, pure: a summary of a conversation too big for one call of its writer, read in sequential
 // slices (services/trim.js runs it; the compactor's summary falls to it when even the folded turns outgrow one call —
 // the owner's rules of 10-31).

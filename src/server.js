@@ -1,3 +1,4 @@
+// @ts-check
 // HTTP server: model endpoints (/v1/messages, /v1/chat/completions), admin API (/api/*) and the UI.
 // First, before any module that may start a program: on Windows a bare name is the PATH's, never a project folder's.
 import "./adapters/tools/own-programs.js";
@@ -233,7 +234,18 @@ const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() 
 // `autoInstall`: this process installs memory's engine by itself when it is missing (HarnessV3-AtHome AH-D2), armed
 // once the server listens. The CLI asks for it; tests never do. `supervisor`: what starts Filament again once it stops
 // ("desktop", the Filament app), or null when nothing does: the harness's Restart says so before it acts (HarnessV4_Settings_Plan HC-66).
-export function createApp({ dataDir, overrides = {}, onShutdown = () => process.exit(0), autoInstall = false, supervisor = null, telemetry: sendsTelemetry = false } = {}) {
+/**
+ * The command line's port and host (`createConfigStore`), and the stand-ins, clocks and waits a test hands in.
+ * @typedef {{ port?: number, host?: string, terminalSpawn?: any, agyQuota?: any, importHome?: string, spaceMachinesMs?: number,
+ *   holdWriters?: boolean, cursorSdkLoader?: any, signInOf?: any, registryFetch?: any, agentCheck?: any, stillOpenNow?: () => number,
+ *   callClock?: any, findChrome?: () => string, chromeSpawn?: any, heartbeatMs?: number, unwatchedCallMs?: number, environment?: any,
+ *   today?: any, wakeClock?: any, idleWakeMinuteMs?: number | ((chat: string) => number), wakeAgainMs?: number[], owedStaggerMs?: number, firewall?: any,
+ *   requestMs?: number, agentHookHeldMs?: number, lanHost?: string, tailnet?: any, owedHoldMs?: number, [key: string]: any }} AppOverrides
+ */
+/**
+ * @param {{ dataDir: string, overrides?: AppOverrides, onShutdown?: () => void, autoInstall?: boolean, supervisor?: string | null, telemetry?: boolean }} [o]
+ */
+export function createApp({ dataDir, overrides = {}, onShutdown = () => process.exit(0), autoInstall = false, supervisor = null, telemetry: sendsTelemetry = false } = /** @type {any} */ ({})) {
   // The version every call of Filament's own goes out under, said to core once (core/headers.js `ownUserAgent`).
   wireOwnVersion(VERSION);
   let draining = false; // set by /api/shutdown and stop(): new model requests are refused while in-flight turns finish
@@ -579,7 +591,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * @param {string} chainId
    */
   const ledBy = (chainId) => leadingTeams(config.get(), chainHeadOf(chainId)?.kind === "team", teams);
-  /** @type {import("./app/agent/space.js").SpaceDeps} */
+  /** @type {import("./app/agent/space.js").SpaceDeps & Required<Pick<import("./app/agent/space.js").SpaceDeps, "apart" | "cwdOf">>} */
   const space = {
     store: spaceStore,
     projectOf: (chainId) => {
@@ -1086,7 +1098,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (u.type === "filament") return filamentDestination(u, { machines, inFlight: LENT_IN_FLIGHT });
     return u.type === "qoder" ? qoder.qoderDestination(u, { log }) : httpDestination(u);
   };
-  const discover = (u, opts) => destinationFor(u).listModels(opts);
+  const discover = (u, opts) => /** @type {NonNullable<ReturnType<typeof destinationFor>>} */ (destinationFor(u)).listModels(opts);
   const health = new HealthBoard({
     cooldownBaseMs: (config.get().rules.resilience?.cooldownBaseSeconds || 10) * 1000,
     cooldownMaxMs: (config.get().rules.resilience?.cooldownMaxSeconds || 300) * 1000,
@@ -1095,7 +1107,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   config.onChange(() => {
     try {
       memory.reload();
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       log("warn", `memory: reload failed: ${e.message}`);
     }
   });
@@ -1153,6 +1165,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   const liveAborts = new Map(); // request id -> the AbortController that can stop an in-flight request (the dashboard's stop button)
   // Alerts: thresholds that come to find you (failover, a degraded memory engine, a daily budget), shown as a banner
   // on every dashboard page and on the tray card. Deduplicated by key; dismissable.
+  /** @type {{ list: { id: string, at: string, kind: string, text: string }[], seen: Set<string> }} */
   const alerts = { list: [], seen: new Set() };
   const pushAlert = (kind, text, key) => {
     const k = key || `${kind}:${Date.now()}`;
@@ -1273,7 +1286,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     events.publish("spend", { type: "spend", chainId, usage: usageOf({ meta: { spend }, turns: a?.chainHead(chainId)?.turns }, teamsSpendOf(a, chainId)) });
     try {
       const main = a?.mainOf?.(String(chainId));
-      if (main) events.publish("spend", { type: "spend", chainId: main, usage: usageOf({ meta: { spend: a.metaOf(main, ["spend"])?.spend }, turns: a.chainHead(main)?.turns }, teamsSpendOf(a, main)) });
+      if (main) events.publish("spend", { type: "spend", chainId: main, usage: usageOf({ meta: { spend: /** @type {NonNullable<typeof a>} */ (a).metaOf(main, ["spend"])?.spend }, turns: /** @type {NonNullable<typeof a>} */ (a).chainHead(main)?.turns }, teamsSpendOf(a, main)) });
     } catch (e) {
       log("warn", `spend: the main chat of ${String(chainId).slice(0, 12)} was not told its team's spend (${String(/** @type {any} */ (e)?.message || e).slice(0, 120)})`);
     }
@@ -1590,7 +1603,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   memory.onSessionEvent = (chainId, payload) => {
     if (payload?.type !== "settings") return;
     const moved = payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {};
-    events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(memory.archive, config.get(), chainId)?.hash || null, ...moved });
+    events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(/** @type {NonNullable<typeof memory.archive>} */ (memory.archive), config.get(), chainId)?.hash || null, ...moved });
     if (payload.archived) threadArchive?.archived(chainId);
     if (payload.unarchived) {
       unarchived(chainId);
@@ -2030,6 +2043,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const id = memory.archive?.metaOf?.(chat, ["copy"])?.copy;
     return typeof id === "string" ? remoteCopies.ownFolder(id, chat) : "";
   };
+  /** @type {import("./app/deps.js").AppDeps} */
   const deps = {
     config: config.get,
     selfPort,
@@ -2222,7 +2236,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A live test's minute (test/idle-wake-live.test.js), or each chat's (the parity stage's): a real one everywhere else.
     minuteMs:
       typeof overrides.idleWakeMinuteMs === "function"
-        ? (/** @type {string} */ chat) => Math.max(50, Number(overrides.idleWakeMinuteMs(chat)) || 60_000)
+        ? (/** @type {string} */ chat) => Math.max(50, Number(/** @type {(chat: string) => number} */ (overrides.idleWakeMinuteMs)(chat)) || 60_000)
         : Math.max(50, Number(overrides.idleWakeMinuteMs) || 60_000),
   });
   // A chat's watchers, for the line over its box (the plan of 11-11, its w8): its transcript carries the list, and each
@@ -2432,7 +2446,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         /** @param {any} v @param {number} at @param {() => any} read */
         const one = (v, at, read) => (v?.id ? [{ id: String(v.id), title: String(v.title || ""), at: Number(v.at) || at, code: () => { try { const x = read(); return typeof x?.code === "string" ? x.code : null; } catch { return null; } } }] : []);
         return [
-          ...a.getTurns(chainId).flatMap((/** @type {any} */ t) => (Array.isArray(t.meta?.visuals) ? t.meta.visuals : []).flatMap((/** @type {any} */ v) => one(v, Number(t.started_at) || 0, () => sessions.turnVisual(chainId, Number(t.n), String(v.id))))),
+          .../** @type {NonNullable<typeof a>} */ (a).getTurns(chainId).flatMap((/** @type {any} */ t) => (Array.isArray(t.meta?.visuals) ? t.meta.visuals : []).flatMap((/** @type {any} */ v) => one(v, Number(t.started_at) || 0, () => sessions.turnVisual(chainId, Number(t.n), String(v.id))))),
           ...(Array.isArray(own.visuals) ? own.visuals : []).flatMap((/** @type {any} */ v) => one(v, 0, () => sessions.sessionVisual(chainId, String(v.id)))),
         ].sort((x, y) => y.at - x.at);
       },
@@ -2490,7 +2504,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Where a chat's setting comes from: an agent's launch keeps to the list the person set (the owner's of 11-19).
     settingFrom: (chainId, path) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.sources?.[path] ?? null) : null),
     session: (chainId) => (memory?.archive ? sessions.launchInfo(chainId) : null),
-    view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, o) : Promise.resolve(null)),
+    view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, /** @type {Parameters<typeof sessions.contextView>[2]} */ (o)) : Promise.resolve(null)),
     windowView: (chainId, o) => (memory?.archive?.hasChain(chainId) ? sessions.windowView(chainId, o) : Promise.resolve(null)),
     sinceMessage: (chainId) => (memory?.archive?.hasChain(chainId) ? sessions.sinceMessage(chainId) : 0),
     asking: (chainId) => !!memory?.archive?.hasChain(chainId) && sessions.asking(chainId),
@@ -4357,12 +4371,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     // Stop in order: refuse new model requests, let the turns in flight finish (agent turns take time; cap 20 s), then
     // close the agents and every connection. A chat flowing through Filament at that moment is cut only after the cap.
+    /** @returns {Promise<void>} */
     stop({ drainMs = DRAIN_MS } = {}) {
       // The chats whose harness turn runs now, before the drain fails or cuts them: the next start goes on with them
       // (HarnessV3-TaskGraph-v2 TG2-D85), and with what memory's open has not sent on yet (`noteAtStop`).
       try {
         noteAtStop(sessions.running());
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         log("warn", `sessions: the turns running at the stop could not be noted (${e.message})`);
       }
       // The routines and the watchers start nothing more, before the doors close (r-itself, 11-12): until now they

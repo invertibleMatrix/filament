@@ -1,3 +1,4 @@
+// @ts-check
 // What Filament offers an agent session: the client-bridge mode actually in force, the MCP servers the session is
 // handed (the upstream's own, the chat's, Filament's toolset), the folders it may read besides its own and the
 // steering experiment — decided before the session is opened, and explained on the record after it, so the notes
@@ -749,12 +750,12 @@ export function planToolset({
   spaceWanted = false,
   existingToken,
   notes,
-  line = null,
+  line = /** @type {number | null} */ (null),
   side = false,
   modelConfig = false,
   trailer = false,
   relay = relayHere(),
-  ownHeaders = null,
+  ownHeaders = /** @type {string | null} */ (null),
   atDoor = false,
   hooksRefused = /** @type {((url: string) => string | null) | null} */ (null),
   ownLifts = /** @type {Record<string, string>} */ ({}),
@@ -873,7 +874,7 @@ export function planToolset({
   // has servers at Filament's MCP door, the chat there, their names, and how the agent is served them — so Filament's
   // server lists the door, its index reaches them, and its words name what the agent's program was not given. Its
   // split's key once the bridge made it.
-  const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape: limits ? limitsKey(limits) : null, split: null } : null;
+  const door = wantMcp && chat.door.length && turn.toolsAt?.door ? { chat: String(turn.toolsAt.door), servers: chat.door, shape: limits ? limitsKey(limits) : null, split: /** @type {string | null} */ (null) } : null;
   if (wantMcp) {
     mcpServers.push(mcpHttpOk ? { type: "http", name: "filament", url: mcpAddress(mcpBase, mcpToken), headers: [] } : relayServer(mcpAddress(mcpBase, mcpToken)));
     if (relayed) notes.push(`acp: ${title} takes no MCP server over HTTP (mcpCapabilities.http): Filament's tools reach it over stdio, through Filament's relay`);

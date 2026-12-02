@@ -724,7 +724,7 @@ test("through the server: armed only once it listens and only when asked; the en
 test("the dashboard's job panel: Stop while an engine job that can be stopped runs, and one the person stopped reads stopped, never failed (source contract)", () => {
   const app = readFileSync("src/ui/app.js", "utf8");
   const panel = app.slice(app.indexOf("function memJobPanel(job, onDone) {"), app.indexOf("// Get started's facts"));
-  assert.match(panel, /const stop = async \(\) => \{ stopping = true; draw\(shown\); try \{ const r = await api\(`\/memory\/jobs\/\$\{encodeURIComponent\(job\.id\)\}\/stop`, \{ method: "POST" \}\); if \(!r\?\.stopped\) \{ stopping = false; toast\("It had ended already"\); \} \} catch \(e\) \{ stopping = false; draw\(shown\); toast\(e\.message, "err"\); \} \};/);
+  assert.match(panel, /const stop = async \(\) => \{ stopping = true; draw\(shown\); try \{ const r = await api\(`\/memory\/jobs\/\$\{encodeURIComponent\(job\.id\)\}\/stop`, \{ method: "POST" \}\); if \(!r\?\.stopped\) \{ stopping = false; toast\("It had ended already"\); \} \} catch \(\/\*\* @type \{any\} \*\/ e\) \{ stopping = false; draw\(shown\); toast\(e\.message, "err"\); \} \};/);
   assert.match(panel, /!done && !err && j\.stoppable \? h\("button", \{ class: "sm", disabled: stopping \? "" : null, title: "[^"]+", onclick: stop \}, stopping \? "Stopping…" : "Stop"\) : null\)/);
   assert.match(panel, /stopped = err && !!j\.stopped;/);
   assert.match(panel, /: stopped \? h\("span", \{ class: "pill" \}, "stopped"\) : err \? h\("span", \{ class: "pill err" \}, "failed"\)/);

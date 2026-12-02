@@ -1,3 +1,4 @@
+// @ts-check
 // The fold: a finished turn as its REPORT — the user's message (text only), one line per tool call, the model's text
 // in order. Most of a finished turn's bytes are TRAFFIC — tool calls, tool results, thinking — while its outcome sits
 // in the text the model wrote at the end of it. A fold compaction sends turns this way, and so do a fresh agent

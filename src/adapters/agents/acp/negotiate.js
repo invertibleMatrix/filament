@@ -1,3 +1,4 @@
+// @ts-check
 // Model and mode negotiation with an agent session, the pure part: what a session offers (models, effort levels,
 // other settings, modes), a requested mode resolved through aliases, a flat model name taken apart into a base model
 // and its parameter values (Cursor's picker), and the offered id a person most plausibly meant. And an agent's own

@@ -1,3 +1,4 @@
+// @ts-check
 // The config store is services/config/store.js. The first-run seed — which coding agents this machine has — is the
 // adapters' knowledge; the composition root hands it to the store, and this file does the same for the callers that
 // import from here (bin, the desktop app, scripts, tests).

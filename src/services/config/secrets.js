@@ -1,3 +1,4 @@
+// @ts-check
 // Encryption at rest for secrets inside config.json (API keys, tokens, inbound keys). AES-256-GCM with a random
 // key kept in `secret.key` next to the config. Copying config.json alone to another machine leaves the secrets
 // unreadable, which is the point; copy secret.key along with it to move an installation.
@@ -264,6 +265,7 @@ export function keptAt(kept, where, sent, flag) {
  * @param {any} c @param {{ idOf?: (u: any) => string, odd?: string[] }} [o] @returns {[any, any, string, boolean?][]}
  */
 export function secretSlots(c, { idOf = (u) => u.id, odd = undefined } = {}) {
+  /** @type {[any, any, string, boolean?][]} */
   const out = [];
   const headerSlots = (owner, where) => out.push(...pairSlots(owner?.rules?.headers?.set, `${where}.rules.headers.set`, SECRET_HEADER_RE, odd));
   for (const u of c.upstreams || []) {
@@ -418,7 +420,7 @@ export function loadKey(dataDir, { create = true } = {}) {
   let raw = null;
   try {
     raw = keyTexts.read(file).trim();
-  } catch (e) {
+  } catch (/** @type {any} */ e) {
     if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") throw e;
   }
   if (raw !== null) {

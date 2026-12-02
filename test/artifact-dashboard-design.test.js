@@ -306,7 +306,7 @@ describe("Filament's own numbers (AF-D12, AFC-129 to AFC-131)", () => {
     const archive = new Archive({ file: join(fresh("archive"), "a.db"), now: () => clock });
     try {
       let n = 0;
-      const turn = (/** @type {number} */ chain) => {
+      const turn = (/** @type {string} */ chain) => {
         const user = { role: "user", content: [{ type: "text", text: `q${++n}` }] };
         const { turnId } = archive.beginTurn(chain, /** @type {any} */ ({ requestId: `r${n}`, model: "m", upstream: "u", userMessage: user }));
         archive.finishTurn(turnId, /** @type {any} */ ({ finalMessage: { role: "assistant", content: [{ type: "text", text: "a" }] }, requestId: `r${n}c` }));

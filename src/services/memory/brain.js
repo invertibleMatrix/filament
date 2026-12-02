@@ -1,3 +1,4 @@
+// @ts-check
 // The memory brain: autopilot for long-term memory (docs/memory-architecture.md §6).
 //
 // For every real request it (1) situates the request: project from the working directory, client, chain
@@ -246,7 +247,7 @@ export function signalsOf(text) {
   const t = stripMemoryBlocks(text).trim();
   const s = {
     afterCompaction: false,
-    entities: [],
+    entities: /** @type {string[]} */ ([]),
     keywords: keywordsOf(t),
   };
   if (opensCompaction(t)) s.afterCompaction = true;
@@ -605,6 +606,7 @@ const placementOf = (slot, k) => (k > 1 ? `${slot}.${k}` : slot);
 // Safety: the memo is keyed by message INDEX and lives only for one request. Memory blocks attached during prepare do
 // not invalidate it, because `messageHash` strips them before hashing — a message's hash is the hash of the CLIENT's
 // bytes, identical before and after we attach anything. Nothing outside prepare reads the memo.
+/** @param {any} [responsesBody] */
 export function createConversationScan(format, body, responsesBody = null) {
   const msgs = Array.isArray(body?.messages) ? body.messages : [];
   const stats = { flattens: 0, walks: 0, hashes: 0, strips: 0 };
@@ -843,6 +845,7 @@ export function applySystemBlock(format, body, responsesBody, text, kind = "brie
 
 // Append a block to one user message (per-turn placement), or put it before `before` — a block the message carries
 // already — as appending the two in that order would. Idempotent for the same block text.
+/** @param {string} [kind] @param {string | null} [before] */
 export function applyUserBlock(body, index, text, kind = "turn", before = null) {
   const m = body?.messages?.[index];
   if (!m || !text) return false;
@@ -1291,7 +1294,7 @@ const askedFlags = (asked) =>
 /**
  * What a block's flags mean, said once under the block when a line carries one: a changed file (M3-3), how many
  * sessions said a claim (M3-6), a claim the user is asked about (M4-6), and a procedure the dossier lists by its goal
- * (M5-6). @param {{ flags?: string[], byGoal?: boolean }[]} shown
+ * (M5-6). @param {{ flags?: string[], byGoal?: boolean, page?: string, trust?: string }[]} shown
  * @returns {string[]}
  */
 function legendOf(shown) {
@@ -1551,7 +1554,7 @@ function erratumLine(e) {
   return `Memory correction: [${e.ref}] "${e.old}" no longer holds${e.nowRef ? ` — now [${e.nowRef}] "${e.now}"` : ""} (${e.by}, ${dateOf(e.at)}).`;
 }
 const engineWritten = (row) => /^(sleep_|memoria_)/.test(String(row?.source || "")) || row?.tier === "memoria";
-/** `replyGrams`: the reply's five-word runs, built once where many items are judged against one reply. */
+/** `replyGrams`: the reply's five-word runs, built once where many items are judged against one reply. @param {Set<any> | null} [replyGrams] */
 export function usedInReply(itemText, replyText, replyGrams = null) {
   const g = grams(itemText, 5);
   if (!g.size) return overlap(itemText, replyText) > 0.6;
@@ -1611,7 +1614,7 @@ export function usedInWork(itemText, terms, rare) {
 // midnight east of UTC as yesterday's (HarnessV3-FixRound decision 30).
 export const dateOf = (ts) => {
   const d = ts ? new Date(ts) : null;
-  return d && !isNaN(d) ? localDay(d) : "";
+  return d && !isNaN(d.getTime()) ? localDay(d) : "";
 };
 /**
  * The keys of a chain's meta a request's memory pass reads (`prepare`): the environment it runs in, whether a loop's
@@ -1630,7 +1633,16 @@ export class MemoryBrain {
   #rare = null;
   /** The engine's vectors are being made again with its model (the service's `reembedEngine`): recall leaves the engine out. */
   reembedding = false;
+  /** Searches as durable operations (`#op`): the service's forwarder, set where it builds the brain. @type {((title: string, opts: any) => void) | null} */
+  onOp = null;
   // store: MemoryStore or null (archive-only). archive: Archive. getConfig: () => memory config group.
+  /**
+   * @param {{ store?: any, archive: import("./archive.js").Archive, getConfig?: () => any, log?: (level: string, msg: string) => void,
+   *   now?: () => number, toolDefs?: any, callModel?: ((a: any) => Promise<any>) | null, chainFor?: ((sit: any, o: { dry: boolean }) => any) | null,
+   *   observe?: ((e: any) => void) | null, settingsOf?: ((chainId: string) => any) | null, chatModelOf?: ((chainId: string) => string | null) | null,
+   *   runOf?: ((requestId: any) => any) | null, repoState?: ((folder: string) => any) | null, mayAsk?: (folder: string) => boolean,
+   *   pendingLoads?: Map<string, any> | null }} o
+   */
   constructor({
     store = null,
     archive,
@@ -1647,7 +1659,7 @@ export class MemoryBrain {
     repoState = null,
     mayAsk = () => true,
     pendingLoads = null,
-  } = {}) {
+  } = /** @type {any} */ ({})) {
     // observe: the observation bus's producer end (M5-4), told what a proxied client's tool calls did; null when memory
     // does not learn. settingsOf: a chain's settings document as every door resolves it (session-settings
     // `resolveChainSettings`, over the whole config), or null. chatModelOf: the model a chat's turns name, by its id (a
@@ -1658,7 +1670,21 @@ export class MemoryBrain {
     // mayAsk: whether the disk may be asked of a folder a request names, as the folder rules say (from the composition
     // root): a network share they keep out is never asked, and stands in its own project. pendingLoads: the sessions
     // waiting to be loaded, by a chat's key (`@mem load`, a client's header) — the memory service's map — or null.
-    Object.assign(this, { store, archive, getConfig, log, now, toolDefs, callModel, chainFor, observe, settingsOf, chatModelOf, runOf, repoState, mayAsk, pendingLoads });
+    this.store = store;
+    this.archive = archive;
+    this.getConfig = getConfig;
+    this.log = log;
+    this.now = now;
+    this.toolDefs = toolDefs;
+    this.callModel = callModel;
+    this.chainFor = chainFor;
+    this.observe = observe;
+    this.settingsOf = settingsOf;
+    this.chatModelOf = chatModelOf;
+    this.runOf = runOf;
+    this.repoState = repoState;
+    this.mayAsk = mayAsk;
+    this.pendingLoads = pendingLoads;
     /** How long a turn waits on memory in all (`MEMORY_WAIT_MS`; tests give a shorter one). */
     this.waitMs = MEMORY_WAIT_MS;
     // Every engine write about an item goes through here (HarnessV3-Memory M2-2); the learner shares it.
@@ -1671,6 +1697,7 @@ export class MemoryBrain {
     this.lastTexts = new Map(); // requestId -> [[id, text]] of what was injected, for use tracking after the reply
     this.deferred = new Map(); // a request's `deferTo` -> text of memory tool results waiting for its next request
     // W3.11 / 3.14: entries expire at 6 h but were only removed when that chain returned. Dead chains leaked forever.
+    /** @type {ReturnType<typeof setInterval> | null} */
     this.sweepTimer = setInterval(() => this.sweepDeferred(), 60_000);
     this.sweepTimer.unref?.();
   }
@@ -1805,7 +1832,7 @@ export class MemoryBrain {
    * is not recorded here but handed back (`fire`), for `noteFired` once its line reached the agent — a coding agent's
    * words may go only at its next step, or never (the review of bcc37fbb7, FabeleHelper's lt_f840c285).
    * @param {{ projectId: string | null, chainId?: string | null, turnId?: number | null, conversation?: string | null, tool: string, input: any, mark?: boolean }} c
-   * @returns {{ id: string, text: string, line: string, fire?: Fire }[]}  each claim's line as it rides on the call's result
+   * @returns {{ id: string, kind: "pitfall", text: string, line: string, fire?: Fire }[]}  each claim's line as it rides on the call's result
    */
   pitfallsFor({ projectId, chainId = null, turnId = null, conversation = null, tool, input, mark = true }) {
     const shapes = callShapes(tool, input);
@@ -1814,7 +1841,7 @@ export class MemoryBrain {
     const text = callText(tool, input);
     const counts = this.archive.items.eventCounts(rows.map((r) => r.id));
     const check = this.anchorCheck.run();
-    /** @type {{ id: string, text: string, line: string }[]} */
+    /** @type {{ id: string, kind: "pitfall", text: string, line: string, fire?: Fire }[]} */
     const out = [];
     const fired = new Set();
     const here = conversation || chainId;
@@ -1917,7 +1944,7 @@ export class MemoryBrain {
   threadsFor({ projectId, chainId = null, turnId = null, conversation = null, tool, input, mark = true }) {
     const root = projectId && projectId !== NO_PROJECT_ID ? this.archive.getProject?.(projectId)?.cwd : null;
     const paths = root ? callPaths(tool, input, root) : [];
-    const rows = paths.length && root ? threadsOn(this.archive.anchors.ofKind(projectId, "thread"), paths, root) : [];
+    const rows = paths.length && root ? threadsOn(this.archive.anchors.ofKind(/** @type {string} */ (projectId), "thread"), paths, root) : [];
     if (!rows.length) return [];
     const counts = this.archive.items.eventCounts(rows.map((r) => r.id));
     const check = this.anchorCheck.run();
@@ -2495,7 +2522,7 @@ export class MemoryBrain {
       const none = () => null;
       this.archive = new Proxy(real, {
         get: (t, k) =>
-          [
+          /** @type {(string | symbol)[]} */ ([
             "beginTurn",
             "setBriefing",
             "setBlock",
@@ -2509,7 +2536,7 @@ export class MemoryBrain {
             "addWork",
             "finishTurn",
             "rekeyChain",
-          ].includes(k)
+          ]).includes(k)
             ? noop
             : k === "mergeMeta" || k === "appendMeta" || k === "updateMeta"
               ? none
@@ -2770,8 +2797,8 @@ export class MemoryBrain {
       } else if (leg) {
         // A leg on a branch runs its turn all the same, its reply archived nowhere: the client's loop ends where it does.
         opened?.({ chain: chain.id, n: leg.n });
-        notes.push(`memory: a tool-loop leg that does not continue turn ${leg.n} as archived (message ${branch.at + 1} of the loop differs — the history was edited or rewound); nothing archived for this leg`);
-        tr?.step("turn not archived", { why: "a tool-loop leg on a branch of the archived turn", turn: leg.n, differsAt: branch.at });
+        notes.push(`memory: a tool-loop leg that does not continue turn ${leg.n} as archived (message ${/** @type {NonNullable<typeof branch>} */ (branch).at + 1} of the loop differs — the history was edited or rewound); nothing archived for this leg`);
+        tr?.step("turn not archived", { why: "a tool-loop leg on a branch of the archived turn", turn: leg.n, differsAt: /** @type {NonNullable<typeof branch>} */ (branch).at });
       } else {
         // So does a leg of a turn the archive does not hold, whose turn has no number here.
         opened?.({ chain: chain.id, n: null });
@@ -2792,6 +2819,13 @@ export class MemoryBrain {
     // errata, briefing built, goal note, load or memory results left waiting, which the chat's next request takes —; what
     // the try's requests showed is this one's, judged by its reply (`#tried`).
     const goesOn = intent === "turn" && sit.goesOn === true && !!turn && !turn.isNew;
+    /**
+     * @type {{ chain: string, deferTo: string, chainKey: string, turn: number | null, turnN: number | null, newTurn: boolean, legWork?: any[],
+     *   project: string, client: any, position: any, signals: Record<string, boolean>, briefing: number, injected: number, tokens: number,
+     *   ids: string[], tools: boolean, cue: string | null, notes: string[], muted: boolean, ms: number, composition: { briefing: number, goal: number },
+     *   goalInForce: string | null, briefingInForce: string | null, silent?: boolean, leftOut?: string, missed?: string, quiet?: boolean,
+     *   launchTurn?: number | null, conversation?: string, loopTurn?: number | null, finder?: Finder, goal?: boolean, rules?: number, loaded?: string }}
+     */
     const out = {
       chain: chain.id,
       // Where what a reply to this request could not carry waits (`setDeferred`): a loop's tick names its own run,
@@ -3136,7 +3170,7 @@ export class MemoryBrain {
       this.noteInjected(requestId, pairs);
       if (requestId && ids.length) {
         this.#tried.set(requestId, { requests: tried, judged: pairs.map(([id]) => id) });
-        if (this.#tried.size > 200) this.#tried.delete(this.#tried.keys().next().value);
+        if (this.#tried.size > 200) this.#tried.delete(/** @type {string} */ (this.#tried.keys().next().value));
       }
       notes.push(`memory: the turn goes on after its failed try — its message goes as the try sent it, with what memory placed on it${ids.length ? ` (${ids.length} memor${ids.length === 1 ? "y" : "ies"} the try was shown, judged by this reply)` : ""}, and nothing new`);
       tr?.step("the turn goes on", { shown: ids.length, note: "after its failed try: the try's message as its request sent it, no new lookup, nothing new placed" });
@@ -3360,6 +3394,7 @@ export class MemoryBrain {
       const hash = sit.scan
         ? sit.scan.hashAt(sit.newestIndex)
         : messageHash(sit.body.messages[sit.newestIndex]);
+      /** @type {{ text: string, nth: number, kind?: string } | undefined} */
       const stored = typeof blocks[hash] === "string" ? { text: blocks[hash], nth: 1 } : blocks[hash];
       let text = stored?.text;
       let fresh = false;
@@ -3562,7 +3597,7 @@ export class MemoryBrain {
             note: own ? "the chat's own session holds no turn before this message" : "the session holds nothing to render",
           });
         }
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         notes.push(`memory: could not load session ${pendingLoad.chainId} (${e.message.slice(0, 80)})`);
         tr?.step("past session load failed", {
           session: pendingLoad.chainId,
@@ -3700,7 +3735,7 @@ export class MemoryBrain {
           : "the rewrite added nothing over the message's own words",
       });
       return out;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       tr?.step("query rewrite skipped", {
         ms: Math.round((this.now() - t0) * 10) / 10,
         error: String(e?.message || e).slice(0, 80),
@@ -3758,6 +3793,11 @@ export class MemoryBrain {
   // What is served is `projectId`'s own memory: its claims, the ones that hold in every project and its own sessions'
   // words (a chat in no folder's: the ones that hold in every project alone, `recallHome`). `everywhere`: memory crosses
   // projects and its own ranks first, each line of another project naming it: a search that asked for every project's.
+  /**
+   * @param {{ query: string, queries?: string[], text?: string, projectId: string | null | undefined, mode?: string, limit?: number, excludeIds?: Set<string>,
+   *   entities?: string[], excludeChainId?: string | null, unquoted?: string | null, auto?: any, check?: any, env?: import("./request-env.js").RequestEnv | null,
+   *   everywhere?: boolean }} o
+   */
   async retrieve({
     query,
     queries = [],
@@ -3928,7 +3968,7 @@ export class MemoryBrain {
           floor: auto.minScore,
           note: [faded ? "faded = a fact ignored three times running (conservative mode)" : "", offGoal ? "offGoal = a procedure whose goal the task does not name" : "", elsewhere ? "elsewhere = a claim of another project: recall keeps to this one's, and a search crosses only when asked to" : ""].filter(Boolean).join("; ") || undefined,
         });
-      } catch (e) {
+      } catch (/** @type {any} */ e) {
         this.log(
           "warn",
           `memory: recall failed (${e.message.slice(0, 120)}); continuing with the archive only`,
@@ -4201,7 +4241,8 @@ export class MemoryBrain {
    * words, or a procedure is listed by its goal: recall may still serve such a claim whole. Its `text` is the claim's
    * own, what its use is judged by.
    * @param {any} sit @param {number} room @param {{ except?: Set<string> | null, pitfalls?: boolean }} [o]
-   * @returns {{ text: string, version: number | null, shown: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[], lines: number, hidden: number, more: number }}
+   * @returns {{ text: string, version: number | null, shown: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[], lines: number, hidden: number, more: number,
+   *   placed: { section: string, text: string, flags: string[], line: string, cites: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[], page?: string }[] }}
    */
   #dossierBlock(sit, room, { except = null, pitfalls = true } = {}) {
     const pid = sit.project.id;
@@ -4551,7 +4592,7 @@ export class MemoryBrain {
       timer.unref?.();
     });
     try {
-      return await Promise.race([Promise.resolve().then(() => this.repoState(cwd)).catch(() => null), late]);
+      return await Promise.race([Promise.resolve().then(() => /** @type {(folder: string) => any} */ (this.repoState)(cwd)).catch(() => null), late]);
     } finally {
       clearTimeout(timer);
     }
@@ -5160,7 +5201,7 @@ export class MemoryBrain {
     if (!stood) {
       stood = { goal: goalNow(meta.goal), briefing };
       this.#runStood.set(key, stood);
-      if (this.#runStood.size > 200) this.#runStood.delete(this.#runStood.keys().next().value);
+      if (this.#runStood.size > 200) this.#runStood.delete(/** @type {string} */ (this.#runStood.keys().next().value));
     }
     return stood;
   }
@@ -5285,6 +5326,8 @@ export class MemoryBrain {
    * After the reply: store the final message, mark used injections, keep the chain's state fresh. Answers the session
    * whose compaction row this reply wrote (the client's own summary), else null: only a row written starts the
    * session's learning (HarnessV3-Memory M7-D27).
+   * @param {{ chainId: string, turnId?: number | null, requestId?: string | null, finalMessage?: any, workMessages?: any[], outputChars?: number,
+   *   replyText?: string, injectedIds?: string[], compaction?: { chainId: string, fromTurn?: number | null, toTurn?: number | null, window?: string | null } | null }} o
    * @returns {string | null}
    */
   afterReply({
@@ -5338,7 +5381,7 @@ export class MemoryBrain {
       const unjudged = requestId ? this.#unjudged(chainId) : null;
       if (unjudged) {
         this.lastTexts.delete(requestId);
-        this.#tried.delete(requestId);
+        this.#tried.delete(/** @type {string} */ (requestId));
         this.#briefingDue.delete(requestId);
         tr?.step("use not judged", { why: unjudged, note: "what memory showed this session keeps no verdict: it neither ages a memory nor credits one" });
       } else if (requestId && injectedIds.length) {
@@ -5373,7 +5416,7 @@ export class MemoryBrain {
         });
       } else if (requestId) tr?.step("nothing to judge", { note: "no memory was added to this request" });
       if (requestId && !unjudged) this.#judgeBriefing(requestId, replyText, workMessages);
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.log("warn", `memory: afterReply bookkeeping failed (${e.message.slice(0, 120)})`);
       tr?.step("bookkeeping failed", { error: e.message.slice(0, 120) });
     }
@@ -5467,7 +5510,7 @@ export class MemoryBrain {
         detail: { hits: items.length, ...(pages ? { pages } : {}), queryChars: String(query ?? "").length, mode: "search" },
       });
       return items;
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       this.#op(`memory search failed: ${String(e.message).slice(0, 120)}`, {
         sub: "search",
         level: "error",
@@ -5488,6 +5531,11 @@ export class MemoryBrain {
   // words, nor the words of a turn kept apart (archive `apartToo`, `titleFor`); the person's own lists (the sidebar)
   // name every chat. `agentsOf`: the person's list names whose agents started a chat another machine's agents' device
   // started (`meta.agentDevice`), by the name it gives the device — never the device itself.
+  /**
+   * @param {string | null | undefined} query
+   * @param {{ limit?: number, offset?: number, project?: string | null, archived?: "exclude" | "only" | "all", internal?: string, kinds?: readonly string[] | null,
+   *   client?: string | null, others?: boolean, agentsOf?: ((device: string) => string | null) | null, ids?: string[] | null }} [o]
+   */
   sessions(
     query,
     {
@@ -5619,6 +5667,10 @@ export class MemoryBrain {
   // (`keptToItself`). `toTurn` bounds the turns of one session, `toTurnOf` (the one loaded unless named), wherever it
   // stands in what is rendered. `others`: the session goes to another chat or call, so its turns kept apart, and the
   // title such a turn named, stay out (archive `apartToo`) — as an ancestor's always do; the chat's own load reads them.
+  /**
+   * @param {string} chainId
+   * @param {{ view?: string, budgetTokens?: number, fromTurn?: number | null, toTurn?: number | null, toTurnOf?: string, within?: string, others?: boolean }} [o]
+   */
   load(chainId, { view = "chat", budgetTokens = 4000, fromTurn, toTurn, toTurnOf = chainId, within = /** @type {string | undefined} */ (undefined), others = false } = {}) {
     if (view !== "lineage") return this.archive.render(chainId, { view, budgetTokens, fromTurn, ...(toTurnOf === chainId ? { toTurn } : {}), apartToo: !others, words: summaryWordsOf });
     const chain = this.archive.getChain(chainId);
@@ -5666,6 +5718,9 @@ export class MemoryBrain {
    * that say it (the memory plan's d1) — found in this chat's (`#heard`), the claim is filed as the user's words (origin
    * `capture`); not found, it stays the asker's note, and the answer says why. `helper`: a coding agent's
    * sub-agent asks, whose chat is the one that launched it.
+   * @param {string} text
+   * @param {{ kind?: string, importance?: number, projectId?: string | null, chainId?: string | null, turnId?: number | null, client?: string, by?: string,
+   *   finder?: Finder | null, quote?: string, helper?: boolean }} [o]
    */
   async remember(
     text,
@@ -6056,7 +6111,7 @@ export class MemoryBrain {
     return item ? { type: "item", item } : { type: "engine", engineId };
   }
 
-  /** The stored claim an id a line or a search shows names, or why there is none. Read only. @param {string} id */
+  /** The stored claim an id a line or a search shows names, or why there is none. Read only. @param {string} id @returns {{ error: string } | { item: any }} */
   namedItem(id) {
     const ref = this.resolveRef(id);
     if (ref.type === "none") return { error: ref.error };
@@ -6541,7 +6596,7 @@ export class MemoryBrain {
     // The user's word said before the memory it would replace is not their newer word.
     if (heard && "turn" in heard && heard.startedAt < this.#saidAt(old)) heard = { why: `the user said that before ${itemRef(old.id)} was said, so it does not replace it as their word` };
     const heardSaid = heard && "turn" in heard ? heard : null;
-    const told = heard ? (heardSaid ? { heard: true } : { unheard: heard.why }) : {};
+    const told = heard ? (heardSaid ? { heard: true } : { unheard: /** @type {{ why: string }} */ (heard).why }) : {};
     // The replacement holds the old claim's slot (M2-5): what it gives the value of. Its value is in its words.
     const slot = old.slot ? { slot: old.slot, value: null, multi: !!old.slot_multi } : null;
     const added = this.addItem(
@@ -6768,7 +6823,7 @@ export class MemoryBrain {
     if (e.action === "status") {
       if (it.status !== e.detail?.to) return { ok: false, why: `it is ${it.status} now, not ${e.detail?.to}` };
       const r = await this.setItemStatus(it.id, e.detail.from, { by, reason: why });
-      if (!r.ok) return { ok: false, why: r.error };
+      if (!r.ok) return { ok: false, why: /** @type {string} */ (r.error) };
     } else if (e.action === "slot") {
       if (it.slot !== e.detail?.to?.slot || (it.slot_value ?? null) !== (e.detail?.to?.value ?? null)) return { ok: false, why: "its slot changed since" };
       this.archive.items.setSlot(it.id, e.detail.from);
@@ -6905,6 +6960,7 @@ export class MemoryBrain {
    * Tell the sessions shown a memory in the last `ERRATA_DAYS` that it was retired (M1-7): an entry on each chain's
    * meta, said once at the top of that session's next turn block. The session that retired it was there and is not
    * told. @returns {number} the sessions told
+   * @param {any} item @param {{ replacement?: number | null, by: string, finder?: Finder | null, exceptChain?: string | null }} o
    */
   queueErrata(item, { replacement = null, by, finder = null, exceptChain = null }) {
     const chains = this.archive.injections

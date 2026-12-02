@@ -1,3 +1,4 @@
+// @ts-check
 // The context-fit vocabulary: the one verdict word every surface uses, the reply reserve a request's fit is judged
 // with, and the reading of a provider's "did not fit" refusal. Nothing here reshapes a request: the pipeline only
 // stamps the fit, and the harness's agent loop (the client of its own rounds) is the one reader of `detectOverflow`.

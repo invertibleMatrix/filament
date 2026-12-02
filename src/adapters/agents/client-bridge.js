@@ -1,3 +1,4 @@
+// @ts-check
 // The client-tool bridge: letting the client's own hands do the agent's work.
 //
 // A chat client such as Claude Code declares tools in every request (Read, Write, Edit, Bash, AskUserQuestion,
@@ -78,7 +79,7 @@ export class ClientToolset {
     return !p.questions && p.question ? options : options.slice(0, 4);
   }
   // A permission prompt as a question with the agent's options as the choices.
-  /** @param {{ question: string, header?: string, options?: { optionId: string, name?: string, kind?: string }[], description?: string }} q */
+  /** @param {{ question: string, header?: string, options?: { optionId: string, name?: string, kind?: string, description?: string }[], description?: string }} q */
   buildAsk({ question, header = "Permission", options = [], description = "" }) {
     const name = this.nameFor("ask");
     if (!name) return null;
@@ -189,6 +190,7 @@ export class ClientToolset {
     input[p.content ? "content" : p.contents ? "contents" : p.text ? "text" : "content"] = content;
     return { name, input };
   }
+  /** @param {{ command: string, args?: string[], cwd?: string | null, timeoutMs?: number | null, description?: string }} o */
   buildBash({ command, args = [], cwd = null, timeoutMs = null, description = "" }) {
     const name = this.nameFor("bash");
     if (!name) return null;
