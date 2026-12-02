@@ -440,6 +440,11 @@ function streamOf(blocks, stop) {
 const textOf = (m) => (typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map((/** @type {any} */ b) => (b?.type === "text" ? b.text : "")).join("\n") : "");
 /** @param {any} m */
 const hasResults = (m) => Array.isArray(m?.content) && m.content.some((/** @type {any} */ b) => b?.type === "tool_result");
+/** The words of the result a message carries for the call `id`, or null where it carries none. @param {any} m @param {string} id */
+const resultOf = (m, id) => {
+  const r = Array.isArray(m?.content) ? m.content.find((/** @type {any} */ b) => b?.type === "tool_result" && b.tool_use_id === id) : null;
+  return r ? textOf(r) : null;
+};
 /** A turn's answer in markdown: a heading, words, a list, code, a table. @param {number} k */
 function answerOf(k) {
   const fn = `parse${k}`;
@@ -544,6 +549,15 @@ const LONG_LINES = 2000;
 /** How many sub-agents a `CREW` turn launches, and how many rounds each `BUILD` works before its report. */
 const CREW = 3;
 const BUILD_ROUNDS = 40;
+/** The longest a `CREW` lead's wait lasts: the most the loop lets one ask (tools.js WAIT_MAX_SECONDS), far past the
+ *  builders' whole work — the loop answers it the moment a report lands. */
+const CREW_WAIT_SECONDS = 600;
+/** The rounds each `BUILD` has worked, by its number: counted here, not read off its conversation, whose rounds the loop
+ *  compacts at its line once their output fills it — a builder that counted its replies never came to its report. */
+const built = new Map();
+/** How long a `BUILD`'s model call takes, as a model's does: the builders' calls reach the page that follows their lead
+ *  over its turn, as a builder's do, not all in its first seconds. */
+const BUILD_PACE_MS = 1000;
 /** The tasks the seed moves on as its turns go: started on one turn, done on the next, in order. */
 const ORDER = Array.from({ length: 180 }, (_, i) => `t${i + 1}`);
 /**
@@ -597,13 +611,21 @@ function brain(c) {
     return round < WIDE_ROUNDS
       ? say([tool("read", { path: `src/m${round % 8}.js` }), tool("bash", { command: `seq 1 ${LONG_LINES}` }), tool("write", { path: `notes/w${k}-${round}.md`, content: answerOf(k * 10 + round).repeat(3) })], "tool_use")
       : text(Array.from({ length: 4 }, (_, i) => answerOf(k * 10 + i)).join("\n\n"));
-  // `CREW`: sub-agents launched to build in the background, each at `BUILD` of its own; `BUILD`'s rounds print long
-  // output and end in a long report, as a builder's do.
-  if (kind === "CREW")
-    return round === 0
-      ? say(Array.from({ length: CREW }, (_, i) => ({ type: "tool_use", id: `tu_CREW${k}_${i}`, name: "agent", input: { description: `Build ${i + 1}`, prompt: `BUILD ${k * 10 + i}: build and check it.`, run_in_background: true } })), "tool_use")
-      : text("The builders are at work.");
-  if (kind === "BUILD") return round < BUILD_ROUNDS ? say([tool("bash", { command: `seq 1 ${LONG_LINES}` })], "tool_use") : text(Array.from({ length: 3 }, (_, i) => answerOf(k * 10 + i)).join("\n\n"));
+  // `CREW`: sub-agents launched to build in the background, each at `BUILD` of its own, and waited for as a lead waits
+  // for its builders (the loop's `wait`, tools.js WAIT_TOOL): again after each report, until the loop says none runs —
+  // the turn ends holding every builder's calls. `BUILD`'s rounds print long output and end in a long report, as a
+  // builder's do.
+  if (kind === "CREW") {
+    if (round === 0) return say(Array.from({ length: CREW }, (_, i) => ({ type: "tool_use", id: `tu_CREW${k}_${i}`, name: "agent", input: { description: `Build ${i + 1}`, prompt: `BUILD ${k * 10 + i}: build and check it.`, run_in_background: true } })), "tool_use");
+    const waited = resultOf(msgs[msgs.length - 1], `tu_${kind}${k}_${round - 1}_wait`);
+    return waited != null && /^(Nothing to wait for|Waited [^:]*: the turn is being stopped)/.test(waited) ? text("The builders are done.") : say([tool("wait", { seconds: CREW_WAIT_SECONDS })], "tool_use");
+  }
+  if (kind === "BUILD") {
+    const done = built.get(k) || 0;
+    if (done >= BUILD_ROUNDS) return sleep(BUILD_PACE_MS).then(() => text(Array.from({ length: 3 }, (_, i) => answerOf(k * 10 + i)).join("\n\n")));
+    built.set(k, done + 1);
+    return sleep(BUILD_PACE_MS).then(() => say([{ type: "tool_use", id: `tu_BUILD${k}_${done}_bash`, name: "bash", input: { command: `seq 1 ${LONG_LINES}` } }], "tool_use"));
+  }
   // `TICK`: another chat at work, a command a second, as the chats beside the one a person looks at run.
   if (kind === "TICK") return round < WORK_ROUNDS ? say([tool("bash", { command: "sleep 1" })], "tool_use") : text("The ticks are done.");
   if (kind === "BUSY")
@@ -1231,9 +1253,10 @@ async function measure(data, seeded) {
   });
   await step("day", async () => {
     // A person's working day, a round at a time (the window's memory, 12-02: the owner's window held 56 MB of JS at its
-    // start and 287 MB eight hours on, even with a short chat shown): builders at work in a chat shown, the long chat with
-    // working turns added (`WIDE`), its Plan, a few short chats, and back. What the page keeps after each round, a short
-    // chat shown; with --heap, the first and last rounds' snapshots kept and what grew between them by kind.
+    // start and 287 MB eight hours on, even with a short chat shown): builders at work in a chat shown, their lead sent
+    // from the page and waiting for them (`CREW`, `sendHere`), the long chat with working turns added (`WIDE`), its Plan,
+    // a few short chats, and back. What the page keeps after each round, a short chat shown, and what the lead's run held
+    // at its end (`runHeld`); with --heap, the first and last rounds' snapshots kept and what grew between them by kind.
     const id = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "The day's agents" })).id);
     await parallelize(id);
     /** @type {string[]} */
@@ -1244,6 +1267,63 @@ async function measure(data, seeded) {
       asides.push(aside);
     }
     const turn = (/** @type {string} */ chat, /** @type {string} */ content) => call(data, port, `/api/sessions/${encodeURIComponent(chat)}/turns`, { content, stream: false }).catch((e) => ({ error: String(e?.message || e) }));
+    /**
+     * A turn sent from the page as the owner sends their lead's: typed into the shown chat's box and sent, the page
+     * following its run from its first event, carried by its reply (app.js sendMessage). A turn posted whole names its
+     * run only as it ends (sessions/service.js `watchHead`): the page read it from its log meanwhile, and followed it at
+     * its end or never. → once the session runs it, `ended`: settled once the session holds it and runs none.
+     * @param {string} chat @param {string} content
+     */
+    const sendHere = async (chat, content) => {
+      const at = `/api/sessions/${encodeURIComponent(chat)}`;
+      const newest = async () => Number((await call(data, port, `${at}/transcript?work=0`))?.turns?.at(-1)?.n) || 0;
+      const live = async () => !!(await call(data, port, `${at}/live-state`))?.live;
+      const was = await newest();
+      await t.evaluate(`(document.querySelector(".composer .composer-input").focus(), true)`);
+      await t.send("Input.insertText", { text: content });
+      await t.evaluate(`(document.querySelector(".composer button.send").click(), true)`);
+      await until(async () => (await live()) || (await newest()) > was, 30000, "turn the page sent");
+      return {
+        ended: (async () => {
+          for (const end = Date.now() + 30 * 60000; (await live()) || (await newest()) <= was; await sleep(1000))
+            if (Date.now() > end) throw new Error("the turn the page sent did not end in 30 minutes");
+        })(),
+      };
+    };
+    /**
+     * What a chat's newest turn's run holds, as a page that followed it aligned it: its sub-agents' events by kind, and
+     * the turn's own calls by name. @param {string} chat
+     */
+    const runHeld = async (chat) => {
+      const turns = (await call(data, port, `/api/sessions/${encodeURIComponent(chat)}/transcript?work=0`))?.turns || [];
+      const run = String(turns[turns.length - 1]?.requestIds?.at(-1) || "");
+      /** @type {Record<string, number>} */
+      const held = {};
+      /** @type {Record<string, number>} */
+      const calls = {};
+      let gap = false;
+      for (let since = 0; run; ) {
+        const page = await call(data, port, `/api/runs/${encodeURIComponent(run)}/events?since=${since}&limit=5000`);
+        const events = page?.events || [];
+        gap ||= !!page?.gap;
+        for (const e of events) {
+          if (e.type === "tool-start") calls[e.name] = (calls[e.name] || 0) + 1;
+          else if (/^subagent-|^run-end$/.test(e.type)) held[e.type] = (held[e.type] || 0) + 1;
+        }
+        const last = Number(events[events.length - 1]?.n) || 0;
+        if (events.length < 5000 || last <= since) break;
+        since = last;
+      }
+      return { run, calls, held, ...(gap ? { gap } : {}) };
+    };
+    /** When the page read a run's log with its sub-agents' calls apart, by run: as it reads a turn it did not follow to
+     *  its end, whatever its follow held let go of. @type {Map<string, number[]>} */
+    const readApart = new Map();
+    t.on("Network.requestWillBeSent", (p) => {
+      const u = new URL(p.request.url);
+      const run = /\/api\/runs\/([^/]+)\/events$/.exec(u.pathname)?.[1];
+      if (run && u.searchParams.get("calls") === "apart") readApart.set(decodeURIComponent(run), [...(readApart.get(decodeURIComponent(run)) || []), Date.now()]);
+    });
     /** @type {any[]} */
     const rounds = [];
     /** @type {Map<string, { count: number, bytes: number }> | null} */
@@ -1251,10 +1331,15 @@ async function measure(data, seeded) {
     /** @type {string[]} */
     const unstopped = [];
     if (HEAP) mkdirSync(HEAP, { recursive: true });
+    // Each round starts from a short chat shown, as it ends.
+    await open(asides[0]);
     for (let round = 1; round <= ROUNDS; round++) {
       const t0 = Date.now();
-      const going = turn(id, `CREW ${round}: build the parts beside me.`);
       await open(id);
+      const going = (await sendHere(id, `CREW ${round}: build the parts beside me.`)).ended.then(
+        () => ({ at: Date.now() }),
+        (e) => ({ at: Date.now(), error: String(e?.message || e) }),
+      );
       await sleep(15000);
       await open(seeded.long);
       for (let j = 0; j < 2; j++) await turn(seeded.long, `WIDE ${10 * round + j}: go on with the widgets' work.`);
@@ -1266,13 +1351,18 @@ async function measure(data, seeded) {
       }
       await open(id);
       await sleep(5000);
-      await going;
+      // The lead's turn ended, its builders with it: what its run holds is what the page that sent it aligned from its
+      // reply — all of it where the page read the run no other way (`readApart`).
+      const { at, ...ended } = await going;
+      const held = await runHeld(id);
+      const lead = { seconds: Math.round((at - t0) / 1000), ...ended, ...held, readApart: (readApart.get(held.run) || []).filter((w) => w >= t0).length };
       unstopped.push(...(await stopAgents(id)));
       await open(asides[0]);
       await sleep(2000);
       const kept = await keptOf(t);
-      rounds.push({ round, seconds: Math.round((Date.now() - t0) / 1000), ...kept });
+      rounds.push({ round, seconds: Math.round((Date.now() - t0) / 1000), ...kept, lead });
       console.log(`    round ${round}: ${kept.heapMB} MB, ${kept.nodes} nodes (${kept.elements} in the document, most under ${kept.heaviest.slice(-2).join(" > ")}), ${kept.listeners} listeners`);
+      console.log(`      the lead's turn: ${lead.seconds} s${lead.error ? ` (${lead.error})` : ""}, ${lead.calls.wait || 0} waits; its run holds ${lead.held["subagent-tool-start"] || 0} builders' calls (${lead.held["subagent-tool-end"] || 0} ended), ${lead.held["subagent-report"] || 0} reports${lead.held["run-end"] ? ", its end" : ", no end"}${lead.gap ? ", a gap" : ""}; ${lead.readApart ? `the page read it apart ${lead.readApart} times` : "the page held it from its reply alone"}`);
       if (!HEAP || (round !== 1 && round !== ROUNDS)) continue;
       const text = await snapshotOf(t);
       writeFileSync(join(HEAP, `day-${round}.heapsnapshot`), text);
