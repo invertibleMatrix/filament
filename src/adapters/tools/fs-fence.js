@@ -200,10 +200,12 @@ const HOLDS_MAX = 5000;
  * tell here; null for none. Nearest folders first, so a repository's own `.git` is found at once. A link is judged by
  * where it leads and not walked into, as such a command leaves it. Folders alone: the `.git` a worktree has is a file
  * that names its git folder and holds no config, and a search of a worktree, or of a copy, would ask every time for it.
- * @param {string} dir @param {readonly string[]} bases
+ * `hidden`: whether the walk goes into a folder whose name starts with `.` — by the folder it is in, its real path, and
+ * its name —, for a command whose own walk passes over hidden names (rg's); without it, into every one.
+ * @param {string} dir @param {readonly string[]} bases @param {{ hidden?: (folder: string, name: string) => boolean }} [o]
  * @returns {{ kept: string, at: string } | "many" | null}
  */
-export function holdsKept(dir, bases) {
+export function holdsKept(dir, bases, { hidden } = {}) {
   const realBases = bases.map((b) => resolvedPath(resolve(b)));
   const todo = [resolvedPath(resolve(dir))];
   for (let i = 0; i < todo.length; i++) {
@@ -216,7 +218,7 @@ export function holdsKept(dir, bases) {
       continue;
     }
     for (const e of entries) {
-      if (e.isFile()) continue;
+      if (e.isFile() || (hidden && e.name.startsWith(".") && !hidden(todo[i], e.name))) continue;
       const p = join(todo[i], e.name);
       const kept = keptByNames(e.isSymbolicLink() ? resolvedPath(p) : p, realBases);
       if (kept) return { kept, at: p };

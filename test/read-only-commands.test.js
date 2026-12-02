@@ -300,6 +300,26 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       no(c, why);
   });
 
+  // (fails before: yes — a value taken from the next word could be any word, though one that starts with `-` is an
+  // option of its own to a program that takes that value only joined: read wrong, it passes unread)
+  test("a value from the next word that starts with `-`: only for an option whose program takes one so (`grep -e -x`), and `-` itself; joined, any", () => {
+    for (const c of ["grep -e -x a.txt", "grep --regexp -x a.txt", "rg -e -x src", "head -n -5 a.txt", "tail --lines -3 a.txt", "head -n-5 a.txt", "cut -d - -f1 a.txt", "sort -t - -k2 a.txt", "du --exclude=-x src", "ls -w80 src"]) yes(c);
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      ["du --exclude -x src", /^du --exclude -x: a value that starts with `-` is read here only joined to its option \(`--exclude=-x`\)$/],
+      ["grep -A -1 x a.txt", /^grep -A -1: a value that starts with `-` is read here only joined to its option \(`-A-1`\)$/],
+      ["uniq -f -c a.txt", /^uniq -f -c: a value that starts with `-`/],
+      ["sort -k --output=out.txt a.txt", /^sort -k --output=out\.txt: a value that starts with `-`/],
+    ]))
+      no(c, why);
+  });
+
+  // (fails before: yes — BSD's ls (macOS) takes -I, -T and -w alone, and grep's `--context` takes its value only after
+  // its `=`: the next word, read as their value, was a path BSD's read unchecked)
+  test("an option whose value some program of that name takes only joined takes none from the next word here", () => {
+    for (const c of ["ls -w 80 src", "ls -T 4 src", "ls -I x.js src", "grep --context 2 x a.txt", "grep --context=2 x a.txt"]) yes(c);
+    for (const c of ["ls -w ../outside", "ls -T ../outside", "ls -I ../outside", "grep --context x ../outside/secret.txt"]) no(c, /is outside the working folder/);
+  });
+
   // (fails before: yes — the owner's agent_loop_test of 11-02: `sed -n '1,80p' file`, the agent's way to read part of a
   // file, asked every time)
   test("sed picking lines to print: yes; a script that writes, reads another file or runs something, -i or -f: no", () => {
@@ -784,6 +804,42 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
         ["git log --since=~/x", /a `~`/],
       ]))
         no(c, why, at);
+    });
+
+    // (fails before: yes — `-U`, `--unified`, status's `--find-renames` and rev-parse's `--glob` took the next word for
+    // their value, which git takes only joined (`-U5`, `--find-renames=50`): `git diff -U --output=<file>` wrote a file,
+    // and `git diff -U --no-index -U <file outside> -U <file>` read one outside, both read as only reading)
+    test("an option git takes a value of only joined (`-U5`, `--glob=x`) takes none from the next word: that word is read as git reads it", () => {
+      const secret = join(base, "outside", "secret.txt").replaceAll("\\", "/");
+      for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+        ["git diff -U --output=out.txt", /^git diff --output is not an option known to only read$/],
+        ["git diff --unified --output=out.txt", /^git diff --output is not an option known to only read$/],
+        [`git diff -U --no-index -U '${secret}' -U a.txt`, /^git diff --no-index is not an option known to only read$/],
+        ["git show -pU ../outside/secret.txt", /is outside the working folder/],
+        ["git log -M ../outside/secret.txt", /is outside the working folder/],
+        ["git status --find-renames ../outside/secret.txt", /is outside the working folder/],
+        ["git status -u ../outside/secret.txt", /is outside the working folder/],
+        ["git rev-parse --glob ../outside/secret.txt", /^git rev-parse --glob takes its value only after its `=`$/],
+        ["git rev-parse --since ../outside/secret.txt", /^git rev-parse --since takes its value only after its `=`$/],
+        ["git log --format %h ../outside/secret.txt", /^git log --format takes its value only after its `=`$/],
+        // git branch's `--merged` takes the next word where there is one, whatever it is: here `--list`, as a commit.
+        ["git branch --merged --list", /^git branch --merged --list: a value that starts with `-` is read here only joined to its option/],
+      ]))
+        no(c, why, at);
+      for (const c of [
+        "git diff -U5",
+        "git diff -U src/x.js",
+        "git diff --unified HEAD -- src/x.js",
+        "git diff --unified=1 --find-renames=50% --stat",
+        "git log -pU1 -M50 -C -B20/60 --oneline",
+        "git status --find-renames",
+        "git status -uno --find-renames=40",
+        "git rev-parse --glob='refs/heads/*' --since='1 week ago'",
+        "git log --format='%h' --date relative -3",
+        "git branch --list --contains HEAD",
+        "git branch --list --merged",
+      ])
+        yes(c, at);
     });
 
     // (fails before: yes — the same: and git searches folders for a repository, where a few files the agent wrote pass

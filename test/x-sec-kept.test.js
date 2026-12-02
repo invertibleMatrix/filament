@@ -92,6 +92,8 @@ test("a command that names a repository's .git or a credentials folder, by its n
     "grep --recursive url vendor",
     "rg --hidden url",
     "rg -uu url .",
+    // rg's own walk passes over hidden names, but not vendor/google/chrome, nor the links to .git and .ssh beside it.
+    "rg url",
   ]) {
     const theirs = reads(c, true);
     assert.equal(theirs.ok, false, `theirs: ${c}`);
@@ -99,15 +101,51 @@ test("a command that names a repository's .git or a credentials folder, by its n
     assert.match(/** @type {{ why: string }} */ (theirs).why, /another machine's agents/, c);
     assert.deepEqual(reads(c, false), { ok: true }, `the person's: ${c}`);
   }
-  // What holds neither stays a read for them: their own files, a search of a folder with none, rg's own walk, which
-  // passes over hidden names, and a name that only looks like git's. A secret's file by its name (`.env`) is no part of
-  // this rule: the file route reads it them too, under privacy.redact (x-sec-exec.test.js).
-  for (const c of ["cat src/a.js", "grep -rn needle src", "rg needle", "ls", "cat .gitignore", "wc -l src/a.js", "cat .env"]) assert.deepEqual(reads(c, true), { ok: true }, c);
+  // What holds neither stays a read for them: their own files, a search of a folder with none, and a name that only
+  // looks like git's. A secret's file by its name (`.env`) is no part of this rule: the file route reads it them too,
+  // under privacy.redact (x-sec-exec.test.js).
+  for (const c of ["cat src/a.js", "grep -rn needle src", "rg needle src", "ls", "cat .gitignore", "wc -l src/a.js", "cat .env"]) assert.deepEqual(reads(c, true), { ok: true }, c);
   assert.equal(agentFileRefusal(root, ".env"), "", "the file route's rule names no .env either");
   // A worktree's `.git` is a file that names its git folder and holds no config: a search of one — a copy of theirs, a
   // sub-agent's worktree — stays a read, where its repository's own folder does not.
   assert.deepEqual(readOnlyCommand("grep -rn needle .", { root: worktree, shell: SHELL, env: ENV, agentsDevice: true }), { ok: true });
   assert.deepEqual(readOnlyCommand("rg --hidden needle", { root: worktree, shell: SHELL, env: ENV, agentsDevice: true }), { ok: true });
+});
+
+// (fails before: yes — rg's walk was judged only with --hidden, `-.` or -uu, though its own walk reads a credentials
+// folder whose name has no dot, ignored ones too with --no-ignore, and a hidden one that a glob or an ignore file's `!`
+// rule lets it into)
+test("rg reads every file its own walk reaches: a credentials folder there — one with no dot, or a hidden one a glob or an ignore rule lets it into — is no read for another machine's agents; one it passes over stays a read", { skip: BASH ? false : `${SHELL.name} is not a bash` }, () => {
+  /** @param {string} c @param {string} [dir] */
+  const theirs = (c, dir = root) => readOnlyCommand(c, { root: dir, shell: SHELL, env: ENV, agentsDevice: true });
+  /** @param {string} c @param {string} [dir] */
+  const refused = (c, dir) => {
+    const v = theirs(c, dir);
+    assert.equal(v.ok, false, c);
+    assert.match(/** @type {{ why: string }} */ (v).why, KEPT, c);
+  };
+  for (const c of ["rg url vendor", "rg url vendor/google", "rg -u url vendor", "rg --no-ignore url vendor", "rg -uuu url vendor", "rg --files vendor"]) refused(c);
+  // A folder whose credentials folders are all hidden: rg's walk passes over them, unless a glob or a `!` rule of an
+  // ignore file — there, or in a folder above — could name one.
+  const dots = join(base, "dots");
+  for (const d of [".ssh", join(".config", "gcloud"), "src", join("sub", ".ssh")]) mkdirSync(join(dots, d), { recursive: true });
+  writeFileSync(join(dots, ".ssh", "id_rsa"), `key ${TOKEN}\n`);
+  writeFileSync(join(dots, "src", "a.js"), "// needle\n");
+  for (const c of ["rg url", "rg -g '*.js' url", "rg --glob='!*.min.js' url", "rg --no-ignore url", "rg url src"]) assert.deepEqual(theirs(c, dots), { ok: true }, c);
+  for (const c of ["rg -g '*' url", "rg --glob=.ss? url", "rg --iglob .SSH url", "rg -g '{.ssh,src}' url", "rg --hidden url"]) refused(c, dots);
+  writeFileSync(join(dots, ".ignore"), "!/.ssh/\n");
+  refused("rg url", dots);
+  assert.deepEqual(theirs("rg url src", dots), { ok: true });
+  // A rule that names a file inside a hidden folder lets the walk into none: rg asks of the folder first.
+  writeFileSync(join(dots, ".ignore"), "!.config/gcloud/creds\n");
+  assert.deepEqual(theirs("rg url", dots), { ok: true });
+  writeFileSync(join(dots, ".rgignore"), "!.ss[h]\n");
+  refused("rg url sub", dots);
+  assert.deepEqual(readOnlyCommand("rg url sub", { root: dots, shell: SHELL, env: ENV }), { ok: true }, "the person's");
+  // Ignore files past what is read for one walk let in, in doubt, every hidden name.
+  writeFileSync(join(dots, ".rgignore"), "");
+  writeFileSync(join(dots, ".ignore"), `${"#".repeat(1 << 20)}\n`);
+  refused("rg url", dots);
 });
 
 /** A response as the admin rows write to it, its SSE events read back. */

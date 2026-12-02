@@ -17,7 +17,10 @@
 //   the options known to read — none that follows links, runs or writes something, reads names or patterns from a
 //   file, or never ends (`tail -f`) —, sed only with a script that picks lines to print (`sed -n '1,80p'`), and uniq
 //   with one operand at most (a second is the file it writes). A `$` stays refused, `$?` aside: a variable the person
-//   passes to commands may hold a secret.
+//   passes to commands may hold a secret. Each option is read as its program reads it — a value from the next word,
+//   one only joined (`-U5`, `--color=auto`), or none; where programs of one name differ (GNU's and BSD's), as the one
+//   that takes no next word — and a next word that starts with `-` is a value only where its program takes one so
+//   (`grep -e -x`): read wrong, a word passes unread that the program reads as an option or a path.
 //   `cd <folder>` may come first, before the commands it runs in. Joined by `&&`, then `&&` and `|` only, nothing runs
 //   if the cd fails; joined otherwise (`;`, `||`, a line break), the rest may run in the working folder, so each later
 //   command is read from both folders (AH-F2). A `cd` piped into a command does not move it.
@@ -52,9 +55,10 @@
 //   working folder, or relative to the folder a command runs in), where its own file could stand in for it.
 // - For another machine's agents (`agentsDevice`): Filament's own command line is no read, nor is a path in a
 //   repository's own `.git` or in a credentials folder inside their folder (fs-fence.js `keptFromAgents`, by its names
-//   and where the filesystem resolves it), nor a search that reads every file below a folder that holds one (`grep -r`,
-//   `rg --hidden`). A listing or a sizing of such a tree (`ls -R`, `find`, `du`) names files and reads none.
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+//   and where the filesystem resolves it), nor a search that reads every file below a folder that holds one where it
+//   walks (`grep -r`; `rg`, whose own walk passes over hidden names unless a glob or an ignore file's `!` rule lets it
+//   in). A listing or a sizing of such a tree (`ls -R`, `find`, `du`) names files and reads none.
+import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { holdsKept, keptWords, resolveInside } from "./fs-fence.js";
@@ -320,20 +324,27 @@ function operand(w, at) {
 }
 
 /**
- * What a program may take: short options alone (`flags`) or with a value (`values`, attached or the next word), long
- * options alone (`long`) or with one (`longValues`, `--name=v` or the next word). `count`: `-NUM` is a count. A
- * searcher's first operand is its pattern unless `patternShort` / `patternLong` gave one, or a `noPattern` option says
- * there is none.
- * @typedef {{ flags: string, values?: string, long?: ReadonlySet<string>, longValues?: ReadonlySet<string>, count?: boolean,
- *   patternShort?: string, patternLong?: string, noPattern?: ReadonlySet<string> }} Spec
+ * What a program may take, each option as the program reads it: short options alone (`flags`), with a value joined or
+ * the next word (`values`: `-n5`, `-n 5`), or with one only joined (`joined`: `-U5`; alone it takes none, and the next
+ * word is no value of its); long options alone (`long`), with a value after their `=` or the next word (`longValues`),
+ * or with one only after their `=` (`longJoined`). One in `long` too takes, alone, none (`--color[=WHEN]`) — or, in
+ * `longValues`, the next word where there is one (git branch's `--contains`). Where programs of one name read an option
+ * apart (GNU's and BSD's), it is read as the one that takes no next word. A next word that starts with `-` is a value
+ * only of an option in `dashed` (`grep -e -x`), whose programs read it so, or when it is `-` alone. `count`: `-NUM` is a
+ * count. A searcher's first operand is its pattern unless `patternShort` / `patternLong` gave one, or a `noPattern`
+ * option says there is none.
+ * @typedef {{ flags: string, values?: string, joined?: string, long?: ReadonlySet<string>, longValues?: ReadonlySet<string>,
+ *   longJoined?: ReadonlySet<string>, dashed?: ReadonlySet<string>, count?: boolean, patternShort?: string, patternLong?: string,
+ *   noPattern?: ReadonlySet<string> }} Spec
  */
 
 /**
  * A GNU-style command line read against its program's Spec: the operands left, whether an option gave the pattern or
- * said there is none, and the patterns the options gave. An option it does not know refuses, and so does an unquoted
- * glob in an option, in an option's value, or at the start of an operand before `--`.
+ * said there is none, the patterns the options gave, and every option given a value, as written (`-g`, `--glob`), with
+ * it. An option it does not know refuses, and so does an unquoted glob in an option, in an option's value, or at the
+ * start of an operand before `--`.
  * @param {string} prog @param {Word[]} args @param {Spec} spec
- * @returns {{ operands: Word[], patterned: boolean, patterns: string[] } | { ok: false, why: string }}
+ * @returns {{ operands: Word[], patterned: boolean, patterns: string[], given: [string, string][] } | { ok: false, why: string }}
  */
 function parse(prog, args, spec) {
   /** @type {Word[]} */
@@ -341,9 +352,18 @@ function parse(prog, args, spec) {
   let patterned = false;
   /** @type {string[]} */
   const patterns = [];
+  /** @type {[string, string][]} */
+  const given = [];
   let options = true;
-  /** @param {Word | undefined} v @param {string} opt */
-  const valueProblem = (v, opt) => (!v ? no(`${prog} ${opt} needs a value`) : v.globs.length ? no(`${prog} ${opt}: a value with an unquoted glob — quote it`) : null);
+  /** The next word as `opt`'s value: there, with no unquoted glob, and no word its program could read as an option. @param {Word | undefined} v @param {string} opt */
+  const valueProblem = (v, opt) =>
+    !v
+      ? no(`${prog} ${opt} needs a value`)
+      : v.globs.length
+        ? no(`${prog} ${opt}: a value with an unquoted glob — quote it`)
+        : v.text.startsWith("-") && v.text !== "-" && !spec.dashed?.has(opt)
+          ? no(`${prog} ${opt} ${v.text}: a value that starts with \`-\` is read here only joined to its option (\`${opt}${opt.startsWith("--") ? "=" : ""}${v.text}\`)`)
+          : null;
   for (let i = 0; i < args.length; i++) {
     const w = args[i];
     const t = w.text;
@@ -363,17 +383,18 @@ function parse(prog, args, spec) {
     if (w.globs.length && !(eq > 2 && w.globs.every((g) => g > eq) && t.slice(2, eq) !== spec.patternLong)) return no(`${prog} ${t}: an option with an unquoted glob — quote it`);
     if (t.startsWith("--")) {
       const name = eq < 0 ? t.slice(2) : t.slice(2, eq);
-      if (eq < 0 && spec.long?.has(name)) {
-        if (spec.noPattern?.has(name)) patterned = true;
-        continue;
-      }
-      if (!spec.longValues?.has(name)) return no(`${prog} --${name} is not an option known to only read`);
       let value = t.slice(eq + 1);
-      if (eq < 0) {
+      if (eq >= 0) {
+        if (!spec.longValues?.has(name) && !spec.longJoined?.has(name)) return no(`${prog} --${name} is not an option known to only read`);
+      } else if (spec.longValues?.has(name) && (i + 1 < args.length || !spec.long?.has(name))) {
         const bad = valueProblem(args[++i], `--${name}`);
         if (bad) return bad;
         value = args[i].text;
-      }
+      } else if (spec.long?.has(name)) {
+        if (spec.noPattern?.has(name)) patterned = true;
+        continue;
+      } else return no(spec.longJoined?.has(name) ? `${prog} --${name} takes its value only after its \`=\`` : `${prog} --${name} is not an option known to only read`);
+      given.push([`--${name}`, value]);
       if (name === spec.patternLong) {
         patterned = true;
         patterns.push(value);
@@ -384,6 +405,10 @@ function parse(prog, args, spec) {
     for (let k = 1; k < t.length; k++) {
       const ch = t[k];
       if (spec.flags.includes(ch)) continue;
+      if (spec.joined?.includes(ch)) {
+        if (k < t.length - 1) given.push([`-${ch}`, t.slice(k + 1)]);
+        break;
+      }
       if (!spec.values?.includes(ch)) return no(`${prog} -${ch} is not an option known to only read`);
       let value = t.slice(k + 1);
       if (k === t.length - 1) {
@@ -391,6 +416,7 @@ function parse(prog, args, spec) {
         if (bad) return bad;
         value = args[i].text;
       }
+      given.push([`-${ch}`, value]);
       if (ch === spec.patternShort) {
         patterned = true;
         patterns.push(value);
@@ -398,23 +424,25 @@ function parse(prog, args, spec) {
       break;
     }
   }
-  return { operands, patterned, patterns };
+  return { operands, patterned, patterns, given };
 }
 
 /** @param {...string} names */
 const set = (...names) => Object.freeze(new Set(names));
 
-/** @type {Spec} ls without -L / -H (they follow links) */
+/** @type {Spec} ls without -L / -H (they follow links); -I, -T and -w with a value only joined, as BSD's ls (macOS)
+ * takes them alone */
 const LS = {
   flags: "1aABcCdfFghiklmnNopqQrRsStuUvxX",
-  values: "ITw",
+  joined: "ITw",
   long: set("all", "almost-all", "ignore-backups", "classify", "file-type", "directory", "human-readable", "si", "inode", "numeric-uid-gid", "no-group", "recursive", "reverse", "size", "literal", "hide-control-chars", "show-control-chars", "group-directories-first", "full-time", "author", "escape", "kibibytes", "color", "colour"),
-  longValues: set("color", "colour", "sort", "time", "format", "indicator-style", "quoting-style", "time-style", "block-size", "width", "tabsize", "ignore", "hide"),
+  longValues: set("sort", "time", "format", "indicator-style", "quoting-style", "time-style", "block-size", "width", "tabsize", "ignore", "hide"),
+  longJoined: set("color", "colour"),
 };
 /** @type {Spec} */
 const CAT = { flags: "AbeEnstTuv", long: set("show-all", "number-nonblank", "show-ends", "number", "squeeze-blank", "show-tabs", "show-nonprinting") };
 /** @type {Spec} head; tail the same, never -f / -F (it never ends) */
-const HEAD = { flags: "qvz", values: "nc", count: true, long: set("quiet", "silent", "verbose", "zero-terminated"), longValues: set("lines", "bytes") };
+const HEAD = { flags: "qvz", values: "nc", count: true, long: set("quiet", "silent", "verbose", "zero-terminated"), longValues: set("lines", "bytes"), dashed: set("-n", "-c", "--lines", "--bytes") };
 /** @type {Spec} wc without --files0-from (it reads names from a file) */
 const WC = { flags: "clmwL", long: set("bytes", "chars", "lines", "words", "max-line-length"), longValues: set("total") };
 /** @type {Spec} du, which only sizes (no form of it writes), without -L, -H or -D (they follow links), -X / --exclude-from
@@ -423,15 +451,19 @@ const DU = {
   flags: "0abchklmPsSx",
   values: "Bdt",
   long: set("null", "all", "apparent-size", "bytes", "total", "human-readable", "si", "inodes", "count-links", "no-dereference", "separate-dirs", "summarize", "one-file-system", "time"),
-  longValues: set("block-size", "max-depth", "threshold", "exclude", "time", "time-style"),
+  longValues: set("block-size", "max-depth", "threshold", "exclude", "time-style"),
+  longJoined: set("time"),
 };
-/** @type {Spec} grep without -R (follows links), -f (patterns from a file), -d / -D (what a folder or a device is read as) */
+/** @type {Spec} grep without -R (follows links), -f (patterns from a file), -d / -D (what a folder or a device is read as);
+ * `--context` with a value only after its `=`, as BSD's grep (macOS) takes it */
 const GREP = {
   flags: "abcEFGhHiIlLnoPqrsTUvVwxyzZ",
   values: "eABCm",
   count: true,
-  long: set("extended-regexp", "fixed-strings", "basic-regexp", "perl-regexp", "ignore-case", "no-ignore-case", "invert-match", "word-regexp", "line-regexp", "count", "files-with-matches", "files-without-match", "only-matching", "quiet", "silent", "no-messages", "byte-offset", "with-filename", "no-filename", "line-number", "initial-tab", "null", "null-data", "text", "recursive", "line-buffered", "color", "colour"),
-  longValues: set("regexp", "max-count", "after-context", "before-context", "context", "include", "exclude", "exclude-dir", "color", "colour", "binary-files", "label"),
+  long: set("extended-regexp", "fixed-strings", "basic-regexp", "perl-regexp", "ignore-case", "no-ignore-case", "invert-match", "word-regexp", "line-regexp", "count", "files-with-matches", "files-without-match", "only-matching", "quiet", "silent", "no-messages", "byte-offset", "with-filename", "no-filename", "line-number", "initial-tab", "null", "null-data", "text", "recursive", "line-buffered", "color", "colour", "context"),
+  longValues: set("regexp", "max-count", "after-context", "before-context", "include", "exclude", "exclude-dir", "binary-files", "label"),
+  longJoined: set("color", "colour", "context"),
+  dashed: set("-e", "--regexp"),
   patternShort: "e",
   patternLong: "regexp",
 };
@@ -441,6 +473,7 @@ const RG = {
   values: "ABCdegjmMtTE",
   long: set("files", "files-with-matches", "files-without-match", "count", "count-matches", "hidden", "no-hidden", "no-ignore", "no-ignore-vcs", "no-ignore-parent", "no-ignore-dot", "no-ignore-global", "no-ignore-exclude", "no-ignore-files", "ignore-case", "smart-case", "case-sensitive", "invert-match", "word-regexp", "line-regexp", "fixed-strings", "only-matching", "line-number", "no-line-number", "with-filename", "no-filename", "column", "no-column", "heading", "no-heading", "json", "vimgrep", "trim", "multiline", "multiline-dotall", "pcre2", "text", "binary", "null", "null-data", "no-messages", "quiet", "stats", "type-list", "unrestricted", "one-file-system", "crlf", "passthru", "byte-offset", "pretty", "no-config", "max-columns-preview", "include-zero"),
   longValues: set("glob", "iglob", "type", "type-not", "regexp", "max-count", "after-context", "before-context", "context", "max-depth", "max-filesize", "color", "colors", "sort", "sortr", "threads", "max-columns", "encoding", "engine", "path-separator", "context-separator", "field-match-separator", "field-context-separator", "type-add", "type-clear"),
+  dashed: set("-e", "--regexp"),
   patternShort: "e",
   patternLong: "regexp",
   noPattern: set("files", "type-list"),
@@ -463,14 +496,16 @@ const SORT = {
   flags: "bdfgiMhnRrVcCmsuz",
   values: "ktS",
   long: set("ignore-leading-blanks", "dictionary-order", "ignore-case", "general-numeric-sort", "ignore-nonprinting", "month-sort", "human-numeric-sort", "numeric-sort", "random-sort", "reverse", "version-sort", "check", "debug", "merge", "stable", "unique", "zero-terminated"),
-  longValues: set("sort", "check", "key", "buffer-size", "field-separator", "parallel"),
+  longValues: set("sort", "key", "buffer-size", "field-separator", "parallel"),
+  longJoined: set("check"),
 };
 /** @type {Spec} uniq; its second operand is a file it writes, refused where it is read (`PROGRAMS.uniq`) */
 const UNIQ = {
   flags: "cdDiuz",
   values: "fsw",
   long: set("count", "repeated", "all-repeated", "group", "ignore-case", "unique", "zero-terminated"),
-  longValues: set("all-repeated", "group", "skip-fields", "skip-chars", "check-chars"),
+  longValues: set("skip-fields", "skip-chars", "check-chars"),
+  longJoined: set("all-repeated", "group"),
 };
 /**
  * The first word that reads as an option after a program's first operand, or null: a value an option takes is no
@@ -485,7 +520,7 @@ function optionAfterOperand(args, spec) {
       if (t.startsWith("-") && t !== "-") return t;
     } else if (t === "--" || !t.startsWith("-") || t === "-") operand = true;
     else if (t.startsWith("--")) {
-      if (!t.includes("=") && spec.longValues?.has(t.slice(2)) && !OPTIONAL_VALUE.has(t.slice(2))) i++;
+      if (!t.includes("=") && spec.longValues?.has(t.slice(2))) i++;
     } else
       for (let j = 1; j < t.length; j++)
         if (spec.values?.includes(t[j])) {
@@ -495,8 +530,6 @@ function optionAfterOperand(args, spec) {
   }
   return null;
 }
-/** Long options whose value comes only after their `=` (`--group[=METHOD]`): the next word is no value of theirs. */
-const OPTIONAL_VALUE = set("all-repeated", "group");
 
 /** @type {Spec} tr, which reads its input alone: its operands are sets of characters */
 const TR = { flags: "cCdst", long: set("complement", "delete", "squeeze-repeats", "truncate-set1") };
@@ -513,8 +546,7 @@ const reader = (prog, spec) => (/** @type {Word[]} */ args, /** @type {Place} */
 };
 /**
  * Whether a searcher's options make it read every file below a folder, the hidden ones too: grep's `-r`; rg's
- * `--hidden`, `-.` and a second `-u` — rg's own walk passes over hidden names, a repository's `.git` and the credentials
- * folders named with a dot among them. In doubt (a letter that may be an option's value), yes.
+ * `--hidden`, `-.` and a second `-u`. In doubt (a letter that may be an option's value), yes.
  * @param {string} prog @param {Word[]} args
  */
 function walksHidden(prog, args) {
@@ -529,13 +561,87 @@ function walksHidden(prog, args) {
   return prog === "rg" && unrestricted > 1;
 }
 
+/** The ignore files rg reads in a folder, git's own among them: a `!` rule in one can let its walk into a hidden name. */
+const IGNORE_FILES = [".gitignore", ".ignore", ".rgignore", join(".git", "info", "exclude")];
+/** How many bytes of them are read for one walk: an agent writes them, and the judge waits on the read. */
+const IGNORE_BYTES = 1 << 20;
+
 /**
- * Why a search that reads every file below its folders (`walksHidden`) is no read for another machine's agents, or null:
- * a folder it starts from — each path it names, a glob's folder, else the folder it runs in — holds a repository's own
- * `.git` or a credentials folder somewhere below (fs-fence.js `holdsKept`), or more folders than are looked through here.
- * @param {string} prog @param {Word[]} paths  its path operands, each inside already (`operand`) @param {Place} at
+ * Whether a glob or an ignore rule (gitignore's syntax, or rg's globs) could name a folder `name`, by the pattern's last
+ * part — the whole path must end in it —: `*`, `?` and a class any characters, `**` or a brace any name; case aside.
+ * @param {string} pattern @param {string} name
  */
-function walksIntoKept(prog, paths, at) {
+function couldName(pattern, name) {
+  const last = pattern.replace(/\/+$/, "").split("/").pop() || "";
+  if (!last || last === "**" || last.includes("{")) return true;
+  let re = "";
+  for (let i = 0; i < last.length; i++) {
+    const c = last[i];
+    if (c === "*" || c === "[") {
+      re += ".*";
+      // A class ends at a `]` it may hold first: all up to the part's last `]` stands for any characters.
+      if (c === "[") i = Math.max(i, last.lastIndexOf("]"));
+    } else if (c === "?") re += ".";
+    else re += (c === "\\" && i + 1 < last.length ? last[++i] : c).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${re}$`, "is").test(name);
+}
+
+/**
+ * Whether rg's own walk goes into a folder whose name starts with `.`, which it passes over unless something lets it
+ * in: a glob of `-g`, `--glob` or `--iglob` that excludes nothing, or a `!` rule of an ignore file it reads
+ * (`IGNORE_FILES`) in the folder or one above it, by real path or, above where the walk starts, by letters — either one
+ * that could name it (`couldName`). Past `IGNORE_BYTES` of them, in doubt, any. A rule in a git config's excludes file
+ * is not read here.
+ * @param {readonly string[]} globs  its globs, as given @param {string} start  the folder it starts from, by its letters
+ * @returns {(folder: string, name: string) => boolean}
+ */
+function rgEnters(globs, start) {
+  /** @type {Map<string, string[]>} each folder's `!` rules, with those of the folders above it */
+  const rules = new Map();
+  let left = IGNORE_BYTES;
+  /** @param {string} dir @returns {string[]} */
+  const rulesAt = (dir) => {
+    const had = rules.get(dir);
+    if (had) return had;
+    const up = dirname(dir);
+    const own = up === dir ? [] : [...rulesAt(up)];
+    for (const f of IGNORE_FILES)
+      try {
+        const file = join(dir, f);
+        const st = statSync(file);
+        if (!st.isFile()) continue;
+        if (st.size > left) {
+          own.push("**");
+          continue;
+        }
+        left -= st.size;
+        const buf = Buffer.alloc(st.size);
+        const fd = openSync(file, "r");
+        let got = 0;
+        try {
+          got = readSync(fd, buf, 0, st.size, 0);
+        } finally {
+          closeSync(fd);
+        }
+        for (const line of buf.subarray(0, got).toString("utf8").split("\n")) if (line.trim().startsWith("!")) own.push(line.trim().slice(1));
+      } catch {}
+    rules.set(dir, own);
+    return own;
+  };
+  const lets = [...globs.filter((g) => !g.startsWith("!")), ...rulesAt(resolve(start))];
+  return (folder, name) => [...lets, ...rulesAt(folder)].some((p) => couldName(p, name));
+}
+
+/**
+ * Why a search that reads every file below its folders is no read for another machine's agents, or null: a folder it
+ * starts from — each path it names, a glob's folder, else the folder it runs in — holds a repository's own `.git` or a
+ * credentials folder somewhere below where it walks (fs-fence.js `holdsKept`: rg's own walk, with `globs`, into the
+ * hidden names `rgEnters` says; else into every one), or more folders than are looked through here.
+ * @param {string} prog @param {Word[]} paths  its path operands, each inside already (`operand`) @param {Place} at
+ * @param {readonly string[] | null} globs
+ */
+function walksIntoKept(prog, paths, at, globs) {
   const bases = [at.root, ...at.reads.map((r) => r.dir)];
   const starts = paths
     .filter((w) => w.text !== "-")
@@ -545,7 +651,7 @@ function walksIntoKept(prog, paths, at) {
       return from.ok ? from.abs : null;
     });
   for (const dir of starts.length ? starts : [at.cwd]) {
-    const held = dir ? holdsKept(dir, bases) : null;
+    const held = dir ? holdsKept(dir, bases, globs ? { hidden: rgEnters(globs, dir) } : {}) : null;
     if (held === "many") return `${prog} reads every file below its folder, which holds too many folders to check here for one ${NOT_READ_BY_THEM}`;
     if (held) return `${prog} reads every file below its folder, and ${relative(at.realRoot, held.at) || held.at} there is in ${keptWords(held.kept)}, ${NOT_READ_BY_THEM}`;
   }
@@ -563,7 +669,11 @@ const searcher = (prog, spec) => (/** @type {Word[]} */ args, /** @type {Place} 
     const v = operand(w, at);
     if (!v.ok) return v;
   }
-  const kept = at.theirs && walksHidden(prog, args) ? walksIntoKept(prog, paths, at) : null;
+  // grep reads every file below a folder only with -r, the hidden ones too; rg always — the hidden ones where its
+  // options say (`walksHidden`), or a glob or an ignore rule lets it in (`rgEnters`).
+  const hidden = walksHidden(prog, args);
+  const globs = prog === "rg" && !hidden ? p.given.flatMap(([o, v]) => (o === "-g" || o === "--glob" || o === "--iglob" ? [v] : [])) : null;
+  const kept = at.theirs && (hidden || globs) ? walksIntoKept(prog, paths, at, globs) : null;
   return kept ? no(kept) : YES;
 };
 
@@ -729,32 +839,48 @@ const machineFact = (prog, spec) => {
 };
 
 /** git's diff options that only shape what it prints: never --output, --ext-diff, -O (an order file) or --no-index. */
-const GIT_DIFF_LONG = ["patch", "no-patch", "raw", "patch-with-raw", "patch-with-stat", "stat", "numstat", "shortstat", "dirstat", "compact-summary", "summary", "name-only", "name-status", "full-index", "binary", "abbrev", "minimal", "patience", "histogram", "find-renames", "find-copies", "find-copies-harder", "no-renames", "ignore-space-at-eol", "ignore-space-change", "ignore-all-space", "ignore-blank-lines", "ignore-cr-at-eol", "function-context", "text", "no-prefix", "color", "no-color", "color-moved", "word-diff", "check", "exit-code", "quiet", "relative", "no-relative", "no-ext-diff", "no-textconv", "irreversible-delete", "indent-heuristic", "no-indent-heuristic", "cc", "combined-all-paths"];
-const GIT_DIFF_VALUES = ["unified", "stat", "dirstat", "abbrev", "diff-algorithm", "diff-filter", "word-diff", "word-diff-regex", "color", "color-moved", "find-renames", "find-copies", "relative", "src-prefix", "dst-prefix", "inter-hunk-context", "stat-width", "stat-name-width", "stat-count"];
+const GIT_DIFF_LONG = ["patch", "no-patch", "raw", "patch-with-raw", "patch-with-stat", "stat", "numstat", "shortstat", "dirstat", "compact-summary", "summary", "name-only", "name-status", "full-index", "binary", "abbrev", "minimal", "patience", "histogram", "find-renames", "find-copies", "find-copies-harder", "no-renames", "ignore-space-at-eol", "ignore-space-change", "ignore-all-space", "ignore-blank-lines", "ignore-cr-at-eol", "function-context", "text", "no-prefix", "color", "no-color", "color-moved", "word-diff", "check", "exit-code", "quiet", "relative", "no-relative", "no-ext-diff", "no-textconv", "irreversible-delete", "indent-heuristic", "no-indent-heuristic", "cc", "combined-all-paths", "unified"];
+/** Those with a value after their `=` or the next word, and those with one only after their `=` (`--unified=5`). */
+const GIT_DIFF_VALUES = ["diff-algorithm", "diff-filter", "word-diff-regex", "src-prefix", "dst-prefix", "inter-hunk-context", "stat-width", "stat-name-width", "stat-count"];
+const GIT_DIFF_JOINED = ["unified", "stat", "dirstat", "abbrev", "color", "color-moved", "word-diff", "find-renames", "find-copies", "relative"];
 /** git log's own, beside its diff options: what it walks, picks and prints. */
 const GIT_LOG_LONG = ["oneline", "graph", "decorate", "no-decorate", "all", "branches", "tags", "remotes", "follow", "reverse", "no-merges", "merges", "first-parent", "abbrev-commit", "no-abbrev-commit", "parents", "children", "left-right", "boundary", "cherry", "cherry-pick", "cherry-mark", "left-only", "right-only", "topo-order", "date-order", "author-date-order", "simplify-by-decoration", "source", "regexp-ignore-case", "all-match", "invert-grep", "extended-regexp", "fixed-strings", "perl-regexp", "basic-regexp", "pretty", "relative-date", "full-history", "no-walk", "walk-reflogs", "use-mailmap", "no-use-mailmap", "notes", "no-notes", "full-diff", "log-size"];
-const GIT_LOG_VALUES = ["max-count", "skip", "since", "after", "until", "before", "author", "committer", "grep", "format", "pretty", "date", "decorate", "decorate-refs", "decorate-refs-exclude", "branches", "tags", "remotes", "glob", "exclude", "min-parents", "max-parents", "encoding", "notes"];
-/** @type {Spec} git log and git show */
-const GIT_LOG = { flags: "pusRzBDMCWwbaimEFP", values: "nUSGl", count: true, long: set(...GIT_DIFF_LONG, ...GIT_LOG_LONG), longValues: set(...GIT_DIFF_VALUES, ...GIT_LOG_VALUES) };
-/** @type {Spec} */
-const GIT_DIFF = { flags: "pusRzBDMCWwba", values: "USGl", long: set(...GIT_DIFF_LONG, "cached", "staged", "merge-base"), longValues: set(...GIT_DIFF_VALUES) };
-/** @type {Spec} */
-const GIT_STATUS = {
-  flags: "sbvuz",
-  long: set("short", "branch", "porcelain", "long", "verbose", "untracked-files", "ignored", "column", "no-column", "ahead-behind", "no-ahead-behind", "renames", "no-renames", "show-stash", "ignore-submodules", "null"),
-  longValues: set("porcelain", "untracked-files", "ignored", "column", "ignore-submodules", "find-renames"),
+const GIT_LOG_VALUES = ["max-count", "skip", "since", "after", "until", "before", "author", "committer", "grep", "date", "decorate-refs", "decorate-refs-exclude", "glob", "exclude", "encoding"];
+const GIT_LOG_JOINED = ["format", "pretty", "decorate", "branches", "tags", "remotes", "min-parents", "max-parents", "notes"];
+/** @type {Spec} git log and git show: -U, -B, -M and -C with a value only joined (`-U5`, `-M50`) */
+const GIT_LOG = {
+  flags: "pusRzDWwbaimEFP",
+  values: "nSGl",
+  joined: "UBMC",
+  count: true,
+  long: set(...GIT_DIFF_LONG, ...GIT_LOG_LONG),
+  longValues: set(...GIT_DIFF_VALUES, ...GIT_LOG_VALUES),
+  longJoined: set(...GIT_DIFF_JOINED, ...GIT_LOG_JOINED),
+  dashed: set("-S", "-G", "--grep"),
 };
 /** @type {Spec} */
+const GIT_DIFF = { flags: "pusRzDWwba", values: "SGl", joined: "UBMC", long: set(...GIT_DIFF_LONG, "cached", "staged", "merge-base"), longValues: set(...GIT_DIFF_VALUES), longJoined: set(...GIT_DIFF_JOINED), dashed: set("-S", "-G") };
+/** @type {Spec} git status: each value only joined (`-uno`, `--find-renames=50`) */
+const GIT_STATUS = {
+  flags: "sbvz",
+  joined: "u",
+  long: set("short", "branch", "porcelain", "long", "verbose", "untracked-files", "ignored", "column", "no-column", "ahead-behind", "no-ahead-behind", "renames", "no-renames", "find-renames", "show-stash", "ignore-submodules", "null"),
+  longJoined: set("porcelain", "untracked-files", "ignored", "column", "ignore-submodules", "find-renames"),
+};
+/** @type {Spec} git rev-parse: alone, `--glob`, `--since` and their like are no options of its, and it prints them */
 const GIT_REV_PARSE = {
   flags: "q",
   long: set("verify", "quiet", "short", "abbrev-ref", "symbolic", "symbolic-full-name", "show-toplevel", "show-prefix", "show-cdup", "git-dir", "git-common-dir", "absolute-git-dir", "is-inside-git-dir", "is-inside-work-tree", "is-bare-repository", "is-shallow-repository", "show-superproject-working-tree", "show-object-format", "all", "branches", "tags", "remotes"),
-  longValues: set("short", "abbrev-ref", "git-path", "branches", "tags", "remotes", "glob", "exclude", "since", "after", "until", "before", "path-format", "show-object-format", "disambiguate"),
+  longValues: set("git-path"),
+  longJoined: set("short", "abbrev-ref", "branches", "tags", "remotes", "show-object-format", "glob", "exclude", "since", "after", "until", "before", "path-format", "disambiguate"),
 };
-/** @type {Spec} git branch, listing: never a name to make, move, copy or delete */
+/** @type {Spec} git branch, listing: never a name to make, move, copy or delete. `--contains` and its like take the next
+ * word where there is one */
 const GIT_BRANCH = {
   flags: "arlvi",
   long: set("list", "all", "remotes", "verbose", "ignore-case", "show-current", "color", "no-color", "column", "no-column", "merged", "no-merged", "contains", "no-contains", "omit-empty"),
-  longValues: set("contains", "no-contains", "merged", "no-merged", "points-at", "sort", "format", "color", "column"),
+  longValues: set("contains", "no-contains", "merged", "no-merged", "points-at", "sort", "format"),
+  longJoined: set("color", "column"),
 };
 /** git's reading forms. @type {Readonly<Record<string, Spec>>} */
 const GIT_FORMS = Object.freeze({ status: GIT_STATUS, log: GIT_LOG, show: GIT_LOG, diff: GIT_DIFF, "rev-parse": GIT_REV_PARSE, branch: GIT_BRANCH });
