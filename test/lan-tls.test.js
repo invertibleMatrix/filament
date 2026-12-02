@@ -295,6 +295,65 @@ test("a renewal keeps the key: a fetch and a socket pinned to the first certific
   }
 });
 
+// (fails before: yes — the review of t-remote-launch-cost: each request made a connection of its own and its handshake,
+// so three calls to one machine made three connections)
+test("a pinned fetch takes the connection its last request to that machine finished on; one the machine closed under a request is gone over again by a request that changes nothing there, and never by one that does", async () => {
+  const dir = scratch();
+  /** The requests the listener heard. @type {string[]} */
+  const heard = [];
+  const listener = createLanListener({
+    dataDir: dir,
+    handler: (req, res) => {
+      heard.push(`${req.method} ${req.url}`);
+      req.resume().on("end", () => res.end("ok"));
+    },
+    upgrade: (/** @type {any} */ _req, /** @type {any} */ socket) => void socket.destroy(),
+    host: "127.0.0.1",
+    nets: () => ({}),
+    name: () => "Workstation",
+  });
+  // The network between: each connection to the listener counted, and cut at once where asked, as a restart there
+  // cuts it.
+  /** @type {Set<net.Socket>} */
+  const open = new Set();
+  let connections = 0;
+  const relay = net.createServer((inbound) => {
+    connections++;
+    const out = net.connect({ host: "127.0.0.1", port: Number(listener.state().listening?.port) });
+    for (const s of [inbound, out]) {
+      open.add(s);
+      s.once("error", () => {}).once("close", () => open.delete(s));
+    }
+    inbound.pipe(out).pipe(inbound);
+  });
+  const cut = () => {
+    for (const s of open) s.destroy();
+  };
+  try {
+    await listener.apply({ enabled: true, port: 0 });
+    await new Promise((r) => relay.listen(0, "127.0.0.1", () => r(undefined)));
+    const url = `https://127.0.0.1:${/** @type {net.AddressInfo} */ (relay.address()).port}`;
+    const pinned = pinnedFetch(String(listener.state().fingerprint));
+    for (const path of ["/a", "/b", "/c"]) assert.equal(await (await pinned(`${url}${path}`)).text(), "ok", path);
+    assert.equal(connections, 1, "three requests, one connection");
+    // Closed by the machine just as the next request takes it: that request ends with no answer.
+    await new Promise((r) => setImmediate(r));
+    cut();
+    assert.equal(await (await pinned(`${url}/d`)).text(), "ok", "a GET goes again, over a new connection");
+    assert.equal(connections, 2);
+    await new Promise((r) => setImmediate(r));
+    cut();
+    await assert.rejects(pinned(`${url}/e`, { method: "POST", body: "{}" }), (/** @type {any} */ e) => ["ECONNRESET", "EPIPE", "ECONNABORTED"].includes(e?.code));
+    assert.deepEqual([connections, heard.filter((h) => h.startsWith("POST"))], [2, []], "a POST is not sent again");
+    assert.deepEqual(heard, ["GET /a", "GET /b", "GET /c", "GET /d"]);
+  } finally {
+    cut();
+    await new Promise((r) => relay.close(() => r(undefined)));
+    await listener.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // (fails before: yes — the review of s5a: a certificate was renewed only as a listener started, so a Filament that ran
 // past its certificate's end served one that had run out)
 test("a listener that runs renews its certificate once it is due, served from the next handshake on: its port, its key and a connection it holds stay; the artifacts' listener on the same files takes it; closed, it looks no more", async () => {

@@ -9,7 +9,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -21,7 +21,7 @@ import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { CliError, clientAt } from "../src/services/machines/client.js";
 import { houseAuth } from "../src/services/house.js";
-import { createRemoteAgents, SEND_COPY, STREAM_IDLE_MS, modelThere, repoKeyOf } from "../src/app/agent/remote-agents.js";
+import { createRemoteAgents, SEND_COPY, STREAM_IDLE_MS, modelThere, repoKeyOf, sendsKept } from "../src/app/agent/remote-agents.js";
 import { createSubagentRegistry, mirrorEvents } from "../src/app/agent/subagents.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -1459,5 +1459,136 @@ describe("a sub-agent on another machine", () => {
     await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     assert.equal(registry.get(id).status, "failed");
     assert.match(String(registry.detail(id).exchanges.at(-1)?.error), /Workstation (refused this Filament's agents as their sub-agent worked|no longer knows this device)/);
+  });
+});
+
+/**
+ * The git runs Filament made in `repo` while git wrote its trace to `dir` (GIT_TRACE2_EVENT, a file for each process):
+ * each one's arguments, git's own children left out. @param {string} dir @param {string} repo @returns {string[][]}
+ */
+const gitRunsIn = (dir, repo) => {
+  const key = (/** @type {string} */ p) => (process.platform === "win32" ? p.replace(/\\/g, "/").toLowerCase() : p);
+  const want = key(realpathSync.native(repo));
+  /** @type {string[][]} */
+  const runs = [];
+  for (const f of readdirSync(dir)) {
+    const events = readFileSync(join(dir, f), "utf8")
+      .split("\n")
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line)];
+        } catch {
+          return [];
+        }
+      });
+    const start = events.find((e) => e.event === "start");
+    const at = events.find((e) => e.event === "def_repo")?.worktree;
+    if (start && !String(start.sid).includes("/") && at && key(String(at)) === want) runs.push(start.argv.slice(1));
+  }
+  return runs;
+};
+
+describe("what a launch on another machine costs", () => {
+  const base = mkdtempSync(join(tmpdir(), "filament-remote-cost-"));
+  const hereRepo = join(base, "here", "widgets");
+  const trace = join(base, "git-trace");
+  const copiesWas = process.env.FILAMENT_COPIES_DIR;
+  const PROMPT = "Count the widgets.";
+  /** When the model there was called with the launch's task. */
+  let calledAt = 0;
+  /** @type {Awaited<ReturnType<typeof fakeUpstream>>} */
+  let up;
+  /** @type {Awaited<ReturnType<typeof startTwoMachines>>} */
+  let two;
+
+  before(async () => {
+    process.env.FILAMENT_COPIES_DIR = join(base, "copies");
+    for (const d of [hereRepo, trace]) mkdirSync(d, { recursive: true });
+    gitIn(hereRepo, "init", "-q", "-b", "main");
+    writeFileSync(join(hereRepo, "readme.md"), "widgets\n");
+    gitIn(hereRepo, "add", ".");
+    gitIn(hereRepo, "commit", "-q", "-m", "first");
+    gitIn(hereRepo, "remote", "add", "origin", ORIGIN);
+    up = await fakeUpstream((call) => {
+      if (call.kind !== "anthropic") return undefined;
+      if (!calledAt && wordsOf(call.body?.messages?.at(-1)).endsWith(PROMPT)) calledAt = performance.now();
+      return call.body?.stream ? anthropicStream("REPORT FROM THERE", { model: "m-1" }) : anthropicReply("REPORT FROM THERE", { model: "m-1" });
+    });
+    const models = (/** @type {any} */ cfg) => {
+      cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, models: ["m-1"] }];
+      cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+      cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "edit", roots: [], readerModel: "" };
+    };
+    two = await startTwoMachines({ here: { configure: models }, there: { configure: models } });
+    // The agents' device, as the first describe keeps it.
+    const minted = await (await two.ask("/api/remote/agent-device", { method: "POST", headers: JSON_TYPE, body: "{}" })).json();
+    createMachines({ dataDir: two.here.dataDir }).keep({ url: two.remote.url, fingerprint: two.remote.fingerprint, machine: two.remote.machine, device: minted.device, token: minted.token });
+    const r = await two.there.api(`/api/remote/devices/${encodeURIComponent(String(minted.device.id))}`, { method: "PATCH", body: { grants: { agents: true } } });
+    assert.equal(r.status, 200, await r.clone().text());
+  });
+
+  after(async () => {
+    delete process.env.GIT_TRACE2_EVENT;
+    await two?.stop();
+    await up?.close();
+    if (copiesWas === undefined) delete process.env.FILAMENT_COPIES_DIR;
+    else process.env.FILAMENT_COPIES_DIR = copiesWas;
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  });
+
+  // (fails before: yes — the review of t-remote-launch-cost: each of its steps asked that machine who it is and read its
+  // state anew, 4 times, and every call made a connection of its own, 15 of them for its 7 calls; and the folder's
+  // repository was asked of git twice in a row as its copy was made. Its two reads of this folder's git state: fails
+  // before: no — they stay two, as the folder moves between them, which the commit below does.)
+  test("a launch that names no folder there asks that machine who it is once, its calls share their connections, and this folder's git state is read as it launches and again as its copy goes", async (t) => {
+    const store = createMachines({ dataDir: two.here.dataDir });
+    // The machines store as the app has it, counted: each time a step asks the machine who it is and reads its state,
+    // and each call made there through what it gives.
+    let connects = 0;
+    let calls = 0;
+    const counted = /** @type {any} */ ({
+      ...store,
+      clientOf: async (/** @type {any} */ which, /** @type {any} */ o) => {
+        connects++;
+        const c = /** @type {any} */ (await store.clientOf(which, o));
+        /** @type {any} */
+        const each = { ...c };
+        for (const k of ["get", "post", "patch", "put", "del", "stream"]) each[k] = (/** @type {any[]} */ ...a) => (calls++, c[k](...a));
+        return each;
+      },
+    });
+    const agents = createRemoteAgents({ machines: counted });
+    const reached = two.there.connections();
+    process.env.GIT_TRACE2_EVENT = trace;
+    const sent = performance.now();
+    try {
+      const p = await agents.place("Workstation", { folder: hereRepo, copy: true });
+      assert.ok(p.pending, "a copy of its own, made as its first message goes");
+      // The agent that launched it works on in this folder before its copy goes.
+      writeFileSync(join(hereRepo, "readme.md"), "widgets, counted\n");
+      gitIn(hereRepo, "commit", "-q", "-am", "second");
+      const head = gitIn(hereRepo, "rev-parse", "HEAD");
+      const placed = await agents.copyPlace(p, { ask: async () => true, sent: sendsKept(null) });
+      assert.ok(placed.copy?.id, "its copy there");
+      assert.deepEqual([placed.here?.head, p.here?.head === head], [head, false], "this folder as its copy went, not as it launched");
+      assert.match(agents.whereWords(placed), new RegExp(`\\(branch main at ${head.slice(0, 10)}\\)`));
+      const fin = await agents.turn({ machine: placed.machine, cwd: placed.cwd, chat: null, model: "m-1", effort: null }, { content: [{ type: "text", text: PROMPT }], signal: new AbortController().signal, mode: "edit" });
+      assert.deepEqual([fin.status, fin.report], ["done", "REPORT FROM THERE"], String(fin.error));
+    } finally {
+      delete process.env.GIT_TRACE2_EVENT;
+    }
+    const connections = two.there.connections() - reached;
+    t.diagnostic(`send to its model call there: ${Math.round(calledAt - sent)} ms; ${connects} ask(s) of who it is, ${calls} calls over ${connections} new connection(s)`);
+    assert.equal(connects, 1, "who it is, and its state, asked once for the launch");
+    // Each call takes the connection its last one finished on, while that machine keeps it open: a new one only where a
+    // wait between two outlasts it.
+    assert.ok(connections < calls, `${connections} connections for ${calls} calls`);
+    // The next launch asks anew, at once: one that machine would refuse now is refused before anything starts.
+    await agents.place("Workstation", { folder: hereRepo, copy: true });
+    assert.equal(connects, 2, "a launch's place asks that machine anew");
+    const runs = gitRunsIn(trace, hereRepo);
+    const count = (/** @type {string[]} */ ...words) => runs.filter((a) => words.every((w) => a.includes(w))).length;
+    assert.equal(count("for-each-ref", "--contains"), 2, "its git state here: as it launched, and as its copy went");
+    assert.equal(count("rev-parse", "--show-toplevel"), 4, "its repository found once for the send, beside each read of its state and the snapshot's own");
   });
 });

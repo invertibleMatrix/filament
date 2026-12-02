@@ -45,12 +45,15 @@ const farUsable = () =>
 /**
  * The network to a listener on loopback: each connection taken at a port of its own on 127.0.0.1 is handed on, byte for
  * byte, from FAR_ADDRESS — the TLS is the listener's own, end to end, so its certificate is the one a pin reads.
+ * `connections`: how many it has taken so far.
  * @param {number} port  the listener's
  */
 async function relayTo(port) {
   /** @type {Set<net.Socket>} */
   const held = new Set();
+  let taken = 0;
   const server = net.createServer((inbound) => {
+    taken++;
     const out = net.connect({ host: "127.0.0.1", port, localAddress: FAR_ADDRESS });
     for (const s of [inbound, out]) held.add(s);
     const end = () => {
@@ -65,6 +68,7 @@ async function relayTo(port) {
   await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
   return {
     port: /** @type {net.AddressInfo} */ (server.address()).port,
+    connections: () => taken,
     close: () =>
       new Promise((r) => {
         server.close(() => r(undefined));
@@ -81,9 +85,11 @@ async function relayTo(port) {
  *   machine: { id: string, name: string },
  *   lan: { port: number, fingerprint: string },
  *   far: string,
+ *   connections: () => number,
  * }} Machine
  *   `machine`: its id and name, as /.well-known/filament says them; `lan`: its network listener, on loopback; `far`: the
- *   https address the other machine reaches it at, through the network between them
+ *   https address the other machine reaches it at, through the network between them; `connections`: how many connections
+ *   have reached it there so far
  */
 
 /**
@@ -118,6 +124,7 @@ async function startMachine({ name = "A machine", configure = () => {}, override
       machine: { id: String(machine.id), name: String(machine.name) },
       lan: { port: lan.listening.port, fingerprint: lan.fingerprint },
       far: `https://127.0.0.1:${r.port}`,
+      connections: r.connections,
       async stop() {
         await r.close();
         await stop();

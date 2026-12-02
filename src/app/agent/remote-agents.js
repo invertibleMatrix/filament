@@ -17,11 +17,20 @@ import { remoteOf, cloneOf } from "../../adapters/git/inspect.js";
 import { git, repoOf } from "../../adapters/git/snapshot.js";
 import { BACK_PREFIX, bundleSnapshot, digestOf, importBack } from "../../adapters/git/send.js";
 import { CliError, EXIT } from "../../services/machines/client.js";
+import { WIRE_KEPT_MS } from "../../services/machines/remotes.js";
 import { clip, headBytes } from "../../core/text.js";
 import { unnoticed } from "../../core/notices.js";
 
 /** How long a machine has to say who it is before it counts as not answering: a launch is refused, a list says so. */
 export const ANSWER_MS = 5000;
+/**
+ * How long a launch's client of a machine reached over a way pinned to its certificate (`keptClientOf`) is taken again,
+ * from when that machine said who it is and gave its state through it: a launch's steps after the first — its copy sent
+ * and checked out (`copyPlace`), its chat's first turn (`turn`) — follow where it runs (`place`), which asks anew at
+ * every launch, and each would else ask both again. As long as a pinned machine's wire goes unasked for its model calls
+ * (remotes.js `WIRE_KEPT_MS`).
+ */
+const CLIENT_KEPT_MS = WIRE_KEPT_MS;
 /** Control characters, which no line of another machine's words keeps. */
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 /** How long a field another machine sends may be where a list here says it, in characters. */
@@ -442,6 +451,40 @@ export function createRemoteAgents({ machines, wait = pause }) {
       throw Object.assign(new Error(refusedWords(m, e)), { grant: e?.body?.grant === "agents" });
     }
   };
+  /** The client a launch's step made last for each machine, by its id (`keepClient`). @type {Map<string, { key: string, at: number, client: any }>} */
+  const clientsKept = new Map();
+  /** What a client of `m` was made for: its device, its address and the pins of its ways. @param {import("../../services/machines/remotes.js").Machine} m */
+  const keptFor = (m) => JSON.stringify([m.device?.id, m.url, m.fingerprint ?? "", m.routes ?? []]);
+  /**
+   * `c`, a client of `m` a launch's step just made, kept for the launch's next steps (`keptClientOf`) where that machine
+   * was reached over a way pinned to its certificate; one reached where no pin says who answers is not. A call through it
+   * that fails lets it go, so the next step asks anew: its device revoked there, its grant off, the machine gone from
+   * that way. @param {import("../../services/machines/remotes.js").Machine} m @param {any} c
+   */
+  const keepClient = (m, c) => {
+    const way = [{ url: m.url, fingerprint: m.fingerprint }, ...(m.routes || [])].find((w) => w.url === c.url);
+    if (!way?.fingerprint) return c;
+    /** @type {any} */
+    const kept = { ...c };
+    for (const k of ["get", "post", "patch", "put", "del", "stream"])
+      kept[k] = (/** @type {any[]} */ ...a) =>
+        c[k](...a).catch((/** @type {any} */ e) => {
+          if (clientsKept.get(m.machine.id)?.client === kept) clientsKept.delete(m.machine.id);
+          throw e;
+        });
+    clientsKept.set(m.machine.id, { key: keptFor(m), at: performance.now(), client: kept });
+    return kept;
+  };
+  /**
+   * A client of the machine for a launch's step after where it runs: the one kept (`keepClient`) within CLIENT_KEPT_MS
+   * where the machine is kept here as it was then — one paired again, moved or given another pin is asked anew —, else
+   * one made now, and kept. @param {import("../../services/machines/remotes.js").Machine} m
+   */
+  const keptClientOf = async (m) => {
+    const had = clientsKept.get(m.machine.id);
+    if (had && had.key === keptFor(m) && performance.now() - had.at < CLIENT_KEPT_MS) return had.client;
+    return keepClient(m, await clientOf(m));
+  };
 
   /**
    * What this chat's folder is in git, for the sync a sub-agent there is told: its remote, HEAD, branch, whether it is
@@ -541,15 +584,15 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * whole (`lacks`). `signal` stops it between any two parts. The first copy of a project to a machine goes only on the
      * person's yes (`ask`, the card; `sent` keeps it); a no sends nothing. A machine whose Filament takes no copy, or
      * that has no git, is refused in words. → the commit there, the folder of this chat in the project (`sub`), and what
-     * stayed here.
+     * stayed here. `client`: that machine's, where the caller holds one already.
      * @param {string} which
-     * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null, partBytes?: number }} o
+     * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null, partBytes?: number, client?: any }} o
      * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, named: { repo?: string }, commit: string, sub: string, files: number, bytes: number, left: { path: string, why: string }[] }>}
      *   `named`: what tells its repository apart there (`repoKeyOf`), as it went with the send; empty where that machine takes none
      */
-    async sendCopy(which, { folder, ask, sent, signal = null, partBytes = PART_BYTES }) {
+    async sendCopy(which, { folder, ask, sent, signal = null, partBytes = PART_BYTES, client = null }) {
       const m = machineOf(which);
-      const c = await clientOf(m);
+      const c = client ?? (await clientOf(m));
       if (!takes(c, "transfer")) throw new Error(`${m.name} takes no copy of a project yet: update Filament there, or name a folder there with cwd`);
       const found = await repoOf(folder);
       const repo = found.repo;
@@ -581,7 +624,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
           if (!yes) throw Object.assign(new Error(`no copy of ${project} went to ${m.name}: the person said no`), { said: true });
           sent.add(m.machine.id, repo);
         };
-        const b = await bundleSnapshot(folder, { machine: m.machine.id, project, haves, signal, ask: sent.has(m.machine.id, repo) ? null : asked });
+        const b = await bundleSnapshot(folder, { machine: m.machine.id, project, haves, signal, ask: sent.has(m.machine.id, repo) ? null : asked, repo });
         if (!b.ok) throw new Error(`no copy of ${project} was made to send: ${b.error}`);
         try {
           const out = { machine: { id: m.machine.id, name: m.name }, project, repo, named, commit: b.commit, sub: b.sub, files: b.files, bytes: b.bytes, left: b.left };
@@ -654,7 +697,9 @@ export function createRemoteAgents({ machines, wait = pause }) {
      */
     async place(which, { cwd = null, folder, copy = false }) {
       const m = machineOf(which);
-      const c = await clientOf(m);
+      // Asked anew at every launch, so one that machine would refuse is refused before anything starts; the launch's
+      // next steps take this client (`keptClientOf`).
+      const c = keepClient(m, await clientOf(m));
       const here = await hereOf(folder);
       const remote = here?.remote ?? (folder ? (await remoteOf(folder).catch(() => null))?.url ?? null : null);
       const asked = String(cwd || "").trim();
@@ -706,9 +751,10 @@ export function createRemoteAgents({ machines, wait = pause }) {
      */
     async copyPlace(p, { ask, sent, signal = null }) {
       if (!p.pending) return p;
-      const out = await this.sendCopy(p.machine.id, { folder: p.pending.from, ask, sent, signal });
       const m = machineOf(p.machine.id);
-      const c = await clientOf(m);
+      // One client for the send and the checkout: the send's last call answered through it a moment before.
+      const c = await keptClientOf(m);
+      const out = await this.sendCopy(p.machine.id, { folder: p.pending.from, ask, sent, signal, client: c });
       /** @type {any} */
       let placed;
       try {
@@ -724,7 +770,9 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const cwd = out.sub ? `${folder.replace(/[\\/]+$/, "")}${sep}${out.sub.split("/").join(sep)}` : folder;
       const keeps = Number(placed.keeps);
       const copy = { id: String(placed.copy), folder, project: out.project, commit: out.commit, repo: out.repo, back: takes(c, "back"), files: out.files, left: out.left, reused: placed.reused === true, ...(Number.isFinite(keeps) && keeps > 0 ? { keeps } : {}) };
-      // This folder as it stood when it went: a follow-up of a launch stopped before its copy was made sends it later.
+      // This folder as it stood when it went, read again: since the launch read it (`place`), the person may have
+      // answered the copy's card minutes later, the agent that launched it in the background worked on in it, or a
+      // follow-up of a launch stopped before its copy was made sends it later.
       const h = await hereOf(p.pending.from).catch(() => null);
       const here = h ? { head: h.head, branch: h.branch, dirty: h.dirty, pushed: h.pushed } : p.here;
       return { ...p, here, cwd, pending: null, copy };
@@ -750,7 +798,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
         throw e;
       }
       if (!takes(c, "person-copy")) throw new Error(`${m.name} runs no chat of yours in a copy yet: update Filament there`);
-      const out = await this.sendCopy(m.machine.id, { folder, ask, sent, signal });
+      const out = await this.sendCopy(m.machine.id, { folder, ask, sent, signal, client: c });
       /** @type {any} */
       let placed;
       try {
@@ -1053,7 +1101,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
       // Its newest turn's run, once this one's events name it: none, where it is refused before it began.
       remote.run = null;
       const m = machineOf(remote.machine.id);
-      const client = await clientOf(m);
+      // Its chat's first turn follows its launch's place and copy, and takes their client; a later message asks anew.
+      const client = remote.chat ? await clientOf(m) : await keptClientOf(m);
       const had = !!remote.chat;
       if (!remote.chat) {
         if (!remote.cwd) throw new Error(`no folder on ${m.name} to start its chat in: its copy there was not made`);

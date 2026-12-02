@@ -289,18 +289,19 @@ async function leaveOut({ pre, cwd, env, at, keepSent = false, signal = null }) 
  * `untracked`: the files that go which no commit of the project holds — untracked, or added and not committed —, for
  * the person's yes. `ask`: that yes, asked before the bundle is built — its bytes what git keeps of the objects that go,
  * near the bundle's — so a no or a question answered later builds none; a git that cannot measure them (before 2.31)
- * asks once it is built. What it throws ends the send.
+ * asks once it is built. What it throws ends the send. `repo`: the top folder of `folder`'s repository, where the
+ * caller found it a moment before (`repoOf`), so it is not asked of git again.
  * @param {string} folder
  * @param {{ machine: string, project: string, haves?: readonly string[], signal?: AbortSignal | null,
- *   ask?: ((o: { files: number, bytes: number, untracked: string[], left: { path: string, why: string }[] }) => Promise<unknown>) | null }} o
+ *   ask?: ((o: { files: number, bytes: number, untracked: string[], left: { path: string, why: string }[] }) => Promise<unknown>) | null, repo?: string | null }} o
  * @returns {Promise<{ ok: true, repo: string, sub: string, commit: string, basis: string | null, files: number, left: { path: string, why: string }[], untracked: string[], unchanged: boolean, dir: string | null, file: string | null, bytes: number, sha256: string }
  *   | { ok: false, error: string }>}
  */
-export async function bundleSnapshot(folder, { machine, project, haves = [], signal = null, ask = null }) {
+export async function bundleSnapshot(folder, { machine, project, haves = [], signal = null, ask = null, repo: given = null }) {
   // The home folder's repository holds the person's whole account: its history, its tokens, Filament's own data.
-  const found = await repoOf(folder);
-  if (found.repo && tooWide(found.repo)) return { ok: false, error: `this folder's repository is ${found.repo}, the home folder or a drive's root: no copy of it is sent` };
-  if (found.repo && credentialTop(found.repo)) return { ok: false, error: `this folder's repository is ${found.repo}, a credentials folder, or holds one: no copy of it is sent` };
+  const top = given ?? (await repoOf(folder)).repo;
+  if (top && tooWide(top)) return { ok: false, error: `this folder's repository is ${top}, the home folder or a drive's root: no copy of it is sent` };
+  if (top && credentialTop(top)) return { ok: false, error: `this folder's repository is ${top}, a credentials folder, or holds one: no copy of it is sent` };
   void sweepLeft();
   const snap = await snapshotTree(folder, { name: "send", keep: false, keepIndex: true, signal });
   if (!snap.ok || !snap.repo || !snap.index) {
