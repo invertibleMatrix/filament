@@ -708,6 +708,16 @@ export function askCard(message, ask, cb = {}) {
   };
 
   const waysEl = h("div", { class: "ix-choices ix-ask-ways", role: "radiogroup", "aria-label": "How to make room" });
+  // While the ways are weighed — the chat composed, each way's fold or summary sized and timed, which can take seconds
+  // on a long chat — a spinner says so where they will stand (the owner's of 12-02: "either show a spinner or something
+  // so users get to wait on it"), and again under the ways a side model picked here weighs anew.
+  const weighingWords = h("span", {});
+  const weighing = h("div", { class: "tk-wait ix-ask-weighing hidden", role: "status" }, h("span", { class: "tk-spin", "aria-hidden": "true", html: ICONS.loader }), weighingWords);
+  /** The spinner on, with what it weighs, or off. @param {boolean} on */
+  const weighingNow = (on) => {
+    weighingWords.textContent = opts ? `Weighing the ways again for ${once.model || "the side model picked"}…` : "Weighing the ways: what each leaves, costs and takes…";
+    weighing.classList.toggle("hidden", !on);
+  };
   const restEl = h("div", { class: "ix-choices ix-ask-ways" });
   const picker = cb.writerPicker && !midTurn
     ? cb.writerPicker((name) => {
@@ -881,8 +891,11 @@ export function askCard(message, ask, cb = {}) {
   function load() {
     if (!listed || !cb.options) return;
     const mine = ++asked;
+    weighingNow(true);
     cb.options(onceNow()).then((r) => {
-      if (mine !== asked || !r) return;
+      if (mine !== asked) return;
+      weighingNow(false);
+      if (!r) return;
       opts = r;
       const open = r.ways.filter((o) => !o.disabled);
       // Chosen first: the recommended way; else the first that can run, a fold past the instant line never (`over`: the
@@ -895,7 +908,9 @@ export function askCard(message, ask, cb = {}) {
       if (!open.length) for (const o of r.ways) if (o.main) first.add(o.id);
       if (picker && once.model == null && r.writer) picker.set(r.writer);
       paint();
-    }).catch(() => {});
+    }).catch(() => {
+      if (mine === asked) weighingNow(false);
+    });
   }
   const el = h("div", { class: "ix-error ix-resume ix-ask", "data-self": "" },
     h("div", { class: "ix-ask-top" },
@@ -905,6 +920,7 @@ export function askCard(message, ask, cb = {}) {
     h("span", { class: "ix-error-words" }, msg, note),
     carries ? carryEl : null,
     listed ? waysEl : null,
+    listed ? weighing : null,
     listed ? onceEl : null,
     listed || never ? h("div", { class: "ix-ask-morebar" }, more) : null,
     moreEl,

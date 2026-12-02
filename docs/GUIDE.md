@@ -8755,7 +8755,9 @@ the same page as Settings (a project holds none of these). A chat follows your d
   it is listed with its count and why. **More ways** opens the rest, one that can't run now with why, and **Just do it
   from now on**, which stops the question (switch it back in **How earlier turns are kept › Then**). In a coding
   agent's chat Filament's kinds work on Filament's copy of the chat, and the agent starts a fresh session from what
-  they leave.
+  they leave. Weighing the ways can take a few seconds on a long chat: until they come, a spinner stands where they
+  will be (*Weighing the ways: what each leaves, costs and takes…*), and again under them while a side model you
+  picked weighs them anew.
 - For this compaction only: the **side model** that writes the summary, naming the ways it serves; the ways' figures
   follow it. Nothing is saved to the chat's settings.
 - At its foot, what the card knows (who reads the chat, its tokens against the line and the window, the cache), **Not

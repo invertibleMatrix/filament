@@ -1893,6 +1893,9 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .ix-ask.is-running .ix-ask-ways, .ix-ask.is-running .ix-ask-once, .ix-ask.is-running .ix-ask-morebar,
 .ix-ask.is-running .ix-ask-more, .ix-ask.is-running .ix-error-acts, .ix-ask.is-running .ix-ask-x,
 .ix-ask.is-running .ix-ask-carry { display: none; }
+/* The ways being weighed: a spinner where they will stand, as a tool's long read says its wait; gone while room is made. */
+.ix-ask-weighing { padding: 4px 2px; }
+.ix-ask.is-running .ix-ask-weighing { display: none; }
 /* A lost session's card (the owner's of 11-06): the forms its new session can carry, as capsules under the sentence. */
 .ix-ask-carry { display: flex; flex-direction: column; gap: 6px; }
 .ix-ask-carry > .ix-ask-lead { font-size: var(--text-ui-sm); }
