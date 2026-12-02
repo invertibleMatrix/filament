@@ -14,7 +14,8 @@
 // eval reads them (memory-task-eval.mjs `providersFor`). The report goes to evals/tools/results.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -269,7 +270,9 @@ async function runModel({ model, probes, reps, boot, turnMs, keep, log }) {
       }
   } finally {
     await app.stop();
-    if (!keep) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    // The probes' commands, just ended, can hold their files a moment longer on Windows: the removal is tried again
+    // until they come free (the promise form: rmSync's own maxRetries gives up at once there).
+    if (!keep) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   return { model, runs };
 }

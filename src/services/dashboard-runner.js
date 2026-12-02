@@ -1689,7 +1689,8 @@ export function createDashboardRunner({ spaces, artifacts, folderOf, projectOfCh
       stopReads(name);
       states.delete(name);
       jobs.delete(name);
-      runStore?.drop?.(name);
+      // Its runs leave the disk as their files come free (app-runs.js `drop`, which never rejects).
+      void runStore?.drop?.(name);
       schedule();
     },
     /**

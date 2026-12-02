@@ -15,6 +15,8 @@ import { APP_GONE_WORDS, JOBS_KEPT, RUN_KEEP_MS, SPACE_GONE_WORDS, TAKEN_OUT_WOR
 import { runActionCommand } from "../src/adapters/tools/source-command.js";
 import { artifactCall } from "../src/app/agent/artifacts.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
+import { holdFiles } from "./helpers/hold.js";
+import { until } from "./helpers/wait.js";
 
 const dirs = /** @type {string[]} */ ([]);
 after(() => {
@@ -301,8 +303,30 @@ describe("a button running as Filament stops, or as its app is taken out or dele
     setImmediate(() => w.release({ ok: true, said: "Built\n" }));
     const got = /** @type {any} */ (await going);
     assert.deepEqual([got.done, got.outcome], [false, APP_GONE_WORDS]);
-    assert.deepEqual([w.runner.jobsOf(NAME), existsSync(join(runsDir, NAME))], [[], false]);
+    assert.deepEqual(w.runner.jobsOf(NAME), []);
+    // Its runs leave the disk as their files come free (app-runs.js `drop`).
+    await until(() => !existsSync(join(runsDir, NAME)), "its runs to be removed from disk");
     assert.match(readFileSync(new URL("../src/server.js", import.meta.url), "utf8"), /if \(change === "deleted"\) \{[\s\S]{0,900}dashboards\.forget\(name\);/, "server.js forgets it as the app is deleted");
+  });
+
+  // (fails before: yes on Windows — rmSync's own maxRetries never retried there: a folder a program still held for a
+  // moment was said not forgotten at once, and its runs stayed on disk; elsewhere a held folder never stops its removal)
+  test("its app deleted while a program holds its runs' folder a moment, its runs go once it lets go", async () => {
+    const dir = fresh();
+    const warned = /** @type {string[]} */ ([]);
+    const store = createAppRuns({ dir, kept: 10, log: (_l, m) => warned.push(m) });
+    store.save(NAME, /** @type {any} */ ({ id: "jx1", action: "build", state: "done", startedAt: 1, log: "" }), ["jx1"]);
+    const folder = join(dir, NAME);
+    assert.ok(existsSync(join(folder, "jx1.json")));
+    // As a scanner reading a run just written can hold it on Windows: let go 300 ms after the drop begins.
+    const h = await holdFiles({ folder });
+    try {
+      h.endIn(300);
+      await store.drop(NAME);
+      assert.deepEqual([existsSync(folder), warned], [false, []]);
+    } finally {
+      await h.stop();
+    }
   });
 
   // (fails before: yes — a write cut between its tmp and its rename left the tmp for good)

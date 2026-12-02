@@ -7,7 +7,8 @@
 // `<name>.tmp/` beside it, both forgotten with the app. Its page asks through `filament.sql` on its own address
 // (http/artifacts.js); a still preview's statement runs `readOnly`, held by the authorizer to reading.
 import { fork } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SQL_DB_MAX_MB, SQL_DIR, SQL_TIMEOUT_MS, SQL_WAITING_MAX, sqlRefusal } from "../core/app-sql.js";
@@ -159,9 +160,10 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, maxMb = SQL_
       await inTurn(l, async () => {
         end(l, "Not run: the app was deleted.");
         await l.gone;
-        // A process just ended can hold its files a moment longer on Windows.
-        for (const end of ["", "-wal", "-shm"]) rmSync(`${fileOf(name)}${end}`, { force: true, maxRetries: 10, retryDelay: 100 });
-        rmSync(tmpOf(name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        // A process just ended can hold its files a moment longer on Windows: each removal is tried again until they
+        // come free (the promise form: rmSync's own maxRetries gives up at once there).
+        for (const end of ["", "-wal", "-shm"]) await rm(`${fileOf(name)}${end}`, { force: true, maxRetries: 10, retryDelay: 100 });
+        await rm(tmpOf(name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       });
       if (lanes.get(name) === l) lanes.delete(name);
     },

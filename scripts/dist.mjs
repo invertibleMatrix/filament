@@ -14,7 +14,8 @@
 // made from an app that fails that are removed — nothing without its engine is left in dist/. On a Mac it says last
 // whether the app is signed and notarized: an app that is neither opens only on the Mac that built it.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appBundleRoot, checkBundle, elsewhere, isMain, targetOf, VENDOR_BUNDLES, wholeWords } from "./check-memory-bundle.mjs";
@@ -119,8 +120,12 @@ export function signedState(app, { run = (file, args) => spawnSync(file, args, {
   return { who, stapled, said };
 }
 
-/** A file or folder gone; Windows' passing locks (a scanner reading a new file) are waited out a moment. @param {string} p */
-const removeAll = (p) => rmSync(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+/**
+ * A file or folder gone; Windows' passing locks (a scanner reading a new file, electron-builder's tools just ended) are
+ * waited out a moment: the removal is tried again until they let go (the promise form: rmSync's own maxRetries gives up
+ * at once there). @param {string} p
+ */
+const removeAll = (p) => rm(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
 
 /** Why a removal failed, in a word: its code where it has one. @param {any} e */
 const whyNot = (e) => e?.code || e?.message || String(e);
@@ -147,13 +152,14 @@ function madeWords(p, version, made, app) {
 
 /**
  * @param {{ platform?: string, machine?: string, args?: string[], root?: string, vendor?: string, check?: typeof checkBundle,
- *   build?: (args: string[], root: string, out: string, p: Platform) => number, clear?: (dir: string) => void, remove?: (file: string) => void,
+ *   build?: (args: string[], root: string, out: string, p: Platform) => number, clear?: (dir: string) => unknown, remove?: (file: string) => unknown,
  *   log?: (line: string) => void, error?: (line: string) => void, env?: Record<string, string | undefined>,
  *   facts?: () => import("../desktop/lib/build-info.js").Build, signedAs?: (app: string) => { who: string, stapled: boolean, said?: string },
  *   ptyHelpers?: (root: string, platform: string) => string[] }} [o]
  *   `platform`: the system to build for (this machine's unless named); `machine`: this machine's; `clear`: the last
- *   build of the version taken away; `remove`: a file made from an app that must not be handed on; `signedAs`: who
- *   signed the Mac app and whether it is notarized, asked once a build; `ptyHelpers`: node-pty's helpers made runnable
+ *   build of the version taken away; `remove`: a file made from an app that must not be handed on (each awaited);
+ *   `signedAs`: who signed the Mac app and whether it is notarized, asked once a build; `ptyHelpers`: node-pty's helpers
+ *   made runnable
  * @returns {Promise<number>} the exit code
  */
 export async function dist({
@@ -209,7 +215,7 @@ export async function dist({
   if (existsSync(out)) {
     log(`Replacing the build of ${version} at ${out}.`);
     try {
-      clear(out);
+      await clear(out);
     } catch (e) {
       error(`The build of ${version} at ${out} can't be replaced (${whyNot(e)}): a program has a file of it open — its ${p.app} running, or a window on the folder. Close it and build again.`);
       return 1;
@@ -228,7 +234,7 @@ export async function dist({
   if (!after.ok) {
     for (const f of madeIn(out, version, p))
       try {
-        remove(f);
+        await remove(f);
         error(`Removed ${f}: it would install a Filament without its memory engine.`);
       } catch (e) {
         error(`Couldn't remove ${f} (${whyNot(e)}): it would install a Filament without its memory engine — don't hand it on.`);
@@ -247,7 +253,7 @@ export async function dist({
   if (s && notarizes(env) && !s.who) {
     for (const f of madeIn(out, version, p))
       try {
-        remove(f);
+        await remove(f);
         error(`Removed ${f}: it would not open on another Mac.`);
       } catch (e) {
         error(`Couldn't remove ${f} (${whyNot(e)}): it would not open on another Mac — don't hand it on.`);

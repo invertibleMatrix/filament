@@ -5,6 +5,7 @@
 // ends —, the newest `kept` of each kept and the older ones removed. A run still going when Filament stopped is read
 // back stopped, in words that say so, with what it said until then.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { isArtifactName } from "../core/artifacts.js";
 
@@ -105,11 +106,16 @@ export function createAppRuns({ dir, kept, log = () => {}, now = () => Date.now(
       }
     },
 
-    /** Every run of one deleted, forgotten with it. @param {string} name */
-    drop(name) {
+    /**
+     * Every run of one deleted, forgotten with it. A file of its folder a program still holds (a scanner reading a run
+     * just written) is waited out: the removal is tried again until it comes free (the promise form: rmSync's own
+     * maxRetries gives up at once on Windows). Never rejects; resolves once it is gone, or said not.
+     * @param {string} name
+     */
+    async drop(name) {
       if (!dir || !isArtifactName(name)) return;
       try {
-        rmSync(folderOf(name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        await rm(folderOf(name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       } catch (/** @type {any} */ e) {
         log("warn", `app runs: ${name}'s runs could not be forgotten (${e?.message || e})`);
       }

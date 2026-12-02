@@ -29,7 +29,8 @@
 // Only a bundle that installs is put in place, replacing the one there. --keep leaves a failed build's folders to look at.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, cpSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, cpSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, renameSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
@@ -47,7 +48,12 @@ const PBS = ["https://github.com/astral-sh/python-build-standalone/releases/down
 const NOT_COPIED = new Set(["blobs", ".locks"]);
 /** A package name as pip compares them (PEP 503). @param {string} s */
 const norm = (s) => s.toLowerCase().replace(/[-_.]+/g, "-");
-const gone = (/** @type {string} */ p) => rmSync(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+/**
+ * A folder gone. The build's tools (uv, Python, the archive tools) run in its folders, and on Windows a process just
+ * ended holds its files a moment longer: the removal is tried again until they come free (the promise form: rmSync's
+ * own maxRetries gives up at once there). @param {string} p
+ */
+const gone = (p) => rm(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 
 /**
  * One tool, its output kept and its lines handed on as they come; a failure says how it exited and its last lines.
@@ -222,7 +228,7 @@ export async function signWheel(wheel, identity, { run = runTool, work, pause })
     await run("zip", ["-q", "-X", wheel, ...signed, records[0]], { cwd: into });
     return signed;
   } finally {
-    gone(into);
+    await gone(into);
   }
 }
 
@@ -241,7 +247,7 @@ export async function signTarball(archive, identity, { run = runTool, work, enti
     if (signed.length) await run("tar", ["-czf", archive, "-C", into, ...readdirSync(into).sort()], { env: { COPYFILE_DISABLE: "1" } });
     return signed;
   } finally {
-    gone(into);
+    await gone(into);
   }
 }
 
@@ -443,15 +449,15 @@ export async function buildBundle({
       if (old) renameSync(old, final);
       throw e;
     }
-    if (old) gone(old);
+    if (old) await gone(old);
     built = true;
     log(`the bundle is in place at ${final}`);
     return { dir: final, manifest };
   } finally {
     if (built || !keep) {
-      gone(stage);
-      for (const e of existsSync(at) ? readdirSync(at) : []) gone(join(at, e));
-      if (made) gone(at);
+      await gone(stage);
+      for (const e of existsSync(at) ? readdirSync(at) : []) await gone(join(at, e));
+      if (made) await gone(at);
     } else log(`kept for a look: ${stage} and ${at}`);
   }
 }

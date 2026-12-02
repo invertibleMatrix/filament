@@ -24,7 +24,8 @@
 //                                 as it starts it (`agentOfUpstream`; --data <folder>: another data folder than the app's)
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync, existsSync, statSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync, statSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -300,13 +301,22 @@ function gitRoot(dir) {
   return dir;
 }
 
-/** Removes a throwaway folder; never throws, so a probe's own error is the one said. @param {string} dir */
+/** The throwaway folders being removed: the run waits for each before it ends (`main`'s caller). @type {Set<Promise<void>>} */
+const dropping = new Set();
+
+/**
+ * Removes a throwaway folder; never throws, so a probe's own error is the one said. An agent just ended there holds its
+ * files a moment longer on Windows: the removal is tried again until they come free (the promise form: rmSync's own
+ * maxRetries gives up at once there), while the probes go on. @param {string} dir
+ */
 function drop(dir) {
-  try {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  } catch (/** @type {any} */ e) {
-    say(`left ${dir}: ${e?.code || e?.message || e}`);
-  }
+  /** @type {Promise<void>} */
+  const gone = rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    .catch((/** @type {any} */ e) => {
+      say(`left ${dir}: ${e?.code || e?.message || e}`);
+    })
+    .finally(() => dropping.delete(gone));
+  dropping.add(gone);
 }
 
 /** The probe's own MCP server, as ACP names a stdio server; `called`, the file it notes each call in. @param {string} [called] */
@@ -6730,10 +6740,13 @@ async function main() {
   process.stdout.write(JSON.stringify(record, null, 2) + "\n");
 }
 
-main().then(
-  () => process.exit(0),
-  (e) => {
-    say(String(e?.stack || e));
-    process.exit(1);
-  },
-);
+// The folders still being removed are waited for: process.exit would cut their removal off.
+main()
+  .finally(() => Promise.all(dropping))
+  .then(
+    () => process.exit(0),
+    (e) => {
+      say(String(e?.stack || e));
+      process.exit(1);
+    },
+  );

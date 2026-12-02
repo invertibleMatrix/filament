@@ -14,6 +14,7 @@ import { createArtifactStore } from "../src/services/artifacts.js";
 import { artifactCall } from "../src/app/agent/artifacts.js";
 import { createArtifactsHandler } from "../src/http/artifacts.js";
 import { artifactNameOfHost } from "../src/core/artifacts.js";
+import { holdFiles } from "./helpers/hold.js";
 
 const C = /** @type {any} */ (constants);
 
@@ -162,6 +163,26 @@ describe("an app's database, in its process apart", () => {
       await w.sql.stop();
       assert.deepEqual(await w.sql.run("pipe-ab12", "SELECT 1"), { ok: false, error: "Not run: Filament is stopping." });
     } finally {
+      await w.done();
+    }
+  });
+
+  // (fails before: yes on Windows — rmSync's own maxRetries never retried there: the drop threw EPERM at once on the
+  // database a process still held, and the app's files stayed; elsewhere an open file never stops its removal)
+  test("deleted while a process still holds its database and its folder a moment, its files go once they come free", async () => {
+    const w = world();
+    const tmp = join(w.dataDir, "app-sql", "held-ab12.tmp");
+    /** @type {Awaited<ReturnType<typeof holdFiles>> | null} */
+    let h = null;
+    try {
+      assert.equal((await w.sql.run("held-ab12", "CREATE TABLE t (x)")).ok, true);
+      // As its own process, just ended, can hold them on Windows: let go 300 ms after the drop begins.
+      h = await holdFiles({ file: w.sql.fileOf("held-ab12"), folder: tmp });
+      h.endIn(300);
+      await w.sql.drop("held-ab12");
+      assert.deepEqual([existsSync(w.sql.fileOf("held-ab12")), existsSync(tmp)], [false, false]);
+    } finally {
+      await h?.stop();
       await w.done();
     }
   });

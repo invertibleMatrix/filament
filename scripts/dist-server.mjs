@@ -27,6 +27,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -525,7 +526,7 @@ export async function smokeTest({ file, version, engine, releases, target = SERV
     return await serverAnswers({ ...started, version, dataDir: join(at, "data"), env: serverEnv(at), ...(timeoutMs ? { timeoutMs } : {}) });
   } finally {
     try {
-      removeAll(at);
+      await removeAll(at);
     } catch (e) {
       log(`The smoke test's throwaway folder ${at} can't be removed (${whyNot(e)}): remove it by hand.`);
     }
@@ -554,8 +555,12 @@ function realOf(p) {
   }
 }
 
-/** A file or folder gone; a passing lock (a scanner reading a new file) is waited out a moment. @param {string} p */
-const removeAll = (p) => rmSync(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+/**
+ * A file or folder gone; a passing lock (a scanner reading a new file, the smoke test's Filament or tar just ended) is
+ * waited out a moment: the removal is tried again until it lets go (the promise form: rmSync's own maxRetries gives up
+ * at once on Windows). @param {string} p
+ */
+const removeAll = (p) => rm(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
 
 /** Why a removal failed, in a word: its code where it has one. @param {any} e */
 const whyNot = (e) => e?.code || e?.message || String(e);
@@ -563,7 +568,7 @@ const whyNot = (e) => e?.code || e?.message || String(e);
 /**
  * @param {{ machine?: string, args?: string[], root?: string, vendor?: string, check?: typeof checkBundle,
  *   node?: { path: string, version: string, variables: any }, glibc?: () => string | null, facts?: () => import("../desktop/lib/build-info.js").Build,
- *   ptyHelpers?: (root: string, platform: string) => string[], smoke?: typeof smokeTest, clear?: (dir: string) => void, remove?: (file: string) => void,
+ *   ptyHelpers?: (root: string, platform: string) => string[], smoke?: typeof smokeTest, clear?: (dir: string) => unknown, remove?: (file: string) => unknown,
  *   log?: (line: string) => void, error?: (line: string) => void, now?: () => Date }} [o]
  *   `machine`: this machine's system and arch, the target built for; `node`: the Node the tarballs carry — this one — and its config's
  *   variables; `glibc`: this machine's, which node-pty is built against; `ptyHelpers`: node-pty's helpers made
@@ -693,7 +698,7 @@ export async function distServer({
   if (existsSync(out)) {
     log(`Replacing the server build of ${version} at ${out}.`);
     try {
-      clear(out);
+      await clear(out);
     } catch (e) {
       error(`The server build of ${version} at ${out} can't be replaced (${whyNot(e)}): a program has a file of it open. Close it and build again.`);
       return 1;
@@ -729,7 +734,7 @@ export async function distServer({
   if (failed) {
     for (const f of written)
       try {
-        remove(f);
+        await remove(f);
         error(`Removed ${f}: the build failed.`);
       } catch (e) {
         error(`Couldn't remove ${f} (${whyNot(e)}): the build failed — don't hand it on.`);

@@ -2,7 +2,8 @@
 // The suite's mocked clock (test/helpers/clock.js): while node:test's mock timers are on, a clear of one of Node's own
 // timers — armed on the real clock before they were — still clears it, and a timer the mock made is still the mock's.
 // Every test file turns the mock on through it, so none can bring back the stall of 12-02. Beside it, the same kind of
-// rule for test folders: none asks rmSync for the retries it never makes; they wait through removeDirs.
+// rule for test folders: none asks rmSync for the retries it never makes; they wait through removeDirs. Nor does
+// Filament's own code or its scripts: they remove through the promise form's rm, which makes them.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -101,5 +102,18 @@ describe("every test folder a stopped child may hold is removed through removeDi
       .filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules"))
       .filter((f) => /\brmSync\s*\([^;]*?\bmaxRetries\b/.test(readFileSync(join(TEST_DIR, f), "utf8")));
     assert.deepEqual(retrying, [], "these ask rmSync for retries it never makes here: await removeDirs (test/helpers/wait.js)");
+  });
+});
+
+describe("what Filament or a script removes after a process ends is tried again through the promise form's rm", () => {
+  // (fails before: yes — app-sql.js and app-runs.js asked it as an app was deleted, and seven scripts after their
+  // children ended: rmSync gave up at once on what a process just ended still held)
+  test("no file in src/ or scripts/ asks rmSync for retries", () => {
+    const root = join(TEST_DIR, "..");
+    const retrying = ["src", "scripts"]
+      .flatMap((d) => readdirSync(join(root, d), { recursive: true, encoding: "utf8" }).map((f) => `${d}/${f.split("\\").join("/")}`))
+      .filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules"))
+      .filter((f) => /\brmSync\s*\([^;]*?\bmaxRetries\b/.test(readFileSync(join(root, f), "utf8")));
+    assert.deepEqual(retrying, [], "these ask rmSync for retries it never makes on Windows: await rm from node:fs/promises, which makes them");
   });
 });

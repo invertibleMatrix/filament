@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -489,7 +490,9 @@ export async function runCell({ fixture, model, arm, boot, tasks = null, maxCorr
     }
   } finally {
     await app.stop();
-    if (!keep) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    // The memory engine and the tasks' commands, just ended, can hold their files a moment longer on Windows: the
+    // removal is tried again until they come free (the promise form: rmSync's own maxRetries gives up at once there).
+    if (!keep) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   return { model, arm, folder: keep ? root : null, tasks: results, memory, ms: Date.now() - t0 };
 }
