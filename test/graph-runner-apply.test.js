@@ -339,7 +339,7 @@ test("a merge pass whose end the session could not keep is tried again by itself
 
 // (fails before: yes — both graph sections said every end waited for the graph's workers to be done)
 test("the prompts say it: a lead applies a ready change when it chooses, and an end another task waits on comes at once — static words, version 77", () => {
-  assert.equal(PROMPT_VERSION, 139);
+  assert.equal(PROMPT_VERSION, 140);
   assert.match(PROMPT.leadGraph, / Apply it when you choose — worker with its agent_id and apply_changes: true\. The call answers once the change is in the folder;/);
   assert.ok(!String(PROMPT.leadGraph).includes("Validate"), "no mode holds the apply");
   for (const [section, who] of [[PROMPT.leadGraph, "workers"], [[PROMPT.graphSubagents].flat().join("\n"), "sub-agents"]])

@@ -525,20 +525,27 @@ test("the tasks tool offers command tasks to the agent and a lead — by command
   const coder = /** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.tasks.items.properties);
   assert.deepEqual(["by" in coder, "run" in coder, "items" in coder], [false, false, false]);
   assert.match(call(null, { action: "add", goal: "g", tasks: [{ ...MUT }] }, { at: T0, crew: "agent", solo: true }).error ?? "", /by, run, items are no fields of a task/);
-  assert.equal(PROMPT_VERSION, 139);
+  assert.equal(PROMPT_VERSION, 140);
 });
 
 // (fails before: yes — V2-3's drive (TG2-D72): the tool's words named three who-does-its, by's field alone named command,
 // and the planner gave the mutation pass to itself, its tries in six background shells)
 test("the tasks tool's words and the graph's section say when a task is a command task — the agent's and a lead's — and a coding agent's say nothing of one", () => {
-  for (const tool of [TASKS_TOOL, TASKS_READS_TOOL, LEAD_TASKS_TOOL]) {
-    assert.match(tool.description, /or command, which Filament runs itself with no model, for mechanical work such as a mutation pass|Or command, which no worker does: Filament runs the task itself, for mechanical work such as a mutation pass/, tool.description.slice(0, 40));
+  for (const tool of [TASKS_TOOL, TASKS_READS_TOOL]) {
+    assert.match(tool.description, /or command, which Filament runs itself with no model, for mechanical work such as a mutation pass/, tool.description.slice(0, 40));
     assert.match(tool.description, /A command task gives run \(one to five commands, in order\) and may give items \(up to 500 plain words, one run each, each filling \{item\} in run\)/);
     assert.match(tool.description, /its end names each run that did not pass, with the end of its output\./);
   }
+  // A lead's text names a command task in short, and its fields say the rest (version 140, x96: its text whole was past
+  // what Grok Build keeps).
+  const leads = /** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.tasks).items.properties;
+  assert.match(LEAD_TASKS_TOOL.description, /Or command, which no worker does: Filament runs the task itself, for mechanical work \(by, run and items\)\./);
+  assert.match(leads.by.description, /Or command: Filament runs the task's run itself \(no model, no worker\) once for each item, several at once, in copies of the folder, once its needs are done; for mechanical work such as a mutation pass, test shards, a typecheck or builds\. It is done when every run passed; its end names each run that did not pass, with the end of its output\.$/);
+  assert.match(leads.run.description, /^by command: one to five commands, in order,/);
+  assert.match(leads.items.description, /^by command: what fills \{item\} in run, one run each, up to 500, each one plain word/);
   // And done takes a failed one as done (TG2-D73).
   for (const tool of [TASKS_TOOL, TASKS_READS_TOOL]) assert.match(tool.description, /done — id and summary, what was done, and evidence where the task has acceptance and no check: what shows that holds \(a test's output, a command you ran, what you saw\) \(a failed command task too, taken as done when what did not pass is what it was run to find\), or tasks, each an id with its own summary and evidence, to mark several;/);
-  assert.match(LEAD_TASKS_TOOL.description, /done: id and summary, and evidence where the task has acceptance and no check: what shows that holds \(a test's output, a command you ran, what you saw\), only for a task the agent planned for itself before you led, or a failed command task, taken as done when what did not pass is what it was run to find\. keep: /);
+  assert.match(/** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.action).description, /done: id and summary, and evidence where the task has acceptance and no check: what shows that holds \(a test's output, a command you ran, what you saw\), only for a task the agent planned for itself before you led, or a failed command task, taken as done when what did not pass is what it was run to find\. keep: /);
   assert.doesNotMatch(CODER_TASKS_TOOL.description, /command task|or command|mutation/);
   const line = /^- Mechanical work — a mutation pass, test shards, a typecheck, builds — needs no model: give it to command\. .* When those are what you ran it to find — the mutants that survived, say — take it as done with tasks done, and the tasks that need it start\.$/m;
   const lead = { name: "Architect", persona: "You lead." };

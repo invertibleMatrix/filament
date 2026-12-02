@@ -7,7 +7,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { buildAgentTools, createAgentTools } from "../src/app/agent-tools.js";
-import { coderAgentToolFor, leadToolsOf, teamAgentToolFor } from "../src/app/agent/tools.js";
+import { LEAD_TASKS_TOOL, coderAgentToolFor, leadToolsOf, teamAgentToolFor } from "../src/app/agent/tools.js";
 import { descriptionCapOf } from "../src/core/tool-limits.js";
 import { PROBED_TOOL_LIMITS } from "../src/core/tool-limits-probed.js";
 /** @type {import("../src/app/agent/tools.js").Askable[]} */
@@ -79,16 +79,15 @@ describe("a coding agent's tool texts (the owner's tool plan of 11-08)", () => {
       }
     assert.deepEqual(bad, []);
     assert.ok(buildAgentTools().some((d) => d.name === "thread" && "machine" in (d.inputSchema?.properties || {})), "the build reads the thread tool with machine too");
-    // What each agent keeps of a description it declares up front, at each version probed (tool-limits-probed.js). A
-    // team lead's tasks tool alone goes past Grok Build's: it reaches Grok cut, with where the rest is (core/tool-shape.js).
-    const leads = /** @type {any} */ (leadToolsOf(MEMBERS))?.tasks?.description;
+    // What each agent keeps of a description it declares up front, at each version probed (tool-limits-probed.js).
+    // (fails before: yes — x96: a team lead's tasks tool went past Grok Build's, which read it cut)
     const long = Object.entries(PROBED_TOOL_LIMITS).flatMap(([agent, kept]) =>
       kept.flatMap(({ version, limits }) => {
         const cap = descriptionCapOf(limits, false);
-        return cap == null ? [] : everyDef().filter((d) => String(d.description).length > cap).map((d) => `${agent}@${version}: ${d.name}${d.description === leads ? " (a lead's)" : ""}`);
+        return cap == null ? [] : [...everyDef(), LEAD_TASKS_TOOL].filter((d) => String(d.description).length > cap).map((d) => `${agent}@${version}: ${d.name}`);
       }),
     );
-    assert.deepEqual(long, ["grok-build@1.0.96: tasks (a lead's)"]);
+    assert.deepEqual(long, []);
   });
 
   test("the agent tool's own text is the same whoever the session names: the saved agents are said at subagent_type", () => {

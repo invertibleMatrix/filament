@@ -127,11 +127,12 @@ describe("the call, checked as every tasks call is", () => {
       assert.ok(p.action.enum.includes("keep") && p.action.enum.includes("read"), tool.description.slice(0, 40));
       for (const f of ["title", "text", "files", "picture", "forget", "from"]) assert.ok(p[f], f);
       // A coding agent's actions are said at its action field, and its id says what keep and read name (the owner's tool
-      // plan of 11-08).
+      // plan of 11-08); a lead's actions at its action field too (version 140, x96: its text whole was past what Grok
+      // Build keeps).
       if (tool === CODER_TASKS_TOOL) {
         assert.match(p.action.description, /keep: a note, files or a picture kept on disk behind a task or the graph, so a compaction loses none; forget takes them away\./);
         assert.match(p.id.description, /keep, read: the task it is kept behind \(left out: the graph itself\)\./);
-      } else assert.match(tool.description, /keep: behind a task by id, or behind the graph itself with none/);
+      } else assert.match(tool === LEAD_TASKS_TOOL ? p.action.description : tool.description, /keep: behind a task by id, or behind the graph itself with none/);
     }
     assert.match(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.action).description, /read: what is kept: a note or a text file in parts, an image as an image\./);
     assert.match(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.from).description, /^read: where a long note's or text file's next part starts, as its last part said\.$/);

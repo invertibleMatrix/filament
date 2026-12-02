@@ -140,11 +140,13 @@ describe("a done proves its done-when (cases 9–10)", () => {
   // (fails before: yes — the tools said nothing of evidence)
   test("every planner's tool has evidence on done, in its field and its words; the graph's words say it; version 48", () => {
     for (const tool of [TASKS_TOOL, CODER_TASKS_TOOL, LEAD_TASKS_TOOL]) assert.match(String(/** @type {any} */ (tool.input_schema.properties).evidence?.description), /^done: what shows its acceptance holds/, tool.description.slice(0, 40));
-    for (const words of [TOOL_TEXT.tasks, TOOL_TEXT.tasksReads, TOOL_TEXT.leadTasks]) assert.ok(words.includes("and evidence where the task has acceptance and no check: what shows that holds"), words.slice(0, 60));
+    // A lead's actions are said at its action field (version 140, x96).
+    for (const words of [TOOL_TEXT.tasks, TOOL_TEXT.tasksReads, TOOL_TEXT.leadActions]) assert.ok(words.includes("and evidence where the task has acceptance and no check: what shows that holds"), words.slice(0, 60));
+    assert.equal(/** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.action).description, TOOL_TEXT.leadActions);
     // A coding agent's actions are said at its action field (the owner's tool plan of 11-08).
     assert.ok(String(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.action).description).includes("done: a finished task, with summary, and evidence where it has acceptance and no check."));
     assert.ok(PROMPT.graph.includes("with evidence where it has acceptance and no check") && CODER_GRAPH_TEXT.includes("with evidence where it has acceptance and no check"));
-    assert.equal(PROMPT_VERSION, 139);
+    assert.equal(PROMPT_VERSION, 140);
   });
 });
 

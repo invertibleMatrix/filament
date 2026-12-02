@@ -730,10 +730,14 @@ test("every tasks tool has check, its words say it, and the prompt is version 33
     assert.deepEqual(props.check.type, "array", tool.name);
     assert.equal(props.check.maxItems, 5);
   }
-  for (const words of [TOOL_TEXT.tasks, TOOL_TEXT.tasksReads, TOOL_TEXT.leadTasks]) assert.match(words, /check \(one to five commands that prove it done, which Filament runs itself in a copy of the folder/);
+  for (const words of [TOOL_TEXT.tasks, TOOL_TEXT.tasksReads]) assert.match(words, /check \(one to five commands that prove it done, which Filament runs itself in a copy of the folder/);
+  // A lead's tool text names check in short, and its field says one to five (version 140, x96: its text whole was past
+  // what Grok Build keeps).
+  assert.match(TOOL_TEXT.leadTasks, /check \(commands Filament runs itself in its worker's worktree once it reports, before its change goes in, so done means they passed\)/);
+  assert.match(/** @type {any} */ (LEAD_TASKS_TOOL.input_schema.properties.tasks).items.properties.check.description, /^One to five commands that prove it done, which Filament runs itself in its worker's worktree once it reports/);
   // A coding agent's tool text names check in short (the owner's tool plan of 11-08); its field says one to five.
   assert.match(TOOL_TEXT.coderTasks, /check \(commands Filament runs itself in a copy of the folder once you mark the task done, so done means they passed\)/);
   assert.match(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.tasks).items.properties.check.description, /^One to five commands that prove it done; Filament runs them in a copy of the folder/);
-  assert.equal(PROMPT_VERSION, 139);
+  assert.equal(PROMPT_VERSION, 140);
   assert.ok(readFileSync(new URL("../src/core/task-graph.js", import.meta.url), "utf8").includes('"checking"'));
 });

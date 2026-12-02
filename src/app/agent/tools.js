@@ -220,9 +220,9 @@ const tasksTool = (description, team, solo = false, reads = false) => {
       type: "object",
       required: ["action"],
       properties: {
-        // A coding agent's actions are said here, where it picks one (the owner's tool plan of 11-08); the agent's and a
-        // lead's tool text says them.
-        action: { type: "string", enum: [...(team ? LEAD_ACTIONS : reads ? READS_ACTIONS : TASK_ACTIONS)], ...(solo ? { description: CODER_ACTIONS } : {}) },
+        // A coding agent's actions are said here, where it picks one (the owner's tool plan of 11-08), and a lead's
+        // (version 140: its tool text whole was past what Grok Build keeps of one); the agent's tool text says them.
+        action: { type: "string", enum: [...(team ? LEAD_ACTIONS : reads ? READS_ACTIONS : TASK_ACTIONS)], ...(solo ? { description: CODER_ACTIONS } : team ? { description: TOOL_TEXT.leadActions } : {}) },
         goal: { type: "string", description: "add: what the work is for, in a sentence; required when the add starts a graph. change: the goal restated." },
         tasks: {
           type: "array",
@@ -234,7 +234,15 @@ const tasksTool = (description, team, solo = false, reads = false) => {
               id: { type: "string", description: "Your own short id: a letter, then letters, digits, - or _ (t1, parser-fix)." },
               name: { type: "string", description: "A few words naming the task." },
               needs: { type: "array", items: { type: "string" }, description: "The ids of the tasks it builds on: it starts once they are done." },
-              writes: { type: "array", items: { type: "string" }, description: solo ? "The files or globs it changes, relative to the working folder. Two tasks that could run at once may write the same file." : "The files or globs it changes, relative to the working folder." },
+              writes: {
+                type: "array",
+                items: { type: "string" },
+                description: solo
+                  ? "The files or globs it changes, relative to the working folder. Two tasks that could run at once may write the same file."
+                  : team
+                    ? "The files or globs it changes, relative to the working folder: a forecast. Tasks that could run at once may share a file, and the one that lands second merges three-way at its apply."
+                    : "The files or globs it changes, relative to the working folder.",
+              },
               // An add's new task's (g1): the existing tasks that need it from now, checked with the add as one graph.
               needed_by: { type: "array", items: { type: "string" }, description: "add: the ids of existing tasks that then need this new one." },
               acceptance: { type: "string", description: "What shows it done." },
@@ -256,7 +264,7 @@ const tasksTool = (description, team, solo = false, reads = false) => {
                   }
                 : team
                 ? {
-                    by: { type: "string", enum: [...team.tags, COMMAND], description: `${team.words.byField} Or command: Filament runs the task's run itself (no model, no worker) once for each item, several at once; for mechanical work such as a mutation pass, test shards, a typecheck or builds.` },
+                    by: { type: "string", enum: [...team.tags, COMMAND], description: `${team.words.byField} Or command: Filament runs the task's run itself (no model, no worker) once for each item, several at once, in copies of the folder, once its needs are done; for mechanical work such as a mutation pass, test shards, a typecheck or builds. It is done when every run passed; its end names each run that did not pass, with the end of its output.` },
                     goal: { type: "string", description: "What must be true when it is done." },
                     steps: { type: "array", items: { type: "string" }, description: "What to do, in order: one step per item, at most 20." },
                     ...(team.words.reviewTaskField ? { review: { type: "boolean", description: team.words.reviewTaskField } } : {}),
