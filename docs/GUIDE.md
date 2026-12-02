@@ -2415,7 +2415,7 @@ others listed in section 3) to tie a chat together, `x-filament-cwd` to name the
 ### Admin API (`/api/*`)
 
 Answered to this computer (a loopback request that no proxy handed on, with the owner key, the desktop app's window
-session or a browser here's pairing — any such request where `server.loopbackTrust` is `legacy`: [Security](#15-security)), your own machines on the tailnet where **Trust my own tailnet login** is on, a paired device (a browser's cookie, a command
+session or a browser here's full pairing — any such request where `server.loopbackTrust` is `legacy`: [Security](#15-security)), your own machines on the tailnet where **Trust my own tailnet login** is on, a paired device (a browser's cookie, a command
 line's Bearer token: see [Remote access](#remote-access-this-filament-from-another-machine); a view-only one reads
 alone, and another machine's agents' device reaches its own chats alone), and `server.adminToken` sent as `x-filament-admin` or a Bearer token; anyone else is refused (403, with the
 pairing page named as `pair`): a program here without the owner key with `ownerKey: true`, a device unused for 90 days

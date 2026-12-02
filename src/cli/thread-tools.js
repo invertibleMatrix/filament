@@ -5,11 +5,11 @@
 // that holds the tool's checks (http/admin/sessions.js POST /sessions/:id/threads): the chat's switch for the tool, the
 // starts the person's last message allows, how deep threads go. No turn runs to ask the person, so their yes comes on
 // the command line: --yes for a folder that is not the chat's own, where the chat's mode and rules would ask (they run
-// it unasked or refuse it as they would its agent's write there), --copy for a project's first copy to another machine,
-// which is the person's press while the desktop app runs here, as Run on's send is. The chat's letters with its threads
-// and its lead are read too (`letters`); a letter is written by a chat's agent, with its envelope tool. A thread on
-// another machine's work is brought onto its branch here on the person's word too (`back`), as each of its turns there
-// ending brings it.
+// it unasked or refuse it as they would its agent's write there), --copy for a project's first copy to another machine;
+// each is the person's press while the desktop app runs here, as the card's Allow and Run on's send are. The chat's
+// letters with its threads and its lead are read too (`letters`); a letter is written by a chat's agent, with its
+// envelope tool. A thread on another machine's work is brought onto its branch here on the person's word too (`back`),
+// as each of its turns there ending brings it.
 import { THREAD_BACK_MS } from "../core/threads.js";
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
@@ -84,13 +84,19 @@ const startInput = (r) => {
   return input;
 };
 
+/**
+ * Where the person's yes comes from while the desktop app runs here: its press alone, which no program here holds.
+ * @param {string} what  the yes, as the line names it
+ */
+const pressWords = (what) => `While the desktop app runs on this computer, ${what} goes on the person's press alone: ask for the thread in the chat, whose card asks them, or start it from a device paired with full control.`;
+
 /** A start that waits on the person's yes, said with the flag that gives it. @param {any} body */
 const yesWords = (body) => {
-  if (body?.yes === "folder") return `${body.fresh ? "A new project folder" : "Another folder than the chat's own"}, ${body.folder}, takes your yes: run it again with --yes to start the thread there.`;
+  if (body?.yes === "folder") return `${body.fresh ? "A new project folder" : "Another folder than the chat's own"}, ${body.folder}, takes your yes: run it again with --yes to start the thread there. ${pressWords("a yes for it")}`;
   const c = body?.copy || {};
   const mb = (Number(c.bytes) || 0) / 1048576;
   const left = Array.isArray(c.left) && c.left.length ? ` ${c.left.length} left out: ${c.left.map((/** @type {any} */ x) => `${x.path} (${x.why})`).join(", ")}.` : "";
-  return `A copy of ${c.project} goes to ${c.machine} for the thread to work in: ${c.files} files, ${mb < 0.1 ? "under 0.1" : mb.toFixed(1)} MB as a bundle.${left} Run it again with --copy to send it (asked once for this project and machine). While the desktop app runs on this computer, a copy goes on the person's press alone: ask for the thread in the chat, whose card asks them, or start it from a device paired with full control.`;
+  return `A copy of ${c.project} goes to ${c.machine} for the thread to work in: ${c.files} files, ${mb < 0.1 ? "under 0.1" : mb.toFixed(1)} MB as a bundle.${left} Run it again with --copy to send it (asked once for this project and machine). ${pressWords("a copy")}`;
 };
 
 /**

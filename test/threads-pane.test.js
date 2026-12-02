@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { readAsks } from "../src/ui/harness/desk-inbox.js";
+import { RETRY_MS, readAsks } from "../src/ui/harness/desk-inbox.js";
 import {
   ALLOW_ONCE, DENY, NO_THREADS, OPEN_ON_NEEDS, THREADS_FOOT, THREADS_LINE_OPENS, askShown, broughtWords, holdArchived, lastLetterFrom, mergedOf, nothingToMerge, thereRowWords, thereState, threadCardFacts, threadsLine, threadsMark,
   threadsUnder,
@@ -428,6 +428,48 @@ test("Deny posts allow: false; a refusal — the thread written in another windo
     assert.equal(w.text("t-needs", ".thp-said"), `Not answered: ${words}`);
     assert.deepEqual(w.buttons("t-needs"), [ALLOW_ONCE, DENY, "Open"], "its asks read again: still waiting, answerable");
   } finally {
+    w.doc.restore();
+  }
+});
+
+// (fails before: yes — a refused read was read again as one that never reached the server: a view-only device's page
+// asked a waiting thread's asks every few seconds, refused each time, for as long as the pane stood)
+test("a thread's asks refused are not read again on the clock, only as Now's words on it move; one that did not reach the server is, a few seconds on", async () => {
+  const w = leadWorld();
+  const realNow = Date.now;
+  let t = realNow();
+  Date.now = () => t;
+  try {
+    const reads = () => w.calls.filter((c) => c.path === "/sessions/t-needs/asks").length;
+    w.reply.asks = async () => { throw refused(403, "a view-only device reads; GET /sessions/t-needs/asks is more than that"); };
+    renderThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.equal(reads(), 1);
+    for (let i = 0; i < 3; i++) {
+      t += RETRY_MS + 1;
+      refreshThreadsPane(w.body, w.ctx);
+      await settle();
+    }
+    assert.equal(reads(), 1, "the server's answer stands");
+    w.world.set("t-needs", { .../** @type {ChatNow} */ (w.world.get("t-needs")), fact: "Asks to run npm run lint" });
+    refreshThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.equal(reads(), 2, "another request: read again");
+    // Unreached: no status, no answer of the server's.
+    w.reply.asks = async () => { throw new TypeError("fetch failed"); };
+    w.world.set("t-needs", { .../** @type {ChatNow} */ (w.world.get("t-needs")), fact: "Asks to run npm run build" });
+    refreshThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.equal(reads(), 3);
+    refreshThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.equal(reads(), 3, "not before its time");
+    t += RETRY_MS + 1;
+    refreshThreadsPane(w.body, w.ctx);
+    await settle();
+    assert.equal(reads(), 4, "read again once its time came");
+  } finally {
+    Date.now = realNow;
     w.doc.restore();
   }
 });

@@ -8,6 +8,7 @@
 import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { lift } from "./helpers/app-lift.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 
 const g = /** @type {any} */ (globalThis);
@@ -565,4 +566,32 @@ test("the page's client asks the server no write on a view-only page and says wh
   assert.match(css, /\n\.view-only \.ix-limit-ways > :not\(\.ix-keep, \.grow, \.ix-limit-taken\) \{ display: none; \}/, "a limit card's ways on are hidden");
   assert.match(interaction, /const toggle = h\("button", \{ class: "ghost sm ix-keep", type: "button",/, "its details stay");
   assert.match(interaction, /cb\.onDismiss \? h\("button", \{ class: "ghost sm ix-keep", type: "button", onclick: cb\.onDismiss \}, "Dismiss"\) : null\),/, "and Dismiss");
+});
+
+// (fails before: yes — a sign-in's sheet and an install's opened on a view-only device's page from any door that asked
+// for one — a turn its login refused, the Account instrument, Accounts & limits, Settings › Coding agents —, each sheet
+// a write the server refuses that page)
+test("a view-only device's page opens no sign-in and no install: it says why in the page's words; a full device's page opens each", () => {
+  let view = true;
+  /** @type {string[]} */ const opened = [];
+  /** @type {string[][]} */ const toasts = [];
+  const { signInTo, installAgent } = lift(["signInTo", "installAgent"], {
+    viewOnlyPage: () => view,
+    VIEW_ONLY_REFUSED: "the page's words",
+    toast: (/** @type {string} */ msg, /** @type {string} */ kind) => void toasts.push([msg, kind]),
+    openSignIn: (/** @type {string} */ upstream) => void opened.push(`sign in ${upstream}`),
+    openInstall: (/** @type {string} */ id, /** @type {any} */ o) => {
+      opened.push(`install ${id}`);
+      o.signIn("codex");
+    },
+  });
+  signInTo("claude", { label: "Send again", run: () => {} });
+  installAgent("gemini");
+  assert.deepEqual(opened, [], "no sheet");
+  assert.deepEqual(toasts, [["the page's words", "err"], ["the page's words", "err"]]);
+  view = false;
+  signInTo("claude");
+  installAgent("gemini");
+  assert.deepEqual(opened, ["sign in claude", "install gemini", "sign in codex"], "its install's Sign in too");
+  assert.equal(toasts.length, 2);
 });

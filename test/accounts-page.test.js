@@ -379,6 +379,36 @@ test("as it opens, a stale account whose plan reports windows is checked once, q
   assert.deepEqual(b.calls, []);
 });
 
+// (fails before: yes — the page drew Check all, Add account, Check now, ⋯, Use a reset credit and the sign-ins on a
+// view-only device's page too, each a write its server refuses that device, pressable there)
+test("every act on the page is a write a view-only device's page hides (harness.css `data-writes`), its sign-ins too; a row of Spending now, which opens a chat, is none", async () => {
+  const css = readFileSync("src/ui/harness.css", "utf8");
+  assert.match(css, /\.view-only \[data-writes\] \{ display: none !important; \}/, "the page's view-only class hides them");
+  /** Each button by its words, and whether it writes. @param {any[]} list */
+  const marked = (list) => list.map((b) => [textOf(b) || b.attrs["aria-label"], "data-writes" in b.attrs]);
+  // Codex spent, its reset credit offered.
+  const { body, acts } = open({ viewOnly: true, rows: rows().map((r) => (r.upstream === "codex" ? { ...r, account: { ...r.account, spent: true } } : r)) });
+  await settle();
+  const pressed = [...buttonsOf(acts), ...buttonsOf(body)];
+  const spenders = pressed.filter((b) => String(b.attrs.class).includes("acl-sr"));
+  assert.ok(spenders.length > 0, "Spending now's rows");
+  assert.deepEqual(marked(spenders).filter(([, w]) => w), [], "opening a chat is no write");
+  const writes = marked(pressed.filter((b) => !spenders.includes(b)));
+  for (const words of ["Check all", "Add account", "More", "Use a reset credit", "Check now"]) assert.ok(writes.some(([w]) => w === words), words);
+  assert.deepEqual(writes.filter(([, w]) => !w), [], "each hidden on a view-only device's page");
+  const signedOut = row({ account: acct({ identity: { kind: "none", label: "", plan: null, email: null, organization: null, detail: null, billing: null }, signedOut: true }) });
+  const empty = open({
+    viewOnly: true,
+    rows: [signedOut],
+    entries: [
+      { id: "claude-code", name: "Claude Code", state: "connected", upstreams: ["claude-code"], primary: "claude-code" },
+      { id: "codex", name: "Codex", state: "ready" },
+      { id: "antigravity-acp", name: "Antigravity", state: "missing", install: {} },
+    ],
+  });
+  assert.deepEqual(marked(buttonsOf(empty.body)), [["Sign in", true], ["Connect", true], ["Install…", true]]);
+});
+
 // (fails before: yes — no page)
 test("Check all asks every account on that is signed in or not heard from; Add account names one beside an agent that keeps several", async () => {
   const { acts, checks, dialogs, menus } = open();

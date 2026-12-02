@@ -176,12 +176,11 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 
 `threads start` is held to the tool's checks. No turn runs to ask the person, so their yes comes on the command line:
 `--yes` for a folder the chat's mode and rules would ask about (one they refuse stays refused), `--copy` for a
-project's first copy to another machine. While the desktop app runs on this computer, a copy goes on the person's
-press alone: ask for the thread in the chat, whose card asks them, or start it from a device paired with full
-control. `--on-machine` is the tool's `machine` (`--machine` names the Filament a command talks to). It ends with
-exit 0 once started, 2 where it waits on `--yes` or `--copy` (it says what it would be, nothing started) or a flag is
-wrong, 1 where it is
-refused (the refusal's words); never 5, so a script does not wait on it as on a busy chat. The chat's agent is told of
+project's first copy to another machine. While the desktop app runs on this computer, each goes on the person's
+press alone, and a command that gives either is refused: ask for the thread in the chat, whose card asks them, or
+start it from a device paired with full control. `--on-machine` is the tool's `machine` (`--machine` names the
+Filament a command talks to). It ends with exit 0 once started, 2 where it waits on `--yes` or `--copy` (it says
+what it would be, nothing started) or a flag is wrong, 1 where it is refused (the refusal's words); never 5, so a script does not wait on it as on a busy chat. The chat's agent is told of
 a thread started so once, as Filament's word with its next turn (at its next step where one runs): its id, where it
 runs and how to write it.
 `threads back` waits for that machine, an hour at most, and says what came onto the branch (conflict markers, files

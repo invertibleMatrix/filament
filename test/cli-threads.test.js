@@ -6,6 +6,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -14,6 +15,7 @@ import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
 import { runThreads } from "../src/cli/thread-tools.js";
+import { PRESS_HEADER, PRESS_REFUSED, setPressKey } from "../src/http/guards.js";
 import { anthropicReply, startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -106,7 +108,7 @@ describe("filament threads, against a running Filament", () => {
     const fresh = join(root, "site");
     const asked = await run(["threads", "start", lead, "--brief", "Build the site.", "--folder", fresh]);
     assert.equal(asked.code, EXIT.usage, asked.text);
-    assert.equal(asked.text, `filament threads: A new project folder, ${fresh}, takes your yes: run it again with --yes to start the thread there.`);
+    assert.equal(asked.text, `filament threads: A new project folder, ${fresh}, takes your yes: run it again with --yes to start the thread there. While the desktop app runs on this computer, a yes for it goes on the person's press alone: ask for the thread in the chat, whose card asks them, or start it from a device paired with full control.`);
     assert.deepEqual(threadsOf(lead), []);
     assert.equal(existsSync(fresh), false);
     const yes = await run(["threads", "start", lead, "--brief", "Build the site.", "--folder", fresh, "--yes"]);
@@ -153,6 +155,33 @@ describe("filament threads, against a running Filament", () => {
     assert.equal(went.code, 0, went.text);
     assert.match(went.text, /, a new project made unasked as this chat's mode lets it: it reads its brief now\./);
     assert.equal(existsSync(open), true);
+  });
+
+  // (fails before: yes — press.js asked the app's key of `copy` alone: a program here without it, an agent's shell among
+  // them, answered a new folder's card with `yes`, and a thread started in the folder it made)
+  test("while the desktop app holds its key, --yes is the person's press: a program here without it starts nothing and makes no folder; the app's page with it starts the thread", async () => {
+    const key = randomBytes(32).toString("base64url");
+    setPressKey(key);
+    try {
+      const lead = chat("Pressed");
+      const fresh = join(root, "pressed");
+      const said = await run(["threads", "start", lead, "--brief", "Build it.", "--folder", fresh, "--yes"]);
+      assert.equal(said.code, EXIT.failed, said.text);
+      assert.ok(said.text.includes(`${PRESS_REFUSED} (HTTP 403)`), said.text);
+      /** The start as a client sends it, with these headers. @param {Record<string, string>} headers */
+      const post = (headers) => fetch(`${shim.url}/api/sessions/${lead}/threads`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ brief: "Build it.", folder: fresh, yes: true }) });
+      const bare = await post({});
+      assert.deepEqual([bare.status, (await bare.json()).press], [403, true], "refused at the gate, as the key's");
+      assert.equal(existsSync(fresh), false, "no folder made");
+      assert.deepEqual(threadsOf(lead), [], "no thread started");
+      const pressed = await post({ [PRESS_HEADER]: key });
+      assert.equal(pressed.status, 200, await pressed.clone().text());
+      assert.match(String((await pressed.json()).text), /, a new project the person allowed$/);
+      assert.equal(existsSync(fresh), true);
+      assert.equal(threadsOf(lead).length, 1);
+    } finally {
+      setPressKey("");
+    }
   });
 
   // (fails before: yes — x101: a thread started from the command line counted on its lead and linked to it, but its lead's

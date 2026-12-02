@@ -412,11 +412,12 @@ export function whoIs(req, server, devices = null) {
   if (isLocalCaller(req)) {
     if (owner) return { kind: "local", owner: true };
     const device = deviceOfToken(req, devices);
-    // A browser here, at this Filament's own name: the person at this computer, as its pairing — made with the owner
-    // key or the app's press — says. It does what this computer's owner does, but what needs the key itself (a window's
-    // session, keys copied) or, while the app holds its key, a press. Its pairing named (`here`), what it is given — an
-    // artifact's pass (http/artifacts.js) — ends with its revoke.
-    if (device?.here) return { kind: "local", owner: true, here: device.id };
+    // A browser here, at this Filament's own name, paired full: the person at this computer, as its pairing — made with
+    // the owner key or the app's press — says. It does what this computer's owner does, but what needs the key itself (a
+    // window's session, keys copied) or, while the app holds its key, a press. Its pairing named (`here`), what it is
+    // given — an artifact's pass (http/artifacts.js) — ends with its revoke. One paired view-only keeps its scope: a view
+    // device, which reads.
+    if (device?.here && device.scope === "full") return { kind: "local", owner: true, here: device.id };
     if (device) return { kind: "device", device, scope: device.scope };
     if (devices && deviceBearer(req)) return null;
     // No key, no session, no pairing — or a cookie that does not verify (a revoked desk's through an SSH tunnel, another

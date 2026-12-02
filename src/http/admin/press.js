@@ -389,9 +389,11 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/transcript", READS],
   ["GET /sessions/:id/thread-cards", READS],
   ["GET /sessions/:id/threads", READS],
-  // A thread started as the chat's agent starts one: the chat's mode and rules judge it. A project's first copy to
-  // another machine it sends on the body's word (`copy`) carries the person's project there, as Run on's send does.
-  ["POST /sessions/:id/threads", body((b) => b?.copy === true)],
+  // A thread started as the chat's agent starts one: the chat's mode and rules judge it. Where they would ask the person,
+  // the body answers for them, each a press: a folder that is not the chat's own (`yes`) — made where it is not there,
+  // its thread working there as the chat's agent does here —, as the card's Allow is; a project's first copy to another
+  // machine (`copy`), which carries the person's project there, as Run on's send does.
+  ["POST /sessions/:id/threads", body((b) => b?.yes === true || b?.copy === true)],
   ["GET /sessions/:id/turns/:n/work", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/change", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/result", READS],

@@ -37,6 +37,8 @@ import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
 const part = (s) => encodeURIComponent(String(s));
 /** A refusal's words as the server said them. @param {any} e */
 const refusal = (e) => String(e?.body?.error || e?.message || e || "it was refused");
+/** Whether a read failed by the server's answer (a 4xx): one asked again is refused again. @param {any} e */
+const refusedBy = (e) => Number(e?.status) >= 400 && Number(e?.status) < 500;
 
 /**
  * The pane on screen, which the run's pulse and Now's moves refresh in place.
@@ -88,7 +90,8 @@ function createPane(body, first) {
   const cardsStale = new Set();
   /**
    * Each thread's asks while it needs you, by its chat, with the words of Now it was read on (a new request moves
-   * them) and when a read failed (read again `RETRY_MS` on).
+   * them) and when a read failed short of the server's answer (read again `RETRY_MS` on). A refusal is its answer — a
+   * view-only device's, a chat gone —: it stands until those words move.
    * @type {Map<string, { said: string, asks: import("../desk-inbox.js").DeskAsk[], failedAt: number }>}
    */
   const asked = new Map();
@@ -152,7 +155,7 @@ function createPane(body, first) {
 
   /**
    * A thread's asks read while it needs you: again when Now's words on it move — another request —, a moment after an
-   * answer went, and `RETRY_MS` after a read that failed.
+   * answer went, and `RETRY_MS` after a read that failed short of the server's answer; a refusal never on the clock.
    * @param {string} id @param {string} words
    */
   function readAsksOf(id, words) {
@@ -161,7 +164,7 @@ function createPane(body, first) {
     asksReading.add(id);
     ctx.api(`/sessions/${part(id)}/asks`).then(
       (j) => ({ said: words, asks: readAsks(j), failedAt: 0 }),
-      () => ({ said: words, asks: had?.asks || [], failedAt: Date.now() }),
+      (e) => ({ said: words, asks: had?.asks || [], failedAt: refusedBy(e) ? 0 : Date.now() }),
     ).then((v) => {
       asksReading.delete(id);
       asked.set(id, v);

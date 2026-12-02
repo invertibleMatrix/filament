@@ -240,13 +240,15 @@ export function renderAccounts(body, cb, io = {}) {
   /** The accounts this opening of the page checked as stale: each once. @type {Set<string>} */
   const freshened = new Set();
 
+  // The page's acts — a check, a sign-in, an install, an account added, a menu of its acts, a reset credit — each ask the
+  // server for a write, which a view-only device's page offers none of (harness.css `data-writes`).
   /** @param {string} variant @param {string} label @param {() => void} onClick @param {{ disabled?: boolean, icon?: string }} [x] */
   const btn = (variant, label, onClick, x = {}) =>
-    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${x.icon ? " acl-btn" : ""}`, type: "button", ...(x.disabled ? { disabled: "" } : {}), onclick: onClick },
+    m("button", { class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${x.icon ? " acl-btn" : ""}`, type: "button", "data-writes": "", ...(x.disabled ? { disabled: "" } : {}), onclick: onClick },
       x.icon ? m("span", { class: "acl-btn-ic", "aria-hidden": "true", html: ICONS[/** @type {keyof typeof ICONS} */ (x.icon)] || "" }) : null, label);
   /** @param {string} name @param {string} label @param {() => void} onClick @param {{ disabled?: boolean, cls?: string }} [x] */
   const iconBtn = (name, label, onClick, x = {}) =>
-    m("button", { class: `cag-icon${x.cls ? ` ${x.cls}` : ""}`, type: "button", title: label, "aria-label": label, ...(x.disabled ? { disabled: "" } : {}), onclick: onClick },
+    m("button", { class: `cag-icon${x.cls ? ` ${x.cls}` : ""}`, type: "button", "data-writes": "", title: label, "aria-label": label, ...(x.disabled ? { disabled: "" } : {}), onclick: onClick },
       m("span", { class: "cag-glyph", "aria-hidden": "true", html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" }));
   /** @param {string} name @param {string} [cls] */
   const glyph = (name, cls = "acl-ic") => m("span", { class: cls, "aria-hidden": "true", html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" });

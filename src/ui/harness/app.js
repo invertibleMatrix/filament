@@ -2447,14 +2447,21 @@ const accountKeeper = {
   keep: (row) => keepAccount(row),
 };
 /**
- * The sign-in sheet for an account (HarnessV3-ACP AC3-7); `then`, what it offers once signed in.
+ * The sign-in sheet for an account (HarnessV3-ACP AC3-7); `then`, what it offers once signed in. A view-only device's
+ * page opens none: a sign-in is a write.
  * @param {string} upstream @param {{ label: string, run: () => void }} [then]
  */
-const signInTo = (upstream, then) => void openSignIn(upstream, { keeper: accountKeeper, onToast: toast, then });
+const signInTo = (upstream, then) => {
+  if (viewOnlyPage()) return void toast(VIEW_ONLY_REFUSED, "err");
+  void openSignIn(upstream, { keeper: accountKeeper, onToast: toast, then });
+};
 /** Settings → Coding agents' entries as the page keeps them (HarnessV3-ACP AC3-8): read while the section or an install sheet shows. */
 const agentsKeeper = keepCodingAgents(onBus, () => api("/coding-agents"));
-/** The install sheet for a coding agent (HarnessV3-ACP AC3-8). @param {string} id */
-const installAgent = (id) => void openInstall(id, { agents: agentsKeeper, accounts: accountKeeper, signIn: (upstream) => signInTo(upstream), onToast: toast });
+/** The install sheet for a coding agent (HarnessV3-ACP AC3-8); a view-only device's page opens none. @param {string} id */
+const installAgent = (id) => {
+  if (viewOnlyPage()) return void toast(VIEW_ONLY_REFUSED, "err");
+  void openInstall(id, { agents: agentsKeeper, accounts: accountKeeper, signIn: (upstream) => signInTo(upstream), onToast: toast });
+};
 
 /**
  * A sheet that hands the welcome tour back as it closes (`back`): a tick later, and only where no other sheet took its

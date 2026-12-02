@@ -381,6 +381,34 @@ describe("the flip: a Filament whose server.loopbackTrust is token, the schema's
     assert.equal((await call("/api/memory/sessions", { headers: { cookie } })).status, 403, "at 127.0.0.1, its cookie is no one's");
   });
 
+  // (fails before: yes — guards.js `whoIs` made any browser here this computer's owner, whatever scope its code was made
+  // for: one paired view-only made a full pairing's code, read the inbound keys and started a chat)
+  test("a browser here paired view-only reads alone: it is a view device at its name, never this computer's owner", async () => {
+    const name = `${JSON.parse(readFileSync(join(shim.dataDir, "machine.json"), "utf8")).page}.localhost`;
+    const at = { host: `${name}:${shim.port}`, origin: `http://${name}:${shim.port}` };
+    const made = await call("/api/remote/pair", { method: "POST", headers: owner, body: { scope: "view", here: true } });
+    assert.equal(made.status, 200, made.text);
+    assert.equal(made.json.scope, "view");
+    const claimed = await call("/api/remote/claim", { method: "POST", headers: at, body: { code: made.json.code, name: "Viewer here" } });
+    assert.equal(claimed.status, 200, claimed.text);
+    assert.deepEqual([claimed.json.device.scope, claimed.json.device.here], ["view", true]);
+    const viewer = { host: at.host, cookie: String(claimed.headers["set-cookie"]?.[0] || "").split(";")[0] };
+    const me = await call("/api/remote/me", { headers: viewer });
+    assert.deepEqual([me.json?.who, me.json?.device?.scope], ["device", "view"], me.text);
+    assert.equal((await call("/api/state", { headers: viewer })).json?.device?.scope, "view", "its page knows it reads");
+    assert.equal((await call("/api/memory/sessions", { headers: viewer })).status, 200, "it reads the chats");
+    for (const [what, path, o] of /** @type {const} */ ([
+      ["a pairing's code", "/api/remote/pair", { method: "POST", body: { scope: "full" } }],
+      ["the inbound keys", "/api/keys", {}],
+      ["a chat started", "/api/sessions", { method: "POST", body: { cwd: shim.dataDir } }],
+    ])) {
+      const r = await call(path, { ...o, headers: { ...viewer, ...(o.method ? { origin: at.origin } : {}) } });
+      assert.equal(r.status, 403, `${what}: ${r.text}`);
+      assert.match(String(r.json?.error), /a view-only device reads/, what);
+    }
+    assert.deepEqual((await call("/api/remote/pair", { headers: owner })).json.pending, [], "no code was made");
+  });
+
   // (fails before: yes — the review of s0b, its (4): a revoked desk's cookie through an SSH tunnel fell back to this computer)
   test("a device's cookie that does not verify over loopback — a revoked desk's through an SSH tunnel — is no one's", async () => {
     const made = await call("/api/remote/pair", { method: "POST", headers: owner, body: { scope: "full" } });

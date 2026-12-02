@@ -427,6 +427,10 @@ test("the view-only list: reads alone, by the row that answers, each a GET row t
   assert.equal(viewReads("GET", "/sessions/:id/flows/uncommitted"), false);
   for (const p of ["/keys", "/config/changes", "/start", "/models", "/upstreams/:id/test", "/files/dirs", "/terminal", "/sessions/:id/compose", "/remote/devices", "/remote/pair"])
     assert.equal(viewReads("GET", p), false, p);
+  // (fails before: yes — a view-only page's Threads pane read a waiting thread's asks, refused, and read them again every
+  // few seconds; `filament threads <chat>` from a view device was refused its list)
+  for (const p of ["/sessions/:id/asks", "/sessions/:id/threads", "/sessions/:id/thread-cards"]) assert.equal(viewReads("GET", p), true, p);
+  assert.equal(viewReads("POST", "/sessions/:id/threads"), false, "a thread's start is more than a read");
   assert.equal(new Set(VIEW_ROUTES).size, VIEW_ROUTES.length, "each once");
   // Each names a GET row the admin API has, as the route ratchet lists them: a pattern that names none reads nothing.
   const rows = new Set(readFileSync(new URL("./fixtures/admin-routes.txt", import.meta.url), "utf8").split(/\r?\n/));
