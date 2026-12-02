@@ -350,6 +350,7 @@ describe("a restart's resume (a real Filament, started twice)", () => {
       const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1", preset: "plain" } })).json()).id);
       const one = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "turn 1: hello", stream: false } });
       assert.equal(one.status, 200, await one.clone().text());
+      await shim.app.runs.settled();
       const start = JSON.parse(readFileSync(join(dataDir, "runs", `${String(one.headers.get("x-filament-request-id"))}.jsonl`), "utf8").split("\n")[0]);
       /** @type {any} */
       const archive = shim.app.memory.archive;

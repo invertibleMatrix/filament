@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRunLog } from "../src/services/runs.js";
+import { createRunLog, RUN_DISK } from "../src/services/runs.js";
 import { createEventBus } from "../src/services/events.js";
 import { runRoutes } from "../src/http/admin/runs.js";
 import { createRouter } from "../src/http/router.js";
@@ -25,13 +25,13 @@ import { stubDocument } from "./helpers/dom-stub.js";
 const made = [];
 after(() => removeDirs(...made.reverse()));
 
-/** A run log in a folder of its own. @param {any} [knobs] */
-const logOf = (knobs = {}) => {
+/** A run log in a folder of its own, writing through `disk` where one is given. @param {any} [knobs] @param {any} [disk] */
+const logOf = (knobs = {}, disk = undefined) => {
   const data = mkdtempSync(join(tmpdir(), "filament-calls-apart-"));
   made.push(data);
   const bus = createEventBus();
   const config = () => ({ observability: { runEvents: { persist: true, retentionDays: 3650, maxPerRun: 20000, keepRuns: 50, ...knobs } } });
-  return { data, bus, config, runs: createRunLog({ events: bus, dataDir: data, config }) };
+  return { data, bus, config, runs: createRunLog({ events: bus, dataDir: data, config, disk }) };
 };
 /**
  * A run of `events`, ended as `end` says (none: still running): → once its file holds them.
@@ -206,9 +206,20 @@ test("read whole: a run still running, a run with a line too large among its cal
   await record(none, "run-kept", [...EVENTS.slice(0, 3), ...call("a1", "c3", { images: [{ ref: "pic", mediaType: "image/png" }] }), started("a1", "c4")]);
   for (const id of ["run-none", "run-kept"]) assert.deepEqual(none.runs.events(id, { since: 0, calls: "apart" }), none.runs.events(id, { since: 0 }), `${id}: whole`);
   none.runs.close();
-  // A run whose file missed an event (one that would not write) keeps its ring after its end: whole.
-  const missed = logOf();
-  await record(missed, "run-missed", [...EVENTS.slice(0, 10), { type: "notice", round: 1, text: "unwritable", big: 1n }, ...EVENTS.slice(10)]);
+  // A run whose file missed an event (its write failed) keeps its ring after its end: whole.
+  let refuse = false;
+  const missed = logOf({}, { ...RUN_DISK, write: (/** @type {any[]} */ ...a) => (refuse ? Promise.reject(new Error("the disk refused it")) : /** @type {any} */ (RUN_DISK.write)(...a)) });
+  missed.runs.startRun({ id: "run-missed", kind: "agent-turn", meta: {} });
+  for (const e of EVENTS.slice(0, 10)) missed.bus.publish("run:run-missed", e);
+  await missed.runs.settled();
+  refuse = true;
+  missed.bus.publish("run:run-missed", { type: "notice", round: 1, text: "unwritable" });
+  await missed.runs.settled();
+  refuse = false;
+  for (const e of EVENTS.slice(10)) missed.bus.publish("run:run-missed", e);
+  missed.runs.endRun("run-missed", { status: "done" });
+  await missed.runs.settled();
+  assert.ok(!readFileSync(join(missed.data, "runs", "run-missed.jsonl"), "utf8").includes("unwritable"), "the file missed it");
   assert.deepEqual(missed.runs.events("run-missed", { since: 0, calls: "apart" }), missed.runs.events("run-missed", { since: 0 }), "its file missed an event: whole");
   missed.runs.close();
   // A file that starts past its run's first event, read after a restart: whole.

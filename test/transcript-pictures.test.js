@@ -66,7 +66,7 @@ describe("the run log keeps them beside its files", () => {
     return createRunImages({ dir: join(dir, name), knobs: () => k });
   };
 
-  test("by content: the same picture twice is one file; each is named by its ref, its type and its size, the first bytes deciding the type", () => {
+  test("by content: the same picture twice is one file; each is named by its ref, its type and its size, the first bytes deciding the type", async () => {
     const s = store("content");
     const a = s.keep([{ data: b64(png()) }]);
     assert.equal(a.images.length, 1);
@@ -74,6 +74,7 @@ describe("the run log keeps them beside its files", () => {
     assert.deepEqual([a.images[0].type, a.images[0].bytes, a.notKept], ["image/png", png().length, null]);
     const again = s.keep([{ data: b64(png()) }]);
     assert.equal(again.images[0].ref, a.images[0].ref);
+    await s.settled();
     assert.equal(readdirSync(join(dir, "content")).length, 1, "kept once");
     assert.deepEqual(readFileSync(/** @type {string} */ (s.fileOf(a.images[0].ref))), png());
   });
@@ -86,11 +87,12 @@ describe("the run log keeps them beside its files", () => {
     assert.deepEqual(out.notKept, { count: 3, why: "1 not a PNG, JPEG, GIF or WebP; 1 over 10 MB; 1 past 8 a call" });
   });
 
-  test("a file an agent looked at is copied as it is now; one that cannot be read is said", () => {
+  test("a file an agent looked at is copied as it is now; one that cannot be read is said", async () => {
     const s = store("files");
     const shot = join(dir, "viewed.png");
     writeFileSync(shot, png(300, 9));
     const out = s.keep([{ path: shot }, { path: join(dir, "gone.png") }]);
+    await s.settled();
     assert.deepEqual(readFileSync(/** @type {string} */ (s.fileOf(out.images[0].ref))), png(300, 9));
     assert.deepEqual(out.notKept, { count: 1, why: "1 whose file could not be read" });
   });
@@ -105,9 +107,10 @@ describe("the run log keeps them beside its files", () => {
     assert.deepEqual(s.keep([]), { images: [], notKept: null }, "no picture, nothing to say");
   });
 
-  test("a ref is served only as its own name says it: no other path, no other case", () => {
+  test("a ref is served only as its own name says it: no other path, no other case", async () => {
     const s = store("refs");
     const { images } = s.keep([{ data: b64(png()) }]);
+    await s.settled();
     assert.ok(s.fileOf(images[0].ref));
     for (const bad of ["../config.json", `${images[0].ref.toUpperCase()}`, `${"0".repeat(32)}.svg`, `${"0".repeat(31)}.png`, `${"0".repeat(32)}.png`, ""])
       assert.equal(s.fileOf(bad), null, bad);
@@ -122,17 +125,21 @@ describe("the run log keeps them beside its files", () => {
       utimesSync(/** @type {string} */ (where.fileOf(ref)), t, t);
     };
     const [old, used, fresh] = [png(100, 1), png(100, 2), png(100, 3)].map((b) => s.keep([{ data: b64(b) }]).images[0].ref);
+    await s.settled();
     at(s, old, 8);
     at(s, used, 8);
     s.keep([{ data: b64(png(100, 2)) }]);
     assert.equal(await s.sweep(), 1, "one past seven days");
+    await s.settled();
     assert.deepEqual([s.fileOf(old), !!s.fileOf(used), !!s.fileOf(fresh)], [null, true, true], "kept again: used now, so it stays");
     const capped = store("cap");
     k.imagesMaxMB = (2 * png().length + 100) / 1048576;
     const refs = [png(2000, 1), png(2000, 2)].map((b) => capped.keep([{ data: b64(b) }]).images[0].ref);
+    await capped.settled();
     at(capped, refs[0], 2);
     at(capped, refs[1], 1);
     const third = capped.keep([{ data: b64(png(2000, 3)) }]).images[0].ref;
+    await capped.settled();
     assert.deepEqual([capped.fileOf(refs[0]), !!capped.fileOf(refs[1]), !!capped.fileOf(third)], [null, true, true], "the oldest went as the third came");
     const total = readdirSync(join(dir, "cap")).reduce((n, f) => n + statSync(join(dir, "cap", f)).size, 0);
     assert.ok(total <= k.imagesMaxMB * 1048576, `${total} bytes kept`);

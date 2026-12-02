@@ -3,7 +3,7 @@
 // usage records. A key's shape is matched where a key stands, never inside a word of the conversation.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { redactSecrets } from "../src/core/redact.js";
+import { keyShapesMasked, redactSecrets, redactUnterminatedSecretTail } from "../src/core/redact.js";
 
 // (fails before: yes — the `sk-` shape matched inside any word, so "task-graph-runner" was stored as "task-grap…",
 // "disk-usage-monitor" as "disk-usag…", in every run file read back after the run)
@@ -48,4 +48,25 @@ test("every key shape after a newline in JSON, in JSON inside JSON, or a termina
       assert.ok(!redactSecrets(said).includes(secret), JSON.stringify(said));
     }
   assert.equal(redactSecrets(JSON.stringify("[tsk-ingest-worker-01]")), JSON.stringify("[tsk-ingest-worker-01]"));
+});
+
+// (fails before: yes — a quoted secret's value was matched to its first quote, an escaped one too: {"secret":"a\"b"} was
+// stored as {"secret":"[redacted]"b"}, which is no JSON, so redactSecrets of an object threw and the run log's read of
+// the event fell back to it unredacted; and a value cut after an escaped quote kept its tail raw)
+test("a quoted secret's value is taken whole, an escaped quote or backslash in it too: the JSON around it still parses", () => {
+  const backslash = String.fromCharCode(92);
+  for (const value of ['a"b', `ends in ${backslash}`, String.raw`a\"b\\c`, '"', String.raw`\"quoted\"`])
+    for (const key of ["secret", "password", "api_key", "token"]) {
+      const said = JSON.stringify({ [key]: value, after: "kept" });
+      const red = redactSecrets(said);
+      assert.deepEqual(JSON.parse(red), { [key]: "[redacted]", after: "kept" }, `${said} → ${red}`);
+      assert.deepEqual(redactSecrets({ [key]: value, after: "kept" }), { [key]: "[redacted]", after: "kept" }, "an object, round-tripped");
+      assert.equal(keyShapesMasked(said, "•••"), JSON.stringify({ [key]: "•••", after: "kept" }));
+    }
+  // A body cut inside a secret's value, after an escaped quote, or after the backslash of one.
+  for (const cut of [String.raw`{"token":"abc\"defSECRET`, `{"token":"abcdefSECRET${backslash}`, String.raw`{"password":"a\\\"SECRET`])
+    assert.equal(redactUnterminatedSecretTail(cut), cut.slice(0, cut.indexOf('":"') + 3) + "[redacted]", cut);
+  assert.equal(redactUnterminatedSecretTail('{"token":"done","x":"tail'), '{"token":"done","x":"tail', "a value that closed is the other pattern's");
+  // Text that is not JSON: a value with no closing quote after an escaped one is still cut at its first quote.
+  assert.equal(redactSecrets(String.raw`"password":"abc\" and no close`), '"password":"[redacted]" and no close');
 });

@@ -266,3 +266,308 @@ test("a run's file that takes no write for 30 s is said once in the log, as an e
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/** → what `p` gave, or "pending" where it gave nothing within `ms`. @param {Promise<unknown>} p @param {number} ms */
+const within = (p, ms) => {
+  /** @type {any} */
+  let timer;
+  return Promise.race([p, new Promise((r) => (timer = setTimeout(() => r("pending"), ms)))]).finally(() => clearTimeout(timer));
+};
+/** A disk call that fails as `code` says. @param {string} code */
+const refused = (code) => async () => {
+  throw Object.assign(new Error(`${code}: refused by the test`), { code });
+};
+
+// (fails before: yes — the entry a late event made from its ended run's file was let go of by its own making, its writer
+// not asked yet: the next late event made it again from the file, which did not hold the first yet, and both were 3)
+test("two events after an ended run's end, past keepRuns, the first still on its way: numbered on from its file, none twice", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  let clock = 1_000_000;
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), now: () => ++clock });
+  try {
+    for (let i = 0; i <= 10; i++) {
+      runs.startRun({ id: `r${i}`, kind: "agent-turn" });
+      runs.endRun(`r${i}`);
+    }
+    await runs.settled();
+    assert.equal(runs.memory().runs, 10, "the oldest left memory");
+    bus.publish("run:r0", { type: "note", i: 1 });
+    bus.publish("run:r0", { type: "note", i: 2 });
+    await runs.settled();
+    assert.deepEqual(
+      linesOf(dir, "r0").map((e) => [e.n, e.type, e.afterEnd ?? false]),
+      [
+        [1, "run-start", false],
+        [2, "run-end", false],
+        [3, "note", true],
+        [4, "note", true],
+      ],
+    );
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — settled() waited for the boot-time sweep, which waits for sweepAfter: here never)
+test("settled() is the files' writes, not a sweep that has not begun: a sweepAfter that never settles holds no one", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), sweepAfter: new Promise(() => {}) });
+  try {
+    runs.startRun({ id: "s", kind: "agent-turn" });
+    bus.publish("run:s", { type: "tick" });
+    // The boot-time sweep has begun its wait for sweepAfter.
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(await within(runs.settled().then(() => "settled"), 2000), "settled");
+    assert.deepEqual(linesOf(dir, "s").map((e) => e.type), ["run-start", "tick"], "its writes done");
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — the ring kept the envelope of an event whose line did not land, its body read from a file no line
+// names: once that body went, as the sweep takes one, a read gave the envelope alone)
+test("a line that fails after its body was kept: the ring keeps its event whole, whatever becomes of the body", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  let failed = 0;
+  const disk = /** @type {import("../src/services/runs.js").RunDisk} */ ({
+    ...RUN_DISK,
+    write: async (/** @type {number} */ fd, /** @type {Buffer} */ buf, /** @type {number} */ at, /** @type {number} */ length) => {
+      if (!failed && buf.includes('"type":"graph"')) {
+        failed++;
+        throw Object.assign(new Error("EIO: i/o error, write"), { code: "EIO" });
+      }
+      return RUN_DISK.write(fd, buf, at, length);
+    },
+  });
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), disk });
+  const graph = { pad: "g".repeat(300_000) };
+  try {
+    runs.startRun({ id: "b", kind: "agent-turn" });
+    await runs.settled();
+    bus.publish("run:b", { type: "graph", round: 1, graph });
+    await runs.settled();
+    const body = join(dir, "runs", "bodies", "b", "2.json");
+    assert.deepEqual([failed, existsSync(body), linesOf(dir, "b").map((e) => e.type)], [1, true, ["run-start"]], "its body kept, its line not");
+    rmSync(body);
+    const got = /** @type {any} */ (runs.events("b", { since: 1, limit: 1 })).events[0];
+    assert.deepEqual([got.type, got.graph], ["graph", graph], "whole, from the ring");
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — closeOnDisk answered from the file's size as a stat read it after the write: a stat the disk
+// refused read as no growth, so an end that landed answered false)
+test("closeOnDisk answers from whether its end's line landed: a stat the disk refuses after it changes nothing", async () => {
+  const dir = scratch();
+  const first = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs() });
+  first.startRun({ id: "open", kind: "subagent" });
+  await first.close();
+  const second = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), disk: { ...RUN_DISK, stat: refused("EBUSY") } });
+  try {
+    assert.equal(await second.closeOnDisk("open", { status: "aborted" }), true);
+    assert.deepEqual(linesOf(dir, "open").map((e) => e.type), ["run-start", "run-end"]);
+  } finally {
+    await second.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: no — a guard: closeOnDisk answers once its end's line is written, not before)
+test("closeOnDisk waits for its end's write: held, it has not answered; released, true, the end its file's last line", async () => {
+  const dir = scratch();
+  const first = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs() });
+  first.startRun({ id: "open", kind: "subagent" });
+  await first.close();
+  const { disk, held } = holding("open");
+  const second = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), disk });
+  try {
+    const answer = second.closeOnDisk("open", { status: "aborted" });
+    assert.equal(await within(answer, 50), "pending", "its write held");
+    assert.deepEqual([held.asked, linesOf(dir, "open").map((e) => e.type)], [1, ["run-start"]]);
+    held.release();
+    assert.equal(await answer, true);
+    assert.deepEqual(linesOf(dir, "open").map((e) => e.type), ["run-start", "run-end"]);
+  } finally {
+    held.release();
+    await second.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: no — a guard: an ended run whose file has not taken its lines yet stays in memory past keepRuns, its
+// ring the one copy of them, and leaves once they land)
+test("past keepRuns, ended runs whose lines wait for their files stay in memory, read whole, until the lines land", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  const { disk, held } = holding("open");
+  let clock = 1_000_000;
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), disk, now: () => ++clock });
+  try {
+    for (let i = 0; i <= 10; i++) {
+      runs.startRun({ id: `r${i}`, kind: "agent-turn" });
+      bus.publish(`run:r${i}`, { type: "tick", i });
+      runs.endRun(`r${i}`);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual([held.asked, runs.memory().runs], [11, 11], "none let go of: each one's lines wait");
+    assert.deepEqual(/** @type {any} */ (runs.events("r0", { since: 0 })).events.map((/** @type {any} */ e) => e.type), ["run-start", "tick", "run-end"]);
+    held.release();
+    await runs.settled();
+    assert.equal(runs.memory().runs, 10, "the oldest leaves once its file holds it");
+    assert.deepEqual(/** @type {any} */ (runs.events("r0", { since: 0 })).events.map((/** @type {any} */ e) => e.type), ["run-start", "tick", "run-end"], "read from its file");
+  } finally {
+    held.release();
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: no — a guard: three appends that fail in a row leave the run in memory only, said once; nothing more is
+// asked of the disk for it, and every event is read whole from its ring, a big one whose body was never written too)
+test("three appends that fail leave the run in memory only, said once, its events whole in its ring", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  let writes = 0;
+  /** @type {string[]} */
+  const said = [];
+  const disk = /** @type {import("../src/services/runs.js").RunDisk} */ ({
+    ...RUN_DISK,
+    write: async () => {
+      writes++;
+      throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+    },
+  });
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), disk, log: (level, msg) => void said.push(`${level}: ${msg}`) });
+  const graph = { pad: "g".repeat(300_000) };
+  try {
+    runs.startRun({ id: "f", kind: "agent-turn" });
+    await runs.settled();
+    bus.publish("run:f", { type: "tick", i: 1 });
+    await runs.settled();
+    // The third write fails with the graph's behind it.
+    bus.publish("run:f", { type: "tick", i: 2 });
+    await Promise.resolve();
+    bus.publish("run:f", { type: "graph", round: 1, graph });
+    await runs.settled();
+    bus.publish("run:f", { type: "tick", i: 3 });
+    await runs.settled();
+    assert.equal(writes, 3, "nothing asked of the disk after the third");
+    assert.equal(said.filter((s) => /f could not be appended .*this run stays in memory only/.test(s)).length, 1, said.join("\n"));
+    const events = /** @type {any} */ (runs.events("f", { since: 0 })).events;
+    assert.deepEqual(events.map((/** @type {any} */ e) => e.type), ["run-start", "tick", "tick", "graph", "tick"]);
+    assert.deepEqual(events[3].graph, graph, "whole");
+    assert.deepEqual([runs.memory().waiting, existsSync(join(dir, "runs", "bodies", "f", "4.json"))], [0, false]);
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: no — a guard: the offsets the writer notes as lines land, over many writes of one held file and a body
+// among them, find each page where a fresh read of the file finds it)
+test("offsets across several writes of a held file, a body among them: each page where a fresh read finds it", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs() });
+  try {
+    runs.startRun({ id: "o", kind: "agent-turn" });
+    let i = 0;
+    for (let w = 0; w < 6; w++) {
+      for (let k = 0; k < 70; k++) bus.publish("run:o", { type: "tick", i: ++i, pad: "p".repeat(w * 10) });
+      if (w === 2) bus.publish("run:o", { type: "graph", round: 1, graph: { pad: "g".repeat(300_000) } });
+      await runs.settled();
+    }
+    const last = /** @type {any} */ (runs.getRun("o")).events;
+    assert.equal(last, 422);
+    const sinces = [0, 1, 69, 70, 71, 140, 210, 211, 212, 255, 256, 257, 300, 400, last - 5];
+    for (const [j, [mine, fresh]] of pagesBoth(runs, dir, "o", sinces, 10).entries()) {
+      assert.deepEqual(mine, fresh, `from ${sinces[j]}: as a fresh read of the file finds it`);
+      assert.deepEqual(
+        mine.map((/** @type {any} */ e) => e.n),
+        Array.from({ length: Math.min(10, last - sinces[j]) }, (_, k) => sinces[j] + k + 1),
+      );
+    }
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — a payload that would not serialise was counted as the disk's failure: three of them left the run
+// in memory only, its later events on no file, and the ring held each as published)
+test("an event whose payload will not serialise is read and filed as its envelope, said once; the disk failed at nothing", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  /** @type {string[]} */
+  const said = [];
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), log: (level, msg) => void said.push(`${level}: ${msg}`) });
+  try {
+    runs.startRun({ id: "u", kind: "agent-turn" });
+    for (let i = 1; i <= 3; i++) bus.publish("run:u", { type: "tool-end", round: 1, id: `c${i}`, name: "probe", size: BigInt(i), preview: KEY });
+    bus.publish("run:u", { type: "tick" });
+    const read = /** @type {any} */ (runs.events("u", { since: 0 })).events;
+    assert.doesNotMatch(JSON.stringify(read, (_k, v) => (typeof v === "bigint" ? `${v}n` : v)), SECRET, "nor its words, as it is published");
+    await runs.settled();
+    const lines = linesOf(dir, "u");
+    assert.deepEqual(
+      lines.map((e) => [e.n, e.type, e.id ?? null, e.unkept ?? false]),
+      [
+        [1, "run-start", null, false],
+        [2, "tool-end", "c1", true],
+        [3, "tool-end", "c2", true],
+        [4, "tool-end", "c3", true],
+        [5, "tick", null, false],
+      ],
+    );
+    assert.deepEqual(read, lines, "read as it is filed");
+    assert.deepEqual(
+      [said.filter((s) => /kept as its envelope alone/.test(s)).length, said.filter((s) => /could not be/.test(s))],
+      [1, []],
+      said.join("\n"),
+    );
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — the redaction cut a quoted secret at its escaped quote and left JSON that would not parse: the
+// event was then read as published, its secret whole)
+test("a secret whose value holds an escaped quote is redacted whole: never read raw, the event whole around it", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs() });
+  try {
+    runs.startRun({ id: "q", kind: "agent-turn" });
+    bus.publish("run:q", { type: "tool-start", round: 1, id: "c1", name: "login", input: { user: "me", password: 'a"verysecretkeyvalue' } });
+    const read = /** @type {any} */ (runs.events("q", { since: 1 })).events[0];
+    assert.deepEqual([read.type, read.input], ["tool-start", { user: "me", password: "[redacted]" }]);
+    await runs.settled();
+    assert.deepEqual(linesOf(dir, "q")[1].input, { user: "me", password: "[redacted]" }, "filed so");
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — getRun and the list gave the run's meta and parent as the producer gave them while it stayed in
+// memory; only its title and its end's summary were redacted)
+test("a run's meta and parent are read redacted from its start: getRun, the list", async () => {
+  const dir = scratch();
+  const runs = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs() });
+  try {
+    runs.startRun({ id: "m", kind: "agent-turn", parentId: `p ${KEY}`, meta: { chain: "c1", note: KEY } });
+    assert.doesNotMatch(JSON.stringify([runs.getRun("m"), runs.listRuns()]), SECRET);
+    assert.deepEqual(/** @type {any} */ (runs.getRun("m")).meta, { chain: "c1", note: "Authorization: Bearer sk-ant-…" });
+  } finally {
+    await runs.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -532,6 +532,7 @@ describe("a watcher's turn a restart cut off, on a real Filament", () => {
         const id = String((await (await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "m-1", preset: "plain" } })).json()).id);
         const one = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "turn 1: hello", stream: false } });
         assert.equal(one.status, 200, await one.clone().text());
+        await shim.app.runs.settled();
         const start = JSON.parse(readFileSync(join(dataDir, "runs", `${one.headers.get("x-filament-request-id")}.jsonl`), "utf8").split(/\r?\n/)[0]);
         archive.beginTurn(id, { requestId: runId, model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: { role: "user", content: [{ type: "text", text: second }] } });
         return { id, log: cutLog(start, runId) };

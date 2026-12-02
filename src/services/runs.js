@@ -216,14 +216,15 @@ import { join } from "node:path";
  * @property {(pictures: ({ data: string } | { path: string })[]) => { images: import("./run-images.js").KeptImage[], notKept: import("./run-images.js").NotKept | null }} keepImages
  *   a call's pictures (core/media.js `picturesIn`) kept beside the run files (HarnessV4_Tasks U9): what its tool-end
  *   names, never the bytes
- * @property {(ref: string) => string | null} imageFile  a kept picture's file, or null: the route serves it
+ * @property {(ref: string) => Buffer | null} imageBytes  a kept picture's bytes, or null: the route serves them
  * @property {(ref: string) => string | null} imageType  a kept picture's type, by its name
  * @property {() => Promise<number>} sweep  the run files past their retention removed, then the pictures beside them: how
  *   many run files went
  * @property {() => RunLogMemory} memory  what the log holds in memory now
- * @property {() => Promise<void>} settled  → once the run files stand as the log has asked so far: every line and body
- *   asked for written (or failed), and the start's sweep and one under way ended — what a reader of the files
- *   themselves waits on (the log's own readers never wait: what its files do not hold yet, it holds)
+ * @property {() => Promise<void>} settled  → once nothing moves the run files: every line, body and picture asked for
+ *   written (or failed), those asked meanwhile too, and a sweep that reads and removes them ended — not one that has not
+ *   begun, nor one that waits for `sweepAfter`. What a reader of the files themselves waits on (the log's own readers
+ *   never wait: what its files do not hold yet, it holds)
  * @property {() => Promise<void>} close  → once every run's file is let go of, what was asked of it written first: the
  *   server's stop waits for it
  */
@@ -418,6 +419,25 @@ function waitingOf(entry, id) {
 
 const MAX_LINE_BYTES = 256 * 1024;
 const MAX_APPEND_FAILURES = 3;
+/** A word an unkept event's envelope keeps (`unkeptOf`): a number, or a short string, redacted. @param {unknown} v */
+const keptWord = (v) => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.length < 200 ? redactSecrets(v) : undefined);
+/**
+ * An event whose payload is not kept — it would not serialise (a BigInt, a cycle), or did not read back once redacted
+ * — as every reader gets it and its file holds it: its numbers, its type and the words that say which run, call and
+ * round it is, each redacted, and `unkept`. Never the event as published.
+ * @param {RunEvent} evt @returns {RunEvent}
+ */
+const unkeptOf = (evt) => {
+  const e = /** @type {any} */ (evt);
+  /** @type {Record<string, unknown>} */
+  const out = { n: e.n, seq: e.seq, ts: e.ts, runId: redactSecrets(String(e.runId)), type: redactSecrets(String(e.type)), ...(e.afterEnd ? { afterEnd: true } : {}) };
+  for (const k of ["round", "id", "name", ...(e.type === "run-start" ? ["kind", "title", "parentId"] : e.type === "run-end" ? ["status"] : [])]) {
+    const w = keptWord(e[k]);
+    if (w !== undefined) out[k] = w;
+  }
+  out.unkept = true;
+  return /** @type {RunEvent} */ (out);
+};
 /**
  * How long a run's file may take no write while its events wait for it in memory before the log says so, once: a disk
  * that never answers holds every event since in the ring, and the person, or a later look at memory.log, reads why.
@@ -650,11 +670,20 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     };
   };
   /**
-   * What a run's meta keeps of its own words — its title, its end's summary — as its file says them, which is how every
-   * reader gets them: a key redacted where its events persist (`record`). @template T @param {T} v @returns {T}
+   * What a run's meta keeps of what its producer gave — its kind, title, parent, meta, status, its end's summary — as
+   * its file says them, which is how every reader gets them: a key redacted where its events persist (`record`). A value
+   * that will not serialise is kept as no word of it (`{ unkept: true }`), as its file keeps its event (`unkeptOf`).
+   * @template T @param {T} v @returns {T}
    */
-  const asFiled = (v) => (v != null && knobs().persist ? redactSecrets(v) : v);
-  /** @type {Map<string, { meta: RunMeta, announced: boolean, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, written: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, asides: SteerAsides | null }>} */
+  const asFiled = (v) => {
+    if (v == null || !knobs().persist) return v;
+    try {
+      return redactSecrets(v);
+    } catch {
+      return /** @type {any} */ ({ unkept: true });
+    }
+  };
+  /** @type {Map<string, { meta: RunMeta, announced: boolean, ring: RunEvent[], sizes: number[], ringChars: number, ringGone: boolean, fileGap: boolean, subscribers: Set<(evt: RunEvent) => void>, fileBroken: number, unkeptSaid: boolean, written: number, ended: boolean, queue: SteerMessage[], waiters: Set<() => void>, stopper: AbortController, forcer: AbortController, asks: Map<string, OpenAsk>, waitingAsks: Map<string, RunEvent>, movers: Map<string, () => { id: string } | null>, handed: Set<string>, asides: SteerAsides | null }>} */
   const runs = new Map();
   /** @param {string} id */
   const fileOf = (id) => join(dir, `${id}.jsonl`);
@@ -746,12 +775,14 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   // still writing). One whose writes wait still (`writers`) keeps its place, and those ended after it wait with it,
   // until its writer is done (`pumpFile`): its ring holds what its file does not yet, and an entry made anew from the
   // file would number from where the file stops. What leaves memory stays on disk until the sweep, so `events()` can
-  // still answer from the file.
-  const evict = () => {
+  // still answer from the file. `keep`: an entry just made, for the event it is made for — its writer has no job yet,
+  // and let go of now, the next event would be numbered again from the file, which does not hold this one yet.
+  /** @param {any} [keep] */
+  const evict = (keep = null) => {
     const { keepRuns } = knobs();
     if (runs.size <= keepRuns) return;
     const ended = [...runs.values()]
-      .filter((r) => r.meta.endedAt != null && !r.subscribers.size)
+      .filter((r) => r.meta.endedAt != null && !r.subscribers.size && r !== keep)
       .sort((a, b) => (a.meta.endedAt || 0) - (b.meta.endedAt || 0));
     for (const r of ended) {
       if (runs.size <= keepRuns || writers.has(r.meta.id)) break;
@@ -791,6 +822,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       fileGap: false,
       subscribers: new Set(),
       fileBroken: 0,
+      // That one of its events was kept as its envelope alone (`unkeptOf`) is said, once.
+      unkeptSaid: false,
       // The newest event its file holds, as its writer wrote it (`writeLines`): lines land in number order.
       written: 0,
       // Whether its run's end is recorded — here, or in the file it was made from: what comes after it says so (`afterEnd`).
@@ -836,7 +869,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       entry.written = onDisk.lastN;
     }
     runs.set(id, entry);
-    evict();
+    evict(entry);
     return entry;
   };
   // A run's file is written off the server's thread, by its writer (`writers`): on the thread, an open, a close, or a
@@ -846,9 +879,9 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   // bytes are on disk, at the offset the writer knows the file to end at, so no reader is handed a line, or a body
   // beside the file, that is not there: until then the event is read from the ring, which lets go of none its file does
   // not hold yet (`trimRing`), and its body from what waits to be written (`bodiesDue`). A body is written before the
-  // line that names it: a process that dies between them leaves a body no line names, never a line that names no body,
-  // and one that dies mid-write leaves a last line cut short, which a read passes over and the next write starts a line
-  // after.
+  // line that names it, and so is a picture (run-images.js `landed`): a process that dies between them leaves a body
+  // no line names, never a line that names no body, and one that dies mid-write leaves a last line cut short, which a
+  // read passes over and the next write starts a line after.
   //
   // A running run's writer holds its file open: one open for its life, the let-go at its end (`letGo`). Its events come
   // as fast as a command prints or a sub-agent writes (a sub-agent's tool events land on its own run and its parent's),
@@ -864,11 +897,15 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
    * @property {{ envelope: any, stub: RunEvent } | null} big  an event whose body goes beside the file first: its line is
    *   `stub`, which names the body, once the body is there — `envelope`, its size alone, where it could not be kept
    * @property {boolean} hold  its run runs: a file opened for it is held open until its let-go
+   * @property {Promise<unknown> | null} pictures  the pictures it names on their way to the folder (run-images.js
+   *   `landed`): its line is written once they are there
+   * @property {boolean} landed  its line is on disk, the body it names beside it
    */
   /** @typedef {FileLine | { letGo: true }} FileJob */
   /**
    * @typedef {object} RunWriter  a run file's writer
-   * @property {FileJob[]} jobs  what waits for the file, in order
+   * @property {FileJob[]} jobs  what waits for the file, in order, from `head` on
+   * @property {number} head  the first of `jobs` not taken yet (`takeJob`)
    * @property {number} writing  the lines of the write under way
    * @property {number} fd  the file it holds open while its run runs; -1 when it holds none
    * @property {number} size  the held file's size, as its writes land
@@ -885,7 +922,28 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   /** A line with no body to write before it. @param {FileJob | undefined} job */
   const plainLine = (job) => !!job && isLine(job) && !job.big;
   /** The events a writer has yet to land on its file. @param {RunWriter} w */
-  const unwrittenOf = (w) => w.writing + w.jobs.filter(isLine).length;
+  const unwrittenOf = (w) => {
+    let n = w.writing;
+    for (let i = w.head; i < w.jobs.length; i++) if (isLine(w.jobs[i])) n++;
+    return n;
+  };
+  /**
+   * A writer's next job, taken off its queue: the head moves on, and the jobs it passed are let go of a stretch at a
+   * time. A shift of each copies the rest of a queue past V8's large-object size, so a backlog a stalled disk left
+   * drained in quadratic time on the thread (100,000 lines: 14 s).
+   * @param {RunWriter} w
+   */
+  const takeJob = (w) => {
+    const job = w.jobs[w.head++];
+    if (w.head === w.jobs.length) {
+      w.jobs = [];
+      w.head = 0;
+    } else if (w.head >= 1024 && w.head * 2 >= w.jobs.length) {
+      w.jobs = w.jobs.slice(w.head);
+      w.head = 0;
+    }
+    return job;
+  };
   /**
    * A job for a run's file, done after those asked before it. One that finds the file has taken no write for
    * WRITE_WAIT_MS says so, once a writer: what grows memory then is an event like it, so it is said as one comes.
@@ -893,7 +951,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
    */
   const toFile = (id, job) => {
     let w = writers.get(id);
-    if (!w) writers.set(id, (w = { jobs: [], writing: 0, fd: -1, size: 0, pump: null, since: 0, said: false }));
+    if (!w) writers.set(id, (w = { jobs: [], head: 0, writing: 0, fd: -1, size: 0, pump: null, since: 0, said: false }));
     w.jobs.push(job);
     const at = w;
     if (at.pump) {
@@ -916,14 +974,14 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   const writtenOf = (id) => writers.get(id)?.pump ?? Promise.resolve();
   /** A writer's jobs, in order, until none waits: each its own failure's. @param {string} id @param {RunWriter} w */
   const pumpFile = async (id, w) => {
-    while (w.jobs.length) {
-      const head = /** @type {FileJob} */ (w.jobs.shift());
+    while (w.head < w.jobs.length) {
+      const head = takeJob(w);
       try {
         if (!isLine(head)) await letGoNow(id, w);
         else {
           // The line at the head and the plain lines after it go in one write; a line whose body goes first begins its own.
           const lines = [head];
-          while (plainLine(w.jobs[0])) lines.push(/** @type {FileLine} */ (w.jobs.shift()));
+          while (plainLine(w.jobs[w.head])) lines.push(/** @type {FileLine} */ (takeJob(w)));
           w.writing = lines.length;
           await writeLines(id, w, lines);
         }
@@ -941,14 +999,17 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
   /**
    * Lines of one run written to its file in one write — after the body the first names, where it has one — and indexed
    * as they landed. A write that fails is not the turn's problem: the ring keeps what did not reach the file
-   * (`fileGap`), and three in a row leave the run in memory only (a disk that is full does not recover per event); one
-   * that recovers is written again from the next lines on, through a file opened afresh and indexed afresh (a write that
-   * failed half way left a torn line).
+   * (`fileGap`), each event whole (a body kept beside a file that holds no line naming it is the sweep's), and three in a
+   * row leave the run in memory only (a disk that is full does not recover per event); one that recovers is written
+   * again from the next lines on, through a file opened afresh and indexed afresh (a write that failed half way left a
+   * torn line).
    * @param {string} id @param {RunWriter} w @param {FileLine[]} lines
    */
   const writeLines = async (id, w, lines) => {
     const [first] = lines;
     const { entry } = first;
+    const pictures = lines.flatMap((l) => l.pictures || []);
+    if (pictures.length) await Promise.all(pictures);
     /** The first line's event as its line says it, where that is its envelope. @type {any} */
     let enveloped;
     if (first.big) {
@@ -972,10 +1033,17 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         w.size = st.size;
         if (lines.some((l) => l.hold)) {
           // What the file holds already (a producer that reuses an id) is indexed as the run takes it — by the index a
-          // read made of the file as it stands, where there is one —, and from here each line as it lands: a running
-          // run's file is not read again to find a page of it.
+          // read made of the file as it stands, where there is one, else read here through this open, off the thread —,
+          // and from here each line as it lands: a running run's file is not read again to find a page of it.
           const known = indexes.get(id);
-          const idx = !st.size ? emptyIndex() : known && known.size === st.size && known.mtimeMs === st.mtimeMs ? known : indexOf(id) || emptyIndex();
+          let idx = known && known.size === st.size && known.mtimeMs === st.mtimeMs ? known : null;
+          if (!idx) {
+            // A copy: a reader that indexes the file meanwhile (`indexOf`) goes on with its own.
+            idx = known && st.size >= known.size ? { ...known, marks: [...known.marks] } : emptyIndex();
+            await indexHeld(id, fd, idx, st.size);
+            idx.size = st.size;
+            idx.mtimeMs = st.mtimeMs;
+          }
           idx.held = true;
           keepIndex(id, idx);
           w.fd = fd;
@@ -999,6 +1067,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         }
         at += bufs[i].length;
         entry.written = l.evt.n;
+        l.landed = true;
       }
       w.size = at;
       entry.meta.persisted = true;
@@ -1019,11 +1088,15 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       indexes.delete(id);
       entry.fileGap = true;
       entry.fileBroken++;
+      // Its lines did not land: the ring holds each whole, a body kept beside the file or not.
+      for (const l of lines) if (l.big) bodyLost(l);
       if (entry.fileBroken === MAX_APPEND_FAILURES) {
         log("warn", `run log: ${id} could not be appended (${e.message}); this run stays in memory only`);
         // What waits for the file goes no further: the ring keeps it, a body it would have kept whole, as it is read.
-        for (const j of w.jobs) if (isLine(j) && j.big) bodyLost(j);
-        w.jobs = w.jobs.filter((j) => !isLine(j));
+        const left = w.jobs.slice(w.head);
+        for (const j of left) if (isLine(j) && j.big) bodyLost(j);
+        w.jobs = left.filter((j) => !isLine(j));
+        w.head = 0;
       }
     }
     trimRing(entry, knobs());
@@ -1088,8 +1161,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     dropOldest(entry, k);
   };
   /**
-   * An event whose body was not kept beside its file: its line says its size alone, so its ring holds it whole, as its
-   * readers get it, while it keeps it — as one whose body failed always was. @param {FileLine} l
+   * An event whose body was not kept beside its file, or whose line did not land: its ring holds it whole, as its
+   * readers get it, while it keeps it — no read of it then waits on a body file the sweep may take. @param {FileLine} l
    */
   const bodyLost = (l) => {
     const { entry, evt } = l;
@@ -1134,37 +1207,47 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     /** @type {string | null} */
     let toldJson = null;
     if (persist) {
+      // The file is durable like ops.jsonl, so the same redaction pass runs before the append: an upstream error body
+      // that echoed a key (a tool's error) must not outlive the turn on disk, nor reach a reader meanwhile.
+      /** @type {string} */
+      let redacted;
       try {
-        // The file is durable like ops.jsonl, so the same redaction pass runs before the append: an upstream error
-        // body that echoed a key (a tool's error) must not outlive the turn on disk, nor reach a reader meanwhile.
         const json = JSON.stringify(evt);
-        const redacted = redactSecrets(json);
+        redacted = redactSecrets(json);
         if (redacted !== json) told = JSON.parse(redacted);
-        toldJson = redacted;
-        if (entry.fileBroken < MAX_APPEND_FAILURES && ensureDir()) {
-          const id = entry.meta.id;
-          /** @type {FileLine["big"]} */
-          let big = null;
-          // A payload this large is a body, not an event: it is kept whole in a file of its own beside the run's
-          // (`bodies/<id>/<n>.json`), and its line is an envelope that names it, so the numbering stays intact and a
-          // read puts the body back. Where it cannot be kept, the envelope says only its size (`bodyLost`).
-          const bytes = Buffer.byteLength(redacted, "utf8");
-          if (bytes > MAX_LINE_BYTES) {
-            // Its call's id and tool's name ride on it: a reader of what a turn does now reads those of an envelope.
-            const { id: callId, name } = /** @type {any} */ (told);
-            const envelope = { n, seq, ts: evt.ts, runId: evt.runId, type: evt.type, ...(evt.afterEnd ? { afterEnd: true } : {}), ...(typeof callId === "string" && callId.length < 200 ? { id: callId } : {}), ...(typeof name === "string" && name.length < 200 ? { name } : {}), truncated: bytes };
-            stubs.add((stub = /** @type {RunEvent} */ ({ ...envelope, body: true })));
-            bodiesDue.set(bodyOf(id, n), redacted);
-            big = { envelope, stub };
-          }
-          toFile(id, { entry, evt: told, text: redacted, big, hold: entry.meta.endedAt == null && entry.meta.kind !== "unknown" });
-          filed = true;
-        }
       } catch (/** @type {any} */ e) {
-        // An event that would not make a line (its payload would not serialise) counts as an append that failed.
-        entry.fileBroken++;
-        if (entry.fileBroken === MAX_APPEND_FAILURES)
-          log("warn", `run log: ${entry.meta.id} could not be appended (${e.message}); this run stays in memory only`);
+        // A payload that would not serialise, or whose redaction would not read back: its envelope, which says no word
+        // of it, is what is read and filed — never the event as published. The disk failed at nothing.
+        told = unkeptOf(evt);
+        redacted = JSON.stringify(told);
+        if (!entry.unkeptSaid) {
+          entry.unkeptSaid = true;
+          log("warn", `run log: event ${n} (${told.type}) of ${told.runId} is kept as its envelope alone: its payload ${e instanceof SyntaxError ? "did not read back once redacted" : "would not serialise"}`);
+        }
+      }
+      toldJson = redacted;
+      if (entry.fileBroken < MAX_APPEND_FAILURES && ensureDir()) {
+        const id = entry.meta.id;
+        /** @type {FileLine["big"]} */
+        let big = null;
+        // A payload this large is a body, not an event: it is kept whole in a file of its own beside the run's
+        // (`bodies/<id>/<n>.json`), and its line is an envelope that names it, so the numbering stays intact and a read
+        // puts the body back. Where it cannot be kept, the envelope says only its size (`bodyLost`).
+        const bytes = Buffer.byteLength(redacted, "utf8");
+        if (bytes > MAX_LINE_BYTES) {
+          // Its call's id and tool's name ride on it: a reader of what a turn does now reads those of an envelope.
+          const { id: callId, name } = /** @type {any} */ (told);
+          const envelope = { n, seq, ts: evt.ts, runId: told.runId, type: told.type, ...(evt.afterEnd ? { afterEnd: true } : {}), ...(typeof callId === "string" && callId.length < 200 ? { id: callId } : {}), ...(typeof name === "string" && name.length < 200 ? { name } : {}), truncated: bytes };
+          stubs.add((stub = /** @type {RunEvent} */ ({ ...envelope, body: true })));
+          bodiesDue.set(bodyOf(id, n), redacted);
+          big = { envelope, stub };
+        }
+        // The pictures it names (a call's, a message's: `images[].ref`) are on disk before its line is.
+        const named = /** @type {any} */ (told).images;
+        const refs = Array.isArray(named) ? named.flatMap((p) => (typeof p?.ref === "string" ? [p.ref] : [])) : [];
+        const pictures = refs.length ? images.landed(refs) : null;
+        toFile(id, { entry, evt: told, text: redacted, big, hold: entry.meta.endedAt == null && entry.meta.kind !== "unknown", pictures, landed: false });
+        filed = true;
       }
     }
     if (!filed) entry.fileGap = true;
@@ -1453,6 +1536,31 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     }
   };
   /**
+   * A file its writer holds open, its whole lines from where `idx` has read it up to `to` noted in `idx`, as `indexOf`
+   * notes them — read off the thread, through the writer's own open of it, READ_CHUNK at a time.
+   * @param {string} id @param {number} fd @param {FileIndex} idx @param {number} to
+   */
+  const indexHeld = async (id, fd, idx, to) => {
+    let at = idx.bytes;
+    let carry = Buffer.alloc(0);
+    while (at + carry.length < to) {
+      const want = Math.min(READ_CHUNK, to - at - carry.length);
+      const chunk = Buffer.allocUnsafe(want);
+      const got = await disk.read(fd, chunk, 0, want, at + carry.length);
+      if (!got) break;
+      const buf = carry.length ? Buffer.concat([carry, chunk.subarray(0, got)]) : chunk.subarray(0, got);
+      let start = 0;
+      for (let nl = buf.indexOf(10); nl >= 0; nl = buf.indexOf(10, start)) {
+        const e = parseLine(id, buf.subarray(start, nl), true);
+        if (e) noteEvent(idx, e, at + start);
+        idx.bytes = at + nl + 1;
+        start = nl + 1;
+      }
+      at += start;
+      carry = Buffer.from(buf.subarray(start));
+    }
+  };
+  /**
    * A run's file as its index has it, current with the file: indexed afresh, or from its last whole line where it grew
    * since; null where there is no file, or it would not read.
    * @param {string} id @returns {FileIndex | null}
@@ -1627,8 +1735,8 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
 
   let sweeping = false;
   let closed = false;
-  /** The end of the sweep under way, or of the last: what `settled` waits for. @type {Promise<void>} */
-  let sweepEnd = Promise.resolve();
+  /** The end of the sweep that reads and removes the files now, past its wait for `sweepAfter`: what `settled` waits for. @type {Promise<void> | null} */
+  let sweepEnd = null;
   /**
    * The run files past their retention removed, and the pictures beside them (HarnessV4_Tasks U9) — at the start and
    * every six hours, each once `sweepAfter` has settled. The folder is listed and its files' times read off the event
@@ -1644,12 +1752,12 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     sweeping = true;
     /** @type {() => void} */
     let swept = () => {};
-    sweepEnd = new Promise((resolve) => (swept = resolve));
     let removed = 0;
     let pictures = 0;
     let retentionDays = 0;
     try {
       const wentOver = (await Promise.resolve(sweepAfter).catch(() => false)) === true;
+      sweepEnd = new Promise((resolve) => (swept = () => resolve(undefined)));
       ({ retentionDays } = knobs());
       if (retentionDays > 0 && !closed) {
         const cutoff = now() - retentionDays * 86400_000;
@@ -1698,6 +1806,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       if (!closed) pictures = await images.sweep();
     } finally {
       sweeping = false;
+      sweepEnd = null;
       swept();
     }
     if (removed) op(`${removed} run file(s) past the ${retentionDays}-day retention removed`, { sub: "sweep", detail: { removed, retentionDays } });
@@ -1705,17 +1814,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
     return removed;
   };
   // The start's sweep runs once the log is made, not inside its making: a sweep asked for meanwhile is the one that runs.
-  // `booted`: once it has, or the log closed first.
-  /** @type {() => void} */
-  let booted = () => {};
-  const bootSwept = new Promise((resolve) => (booted = () => resolve(undefined)));
-  const bootSweep = setTimeout(
-    () =>
-      void sweep()
-        .catch((/** @type {any} */ e) => log("warn", `run log: the boot-time sweep failed (${e.message})`))
-        .finally(booted),
-    0,
-  );
+  const bootSweep = setTimeout(() => void sweep().catch((/** @type {any} */ e) => log("warn", `run log: the boot-time sweep failed (${e.message})`)), 0);
   bootSweep.unref?.();
   const sweepTimer = setInterval(() => void sweep().catch(() => {}), 6 * 3600_000);
   sweepTimer.unref?.();
@@ -1730,10 +1829,10 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       const entry = runs.get(id) || create(id, { kind, title, parentId, meta });
       const takenUp = entry.announced && entry.meta.endedAt == null;
       entry.announced = true;
-      entry.meta.kind = kind;
+      entry.meta.kind = asFiled(kind);
       entry.meta.title = asFiled(title);
-      entry.meta.parentId = parentId;
-      entry.meta.meta = meta;
+      entry.meta.parentId = asFiled(parentId);
+      entry.meta.meta = asFiled(meta);
       if (!takenUp) entry.meta.startedAt = now();
       entry.meta.endedAt = null;
       entry.meta.status = "running";
@@ -1764,7 +1863,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         open.settle(null);
       }
       entry.meta.endedAt = now();
-      entry.meta.status = String(status || "done");
+      entry.meta.status = asFiled(String(status || "done"));
       entry.meta.summary = asFiled(summary);
       // Its waiters wake once the run has ended: a wait for a message its pick takes (`next`) reads the end.
       for (const wake of [...entry.waiters]) wake();
@@ -1830,26 +1929,33 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
      * a run (no file, already ended, or live here), and when its end did not reach its file — the log closed, runs kept
      * in memory alone, a write that failed: the run stays open on disk for a later start, and nothing says it ended,
      * in memory either: the entry its end made leaves memory again, so the run reads as its file has it. Answered once
-     * its writer has written the end, or failed to.
+     * its writer has written the end, or failed to — by whether its line landed, never by a look at the file after.
      * @param {string} runId @param {{ status: string, summary?: any }} end
      */
     async closeOnDisk(runId, { status, summary = null }) {
       if (closed || !knobs().persist || runs.get(runId)?.meta.status === "running") return false;
       const idx = indexOf(runId);
       if (!idx?.count || idx.end) return false;
-      const size = files.get(runId)?.size ?? 0;
       events.publish(`run:${runId}`, { type: "run-end", status, summary });
       const entry = runs.get(runId);
+      // Its line, as its writer has it queued (the bus hands the event to the log as it is published).
+      const w = writers.get(runId);
+      /** @type {FileLine | null} */
+      let line = null;
+      for (let i = (w?.jobs.length ?? 0) - 1; w && i >= w.head && !line; i--) {
+        const j = w.jobs[i];
+        if (isLine(j) && j.evt.type === "run-end") line = j;
+      }
       await writtenOf(runId);
       // The entry its end made, as it was: not let go of from memory meanwhile, nor taken up by a producer that reuses
       // the id (its run is this process's then).
       const made = !!entry && runs.get(runId) === entry && entry.meta.status !== "running";
-      if ((files.get(runId)?.size ?? 0) <= size) {
+      if (!line?.landed) {
         // One a viewer follows stays: the viewer heard the end.
         if (made && !entry.subscribers.size) leaveMemory(entry);
         return false;
       }
-      if (made) Object.assign(entry.meta, { endedAt: now(), status, summary: asFiled(summary) });
+      if (made) Object.assign(entry.meta, { endedAt: now(), status: asFiled(String(status)), summary: asFiled(summary) });
       op(`run ${entry?.meta.kind || "unknown"} ${runId} ended: ${status} — left open by the last stop`, { sub: String(status).slice(0, 48), level: "warn", detail: { runId, kind: entry?.meta.kind, status, leftOpen: true }, ref: { requestId: runId } });
       // As its file says it: an entry its end made knows nothing of its start.
       sayMoved(runId, { ...metaOfIndex(runId, indexOf(runId) || idx), status: String(status) });
@@ -2395,7 +2501,7 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       };
     },
     keepImages: (pictures) => images.keep(pictures),
-    imageFile: (ref) => images.fileOf(ref),
+    imageBytes: (ref) => images.bytesOf(ref),
     imageType: (ref) => images.typeOf(ref),
     sweep,
     memory() {
@@ -2409,20 +2515,25 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
       for (const w of writers.values()) waiting += unwrittenOf(w);
       return { runs: runs.size, events, chars, waiting, indexes: indexes.size };
     },
-    settled() {
-      return Promise.all([bootSwept, sweepEnd, ...[...writers.values()].map((w) => w.pump)]).then(() => {});
+    async settled() {
+      // Again until nothing moves: a write asked, or a sweep begun, while the last ones went on is waited for too.
+      for (;;) {
+        const moving = [sweepEnd, images.settled(), ...[...writers.values()].map((w) => w.pump)].filter(Boolean);
+        if (!moving.length) return;
+        await Promise.all(moving);
+      }
     },
     close() {
       off();
       closed = true;
       clearTimeout(bootSweep);
-      booted();
       clearInterval(sweepTimer);
       for (const timer of movedSoon.values()) clearTimeout(timer);
       movedSoon.clear();
-      // Every run's file let go of, what was asked of it written first: nothing queued is lost to the stop.
+      // Every run's file let go of, what was asked of it written first, and every picture kept: nothing queued is lost
+      // to the stop.
       for (const id of [...writers.keys()]) letGo(id);
-      return Promise.all([...writers.values()].map((w) => w.pump)).then(() => {});
+      return Promise.all([images.settled(), ...[...writers.values()].map((w) => w.pump)]).then(() => {});
     },
   };
 }

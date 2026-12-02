@@ -18,6 +18,7 @@
 // parent's run has ended (its run carries it no more), a coding agent's own background commands (Filament runs none of
 // them), a question that waited through a restart — what waits is kept in memory, from the moment it is heard —, and
 // most turns of a client's own chat: it has no rounds of Filament's, so only a watcher of every turn hears its ends.
+import { redactSecrets } from "../../core/redact.js";
 import { readerNames } from "../../core/space.js";
 import { graphChanges, picks, watchEventOf } from "../../core/watchers.js";
 
@@ -195,8 +196,9 @@ export function createWatchEvents({ store, heard, chatOf, nameOf, apart = () => 
     if (!of || of.helper) return;
     const at = Number(ts) || now();
     if (p.type === "ask" && p.kind !== "lead") {
-      // A permission on another machine says its words in its form alone.
-      const words = String(p.question || p.form?.title || p.form?.questions?.[0]?.prompt || "");
+      // A permission on another machine says its words in its form alone. The bus hands the event as its producer made
+      // it, before the run log redacts it: what a watcher's agent reads of it is redacted here, as the run log's readers'.
+      const words = redactSecrets(String(p.question || p.form?.title || p.form?.questions?.[0]?.prompt || ""));
       if (p.id != null) waits(`${run}\n${p.id}`, { chain: of.chain, ask: `${run}:${p.id}`, at, words, run, ends: "id" });
       else if (p.waits) waits(`${run}\nwaits`, { chain: of.chain, ask: `${run}:${p.round ?? 0}`, at, words, run, ends: "state" });
       else waits(`turn\n${of.chain}`, { chain: of.chain, ask: `${run}:${p.round ?? 0}`, at, words, run, ends: "turn" });
@@ -204,7 +206,7 @@ export function createWatchEvents({ store, heard, chatOf, nameOf, apart = () => 
     else if (p.type === "turn-state" && p.from === "waiting") over((a, k) => k === `${run}\nwaits`);
     else if (p.type === "subagent-ask" && p.to !== "lead") {
       const id = `${p.agentId}:${p.ask ?? 0}`;
-      waits(`${run}\n${id}`, { chain: of.chain, ask: id, at, words: String(p.question || ""), run, ends: "id" });
+      waits(`${run}\n${id}`, { chain: of.chain, ask: id, at, words: redactSecrets(String(p.question || "")), run, ends: "id" });
     }
     // A worker waits on one question at a time, and its end names none: all of that worker's are over.
     else if (p.type === "subagent-ask-end") over((_, k) => k.startsWith(`${run}\n${p.agentId}:`));
@@ -226,7 +228,7 @@ export function createWatchEvents({ store, heard, chatOf, nameOf, apart = () => 
     if (p.stopped || p.refused || p.declined || p.notRun || p.background || p.vetoed) return;
     const exit = typeof p.exitCode === "number" ? p.exitCode : null;
     if (exit === 0 || (exit === null && (p.ok !== false || !of.coder))) return;
-    publish({ kind: "shell", chain: of.chain, at, id: `${run}:${p.id ?? ""}`, command: String(p.card?.subject || p.args || ""), exit });
+    publish({ kind: "shell", chain: of.chain, at, id: `${run}:${p.id ?? ""}`, command: redactSecrets(String(p.card?.subject || p.args || "")), exit });
   }
 
   return {
@@ -277,7 +279,7 @@ export function createWatchEvents({ store, heard, chatOf, nameOf, apart = () => 
      * @param {{ chain: string, id: string, command: string, exit: number | null }} s
      */
     shellFailed({ chain, id, command, exit }) {
-      return publish({ kind: "shell", chain, at: now(), id: `bg:${id}`, command, exit });
+      return publish({ kind: "shell", chain, at: now(), id: `bg:${id}`, command: redactSecrets(String(command || "")), exit });
     },
     /**
      * A sub-agent's exchange ended (the registry's `exchangeEnded`): its report, or how it ended. A helper's — a second

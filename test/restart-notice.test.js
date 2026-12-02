@@ -83,6 +83,7 @@ test("a real sub-agent's run carries its brief; a start after a crash tells its 
       const { subagents } = await (await shim.api(`/api/sessions/${a}/subagents`)).json();
       return subagents.find((/** @type {any} */ s) => s.id === sa.id)?.runId || null;
     }, "the sub-agent's run");
+    await shim.app.runs.settled();
     const startLine = readFileSync(join(dataDir, "runs", `${runId}.jsonl`), "utf8").split("\n")[0];
     const start = JSON.parse(startLine);
     assert.equal(start.type, "run-start");

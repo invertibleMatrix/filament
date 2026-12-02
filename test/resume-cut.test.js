@@ -393,6 +393,7 @@ describe("through the app: a restart while a turn ran", () => {
     const one = await shim.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "turn 1: hello", stream: false } });
     assert.equal(one.status, 200, await one.clone().text());
     const runId = String(one.headers.get("x-filament-request-id"));
+    await shim.app.runs.settled();
     const start = JSON.parse(readFileSync(join(dataDir, "runs", `${runId}.jsonl`), "utf8").split("\n")[0]);
     /** @type {any} */
     const archive = shim.app.memory.archive;

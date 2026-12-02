@@ -7,9 +7,13 @@ import { truncateMarked } from "./text.js";
 
 const SECRET_KEYS =
   "x-api-key|authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password";
-const QUOTED_SECRET = new RegExp(`("(?:${SECRET_KEYS})"\\s*:\\s*")[^"]+"`, "gi");
-// Same shape, but matching a value that runs to the END of the string with no closing quote.
-const UNTERMINATED_QUOTED_SECRET = new RegExp(`("(?:${SECRET_KEYS})"\\s*:\\s*")[^"]*$`, "i");
+// The value is read as JSON writes a string, to its closing quote: an escaped quote (\") or backslash (\\) inside it is
+// part of it, so the value goes whole and the JSON around it still parses. Text that is not JSON and has no closing
+// quote after an escaped one keeps the value cut at its first quote, as it was before.
+const QUOTED_SECRET = new RegExp(`("(?:${SECRET_KEYS})"\\s*:\\s*")(?:(?:[^"\\\\]|\\\\[\\s\\S])+|[^"]+)"`, "gi");
+// Same shape, but matching a value that runs to the END of the string with no closing quote: an escaped quote does
+// not close it, and a backslash cut from what it escaped ends it.
+const UNTERMINATED_QUOTED_SECRET = new RegExp(`("(?:${SECRET_KEYS})"\\s*:\\s*")(?:[^"\\\\]|\\\\[\\s\\S])*\\\\?$`, "i");
 
 // Where a key's shape starts a key, never inside a word ("task-graph-runner", "disk-usage-monitor": words of the
 // conversation, which were cut on disk as "task-grap…"): after no letter or digit, or after one that ends an escape —

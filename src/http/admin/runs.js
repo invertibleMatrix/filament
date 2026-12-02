@@ -2,7 +2,6 @@
 // The admin API's runs area: the run log read back — the list, one run's meta, and its events as JSON or as a live
 // SSE stream that replays from `since` and then follows. The viewer's whole backend is these rows.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { drainedOrGone, writeSse } from "../events.js";
 import { guard } from "./guard.js";
@@ -113,13 +112,8 @@ export function runRoutes(a) {
         try {
           ref = decodeURIComponent(r.params.ref);
         } catch {}
-        const file = runs.imageFile?.(ref) || null;
-        const type = file ? runs.imageType?.(ref) : null;
-        /** @type {Buffer | null} */
-        let bytes = null;
-        try {
-          bytes = file && type ? readFileSync(file) : null;
-        } catch {}
+        const type = runs.imageType?.(ref) || null;
+        const bytes = type ? runs.imageBytes?.(ref) || null : null;
         if (!bytes || !type) return sendJson(r.res, 404, { error: "this picture is no longer kept" });
         r.res.writeHead(200, { "content-type": type, "content-length": bytes.length, "cache-control": "private, max-age=604800, immutable", "x-content-type-options": "nosniff" });
         r.res.end(bytes);

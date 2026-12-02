@@ -5,10 +5,15 @@
 // known by their first bytes (core/media.js), never an SVG (it can carry a script); at most 10 MB each and 8 a call.
 // They live as long as run files do (`retentionDays`, by their last use: a picture kept again is used now), and past
 // `imagesMaxMB` the oldest go first. They are conversation, as the run files are.
+// A picture is written off the server's thread, as the run files are (services/runs.js): a call's screenshots, up to 8
+// of 10 MB each, written on it on a busy disk held every chat while they lasted. A call names its pictures as it ends, so
+// each is served from memory until its bytes are on disk (`bytesOf`), and a line of the run log that names one is
+// written once it is there (`landed`): a process that dies between them leaves a picture no line names, never a line
+// that names no picture. One that could not be written is no longer kept, as one past the cap, and the log says why.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { IMAGE_LABELS, imageTypeOf } from "../core/media.js";
 
 /** The largest picture kept: a screenshot of a wide screen fits, a stray video frame dump does not. */
@@ -24,13 +29,11 @@ const TYPE_OF = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "
 /** @typedef {{ ref: string, type: string, label: string, bytes: number }} KeptImage  one picture a call's tool-end names: `label` its type in words (core/media.js IMAGE_LABELS), as its card says it */
 /** @typedef {{ count: number, why: string }} NotKept  how many of a call's pictures were not kept, and why */
 
-/** How many pictures the sweep looks at, or removes, between two turns of the event loop. */
+/** How many pictures a read of the folder looks at together. */
 const SWEEP_BATCH = 64;
-/** A turn of the event loop. */
-const aTurn = () => new Promise((resolve) => setImmediate(resolve));
 
 /** The reasons, in the order a call's line says them. */
-const REASONS = ["not a PNG, JPEG, GIF or WebP", "over 10 MB", `past ${IMAGES_PER_CALL} a call`, "whose file could not be read", "that could not be written"];
+const REASONS = ["not a PNG, JPEG, GIF or WebP", "over 10 MB", `past ${IMAGES_PER_CALL} a call`, "whose file could not be read"];
 
 /**
  * @param {{ dir: string, knobs: () => { persist: boolean, retentionDays: number, imagesMaxMB: number },
@@ -49,25 +52,34 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
   let total = 0;
   /** While the sweep reads the folder: the pictures kept, used again or removed meanwhile, which it reads again after. @type {Set<string> | null} */
   let moved = null;
+  /**
+   * The pictures kept whose bytes are on their way to the folder, by ref: what is served of each until they land, and
+   * when they have. Neither the sweep nor the cap removes one.
+   * @type {Map<string, { bytes: Buffer, landed: Promise<boolean> }>}
+   */
+  const due = new Map();
+  /** The folder's writes, one after another in the order asked: the last of them, and how many are asked and not done. */
+  let tail = Promise.resolve();
+  let writing = 0;
   const capBytes = () => Math.max(0, Number(knobs().imagesMaxMB) || 0) * 1048576;
-  /** The pictures on disk with their size and last use, read now. */
-  const onDisk = () => {
+  /** The pictures on disk with their size and last use, read off the thread a batch at a time. */
+  const folderRead = async () => {
     /** @type {Map<string, { size: number, at: number }>} */
-    const out = new Map();
+    const read = new Map();
+    /** @type {string[]} */
     let names = [];
     try {
-      names = readdirSync(dir);
-    } catch {
-      return out;
+      names = (await readdir(dir)).filter((n) => REF.test(n));
+    } catch {}
+    for (let i = 0; i < names.length; i += SWEEP_BATCH) {
+      const batch = names.slice(i, i + SWEEP_BATCH);
+      const got = await Promise.all(batch.map((n) => stat(join(dir, n)).catch(() => null)));
+      batch.forEach((n, j) => {
+        const st = got[j];
+        if (st) read.set(join(dir, n), { size: st.size, at: st.mtimeMs });
+      });
     }
-    for (const name of names) {
-      if (!REF.test(name)) continue;
-      try {
-        const st = statSync(join(dir, name));
-        out.set(join(dir, name), { size: st.size, at: st.mtimeMs });
-      } catch {}
-    }
-    return out;
+    return read;
   };
   /** The index made `pictures`, and the bytes they hold. @param {Map<string, { size: number, at: number }>} pictures */
   const indexed = (pictures) => {
@@ -76,38 +88,72 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
     for (const f of pictures.values()) total += f.size;
     return pictures;
   };
-  /** The index, read from the folder where it has not been yet. */
-  const indexNow = () => index || indexed(onDisk());
   /** The pictures, oldest first (a stable sort: two of one moment in the folder's order). */
-  const oldestFirst = () => [...indexNow()].sort((a, b) => a[1].at - b[1].at);
-  /** A picture kept, used again or removed: its entry as the disk has it now. @param {string} file */
-  const changed = (file) => {
+  const oldestFirst = () => [...(index || [])].sort((a, b) => a[1].at - b[1].at);
+  /** Whether a picture's bytes are on their way to its file. @param {string} file */
+  const isDue = (file) => due.has(basename(file));
+  /** A picture kept, used again or removed: its entry as the disk has it now, read off the thread. @param {string} file */
+  const changed = async (file) => {
     moved?.add(file);
+    const st = await stat(file).catch(() => null);
     if (!index) return;
     const had = index.get(file);
     if (had) total -= had.size;
-    try {
-      const st = statSync(file);
+    if (st) {
       index.set(file, { size: st.size, at: st.mtimeMs });
       total += st.size;
-    } catch {
-      index.delete(file);
-    }
+    } else index.delete(file);
   };
-  /** Down to the cap, oldest first; `spare` (the picture just kept) never goes. @param {string | null} spare */
-  const trim = (spare) => {
+  /** Down to the cap, oldest first; `spare` (the picture just kept) and those on their way never go. @param {string | null} spare */
+  const trim = async (spare) => {
     const cap = capBytes();
     let removed = 0;
     for (const [file] of oldestFirst()) {
       if (total <= cap) break;
-      if (file === spare) continue;
+      if (file === spare || isDue(file)) continue;
       try {
-        rmSync(file, { force: true });
-        changed(file);
+        await rm(file, { force: true });
+        await changed(file);
         removed++;
       } catch {}
     }
     return removed;
+  };
+  /**
+   * A picture's bytes onto the folder, after the writes asked before it: written where the folder does not hold them
+   * already, else used now — the sweep counts its age from today —, then the folder held to its cap. One whose write
+   * failed leaves no part of itself to serve. → whether it is on disk.
+   * @param {string} file @param {Buffer} bytes
+   */
+  const land = async (file, bytes) => {
+    let wrote = false;
+    try {
+      await mkdir(dir, { recursive: true });
+      // The folder is read on first need, this picture's write after it; from then the index takes each as it lands.
+      if (!index) {
+        const read = await folderRead();
+        if (!index) indexed(read);
+      }
+      let had = false;
+      try {
+        had = (await stat(file)).size === bytes.length;
+      } catch {}
+      if (had) {
+        const t = now() / 1000;
+        await utimes(file, t, t);
+      } else {
+        wrote = true;
+        await writeFile(file, bytes);
+      }
+      await changed(file);
+      if (total > capBytes()) await trim(file);
+      return true;
+    } catch (/** @type {any} */ e) {
+      log("warn", `run log: a picture could not be kept (${e.message}); what names it finds it no longer kept`);
+      if (wrote) await rm(file, { force: true }).catch(() => {});
+      await changed(file);
+      return false;
+    }
   };
 
   /**
@@ -155,32 +201,17 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
         continue;
       }
       const ref = `${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.${EXT[type]}`;
-      const file = join(dir, ref);
-      try {
-        mkdirSync(dir, { recursive: true });
-        let had = false;
-        try {
-          had = statSync(file).size === bytes.length;
-        } catch {}
-        if (had) {
-          // Kept already: used now, so the sweep counts its age from today.
-          const t = now() / 1000;
-          utimesSync(file, t, t);
-          changed(file);
-        } else {
-          writeFileSync(file, bytes);
-          // The folder is read on first need, this picture with it; after, the index takes it.
-          if (index) changed(file);
-          else {
-            moved?.add(file);
-            indexNow();
-          }
-          if (total > capBytes()) trim(file);
-        }
-      } catch (/** @type {any} */ e) {
-        log("warn", `run log: a picture could not be kept (${e.message})`);
-        miss(REASONS[4]);
-        continue;
+      // On its way already: that write uses it now.
+      if (!due.has(ref)) {
+        const file = join(dir, ref);
+        writing++;
+        const landed = tail.then(() => land(file, bytes));
+        tail = landed.then(() => void writing--);
+        const left = { bytes, landed };
+        due.set(ref, left);
+        void landed.then(() => {
+          if (due.get(ref) === left) due.delete(ref);
+        });
       }
       images.push({ ref, type, label: IMAGE_LABELS[type], bytes: bytes.length });
     }
@@ -198,12 +229,40 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
       return null;
     }
   };
+  /**
+   * A kept picture's bytes, or null: from memory while they are on their way to its file — which may hold part of them
+   * then —, else read from it.
+   * @param {string} ref
+   */
+  const bytesOf = (ref) => {
+    const left = due.get(String(ref || ""));
+    if (left) return left.bytes;
+    const file = fileOf(ref);
+    try {
+      return file ? readFileSync(file) : null;
+    } catch {
+      return null;
+    }
+  };
+  /** → once the pictures named are on disk, or failed; null where none of them is on its way. @param {string[]} refs */
+  const landed = (refs) => {
+    const ways = refs.flatMap((r) => due.get(r)?.landed || []);
+    return ways.length ? Promise.all(ways) : null;
+  };
+  /** → once every picture asked so far, and every one asked meanwhile, is on disk or failed; null while none is on its way. */
+  const settled = () =>
+    writing
+      ? (async () => {
+          while (writing) await tail;
+        })()
+      : null;
 
   let sweeping = false;
   /**
    * The sweep beside the run files': past the retention by last use, then down to the cap. The folder is read afresh,
-   * off the event loop, and what is removed goes a batch at a time; each picture is looked at again as it goes, so one
-   * used again meanwhile stays, as it would have. → how many went (0 for a sweep asked while one runs).
+   * and what is removed goes, off the event loop; each picture is looked at again as it goes, so one used again
+   * meanwhile stays, as it would have, and one on its way to the folder is not looked at. → how many went (0 for a
+   * sweep asked while one runs).
    * @returns {Promise<number>}
    */
   const sweep = async () => {
@@ -212,21 +271,9 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
     try {
       moved = new Set();
       /** @type {Map<string, { size: number, at: number }>} */
-      const read = new Map();
+      let read;
       try {
-        /** @type {string[]} */
-        let names = [];
-        try {
-          names = (await readdir(dir)).filter((n) => REF.test(n));
-        } catch {}
-        for (let i = 0; i < names.length; i += SWEEP_BATCH) {
-          const batch = names.slice(i, i + SWEEP_BATCH);
-          const got = await Promise.all(batch.map((n) => stat(join(dir, n)).catch(() => null)));
-          batch.forEach((n, j) => {
-            const st = got[j];
-            if (st) read.set(join(dir, n), { size: st.size, at: st.mtimeMs });
-          });
-        }
+        read = await folderRead();
         // What this store kept, used again or removed while the folder was read is as the disk has it now.
         for (const file of moved)
           try {
@@ -244,22 +291,21 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
       if (days > 0) {
         const cutoff = now() - days * 86400_000;
         const past = oldestFirst().filter(([, f]) => f.at < cutoff).map(([file]) => file);
-        for (let i = 0; i < past.length; i++) {
-          if (i && i % SWEEP_BATCH === 0) await aTurn();
-          // Used again since it was read: it stays.
-          if (!((index?.get(past[i])?.at ?? Infinity) < cutoff)) continue;
+        for (const file of past) {
+          // Used again since it was read, or being used now: it stays.
+          if (!((index?.get(file)?.at ?? Infinity) < cutoff) || isDue(file)) continue;
           try {
-            rmSync(past[i], { force: true });
-            changed(past[i]);
+            await rm(file, { force: true });
+            await changed(file);
             removed++;
           } catch {}
         }
       }
-      return removed + trim(null);
+      return removed + (await trim(null));
     } finally {
       sweeping = false;
     }
   };
 
-  return { keep, fileOf, sweep, typeOf: (/** @type {string} */ ref) => TYPE_OF[String(ref).split(".").pop() || ""] || null };
+  return { keep, fileOf, bytesOf, landed, settled, sweep, typeOf: (/** @type {string} */ ref) => TYPE_OF[String(ref).split(".").pop() || ""] || null };
 }

@@ -687,6 +687,7 @@ test("a cut turn that takes long to go on holds the other chats' wakes for the h
     const one = await r.shim.api(`/api/sessions/${x}/turns`, { method: "POST", body: { content: `hello ${"words ".repeat(15000)}`, stream: false } });
     assert.equal(one.status, 200, await one.clone().text());
     const dataDir = r.shim.dataDir;
+    await r.shim.app.runs.settled();
     const start = JSON.parse(readFileSync(join(dataDir, "runs", `${one.headers.get("x-filament-request-id")}.jsonl`), "utf8").split("\n")[0]);
     /** @type {any} */ (r.shim.app.memory.archive).beginTurn(x, { requestId: "cut-run", model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: { role: "user", content: [{ type: "text", text: "build the sheet" }] } });
     // A report waits for chat y, its wake not yet sent.
@@ -799,6 +800,7 @@ test("a routine's run a restart cut is gone on with as any cut turn is, its repo
     const one = await r.shim.api(`/api/sessions/${other}/turns`, { method: "POST", body: { content: "hello", stream: false } });
     assert.equal(one.status, 200, await one.clone().text());
     const dataDir = r.shim.dataDir;
+    await r.shim.app.runs.settled();
     const start = JSON.parse(readFileSync(join(dataDir, "runs", `${one.headers.get("x-filament-request-id")}.jsonl`), "utf8").split("\n")[0]);
     // The routine's run: the chat Filament made for it, its first turn begun by the routine and running as Filament
     // went down — its row still running, its run's log open (as test/resume-cut.test.js makes one). A report waits.
@@ -916,6 +918,7 @@ test("a goal's round its thread held stays held across a restart while the threa
     // The thread's next turn ran as Filament went down: what a crash leaves of it, its row still running and its run's log
     // open (as the cut turn above). Gone on with at the start, its model call is held until the test lets it go.
     const dataDir = r.shim.dataDir;
+    await r.shim.app.runs.settled();
     const start = JSON.parse(readFileSync(join(dataDir, "runs", `${run}.jsonl`), "utf8").split("\n")[0]);
     /** @type {any} */ (r.shim.app.memory.archive).beginTurn(thread, { requestId: "cut-thread", model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: { role: "user", content: [{ type: "text", text: "HOLD-RS-WORK read the results" }] } });
     const letGo = r.holdWord("HOLD-RS-WORK");

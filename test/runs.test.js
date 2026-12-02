@@ -445,7 +445,7 @@ describe("run log: the edges the viewer will hit", () => {
 
   // (fails before: yes — HarnessV4_Tasks V4-D303: a picture sent into a running turn was named in the run's log and kept
   // nowhere, so its bubble showed its file's name and nothing more, live and after a reload)
-  test("the mailbox: a picture a message carries is kept beside the run's log, as a call's are, and the steer names it by its ref", () => {
+  test("the mailbox: a picture a message carries is kept beside the run's log, as a call's are, and the steer names it by its ref", async () => {
     const dir = scratch();
     const runs = createRunLog({ events: createEventBus(), dataDir: dir, config: knobs(), ops: fakeOps });
     const none = createRunLog({ events: createEventBus(), dataDir: scratch(), config: knobs({ imagesMaxMB: 0 }), ops: fakeOps });
@@ -457,8 +457,7 @@ describe("run log: the edges the viewer will hit", () => {
       const [kept, notAPicture] = /** @type {any} */ (out.message).images;
       assert.match(kept.ref, /^[0-9a-f]{32}\.png$/);
       assert.equal(notAPicture.ref, undefined, "bytes that are no picture are named, never kept");
-      const file = runs.imageFile(kept.ref);
-      assert.ok(file && readFileSync(file).equals(Buffer.from(PNG, "base64")), "kept as it was sent");
+      assert.ok(runs.imageBytes(kept.ref)?.equals(Buffer.from(PNG, "base64")), "kept as it was sent");
       const steer = /** @type {any} */ ((runs.events("p", { since: 0 })?.events || []).find((e) => e.type === "steer"));
       assert.equal(steer.images[0].ref, kept.ref, "the run's log names it by its ref");
       assert.ok(!JSON.stringify(runs.events("p", { since: 0 })).includes(PNG), "and never carries its bytes");
@@ -468,8 +467,8 @@ describe("run log: the edges the viewer will hit", () => {
       const plain = none.steer("q", { kind: "note", text: "x", images: [{ name: "shot.png", mediaType: "image/png", data: PNG }] });
       assert.deepEqual(plain.ok && /** @type {any} */ (plain.message).images, [{ name: "shot.png", mediaType: "image/png", bytes: 8 }]);
     } finally {
-      runs.close();
-      none.close();
+      await runs.close();
+      await none.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });

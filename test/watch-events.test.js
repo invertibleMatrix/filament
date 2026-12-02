@@ -369,6 +369,34 @@ describe("the events, to the watchers that pick them (app/watchers/events.js)", 
     stop();
     r.ev.stop();
   });
+
+  // (fails before: yes — the bus hands each run event as its producer made it, before the run log redacts it: a
+  // question's words and a failed command reached the watcher's agent with the key in them, a background shell's too)
+  test("what a watcher hears of a question, a worker's question or a failed command — off the bus, or a background shell's — has its secrets redacted", async () => {
+    const key = `sk-ant-api03-${"k".repeat(40)}`;
+    const asked = rig({ kind: "ask", chat: "c2", afterMin: 5 });
+    const ran = rig({ kind: "shell", chat: "c2" });
+    for (const r of [asked, ran]) {
+      /** @type {((p: any, e: any) => void)[]} */
+      const subs = [];
+      r.ev.listen({ subscribe: (_topic, fn) => (subs.push(fn), () => subs.splice(0)) });
+      /** @param {any} p */
+      const pub = (p) => subs.forEach((fn) => fn(p, { topic: "run:run-1", ts: T }));
+      pub({ type: "run-start", meta: { chain: "c2" } });
+      pub({ type: "ask", kind: "permission", id: "q1", question: `Run curl -H "x-api-key: ${key}"?`, waits: true });
+      pub({ type: "subagent-ask", agentId: "sa_2", ask: 1, question: `May it use ${key}?` });
+      pub({ type: "tool-end", id: "u1", ok: false, exitCode: 1, card: { kind: "shell", title: "Run", subject: `curl -H "Authorization: Bearer ${key}" x` } });
+    }
+    ran.ev.shellFailed({ chain: "c2", id: "bg_1", command: `deploy --token=${key}`, exit: 1 });
+    asked.clock.at = T + 5 * 60_000;
+    asked.ev.check();
+    await Promise.all([asked.ev.settled(), ran.ev.settled()]);
+    assert.deepEqual([asked.ev.waiting().length, asked.woke.length, ran.woke.length], [2, 2, 2]);
+    const heard = JSON.stringify([asked.ev.waiting(), asked.woke, ran.woke]);
+    assert.ok(!heard.includes("k".repeat(40)), heard);
+    asked.ev.stop();
+    ran.ev.stop();
+  });
 });
 
 describe("the sources say their events", () => {
