@@ -435,7 +435,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
   };
   /**
    * A client of the machine's admin API as this Filament's agents' device, once it says it is the machine kept and
-   * still knows the device; else refused in its words, `grant` set where its agents' grant is off there.
+   * still knows the device; else refused in its words, `grant` set where its agents' grant is off there, `gone` where it
+   * knows the device no more — revoked there, or its pairing run out (remotes.js `known`).
    * @param {import("../../services/machines/remotes.js").Machine} m @param {number} [timeoutMs]
    */
   const clientOf = async (m, timeoutMs = ANSWER_MS) => {
@@ -444,7 +445,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
       return await machines.clientOf(m, { agents: true, timeoutMs });
     } catch (/** @type {any} */ e) {
       // It answered, and its agents' grant is off there: `grant`, for a list that says so.
-      throw Object.assign(new Error(refusedWords(m, e)), { grant: e?.body?.grant === "agents" });
+      throw Object.assign(new Error(refusedWords(m, e)), { grant: e?.body?.grant === "agents", gone: e?.known === false });
     }
   };
 
@@ -1114,6 +1115,37 @@ export function createRemoteAgents({ machines, wait = pause }) {
         return { ok: true, body: await c.post(`/sessions/${encodeURIComponent(chat)}/archive`, { archived }, { timeoutMs: ANSWER_MS * 3 }) };
       } catch (/** @type {any} */ e) {
         return { ok: false, why: wordsThere(e?.message || e, ERROR_CHARS) };
+      }
+    },
+    /**
+     * A thread's letters on the machine `which` names past `after` — those it took leave the outbox there — and the
+     * thread's state there (GET /sessions/:id/letters): waiting up to `wait` seconds for a letter, or for its state to
+     * move from the one seen (`seen`, its `key`). → that machine's answer as it sent it, for the follower here to read
+     * (app/remote-threads.js). Refused with `gone` where that machine will never answer for the thread again: the
+     * device revoked or its pairing run out there, the machine kept here for this Filament's agents no more, the call
+     * itself refused there (the chat no thread of this Filament's, or gone), its agents' grant aside; else in words, as a
+     * machine that does not answer, or whose agents' grant is off there (`grant`), is.
+     * @param {string} which @param {string} chat
+     * @param {{ after: number, wait: number, seen?: string | null, signal?: AbortSignal | null }} o
+     * @returns {Promise<any>}
+     */
+    async threadMail(which, chat, { after, wait: secs, seen = null, signal = null }) {
+      /** @type {import("../../services/machines/remotes.js").Machine} */
+      let m;
+      try {
+        m = machineOf(which);
+      } catch (/** @type {any} */ e) {
+        throw Object.assign(e, { gone: true });
+      }
+      const c = await clientOf(m);
+      const q = new URLSearchParams({ after: String(after), wait: String(secs), ...(seen ? { seen } : {}) });
+      try {
+        return await c.get(`/sessions/${encodeURIComponent(chat)}/letters?${q}`, { timeoutMs: secs * 1000 + ANSWER_MS * 3, ...(signal ? { signal } : {}) });
+      } catch (/** @type {any} */ e) {
+        const status = Number(e?.status) || 0;
+        const grant = e?.body?.grant === "agents";
+        const words = e instanceof CliError ? `${m.name} refused this Filament's read of the thread's letters: ${refusedWords(m, e)}` : `${m.name} did not answer this Filament's read of the thread's letters: ${refusedWords(m, e)}`;
+        throw Object.assign(new Error(words), { grant, gone: e instanceof CliError && status >= 400 && status < 500 && status !== 408 && status !== 429 && !grant });
       }
     },
     /**

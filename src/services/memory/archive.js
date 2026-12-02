@@ -2913,6 +2913,19 @@ export class Archive {
       .all()
       .map((r) => String(r.id));
   }
+  /**
+   * The stand-ins here of threads on other machines (`remoteThread`, app/remote-threads.js), each with what it keeps of
+   * its thread and whether it is archived: what Filament follows again as it starts.
+   * @returns {{ id: string, thread: any, archived: boolean }[]}
+   */
+  remoteThreads() {
+    return this.#q(
+      "SELECT id, thread, archived FROM (SELECT id, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.remoteThread' END AS thread, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.archived') END AS archived FROM chains) WHERE thread IS NOT NULL",
+    )
+      .all()
+      .map((r) => ({ id: String(r.id), thread: JSON.parse(String(r.thread)), archived: !!r.archived }))
+      .filter((r) => r.thread && typeof r.thread === "object");
+  }
   // The chains Filament may owe a wake as it starts again (sessions/owed-wakes.js, the nudge map of 11-10): what waited
   // for their agent and their timers (`owedWakes`), a driving goal's round (`goalOwed`) or one its threads held
   // (`goalHeld`), or a report or letter in their queue that wakes them (`subagentQueue`'s `wakes`).

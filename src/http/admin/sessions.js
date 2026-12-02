@@ -14,7 +14,7 @@ import { maskAnswer } from "../../services/mcp-servers.js";
 import { guard as guardWith } from "./guard.js";
 import { lowerHeaders } from "../../core/headers.js";
 import { isHouseCall } from "../../services/house.js";
-import { agentsDevice, deviceCaller, markSessionTurn, pressRefused } from "../guards.js";
+import { agentsDevice, deviceCaller, endsWithDevice, markSessionTurn, pressRefused } from "../guards.js";
 import { resolveModelDisplay } from "../../core/routing.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { TURN_BY, turnBy } from "../../core/turn-by.js";
@@ -1779,7 +1779,11 @@ export function sessionRoutes(a) {
     ],
     [
       // What a thread of a chat on another machine wrote that chat, past `after` — what that machine took, which leaves
-      // the outbox (app/letters.js `outbox`) —, waiting up to `wait` seconds (OUTBOX_WAIT_MOST) for one where none is there.
+      // the outbox (app/letters.js `outbox`) —, and the thread's state (`state`, sessions/service.js `threadState`: the
+      // lead's waits there read it), waiting up to `wait` seconds (OUTBOX_WAIT_MOST) while no letter is there and its
+      // state is the one that machine saw last (`seen`, the state's `key`): answered as one lands or it moves. Its device
+      // revoked, or its agents' grant switched off, as it waits, it is refused then (guards.js `endsWithDevice`): no letter
+      // goes to a device let in no more.
       "GET",
       "/sessions/:id/letters",
       guard(async (r) => {
@@ -1790,13 +1794,37 @@ export function sessionRoutes(a) {
         if (!Number.isInteger(after) || after < 0) return sendJson(r.res, 400, { error: "after is the number of the last letter taken: a whole number, 0 for none" });
         const wait = Number(q.get("wait") ?? 0);
         if (!Number.isFinite(wait) || wait < 0) return sendJson(r.res, 400, { error: `wait is how many seconds to wait for a letter, ${OUTBOX_WAIT_MOST} at most` });
+        const seen = q.get("seen");
         const id = r.params.id;
-        if (!a.letters.outbox(id, after)) return sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
+        let got = a.letters.outbox(id, after);
+        if (!got) return sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
+        let state = native().threadState(id);
         const gone = new AbortController();
         r.res.once("close", () => gone.abort());
-        await a.letters.outboxWait(id, after, Math.min(wait, OUTBOX_WAIT_MOST) * 1000, gone.signal);
+        let cut = false;
+        const unhold = endsWithDevice(a.devices || null, r.who, () => {
+          cut = true;
+          gone.abort();
+        });
+        try {
+          const until = Date.now() + Math.min(wait, OUTBOX_WAIT_MOST) * 1000;
+          // Without `seen`, a letter alone answers it.
+          while (!got.letters.length && (seen == null || seen === state.key) && Date.now() < until) {
+            await a.letters.outboxWait(id, after, until - Date.now(), gone.signal);
+            if (gone.signal.aborted) break;
+            got = a.letters.outbox(id, after) || got;
+            state = native().threadState(id);
+          }
+        } finally {
+          unhold();
+        }
+        if (cut) {
+          const d = a.devices?.get?.(r.who.device.id);
+          if (d && d.revokedAt == null) return sendJson(r.res, 403, { error: "this device's agents' grant was switched off as its read of the thread's letters waited", grant: "agents" });
+          return sendJson(r.res, 403, { error: "this device was revoked as its read of the thread's letters waited" });
+        }
         if (gone.signal.aborted) return;
-        return sendJson(r.res, 200, a.letters.outbox(id, after));
+        return sendJson(r.res, 200, { ...got, state });
       }),
     ],
     [

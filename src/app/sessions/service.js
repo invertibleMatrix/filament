@@ -510,6 +510,7 @@ export function settingsChangeOfLine(line) {
  *     carry?: (from: string, to: string, o: { title?: string, toTitle?: string }) => { ok: true, tasks: number, files: number } | { ok: false, error: string } } | null,
  *   withPlugins?: ((doc: any, where: { project?: string | null, chat?: string | null, cwd?: string }) => any) | null,
  *   wakeComing?: ((chainId: string, o?: { held?: boolean }) => boolean) | null,
+ *   remoteAtWork?: ((chainId: string) => boolean) | null,
  *   wakeEnded?: ((chainId: string, kept: boolean) => void) | null,
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
@@ -543,6 +544,8 @@ export function settingsChangeOfLine(line) {
  *   own (AC3-9) —, which keeps its work stretch going (stretch.js); `held: false`, not the waker's while it waits out
  *   the wait a failed turn set, which keeps no stretch. Absent, none is. `graphChecks`: how many of a
  *   chat's task graph's checks Filament runs now, whose verdict wakes its agent — they keep its stretch going too.
+ *   `remoteAtWork`: whether a thread on another machine is at work there, by its stand-in here, which runs no turn here
+ *   (app/remote-threads.js `atWork`): its lead waits on it as on a thread here (`threadsWaited`). Absent, none is.
  *   `wakeEnded` hears a chat's turn that ended (the server's waker, wake.js `ended`): one the model's history keeps
  *   (`kept`), or one Filament started by itself that failed before its model did any work and gave back what it carried
  *   (`carriedEnded`), which the waker wakes the chat for again, a few times. Absent, what went back waits for the chat's
@@ -592,7 +595,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -5139,7 +5142,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The threads a chat waits on (the owner's design of 11-30, screen 6: "Waiting for 2 threads. It continues when one
    * of them writes."): those its own agent started that are at work — a turn of theirs runs, a question of theirs
    * waits for the person, or their own work stretch goes on between their turns: a command of theirs runs, a sub-agent
-   * of theirs works, a thread of their own is at work… (`waitsOf`, stretch.js `goesOn`) — while the chat itself rests
+   * of theirs works, a thread of their own is at work… (`waitsOf`, stretch.js `goesOn`), or, for a thread on another
+   * machine, its state there says one of those (`remoteAtWork`) — while the chat itself rests
    * where a letter of theirs wakes it: no turn of its own runs, no question of its own waits, the person did not stop
    * its newest turn (FO-D50) and nothing holds it from going on by itself (`notByItself`). Their ids, the newest
    * started first; none for a chat that waits on none.
@@ -5163,7 +5167,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const t = a.chainHead(id);
       if (!t) return false;
       const thread = { ...t, meta: a.metaOf(t.id, ["paused"]) || {} };
-      return !!liveOf(thread) || !!waitingNow(thread) || goesOn(waitsOf(String(id), down));
+      return !!liveOf(thread) || !!waitingNow(thread) || goesOn(waitsOf(String(id), down)) || !!remoteAtWork?.(String(id));
     });
   }
 
@@ -5583,6 +5587,28 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const asked = archive().getTurns(chain.id, { last: NEXT_LOOKED }).find((t) => Array.isArray(t.requestIds) && t.requestIds.includes(String(after)));
     const next = asked ? archive().turnAfter(chain.id, asked.id) : null;
     return { live: liveOf(chain), next: Array.isArray(next?.requestIds) && next.requestIds.length ? String(next.requestIds.at(-1)) : null, archived };
+  }
+
+  /**
+   * A thread of a chat on another machine as that machine's follower reads it with its letters (GET
+   * /sessions/:id/letters; the remote threads plan's D7): whether a turn of it runs (`busy`), a question of it waits for
+   * the person (`asking`), its work stretch goes on between its turns — a command of its runs, a sub-agent of its works
+   * (`goesOn`, stretch.js) —, it is archived, and whether a turn of it ran or runs (`began`: its brief was taken); and
+   * when it last moved (`last`). `key` says the first four in a word, which a read that waits gives back as `seen` and
+   * is answered at once where it moved. A session that is not there is refused as the transcript refuses it.
+   * @param {string} id
+   */
+  function threadState(id) {
+    const a = archive();
+    const head = headOf(id);
+    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "archived"]) || {} };
+    const busy = !!liveOf(chain);
+    const asking = !!waitingNow(chain);
+    const going = goesOn(waitsOf(chain.id));
+    const archived = !!chain.meta.archived;
+    const last = Number(head.last_at);
+    const key = `${busy ? "b" : ""}${asking ? "a" : ""}${going ? "g" : ""}${archived ? "x" : ""}` || "-";
+    return { busy, asking, goesOn: going, archived, began: busy || Number(a.newestTurnN(chain.id)) > 0, last: Number.isFinite(last) && last > 0 ? last : null, key };
   }
 
   /**
@@ -7552,6 +7578,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return head ? liveOf(head) : null;
     },
     liveState,
+    threadState,
     liveCount: () => (sessionTurns ? sessionTurns.count : liveTurns.size),
   };
 }

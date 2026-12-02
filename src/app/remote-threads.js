@@ -7,12 +7,65 @@
 // picked quietly; in the lead's mode as that machine's grants let it; in a copy of the lead's folder sent there (the
 // person asked before a project's first copy to that machine) or in a folder named there; kept to the lead's rules
 // that refuse or ask (session-settings.js `threadKeepsOf`), what would widen it staying here, and the answer says so.
+// Each thread that stands is followed from here (`follow`, the plan's D7): its letters read from its outbox there and
+// handed to its lead as the stand-in's (letters.js `fromThread`), its state there read with them for what its lead
+// waits on (`atWork`), its cursor kept so a restart reads on where it stopped (`resume`).
 import { THREAD_LIMITS, briefBlock } from "../core/threads.js";
 import { threadKeepsOf } from "../services/session-settings.js";
 import { PERMISSION_MODES } from "./agent/prompt.js";
+import { FOLLOW_MAX_MS, wordsThere } from "./agent/remote-agents.js";
+import { LETTER_CHARS, OUTBOX_WAIT_MOST } from "./letters.js";
 
 /** @param {number} status @param {string} message */
 const refused = (status, message) => Object.assign(new Error(message), { status });
+
+/** How long a read of a thread's letters waits there for one, or for its state to move, in seconds: as long as that machine waits. */
+const MAIL_WAIT_S = OUTBOX_WAIT_MOST;
+/** The first wait before a machine that did not answer a read is asked again, in ms: twice as long after each one more, FOLLOW_MAX_MS at most. */
+const AWAY_FIRST_MS = 1000;
+/** How long why a read failed may be where this Filament keeps it, in characters. */
+const WHY_CHARS = 300;
+/** A letter's id, as Filament gives it here and on another machine (letters.js). */
+const LETTER_ID = /^lt_[0-9a-f]{8,32}$/;
+
+/**
+ * A thread's state on its machine, as its follower last read it (sessions/service.js `threadState` there): a turn of it
+ * runs (`busy`), a question of it waits for the person there (`asking`), its work stretch goes on between its turns
+ * (`goesOn`), it is archived there, a turn of it ran or runs (`began`), when it last moved (`last`), and the first four
+ * in a word (`key`), which the next read waits on.
+ * @typedef {{ busy: boolean, asking: boolean, goesOn: boolean, archived: boolean, began: boolean, last: number | null, key: string }} ThreadThere
+ */
+/**
+ * A letter as the thread's machine sent it, read: its number, and its words where it is a letter; one that is not is
+ * `bad`, and read past.
+ * @typedef {{ n: number, bad: true } | { n: number, bad?: undefined, id: string, subject: string, text: string, reply: boolean, answers: string | null }} LetterThere
+ */
+/** @param {any} x @returns {LetterThere | null} */
+const letterThere = (x) => {
+  const n = x?.n;
+  if (!Number.isInteger(n) || n < 1) return null;
+  const text = typeof x.text === "string" ? x.text.trim() : "";
+  const ok = LETTER_ID.test(String(x.id)) && typeof x.subject === "string" && text && text.length <= LETTER_CHARS && (x.answers == null || LETTER_ID.test(String(x.answers)));
+  return ok ? { n, id: String(x.id), subject: x.subject, text, reply: x.reply === true, answers: x.answers == null ? null : String(x.answers) } : { n, bad: true };
+};
+/** @param {any} x @returns {ThreadThere | null} */
+const stateThere = (x) =>
+  x && typeof x === "object" && typeof x.key === "string" && /^[a-z-]{1,8}$/.test(x.key)
+    ? { busy: x.busy === true, asking: x.asking === true, goesOn: x.goesOn === true, archived: x.archived === true, began: x.began === true, last: Number.isFinite(x.last) && x.last > 0 ? x.last : null, key: x.key }
+    : null;
+/** A pause that `signal` ends early, holding nothing open. @param {number} ms @param {AbortSignal} [signal] @returns {Promise<void>} */
+const pauseFor = (ms, signal) =>
+  new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    timer.unref?.();
+    signal?.addEventListener("abort", done, { once: true });
+  });
 
 /**
  * How long a thread's brief is given to be refused before the thread counts as started: its machine's head comes over
@@ -34,8 +87,17 @@ const MODELS_SAID = 8;
 /**
  * What a stand-in keeps of its thread (meta `remoteThread`): the machine, the chat there, the folder it works in there,
  * its model and the mode it runs in there, the copy made there for it, how far its outbox there was read (`cursor`),
- * and whether its brief was taken there (`briefed`).
- * @typedef {{ machine: { id: string, name: string }, chat: string, cwd: string, model: string, mode: string | null, copy: string | null, cursor: number, briefed: boolean }} RemoteThread
+ * whether its brief was taken there (`briefed`), whether its start was answered as started (`answered`: past
+ * REMOTE_STARTS_MS with no word from there), its brief until it is taken (`brief`), and why it is followed no more,
+ * where that machine will never answer for it again (`ended`).
+ * @typedef {{ machine: { id: string, name: string }, chat: string, cwd: string, model: string, mode: string | null, copy: string | null, cursor: number, briefed: boolean,
+ *   answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number } }} RemoteThread
+ */
+/**
+ * What the follower of a thread here knows of it (`stateOf`): its state there as last read (null before its first
+ * read), since when its machine has not answered and what its last read said (`away`, null while it answers), and why
+ * it is followed no more (`ended`, kept on its stand-in).
+ * @typedef {{ there: ThreadThere | null, away: { since: number, why: string } | null, ended: { why: string, at: number } | null }} Followed
  */
 
 /**
@@ -44,17 +106,25 @@ const MODELS_SAID = 8;
  *   sent: ReturnType<typeof import("./agent/remote-agents.js").sendsKept>,
  *   sessions: { create: (args: any) => { id: string } },
  *   archive: () => any,
- *   letters: { send: (from: string, input: any) => { ok: boolean, text: string } },
+ *   letters: { send: (from: string, input: any) => { ok: boolean, text: string }, fromThread: (standIn: string, l: any) => { at: string | null } | null },
  *   remove: (chainId: string) => Promise<unknown>,
+ *   moved?: (standIn: string) => void,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
+ *   pause?: (ms: number, signal: AbortSignal) => Promise<void>,
+ *   now?: () => number,
  * }} deps
  *   `sent`: the projects each machine was sent a copy of with the person's yes, the sub-agents' own (subagents.js), so a
- *   project's first copy to a machine is asked once whoever sends it
+ *   project's first copy to a machine is asked once whoever sends it; `moved`: what a thread's lead waits on moved — its
+ *   state there, its machine away or back, its follower ended — (server.js, which says it again); `wait`: a brief's wait
+ *   for its machine's word (REMOTE_STARTS_MS); `pause`: a follower's wait before it asks a machine that did not answer
+ *   again, ended early by its stop (tests shorten both)
  */
 export function createRemoteThreads(deps) {
   const log = deps.log || (() => {});
   const wait = deps.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const pause = deps.pause || pauseFor;
+  const now = deps.now || Date.now;
 
   /**
    * A thread's chat there archived, which stops a turn of it there: a start taken back. Logged where it stays.
@@ -64,27 +134,228 @@ export function createRemoteThreads(deps) {
     const r = await deps.remote.threadArchive(machine.id, chat, true);
     if (!r.ok) log("warn", `threads: the thread's chat ${chat} on ${machine.name} stays there (${r.why}): ${why}`);
   };
+  /** The threads followed now, by their stand-in. @type {Map<string, { there: ThreadThere | null, away: { since: number, why: string } | null, read: boolean, again: boolean, stop: AbortController }>} */
+  const followers = new Map();
+  /** A thread followed no more here: its follower stopped, whatever it was waiting on. @param {string} id */
+  const unfollow = (id) => {
+    const f = followers.get(id);
+    if (!f) return;
+    followers.delete(id);
+    f.stop.abort();
+  };
   /**
-   * A start that did not happen after all: its stand-in removed, its chat there archived.
+   * A start that did not happen after all: its follower stopped, its stand-in removed, its chat there archived.
    * @param {string} id @param {{ id: string, name: string }} machine @param {string} chat @param {string} why
    */
   const takeBack = async (id, machine, chat, why) => {
+    unfollow(id);
     await deps.remove(id).catch((/** @type {any} */ e) => log("warn", `threads: ${id}, a thread on ${machine.name} that did not start, stays here (${e?.message || e})`));
     await archiveThere(machine, chat, why);
   };
   /**
-   * The stand-in's record of its thread, changed. Bookkeeping, logged where it fails.
-   * @param {string} id @param {RemoteThread} rt
+   * The stand-in's record of its thread, as kept now; null where the stand-in is gone or keeps none.
+   * @param {string} id @returns {RemoteThread | null}
    */
-  const keep = (id, rt) => {
+  const threadOf = (id) => {
     try {
-      deps.archive().mergeMeta(id, { remoteThread: rt });
-    } catch (/** @type {any} */ e) {
-      log("warn", `threads: ${id}'s thread on ${rt.machine.name} could not be kept (${e?.message || e})`);
+      const rt = deps.archive().metaOf(id, ["remoteThread"])?.remoteThread;
+      return rt && typeof rt === "object" && typeof rt.chat === "string" && typeof rt.machine?.id === "string" ? rt : null;
+    } catch {
+      return null;
     }
+  };
+  /**
+   * The stand-in's record of its thread changed in the fields `patch` names, read and written in one step: a follower's
+   * cursor and a brief's settling never write over each other. Bookkeeping, logged where it fails.
+   * @param {string} id @param {Partial<RemoteThread>} patch
+   */
+  const change = (id, patch) => {
+    try {
+      deps.archive().updateMeta(
+        id,
+        (/** @type {any} */ meta) => {
+          if (meta.remoteThread && typeof meta.remoteThread === "object") meta.remoteThread = { ...meta.remoteThread, ...patch };
+        },
+        ["remoteThread"],
+      );
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: ${id}'s thread on another machine could not be kept (${e?.message || e})`);
+    }
+  };
+  /** The chat whose agent started the thread, as its stand-in's link names it, and the stand-in's title. @param {string} id */
+  const linkOf = (id) => {
+    try {
+      const a = deps.archive();
+      return { lead: /** @type {string | null} */ (a.threadsOf(id)?.from ?? null), title: String(a.getChain(id)?.title || "") };
+    } catch {
+      return { lead: null, title: "" };
+    }
+  };
+  /**
+   * A thread whose brief its machine refused after its start was answered: its lead told by letter, as a local thread's
+   * lost brief is told, and the start taken back.
+   * @param {string} id @param {string | null} lead @param {string} title @param {{ id: string, name: string }} machine @param {string} chat @param {string} why
+   */
+  const refusedLate = async (id, lead, title, machine, chat, why) => {
+    if (lead) {
+      const text = `The thread "${title}" (${id}) did not start on ${machine.name} after all: its first turn was refused there (${why}). Filament took it back. Start it again, on another model or machine if that was why.`;
+      const sent = deps.letters.send(id, { to: lead, subject: `${title}: it did not start`, text });
+      if (!sent.ok) log("warn", `threads: ${id}'s lead was not told it did not start (${sent.text})`);
+    }
+    await takeBack(id, machine, chat, "its brief was refused");
+  };
+  /**
+   * A thread its machine will never answer for again — this device revoked or its pairing run out there, that machine
+   * kept here no more, its chat there gone: followed no more, why kept on its stand-in (`ended`) and told its lead by
+   * letter, whose waits drop it. Its chat there stays that machine's.
+   * @param {string} id @param {RemoteThread} rt @param {string} why
+   */
+  const end = (id, rt, why) => {
+    change(id, { ended: { why, at: now() } });
+    log("warn", `threads: thread ${id} on ${rt.machine.name} (its chat there ${rt.chat}) is followed no more: ${why}`);
+    const { lead, title } = linkOf(id);
+    if (lead) {
+      const text = `The thread "${title}" (${id}) on ${rt.machine.name} is out of this Filament's reach for good: ${why}. Its chat there stays on ${rt.machine.name}, and nothing more of it comes here: no letter, and no word of whether it works. Tell the person here if its work still matters.`;
+      const sent = deps.letters.send(id, { to: lead, subject: `${title}: out of reach`, text });
+      if (!sent.ok) log("warn", `threads: ${id}'s lead was not told it is out of reach (${sent.text})`);
+    }
+  };
+  /**
+   * A thread whose brief a stop left unsettled, followed again as Filament starts (`again`), its start answered as
+   * started: settled from what its machine says. A turn of it ran or runs there: it took its brief. None: its brief, kept
+   * on its stand-in until then, is posted again, once a start; refused there, the start is taken back and its lead told.
+   * @param {string} id @param {RemoteThread} rt @param {{ there: ThreadThere | null, again: boolean }} f
+   */
+  const settle = async (id, rt, f) => {
+    if (!f.there) return;
+    if (f.there.began) return change(id, { briefed: true, brief: null });
+    f.again = false;
+    if (!Array.isArray(rt.brief) || !rt.brief.length) return log("warn", `threads: thread ${id} on ${rt.machine.name} has no brief kept to post again; its chat there waits for a word`);
+    const r = await deps.remote.threadBrief(rt.machine.id, rt.chat, rt.brief);
+    if (!r) return change(id, { briefed: true, brief: null });
+    // No answer: what that machine says at the next read settles it.
+    if (!r.status) {
+      f.again = true;
+      return;
+    }
+    const { lead, title } = linkOf(id);
+    await refusedLate(id, lead, title, rt.machine, rt.chat, r.why);
+  };
+  /**
+   * Follow a thread from its stand-in until its machine will never answer for it again, its stand-in goes, or
+   * `unfollow`: its letters read from its outbox there past its cursor, each delivered to its lead (letters.js
+   * `fromThread`) before the cursor goes past it — kept on its stand-in, so a restart reads on from there and a letter
+   * read again goes once —; its state there read with them, the next read waiting until it moves, and `moved` told as
+   * it does. A machine that does not answer is asked again AWAY_FIRST_MS after, twice as long after each one more,
+   * FOLLOW_MAX_MS at most, said away meanwhile (`away`): nothing there is lost, its letters waiting in its outbox.
+   * @param {string} id @param {boolean} [again]  followed as Filament starts: a brief a stop left unsettled is settled
+   */
+  const follow = (id, again = false) => {
+    if (followers.has(id)) return;
+    const f = { there: /** @type {ThreadThere | null} */ (null), away: /** @type {{ since: number, why: string } | null} */ (null), read: false, again, stop: new AbortController() };
+    followers.set(id, f);
+    const { signal } = f.stop;
+    const run = async () => {
+      let gap = AWAY_FIRST_MS;
+      while (!signal.aborted) {
+        const rt = threadOf(id);
+        if (!rt || rt.ended) return;
+        /** @type {any} */
+        let got;
+        try {
+          got = await deps.remote.threadMail(rt.machine.id, rt.chat, { after: Number(rt.cursor) || 0, wait: f.read ? MAIL_WAIT_S : 0, seen: f.there?.key ?? null, signal });
+        } catch (/** @type {any} */ e) {
+          if (signal.aborted) return;
+          const why = wordsThere(e?.message || e, WHY_CHARS);
+          if (e?.gone) return end(id, rt, why);
+          if (!f.away) {
+            f.away = { since: now(), why };
+            log("info", `threads: thread ${id}'s machine ${rt.machine.name} does not answer (${why}); asked again until it does`);
+            deps.moved?.(id);
+          } else f.away.why = why;
+          await pause(gap, signal);
+          gap = Math.min(FOLLOW_MAX_MS, gap * 2);
+          continue;
+        }
+        gap = AWAY_FIRST_MS;
+        const back = !!f.away;
+        if (back) log("info", `threads: thread ${id}'s machine ${rt.machine.name} answers again`);
+        f.away = null;
+        f.read = true;
+        // Its letters in order, each delivered before the cursor goes past it; one that is no letter is read past.
+        let cursor = Number(rt.cursor) || 0;
+        let held = false;
+        const letters = /** @type {LetterThere[]} */ ((Array.isArray(got?.letters) ? got.letters : []).map(letterThere).filter((l) => l && l.n > cursor)).sort((a, b) => a.n - b.n);
+        for (const l of letters) {
+          if (l.bad) log("warn", `threads: letter ${l.n} of thread ${id} on ${rt.machine.name} is no letter, and is read past`);
+          else if (!deps.letters.fromThread(id, { id: l.id, subject: l.subject, text: l.text, reply: l.reply, answers: l.answers, machine: rt.machine.name })) {
+            held = true;
+            break;
+          }
+          cursor = l.n;
+        }
+        if (cursor !== (Number(rt.cursor) || 0)) change(id, { cursor });
+        const state = stateThere(got?.state);
+        const moved = back || (state?.key ?? null) !== (f.there?.key ?? null);
+        f.there = state;
+        if (moved) deps.moved?.(id);
+        if (f.again && !rt.briefed) await settle(id, rt, f);
+        // Its lead takes no letter now (Filament stopping): read again, a moment on.
+        if (held) await pause(AWAY_FIRST_MS, signal);
+      }
+    };
+    void run()
+      .catch((/** @type {any} */ e) => log("warn", `threads: thread ${id}'s follower stopped (${e?.message || e})`))
+      .finally(() => {
+        if (followers.get(id) !== f) return;
+        followers.delete(id);
+        // What its lead waits on drops it.
+        deps.moved?.(id);
+      });
   };
 
   return {
+    /**
+     * Whether a thread on another machine is at work there for its lead, by its stand-in (sessions/service.js
+     * `threadsWaited`): a turn of it runs, a question of it waits for the person there, or its work stretch goes on, as
+     * its follower last read it — while its machine does not answer, as it last answered. False for one followed no
+     * more, or archived there.
+     * @param {string} id
+     */
+    atWork(id) {
+      const t = followers.get(String(id))?.there;
+      return !!t && !t.archived && (t.busy || t.asking || t.goesOn);
+    },
+    /** What the follower of a thread knows of it, by its stand-in. @param {string} id @returns {Followed} */
+    stateOf(id) {
+      const f = followers.get(String(id));
+      return { there: f?.there ?? null, away: f?.away ?? null, ended: threadOf(String(id))?.ended ?? null };
+    },
+    /**
+     * As Filament starts: each thread on another machine that stands followed again from its cursor — archived here, or
+     * ended, none —, its brief settled where a stop left it unsettled (`settle`). One whose start a stop cut before it
+     * was answered is taken back, as a local thread's brief never posted is: nobody heard of it.
+     * @returns {{ followed: number, back: number }}
+     */
+    resume() {
+      let followed = 0;
+      let back = 0;
+      for (const { id, thread, archived } of deps.archive().remoteThreads()) {
+        if (archived || thread.ended || typeof thread.chat !== "string" || typeof thread.machine?.id !== "string") continue;
+        if (!thread.briefed && !thread.answered) {
+          back++;
+          void takeBack(id, thread.machine, thread.chat, "Filament stopped before its start was answered");
+          continue;
+        }
+        follow(id, !thread.briefed);
+        followed++;
+      }
+      return { followed, back };
+    },
+    /** Every follower stopped, as Filament stops: none reads or writes after. */
+    stop() {
+      for (const id of [...followers.keys()]) unfollow(id);
+    },
     /**
      * A thread started on another machine, or refused in words: the machine read first (`threadAt`: that it answers,
      * takes threads, its models and the modes it runs), the model, what the lead keeps it to, its folder there (a copy
@@ -144,9 +415,11 @@ export function createRemoteThreads(deps) {
       } catch (/** @type {any} */ e) {
         throw refused(502, String(e?.message || e));
       }
-      // Its stand-in here, linked to the lead as a local thread is: in the lead's folder, on the model it runs there.
+      // Its stand-in here, linked to the lead as a local thread is: in the lead's folder, on the model it runs there. Its
+      // brief is kept on it until that machine takes it, so a stop meanwhile can post it again (`settle`).
+      const content = [briefBlock({ from: o.starter.id, title: o.starter.title, brief: o.brief })];
       /** @type {RemoteThread} */
-      let rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false };
+      const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content };
       /** @type {string | null} */
       let id = null;
       try {
@@ -158,24 +431,28 @@ export function createRemoteThreads(deps) {
         throw e;
       }
       const standIn = id;
-      const content = [briefBlock({ from: o.starter.id, title: o.starter.title, brief: o.brief })];
+      follow(standIn);
       const posting = deps.remote.threadBrief(at.machine.id, chat, content);
       const early = await Promise.race([posting, wait(REMOTE_STARTS_MS).then(() => undefined)]);
       if (early) {
         await takeBack(standIn, at.machine, chat, "its brief was refused");
         throw refused(early.status >= 400 && early.status < 500 ? early.status : 502, `the thread could not start on ${name}: ${early.why}`);
       }
-      if (early === null) keep(standIn, (rt = { ...rt, briefed: true }));
-      else
+      if (early === null) change(standIn, { briefed: true, brief: null });
+      else {
         // Not answered yet: it counts as started, and what that machine says later settles it.
+        change(standIn, { answered: true });
         void posting.then(async (r) => {
-          if (!r) return keep(standIn, (rt = { ...rt, briefed: true }));
-          if (!r.status) return log("warn", `threads: ${standIn}'s brief got no answer from ${name} (${r.why}); its chat there is followed for what it does`);
-          const text = `The thread "${o.title}" (${standIn}) did not start on ${name} after all: its first turn was refused there (${r.why}). Filament took it back. Start it again, on another model or machine if that was why.`;
-          const sent = deps.letters.send(standIn, { to: o.starter.id, subject: `${o.title}: it did not start`, text });
-          if (!sent.ok) log("warn", `threads: ${standIn}'s lead was not told it did not start (${sent.text})`);
-          await takeBack(standIn, at.machine, chat, "its brief was refused");
+          if (!r) return change(standIn, { briefed: true, brief: null });
+          if (!r.status) {
+            log("warn", `threads: ${standIn}'s brief got no answer from ${name} (${r.why}); its follower settles it from what that machine says`);
+            const f = followers.get(standIn);
+            if (f) f.again = true;
+            return;
+          }
+          await refusedLate(standIn, o.starter.id, o.title, at.machine, chat, r.why);
         });
+      }
       log("info", `threads: ${o.starter.id} started thread ${standIn} on ${name} (its chat there ${chat}) on ${model} in ${cwd}${copy ? " (a copy)" : ""}`);
       return {
         id: standIn,
