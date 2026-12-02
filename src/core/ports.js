@@ -14,6 +14,14 @@
  */
 
 /**
+ * A file kept whole, written off the server's thread: `text` as the whole of `file`, after the writes of it asked
+ * before, a write cut short leaving the file as it was. → once a write that holds it, or a newer text, is in place, or
+ * failed (`failed` is told): it never rejects. adapters/agents/whole-file.js `writeWhole`, handed to a service that
+ * keeps a file (services/agent-accounts.js) at the composition root.
+ * @typedef {(file: string, text: string, failed: (e: Error) => void) => Promise<void>} WholeFileWrite
+ */
+
+/**
  * One call to memory's model. Implemented by the memory service's `callModel`, which routes to memory's model for the
  * chat the call names (`chainId`), records the child request and applies the caller's timeout.
  * @typedef {(call: { system: string, user: string, purpose: string, chainId?: string }) => Promise<string>} Summarizer

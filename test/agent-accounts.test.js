@@ -10,7 +10,7 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import fs, { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
 import { createServer as httpServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -23,6 +23,7 @@ import {
 } from "../src/core/agent-limits.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { RpcProcess } from "../src/adapters/agents/agent-process.js";
+import { writeWhole } from "../src/adapters/agents/whole-file.js";
 import { createAgentAccounts } from "../src/services/agent-accounts.js";
 import { foldTurnFacts, planLimit } from "../src/core/turn-facts.js";
 import {
@@ -305,12 +306,12 @@ describe("an agent's account in one shape (core/agent-limits.js)", () => {
 
 describe("the store of the agents' accounts (services/agent-accounts.js)", () => {
   const T0 = Date.UTC(2026, 9, 8, 9, 0, 0);
-  /** A store on a clock the test moves, and what it logged. @param {{ file?: string }} [o] */
+  /** A store on a clock the test moves, and what it logged; one given a file writes it as Filament's does. @param {{ file?: string }} [o] */
   const clocked = (o = {}) => {
     const clock = { t: T0 };
     /** @type {[string, string][]} */
     const logs = [];
-    const s = createAgentAccounts({ now: () => clock.t, log: (level, msg) => logs.push([level, msg]), ...o });
+    const s = createAgentAccounts({ now: () => clock.t, log: (level, msg) => logs.push([level, msg]), ...(o.file ? { write: writeWhole } : {}), ...o });
     return { s, clock, logs };
   };
   /** The store's view of an upstream, which the test knows is there. @param {any} s @param {string} id @returns {any} */
@@ -439,15 +440,18 @@ describe("the store of the agents' accounts (services/agent-accounts.js)", () =>
       const off = s.onChange((id) => heard.push(id));
       s.report("cx", { source: "account/read", identity: PLUS });
       s.report("cx", { source: "account/rateLimits/updated", windows: [win("primary", 12, T0 + HOUR)] });
+      await s.saved();
       const written = readFileSync(file, "utf8");
       clock.t = T0 + MIN;
       s.report("cx", { source: "account/rateLimits/updated", windows: [win("primary", 12, T0 + HOUR)] });
       assert.deepEqual(heard, ["cx", "cx"], "told twice — a listener that fails stops nobody");
+      await s.saved();
       assert.equal(readFileSync(file, "utf8"), written, "not written again");
       assert.equal(viewOf(s, "cx").at, T0 + MIN);
       // (fails before: no — a guard the mutation pass asked for: no login was said again)
       clock.t = T0 + 2 * MIN;
       s.report("cx", { source: "account/read", identity: { ...PLUS } });
+      await s.saved();
       assert.deepEqual([heard, readFileSync(file, "utf8") === written, viewOf(s, "cx").identityAt], [["cx", "cx"], true, T0 + 2 * MIN], "the same login said again: only its age moves");
       off();
       s.report("cx", { source: "account/rateLimits/updated", windows: [win("primary", 13, T0 + HOUR)] });
@@ -530,6 +534,7 @@ describe("the store of the agents' accounts (services/agent-accounts.js)", () =>
       const file = join(dir, "agent-accounts.json");
       const first = clocked({ file });
       first.s.report("cl", { source: "_auth/status_update", identity: MAX, windows: [win("five_hour", 42, T0 + HOUR)] });
+      await first.s.saved();
       assert.deepEqual(clocked({ file }).s.view("cl"), first.s.view("cl"));
       writeFileSync(file, "{ not json");
       const broken = clocked({ file });
@@ -550,16 +555,20 @@ describe("the store of the agents' accounts (services/agent-accounts.js)", () =>
       const file = join(dir, "agent-accounts.json");
       const first = clocked({ file });
       first.s.report("cl", { source: "_auth/status_update", identity: MAX });
-      const real = fs.writeFileSync;
-      fs.writeFileSync = (/** @type {any} */ f, /** @type {any} */ data) => {
-        real(f, String(data).slice(0, 20));
+      await first.s.saved();
+      // node:fs/promises as the writer imports it (adapters/agents/whole-file.js), its writes cut short.
+      const fsp = createRequire(import.meta.url)("node:fs/promises");
+      const real = fsp.writeFile;
+      fsp.writeFile = async (/** @type {any} */ f, /** @type {any} */ data) => {
+        await real(f, String(data).slice(0, 20));
         throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
       };
       syncBuiltinESMExports();
       try {
         first.s.report("cx", { source: "account/read", identity: PLUS });
+        await first.s.saved();
       } finally {
-        fs.writeFileSync = real;
+        fsp.writeFile = real;
         syncBuiltinESMExports();
       }
       assert.match(first.logs.at(-1)?.[1] ?? "", /could not keep the agents' accounts: ENOSPC/);
@@ -580,10 +589,44 @@ describe("the store of the agents' accounts (services/agent-accounts.js)", () =>
       s.retain([{ id: "cl", type: "acp" }, { id: "cx", type: "anthropic" }]);
       assert.deepEqual(["cl", "cx", "gone"].map((id) => !!s.view(id)), [true, false, false]);
       assert.deepEqual(logs, [["info", "[accounts] let go of cx, gone's account: no longer configured"]]);
+      await s.saved();
       assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).accounts), ["cl"]);
       s.retain([{ id: "cl", type: "acp" }]);
       assert.equal(logs.length, 1, "nothing to let go of: nothing said");
     } finally {
+      await removeDirs(dir);
+    }
+  });
+
+  // (fails before: yes — the store wrote its file with writeFileSync and renameSync, so the thread's own calls refusing
+  // left it unwritten and said it could not keep the accounts; beside a busy disk that write held every chat's stream,
+  // hook and timer 14-54 ms at the 99th percentile)
+  test("its file is written off the server's thread: kept with the thread's own file calls refusing, the newest of two saves on the disk once saved() settles", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-accounts-"));
+    const sync = { writeFileSync: fs.writeFileSync, renameSync: fs.renameSync };
+    try {
+      const file = join(dir, "agent-accounts.json");
+      const { s, logs } = clocked({ file });
+      const refuse = () => {
+        throw new Error("a synchronous write on the server's thread");
+      };
+      fs.writeFileSync = refuse;
+      fs.renameSync = refuse;
+      syncBuiltinESMExports();
+      try {
+        s.report("cl", { source: "_auth/status_update", identity: MAX });
+        s.report("cx", { source: "account/read", identity: PLUS });
+        await s.saved();
+      } finally {
+        Object.assign(fs, sync);
+        syncBuiltinESMExports();
+      }
+      assert.deepEqual(logs, [], "nothing failed");
+      assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, "utf8")).accounts), ["cl", "cx"], "the newest save");
+      assert.throws(() => createAgentAccounts({ file }), /only through a writer/, "a file is not kept without its writer");
+    } finally {
+      Object.assign(fs, sync);
+      syncBuiltinESMExports();
       await removeDirs(dir);
     }
   });

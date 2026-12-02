@@ -6,7 +6,7 @@
 // an agent's CLI and its turns where the agent doesn't say who it runs as itself (app/agent-logins.js); the admin routes
 // read it out with each window's state, its pace, the fullest one, and when a spent plan is free again.
 // Nothing here guesses: what an agent didn't say stays unsaid.
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { isAgentUpstream } from "../core/schema.js";
 import { mergeWindows, SAME_PERIOD_MS, sameIdentity } from "../core/agent-limits.js";
 
@@ -84,9 +84,12 @@ const extraCovers = (x, spent) =>
 const blank = (at) => ({ identity: null, identityAt: null, identitySource: null, windows: [], extra: null, credits: null, resetCredits: null, reached: null, noWindows: null, at });
 
 /**
- * @param {{ file?: string | null, log?: (level: string, msg: string) => void, now?: () => number }} [o]
+ * `file`, where the accounts are kept, is written through `write` (core/ports.js WholeFileWrite), off the server's
+ * thread; one is not kept without the other.
+ * @param {{ file?: string | null, write?: import("../core/ports.js").WholeFileWrite | null, log?: (level: string, msg: string) => void, now?: () => number }} [o]
  */
-export function createAgentAccounts({ file = null, log = () => {}, now = () => Date.now() } = {}) {
+export function createAgentAccounts({ file = null, write = null, log = () => {}, now = () => Date.now() } = {}) {
+  if (file && !write) throw new Error("the agents' accounts are kept in a file only through a writer that keeps it whole");
   /** @type {Map<string, KeptAccount>} */
   const byUpstream = new Map();
   if (file)
@@ -99,16 +102,13 @@ export function createAgentAccounts({ file = null, log = () => {}, now = () => D
 
   /** @type {Set<(upstreamId: string) => void>} */
   const listeners = new Set();
+  /** The newest save asked: in place, or failed and said, once it settles; each earlier one with it. @type {Promise<void>} */
+  let saving = Promise.resolve();
   const save = () => {
-    if (!file) return;
-    try {
-      // Written beside the file, then put in its place: a write cut short leaves every account it held, never torn.
-      const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, accounts: Object.fromEntries(byUpstream) }, null, 1));
-      renameSync(tmp, file);
-    } catch (/** @type {any} */ e) {
-      log("warn", `[accounts] could not keep the agents' accounts: ${e.message}`);
-    }
+    if (!file || !write) return;
+    // The text is what is kept now; the writer puts it in place off the thread, a write cut short leaving every account
+    // the file held, never torn.
+    saving = write(file, JSON.stringify({ version: 1, accounts: Object.fromEntries(byUpstream) }, null, 1), (e) => log("warn", `[accounts] could not keep the agents' accounts: ${e.message}`));
   };
   /** @param {string} id */
   const changed = (id) => {
@@ -264,6 +264,8 @@ export function createAgentAccounts({ file = null, log = () => {}, now = () => D
       log("info", `[accounts] let go of ${gone.join(", ")}'s account: no longer configured`);
       save();
     },
+    /** → once every save asked so far is in place, or failed and said: Filament's stop waits on it. It never rejects. */
+    saved: () => saving,
     /** Hear each change, by upstream id; returns the unsubscribe. @param {(upstreamId: string) => void} fn */
     onChange(fn) {
       listeners.add(fn);

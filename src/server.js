@@ -107,6 +107,7 @@ import { createPipeline } from "./app/pipeline/run.js";
 import { McpToolServer } from "./http/mcp.js";
 import { MemoryMcp } from "./http/memory-mcp.js";
 import { CursorSdkBridge } from "./adapters/agents/cursor-sdk.js";
+import { writeWhole } from "./adapters/agents/whole-file.js";
 import * as qoder from "./adapters/providers/qoder.js";
 import { HealthBoard, ConcurrencyGate } from "./services/health.js";
 import { MemoryService } from "./services/memory/index.js";
@@ -1084,7 +1085,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Each coding agent's account and its plan's windows, as the agents say them (HarnessV3-ACP AC3-6): every bridge
   // hands what it heard to the one store, whose changes reach the open pages as `accounts`. One no longer configured
   // is let go of at start and on every save, as its profile is.
-  const accounts = createAgentAccounts({ file: join(dataDir, "agent-accounts.json"), log });
+  const accounts = createAgentAccounts({ file: join(dataDir, "agent-accounts.json"), write: writeWhole, log });
   accounts.retain(config.get().upstreams || []);
   config.onChange((c) => accounts.retain(c.upstreams || []));
   for (const b of agentBridges) b.onAccount = (upstreamId, report) => accounts.report(upstreamId, report);
@@ -4466,6 +4467,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // streams close below, which no wait would follow.
           const othersEnded = Promise.all([...atStop].map((fn) => fn().catch(() => {})));
           await Promise.race([Promise.all([disposeBackgroundShells(), agentsEnded, othersEnded]), new Promise((r) => setTimeout(r, SHELLS_STOP_MS + 1000).unref())]);
+          // What the agents said of their accounts as they ended is on the disk before Filament goes.
+          await Promise.race([accounts.saved(), new Promise((r) => setTimeout(r, 3000).unref())]);
           // A worktree's copy ends where it is, its record saying Filament stopped (HarnessV4_Four_Plan FOC-70).
           await Promise.race([copies.stopAll(), new Promise((r) => setTimeout(r, 3000).unref())]);
           disposeSpills();
