@@ -246,6 +246,21 @@ function briefSaidIn(t) {
   return isThreadBrief(said) ? said : null;
 }
 
+/**
+ * The chat on another machine whose agent started this one as its thread, by its id there (`agentLead`,
+ * http/admin/sessions.js): kept on another machine's agents' chat alone, so null for any other chat, and where its meta
+ * cannot be read. @param {any} a  memory's archive @param {string} chainId
+ * @returns {string | null}
+ */
+function agentLeadOf(a, chainId) {
+  try {
+    const m = a.metaOf(chainId, ["agentDevice", "agentLead"]);
+    return typeof m?.agentDevice === "string" && typeof m?.agentLead?.chat === "string" ? m.agentLead.chat : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The turn number of a chain's newest turn, or 0. @param {any[]} turns */
 const lastN = (turns) => (turns.length ? Number(turns[turns.length - 1].n) || 0 : 0);
 
@@ -2662,8 +2677,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const by = begun.by;
     const who = TURN_BY[by];
     // Another machine's agents send a chat words (the remote-agents plan's f-fence): the turns Filament starts by itself
-    // are none of theirs to start.
-    if (!commands && !who.person) throw refusal(403, `another machine's agents send a chat words: ${who.what} is Filament's own to start`);
+    // are none of theirs to start, but their thread's brief — the first message of a chat they started as the thread of
+    // a chat on their machine, which the brief's own gate below holds to that chat (`agentLeadOf`).
+    if (!commands && !who.person && by !== "thread") throw refusal(403, `another machine's agents send a chat words: ${who.what} is Filament's own to start`);
     // One turn at a time (D12): the harness's own second send keeps today's rule (409 and the steer mailbox); the
     // chat's move answers 409 with the holder, which the harness page turns into its waiting queue (D14) — it sends by
     // itself when the move is done. So does a turn a coding agent began by itself (AC3-9). A turn whose reply has
@@ -2747,11 +2763,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // message, never the person's nor a command of theirs. Taken only in a chat the archive links as a thread, from the
     // starter that link names, and only as Filament's one block: a message the turn would read a word of as the
     // person's (`personTextAt`, which a chat command is read from too) is refused. A brief whose turn failed is taken
-    // again (the page's Retry): the chat's turns are briefs with no reply.
+    // again (the page's Retry): the chat's turns are briefs with no reply. Another machine's agents' chat started as the
+    // thread of a chat on their machine (`agentLead`, http/admin/sessions.js) takes its brief from that chat, by its id there.
     const threading = by === "thread";
     if (threading && !isThreadBrief({ content: input?.content })) throw refusal(400, "a thread's brief turn carries a thread's brief");
     if (threading) {
-      const from = archive().threadsOf(chain.id).from;
+      const from = archive().threadsOf(chain.id).from ?? agentLeadOf(archive(), chain.id);
       if (!from) throw refusal(409, "a thread's brief goes to a chat started as a thread, and this is none");
       if (briefFrom({ content: input?.content }) !== from) throw refusal(400, "a thread's brief names the chat whose agent started it");
       if (personTextAt({ messages: [{ role: "user", content: contentBlocks(input?.content) }] }, 0).trim())
