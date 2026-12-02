@@ -309,8 +309,10 @@ five minutes, or twenty from all, and the pairing page says when to try again.
   holds one, or is a drive's root, which would open everything under it. It sends nothing and changes nothing. Its page
   says so where the box, New chat and the terminal's + would be, and offers none of them, nor anything else that writes
   a chat — Fork, Retry, Rewind, Pin, Rename, Archive, Delete, the model, mode and effort, by mouse, key or Ctrl+K — nor
-  answers what waits for you over the box; the welcome tour never opens there. The console at `/` opens for it too,
-  for its traffic and usage: its status line says view-only, it has no Save changes, and anything there that would
+  answers what waits for you over the box. Every press in or beside the open chat that acts on it is gone there — a
+  Stop, Cancel, Don't try again, Undo, Apply, Send to main agent, an answer, a sub-agent's or a flow's — while what it
+  says stays, and each comes back once the device is paired Full; the welcome tour never opens there. The console at
+  `/` opens for it too, for its traffic and usage: its status line says view-only, it has no Save changes, and anything there that would
   write — a setting, the Assistant, a request from the Lab — is refused on the page, with nothing sent.
 
 Whatever the device, three things stay on this machine: the inbound keys (a chat's turn from a paired page needs none),
@@ -5020,9 +5022,8 @@ then, Filament's own agent gets the note at its next step, Claude Code with Fila
 your Claude settings let its hooks in), and another coding agent in a turn of its own as that turn ends — or at once,
 in that turn, where it waits on its sub-agents or its team's workers, as a command's end and a watch's lines reach it
 there too. One per chat: a new one replaces the one set before. While it waits, the status capsule says **Comes back** at its
-time, with "tomorrow" after a time on the next day, and its popover has **Cancel** where the window may act on the
-chat: a view-only device's page, and a window that only follows the chat while another writes it, say the time
-without it, and a window that takes the chat over has it at once. The time is Filament's clock's: a
+time, with "tomorrow" after a time on the next day, and its popover has **Cancel** — a view-only device's page says
+the time without it. The time is Filament's clock's: a
 computer that sleeps through it comes back to the chat within a minute of waking. Your Stop drops it, and a restart of
 Filament keeps it: one whose time came meanwhile comes as Filament starts, by the rules of *What a chat was owed comes
 after a restart*. The chat's own agent has it, Claude Code, Codex and Cursor in a harness chat too, while the chat's
@@ -5153,8 +5154,8 @@ project's list after. The open chat's status says it where it says a come-back's
 box reads *Tries again | 15:40*, grey, the failure and what carries the try on hover, and its popover — or the
 floating panel's card — has a **Tries again** part with **Don't try again** beside its words. That press is the chat's
 Stop: Filament won't send the failed turn again, nor start a turn there by itself, until your next message, which
-carries what the failed turn carried. A view-only device's page, and a window that only follows the chat while another
-writes it, say the words without the press, as they say a come-back's time without its **Cancel**. The words go as
+carries what the failed turn carried. A view-only device's page says the words without the press, as it says a
+come-back's time without its **Cancel**. The words go as
 the try begins; as a message of yours carries what waited, and no try follows once its turn is answered; and when the
 chat is stopped — **Don't try again**, or
 `filament chats stop` —, from its status and its rows at once. A limit that lifts early — **Reset** on the Providers
@@ -8882,7 +8883,8 @@ left bar shows no spinner for it while its client works, and an open client's ch
 or shown again. A chat of the harness's can be open in two windows at once — two tabs, or this computer's window and
 another machine's through Remote access. One writes it, the first to open it; the other follows it, a quiet line over its
 box saying where it is open ("Open on MacBook Pro — type here to take it over"). The writing follows you: typing,
-sending or pressing anything in the window that follows takes the chat over, with nothing to press first. A window that
+sending or pressing anything in the window that follows takes the chat over, with nothing to press first — so it
+offers every press the writing window does, a Stop, a Cancel or Don't try again among them. A window that
 closes, reloads or leaves the chat lets it go, and the chat waits free — a window nobody uses never takes it — until a
 window shows it again or you write in one.
 

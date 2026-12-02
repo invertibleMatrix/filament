@@ -129,7 +129,7 @@ export function createBand(ctx) {
       const a = w.lastApplied;
       const said = markSaid.get(s.id);
       const undo = a.undo && ctx.unmarkApplied
-        ? h("button", { class: "chg-link agb-unmark", type: "button", title: "Its changes wait for your Apply again", disabled: marking.has(s.id) ? "" : null, onclick: () => void doUnmark(s) }, marking.has(s.id) ? "Undoing…" : "Undo")
+        ? h("button", { class: "chg-link agb-unmark", type: "button", "data-writes": "", title: "Its changes wait for your Apply again", disabled: marking.has(s.id) ? "" : null, onclick: () => void doUnmark(s) }, marking.has(s.id) ? "Undoing…" : "Undo")
         : null;
       return [
         h("div", { class: "agb-result", "data-key": "result" }, resultLine({ at: a.at, by: a.by, reason: a.reason || null, files: a.files, came: a.came || null, hand: !!a.hand }, clock)),
@@ -174,7 +174,7 @@ export function createBand(ctx) {
     if (conflicts.length) return stuckBlock(s, { got, conflicts, pressed: !!no && !fresh, diffBtn, howBtn, tail });
     const effect = no && !fresh && !no.conflicts?.length ? no.error : !got ? "Checking what Apply would do…" : got.error ? `Apply can't be checked now: ${got.error}` : effectLine({ folder: got.repo || got.folder || "your folder", came: got.came || [], conflicts });
     const busy = applying.has(s.id) || marking.has(s.id);
-    const apply = button({ label: applying.has(s.id) ? "Applying…" : `Apply ${fileCount(w.pending)}`, size: "sm", class: "agb-apply", key: "apply", disabled: busy || !got || !!got.error, onClick: () => void doApply(s) });
+    const apply = button({ label: applying.has(s.id) ? "Applying…" : `Apply ${fileCount(w.pending)}`, size: "sm", class: "agb-apply", key: "apply", disabled: busy || !got || !!got.error, writes: true, onClick: () => void doApply(s) });
     const said = markSaid.get(s.id);
     // Each part keyed: a line that comes — the last Apply's word, once a dry run asked after it lands — leaves the
     // buttons the elements that stood (the owner's of 11-01: buttons blinking under a resting pointer, clicks lost).
@@ -195,7 +195,7 @@ export function createBand(ctx) {
    */
   function markBtn(s, busy) {
     if (!ctx.markApplied || s.task) return null;
-    return button({ label: marking.has(s.id) ? "Marking…" : "Mark as applied", variant: "outline", size: "sm", class: "agb-mark", key: "mark", title: "Its changes are in your folder already: they stop waiting, and nothing is written. You can undo it.", disabled: busy, onClick: () => void doMark(s) });
+    return button({ label: marking.has(s.id) ? "Marking…" : "Mark as applied", variant: "outline", size: "sm", class: "agb-mark", key: "mark", title: "Its changes are in your folder already: they stop waiting, and nothing is written. You can undo it.", disabled: busy, writes: true, onClick: () => void doMark(s) });
   }
 
   /**
@@ -262,8 +262,8 @@ export function createBand(ctx) {
     const clean = /** @type {import("../lib/apply-words.js").Came[]} */ (got?.came || []);
     const busy = applying.has(s.id) || rebasing.has(s.id) || marking.has(s.id);
     const model = s.model ? ctx.modelName(s.model) : "";
-    const rebaseBtn = ctx.rebase ? button({ label: rebasing.has(s.id) ? "Sending it back…" : "Send back to rebase", size: "sm", class: "agb-rebase", key: "rebase", disabled: busy, onClick: () => void doRebase(s) }) : null;
-    const applyBtn = button({ label: applying.has(s.id) ? "Applying…" : "Apply with my choices", variant: "outline", size: "sm", class: "agb-apply", key: "apply", disabled: busy || !all || !chosen?.got || !!chosen.got.error || !!chosen.got.conflicts?.length, onClick: () => void doApply(s, picked) });
+    const rebaseBtn = ctx.rebase ? button({ label: rebasing.has(s.id) ? "Sending it back…" : "Send back to rebase", size: "sm", class: "agb-rebase", key: "rebase", disabled: busy, writes: true, onClick: () => void doRebase(s) }) : null;
+    const applyBtn = button({ label: applying.has(s.id) ? "Applying…" : "Apply with my choices", variant: "outline", size: "sm", class: "agb-apply", key: "apply", disabled: busy || !all || !chosen?.got || !!chosen.got.error || !!chosen.got.conflicts?.length, writes: true, onClick: () => void doApply(s, picked) });
     const chosenWords = !all ? "Choose for each file to apply with your choices." : !chosen?.got ? "Checking what your choices would do…" : chosen.got.error ? `Your choices can't be checked now: ${chosen.got.error}` : effectLine({ folder, came: chosen.got.came || [], conflicts: chosen.got.conflicts || [] });
     const said = [rebaseSaid.get(s.id), markSaid.get(s.id)].filter(Boolean);
     return h("div", { class: "agb-apply-box is-stuck", "data-key": "apply" },

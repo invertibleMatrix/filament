@@ -26,17 +26,14 @@ function painter(/** @type {Map<string, any>} */ chats, /** @type {{ currentId: 
   const waits = [];
   /** How many threads the line after it said the chat waits on (lib/thread-letters.js). @type {number[]} */
   const threads = [];
-  /** What the page is: a view-only device's (`viewOnlyPage`), one that follows the open chat another writes (`readOnlyNow`). */
-  const page = { viewOnly: false, follows: false };
   const paint = new Function(
-    "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "viewOnlyPage", "readOnlyNow",
+    "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting",
     `${body}\nreturn paintStatus;`,
   )(
     (/** @type {string | null} */ id) => (id ? chats.get(id) || null : null), state, () => ({ plan: [] }), () => null, () => "",
     { rows: () => [], queued: () => 0 }, turnNow, sink, sink, () => "", { waitingOn: (/** @type {any} */ w) => waits.push(w), threadsWaiting: (/** @type {number} */ n) => threads.push(n) }, waitingOn, () => {}, history.unsent, threadsWaiting,
-    () => page.viewOnly, () => page.follows,
   );
-  return { paint, painted, state, waits, threads, page };
+  return { paint, painted, state, waits, threads };
 }
 
 /** A chat whose page-run turn is at its 42nd step. @type {any} */
@@ -97,21 +94,15 @@ test("with no chat open, the status paints empty", () => {
   assert.deepEqual(painted.map((m) => m.turn), [null, null]);
 });
 
-// (fails before: yes — the status was never handed Filament's try again at the chat's failed turn, nor whether this
-// window may stop the chat)
-test("Filament's try again at the open chat's failed turn: the status is handed it, and whether this window only follows the chat — a view-only device's page, one another writes", () => {
-  const { paint, painted, state, page } = painter(new Map([[fork.id, fork]]), { currentId: fork.id });
+// (fails before: yes — the status was never handed Filament's try again at the chat's failed turn; and after 679eed929
+// it was handed whether a window followed the chat, to hide Don't try again where a press would take the chat over)
+test("Filament's try again at the open chat's failed turn: the status is handed it, and nothing of who writes the chat — a view-only device's page hides its press by the page's class", () => {
+  const { paint, painted, state } = painter(new Map([[fork.id, fork]]), { currentId: fork.id });
   const at = Date.now() + 60_000;
   state.wakesAgain.set("s-fork", { at });
   paint(fork);
-  assert.deepEqual(painted.map((m) => [m.wakeAgain, m.followsOnly]), [[{ at }, false], [{ at }, false]], "the panel and the capsule both");
-  page.follows = true;
-  paint(fork);
-  assert.equal(painted.at(-1).followsOnly, true, "another window writes the chat");
-  page.follows = false;
-  page.viewOnly = true;
-  paint(fork);
-  assert.equal(painted.at(-1).followsOnly, true, "a view-only device's page");
+  assert.deepEqual(painted.map((m) => m.wakeAgain), [{ at }, { at }], "the panel and the capsule both");
+  assert.deepEqual(painted.map((m) => Object.keys(m).filter((k) => /follow|viewOnly|readOnly/i.test(k))), [[], []], "no window's say in what it draws");
   state.wakesAgain.delete("s-fork");
   paint(fork);
   assert.equal(painted.at(-1).wakeAgain, null, "its wait over: none");

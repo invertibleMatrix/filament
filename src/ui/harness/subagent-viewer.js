@@ -704,7 +704,7 @@ function exchangeView(ex, index, o) {
       }
       return;
     }
-    const send = button({ label: "Send to main agent", variant: "outline", size: "sm", title: "Hand this answer to the session's main agent: now, or with your next message", onClick: () => openSend(send) });
+    const send = button({ label: "Send to main agent", variant: "outline", size: "sm", title: "Hand this answer to the session's main agent: now, or with your next message", writes: true, onClick: () => openSend(send) });
     send.setAttribute("aria-haspopup", "menu");
     send.append(h("span", { class: "sav-caret", html: ICONS.chevronDown }));
     send.toggleAttribute("disabled", passing);
@@ -800,12 +800,12 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   const pill = h("span", { class: "sav-status" });
   /** Its context's gauge while it runs (`paintContext`). */
   const ctx = h("span", { class: "sav-ctx hidden" });
-  const stopBtn = button({ label: "Stop", variant: "outline", size: "sm", title: "Stop it now — what it finished is kept as its report", onClick: () => stop() });
+  const stopBtn = button({ label: "Stop", variant: "outline", size: "sm", title: "Stop it now — what it finished is kept as its report", writes: true, onClick: () => stop() });
   // Run in background (BUG-12's Detach, renamed on the owner's word of 10-27): the main agent waits on a foreground
   // sub-agent; these free it while the sub-agent runs on. The two labels say who gets the report — the whole difference
   // between them (the UI/UX review, 2026-09-30).
-  const detachBtn = button({ label: "Run in background — auto-report", variant: "outline", size: "sm", title: "Free the main agent now. This agent keeps running in the background; when it finishes, its report reaches the main agent automatically.", onClick: () => detach(true) });
-  const takeBtn = button({ label: "Run in background — report to me", variant: "outline", size: "sm", title: "Free the main agent now. This agent keeps running in the background; its report comes to you instead, and you can send it on to the main agent later.", onClick: () => detach(false) });
+  const detachBtn = button({ label: "Run in background — auto-report", variant: "outline", size: "sm", title: "Free the main agent now. This agent keeps running in the background; when it finishes, its report reaches the main agent automatically.", writes: true, onClick: () => detach(true) });
+  const takeBtn = button({ label: "Run in background — report to me", variant: "outline", size: "sm", title: "Free the main agent now. This agent keeps running in the background; its report comes to you instead, and you can send it on to the main agent later.", writes: true, onClick: () => detach(false) });
   // One on another machine: its chat there, opened as that machine's own page (s2e). What the person sends there is a
   // turn of that chat's as any other: while it runs, a message from here is refused there as busy.
   const thereBtn = button({ label: "Open there", variant: "outline", size: "sm", class: "hidden", onClick: () => openThere() });
@@ -855,7 +855,8 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   const askEl = h("div", { class: "sav-asks hidden" });
   /** The call it shows: drawn again only when another waits, so a Deny's half-typed why survives the clock's ticks. */
   let askShown = "";
-  const box = h("div", { class: "sav-foot" }, input, send);
+  // Its follow-up goes to the thread: a view-only device's page has no box for it (harness.css `data-writes`).
+  const box = h("div", { class: "sav-foot", "data-writes": "" }, input, send);
   const foot = h("div", { class: "sav-foot-box" }, askEl, heldEl, whyEl, box);
   /** What the two say now: drawn again only when it moves, so a button in them keeps the focus through the clock's ticks. */
   let heldKey = "";
@@ -1303,7 +1304,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     if (!w.pending) {
       const last = w.lastApplied || null;
       // A mark as applied can be undone while nothing of its work came since: its changes then wait for Apply again.
-      const undo = last?.undo ? [h("div", { class: "sav-work-actions", "data-key": "acts" }, keyed(button({ label: marking ? "Undoing…" : "Undo", variant: "ghost", size: "sm", title: "Its changes wait for your Apply again", disabled: marking, onClick: () => unmarkWork() }), "undo"))] : [];
+      const undo = last?.undo ? [h("div", { class: "sav-work-actions", "data-key": "acts" }, keyed(button({ label: marking ? "Undoing…" : "Undo", variant: "ghost", size: "sm", title: "Its changes wait for your Apply again", disabled: marking, writes: true, onClick: () => unmarkWork() }), "undo"))] : [];
       return void draw([label,
         note(last ? resultLine({ at: last.at, by: last.by, reason: last.reason || null, files: last.files, came: last.came || null, hand: !!last.hand }, clockOf) : w.applied ? "Its changes were applied to the session's folder." : nothingWords({ there: !!w.there, machine: sa.machine?.name || null, left: w.left || null })),
         ...stayed, ...undo, ...said]);
@@ -1333,11 +1334,11 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     const conflicts = fresh ? got.conflicts || [] : refused?.conflicts?.length ? refused.conflicts : got?.conflicts || [];
     const effect = refused && !fresh && !refused.conflicts?.length ? refused.error : !got ? "Checking what Apply would do…" : got.error ? `Apply can't be checked now: ${got.error}` : effectLine({ folder: got.repo || got.folder || "your folder", came: got.came || [], conflicts, pressed: !!refused && !fresh });
     const showDiff = keyed(button({ label: diffBox ? "Hide the diff" : "Show the diff", variant: "ghost", size: "sm", onClick: () => toggleDiff() }), "diff");
-    const apply = keyed(button({ label: applying ? "Applying…" : `Apply ${w.pending} file${w.pending === 1 ? "" : "s"}`, size: "sm", onClick: () => applyWork() }), "apply");
+    const apply = keyed(button({ label: applying ? "Applying…" : `Apply ${w.pending} file${w.pending === 1 ? "" : "s"}`, size: "sm", writes: true, onClick: () => applyWork() }), "apply");
     apply.toggleAttribute("disabled", applying || marking || conflicts.length > 0 || !got || !!got.error);
     // Mark as applied (10-29): its change reached the folder some other way. None for a graph task's sub-agent: its task
     // reads an apply as its change merged, before a restart or after, and Apply tells it so.
-    const mark = sa.task ? null : keyed(button({ label: marking ? "Marking…" : "Mark as applied", variant: "ghost", size: "sm", title: "Its changes are in your folder already: they stop waiting, and nothing is written. You can undo it.", disabled: applying || marking, onClick: () => markWork() }), "mark");
+    const mark = sa.task ? null : keyed(button({ label: marking ? "Marking…" : "Mark as applied", variant: "ghost", size: "sm", title: "Its changes are in your folder already: they stop waiting, and nothing is written. You can undo it.", disabled: applying || marking, writes: true, onClick: () => markWork() }), "mark");
     const how = h("button", { class: "sav-how-btn", type: "button", "data-key": "how", "aria-expanded": String(howOpen), onclick: () => { howOpen = !howOpen; paintWork(); } }, "How Apply works");
     workBox.classList.toggle("is-stuck", conflicts.length > 0);
     draw([

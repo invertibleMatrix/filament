@@ -33,7 +33,7 @@ export function createChargeBand(io, o = {}) {
   let wait = null;
   /** The team whose face the band wears: drawn again only when another leads. */
   let faceOf = "";
-  const back = mk("button", { class: "inst-btn ich-back", type: "button", onclick: () => { if (!wait) io.back(); } }, glyph("arrowLeft", "inst-ic"), "Back to your agent");
+  const back = mk("button", { class: "inst-btn ich-back", type: "button", "data-writes": "", onclick: () => { if (!wait) io.back(); } }, glyph("arrowLeft", "inst-ic"), "Back to your agent");
   const el = mk("div", { class: "ich-band hidden", role: "region", "aria-label": "Who runs this chat" }, face, words, mk("span", { class: "ich-sp" }), back);
   return {
     el,

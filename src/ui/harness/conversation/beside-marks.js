@@ -143,7 +143,7 @@ function firedParts(r, view) {
       ...askParts(r.ask, view),
       h("div", { class: "bes-mark-facts" }, badgeOf(r), stateLine(r) ? ` ${stateLine(r)}` : ""),
       acts.switches && besideActions.set
-        ? h("div", { class: "bes-mark-switches" }, sw("notify", r.notify), r.checked ? null : sw("verify", r.verify))
+        ? h("div", { class: "bes-mark-switches", "data-writes": "" }, sw("notify", r.notify), r.checked ? null : sw("verify", r.verify))
         : null),
     openButton(r.id),
   ];
@@ -155,7 +155,8 @@ function resultParts(r, view) {
   const acts = cardActions(r, teamsOn(state.config));
   const f = r.findings || null;
   const more = moreWords(f);
-  const button = (/** @type {string} */ label, /** @type {string} */ title, /** @type {() => void} */ fn) => h("button", { class: "sub-mark-send", type: "button", title, onclick: fn }, label);
+  // `writes`: its press acts on the chat, which a view-only device's page offers none of (harness.css `data-writes`).
+  const button = (/** @type {string} */ label, /** @type {string} */ title, /** @type {() => void} */ fn, writes = false) => h("button", { class: "sub-mark-send", type: "button", ...(writes ? { "data-writes": "" } : {}), title, onclick: fn }, label);
   const head = h("div", { class: "bes-mark-head" }, h("strong", {}, `${possessive(r.team.name)} result`), ...findingChips(f).map((c) => h("span", { class: `trp-chip t-${c.tone}` }, c.words)), onlyYours());
   // Folded: its head line alone — whose result, its counts, and whether your agent saw it.
   if (view.folded) return [glyph("check", "bes-mark-ic is-done"), h("div", { class: "bes-mark-main" }, head), h("span", { class: `bes-mark-sent is-folded${seenTone(r)}` }, seenWords(r, { send: false }))];
@@ -174,8 +175,8 @@ function resultParts(r, view) {
             more ? h("span", { class: "bes-note" }, more) : null)
         : h("div", { class: "bes-mark-result" }, r.result.text),
       h("div", { class: "bes-mark-acts" },
-        acts.notify && besideActions.notify ? button("Send to your agent…", "Its result in your message box, as an attachment: add your words, and Send sends it", () => besideActions.notify?.(r.id)) : null,
-        acts.verify && besideActions.verify ? button("Verify, then send…", "Open BugHunters' Brief, filled with its result as the claims to check: Send starts it, and its check goes to your agent when it ends", () => besideActions.verify?.(r.id)) : null,
+        acts.notify && besideActions.notify ? button("Send to your agent…", "Its result in your message box, as an attachment: add your words, and Send sends it", () => besideActions.notify?.(r.id), true) : null,
+        acts.verify && besideActions.verify ? button("Verify, then send…", "Open BugHunters' Brief, filled with its result as the claims to check: Send starts it, and its check goes to your agent when it ends", () => besideActions.verify?.(r.id), true) : null,
         besideActions.open ? button("Ask its lead", "Its conversation: ask its lead about what it found", () => besideActions.open?.(r.id)) : null,
         besideActions.openResult ? button("Open beside", "Its result whole, ranked, in a tile beside the chat", () => besideActions.openResult?.(r.id)) : null,
         h("span", { class: `bes-mark-sent${seenTone(r)}` }, seenWords(r, { send: acts.notify && !!besideActions.notify })))),

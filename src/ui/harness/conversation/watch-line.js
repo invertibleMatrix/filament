@@ -62,7 +62,7 @@ export function createWatchLine({ onPress }) {
   const name = h("span", { class: "watch-line-name" });
   const what = h("span", { class: "watch-line-what" });
   const words = h("span", { class: "watch-line-words" }, lead, name, what);
-  const go = h("button", { class: "watch-line-go", type: "button", onclick: () => { if (shown) onPress(shown); } });
+  const go = h("button", { class: "watch-line-go", type: "button", "data-writes": "", onclick: () => { if (shown) onPress(shown); } });
   const el = h("div", { class: "watch-line hidden", role: "status" }, h("span", { class: "watch-line-icon", html: ICONS.eye, "aria-hidden": "true" }), words, go);
   /** What it says, as last painted: painted again only when that moves. */
   let said = "";

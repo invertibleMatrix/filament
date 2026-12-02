@@ -971,7 +971,7 @@ function backgroundButton(runId, callId) {
   const key = `${runId}\n${callId}`;
   const busy = sending.has(key);
   return h("button", {
-    class: "tool-bg", type: "button",
+    class: "tool-bg", type: "button", "data-writes": "",
     title: "Send it to the background: it keeps running, the agent has its answer now and goes on, and it is told when the command ends",
     ...(busy ? { disabled: "" } : {}),
     onclick: (/** @type {Event} */ e) => {

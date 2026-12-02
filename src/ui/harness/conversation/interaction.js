@@ -277,8 +277,8 @@ export function errorBanner(message, cb = {}) {
     kept.going = went instanceof Promise ? went : true;
     follow(went);
   };
-  const retry = cb.onRetry ? h("button", { class: "ghost sm f-retry", type: "button", onclick: once(cb.onRetry) }, "Retry") : null;
-  const signIn = cb.onSignIn ? h("button", { class: "primary sm f-sign-in", type: "button", title: "Sign the agent in, then send the turn again", onclick: () => cb.onSignIn?.(once(cb.onRetry)) }, "Sign in") : null;
+  const retry = cb.onRetry ? h("button", { class: "ghost sm f-retry", type: "button", "data-writes": "", onclick: once(cb.onRetry) }, "Retry") : null;
+  const signIn = cb.onSignIn ? h("button", { class: "primary sm f-sign-in", type: "button", "data-writes": "", title: "Sign the agent in, then send the turn again", onclick: () => cb.onSignIn?.(once(cb.onRetry)) }, "Sign in") : null;
   for (const b of [retry, signIn]) if (b) senders.push(/** @type {HTMLButtonElement} */ (b));
   // A resend this banner's turn sent already, or still on its way: spent here too.
   if (kept.going) {

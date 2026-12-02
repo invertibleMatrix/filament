@@ -113,11 +113,13 @@ export function createFlowCards(io, o = {}) {
   /** @param {string} name @param {string} [cls] */
   const glyph = (name, cls = "inst-ic") => mk("span", { class: cls, "aria-hidden": "true", html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" });
   /**
-   * A button: its words, its tip, its press. @param {string} label @param {string} title @param {() => void} fn
-   * @param {{ primary?: boolean, icon?: string, quiet?: boolean, disabled?: boolean }} [p]
+   * A button: its words, its tip, its press. Each acts on the flow, which a view-only device's page offers none of
+   * (harness.css `data-writes`), but one that only opens what is there (`reads`).
+   * @param {string} label @param {string} title @param {() => void} fn
+   * @param {{ primary?: boolean, icon?: string, quiet?: boolean, disabled?: boolean, reads?: boolean }} [p]
    */
   const button = (label, title, fn, p = {}) =>
-    mk("button", { class: `inst-btn${p.primary ? " is-primary" : ""}${p.quiet ? " is-quiet" : ""}`, type: "button", title, onclick: () => { if (!p.disabled) fn(); }, ...(p.disabled ? { disabled: "", "aria-disabled": "true" } : {}) },
+    mk("button", { class: `inst-btn${p.primary ? " is-primary" : ""}${p.quiet ? " is-quiet" : ""}`, type: "button", ...(p.reads ? {} : { "data-writes": "" }), title, onclick: () => { if (!p.disabled) fn(); }, ...(p.disabled ? { disabled: "", "aria-disabled": "true" } : {}) },
       p.icon ? glyph(p.icon) : null, label);
   /** A link-styled press. @param {string} label @param {string} title @param {() => void} fn */
   const link = (label, title, fn) => mk("button", { class: "br-link", type: "button", title, onclick: fn }, label, glyph("chevronRight", "br-link-ic"));
@@ -368,7 +370,7 @@ export function createFlowCards(io, o = {}) {
       ...reads.map((x) => x.result?.text
         ? mk("details", { class: "fl-read" }, mk("summary", {}, `Read ${x.name}'s ${x.gate ? "verdict and answer" : x.kind === "team" ? "reply" : "answer"}`), mk("div", { class: "fl-ans" }, x.result.text))
         : mk("p", { class: "fl-q" }, `${x.name}: ${x.state === "skipped" ? "skipped, it handed on nothing" : "no answer"}`)),
-      mk("label", { class: "fl-field" }, mk("span", { class: "fl-field-l" }, "Your line: it goes on with the flow, or with what you send back"), fx.line),
+      mk("label", { class: "fl-field", "data-writes": "" }, mk("span", { class: "fl-field-l" }, "Your line: it goes on with the flow, or with what you send back"), fx.line),
       mk("div", { class: "fl-foot" },
         button("Go on", "The next step starts, handed your line", () => void io.press((r) => r.decide(f.id, { action: "on", box: b.id, line: line() })).then((out) => { if (out) sent(); }), { primary: true, icon: "play" }),
         ...offers.map((x) => button(x.label, x.title, () => void io.press((r) => r.decide(f.id, { action: "back", box: b.id, to: x.id, line: line() })).then((out) => { if (out) sent(); }), { icon: "rotateCcw" })),
@@ -412,7 +414,7 @@ export function createFlowCards(io, o = {}) {
       b.error ? mk("p", { class: "fl-gate-why" }, b.error[0].toUpperCase() + b.error.slice(1)) : null,
       b.result?.text ? mk("div", { class: "fl-ans is-short" }, b.result.text) : null,
       mk("div", { class: "fl-foot" },
-        b.run?.team ? button("Open its chat to answer", "Answer in its chat: its next reply is handed on", () => io.openTeam(String(b.run?.team)), { primary: true }) : null,
+        b.run?.team ? button("Open its chat to answer", "Answer in its chat: its next reply is handed on", () => io.openTeam(String(b.run?.team)), { primary: true, reads: true }) : null,
         b.kind === "team" && b.result ? button("Hand on anyway", "Its reply goes on as its result, question and all", () => act(f, b.id, "hand-on")) : null));
 
   /** What the flow waits for now, as a card of its own: a restart's, a gate's, a held box's, your review, a box that asks. @param {Flow} f @param {"pane" | "dock"} where */
@@ -453,7 +455,7 @@ export function createFlowCards(io, o = {}) {
     /** @param {string} icon @param {string} title @param {any} next */
     const act = (icon, title, next) =>
       mk("button", { class: "fl-box-act", type: "button", title, "aria-label": title, onclick: () => { if (next) void io.press((r) => r.edit(f.id, { steps: next })); }, ...(next ? {} : { disabled: "", "aria-disabled": "true" }) }, glyph(icon));
-    return mk("span", { class: "fl-box-acts" },
+    return mk("span", { class: "fl-box-acts", "data-writes": "" },
       act("arrowUp", up ? `Move ${b.name} up: ${step === 0 ? "a step of its own before the first" : `into step ${step}`}` : `${b.name} is alone in the first step`, up),
       act("arrowDown", down ? `Move ${b.name} down: ${step === last ? "a step of its own after the last" : `into step ${step + 2}`}` : `${b.name} is alone in the last step`, down),
       act("trash2", `Remove ${b.name}: a box that needed it needs what it needed`, withoutBox(/** @type {any} */ (stepsBody(f)), step, index)));
@@ -524,9 +526,9 @@ export function createFlowCards(io, o = {}) {
         return mk("div", { class: `fl-step${done ? " is-done" : ""}${!draft && i === at && !ended(f) ? " is-now" : ""}`, "data-step": String(i) },
           mk("div", { class: "fl-rail" }, mk("span", { class: `fl-num${gate ? " is-gate" : ""}`, title: gate ? "A gate: the steps after it wait for its verdict" : `Step ${i + 1}` }, gate ? glyph("shieldAlert") : String(i + 1))),
           mk("div", { class: "fl-boxes" }, ...kids([st.why ? mk("div", { class: "fl-why", title: "Why this step is where it is" }, st.why) : null]), ...st.boxes.map((b) => boxEl(f, b, i, s, where)),
-            ...kids([open && io.editBox ? mk("button", { class: "fl-add", type: "button", title: "Another box in this step: it runs beside the others", onclick: () => io.editBox?.(f, i, null) }, glyph("plus"), "Add a box") : null])));
+            ...kids([open && io.editBox ? mk("button", { class: "fl-add", type: "button", "data-writes": "", title: "Another box in this step: it runs beside the others", onclick: () => io.editBox?.(f, i, null) }, glyph("plus"), "Add a box") : null])));
       }),
-      ...kids([adds && io.editBox ? mk("button", { class: "fl-add is-step", type: "button", title: "A step after the last: it starts once every box above it is done", onclick: () => io.editBox?.(f, f.steps.length, null) }, glyph("plus"), "Add a step") : null]));
+      ...kids([adds && io.editBox ? mk("button", { class: "fl-add is-step", type: "button", "data-writes": "", title: "A step after the last: it starts once every box above it is done", onclick: () => io.editBox?.(f, f.steps.length, null) }, glyph("plus"), "Add a step") : null]));
   };
 
   /**
@@ -580,7 +582,7 @@ export function createFlowCards(io, o = {}) {
       b.past.length ? mk("details", { class: "fl-read" }, mk("summary", {}, `Its earlier answers: ${b.past.length}`),
         ...b.past.map((p) => mk("div", { class: "fl-past" }, mk("b", {}, p.verdict?.go ? "Verdict: go" : p.verdict ? `Verdict: not yet${p.verdict.why ? ` — ${p.verdict.why}` : ""}` : "No verdict"), mk("div", { class: "fl-ans is-short" }, p.text)))) : null,
       mk("div", { class: "fl-foot" }, ...kids([
-        b.run?.sub ? button("Open its thread", "Its whole exchange, on the Agents tab", () => io.openThread(String(b.run?.sub))) : null,
+        b.run?.sub ? button("Open its thread", "Its whole exchange, on the Agents tab", () => io.openThread(String(b.run?.sub)), { reads: true }) : null,
         b.run?.team ? button(b.state === "asking" ? "Open its chat to answer" : "Open its chat", "Its team chat: its lead, its workers, its questions", () => io.openTeam(String(b.run?.team)), { primary: b.state === "asking" }) : null,
         open && b.kind === "team" && b.state === "asking" && b.result ? button("Hand on anyway", "Its reply goes on as its result, question and all", () => act(f, b.id, "hand-on")) : null,
         open && b.kind === "team" && b.state === "done" && !nextStarted && f.state !== "holds" ? button("Hand on its newest reply", "What its lead said last in its chat becomes its result, before the next step starts", () => act(f, b.id, "take")) : null,
@@ -624,7 +626,8 @@ export function createFlowCards(io, o = {}) {
   /** A draft's foot: Tell my agent when done, Discard, Save as a flow…, Edit…, Start. @param {Flow} f @param {CardState} s */
   const draftFoot = (f, s) => {
     const held = startHeld(f);
-    return mk("div", { class: "fl-foot" },
+    // Every part of it changes the draft, or starts it: a view-only device's page has none (harness.css `data-writes`).
+    return mk("div", { class: "fl-foot", "data-writes": "" },
       toggle(mk, f.tell, TELL_WORDS.label, () => void io.press((r) => r.edit(f.id, { tell: !f.tell }))),
       mk("span", { class: "fl-sw-l", title: TELL_WORDS.title }, TELL_WORDS.label),
       mk("span", { class: "th-sp" }),
@@ -782,8 +785,9 @@ export function createFlowPane(io, cards, o = {}) {
   const glyph = (name, cls = "inst-ic") => mk("span", { class: cls, "aria-hidden": "true", html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" });
   const el = mk("section", { class: "tv-section fl-pane", "aria-label": "A flow beside this chat" });
   const goal = mk("textarea", { class: "fl-input fl-goal-input", rows: "3", maxlength: "8000", placeholder: "What the flow is for: these words head every box's ask", "aria-label": "What the flow is for", oninput: () => paintHome() });
-  // The field and its label, built once: a draw keeps them as they stand, the words typed and the keyboard in them.
-  const goalField = mk("label", { class: "fl-field", "data-key": "goal" }, mk("span", { class: "fl-field-l" }, "What is it for"), goal);
+  // The field and its label, built once: a draw keeps them as they stand, the words typed and the keyboard in them. It,
+  // where a flow starts from and New flow make one: a view-only device's page has none of them (harness.css `data-writes`).
+  const goalField = mk("label", { class: "fl-field", "data-key": "goal", "data-writes": "" }, mk("span", { class: "fl-field-l" }, "What is it for"), goal);
   /** The start the new flow is drawn from: "" for none, else a saved flow's key. */
   let from = "";
   let making = false;
@@ -826,12 +830,12 @@ export function createFlowPane(io, cards, o = {}) {
         mk("div", { class: "fl-ht" }, mk("h3", { class: "tv-h is-big" }, "Flows"),
           mk("p", { class: "bes-line" }, `${teams ? "Your agents and teams" : "Your agents"} in steps beside this chat. A step's boxes run side by side; each box is handed your words and the results of the boxes it needs; a gate, or your own review, holds the steps after it for your word. Nothing runs until you press Start. Or type /flow and your words in the message box: your agent designs it for you.`))),
       goalField,
-      mk("div", { class: "fl-d-sect", "data-key": "from" }, "Start from"),
-      mk("div", { class: "fl-froms", role: "radiogroup", "aria-label": "Start from", "data-key": "froms" },
+      mk("div", { class: "fl-d-sect", "data-key": "from", "data-writes": "" }, "Start from"),
+      mk("div", { class: "fl-froms", role: "radiogroup", "aria-label": "Start from", "data-key": "froms", "data-writes": "" },
         row("", "Nothing", "add each step and box yourself"),
         ...(saved || []).map((s) => row(s.key, s.name, savedLine(s, nameOf), s.shipped ? mk("span", { class: "fl-tag" }, "Filament's") : mk("button", { class: "br-link", type: "button", title: "Forget this saved flow", "data-key": "forget", onclick: (/** @type {any} */ e) => { e?.stopPropagation?.(); void io.press((r) => r.forget(s.key)).then(() => io.loadSaved?.()); } }, "Forget")))),
       saved == null ? mk("p", { class: "fl-note", "data-key": "note" }, "Reading your saved flows…") : null,
-      mk("div", { class: "fl-foot", "data-key": "foot" }, mk("span", { class: "th-sp" }),
+      mk("div", { class: "fl-foot", "data-key": "foot", "data-writes": "" }, mk("span", { class: "th-sp" }),
         mk("button", { class: "inst-btn is-primary", type: "button", "data-key": "new", title: words ? "A draft with these steps: change any box, then Start — nothing runs before" : "Say what the flow is for first", onclick: () => void make(), ...(!words || making ? { disabled: "", "aria-disabled": "true" } : {}) }, glyph("plus"), making ? "Drawing…" : "New flow")),
     ]));
   }

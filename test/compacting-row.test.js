@@ -214,7 +214,7 @@ describe("the finished compaction's row", () => {
     assert.equal(undoWords({ method: "own", detail: { forked: true } }), "Take this compaction back: the agent's session from before it comes back (it was forked first)");
     assert.equal(undoWords({ method: "own", detail: {} }), "Take this compaction back: the agent starts a fresh session from Filament's copy of the chat (its own session was not forked first)");
     const t = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
-    assert.match(t, /class: "boundary-toggle is-undo", type: "button", title: undoWords\(b\), onclick:/);
+    assert.match(t, /class: "boundary-toggle is-undo", type: "button", "data-writes": "", title: undoWords\(b\), onclick:/);
   });
 
   test("its summary opens under words that say what opens", () => {

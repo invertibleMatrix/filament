@@ -50,7 +50,7 @@ export function createWatchAll(io, o = {}) {
       ? mk("span", { class: "sw-state is-asks" }, "waits for you · ", took)
       : mk("span", { class: "sw-state" }, mk("span", { class: "sw-spin", "aria-hidden": "true", html: ICONS.loader }), took);
     const stop = !isGuest(r) && io.stop
-      ? mk("button", { class: "sw-stop", type: "button", title: "Stop it now; what it finished is kept as its report", onclick: () => io.stop?.(id) }, "Stop")
+      ? mk("button", { class: "sw-stop", type: "button", "data-writes": "", title: "Stop it now; what it finished is kept as its report", onclick: () => io.stop?.(id) }, "Stop")
       : null;
     const head = mk("div", { class: "sw-head" },
       glyph(rowIcon(r), `sw-av${isGuest(r) ? " is-own" : ""}`),

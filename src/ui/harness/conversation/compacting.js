@@ -68,7 +68,7 @@ export function compactingRow({ h = pageH, bar = false } = {}) {
   let stopIt = null;
   const words = h("span", { class: "compacting-words" });
   const stop = h("button", {
-    class: "boundary-toggle compacting-stop hidden", type: "button",
+    class: "boundary-toggle compacting-stop hidden", type: "button", "data-writes": "",
     onclick: () => {
       if (stop.disabled || !stopIt) return;
       stop.disabled = true;

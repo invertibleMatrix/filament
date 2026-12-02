@@ -132,7 +132,8 @@ export function answerControls(mk, o) {
   // A question's: each choice answers it by its number, its words the choice's own; Other… opens the line for words.
   const picks = (choices || []).map((label, i) => btn(label, `Answer: ${label}`, () => void send(() => o.answer(o.id, { allow: false, words: label, choice: String(i + 1), ...ask }))));
   const otherBtn = choices && o.words !== false ? btn("Other…", "Answer in your own words", () => { denying = true; paint(); why.focus(); }) : null;
-  const el = mk("div", { class: choices ? "ask-acts is-question" : "ask-acts" });
+  // Every one answers the call: a view-only device's page has none, wherever they stand (harness.css `data-writes`).
+  const el = mk("div", { class: choices ? "ask-acts is-question" : "ask-acts", "data-writes": "" });
   function paint() {
     const off = busy || answered;
     for (const b of [denyBtn, alwaysBtn, allowBtn, cancelBtn, sendDeny, why, otherBtn, ...picks]) b?.toggleAttribute("disabled", off);

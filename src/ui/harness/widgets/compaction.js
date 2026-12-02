@@ -700,7 +700,7 @@ export function compactionParts(ctx, io = {}) {
     label: historyLabel(c),
     sub: `${ago(Number(c.at))}${compactionFacts(c)}`,
     trailing: c.undoable
-      ? m("button", { class: "inst-link inst-undo", type: "button", title: "Take this compaction back: the next request sees those turns as it did before", onclick: () => { ctx.undoCompaction(Number(c.id)); close(); } }, "Undo")
+      ? m("button", { class: "inst-link inst-undo", type: "button", "data-writes": "", title: "Take this compaction back: the next request sees those turns as it did before", onclick: () => { ctx.undoCompaction(Number(c.id)); close(); } }, "Undo")
       : null,
   })));
 

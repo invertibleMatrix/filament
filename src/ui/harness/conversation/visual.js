@@ -299,7 +299,7 @@ export function visualCard(at, hears) {
       ...(w && open
         ? [as
           ? { label: `Open ${as.title}`, desc: "The artifact kept from it, beside the chat", onClick: () => open(as.name) }
-          : { label: "Keep as artifact", desc: "A page of its own beside the chat, which agents can change", onClick: () => void keep(w) }]
+          : { label: "Keep as artifact", desc: "A page of its own beside the chat, which agents can change", writes: true, onClick: () => void keep(w) }]
         : []),
     ], { anchor: save, align: "end" });
   };

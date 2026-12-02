@@ -178,7 +178,7 @@ export function createTeamView(io, o = {}) {
   const pool = () => poolRows(settingsOf().flat?.["subagents.pool"]);
   /** Why a switch must wait now, else null (lib/team.js's switchWait). @type {string | null} */
   let wait = null;
-  const backBtn = mk("button", { class: "inst-btn", type: "button", onclick: () => { if (!wait) io.back(); } }, "Back to your agent");
+  const backBtn = mk("button", { class: "inst-btn", type: "button", "data-writes": "", onclick: () => { if (!wait) io.back(); } }, "Back to your agent");
   const ctl = (/** @type {string} */ label, /** @type {any} */ control) => mk("div", { class: "tv-ctl" }, mk("span", { class: "tv-ctl-label" }, label), control);
   const readsCtl = ctl("Reads along", reads.el);
   const paceCtl = ctl("Looks", paces.el);
@@ -352,7 +352,7 @@ export function createTeamView(io, o = {}) {
     const triesCount = mk("span", { class: "tv-h-fig" });
     const triesList = mk("div", { class: "ag-tries-list" });
     const open = mk("button", { class: "inst-link", type: "button", onclick: () => io.open(id) });
-    const stop = mk("button", { class: "ag-stop", type: "button", title: "Stop it now; what it finished is kept as its report", onclick: () => io.stop(id) }, glyph("square", "ag-stop-ic"), "Stop");
+    const stop = mk("button", { class: "ag-stop", type: "button", "data-writes": "", title: "Stop it now; what it finished is kept as its report", onclick: () => io.stop(id) }, glyph("square", "ag-stop-ic"), "Stop");
     // Your words to it now, past its lead (HarnessV4_Tasks decision 10): Send hands them to it at its next step, and its
     // lead is told. A send the host refuses keeps them in the box; the host says why.
     const tellIn = mk("textarea", { class: "ag-tell-in", rows: "2", "aria-label": `Your words for ${who.word} ${id}`, placeholder: `What ${who.word} should hear now. It reads this at its next step, and its lead is told` });
@@ -379,14 +379,16 @@ export function createTeamView(io, o = {}) {
       triesKey: "",
       open,
       stop,
-      acts: mk("div", { class: "tg-acts" }),
+      // Start fresh and Send back, its Message and its box: each writes, which a view-only device's page offers none of
+      // (harness.css `data-writes`).
+      acts: mk("div", { class: "tg-acts", "data-writes": "" }),
       actsKey: "",
       foot: mk("div", { class: "ag-foot" }),
       bar: mk("span", { class: "tg-node-bar ag-bar", "aria-hidden": "true" }, mk("span", { class: "tg-node-bar-fill" })),
       ask: null,
       askKey: "",
-      tell: mk("button", { class: "ag-msg", type: "button", "aria-expanded": "false", title: `Tell ${who.word} ${id} something now, past its lead: it reads it at its next step, and its lead is told what you said` }, glyph("messageSquare", "ag-msg-ic"), "Message"),
-      tellBox: mk("div", { class: "ag-tell", role: "group", "aria-label": `Tell ${who.word} ${id}` }, tellIn, mk("div", { class: "ag-tell-acts" }, tellCancel, tellSend)),
+      tell: mk("button", { class: "ag-msg", type: "button", "data-writes": "", "aria-expanded": "false", title: `Tell ${who.word} ${id} something now, past its lead: it reads it at its next step, and its lead is told what you said` }, glyph("messageSquare", "ag-msg-ic"), "Message"),
+      tellBox: mk("div", { class: "ag-tell", "data-writes": "", role: "group", "aria-label": `Tell ${who.word} ${id}` }, tellIn, mk("div", { class: "ag-tell-acts" }, tellCancel, tellSend)),
       tellIn,
       telling: false,
       again: () => {},

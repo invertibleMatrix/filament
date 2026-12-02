@@ -193,7 +193,7 @@ export function sideOfferRow(m, chainId) {
         room && !room.fits ? h("p", { class: "so-line is-warn" }, room.words) : null,
         st.said ? h("p", { class: "so-line is-warn" }, st.said) : null,
         clock,
-        h("div", { class: "so-acts" },
+        h("div", { class: "so-acts", "data-writes": "" },
           h("button", { class: "inst-btn is-primary", type: "button", ...(ready ? {} : { disabled: "" }), title: "Each task goes to a sub-agent of its own: your agent is told to leave them, and each result comes to it", onclick: () => void accept() }, st.busy ? "Starting…" : "Accept"),
           h("button", { class: "inst-btn", type: "button", ...(st.busy || !sideActions.ignore ? { disabled: "" } : {}), title: "Clears the card: these tasks stay your agent's, and it suggests them again only if you ask it to", onclick: () => void ignore() }, "Ignore"))),
     );

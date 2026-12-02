@@ -22,7 +22,8 @@ export function cardEl(card, cb = {}, io = {}) {
   const cmd = (/** @type {string} */ command) => () => cb.onCommand?.(String(command || ""));
   const actions = (list) =>
     Array.isArray(list) && list.length
-      ? mk("div", { class: "card-actions" }, ...list.map((a) => mk("button", { class: "ghost sm", type: "button", onclick: cmd(a.command) }, String(a.label || a.command))))
+      // Each sends its command as the chat's message: a view-only device's page offers none (harness.css `data-writes`).
+      ? mk("div", { class: "card-actions", "data-writes": "" }, ...list.map((a) => mk("button", { class: "ghost sm", type: "button", onclick: cmd(a.command) }, String(a.label || a.command))))
       : null;
   // What changed for the person, in the command's own words (core/cards.js `lead`): first on any kind, the card's rows
   // under it as the detail they are.
@@ -51,7 +52,7 @@ export function cardEl(card, cb = {}, io = {}) {
         mk("span", { class: "card-path" }, r.path),
         mk("span", { class: "card-value" }, String(r.valueText ?? String(r.value))),
         mk("span", { class: "card-sources muted" }, sourceWords(r.source, card.preset)),
-        r.source === "session" ? mk("button", { class: "ghost sm", type: "button", title: `/unset ${r.path}`, onclick: cmd(`/unset ${r.path}`) }, "Reset") : null));
+        r.source === "session" ? mk("button", { class: "ghost sm", type: "button", "data-writes": "", title: `/unset ${r.path}`, onclick: cmd(`/unset ${r.path}`) }, "Reset") : null));
     return mk("div", { class: "shim-card card-settings-list" },
       lead,
       mk("div", { class: "card-title" }, String(card.title || "Settings in force")),
@@ -154,7 +155,7 @@ export function memoryNoteEl(related, cb = {}, io = {}) {
         mk("span", { class: "card-path" }, name),
         s.date ? mk("span", { class: "memory-note-date" }, ` · ${s.date}`) : null,
         summary ? mk("div", { class: "memory-note-summary" }, String(summary)) : null),
-      mk("button", { class: "ghost sm", type: "button", title: `Puts @mem load ${s.id} at the top of your message: Send pastes this chat's turns in`, onclick: () => cb.addLine?.(`@mem load ${s.id}`) }, "Add to next message"));
+      mk("button", { class: "ghost sm", type: "button", "data-writes": "", title: `Puts @mem load ${s.id} at the top of your message: Send pastes this chat's turns in`, onclick: () => cb.addLine?.(`@mem load ${s.id}`) }, "Add to next message"));
   });
   if (!rows.length && !words) return mk("div", { class: "memory-note" }, mk("div", { class: "card-title" }, line));
   const note = mk("details", { class: "memory-note", ontoggle: (/** @type {any} */ e) => { if (e?.currentTarget?.open) readTold(toldWords.get(e.currentTarget)); } },

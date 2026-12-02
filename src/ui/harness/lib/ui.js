@@ -14,9 +14,10 @@ const ic = (name, cls = "") => (name ? h("span", { class: `${cls || "zc-ic"}`.tr
  * Button. variant: default | outline | secondary | ghost | destructive | warning | link.
  * size: default | xs | sm | lg | icon | icon-xs | icon-sm | icon-md | icon-lg (icon sizes stay square).
  * key: what it does among its siblings (`data-key`), so a draw in place never draws another button over it.
+ * writes: its press acts on what the server keeps, so a view-only device's page offers it not (`data-writes`).
  * @param {{ variant?: string, size?: string, icon?: keyof typeof ICONS, label?: string, title?: string, kbd?: string,
  *   disabled?: boolean, type?: string, class?: string, onClick?: (e: MouseEvent) => void, ariaExpanded?: boolean,
- *   key?: string }} o
+ *   key?: string, writes?: boolean }} o
  */
 export function button(o = {}) {
   const cls = ["zc-btn", `zc-btn-v-${o.variant || "default"}`, `zc-btn-s-${o.size || "default"}`, o.class || ""].join(" ").trim();
@@ -27,6 +28,7 @@ export function button(o = {}) {
     ...(o.disabled ? { disabled: "" } : {}),
     ...(o.ariaExpanded != null ? { "aria-expanded": o.ariaExpanded ? "true" : "false" } : {}),
     ...(o.key != null ? { "data-key": o.key } : {}),
+    ...(o.writes ? { "data-writes": "" } : {}),
     // Heard as `h`'s own, so a draw in place (`morph`) hands the button the newest draw's press.
     onclick: o.onClick,
   });
@@ -159,9 +161,18 @@ function positionOverlay(el, anchor, { side = "bottom", align = "start", offset 
 }
 
 /**
+ * Whether the page is a view-only device's, as app.js `paintViewOnly` paints it on the root: it offers no press that
+ * acts on what the server keeps — harness.css hides each element marked `data-writes`, and a menu or a key reads this.
+ * None where no page stands: a view drawn with an `h` of its own may run without one.
+ */
+export const pageViewOnly = () => globalThis.document?.documentElement?.classList.contains("view-only") === true;
+
+/**
  * Dropdown / context menu. Items: { type?: "item"|"label"|"separator"|"radio"|"check"|"switch", label, icon, tone, desc,
- * note, kbd, checked, disabled, inset, variant, onClick, submenu }. A switch is a setting that is on or off, its track on
- * the row's right (a check is one choice ticked among others). A `note` is a word at the row's end ("later"). Keyboard: ↑/↓ move, Enter activates, → opens a submenu,
+ * note, kbd, checked, disabled, inset, variant, writes, onClick, submenu }. A switch is a setting that is on or off, its
+ * track on the row's right (a check is one choice ticked among others). A `note` is a word at the row's end ("later").
+ * `writes`: the item acts on what the server keeps, so a view-only device's page lists it not (`pageViewOnly`).
+ * Keyboard: ↑/↓ move, Enter activates, → opens a submenu,
  * ← / Esc close. Closes on outside click and on activation. `width` is in px. `set` gives an open menu its items again,
  * drawn into the rows that stand — an item's `key` keeps its row, else the next row of its kind in order —, so a menu
  * that opens at once from what the page knows takes the server's word without a row made anew under the pointer.
@@ -251,11 +262,13 @@ export function menu(items, { anchor, align = "start", side = "bottom", width = 
       line = false;
       kids.push(kid);
     };
+    const viewOnly = pageViewOnly();
     for (const item of list) {
       if (!item || item.type === "separator") {
         line = true;
         continue;
       }
+      if (item.writes && viewOnly) continue;
       if (item.type === "label") {
         put(h("div", { class: "zc-menu-label" }, item.label));
         continue;

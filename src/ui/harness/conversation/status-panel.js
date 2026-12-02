@@ -21,6 +21,10 @@
 // on, and this is where it shows. The session's sub-agents stay listed after they end (the registry keeps them), so
 // the panel is where a finished one's conversation is opened again. A team's workers are the Team tab's: neither
 // lists them nor opens over the conversation as one starts (HarnessV3-Views V3).
+//
+// Each press of either that acts on the chat — a Stop, Run in background, Cancel, Don't try again, the goal's — carries
+// `data-writes`, which a view-only device's page hides (harness.css); a window that follows the chat has them all, its
+// press taking the chat over (lib/tab.js `takeNow`).
 import { h, morphChildren } from "../../lib/dom.js";
 import { prefs } from "../prefs.js";
 import { ICONS } from "../lib/icons.js";
@@ -67,15 +71,14 @@ export const floats = (mode) => mode === "auto" || mode === "expanded" || mode =
  *   coder?: { name: string, sentAt: number | null } | null,
  *   commands?: import("../lib/commands.js").CommandRow[], cwd?: string, nameOf?: (agent: string) => string,
  *   comeBack?: import("../lib/come-back.js").ComeBack | null, idleWake?: import("../lib/come-back.js").IdleWake | null,
- *   wakeAgain?: import("../lib/come-back.js").WakeAgain | null, followsOnly?: boolean }} StatusModel
+ *   wakeAgain?: import("../lib/come-back.js").WakeAgain | null }} StatusModel
  *   `turn`: what the chat's turn does now (lib/overview.js `turnNow`); `compacting`: the compaction running for it, as
  *   the server last said; `coder`: the coding agent that runs it, and when the running turn reached it; `commands`: the
  *   commands its agents run in the background (HarnessV4_Background_Plan E38), `cwd` the chat's folder and `nameOf` a
  *   sub-agent's name, for their rows; `comeBack`: the come-back its agent set, while it waits (the Designer's of 10-27);
  *   `idleWake`: Filament's check-in on its agent idle while its command runs (app/sessions/idle-wake.js, 11-08);
  *   `wakeAgain`: when Filament tries again a turn of its own in the chat that failed before its agent did anything
- *   (app/sessions/wake.js); `followsOnly`: this window only reads the chat — a view-only device's page, or one that
- *   follows it while another writes it —, so it says that try without Don't try again, and the come-back without Cancel
+ *   (app/sessions/wake.js).
  */
 
 /** A span of time in a capsule's few words: "45s", "17m", "1h 05m". @param {number} ms */
@@ -270,7 +273,7 @@ function commandsSection(cb, m) {
       h("div", { class: `sp-agent sp-sub tone-${statusTone("running")}` },
         h("span", { class: "sp-sub-dot" }),
         h("span", { class: "sp-agent-name sp-command-name" }, r.command),
-        cb.onStopCommand ? h("button", { class: "ghost sm", type: "button", "data-key": "stop", title: r.machine ? `Stop this command on ${r.machine}, with what it started there; its agent is told with its next turn` : "Stop this command, with what it started; its agent is told with its next turn", onclick: () => cb.onStopCommand?.(r.id, r.command) }, "Stop") : null),
+        cb.onStopCommand ? h("button", { class: "ghost sm", type: "button", "data-key": "stop", "data-writes": "", title: r.machine ? `Stop this command on ${r.machine}, with what it started there; its agent is told with its next turn` : "Stop this command, with what it started; its agent is told with its next turn", onclick: () => cb.onStopCommand?.(r.id, r.command) }, "Stop") : null),
       h("div", { class: "sp-task-meta" }, r.facts),
       h("div", { class: `sp-command-line${r.quiet ? " is-quiet" : ""}` }, r.line),
       r.logPath && cb.onCopyCommandOutput
@@ -326,36 +329,35 @@ function patchCommands(shown, fresh) {
 
 /**
  * The come-back the chat's agent set (the Designer's of 10-27): when, its note cut to the row's room — whole on hover —
- * with Cancel, one press and no question, its title saying what the press does, on a window that may act on the chat
- * (`followsOnly`, as Don't try again); under it how long until it.
- * @param {StatusIO} cb @param {import("../lib/come-back.js").ComeBack} c @param {boolean} followsOnly
+ * with Cancel, one press and no question, its title saying what the press does; under it how long until it.
+ * @param {StatusIO} cb @param {import("../lib/come-back.js").ComeBack} c
  */
-function comeBackSection(cb, c, followsOnly) {
+function comeBackSection(cb, c) {
   const r = comeBackRow(c, Date.now());
   return h("section", { class: "sp-section sp-comeback", "data-key": "comeback" },
     h("div", { class: "sp-section-head" }, "Comes back", h("span", { class: "sp-count" }, r.at)),
     h("div", { class: "sp-task" },
       h("div", { class: "sp-agent" },
         h("span", { class: "sp-agent-name sp-comeback-note", title: r.title }, r.note),
-        cb.onCancelComeBack && !followsOnly ? h("button", { class: "ghost sm", type: "button", title: cancelTitle(c), onclick: () => cb.onCancelComeBack?.() }, "Cancel") : null),
+        cb.onCancelComeBack ? h("button", { class: "ghost sm", type: "button", "data-writes": "", title: cancelTitle(c), onclick: () => cb.onCancelComeBack?.() }, "Cancel") : null),
       h("div", { class: "sp-task-meta sp-comeback-in" }, r.left)));
 }
 
 /**
  * Filament's try again at a turn of its own in the chat that failed before its agent did anything (app/sessions/wake.js
  * `ended`): when, in the rows' words; what goes with it and what carries it on hover; Don't try again — the chat's Stop,
- * which drops it, one press and no question, its title saying what the press does — where a come-back has its Cancel,
- * on a window that may stop the chat (`followsOnly`); under it how long until it.
- * @param {StatusIO} cb @param {import("../lib/come-back.js").WakeAgain} w @param {boolean} followsOnly
+ * which drops it, one press and no question, its title saying what the press does — where a come-back has its Cancel;
+ * under it how long until it.
+ * @param {StatusIO} cb @param {import("../lib/come-back.js").WakeAgain} w
  */
-function wakeAgainSection(cb, w, followsOnly) {
+function wakeAgainSection(cb, w) {
   const now = Date.now();
   return h("section", { class: "sp-section sp-wakeagain", "data-key": "wakeagain" },
     h("div", { class: "sp-section-head" }, "Tries again", h("span", { class: "sp-count" }, wakeAgainWhen(w, now))),
     h("div", { class: "sp-task" },
       h("div", { class: "sp-agent" },
         h("span", { class: "sp-agent-name sp-wakeagain-words", title: wakeAgainTitle(w, now) }, "Filament sends the failed turn again"),
-        cb.onDropWakeAgain && !followsOnly ? h("button", { class: "ghost sm", type: "button", "data-key": "drop", title: DROP_AGAIN_TITLE, onclick: () => cb.onDropWakeAgain?.() }, "Don't try again") : null),
+        cb.onDropWakeAgain ? h("button", { class: "ghost sm", type: "button", "data-key": "drop", "data-writes": "", title: DROP_AGAIN_TITLE, onclick: () => cb.onDropWakeAgain?.() }, "Don't try again") : null),
       h("div", { class: "sp-task-meta sp-wakeagain-in" }, wakeAgainLeft(w, now))));
 }
 
@@ -412,7 +414,8 @@ function goalSection(cb, goal) {
     h("div", { class: "sp-goal-text" }, goal.text || ""),
     // Its drive (core/goal-drive.js): its round, or why it halted, with what goes on from there.
     goal.drive?.words ? h("div", { class: "sp-spend", "data-key": "drive" }, goal.drive.words) : null,
-    h("div", { class: "sp-actions" },
+    // Each of them acts on the goal, at once or by the box's next message.
+    h("div", { class: "sp-actions", "data-writes": "" },
       goal.status === "proposed" ? h("button", { class: "primary sm", type: "button", "data-key": "accept", onclick: () => cb.onGoal("/goal accept") }, "Accept") : null,
       goal.drive?.halted ? h("button", { class: "primary sm", type: "button", "data-key": "go", title: "Drive the goal on: its next round starts now", onclick: () => cb.onGoal("/goal go") }, "Go on") : null,
       goal.drive && !goal.drive.halted ? h("button", { class: "ghost sm", type: "button", "data-key": "hold", title: "Hold the goal: no round starts by itself until Go on", onclick: () => (cb.onGoalHold ? cb.onGoalHold() : cb.onGoal("/goal hold")) }, "Hold") : null,
@@ -440,7 +443,7 @@ function terminalsSection(cb, terms) {
       h("button", { class: "sp-agent-name ghost", type: "button", onclick: () => cb.onOpenTerminal?.() },
         placeName(t.cwd || "") || "terminal"),
       h("span", { class: "sp-agent-time" }, age(t.createdAt || Date.now())),
-      h("button", { class: "ghost sm", type: "button", "data-key": "stop", title: "Stop this terminal", onclick: () => cb.onStopTerminal?.(t.id) }, "Stop"))),
+      h("button", { class: "ghost sm", type: "button", "data-key": "stop", "data-writes": "", title: "Stop this terminal", onclick: () => cb.onStopTerminal?.(t.id) }, "Stop"))),
     cb.onOpenTerminal ? h("button", { class: "ghost sm", type: "button", "data-key": "open", onclick: () => cb.onOpenTerminal?.() }, "Open terminal") : null);
 }
 
@@ -493,9 +496,9 @@ function subagentsSection(cb, rows, queued, atWork = false) {
         // A launch the main agent waits on can be let go from here, not only from its window (the UI/UX review,
         // 2026-09-30): the row the developer watches is where the friction was.
         r.status === "running" && !r.background && r.origin === "agent" && cb.onDetachSubagent
-          ? h("button", { class: "ghost sm", type: "button", "data-key": "detach", title: "Free the main agent now — it keeps running in the background; its report reaches the main agent when it finishes. To take its report yourself, open its thread and choose Run in background — report to me.", onclick: () => cb.onDetachSubagent?.(r.id) }, "Run in background")
+          ? h("button", { class: "ghost sm", type: "button", "data-key": "detach", "data-writes": "", title: "Free the main agent now — it keeps running in the background; its report reaches the main agent when it finishes. To take its report yourself, open its thread and choose Run in background — report to me.", onclick: () => cb.onDetachSubagent?.(r.id) }, "Run in background")
           : null,
-        r.status === "running" ? h("button", { class: "ghost sm", type: "button", "data-key": "stop", title: "Stop it now — what it finished is kept as its report", onclick: () => cb.onStopSubagent?.(r.id) }, "Stop") : null);
+        r.status === "running" ? h("button", { class: "ghost sm", type: "button", "data-key": "stop", "data-writes": "", title: "Stop it now — what it finished is kept as its report", onclick: () => cb.onStopSubagent?.(r.id) }, "Stop") : null);
     }),
     !atWork && rows.length > shown.length ? h("div", { class: "sp-more" }, `${rows.length - shown.length} earlier — see the Agents tab`) : null,
     queued ? h("div", { class: "sp-more" }, `${queued} message${queued === 1 ? "" : "s"} from agents open${queued === 1 ? "s" : ""} your next turn`) : null);
@@ -518,7 +521,7 @@ function agentTasksSection(cb, a) {
         h("span", { class: "sp-sub-dot" }),
         h("span", { class: "sp-agent-name" }, r.name),
         h("span", { class: "sp-agent-time" }, r.age),
-        r.stop && cb.onStopAgentTask ? h("button", { class: "ghost sm", type: "button", "data-key": "stop", title: `Stop this agent now — ${a.who} and its other work go on`, onclick: () => cb.onStopAgentTask?.(r.id) }, "Stop") : null),
+        r.stop && cb.onStopAgentTask ? h("button", { class: "ghost sm", type: "button", "data-key": "stop", "data-writes": "", title: `Stop this agent now — ${a.who} and its other work go on`, onclick: () => cb.onStopAgentTask?.(r.id) }, "Stop") : null),
       h("div", { class: "sp-task-meta" }, r.meta),
       r.said ? h("div", { class: "sp-task-said" }, r.said) : null)),
     rows.length > shown.length ? h("div", { class: "sp-more" }, `${rows.length - shown.length} more`) : null);
@@ -560,8 +563,8 @@ export function createStatusCapsule(cb) {
       m.commands?.length ? commandsSection(cb, m) : null,
       m.idleWake ? idleWakeSection(m.idleWake) : null,
       open.length ? stillOpenSection(cb, open) : null,
-      m.wakeAgain ? wakeAgainSection(cb, m.wakeAgain, !!m.followsOnly) : null,
-      m.comeBack ? comeBackSection(cb, m.comeBack, !!m.followsOnly) : null,
+      m.wakeAgain ? wakeAgainSection(cb, m.wakeAgain) : null,
+      m.comeBack ? comeBackSection(cb, m.comeBack) : null,
       git.length ? gitSection(cb, git, "Changes") : null,
       m.terminals?.length ? terminalsSection(cb, m.terminals) : null,
     ].filter((x) => x != null);
@@ -730,8 +733,8 @@ export function createStatusPanel(cb) {
     if (model.commands?.length) sections.push(commandsSection(cb, model));
     if (model.idleWake) sections.push(idleWakeSection(model.idleWake));
     if (open.length) sections.push(stillOpenSection(cb, open));
-    if (model.wakeAgain) sections.push(wakeAgainSection(cb, model.wakeAgain, !!model.followsOnly));
-    if (model.comeBack) sections.push(comeBackSection(cb, model.comeBack, !!model.followsOnly));
+    if (model.wakeAgain) sections.push(wakeAgainSection(cb, model.wakeAgain));
+    if (model.comeBack) sections.push(comeBackSection(cb, model.comeBack));
     if (git.length) sections.push(gitSection(cb, git));
     if (model.terminals?.length) sections.push(terminalsSection(cb, model.terminals));
 

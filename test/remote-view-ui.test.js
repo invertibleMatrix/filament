@@ -426,12 +426,13 @@ test("a reply's Fork and Retry and a message's Rewind are hidden on a view-only 
   const { footerEl } = await import("../src/ui/harness/conversation/turn.js");
   const turn = { status: "done", requestId: "r1", reply: { text: "The parser is built." }, facts: {}, startedAt: Date.now() - 1000, endedAt: Date.now() };
   const foot = /** @type {any} */ (footerEl(turn, { onCopy() {}, onFork() {}, onRetry() {}, onWatchRun() {}, onExplain() {} }));
-  const acts = foot.querySelectorAll(".a-act").map((/** @type {any} */ b) => [b.getAttribute("aria-label").split(" ")[0], b.className]);
-  assert.deepEqual(acts, [["Copy", "a-act"], ["Fork", "a-act a-fork"], ["Retry", "a-act a-retry"], ["Details", "a-act"]]);
+  const acts = foot.querySelectorAll(".a-act").map((/** @type {any} */ b) => [b.getAttribute("aria-label").split(" ")[0], b.className, b.hasAttribute("data-writes")]);
+  assert.deepEqual(acts, [["Copy", "a-act", false], ["Fork", "a-act a-fork", true], ["Retry", "a-act a-retry", true], ["Details", "a-act", false]]);
+  // Every press that acts on the chat carries `data-writes`, which the page's one rule hides (view-only-presses.test.js).
   const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
-  assert.match(css, /\n\.view-only \.a-fork, \.view-only \.a-retry, \.view-only \.u-rewind, \.view-only \.f-retry, \.view-only \.f-sign-in \{ display: none; \}/);
+  assert.match(css, /\n\.view-only \[data-writes\] \{ display: none !important; \}\n/);
   const user = readFileSync(new URL("../src/ui/harness/conversation/turn.js", import.meta.url), "utf8");
-  assert.match(user, /class: "u-act u-rewind"/, "the class the rule hides");
+  assert.match(user, /class: "u-act u-rewind", type: "button", "data-writes": "",/, "the mark the rule hides");
 });
 
 // (fails before: yes — the page read no device from /api/state, and offered New chat and the Start to any)
@@ -518,10 +519,10 @@ test("the page's client asks the server no write on a view-only page and says wh
   assert.match(app, /refusalAgain = true;\n[^\n]*\n  if \(viewOnlyPage\(\)\) return refuse\(VIEW_ONLY_WORDS, !away\);\n(?:  \/\/[^\n]*\n)*  if \(queued\) keepQueues\(\);\n  const typed = text;/, "a send from any door");
   assert.match(app, /"close-context": \(\) => \{\n      if \(rail\.closeFocused\(\)\) return;\n      if \(viewOnlyPage\(\) \|\| CHAT_ONLY\) return;\n      pushNextAddress = true;/, "Alt+W starts no chat");
   assert.match(app, /if \(!viewOnlyPage\(\) && \(\(row \? row\.unread : s\.unread\) \|\| state\.unreadChains\.has\(chainId\)\)\) api\(/, "an unread mark is left to a page that may write it");
-  // A failure's Retry and Sign in carry the classes the page's rule hides.
+  // A failure's Retry and Sign in carry the mark the page's rule hides.
   const interaction = readFileSync(new URL("../src/ui/harness/conversation/interaction.js", import.meta.url), "utf8");
-  assert.match(interaction, /h\("button", \{ class: "ghost sm f-retry", type: "button", onclick: once\(cb\.onRetry\) \}, "Retry"\)/);
-  assert.match(interaction, /h\("button", \{ class: "primary sm f-sign-in", type: "button",/);
+  assert.match(interaction, /h\("button", \{ class: "ghost sm f-retry", type: "button", "data-writes": "", onclick: once\(cb\.onRetry\) \}, "Retry"\)/);
+  assert.match(interaction, /h\("button", \{ class: "primary sm f-sign-in", type: "button", "data-writes": "",/);
   // (fails before: yes — the review of fx-view-ui: a failed first read of /state left the page open for its life; a
   // reset credit asked "can't be taken back" before it was refused, Resume at armed a "continue", the limit card's ways
   // on and Catch me up stood; Check now and the window's Change… said the page "sends nothing")

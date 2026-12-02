@@ -240,7 +240,7 @@ export function subagentMarkRow(m, { between = false, shown } = {}) {
     h("button", { class: "sub-mark-send", type: "button", title: "Its changes wait in its own copy: its row in Changes says what Apply would do, and applies them", onclick: () => chipActions.reviewSubagent?.(m.agentId) }, waitsWords(n));
   const sendButton = () =>
     h("button", {
-      class: "sub-mark-send", type: "button", title: "Its report joins the main agent's work: the running turn's next step, else its next turn",
+      class: "sub-mark-send", type: "button", "data-writes": "", title: "Its report joins the main agent's work: the running turn's next step, else its next turn",
       onclick: (/** @type {Event} */ e) => {
         const b = /** @type {HTMLButtonElement} */ (e.currentTarget);
         b.disabled = true;

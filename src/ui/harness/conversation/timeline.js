@@ -760,7 +760,7 @@ export function fileChangeCard(files, { onUndo, onChanges, runId, onOutputs, onO
     label,
     total,
     h("span", { class: "grow" }),
-    h("button", { class: "ghost sm file-undo", type: "button", title: "Put these files back as they were before this turn — here, in this chat", html: ICONS.undo, onclick: (e) => { e.preventDefault(); e.stopPropagation(); onUndo?.(); } }, "Undo"));
+    h("button", { class: "ghost sm file-undo", type: "button", "data-writes": "", title: "Put these files back as they were before this turn — here, in this chat", html: ICONS.undo, onclick: (e) => { e.preventDefault(); e.stopPropagation(); onUndo?.(); } }, "Undo"));
   const card = h("details", { class: "file-card" }, summary, list);
   fileRowsOf.set(card, st);
   // Its rows drawn as it opens — at the press, before the frame that shows it open, and at the toggle for an open by
@@ -904,8 +904,8 @@ export function steerEl(s, settled = false, stopped = false, acts = null) {
     acts && canTakeBack(s, settled)
       ? h("div", { class: "steer-foot" },
           h("span", { class: "steer-state" }, w.state),
-          h("button", { class: "ghost sm", type: "button", title: "Take it back into the box to change it, then send it again", onclick: () => acts.onBack(true) }, "Edit"),
-          h("button", { class: "ghost sm", type: "button", title: "Take it back: it is never sent", onclick: () => acts.onBack(false) }, "Delete"))
+          h("button", { class: "ghost sm", type: "button", "data-writes": "", title: "Take it back into the box to change it, then send it again", onclick: () => acts.onBack(true) }, "Edit"),
+          h("button", { class: "ghost sm", type: "button", "data-writes": "", title: "Take it back: it is never sent", onclick: () => acts.onBack(false) }, "Delete"))
       : h("div", { class: "steer-state" }, w.state));
 }
 
@@ -1676,7 +1676,7 @@ export function createTimeline(host, cb) {
       // otherwise in words): the turns come back as they were.
       const owner = chat;
       const undo = b.undoable && b.id
-        ? h("button", { class: "boundary-toggle is-undo", type: "button", title: undoWords(b), onclick: () => cb.onUndoCompaction?.(owner, b) }, "Undo")
+        ? h("button", { class: "boundary-toggle is-undo", type: "button", "data-writes": "", title: undoWords(b), onclick: () => cb.onUndoCompaction?.(owner, b) }, "Undo")
         : null;
       if (!b.text) return h("div", { class: "boundary-row is-compaction" }, label, ...(undo ? [undo] : []));
       // The summary's text opens under the rule, full width — the row itself stays one line.
@@ -1696,7 +1696,7 @@ export function createTimeline(host, cb) {
       const owner = chat;
       const back = b.undoable && b.id
         ? h("button", {
-          class: "boundary-toggle is-undo", type: "button",
+          class: "boundary-toggle is-undo", type: "button", "data-writes": "",
           title: `Its files go back to ${b.from}, and a worktree the move made goes too where it holds nothing else`,
           onclick: () => cb.onMoveBack?.(owner, b),
         }, "Move back")

@@ -274,8 +274,8 @@ export function planReadyEl(turn, onOpen, acts = null) {
   return h("div", { class: "turn-offer turn-plan-ready" },
     h("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-sm", type: "button", title: "Opens the Plan tab: the plan's tasks, what each needs and writes, and its summary kept behind the graph", onclick: () => onOpen() },
       h("span", { class: "zc-btn-ic", html: ICONS.listTodo }), "View the plan"),
-    acts ? h("button", { class: "zc-btn zc-btn-v-default zc-btn-s-sm", type: "button", title: "Your agent goes on with the plan as it stands: its sub-agents' tasks start as their needs are done", onclick: () => acts.onApprove() }, "Approve") : null,
-    acts ? h("button", { class: "zc-btn zc-btn-v-ghost zc-btn-s-sm", type: "button", title: "Puts /plan in the message box: say what to change, and your agent plans again — still changing nothing", onclick: () => acts.onAmend() }, "Amend") : null,
+    acts ? h("button", { class: "zc-btn zc-btn-v-default zc-btn-s-sm", type: "button", "data-writes": "", title: "Your agent goes on with the plan as it stands: its sub-agents' tasks start as their needs are done", onclick: () => acts.onApprove() }, "Approve") : null,
+    acts ? h("button", { class: "zc-btn zc-btn-v-ghost zc-btn-s-sm", type: "button", "data-writes": "", title: "Puts /plan in the message box: say what to change, and your agent plans again — still changing nothing", onclick: () => acts.onAmend() }, "Amend") : null,
     h("span", { class: "turn-offer-why" }, planReadyWords(ready), goal ? ` — ${goal}` : ""));
 }
 
@@ -300,7 +300,7 @@ export function planOfferEl(turn, stands, on, kept = {}) {
   let depth = [kept.depth, offer.depth].find((x) => PLAN_DEPTH_CHOICES.some((d) => d.key === x)) || "standard";
   /** @type {any[]} */
   const chips = [];
-  const what = h("span", { class: "turn-offer-why tpo-what" }, "");
+  const what = h("span", { class: "turn-offer-why tpo-what", "data-writes": "" }, "");
   const paint = () => {
     for (const c of chips) {
       const on = c.key === depth;
@@ -314,16 +314,17 @@ export function planOfferEl(turn, stands, on, kept = {}) {
     chips.push({ key: d.key, el });
   }
   paint();
-  // Its chips are painted by its own clicks: drawn again, another offer takes its place whole, from the depth kept.
+  // Its chips are painted by its own clicks: drawn again, another offer takes its place whole, from the depth kept. The
+  // depth and the two presses send the chat's next message: a view-only device's page has the offer's words alone.
   return h("div", { class: "turn-offer turn-plan-offer", "data-self": "" },
     h("div", { class: "tpo-head" },
       h("span", { class: "zc-btn-ic", html: ICONS.listTodo }),
       h("span", { class: "tpo-title" }, "Your agent offers to plan this first")),
     h("span", { class: "turn-offer-why" }, "It changes nothing while it plans, and the plan waits for your Approve."),
-    h("div", { class: "tpo-row" },
+    h("div", { class: "tpo-row", "data-writes": "" },
       h("div", { class: "tpo-depths", role: "radiogroup", "aria-label": "How deep" }, ...chips.map((c) => c.el))),
     what,
-    h("div", { class: "tpo-row" },
+    h("div", { class: "tpo-row", "data-writes": "" },
       h("button", { class: "zc-btn zc-btn-v-default zc-btn-s-sm", type: "button", title: "Sends /plan with your words: your agent plans read-only, and the plan waits for your Approve", onclick: () => on.onPlan({ words, depth }) }, "Plan"),
       h("button", { class: "zc-btn zc-btn-v-ghost zc-btn-s-sm", type: "button", title: "Your agent goes on with the work, no plan first", onclick: () => on.onJustDo() }, "Just do it")));
 }
@@ -350,7 +351,7 @@ export function flowOfferEl(turn, onPress) {
   const words = turn.userText && turn.userText !== "(attachments)" ? String(turn.userText).trim() : "";
   if (turn.flowOffer !== true || turn.status !== "done" || turn.stopped || !words) return null;
   return h("div", { class: "turn-offer" },
-    h("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-sm", type: "button", title: `Sends /flow with your words: your agent drafts a flow of ${teamsOn(state.config) ? "your agents and teams" : "your agents"} over the message box, and nothing runs until you press Start`, onclick: () => onPress(words) },
+    h("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-sm", type: "button", "data-writes": "", title: `Sends /flow with your words: your agent drafts a flow of ${teamsOn(state.config) ? "your agents and teams" : "your agents"} over the message box, and nothing runs until you press Start`, onclick: () => onPress(words) },
       h("span", { class: "zc-btn-ic", html: ICONS.waypoints }), "Run as a flow"),
     h("span", { class: "turn-offer-why" }, "Your agent offers to draw your message as a flow"));
 }
@@ -449,7 +450,7 @@ export function userRow(turn, cb) {
         h("button", { class: "u-act", type: "button", title: "Copy", "aria-label": "Copy", html: ICONS.copy, onclick: cb.onCopy }),
         // Not on a rewound turn shown under its line: read-only, Copy alone.
         cb.onRewind && !turn.rewound
-          ? h("button", { class: "u-act u-rewind", type: "button", title: "Rewind to this message — change it and send it again; the files can go back too", "aria-label": "Rewind", html: ICONS.undo, onclick: cb.onRewind })
+          ? h("button", { class: "u-act u-rewind", type: "button", "data-writes": "", title: "Rewind to this message — change it and send it again; the files can go back too", "aria-label": "Rewind", html: ICONS.undo, onclick: cb.onRewind })
           : null),
       overrules,
       use,
@@ -668,7 +669,7 @@ export function guideCard({ title, text, chat = "", state = null, find, known = 
   whenShown(words, () => { if (words.scrollHeight > words.clientHeight + 2) more.classList.remove("hidden"); });
   const paused = h("span", { class: "guide-paused hidden" }, "Paused");
   const open = h("button", { class: "ghost sm guide-open", type: "button", title: "The chat whose agent wrote this" }, "Open its chat");
-  const pause = h("button", { class: "ghost sm guide-pause", type: "button" });
+  const pause = h("button", { class: "ghost sm guide-pause", type: "button", "data-writes": "" });
   const card = h("div", { class: "guide-card" },
     h("div", { class: "guide-head" },
       h("div", { class: "guide-who" }, h("span", { class: "guide-title" }, title), h("span", { class: "guide-sub" }, GUIDE_SUB_WORDS)),
@@ -873,7 +874,7 @@ export function workFold(turn, { onSkip = null } = {}) {
   // Inside the header: its click must not open or close the fold.
   const skipBtn = live && onSkip
     ? /** @type {HTMLButtonElement} */ (h("button", {
-        class: "work-skip hidden", type: "button",
+        class: "work-skip hidden", type: "button", "data-writes": "",
         title: skipWaitWords(turn.phase),
         onclick: (/** @type {MouseEvent} */ e) => {
           e.preventDefault();
@@ -1100,8 +1101,9 @@ export function footerEl(turn, cb, asked = false) {
   // A turn a fold kept (`rounds`) went on with its newest rounds whole and the earlier folded.
   const shape = turn.history && turn.shape && turn.shape !== "raw" ? { text: `${turn.shape === "fold" ? "folded" : turn.shape === "rounds" ? "earlier rounds folded" : turn.shape} by a compaction` } : null;
   // Each kept by its key: a footer drawn again over the one on the page keeps each button that stands (timeline.js `over`).
-  const act = (key, title, iconName, onclick, disabled = false, kind = "") =>
-    h("button", { class: kind ? `a-act ${kind}` : "a-act", type: "button", "data-key": key, title, "aria-label": title, html: ICONS[iconName], onclick, ...(disabled ? { disabled: "" } : {}) });
+  // `writes`: its press acts on the chat, which a view-only device's page offers none of (harness.css `data-writes`).
+  const act = (key, title, iconName, onclick, disabled = false, kind = "", writes = false) =>
+    h("button", { class: kind ? `a-act ${kind}` : "a-act", type: "button", "data-key": key, ...(writes ? { "data-writes": "" } : {}), title, "aria-label": title, html: ICONS[iconName], onclick, ...(disabled ? { disabled: "" } : {}) });
 
   const details = segments.length || changes.length || shape || explain || turn.runId
     ? act("details", "Details — the turn's numbers and what Filament did", "info", (/** @type {any} */ e) => {
@@ -1129,13 +1131,13 @@ export function footerEl(turn, cb, asked = false) {
   const waiting = turn.status === "waiting";
   const actions = h("div", { class: "a-actions" },
     unsent(turn) ? null : act("copy", "Copy", "copy", cb.onCopy),
-    // Fork and Retry each write: a view-only device's page hides them (harness.css `.view-only`).
-    unsent(turn) || !(running || forkable(turn)) ? null : act("fork", running ? "Fork after the turn finishes" : "Fork from here", "trending", cb.onFork, running, "a-fork"),
+    // Fork and Retry each write: a view-only device's page hides them (harness.css `data-writes`).
+    unsent(turn) || !(running || forkable(turn)) ? null : act("fork", running ? "Fork after the turn finishes" : "Fork from here", "trending", cb.onFork, running, "a-fork", true),
     // A turn its agent began by itself (HarnessV3-ACP AC3-9) has no text of the developer's to send again; nor has a
     // thread's brief, its starter's agent's words: one whose turn failed goes again from the failure's own Retry. Nor
     // has a watcher's wake, which goes again so too, nor the first message of a chat Filament made for it, which
     // never does (r-doors, 11-12: this Retry sent each as the person's message).
-    turn.watched || turn.opening || turn.own || turn.brief || waiting ? null : act("retry", "Retry — sends the same text as a new turn; the earlier reply stays", "rotateCcw", cb.onRetry, false, "a-retry"),
+    turn.watched || turn.opening || turn.own || turn.brief || waiting ? null : act("retry", "Retry — sends the same text as a new turn; the earlier reply stays", "rotateCcw", cb.onRetry, false, "a-retry", true),
     details,
     when || meta.length
       ? h("span", { class: "a-meta" }, ...[when ? h("span", {}, when) : null, engineTag(turn.engine), ...meta.map((s) => h("span", { title: s.title }, s.text))].filter(Boolean))

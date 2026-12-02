@@ -349,7 +349,7 @@ function createPane(body, ctx, v) {
         menu([
           ...(s ? [{ label: "Open its thread", icon: "messageSquare", onClick: () => ctx.openSubagent(String(s.id)) }] : []),
           ...(!s && a.chain !== chainOf() && doors ? [{ label: "Open its chat", icon: "messageSquare", onClick: () => doors.openChat(a.chain) }] : []),
-          ...(s && s.status === "running" && doors ? [{ label: "Stop it", icon: "circleSlash", onClick: () => doors.stopSubagent(String(s.id)) }] : []),
+          ...(s && s.status === "running" && doors ? [{ label: "Stop it", icon: "circleSlash", writes: true, onClick: () => doors.stopSubagent(String(s.id)) }] : []),
           ...(b.kind === "copy" && !b.saved ? [{ label: "Copy its copy's path", icon: "copy", onClick: () => void copyText(b.path, { what: "its copy's path" }) }] : []),
         ], { anchor: /** @type {HTMLElement} */ (e.currentTarget), side: "bottom", align: "end", width: 220 });
       },

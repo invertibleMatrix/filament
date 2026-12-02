@@ -75,7 +75,7 @@ export function waitingOnRow({ h = pageH, onStop } = {}) {
   const what = h("span", { class: "waiting-on-what" });
   const then = h("span", { class: "waiting-on-then" });
   const stop = h("button", {
-    class: "boundary-toggle waiting-on-stop hidden", type: "button",
+    class: "boundary-toggle waiting-on-stop hidden", type: "button", "data-writes": "",
     title: "Stop this command, with what it started; its agent is told with its next turn",
     onclick: () => {
       const one = said?.commands.length === 1 ? said.commands[0] : null;

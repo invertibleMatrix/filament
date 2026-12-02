@@ -1456,9 +1456,12 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .u-act:hover, .a-act:hover { background: var(--color-hover); color: var(--color-foreground); }
 .u-act svg, .a-act svg { width: 14px; height: 14px; }
 .a-act:disabled { opacity: .5; pointer-events: none; }
-/* A view-only device's page (app.js paintViewOnly's class): a reply's Fork and Retry, a message's Rewind, a failure's
-   Retry and Sign in, a plan's limit card's ways on — each a write; the card's details and Dismiss stay. */
-.view-only .a-fork, .view-only .a-retry, .view-only .u-rewind, .view-only .f-retry, .view-only .f-sign-in { display: none; }
+/* A view-only device's page (app.js paintViewOnly's class) offers no press that acts on the chat — a reply's Fork and
+   Retry, a message's Rewind, a failure's Retry and Sign in, a Stop, a Cancel, an Apply, an answer —: each carries
+   `data-writes`, the server refusing it there. Important, so a part's own show and hide, by its classes or its style,
+   never brings one back; a window that follows the chat has them all (its press takes the chat over). A plan's limit
+   card's ways on are each a write too; the card's details and Dismiss stay. */
+.view-only [data-writes] { display: none !important; }
 .view-only .ix-limit-ways > :not(.ix-keep, .grow, .ix-limit-taken) { display: none; }
 .assistant-turn { display: flex; flex-direction: column; gap: 20px; width: 100%; }
 .u-atts { display: flex; gap: 6px; flex-wrap: wrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); justify-content: flex-end; }

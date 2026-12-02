@@ -209,7 +209,7 @@ export function heldLaunchRow(m, chainId) {
             h("span", { class: "so-sub" }, heldLaunchSub(l))))),
         st.clock,
         st.said ? h("p", { class: "so-line is-warn" }, st.said) : null,
-        h("div", { class: "so-acts" },
+        h("div", { class: "so-acts", "data-writes": "" },
           h("button", { class: "inst-btn is-primary", type: "button", ...(may ? {} : { disabled: "" }), title: "Each starts as a sub-agent; its report comes to your agent", onclick: () => void answer("accept") }, st.busy ? "Answering…" : "Accept"),
           h("button", { class: "inst-btn", type: "button", ...(may ? {} : { disabled: "" }), title: "Accept, and Parallelize tasks is on for this chat from now on: sub-agents start without this card. The gear on its Agents tab turns that off.", onclick: () => void answer("always") }, "Always accept in this chat"),
           h("button", { class: "inst-btn", type: "button", ...(may ? {} : { disabled: "" }), title: "Nothing starts: your agent does the work itself, in order", onclick: () => void answer("decline") }, v.launches.length > 1 ? "One at a time" : "Keep it with the agent"))),

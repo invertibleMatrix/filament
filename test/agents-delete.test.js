@@ -215,4 +215,32 @@ describe("the Agents tab: a row's right-click and its Delete key", () => {
     if (teams) assert.equal(rightClick(teams), false, "the Teams row");
     assert.equal(v.menus.length, menus, "no menu of the tab's own");
   });
+
+  // (fails before: yes — a view-only device's page opened Delete thread… and its Delete key asked the host, which the
+  // server refuses that device; the sweep of 12-02)
+  test("on a view-only device's page a row's right-click keeps the browser's menu and its Delete key asks nothing; the page that may act again has both", async () => {
+    const g = /** @type {any} */ (globalThis);
+    const had = Object.prototype.hasOwnProperty.call(g, "document");
+    const was = g.document;
+    // The page's root as app.js `paintViewOnly` paints it (lib/ui.js `pageViewOnly` reads it).
+    let viewOnly = true;
+    g.document = { documentElement: { classList: { contains: (/** @type {string} */ c) => c === "view-only" && viewOnly } } };
+    try {
+      const v = viewOf({ rows: [agentRow("a1")] });
+      assert.equal(rightClick(rowEl(v.el, "a1")), false, "the browser's own menu");
+      assert.equal(v.menus.length, 0, "none of the tab's");
+      rowEl(v.el, "a1").dispatch("keydown", { key: "Delete", preventDefault() {} });
+      await settled();
+      assert.equal(v.asked.length, 0, "nothing asked of the host");
+      viewOnly = false;
+      assert.equal(rightClick(rowEl(v.el, "a1")), true);
+      assert.deepEqual(menuRows(v.menus.at(-1)), [["item", "Delete thread…"]]);
+      rowEl(v.el, "a1").dispatch("keydown", { key: "Delete", preventDefault() {} });
+      await settled();
+      assert.deepEqual(v.asked.map((d) => [d.kind, d.id]), [["agent", "a1"]]);
+    } finally {
+      if (had) g.document = was;
+      else delete g.document;
+    }
+  });
 });

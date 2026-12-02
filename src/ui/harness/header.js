@@ -349,7 +349,7 @@ export function createHeader(cb) {
     const a = away();
     const also = alsoNow();
     const m = moveItem(chat);
-    const move = h("button", { class: "sm ghost", type: "button", title: m.desc, onclick: () => { card.close(); m.onClick(); } }, h("span", { html: icon("gitFork") }), m.label);
+    const move = h("button", { class: "sm ghost", type: "button", "data-writes": "", title: m.desc, onclick: () => { card.close(); m.onClick(); } }, h("span", { html: icon("gitFork") }), m.label);
     if (m.disabled) move.setAttribute("disabled", "");
     /** @type {HTMLElement[]} */
     const parts = [section("Works in", h("div", { class: "ws-path" }, cwd || "no folder yet"), p ? placeRows(p, cwd, false) : null)];

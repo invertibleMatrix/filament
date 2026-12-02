@@ -40,15 +40,16 @@ export function rewoundRow(turn, chat, io = {}) {
   const mk = io.h || ((/** @type {string} */ tag, /** @type {any} */ attrs = {}, /** @type {any[]} */ ...kids) => ({ tag, attrs, kids }));
   const r = turn.rewound || {};
   const from = String(turn.userText || "").replace(/\s+/g, " ").trim();
-  const act = (/** @type {string} */ label, /** @type {() => void} */ onclick, cls = "") => mk("button", { class: `boundary-toggle${cls}`, type: "button", onclick }, label);
+  // `writes`: its press acts on the chat, which a view-only device's page offers none of (harness.css `data-writes`).
+  const act = (/** @type {string} */ label, /** @type {() => void} */ onclick, cls = "", writes = false) => mk("button", { class: `boundary-toggle${cls}`, type: "button", ...(writes ? { "data-writes": "" } : {}), onclick }, label);
   return mk("div", { class: "boundary-row is-rewound", ...(from ? { title: `From “${from.length > 60 ? `${from.slice(0, 59)}…` : from}”` } : {}) },
     mk("span", { class: "boundary-label" }, lineWords(r, turn.n)),
     io.show ? act(io.shown ? "Hide them" : "Show them", io.show) : null,
-    io.undo ? act("Undo", io.undo, " is-undo") : null,
+    io.undo ? act("Undo", io.undo, " is-undo", true) : null,
     act("Open as a fork", async () => {
       const row = await (io.fork || forkLineRoute)(String(chat.chainId), String(r.line || ""));
       if (row?.id) (io.open || (() => {}))(row);
-    }));
+    }, "", true));
 }
 
 /**
@@ -60,7 +61,7 @@ export function filesRewoundRow(r, io) {
   return mk("div", { class: "boundary-row is-rewound is-files-rewound" },
     mk("span", { class: "boundary-label" }, filesLineWords(r.files, r.turn)),
     io.changes ? mk("button", { class: "boundary-toggle", type: "button", onclick: io.changes }, "Show files") : null,
-    mk("button", { class: "boundary-toggle is-undo", type: "button", onclick: io.undo }, "Undo"));
+    mk("button", { class: "boundary-toggle is-undo", type: "button", "data-writes": "", onclick: io.undo }, "Undo"));
 }
 
 /** @param {string} chainId @param {string} line */

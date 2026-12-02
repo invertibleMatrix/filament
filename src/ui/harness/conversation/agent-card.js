@@ -266,7 +266,8 @@ export function madePart(id, exchange) {
 }
 
 /** A card's button, kept by its words as the card paints again; its press hears the event, on the button that stands.
- *  @typedef {(label: string, title: string, onclick: (e: Event) => void, cls?: string) => HTMLElement} CardButton */
+ *  `writes`: its press acts on the chat, which a view-only device's page offers none of (harness.css `data-writes`).
+ *  @typedef {(label: string, title: string, onclick: (e: Event) => void, cls?: string, writes?: boolean) => HTMLElement} CardButton */
 /**
  * What a card's own part reads when it draws its buttons: how the card stands, the answer as far as it is read, the
  * page's row of the agent, and the button maker.
@@ -332,7 +333,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
     foot);
 
   /** @type {CardButton} */
-  const button = (label, title, onclick, cls = "") => h("button", { class: `sub-mark-send${cls ? ` ${cls}` : ""}`, type: "button", "data-key": label, title, onclick }, label);
+  const button = (label, title, onclick, cls = "", writes = false) => h("button", { class: `sub-mark-send${cls ? ` ${cls}` : ""}`, type: "button", "data-key": label, ...(writes ? { "data-writes": "" } : {}), title, onclick }, label);
   /** The person opens or folds the card: the question whole and the answer whole, or each to its first line. */
   const flip = () => {
     touched = true;
@@ -410,7 +411,7 @@ function frame({ id, exchange, name, tag, who, question, pictures = [], files = 
     facts.classList.toggle("is-warn", !!s.other);
       morphChildren(side, [
         ...(chipActions.openSubagent && known ? [button("Open", `Watch ${name} work, beside the chat`, () => chipActions.openSubagent?.(id), "is-quiet")] : []),
-        ...(chipActions.stopSubagent && known ? [button("Stop", `Stop ${name}: what it has written so far stays`, () => chipActions.stopSubagent?.(id))] : []),
+        ...(chipActions.stopSubagent && known ? [button("Stop", `Stop ${name}: what it has written so far stays`, () => chipActions.stopSubagent?.(id), "", true)] : []),
       ]);
       body.classList.add("hidden");
       morphChildren(foot, []);
@@ -502,7 +503,7 @@ export function agentCardRow(m, { follow = () => {}, now = Date.now, shown } = {
       const b = /** @type {HTMLButtonElement} */ (e.currentTarget);
       b.disabled = true;
       chipActions.sendSubagent?.(id, exchange).catch(() => { b.disabled = false; });
-    });
+    }, "", true);
   };
 
   /** Changes waiting in its worktree, and its answer kept for you to send on: what its folded line keeps. @param {CardNow} c */
@@ -526,7 +527,7 @@ export function agentCardRow(m, { follow = () => {}, now = Date.now, shown } = {
     shown,
     state: (known) => cardState(m, arrivalNow(), { row: known, known: chipActions.subagentsKnown?.() === true, now: now(), card: chipActions.subagentCard }),
     // One that started by itself was asked nothing to ask again: the next turn's end starts it anew.
-    lost: (c) => [chipActions.askAgain && !self ? c.button("Ask again", `Ask ${name} this once more`, () => chipActions.askAgain?.(id, tag, String(m.question || ""))) : null],
+    lost: (c) => [chipActions.askAgain && !self ? c.button("Ask again", `Ask ${name} this once more`, () => chipActions.askAgain?.(id, tag, String(m.question || "")), "", true) : null],
     acts: (c) => {
       // Where the answer stands: with you, until you send it on (L-63). One that did not finish is not handed on from
       // here: what was written before the end can be read and copied.
@@ -543,7 +544,7 @@ export function agentCardRow(m, { follow = () => {}, now = Date.now, shown } = {
       const waits = chipActions.reviewSubagent && newest ? waiting() : 0;
       return [
         waits > 0 ? reviewButton(c, waits) : null,
-        chipActions.askAgain ? c.button("Ask again", c.known ? `Go on with ${name} in the same thread: it is told what happened since` : `Ask ${name} anew`, () => chipActions.askAgain?.(id, tag, "")) : null,
+        chipActions.askAgain ? c.button("Ask again", c.known ? `Go on with ${name} in the same thread: it is told what happened since` : `Ask ${name} anew`, () => chipActions.askAgain?.(id, tag, ""), "", true) : null,
         send,
         copyButton(c),
         chipActions.openSubagent && c.known ? c.button("Open", `${name}'s conversation, beside the chat`, () => chipActions.openSubagent?.(id), "is-quiet") : null,
@@ -626,7 +627,7 @@ function askedFrom(s, { running, listed, opened }) {
       return [
         review(c),
         over ?h("span", { class: "ask-card-note is-overruled", title: over.words }, `Overruled by you: “${over.words}”`) : null,
-        can ? c.button(over ? "Overrule again" : "Overrule", "Your next message tells the main agent that your words stand over this answer", () => chipActions.overrule?.({ agentId: id, exchange, name, question, answer: firstLine(c.text) })) : null,
+        can ? c.button(over ? "Overrule again" : "Overrule", "Your next message tells the main agent that your words stand over this answer", () => chipActions.overrule?.({ agentId: id, exchange, name, question, answer: firstLine(c.text) }), "", true) : null,
         copyButton(c),
         chipActions.openSubagent && c.known ? c.button("Open", `${name}'s conversation, beside the chat`, () => chipActions.openSubagent?.(id), "is-quiet") : null,
       ];

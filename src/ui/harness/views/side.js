@@ -33,7 +33,7 @@
 // when another opens, the box never under the cursor.
 import { h, morphChildren, placeChildren, setHtml } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { menu, sheet } from "../lib/ui.js";
+import { menu, pageViewOnly, sheet } from "../lib/ui.js";
 import { keepingFocus } from "../lib/keep-focus.js";
 import { guestConversation, subagentConversation } from "../subagent-viewer.js";
 import { guestOf } from "../lib/guest-thread.js";
@@ -361,14 +361,15 @@ export function createSideView(io, o = {}) {
     const notes = mk("div", { class: "sd-notes", role: "status", "aria-live": "polite" });
     const enhanced = mk("div", { class: "sd-enhanced hidden" });
     const leadEl = mk("p", { class: "sd-lead" }, LEAD);
+    // Its quick starts and its box start a thread: a view-only device's page has neither (harness.css `data-writes`).
     const freshEl = mk("div", { class: "sd-fresh" },
       mk("div", { class: "sd-fresh-top" }, mk("div", { class: "sd-hello" }, mk("h2", { class: "sd-title" }, TITLE), leadEl),
-        mk("div", { class: "sd-quick" }, mk("span", { class: "sd-cap" }, "Quick starts"), shorts)),
-      mk("div", { class: "sd-fresh-foot" }, notes, enhanced, box, chips));
+        mk("div", { class: "sd-quick", "data-writes": "" }, mk("span", { class: "sd-cap" }, "Quick starts"), shorts)),
+      mk("div", { class: "sd-fresh-foot", "data-writes": "" }, notes, enhanced, box, chips));
 
     const groups = mk("div", { class: "sd-groups" });
     const newKbd = comboOf("subagent");
-    const newBtn = mk("button", { class: "sd-new", type: "button", title: "Ask an agent: choose who, how and what — nothing goes until Send", onclick: () => fresh() },
+    const newBtn = mk("button", { class: "sd-new", type: "button", "data-writes": "", title: "Ask an agent: choose who, how and what — nothing goes until Send", onclick: () => fresh() },
       mk("span", { class: "sd-new-ic", html: ICONS.plus }), "Start…", newKbd ? mk("kbd", { class: "sd-new-kbd" }, newKbd) : null);
     /** The gear: this chat's agent settings in a sheet (`openGear`), marked where any is the chat's own. @param {string} cls */
     const gearOf = (cls) => mk("button", { class: `sd-gear ${cls}`, type: "button", title: gearTip(), "aria-label": GEAR_TITLE, "aria-haspopup": "dialog", onclick: () => openGear() },
@@ -947,12 +948,14 @@ export function createSideView(io, o = {}) {
       made.el.addEventListener("click", () => made.go?.());
       made.el.addEventListener("contextmenu", (/** @type {any} */ e) => {
         const d = made.drops?.();
-        if (!d) return;
+        // Its one item writes: a view-only device's page opens no menu for it (lib/ui.js `menu`).
+        if (!d || pageViewOnly()) return;
         e.preventDefault();
-        openMenu([{ label: d.label, icon: "trash2", variant: "destructive", ...(d.busy ? { disabled: true, desc: d.busy } : {}), onClick: () => void drop(d) }], { anchor: made.el });
+        openMenu([{ label: d.label, icon: "trash2", variant: "destructive", writes: true, ...(d.busy ? { disabled: true, desc: d.busy } : {}), onClick: () => void drop(d) }], { anchor: made.el });
       });
       made.el.addEventListener("keydown", (/** @type {any} */ e) => {
-        if (e.key !== "Delete") return;
+        // A view-only device's page deletes nothing, as its menu lists no Delete (lib/ui.js `menu`).
+        if (e.key !== "Delete" || pageViewOnly()) return;
         const d = made.drops?.();
         if (!d) return;
         e.preventDefault();
@@ -1260,7 +1263,7 @@ export function createSideView(io, o = {}) {
       if (failed) {
         ui.asks.replaceChildren(mk("div", { class: "ask-strip sd-retry", role: "group", "aria-label": "It failed" },
           mk("span", { class: "ask-what" }, failed.status === "aborted" ? "It was cut off before it answered." : "It failed before it answered."),
-          mk("button", { class: "inst-btn", type: "button", title: "Ask it the same question again, in this thread", onclick: () => retry(failed) }, "Retry")));
+          mk("button", { class: "inst-btn", type: "button", "data-writes": "", title: "Ask it the same question again, in this thread", onclick: () => retry(failed) }, "Retry")));
       } else if (!asking || !row) ui.asks.replaceChildren();
       else {
         const w = askWords(asking);

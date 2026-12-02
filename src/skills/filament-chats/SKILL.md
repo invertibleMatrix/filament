@@ -215,7 +215,8 @@ each conversation: its archive is the transcript, and every request is built fro
   the card lists the forms the new session can carry the turns in and, where a summary would leave the chat smaller,
   **Summary by** the model that answered last, and **Summary by** the side model (`context.compaction.model`, else
   memory's), written from Filament's copy, which works even when the account left behind has reached its limit.
-- Two windows on one chat: the first writes, the other follows until it types.
+- Two windows on one chat: the first writes, the other follows until you type, send or press anything there — every
+  press stays offered in it and takes the chat over. A view-only device's page offers none that acts on the chat.
 
 ## Common questions
 

@@ -259,8 +259,8 @@ function createPane(body, first) {
     const acts = h("div", { class: "thp-acts" },
       ...(pressable && a
         ? [
-            button({ size: "sm", variant: "default", label: ALLOW_ONCE, key: "allow", title: "Allow this once: the thread goes on", onClick: () => answer(f.id, a.id, true) }),
-            button({ size: "sm", variant: "outline", label: DENY, key: "deny", title: "Deny it: the thread is told no", onClick: () => answer(f.id, a.id, false) }),
+            button({ size: "sm", variant: "default", label: ALLOW_ONCE, key: "allow", title: "Allow this once: the thread goes on", writes: true, onClick: () => answer(f.id, a.id, true) }),
+            button({ size: "sm", variant: "outline", label: DENY, key: "deny", title: "Deny it: the thread is told no", writes: true, onClick: () => answer(f.id, a.id, false) }),
           ]
         : []),
       f.agentsWords
@@ -268,7 +268,7 @@ function createPane(body, first) {
         : null,
       h("span", { class: "grow" }),
       f.archivable
-        ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), onClick: () => archive(f.id, f.title) })
+        ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), writes: true, onClick: () => archive(f.id, f.title) })
         : null,
       button({ size: "sm", variant: "outline", label: "Open", key: "open", title: "Open this thread's chat", onClick: () => ctx.open(f.id) }));
     return h("section", { class: `thp-card is-${f.state}${f.step > 1 ? " is-under" : ""}`, "data-key": `thread:${f.id}`, "aria-label": `${f.title}: ${f.stateWords}` },

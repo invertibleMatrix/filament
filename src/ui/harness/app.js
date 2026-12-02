@@ -6403,17 +6403,6 @@ const openWhere = () => (writing.where?.name && writing.where.key !== writingHer
 const readOnlyWords = () => `This chat is open ${openWhere()} — type or send here to take it over`;
 function paintWriting() {
   composer.setReadOnly(readOnlyNow(), `Open ${openWhere()} — type here to take it over`);
-  paintFollowsOnly();
-}
-/**
- * The open chat's status, where a press of its acts on the chat — Don't try again on Filament's try again at its failed
- * turn, Cancel on its come-back —: drawn again as who writes the chat or the device's scope changes, so the press shows
- * as this window may act (`followsOnly`).
- */
-function paintFollowsOnly() {
-  const chat = chatOf(state.currentId);
-  const chainId = chat?.chainId ? String(chat.chainId) : "";
-  if (chainId && (state.wakesAgain.has(chainId) || state.comeBacks.has(chainId))) paintStatus(chat);
 }
 /** The events feed's first hello is the page's start; each after it, a reconnect (a sleep, Filament restarting). */
 let feedHeard = false;
@@ -9543,15 +9532,12 @@ function paintStatus(chat) {
     commands: chat?.chainId ? state.commands.get(String(chat.chainId)) || [] : [],
     cwd: chat?.cwd || "",
     nameOf: (agent) => subagentName(agent),
-    // The come-back its agent set, while it waits (the Designer's of 10-27), its Cancel as Don't try again's below.
+    // The come-back its agent set, while it waits (the Designer's of 10-27).
     comeBack: chat?.chainId ? state.comeBacks.get(String(chat.chainId)) || null : null,
     // Filament's check-in on its agent idle while its command runs (the owner's of 11-08).
     idleWake: chat?.chainId ? state.idleWakes.get(String(chat.chainId)) || null : null,
-    // Filament's try again at a turn of its own that failed (sessions/wake.js), as the rows say it — and Don't try again,
-    // and the come-back's Cancel, where this window may act on the chat: not a view-only device's page, nor one that
-    // follows the chat.
+    // Filament's try again at a turn of its own that failed (sessions/wake.js), as the rows say it.
     wakeAgain: chat?.chainId ? state.wakesAgain.get(String(chat.chainId)) || null : null,
-    followsOnly: viewOnlyPage() || readOnlyNow(),
   };
   statusPanel.set(model);
   statusCapsule.set(model);
@@ -10004,9 +9990,11 @@ let deviceHeard = false;
 /**
  * The page as /api/state said it (p4-view-ui): on a view-only device's, the box reads only and sends nothing, the left
  * bar offers no New chat, a new chat's page says it starts none in place of the chooser and the Start, the Terminal
- * pane that it opens none, and the Browser pane that it shows none of the chat's browser; a reply's Fork and Retry and
- * a message's Rewind are hidden by the page's `view-only` class (harness.css), each turn drawn once; the welcome tour
- * opens on none. A full device's and this computer's are as they were.
+ * pane that it opens none, and the Browser pane that it shows none of the chat's browser; every press in or beside the
+ * open chat that acts on it — a reply's Fork and Retry, a message's Rewind, a Stop, a Cancel, an Apply, an answer —
+ * carries `data-writes`, which the page's `view-only` class hides (harness.css), live as the scope changes, nothing
+ * drawn again for it; the welcome tour opens on none. A full device's and this computer's are as they were. A window
+ * that follows the chat while another writes it offers them all: its press takes the chat over (lib/tab.js).
  */
 function paintViewOnly() {
   const on = viewOnlyPage();
@@ -10023,7 +10011,6 @@ function paintViewOnly() {
   // The left bar's Add project and the Spaces' +, and its Open folder… and New Space… while it has no chat to list.
   sidebar.draw();
   transcript.refreshFolder();
-  paintFollowsOnly();
 }
 
 // ---------------------------------------------------------------------------------------------------
