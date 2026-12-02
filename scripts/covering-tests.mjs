@@ -5,7 +5,10 @@
 // sidebar.js as src("sidebar.js")), or a folder it walks (ratchets.test.js, every source file's map row), whether the
 // test does it or the helpers, fixtures and scripts it starts from test/ and scripts/ — their code, not their comments.
 // A path a helper exports (`FAKE_ACP_AGENT`) is covered only by the tests that name it, and one a file builds on it
-// (`join(FIXTURES, "golden", "expected")`) is the file's own. Following imports on into src/ would not do: a test that
+// (`join(FIXTURES, "golden", "expected")`) is the file's own. Its own folder, or one it sits in, is where its paths
+// start, not a folder it walks, unless a walking call reads it: fs's readdir, opendir or glob, or a function of the
+// file's own that makes one (helpers-clock.test.js reads every file of test/ for its rules, clean-slate.test.js each
+// of a list of folders, test/ among them). Following imports on into src/ would not do: a test that
 // starts Filament reaches nearly every file. What such a test pins whole is said by its captures instead: a test covers
 // code whose words a capture it reads holds (a data file of test/ it names, or one under a folder of them it walks),
 // each a phrase of the code's own — golden.test.js, whose captures hold the agent's prompt and tools as the app it
@@ -22,7 +25,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createWriteStream, existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -150,7 +153,7 @@ function namesOf(root, file, text, exports) {
 const BUILT = /^(?:path\.)?(?:join|resolve)\(\s*([A-Za-z_$][\w$]*)\s*((?:,\s*(["'])[^"'\n]*\3\s*)*)\)/;
 /**
  * A file's places as the project's folder holds them, from it: those that exist, within it; the file's own folder, or
- * one it sits in, is no folder it walks.
+ * one it sits in, is where its paths start, not a folder it walks (one a walking call reads is said by walksOf).
  * @param {string} root @param {string} dir  the file's folder @param {Iterable<string>} places @returns {string[]}
  */
 const ownPlaces = (root, dir, places) =>
@@ -177,6 +180,296 @@ function phrasesOf(file, text) {
     t.forEachChild(node, visit);
   };
   visit(t.createSourceFile(file, text, t.ScriptTarget.Latest, false, t.ScriptKind.JS));
+  return out;
+}
+
+/** fs's calls that read a folder: the first thing handed them. */
+const READS = new Set(["readdir", "readdirSync", "opendir", "opendirSync"]);
+/** fs's calls that walk a folder by a pattern: from their `cwd`, or the folder the tests run in (the project's). */
+const GLOBS = new Set(["glob", "globSync"]);
+/** An array's methods that hand their callback each element. */
+const EACH = new Set(["map", "flatMap", "forEach", "filter", "some", "every", "find"]);
+/** The most values an expression may be and still be said: a join of lists past it names no folder in particular. */
+const MANY = 64;
+
+/**
+ * The folders a file's code walks, from the project's folder, by where each walk is: "" at the file's top, an export's
+ * name in its block. A walk is a call of fs's readdir, opendir or glob, or of a function of the file's own that makes
+ * one, on a folder the code says: a literal (from the project's folder, where the tests run), the file's own place
+ * (`import.meta.url`, a URL from it), a constant of those, a join or resolve of them, what a call hands a parameter, or
+ * each of a literal list a loop or an array's callback goes over (`["src", "scripts"].flatMap((d) =>
+ * readdirSync(join(root, d)))`). The file's own folder, or one it sits in, is a folder it walks here as any other; a
+ * path built on it and never read whole (`join(HERE, "fixtures", "x.json")`) is no walk.
+ * @param {string} root @param {string} file @param {string} text @returns {Map<string, string[]>}
+ */
+function walksOf(root, file, text) {
+  /** @type {Map<string, string[]>} */
+  const out = new Map();
+  if (!/\b(?:readdir|opendir|glob)(?:Sync)?\b/.test(text)) return out;
+  const t = (ts ??= createRequire(import.meta.url)("typescript"));
+  const own = join(root, file);
+  const sf = t.createSourceFile(file, text, t.ScriptTarget.Latest, true, t.ScriptKind.JS);
+  /** @typedef {import("typescript").Node} Node @typedef {import("typescript").Expression} Expr */
+  /** @typedef {import("typescript").SignatureDeclaration} Fn */
+  /** What a walk hands each parameter of the functions it is in: the values, or null where its code does not say. @typedef {Map<Node, string[] | null>} Env */
+  /** @typedef {{ value: Expr | undefined } | { fn: Fn } | { param: Fn, i: number } | { each: Expr } | { named: string, from?: string } | null} Decl */
+  /** @type {Map<Node, Decl>} */
+  const decls = new Map();
+  /**
+   * The nearest declaration of a name where it is used, looked for once: a constant's value, a function, a parameter,
+   * a loop's variable, a name imported or taken out of an object (`const { readdirSync } = await import("node:fs")`).
+   * @param {import("typescript").Identifier} id
+   * @returns {Decl}
+   */
+  const declOf = (id) => {
+    let d = decls.get(id);
+    if (d === undefined) decls.set(id, (d = declared(id)));
+    return d;
+  };
+  /** @param {import("typescript").Identifier} id @returns {Decl} */
+  const declared = (id) => {
+    const name = id.text;
+    for (let n = id.parent; n; n = n.parent) {
+      if (t.isFunctionLike(n)) {
+        const i = n.parameters.findIndex((p) => t.isIdentifier(p.name) && p.name.text === name);
+        if (i >= 0) return { param: n, i };
+      }
+      if (t.isForOfStatement(n) && t.isVariableDeclarationList(n.initializer) && n.initializer.declarations.some((d) => t.isIdentifier(d.name) && d.name.text === name)) return { each: n.expression };
+      if (!(t.isBlock(n) || t.isSourceFile(n) || t.isCaseClause(n) || t.isDefaultClause(n))) continue;
+      for (const s of n.statements) {
+        if (t.isFunctionDeclaration(s) && s.name?.text === name) return { fn: s };
+        if (t.isImportDeclaration(s) && t.isStringLiteral(s.moduleSpecifier) && s.importClause?.namedBindings && t.isNamedImports(s.importClause.namedBindings)) {
+          const bound = s.importClause.namedBindings.elements.find((e) => e.name.text === name);
+          if (bound) return { named: (bound.propertyName ?? bound.name).text, from: s.moduleSpecifier.text };
+        }
+        if (!t.isVariableStatement(s) || !(s.declarationList.flags & t.NodeFlags.Const)) continue;
+        for (const d of s.declarationList.declarations) {
+          if (t.isIdentifier(d.name) && d.name.text === name) return { value: d.initializer };
+          const el = t.isObjectBindingPattern(d.name) ? d.name.elements.find((e) => t.isIdentifier(e.name) && e.name.text === name) : undefined;
+          if (el) return { named: (el.propertyName && t.isIdentifier(el.propertyName) ? el.propertyName : /** @type {import("typescript").Identifier} */ (el.name)).text };
+        }
+      }
+    }
+    return null;
+  };
+  /** Each way of taking one of each list's, while they are few: null where a list is unknown, or they are many. @param {(string[] | null)[]} lists */
+  const ways = (lists) => {
+    /** @type {string[][]} */
+    let all = [[]];
+    for (const l of lists) {
+      if (!l) return null;
+      all = all.flatMap((w) => l.map((v) => [...w, v]));
+      if (all.length > MANY) return null;
+    }
+    return all;
+  };
+  /** @type {Record<string, (...a: string[]) => string>} */
+  const PATHS = { join, resolve: (...a) => resolve(root, ...a), dirname, fileURLToPath: (u) => fileURLToPath(u) };
+  /** The constants whose value is being read: one read again within its own is unknown. @type {Set<Node>} */
+  const reading = new Set();
+  /** A constant's value, read once at a time. @param {Expr} e @param {(e: Expr) => string[] | null} read */
+  const valueOf = (e, read) => {
+    if (reading.has(e)) return null;
+    reading.add(e);
+    try {
+      return read(e);
+    } finally {
+      reading.delete(e);
+    }
+  };
+  /**
+   * The strings an expression may be, where the code says: one of them each time it runs; null where it does not say.
+   * @param {Expr} e @param {Env} env @returns {string[] | null}
+   */
+  const values = (e, env) => {
+    if (t.isParenthesizedExpression(e)) return values(e.expression, env);
+    if (t.isStringLiteral(e) || t.isNoSubstitutionTemplateLiteral(e)) return [e.text];
+    if (t.isTemplateExpression(e)) {
+      const all = ways(e.templateSpans.map((s) => values(s.expression, env)));
+      return all && all.map((w) => e.head.text + w.map((v, i) => v + e.templateSpans[i].literal.text).join(""));
+    }
+    if (t.isPropertyAccessExpression(e) && t.isMetaProperty(e.expression))
+      return e.name.text === "url" ? [pathToFileURL(own).href] : e.name.text === "dirname" ? [dirname(own)] : e.name.text === "filename" ? [own] : null;
+    if (t.isIdentifier(e)) {
+      const d = declOf(e);
+      if (!d) return null;
+      if ("value" in d) return d.value ? valueOf(d.value, (v) => values(v, env)) : null;
+      if ("param" in d) return env.has(d.param.parameters[d.i]) ? /** @type {string[] | null} */ (env.get(d.param.parameters[d.i])) : d.i === 0 ? eachOf(d.param, env) : null;
+      return "each" in d ? list(d.each, env) : null;
+    }
+    if (t.isCallExpression(e)) {
+      const c = e.expression;
+      if (t.isPropertyAccessExpression(c) && c.expression.getText(sf) === "process" && c.name.text === "cwd") return [root];
+      const f = t.isIdentifier(c) ? c.text : t.isPropertyAccessExpression(c) && /^(?:path|posix|win32)$/.test(c.expression.getText(sf)) ? c.name.text : "";
+      const all = Object.hasOwn(PATHS, f) ? ways(e.arguments.map((a) => values(a, env))) : null;
+      try {
+        return all && all.map((w) => PATHS[f](...w));
+      } catch {
+        return null;
+      }
+    }
+    if (t.isNewExpression(e) && t.isIdentifier(e.expression) && e.expression.text === "URL") {
+      const all = ways((e.arguments || []).map((a) => values(a, env)));
+      try {
+        return all && all.map((w) => new URL(w[0], w[1]).href);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+  /** The strings a list holds, where the code says: a literal array, or a constant of one. @param {Expr} e @param {Env} env @returns {string[] | null} */
+  const list = (e, env) => {
+    if (t.isParenthesizedExpression(e)) return list(e.expression, env);
+    if (t.isIdentifier(e)) {
+      const d = declOf(e);
+      return d && "value" in d && d.value ? valueOf(d.value, (v) => list(v, env)) : null;
+    }
+    if (!t.isArrayLiteralExpression(e)) return null;
+    /** @type {string[]} */
+    const all = [];
+    for (const el of e.elements) {
+      const v = t.isSpreadElement(el) ? list(el.expression, env) : values(el, env);
+      if (!v) return null;
+      all.push(...v);
+    }
+    return all;
+  };
+  /** A callback's element: each of the literal list whose method it is handed to (`["a", "b"].flatMap((d) => …)`). @param {Fn} fn @param {Env} env */
+  const eachOf = (fn, env) => {
+    const call = fn.parent;
+    return t.isCallExpression(call) && call.arguments[0] === fn && t.isPropertyAccessExpression(call.expression) && EACH.has(call.expression.name.text) ? list(call.expression.expression, env) : null;
+  };
+  /** The name of the fs call a callee is: one imported from fs or taken out of it, or any object's method of that name. @param {Expr} c */
+  const fsCall = (c) => {
+    if (t.isPropertyAccessExpression(c)) return c.name.text;
+    if (!t.isIdentifier(c)) return "";
+    const d = declOf(c);
+    if (!d) return c.text;
+    if (!("named" in d)) return "";
+    return d.from === undefined || /^(?:node:)?fs(?:\/promises)?$/.test(d.from) ? d.named : "";
+  };
+  /** The function of the file's own a callee is, if it is one. @param {Expr} c @returns {Fn | null} */
+  const fnOf = (c) => {
+    const d = t.isIdentifier(c) ? declOf(c) : null;
+    if (d && "fn" in d) return d.fn;
+    return d && "value" in d && d.value && (t.isArrowFunction(d.value) || t.isFunctionExpression(d.value)) ? d.value : null;
+  };
+  /** @type {Map<Node, import("typescript").CallExpression[]>} */
+  const calls = new Map();
+  /** The calls a function makes, its own functions' among them. @param {Fn} fn */
+  const callsIn = (fn) => {
+    let found = calls.get(fn);
+    if (!found) {
+      /** @type {import("typescript").CallExpression[]} */
+      const all = (found = []);
+      const visit = (/** @type {Node} */ n) => {
+        if (t.isCallExpression(n)) all.push(n);
+        t.forEachChild(n, visit);
+      };
+      t.forEachChild(fn, visit);
+      calls.set(fn, found);
+    }
+    return found;
+  };
+  /** The functions of the file's own that walk a folder, once asked. @type {Set<Node> | null} */
+  let walkers = null;
+  /** Whether a function of the file's own walks a folder: it calls fs's read or glob, or a function of the file's that does. @param {Fn} fn */
+  const walks = (fn) => {
+    if (!walkers) {
+      /** @type {Fn[]} */
+      const fns = [];
+      const visit = (/** @type {Node} */ n) => {
+        if (t.isFunctionDeclaration(n) || t.isArrowFunction(n) || t.isFunctionExpression(n)) fns.push(n);
+        t.forEachChild(n, visit);
+      };
+      visit(sf);
+      const found = (walkers = new Set(fns.filter((f) => callsIn(f).some((c) => READS.has(fsCall(c.expression)) || GLOBS.has(fsCall(c.expression))))));
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const f of fns)
+          if (!found.has(f) && callsIn(f).some((c) => found.has(/** @type {Node} */ (fnOf(c.expression))))) {
+            found.add(f);
+            grew = true;
+          }
+      }
+    }
+    return walkers.has(fn);
+  };
+  /** Each function's walks by what it was handed, its parameters' and those of the functions it is in. @type {Map<Fn, Map<string, string[]>>} */
+  const handed = new Map();
+  /** A pattern's folder: its segments before the first that has a wildcard. @param {string} p */
+  const fixed = (p) => {
+    const parts = p.split(/[\\/]/);
+    const i = parts.findIndex((s) => /[*?[\]{}()!]/.test(s));
+    return (i < 0 ? parts : parts.slice(0, i)).join("/");
+  };
+  /**
+   * The folders a call walks, as the code says them: fs's read of one, its glob's, or each its call of a function of
+   * the file's own makes with what it hands its parameters.
+   * @param {import("typescript").CallExpression} call @param {Env} env
+   * @param {readonly Fn[]} through  the functions of the file's the walk is in, each once
+   * @returns {string[]}
+   */
+  const walked = (call, env, through) => {
+    const name = fsCall(call.expression);
+    const [first, options] = call.arguments;
+    if (READS.has(name)) return (first && values(first, env)) || [];
+    if (GLOBS.has(name)) {
+      const cwd = options && t.isObjectLiteralExpression(options) ? options.properties.find((p) => p.name && t.isIdentifier(p.name) && p.name.text === "cwd") : undefined;
+      const from = !cwd ? [root] : t.isPropertyAssignment(cwd) ? values(cwd.initializer, env) : t.isShorthandPropertyAssignment(cwd) ? values(cwd.name, env) : null;
+      const patterns = first && (t.isArrayLiteralExpression(first) ? list(first, env) : values(first, env));
+      try {
+        return (from && patterns && from.flatMap((f) => patterns.map((p) => join(f.startsWith("file:") ? fileURLToPath(f) : f, fixed(p))))) || [];
+      } catch {
+        return [];
+      }
+    }
+    const fn = fnOf(call.expression);
+    if (!fn || through.includes(fn) || !walks(fn)) return [];
+    /** What its code can name: its parameters, and those of the functions it is in. @type {Env} */
+    const inner = new Map();
+    for (let n = fn.parent; n; n = n.parent) if (t.isFunctionLike(n)) for (const p of n.parameters) if (env.has(p)) inner.set(p, env.get(p) ?? null);
+    fn.parameters.forEach((p, i) => inner.set(p, call.arguments[i] ? values(call.arguments[i], env) : p.initializer ? values(p.initializer, env) : null));
+    // Handed nothing known, its walks are those its own calls make as they stand, each read where it is.
+    if (![...inner.values()].some(Boolean)) return [];
+    const key = JSON.stringify([...inner].map(([p, v]) => [p.pos, v]));
+    let seen = handed.get(fn);
+    if (!seen) handed.set(fn, (seen = new Map()));
+    let at = seen.get(key);
+    if (!at) seen.set(key, (at = callsIn(fn).flatMap((c) => walked(c, inner, [...through, fn]))));
+    return at;
+  };
+  /** A walked value as a folder of the project's, from its folder: "" where it is none. @param {string} v */
+  const folderOf = (v) => {
+    let p;
+    try {
+      p = v.startsWith("file:") ? fileURLToPath(v) : resolve(root, v);
+    } catch {
+      return "";
+    }
+    const r = repoPath(root, p);
+    return r && !r.startsWith("..") && !isAbsolute(r) && statSync(p, { throwIfNoEntry: false })?.isDirectory() ? r : "";
+  };
+  /** The export whose block a node is in, by its name: "" for none. @param {Node} n */
+  const exportOf = (n) => {
+    while (n.parent && !t.isSourceFile(n.parent)) n = n.parent;
+    if (!(t.canHaveModifiers(n) && t.getModifiers(n)?.some((m) => m.kind === t.SyntaxKind.ExportKeyword))) return "";
+    if ((t.isFunctionDeclaration(n) || t.isClassDeclaration(n)) && n.name) return n.name.text;
+    const d = t.isVariableStatement(n) ? n.declarationList.declarations[0] : undefined;
+    return d && t.isIdentifier(d.name) ? d.name.text : "";
+  };
+  const visit = (/** @type {Node} */ n) => {
+    if (t.isCallExpression(n)) {
+      const at = [...new Set(walked(n, new Map(), []).map(folderOf))].filter(Boolean);
+      if (at.length) {
+        const k = exportOf(n);
+        out.set(k, [...new Set([...(out.get(k) || []), ...at])]);
+      }
+    }
+    t.forEachChild(n, visit);
+  };
+  visit(sf);
   return out;
 }
 
@@ -235,7 +528,7 @@ export function coveringTests(changed, { root = ROOT } = {}) {
   const names = new Map();
   /**
    * A file's names, read once: a test's from its words, a helper's, fixture's or script's from its code; with the
-   * places it builds on those the files it imports export.
+   * folders it walks, its own among them, and the places it builds on those the files it imports export.
    * @param {string} f
    */
   const of = (f) => {
@@ -243,6 +536,10 @@ export function coveringTests(changed, { root = ROOT } = {}) {
     if (!n) {
       const test = f.endsWith(".test.js");
       names.set(f, (n = namesOf(root, f, test ? textOf(f) : codeOf(textOf(f)), !test)));
+      for (const [k, at] of walksOf(root, f, textOf(f))) {
+        const into = (!test && n.exported.get(k)) || n;
+        for (const p of at) if (!into.places.includes(p)) into.places.push(p);
+      }
       placesBuilt(f, n);
     }
     return n;

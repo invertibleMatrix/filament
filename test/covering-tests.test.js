@@ -1,6 +1,7 @@
 // @ts-check
 // The test files that cover a change (scripts/covering-tests.mjs, t-covering-tests): a change's covering run missed
-// left-bar.test.js, which reads sidebar.js as src("sidebar.js") (86f502a15), and a new file git did not know yet.
+// left-bar.test.js, which reads sidebar.js as src("sidebar.js") (86f502a15), a new file git did not know yet, and
+// helpers-clock.test.js, which reads every file of its own folder, test/ (7ab53dcbb).
 import "./helpers/clean-env.js";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -73,6 +74,75 @@ test("a test covers what it names, reads or walks, what its helpers do for it, a
   assert.deepEqual(Object.keys(run(["src/ui/sheet.css"])), ["test/d.test.js", "test/e.test.js"]);
   assert.deepEqual(run(["test/b.test.js"]), { "test/b.test.js": ["test/b.test.js (the test itself)"] });
   assert.deepEqual(NOT_COVERING, ["test/parity/harness.test.js"]);
+});
+
+// (fails before: yes — a test's own folder, or one it sits in, was never a folder it walked, nor one a literal or a
+// glob's pattern names: walks-own, by-url, lists and globs were not listed for other.test.js, nor lists and from-cwd
+// for src/ui/a.js, nor globs for docs/guide.md)
+test("a test walks a folder a walking call reads — its own among them, by fs's readdir or glob, a function of its own, each of a list — and covers every file under it; a path it only builds on its own folder is no walk", () => {
+  const head = ['import { globSync, readdirSync, readFileSync } from "node:fs";', 'import { dirname, join } from "node:path";', 'import { fileURLToPath } from "node:url";'];
+  const root = project({
+    "src/ui/a.js": "export const a = 1;\n",
+    "docs/guide.md": "# Guide\n",
+    "test/fixtures/x.json": "{}\n",
+    "test/other.test.js": 'import "node:test";\n',
+    "test/walks-own.test.js": [...head, "const TEST_DIR = dirname(fileURLToPath(import.meta.url));", 'readdirSync(TEST_DIR, { recursive: true, encoding: "utf8" });', ""].join("\n"),
+    "test/by-url.test.js": [...head, 'readdirSync(new URL("./", import.meta.url));', ""].join("\n"),
+    "test/lists.test.js": [
+      ...head,
+      'const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");',
+      "const walk = (at) => readdirSync(at, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(at, e.name)) : [join(at, e.name)]));",
+      'const files = ["src", "test"].flatMap((d) => walk(join(ROOT, d)));',
+      "",
+    ].join("\n"),
+    "test/from-cwd.test.js": [...head, 'readdirSync("src/ui", { recursive: true });', ""].join("\n"),
+    "test/globs.test.js": [...head, 'globSync("docs/**/*.md");', 'globSync("*.json", { cwd: dirname(fileURLToPath(import.meta.url)) });', ""].join("\n"),
+    "test/joins-own.test.js": [
+      ...head,
+      "const HERE = dirname(fileURLToPath(import.meta.url));",
+      'const ROOT = join(HERE, "..");',
+      'readFileSync(join(HERE, "fixtures", "x.json"), "utf8");',
+      'readFileSync(join(ROOT, "src", "ui", "a.js"), "utf8");',
+      "// A function of its own that only shares an fs call's name.",
+      'const glob = (p) => p.split("/");',
+      "glob(HERE);",
+      "",
+    ].join("\n"),
+  });
+  const run = (/** @type {string[]} */ changed) => Object.fromEntries(coveringTests(changed, { root }));
+  assert.deepEqual(run(["test/other.test.js"]), {
+    "test/by-url.test.js": ["test/other.test.js (walked)"],
+    "test/globs.test.js": ["test/other.test.js (walked)"],
+    "test/lists.test.js": ["test/other.test.js (walked)"],
+    "test/other.test.js": ["test/other.test.js (the test itself)"],
+    "test/walks-own.test.js": ["test/other.test.js (walked)"],
+  });
+  assert.deepEqual(run(["src/ui/a.js"]), {
+    "test/from-cwd.test.js": ["src/ui/a.js (walked)"],
+    "test/joins-own.test.js": ["src/ui/a.js (named)"],
+    "test/lists.test.js": ["src/ui/a.js (walked)"],
+  });
+  assert.deepEqual(run(["docs/guide.md"]), { "test/globs.test.js": ["docs/guide.md (walked)"] });
+});
+
+// (fails before: yes — helpers-clock.test.js, acp-env.test.js, clean-slate.test.js and this file read every file of
+// test/, their own folder, and none was listed for a change of a test file: 7ab53dcbb's covering run left out
+// helpers-clock.test.js's rule against rmSync's maxRetries. Its last check passed before as it does now: a test that
+// only builds paths on its own folder was never listed as walking it, nor is it by the walks read now)
+test("a change of a test file: every test that reads each file of test/, helpers-clock.test.js among them; no test that only builds paths on its own folder", () => {
+  // Its name in parts: whole, it would be a name this file's words hold, and this file would cover it as named.
+  const changed = `test/remote-subagent${".test.js"}`;
+  const covers = coveringTests([changed]);
+  for (const t of ["test/helpers-clock.test.js", "test/acp-env.test.js", "test/clean-slate.test.js", "test/covering-tests.test.js"]) assert.deepEqual(covers.get(t), [`${changed} (walked)`], t);
+  const joinsOnly = readdirSync(join(ROOT, "test"))
+    .filter((f) => f.endsWith(".test.js"))
+    .map((f) => `test/${f}`)
+    .filter((f) => {
+      const text = readFileSync(join(ROOT, f), "utf8");
+      return /dirname\(fileURLToPath\(import\.meta\.url\)\)/.test(text) && !/\b(?:readdir|opendir|glob)(?:Sync)?\b/.test(text);
+    });
+  assert.ok(joinsOnly.length >= 10, joinsOnly.join(" "));
+  assert.deepEqual(joinsOnly.filter((f) => covers.get(f)?.includes(`${changed} (walked)`)), []);
 });
 
 /** The tests that name a file as grep would find it: its bare name, not another path's end, or with its folder's. @param {string} file */
