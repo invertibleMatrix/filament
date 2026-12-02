@@ -209,7 +209,9 @@ each conversation: its archive is the transcript, and every request is built fro
 - **After an update** (`context.compaction.changeQuestion`): once what the chat sends ahead of its history changed
   (Filament updated, a connector, a tool, a skill, the web or the browser switched), the card asks *Update the session
   before this message?*; **Just send from now on** stops it. In a coding agent's chat a switch that opens its session
-  again (a tool, the browser, memory's tools, the skill tool) asks too.
+  again (a tool, the browser, memory's tools, the skill tool) asks too. The turn Filament sends after a restart to go
+  on with one the restart cut off answers it itself: an Instant fold and a fresh agent session, else Send as it is
+  where nothing folds; the next message asks nothing.
 - **Compact now…** on the ring, or `/compaction`, brings the card up by hand.
 - After a compaction: a row "turns 1–4 compacted · 380k → 41k" with **Show summary** and **Undo** until the next send.
 - Sub-agents compact on their own at 85% of their window. Switching a coding agent's account or model asks first:

@@ -6094,7 +6094,11 @@ but its screenshots are files in the temp folder, outside the project, which the
   run's log (its rounds and tool calls), and Filament goes on with it by itself: as it starts, it sends the chat a turn
   of its own, drawn as *Filament went on by itself — a restart cut off the turn above*, which tells the agent what
   happened and asks it to go on from where it stopped. That turn is like any other: it asks you for permissions, and
-  Stop stops it. It does not go on in a chat you archived or one of a project you archived, nor where sending would first ask you something (the
+  Stop stops it. In a coding agent's chat whose session would ask *Update the session before this message?* (Filament
+  was updated under it, say), that turn answers it itself, as **Instant fold** does: the earlier turns fold and the
+  agent starts a fresh session that reads the update, the fold in the chat's History; where there is nothing to fold,
+  it goes on in its session, as **Send it as it is** does. Your next message asks nothing of it.
+  It does not go on in a chat you archived or one of a project you archived, nor where sending would first ask you something (the
   session asks before compacting and is past its line, or the model changed), nor a second time when the turn it sent
   was cut again before it ran anything; the cut turn then says why, and your next message goes on with it. With **Go on after a restart** off
   (Settings › Agent loop, `sessions.resumeAfterRestart`), a cut turn waits for your message. The call it was making reads **Cut off**, and nothing in an ended turn goes
@@ -8786,6 +8790,8 @@ the same page as Settings (a project holds none of these). A chat follows your d
   Filament's chats the message goes with the new instructions and tools, the whole chat written to the cache again;
   in an agent's, it goes on in its session as it is. A compaction since the chat's last turn asks nothing.
   **Just send from now on** stops the question (switch it back in **How earlier turns are kept › After an update**).
+  The turn Filament sends to go on with one a restart cut off answers it for you: Instant fold where there is
+  something to fold, else Send it as it is (**After a restart**, above).
 
 **To bring the card up yourself**, press **Compact now…** on the ring, or type `/compaction` in the chat's box: it
 comes after the last turn, asks *Make room now?* and says what the chat holds against your line, with every way.

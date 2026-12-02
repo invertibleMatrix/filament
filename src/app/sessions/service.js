@@ -2636,7 +2636,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   `carry`: the form a switch's fresh agent session carries the earlier turns in — the switch card's answer
    *   (HarnessV4_Tasks A7), one of `context.carry`'s forms
    *   `resume`: Filament's own turn going on with one a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83): its message is
-   *   `RESUME_LINE`, whatever `content` says; the chat's newest turn must be that cut one; it asks no cold-cache question
+   *   `RESUME_LINE`, whatever `content` says; the chat's newest turn must be that cut one; it asks no cold-cache question,
+   *   and in a coding agent's session whose given-ahead changed it answers that question itself (`updateFold`)
    *   `wake`: Filament's own turn as a background command ended (HarnessV4_Four_Plan E21, FO-D49): its message is
    *   `WAKE_LINE`, the end rides ahead of it; refused (`extra.wake`) while a turn holds the chat ("held"), a question
    *   waits ("asking"), the person pressed Stop with no turn begun since ("stopped"), or no end waits untold ("told");
@@ -3265,13 +3266,22 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const print = typedCommand ? null : printOf(chain, eff, agentUp, compactions);
       const changeAsks = !!print && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).changeQuestion;
       const changes = print && changeAsks && (!agentUp || !seeds) ? print.changes : [];
+      // The turn Filament sends to go on with one a restart cut off, into a coding agent's session that would go on as it
+      // is though what it is given ahead changed (Filament updated, mostly): nobody is there to answer the question, and
+      // the person's next message found it still waiting (the owner's of 12-02: "the ongoing threads when filament
+      // restarts should either select the instant fold strategy or eitther send the whole context window as it is to the
+      // session"). It answers as Instant fold does: the earlier turns fold on Filament's copy, no model called, and the
+      // turn starts a fresh session from the fold, which reads it all anew; where nothing folds it goes on in its session,
+      // as Send as it is does. Either keeps the print. A chat whose question is off goes as the person's message would.
+      const updateFold = resuming && !!agentUp && !seeds && !!print?.changes.length && compactionSettingsOf(eff).changeQuestion;
       // A session whose cache has gone cold asks first (the cold question, `context.compaction.resumeQuestion`), where
       // the message could go as it is — unless it is the answer Send as it is (`sendAsIs`), answers a waiting turn, or
       // is a turn nobody is there for. What it sends ahead changed too: the same question says so (`changes`).
       // An agent's session that goes on is asked here; a model Filament calls, and a lost session's fresh start, once
       // the composition says what they will read (below).
       // A resume after a restart goes as it is, as Send as it is would (TG2-D83): its every other question stops it.
-      // So does a wake (E21, FO-D16): the developer asked for the chat to go on — and a sync, which the person ran.
+      // So does a wake (E21, FO-D16): the developer asked for the chat to go on — and a sync, which the person ran. A
+      // resume into an agent's session whose given-ahead changed answers that question itself (`updateFold`, above).
       const coldAsks = !typedCommand && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).resumeQuestion;
       const agentCold = coldAsks && cache?.state === "cold";
       if (agentUp && !seeds && !agentAt?.over && (agentCold || changes.length)) {
@@ -3502,7 +3512,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // agent's session makes room at the agent's line by the session's way, the compaction weighed by what the agent
       // holds: this turn starts its fresh agent session from what Filament wrote (AC5-1), or goes on in the session the
       // agent compacted its own way (AC5-5) — no fork: this turn ends the undo at once. A fresh agent session is
-      // weighed at the composition's line, by Filament's methods: the agent holds none of the chat yet (`seeds`).
+      // weighed at the composition's line, by Filament's methods: the agent holds none of the chat yet (`seeds`). A
+      // restart's resume that answers the update's question (`updateFold`) folds, past the line or under it: the agent's
+      // own way, and its summary in its session, would keep the session it answers for.
       /** @type {Awaited<ReturnType<typeof compactor.run>> | Awaited<ReturnType<typeof compactor.own>> | null} */
       let compacted = null;
       const room = at && ref ? agentRoom(eff, at, ref, inner) : null;
@@ -3510,19 +3522,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       let agentFailed = null;
       /** The person let Filament's summary go (Send without it): no failure of the compaction's, their word. */
       let skipped = false;
-      if ((agentUp ? !!agentAt?.over || (seeds && c.report.overLine) : c.report.overLine) && !typedCommand && !asks) {
+      if ((agentUp ? !!agentAt?.over || (seeds && c.report.overLine) || updateFold : c.report.overLine) && !typedCommand && !asks) {
         // Said while it runs (decision 1 of the codebase pass): a summary can take minutes, and until the request is
         // sent the page has no run to draw — the holder's phase is what tells it, and any tab following the session.
         // A summary Filament writes can be let go from there (`skippable`, the filament-agent plan's D6).
         const since = now();
-        const method = compactionSettingsOf(eff).method;
+        const method = updateFold ? "fold" : compactionSettingsOf(eff).method;
+        const agentWay = updateFold ? null : room;
         /** @param {string} m @param {boolean} [skippable] */
         const saying = (m, skippable = false) => {
           if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, { kind: "compacting", method: m, since, ...(skippable ? { skippable: true } : {}) });
         };
-        saying(room?.way.way === "own" ? "own" : method);
+        saying(agentWay?.way.way === "own" ? "own" : method);
         try {
-          if (room?.way.way === "own" && ref) {
+          if (agentWay?.way.way === "own" && ref) {
             compacted = await ownCompaction({ chain, turns: adapted, compactions, model: inner, ref, door: "line", trigger: "line", fork: false, signal: live.cancel.signal });
             if (!compacted.ok && compacted.status !== 409 && !live.cancel.signal.aborted) {
               agentFailed = compacted.error;
@@ -3537,15 +3550,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             live.skip = new AbortController();
             const skip = live.skip.signal;
             saying(method, method !== "fold");
-            const progress = compactionJob(chain.id, "line");
+            const progress = compactionJob(chain.id, updateFold ? "resume" : "line");
             try {
               /** @type {Parameters<typeof compactor.run>[0]} */
               const ours = {
-                chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: at?.window ?? window, measure: composeWith.measure, trigger: "line", signal: live.cancel.signal, root: loopRootOf(chain),
+                chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: at?.window ?? window, measure: composeWith.measure, trigger: updateFold ? "resume" : "line", signal: live.cancel.signal, root: loopRootOf(chain),
                 skip, fallback: !at, job: progress.job, onStep: progress.onStep,
                 ...(at ? { held: at.held, orFold: true } : {}),
+                ...(updateFold ? { method } : {}),
               };
-              const self = agentFailed ? null : room?.writer || null;
+              const self = agentFailed ? null : agentWay?.writer || null;
               compacted = await compactor.run({ ...ours, self, fallback: !at && !self });
               if (self && !compacted.ok && !live.cancel.signal.aborted && !skip.aborted) {
                 agentFailed = compacted.error;
@@ -3581,12 +3595,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           c = await composeWith.compose(adapted, compactions);
           clock.mark("recompose");
           c.report.notes.push(compacted.note);
-          if (at && agentAt && room)
+          if (updateFold) c.report.notes.push(`agent: what ${agentName} is given ahead changed (${print?.changes.join("; ")}), so going on with the turn a restart cut off, Filament folded the earlier turns as Instant fold does: this turn starts a fresh agent session from the fold, which reads it all anew`);
+          else if (at && agentAt && room)
             c.report.notes.push(`agent: ${heldWords(at, agentAt.usable)} — ${agentFailed ? `${agentFailed}, so Filament made room on its copy instead` : room.way.why}; ${compacted.method === "own" ? "this turn goes on in the session it compacted" : "this turn starts a fresh agent session from the compaction"}`);
           else if (seeds) c.report.notes.push(`agent: ${freshWhy}, so this turn starts a fresh agent session from the composition — it was past the line, so Filament made room on its copy first`);
         } else
           c.report.notes.push(
-            at
+            updateFold
+              ? `agent: what ${agentName} is given ahead changed (${print?.changes.join("; ")}), and the fold that would answer it could not run (${compacted.error}): going on with the turn a restart cut off, it goes on in its session as it is, as Send as it is does`
+              : at
               ? `compaction skipped: ${agentFailed ? `${agentFailed}, and on Filament's copy: ` : ""}${compacted.error} — the agent goes on as it is, and compacts by itself at its own line`
               : `compaction skipped: ${compacted.error} — the request went out at the line`,
           );
@@ -3671,9 +3688,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // at work, which goes on with what that turn was sent. A coding agent's session reads it only as it opens — a
       // fresh one, or one Filament compacted; never one the chat goes back to (`resumes`), nor the agent's own
       // compaction, which keeps its session — or keeps what it had where the person said Send as it is: its print is
-      // kept then, and where it kept none yet.
+      // kept then, and where it kept none yet. A restart's resume that answered the update's question (`updateFold`)
+      // keeps it as either answer does.
       const opens = (seeds && !resumes) || (!!compacted?.ok && compacted.method !== "own");
-      const printGoes = agentUp ? opens || input?.sendAsIs === true || !print?.was : !answering;
+      const printGoes = agentUp ? opens || input?.sendAsIs === true || updateFold || !print?.was : !answering;
       // Kept with the compaction the chat stands on as it sends: a compaction at the send, the newer one.
       const head = compacted?.ok && Number(compacted.id) > 0 ? Number(compacted.id) : print?.newest;
       if (print && printGoes) archive().mergeMeta(chain.id, { [print.key]: { ...print.now, head, at: now() } });
@@ -6313,7 +6331,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A compaction's job begins: the id its calls carry, `onStep` for where it is, `onAgent` for a coding agent's own
    * word of its compaction (how much of its summary it has written), `end` when it is over.
-   * @param {string} chainId @param {"line" | "manual" | "autofit" | "copy"} door  `copy`: the summary of the copy alone (`followCopy`)
+   * @param {string} chainId @param {"line" | "manual" | "autofit" | "copy" | "resume"} door  `copy`: the summary of the copy alone (`followCopy`);
+   * `resume`: the fold a restart's resume makes before its turn (`updateFold`)
    * @param {{ own?: boolean, stoppable?: boolean }} [o]
    */
   const compactionJob = (chainId, door, { own = false, stoppable = false } = {}) => {
