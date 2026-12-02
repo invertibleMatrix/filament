@@ -936,6 +936,11 @@ describe("a main agent and its sub-agent in a running Filament", () => {
   let shim;
   /** Whether the main agent has answered its sub-agent and written it: the sub-agent's next step waits for it. */
   let leadWrote = false;
+  /**
+   * Whether the main agent has opened its sub-agent's reply and gone on to wait: the sub-agent's report waits for it. A
+   * report that lands while the main agent works reaches it sealed (HarnessV4_Envelopes_Plan EN-D1), one more envelope.
+   */
+  let leadOpenedReply = false;
   /** The sub-agent's requests, in order. @type {any[]} */
   const childCalls = [];
   /** What the main agent's last request said, where its sub-agent's report came. */
@@ -976,8 +981,11 @@ describe("a main agent and its sub-agent in a running Filament", () => {
         }
         childCalls.push(call.body);
         // The sub-agent asks which file, works on until both its answer and the main agent's letter are in, answers
-        // that letter, and reports what it heard.
-        if (result.startsWith("Sent: your reply")) return said(`CHILD DONE: ${/IT IS b\.js/.test(JSON.stringify(call.body.messages)) ? "IT IS b.js" : "no answer heard"}`);
+        // that letter, and reports what it heard once the main agent waits.
+        if (result.startsWith("Sent: your reply")) {
+          await until(() => leadOpenedReply, "the main agent to open the reply and wait", { timeoutMs: 20_000 });
+          return said(`CHILD DONE: ${/IT IS b\.js/.test(JSON.stringify(call.body.messages)) ? "IT IS b.js" : "no answer heard"}`);
+        }
         const asked = /answer: "(lt_[0-9a-f]+)"/.exec(all);
         if (asked) return use("envelope", { answer: asked[1], text: "C.JS IS FINE" });
         if (result.startsWith("Sent: letter")) {
@@ -1000,7 +1008,10 @@ describe("a main agent and its sub-agent in a running Filament", () => {
         leadSaw = all;
         return said("LEAD DONE");
       }
-      if (result.includes("the reply to your letter")) return use("wait", { seconds: 60 });
+      if (result.includes("the reply to your letter")) {
+        leadOpenedReply = true;
+        return use("wait", { seconds: 60 });
+      }
       const ask = /answer: "(lt_[0-9a-f]+)"/.exec(result);
       if (ask) return use("envelope", { answer: ask[1], text: "IT IS b.js" });
       if (result.startsWith("Sent: your reply")) {
@@ -1032,6 +1043,8 @@ describe("a main agent and its sub-agent in a running Filament", () => {
     await removeDirs(shim?.dataDir, root);
   });
 
+  // (fails before: no — its script makes the order certain: the sub-agent's report waits for the main agent's wait and
+  // comes whole; one that lands while the main agent opens the reply is sealed, a third envelope)
   test("the sub-agent asks the main agent, which opens the letter and answers into its run; the main agent writes it, and its reply comes back sealed", async () => {
     const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "agent/brain-model", preset: "plain", settings: { subagents: { worktree: false } } } });
     assert.equal(r.status, 200, await r.clone().text());
@@ -1046,7 +1059,7 @@ describe("a main agent and its sub-agent in a running Filament", () => {
     assert.match(heard, /IT IS b\.js\n\n\[Filament: the reply to your letter lt_[0-9a-f]{8} \("Which file\?"\), from the main agent\.\]/);
     assert.match(heard, /Check c\.js too, and tell me\.\n\n\[Filament: letter lt_[0-9a-f]{8}, "Also c\.js\?", from the main agent\. It asks for a reply/);
     assert.match(JSON.stringify(childCalls.at(-1).messages.at(-1)), /Sent: your reply to letter lt_[0-9a-f]{8}, to the main agent\./);
-    // Each of the sub-agent's letters reached the main agent sealed, from it.
+    // Each of the sub-agent's letters reached the main agent sealed, from it; its report, which came as it waited, whole.
     const events = /** @type {any[]} */ ((await (await shim.api(`/api/runs/${encodeURIComponent(t.turns[0].requestIds[0])}/events?since=0&limit=5000`)).json()).events);
     assert.deepEqual(events.filter((e) => e.type === "envelope-sealed").map((e) => [e.envelope, e.via, e.subject, /^sa_[0-9a-f]{8}$/.test(e.agentId)]), [[1, "agent", "Which file?", true], [2, "agent", "Re: Also c.js?", true]]);
     const listed = /** @type {any} */ (await (await shim.api(`/api/sessions/${encodeURIComponent(chat)}/subagents`)).json());
