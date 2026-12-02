@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, anthropicStream, fakeUpstream } from "./helpers/app.js";
+import { until } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { CliError, clientAt } from "../src/services/machines/client.js";
@@ -32,14 +33,15 @@ const MODEL = "agent/m-1";
 const wordsOf = (m) => (typeof m?.content === "string" ? m.content : (Array.isArray(m?.content) ? m.content : []).map((/** @type {any} */ b) => b?.text ?? "").join("\n"));
 /** git in a folder, as a person types it, its commits by a test's name. @param {string} cwd @param {string[]} args */
 const gitIn = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
-/** Waits until `ok()` holds, asking every 50 ms, for `ms` at most. @param {() => boolean | Promise<boolean>} ok @param {string} what */
-const until = async (ok, what, ms = 15_000) => {
-  const end = Date.now() + ms;
-  while (!(await ok())) {
-    if (Date.now() > end) throw new Error(`waited ${ms} ms for ${what}`);
-    await new Promise((r) => setTimeout(r, 50));
-  }
-};
+/**
+ * The most a wait on work of the other machine's is given, times `FILAMENT_TEST_WAIT_SCALE` (helpers/wait.js): a
+ * launch that names no folder there makes its copy before its model call — some fifty git runs, one after another,
+ * here and there: its bundle, its checkout, the snapshot its turn starts from — and its turn's end brings what changed
+ * in it back, as many again. A wait holds as soon as what it waits for comes: a second or two on a machine at rest. On
+ * one busy with more than this run each git run takes several times as long — 11 to 25 s to a launch's model call
+ * beside 96 CPU-bound processes on 32 cores —, so this is the most for what never comes.
+ */
+const THERE_MS = 60_000;
 /** A folder as the filesystem names it, in one case on Windows. @param {string} p */
 const real = (p) => {
   const r = realpathSync.native(p).replace(/[\\/]+$/, "");
@@ -285,6 +287,7 @@ describe("a turn there that loses its machine", () => {
 });
 
 // (fails before: yes — the swarm's review of 11-10: a chat deleted left its sub-agent on another machine at work there)
+// (its waits: fails before: no — its machine is a client of the test's own, which answers at once)
 test("a chat deleted stops its sub-agents at work, one on another machine with a stop there", async () => {
   const folder = mkdtempSync(join(tmpdir(), "filament-remote-forget-"));
   /** @type {string[]} */
@@ -316,7 +319,7 @@ test("a chat deleted stops its sub-agents at work, one on another machine with a
     await until(() => !!registry.get(id)?.remote?.run, "its run there");
     door.close();
     await registry.forgetChat("c-gone");
-    await until(() => registry.get(id)?.status !== "running", "it stops", 5000);
+    await until(() => registry.get(id)?.status !== "running", "it stops", { timeoutMs: 5000 });
     assert.ok(posted.includes("/sessions/chat-1/stop"), JSON.stringify(posted));
   } finally {
     release();
@@ -326,6 +329,7 @@ test("a chat deleted stops its sub-agents at work, one on another machine with a
 
 // (fails before: yes — the review of s2e: its card said the round its run there numbered, and its thread the round its
 // run here did: after a second run of one exchange, Round 1 on the card and Round 3 in the thread)
+// (its waits: fails before: no — its machine is a client of the test's own, which answers at once)
 test("its card says the round its thread does: what its card reads is the event as its run here numbers it", async () => {
   const folder = mkdtempSync(join(tmpdir(), "filament-remote-rounds-"));
   let release = () => {};
@@ -848,6 +852,8 @@ describe("a sub-agent on another machine", () => {
   };
   /** The model calls there whose first message opens with where its sub-agent runs. */
   const briefed = () => up.received.filter((c) => c.kind === "anthropic" && /Where you run: on Workstation/.test(wordsOf(c.body?.messages?.[0])));
+  /** Whether the model there was called with `prompt` closing its newest message: the call a launch's own task makes there. @param {string} prompt */
+  const calledWith = (prompt) => up.received.some((c) => c.kind === "anthropic" && wordsOf(c.body?.messages?.at(-1)).endsWith(prompt));
   /** The agent tool's call, as a turn's loop makes it, from this machine's chat. @param {any} input @param {{ cwd?: string, mode?: string }} [o] */
   const call = async (input, { cwd = hereRepo, mode = "edit" } = {}) => {
     const door = registry.openTurn({ chainId, runId: `turn-${++n}`, cwd, mode, model: MODEL, thinking: null, fork: null });
@@ -971,24 +977,25 @@ describe("a sub-agent on another machine", () => {
 
   // (fails before: yes — one on another machine had no run here: its thread here said Starting until its report came
   // whole, its words as they were written seen on that machine alone)
+  // (its waits: fails before: no — beside 96 CPU-bound processes each held inside the 15 s it had)
   test("its turn there is a run here while it works: its words and thinking as they stream, its rounds in that run's log, ended as its exchange ends", async () => {
     const res = await call({ machine: "workstation", cwd: thereMain, description: "Say it slowly", prompt: "STREAM: say it slowly.", model: MODEL, run_in_background: true });
     assert.equal(res.ok, true, res.text);
     const row = () => registry.list(chainId).find((/** @type {any} */ r) => r.description === "Say it slowly");
-    await until(() => !!row()?.exchanges?.at(-1)?.mirror, "its run here");
+    await until(() => !!row()?.exchanges?.at(-1)?.mirror, "its run here", { timeoutMs: THERE_MS });
     const shown = String(row().exchanges.at(-1).mirror);
     assert.match(shown, /^rsa-[0-9a-f]{12}$/);
     assert.equal(row().exchanges.at(-1).runId ?? null, null, "never its runId, which a stop steers into");
     const app = /** @type {any} */ (two.here.app);
-    await until(() => app.liveWords.blocks(shown).some((/** @type {any} */ b) => b.type === "text" && b.text === "FIRST WORDS "), "its words as they stream");
+    await until(() => app.liveWords.blocks(shown).some((/** @type {any} */ b) => b.type === "text" && b.text === "FIRST WORDS "), "its words as they stream", { timeoutMs: THERE_MS });
     assert.deepEqual(app.liveWords.blocks(shown).map((/** @type {any} */ b) => [b.type, b.text]), [["thinking", "WEIGHING "], ["text", "FIRST WORDS "]]);
     const meta = app.runs.getRun(shown);
     assert.deepEqual([meta?.kind, meta?.endedAt ?? null, meta?.meta?.chain ?? null, meta?.meta?.machine], ["remote-subagent", null, null, "Workstation"], "running, and no chat here reads as working for it");
     const started = app.runs.events(shown, { since: 0 }).events.filter((/** @type {any} */ e) => e.type === "round-start");
     assert.deepEqual(started.map((/** @type {any} */ e) => e.blocksBefore), [0], "where its round's words begin among them");
     streamed.splice(0).forEach((go) => go());
-    await until(() => row()?.status === "done", "its report");
-    await until(() => app.runs.getRun(shown)?.endedAt != null, "its run here ended");
+    await until(() => row()?.status === "done", "its report", { timeoutMs: THERE_MS });
+    await until(() => app.runs.getRun(shown)?.endedAt != null, "its run here ended", { timeoutMs: THERE_MS });
     assert.equal(app.runs.getRun(shown).status, "done");
     assert.deepEqual(app.liveWords.blocks(shown), [], "its words let go of with its end");
     const log = app.runs.events(shown, { since: 0 }).events;
@@ -1022,6 +1029,7 @@ describe("a sub-agent on another machine", () => {
 
   // (fails before: yes — a launch that named no folder there ran in the person's clone there, matched by its git remote,
   // at whatever commit it stood; cp-place)
+  // (its waits: fails before: no — beside 96 CPU-bound processes each held inside the 15 s it had)
   test("a launch that names no folder there works in a copy of this chat's folder made for it: the first to that machine on the person's press on its card, the next unasked; told first; its chat there holds its copy, one launched while it does gets its own, and once a newer launch took it a follow-up is refused in words", async () => {
     pressing = false;
     writeFileSync(join(hereRepo, "draft.md"), "not committed\n");
@@ -1037,7 +1045,7 @@ describe("a sub-agent on another machine", () => {
     try {
       const before = briefed().length;
       const going = call({ machine: "Workstation", description: "Work in a copy", prompt: "Look at the copy.", model: MODEL, run_in_background: false });
-      await until(() => !!asking(), "the copy's ask on its card");
+      await until(() => !!asking(), "the copy's ask on its card", { timeoutMs: THERE_MS });
       const q = /** @type {{ id: string, a: any }} */ (asking());
       assert.equal(q.a.verb, "wants to send");
       assert.match(q.a.args, /^a copy of widgets to Workstation: \d+ files, \d+ KB; kept here: \.env$/);
@@ -1280,11 +1288,12 @@ describe("a sub-agent on another machine", () => {
   });
 
   // (fails before: yes — the note was held for a run of this machine's that never comes, and the sender was told it went)
+  // (its waits: fails before: no — beside 96 CPU-bound processes each held inside the 15 s it had)
   test("a message to one running there is refused in words: it takes words as a follow-up once its turn ends", async () => {
-    const w0 = waiting.length;
-    const res = await call({ machine: "Workstation", description: "Busy there", prompt: "WAIT for a note", model: MODEL, run_in_background: true });
+    const prompt = "WAIT for a note";
+    const res = await call({ machine: "Workstation", description: "Busy there", prompt, model: MODEL, run_in_background: true });
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => waiting.length > w0 && !!registry.get(id)?.remote?.run, "its model call there");
+    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
     try {
       const words = new RegExp(`^sub-agent ${id} runs on Workstation; it takes words when its turn ends: send them as a follow-up, with agent_id "${id}"$`);
       const lead = registry.message(id, { chainId, text: "also look at the tests", from: "lead" });
@@ -1295,17 +1304,18 @@ describe("a sub-agent on another machine", () => {
       assert.match(person.error, words);
     } finally {
       registry.stop(id);
-      await until(() => registry.get(id)?.status !== "running", "its end here");
+      await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     }
   });
 
   // (fails before: yes — main's follow-up to one at work, merged with this, went as a message, and was refused with
   // "send them as a follow-up, with agent_id": what the agent had just done, refused the same way again on every retry)
+  // (its waits: fails before: yes — beside 96 CPU-bound processes its copy there took past the 15 s its model call had)
   test("a follow-up while it works there is refused in words that say its report comes first, never to send what was sent", async () => {
-    const w0 = waiting.length;
-    const res = await call({ machine: "Workstation", description: "Busy there too", prompt: "WAIT for a follow-up", model: MODEL, run_in_background: true });
+    const prompt = "WAIT for a follow-up";
+    const res = await call({ machine: "Workstation", description: "Busy there too", prompt, model: MODEL, run_in_background: true });
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => waiting.length > w0 && !!registry.get(id)?.remote?.run, "its model call there");
+    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
     try {
       await assert.rejects(call({ agent_id: id, prompt: "also look at the tests" }), (/** @type {any} */ e) => {
         assert.equal(e.message, `sub-agent ${id} is still working on Workstation, which no message of this machine's reaches: its report comes first, then follow up with agent_id "${id}"`);
@@ -1314,18 +1324,19 @@ describe("a sub-agent on another machine", () => {
       assert.equal(registry.get(id)?.status, "running", "its turn there goes on");
     } finally {
       registry.stop(id);
-      await until(() => registry.get(id)?.status !== "running", "its end here");
+      await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     }
   });
 
   // (fails before: yes — the follow-up sent its own words alone: the chat there, which had read nothing, never had its
   // brief or its task)
+  // (its waits: fails before: no — beside 96 CPU-bound processes each held inside the 15 s it had)
   test("a follow-up to one whose first turn never began there carries its brief and task with its words", async () => {
     const res = await call({ machine: "Workstation", description: "Never began", prompt: "Note the widgets.", model: MODEL, run_in_background: true });
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
     // Stopped as it starts: before its turn there began.
     registry.stop(id);
-    await until(() => registry.get(id)?.status !== "running", "its end here");
+    await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     assert.ok(!registry.get(id).remote.run, "no turn of it began there");
     const before = briefed().length;
     const again = await call({ agent_id: id, prompt: "FOLLOW: and the gadgets?", run_in_background: false });
@@ -1339,14 +1350,15 @@ describe("a sub-agent on another machine", () => {
 
   // (fails before: yes — the retry sent the chat there no words — its question was the last it had read — and that
   // machine refused an empty message: Retry always failed)
+  // (its waits: fails before: yes — beside 96 CPU-bound processes its copy there took past the 15 s its model call had)
   test("Retry of one stopped there asks its question again, whole, in the same chat", async () => {
-    const w0 = waiting.length;
-    const res = await call({ machine: "Workstation", description: "Retry me", prompt: "ONCE: count the files", model: MODEL, run_in_background: true });
+    const prompt = "ONCE: count the files";
+    const res = await call({ machine: "Workstation", description: "Retry me", prompt, model: MODEL, run_in_background: true });
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => waiting.length > w0 && !!registry.get(id)?.remote?.run, "its model call there");
+    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
     const chat = registry.get(id).remote.chat;
     registry.stop(id);
-    await until(() => registry.get(id)?.status !== "running", "its end here");
+    await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     assert.equal(registry.get(id).status, "aborted");
     const r = registry.followUp(id, { prompt: "", chainId, by: "owner", again: true, deliver: false });
     assert.equal(r.ok, true, r.error);
@@ -1365,21 +1377,23 @@ describe("a sub-agent on another machine", () => {
 
   // (fails before: yes — its model read "its default on Workstation" until its turn ended, and its launch said
   // "(Builder, its default on Workstation) on Workstation": the machine twice; the s-ui hunt's)
+  // (its wait: fails before: yes — beside 96 CPU-bound processes its copy and its turn there took past the 15 s it had)
   test("a launch that names no model says its machine once: its model is its machine's default", async () => {
     const res = await call({ machine: "Workstation", description: "No model named", prompt: "Count the widgets.", run_in_background: true });
     assert.equal(res.ok, true, res.text);
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
     assert.match(String(res.note), /its machine's default\) on Workstation/);
     assert.equal(String(res.note).match(/Workstation/g)?.length, 1, String(res.note));
-    await until(() => registry.get(id)?.status !== "running", "its end");
+    await until(() => registry.get(id)?.status !== "running", "its end", { timeoutMs: THERE_MS });
   });
 
   // (fails before: yes — nothing stopped its turn there: it ran on, and its follow-up was refused there as busy)
+  // (its waits: fails before: yes — beside 96 CPU-bound processes its copy there took past the 15 s its model call had)
   test("a restart here while it ran there stops its turn there, says so, and its follow-up goes", async () => {
-    const w0 = waiting.length;
-    const res = await call({ machine: "Workstation", description: "Cut by a restart", prompt: "WAIT through a restart", model: MODEL, run_in_background: true });
+    const prompt = "WAIT through a restart";
+    const res = await call({ machine: "Workstation", description: "Cut by a restart", prompt, model: MODEL, run_in_background: true });
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => waiting.length > w0 && !!registry.get(id)?.remote?.run, "its model call there");
+    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
     const run = String(registry.get(id).remote.run);
     const thread = /** @type {any} */ (two.here.app).sessions.loadSubagentThreads(chainId).find((/** @type {any} */ t) => t.id === id);
     assert.ok(thread?.remote?.chat && thread.exchanges.some((/** @type {any} */ x) => !x.outcome), "kept mid-run, its chat there named");
@@ -1387,7 +1401,7 @@ describe("a sub-agent on another machine", () => {
     const restarted = createSubagentRegistry({ config: () => ({ agentLoop: {} }), log: () => {}, events: { publish: () => {} }, runs: null, context: /** @type {any} */ ({ loadThreads: () => [structuredClone(thread)], settings: () => ({ subagents: {}, loop: { permissions: "edit" } }), session: () => ({ cwd: hereRepo, model: "m-1" }), mark: (/** @type {string} */ _c, /** @type {any} */ m) => m }), machines: createMachines({ dataDir: two.here.dataDir }) });
     assert.equal(restarted.list(chainId).find((s) => s.id === id)?.status, "aborted");
     assert.match(String(restarted.detail(id)?.exchanges.at(-1)?.error), /^Filament restarted before it finished: its turn on Workstation was sent a stop there$/);
-    await until(() => /** @type {any} */ (two.there.app).runs.getRun(run)?.endedAt != null, "its run's end there");
+    await until(() => /** @type {any} */ (two.there.app).runs.getRun(run)?.endedAt != null, "its run's end there", { timeoutMs: THERE_MS });
     const r = restarted.followUp(id, { prompt: "FOLLOW: after the restart", chainId, by: "owner", deliver: false });
     assert.equal(r.ok, true, r.ok ? "" : r.error);
     const out = await r.done;
@@ -1396,47 +1410,53 @@ describe("a sub-agent on another machine", () => {
   });
 
   // (fails before: yes — there was no machine to stop a sub-agent on)
+  // (its waits: fails before: yes — beside 96 CPU-bound processes its copy there took past the 15 s its model call had)
   test("a stop stops its turn there", async () => {
-    const res = await call({ machine: "Workstation", description: "Wait there", prompt: "HOLD until told", model: MODEL, run_in_background: true });
+    const prompt = "HOLD until told";
+    const res = await call({ machine: "Workstation", description: "Wait there", prompt, model: MODEL, run_in_background: true });
     assert.match(res.text, /Launched sub-agent sa_[0-9a-f]+ \("Wait there"\) on Workstation/);
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => held.length > 0 && !!registry.get(id)?.remote?.run, "its model call there");
+    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
     const run = String(registry.get(id).remote.run);
     assert.deepEqual(registry.stop(id), { ok: true });
-    await until(() => registry.get(id)?.status !== "running", "its end here");
+    await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     assert.equal(registry.get(id).status, "aborted");
     assert.match(String(registry.detail(id).exchanges.at(-1)?.error), /stopped on Workstation/);
-    await until(() => /** @type {any} */ (two.there.app).runs.getRun(run)?.endedAt != null, "its run's end there");
+    await until(() => /** @type {any} */ (two.there.app).runs.getRun(run)?.endedAt != null, "its run's end there", { timeoutMs: THERE_MS });
   });
 
   // (fails before: yes — ag-stop, the owner's of 11-11: the agent tool had no stop — the call was a follow-up, refused as
   // one to a sub-agent still working there — and no message of this machine's reaches a turn there to ask it to stop)
+  // (its waits: fails before: no — beside 96 CPU-bound processes each held inside the 15 s it had)
   test("the agent tool's stop stops its turn there, as the developer's does: no special case, and its end is the agent's stop", async () => {
-    const w0 = waiting.length;
+    const prompt = "WAIT to be stopped";
     // In the person's clone there, named: a copy of its own would be one more than that machine keeps for this suite's launches.
-    const res = await call({ machine: "Workstation", cwd: thereMain, description: "Stopped from here", prompt: "WAIT to be stopped", model: MODEL, run_in_background: true });
+    const res = await call({ machine: "Workstation", cwd: thereMain, description: "Stopped from here", prompt, model: MODEL, run_in_background: true });
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => waiting.length > w0 && !!registry.get(id)?.remote?.run, "its model call there");
+    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
     const run = String(registry.get(id).remote.run);
     const out = await call({ description: "Stop it", agent_id: id, stop: true });
     assert.deepEqual([out.ok, out.text], [true, `Stopping sub-agent ${id} now, with no message sent to it. Its report so far arrives as a message. To take it up again in the context it has, call agent with agent_id "${id}" and a prompt.`]);
     assert.match(String(out.note), new RegExp(`^agent: stopped sub-agent ${id} \\(Builder, [^)]+\\) on Workstation$`));
-    await until(() => registry.get(id)?.status !== "running", "its end here");
+    await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     assert.equal(registry.get(id).status, "aborted");
     assert.match(String(registry.detail(id).exchanges.at(-1)?.error), /stopped on Workstation/);
     const heard = String(registry.peekQueued(chainId).find((/** @type {any} */ d) => d.from === id)?.text);
     assert.ok(heard.startsWith(`[Filament: your background sub-agent ${id} ("Stopped from here") was stopped as you asked. You asked it:`), heard.slice(0, 300));
-    await until(() => /** @type {any} */ (two.there.app).runs.getRun(run)?.endedAt != null, "its run's end there");
+    await until(() => /** @type {any} */ (two.there.app).runs.getRun(run)?.endedAt != null, "its run's end there", { timeoutMs: THERE_MS });
   });
 
   // (fails before: yes — there was no machine to lose mid-run)
+  // (its waits: fails before: yes — on a busy machine its copy there took past the 15 s its model call had; and that wait
+  // counted the calls every test holds there, so run alone it never held)
   test("revoked mid-run, it ends with the words why, as a sub-agent that failed", async () => {
-    const res = await call({ machine: "Workstation", description: "Cut off", prompt: "HOLD again", model: MODEL, run_in_background: true });
+    const prompt = "HOLD again";
+    const res = await call({ machine: "Workstation", description: "Cut off", prompt, model: MODEL, run_in_background: true });
     const id = String(/sub-agent (sa_[0-9a-f]+)/.exec(res.text)?.[1]);
-    await until(() => held.length > 1 && !!registry.get(id)?.remote?.run, "its model call there");
+    await until(() => calledWith(prompt) && !!registry.get(id)?.remote?.run, "its model call there", { timeoutMs: THERE_MS });
     const r = await two.there.api(`/api/remote/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" });
     assert.equal(r.status, 200, await r.clone().text());
-    await until(() => registry.get(id)?.status !== "running", "its end here");
+    await until(() => registry.get(id)?.status !== "running", "its end here", { timeoutMs: THERE_MS });
     assert.equal(registry.get(id).status, "failed");
     assert.match(String(registry.detail(id).exchanges.at(-1)?.error), /Workstation (refused this Filament's agents as their sub-agent worked|no longer knows this device)/);
   });
