@@ -18,6 +18,9 @@
 //   node scripts/perf-drive.mjs --out <file.json>       the readings as JSON too
 //   node scripts/perf-drive.mjs --only open,type        some measures alone: boot open switch elsewhere type graph idle busy working plan agents soak
 //   node scripts/perf-drive.mjs --profile               where each measure's script time went, by file and function
+//   node scripts/perf-drive.mjs --only day --rounds 8   a day's use in rounds (not among the default measures): what
+//                                                       the page keeps after each, and what grew from the first to the last
+//   node scripts/perf-drive.mjs --only day --heap <dir> the first and last rounds' heap snapshots kept there too
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -49,6 +52,8 @@ const APP = opt("--app") ? resolve(opt("--app")) : HERE;
 const OUT = opt("--out") ? resolve(opt("--out")) : "";
 const ONLY = new Set((opt("--only") || "boot,open,switch,elsewhere,type,graph,idle,busy,working,plan,agents,soak").split(",").map((s) => s.trim()).filter(Boolean));
 const PROFILE = process.argv.includes("--profile");
+const ROUNDS = Number(opt("--rounds")) || 8;
+const HEAP = opt("--heap") ? resolve(opt("--heap")) : "";
 if (process.platform !== "win32") {
   console.log("the perf drive reads Windows' process list; on this platform it does not run yet");
   process.exit(0);
@@ -164,8 +169,11 @@ async function devtools(url) {
   return {
     send,
     evaluate,
-    /** @param {string} method @param {(p: any) => void} fn */
-    on: (method, fn) => void heard.set(method, [...(heard.get(method) || []), fn]),
+    /** Hear `method`'s events; the answer stops hearing them. @param {string} method @param {(p: any) => void} fn */
+    on: (method, fn) => {
+      heard.set(method, [...(heard.get(method) || []), fn]);
+      return () => void heard.set(method, (heard.get(method) || []).filter((f) => f !== fn));
+    },
     close: () => ws.close(),
   };
 }
@@ -188,7 +196,63 @@ async function keptOf(t) {
   await t.send("HeapProfiler.collectGarbage");
   const heap = await t.send("Runtime.getHeapUsage");
   const dom = await t.send("Memory.getDOMCounters");
-  return { heapMB: Math.round((heap.usedSize / 1048576) * 10) / 10, nodes: dom.nodes, listeners: dom.jsEventListeners, documents: dom.documents, turnsDrawn: await t.evaluate(`document.querySelectorAll("section.turn").length`) };
+  return { heapMB: Math.round((heap.usedSize / 1048576) * 10) / 10, nodes: dom.nodes, listeners: dom.jsEventListeners, documents: dom.documents, turnsDrawn: await t.evaluate(`document.querySelectorAll("section.turn").length`), ...(await t.evaluate(ELEMENTS)) };
+}
+/**
+ * The elements in the document, and where most of them are: from the body down, the child holding the most, while it
+ * holds at least half of its parent's (each step its tag, id, first classes and how many elements it holds).
+ */
+const ELEMENTS = `(() => {
+  const all = document.getElementsByTagName("*");
+  const held = new Map();
+  for (const el of all) for (let p = el.parentElement; p; p = p.parentElement) held.set(p, (held.get(p) || 0) + 1);
+  const name = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + [...el.classList].slice(0, 2).map((c) => "." + c).join("");
+  const heaviest = [];
+  for (let at = document.body; at; ) {
+    heaviest.push(name(at) + " " + (held.get(at) || 0));
+    const top = [...at.children].sort((a, b) => (held.get(b) || 0) - (held.get(a) || 0))[0];
+    at = top && (held.get(top) || 0) >= 0.5 * (held.get(at) || 0) ? top : null;
+  }
+  return { elements: all.length, heaviest };
+})()`;
+/** The page's heap snapshot as DevTools takes it (after a collection of its own), its text. @param {Tools} t */
+async function snapshotOf(t) {
+  /** @type {string[]} */
+  const chunks = [];
+  const off = t.on("HeapProfiler.addHeapSnapshotChunk", (p) => chunks.push(p.chunk));
+  try {
+    await t.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false });
+  } finally {
+    off();
+  }
+  return chunks.join("");
+}
+/**
+ * What a heap snapshot holds by kind: an object or a native by its constructor (a node the page let go of but something
+ * still holds, "Detached"), a function by its name, anything else by its type; how many, and their own bytes.
+ * @param {string} text @returns {Map<string, { count: number, bytes: number }>}
+ */
+function kindsOf(text) {
+  const s = JSON.parse(text);
+  const fields = /** @type {string[]} */ (s.snapshot.meta.node_fields);
+  const types = /** @type {string[]} */ (s.snapshot.meta.node_types[0]);
+  const [type, name, size, detached] = ["type", "name", "self_size", "detachedness"].map((f) => fields.indexOf(f));
+  /** @type {Map<string, { count: number, bytes: number }>} */
+  const by = new Map();
+  for (let i = 0; i < s.nodes.length; i += fields.length) {
+    const t = types[s.nodes[i + type]];
+    const kind = t === "object" || t === "native" ? `${detached >= 0 && s.nodes[i + detached] === 2 ? "Detached " : ""}${s.strings[s.nodes[i + name]]}` : t === "closure" ? `${s.strings[s.nodes[i + name]] || "(anonymous)"}()` : `(${t})`;
+    const e = by.get(kind) || { count: 0, bytes: 0 };
+    e.count++;
+    e.bytes += s.nodes[i + size];
+    by.set(kind, e);
+  }
+  return by;
+}
+/** What grew from one snapshot's kinds to another's: the most bytes first, and the most objects. @param {Map<string, { count: number, bytes: number }>} a @param {Map<string, { count: number, bytes: number }>} b */
+function grewOf(a, b, n = 25) {
+  const rows = [...b].map(([kind, v]) => ({ kind, count: v.count - (a.get(kind)?.count || 0), kb: Math.round((v.bytes - (a.get(kind)?.bytes || 0)) / 1024) }));
+  return { byBytes: [...rows].sort((x, y) => y.kb - x.kb).slice(0, n), byCount: [...rows].sort((x, y) => y.count - x.count).slice(0, n) };
 }
 /** Bytes the page read while `fn` ran, by address (ids as :id). @param {Tools} t */
 function bytesWatch(t) {
@@ -474,6 +538,12 @@ const WORK_ROUNDS = 24;
 const AGENTS = 4;
 /** How many rounds each of them (`CHECKS`) runs, a second apart: long enough to outlast the step's measures. */
 const CHECK_ROUNDS = 240;
+/** How many rounds a `WIDE` turn works, and the lines its commands and a `BUILD`'s print (about 9 KB). */
+const WIDE_ROUNDS = 8;
+const LONG_LINES = 2000;
+/** How many sub-agents a `CREW` turn launches, and how many rounds each `BUILD` works before its report. */
+const CREW = 3;
+const BUILD_ROUNDS = 40;
 /** The tasks the seed moves on as its turns go: started on one turn, done on the next, in order. */
 const ORDER = Array.from({ length: 180 }, (_, i) => `t${i + 1}`);
 /**
@@ -492,7 +562,7 @@ function brain(c) {
   let hit = null;
   for (let i = msgs.length - 1; i >= 0 && at < 0; i--) {
     if (msgs[i]?.role !== "user" || hasResults(msgs[i])) continue;
-    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK|AGENTS|CHECKS) (\d+)\b/.exec(textOf(msgs[i]));
+    hit = /\b(SEED|SMALL|HOLD|SOAK|WORK|PLAN|BUSY|TICK|AGENTS|CHECKS|WIDE|CREW|BUILD) (\d+)\b/.exec(textOf(msgs[i]));
     if (hit) at = i;
   }
   if (!hit) return undefined;
@@ -521,6 +591,19 @@ function brain(c) {
       ? say(Array.from({ length: AGENTS }, (_, i) => ({ type: "tool_use", id: `tu_AGENTS${k}_${i}`, name: "agent", input: { description: `Checks ${i + 1}`, prompt: `CHECKS ${i + 1}: run the checks.`, run_in_background: true } })), "tool_use")
       : text("The agents are at work.");
   if (kind === "CHECKS") return round < CHECK_ROUNDS ? say([tool("bash", { command: "sleep 1" })], "tool_use") : text("The checks are done.");
+  // `WIDE`: a turn as a person's working turns weigh — rounds of reads, commands with long output and writes, then a
+  // long answer.
+  if (kind === "WIDE")
+    return round < WIDE_ROUNDS
+      ? say([tool("read", { path: `src/m${round % 8}.js` }), tool("bash", { command: `seq 1 ${LONG_LINES}` }), tool("write", { path: `notes/w${k}-${round}.md`, content: answerOf(k * 10 + round).repeat(3) })], "tool_use")
+      : text(Array.from({ length: 4 }, (_, i) => answerOf(k * 10 + i)).join("\n\n"));
+  // `CREW`: sub-agents launched to build in the background, each at `BUILD` of its own; `BUILD`'s rounds print long
+  // output and end in a long report, as a builder's do.
+  if (kind === "CREW")
+    return round === 0
+      ? say(Array.from({ length: CREW }, (_, i) => ({ type: "tool_use", id: `tu_CREW${k}_${i}`, name: "agent", input: { description: `Build ${i + 1}`, prompt: `BUILD ${k * 10 + i}: build and check it.`, run_in_background: true } })), "tool_use")
+      : text("The builders are at work.");
+  if (kind === "BUILD") return round < BUILD_ROUNDS ? say([tool("bash", { command: `seq 1 ${LONG_LINES}` })], "tool_use") : text(Array.from({ length: 3 }, (_, i) => answerOf(k * 10 + i)).join("\n\n"));
   // `TICK`: another chat at work, a command a second, as the chats beside the one a person looks at run.
   if (kind === "TICK") return round < WORK_ROUNDS ? say([tool("bash", { command: "sleep 1" })], "tool_use") : text("The ticks are done.");
   if (kind === "BUSY")
@@ -1051,21 +1134,38 @@ async function measure(data, seeded) {
     await Promise.all([third, ...ticking]);
     return { nodes, head, idle, working, plan, wholeNodes, wholeIdle, wholeWorking, wholePlan, crowd: ticking.length, crowdWorking, crowdPlan };
   });
+  /**
+   * A chat's sub-agents start without a card's yes: Parallelize tasks on in that chat alone, written from the app's window
+   * through the page's own client, as the person's switch writes it — Filament refuses it from another program. Other
+   * chats keep the setting off.
+   * @param {string} id
+   */
+  const parallelize = (id) =>
+    t.evaluate(`(async () => {
+      const at = performance.getEntriesByType("resource").map((e) => e.name).find((n) => /\\/harness\\/lib\\/api\\.js$/.test(new URL(n).pathname));
+      const { api } = await import(at);
+      await api(${JSON.stringify(`/sessions/${encodeURIComponent(id)}/settings`)}, { method: "PATCH", body: { patch: { subagents: { parallelize: true } } } });
+      return true;
+    })()`);
+  /** A chat's sub-agents. @param {string} id */
+  const agentsOf = async (id) => /** @type {any[]} */ ((await call(data, port, `/api/sessions/${encodeURIComponent(id)}/subagents`))?.subagents || []);
+  /** A chat's sub-agents at work stopped; the answer names those that would not stop. @param {string} id */
+  const stopAgents = async (id) => {
+    /** @type {string[]} */
+    const unstopped = [];
+    for (const s of await agentsOf(id)) {
+      if (s.status !== "running") continue;
+      await call(data, port, `/api/sessions/${encodeURIComponent(id)}/subagents/${encodeURIComponent(s.id)}/stop`, {}).catch((/** @type {any} */ e) => unstopped.push(`${s.id}: ${String(e?.message || e)}`));
+    }
+    return unstopped;
+  };
   await step("agents", async () => {
     // Sub-agents at work in a chat of their own, a command a second each, each round a word of its progress the page
     // hears (sa_f705b170 A5): a chat with none first, then the agents' chat shown, then another chat open — and what each
     // function of the page ran how often (`calls`), what each kind of animation costs (`blame`).
     const id = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "The agents chat" })).id);
     const quiet = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "A quiet chat" })).id);
-    // Its sub-agents start without a card's yes: Parallelize tasks on in this chat alone, written from the app's window
-    // through the page's own client, as the person's switch writes it — Filament refuses it from another program. The
-    // other steps measure as before, with the setting off.
-    await t.evaluate(`(async () => {
-      const at = performance.getEntriesByType("resource").map((e) => e.name).find((n) => /\\/harness\\/lib\\/api\\.js$/.test(new URL(n).pathname));
-      const { api } = await import(at);
-      await api(${JSON.stringify(`/sessions/${encodeURIComponent(id)}/settings`)}, { method: "PATCH", body: { patch: { subagents: { parallelize: true } } } });
-      return true;
-    })()`);
+    await parallelize(id);
     /** A rest, with what the feed sent the page and what the page read meanwhile. @param {number} ms */
     const heard = async (ms) => {
       feed.start();
@@ -1079,9 +1179,7 @@ async function measure(data, seeded) {
     const none = await heard(8000);
     const going = call(data, port, `/api/sessions/${encodeURIComponent(id)}/turns`, { content: "AGENTS 1: run the checks beside me.", stream: false }).catch((e) => ({ error: String(e?.message || e) }));
     await sleep(4000);
-    /** The chat's sub-agents. */
-    const agents = async () => /** @type {any[]} */ ((await call(data, port, `/api/sessions/${encodeURIComponent(id)}/subagents`))?.subagents || []);
-    const working = async () => (await agents()).filter((s) => s.status === "running").length;
+    const working = async () => (await agentsOf(id)).filter((s) => s.status === "running").length;
     await open(id);
     await sleep(1000);
     const runningShown = await working();
@@ -1097,15 +1195,10 @@ async function measure(data, seeded) {
     await open(id);
     await sleep(1000);
     const costs = await blame(3000);
-    const atEnd = (await agents()).map((s) => s.status);
+    const atEnd = (await agentsOf(id)).map((s) => s.status);
     await going;
     // Stopped, so the steps after measure no agent of this one; one that would not stop is said.
-    /** @type {string[]} */
-    const unstopped = [];
-    for (const s of await agents()) {
-      if (s.status !== "running") continue;
-      await call(data, port, `/api/sessions/${encodeURIComponent(id)}/subagents/${encodeURIComponent(s.id)}/stop`, {}).catch((/** @type {any} */ e) => unstopped.push(`${s.id}: ${String(e?.message || e)}`));
-    }
+    const unstopped = await stopAgents(id);
     return { agents: AGENTS, runningShown, runningElsewhere, atEnd, none, shown, animations: moving, calls: shownCalls, elsewhere, elsewhereAnimations: elsewhereMoving, elsewhereCalls, blame: costs, ...(unstopped.length ? { unstopped } : {}) };
   });
   await step("soak", async () => {
@@ -1135,6 +1228,59 @@ async function measure(data, seeded) {
       read,
       processes: Object.fromEntries(Object.entries(partsOf(app.pid, port)).map(([k, p]) => [k, memOf(p)])),
     };
+  });
+  await step("day", async () => {
+    // A person's working day, a round at a time (the window's memory, 12-02: the owner's window held 56 MB of JS at its
+    // start and 287 MB eight hours on, even with a short chat shown): builders at work in a chat shown, the long chat with
+    // working turns added (`WIDE`), its Plan, a few short chats, and back. What the page keeps after each round, a short
+    // chat shown; with --heap, the first and last rounds' snapshots kept and what grew between them by kind.
+    const id = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: "The day's agents" })).id);
+    await parallelize(id);
+    /** @type {string[]} */
+    const asides = [];
+    for (let i = 1; i <= 3; i++) {
+      const aside = String((await call(data, port, "/api/sessions", { cwd: seeded.widgets, model: MODEL, title: `An aside ${i}` })).id);
+      await call(data, port, `/api/sessions/${encodeURIComponent(aside)}/turns`, { content: `SMALL ${900 + i}: a question.`, stream: false });
+      asides.push(aside);
+    }
+    const turn = (/** @type {string} */ chat, /** @type {string} */ content) => call(data, port, `/api/sessions/${encodeURIComponent(chat)}/turns`, { content, stream: false }).catch((e) => ({ error: String(e?.message || e) }));
+    /** @type {any[]} */
+    const rounds = [];
+    /** @type {Map<string, { count: number, bytes: number }> | null} */
+    let first = null;
+    /** @type {string[]} */
+    const unstopped = [];
+    if (HEAP) mkdirSync(HEAP, { recursive: true });
+    for (let round = 1; round <= ROUNDS; round++) {
+      const t0 = Date.now();
+      const going = turn(id, `CREW ${round}: build the parts beside me.`);
+      await open(id);
+      await sleep(15000);
+      await open(seeded.long);
+      for (let j = 0; j < 2; j++) await turn(seeded.long, `WIDE ${10 * round + j}: go on with the widgets' work.`);
+      await toPlan();
+      await sleep(3000);
+      for (const aside of asides) {
+        await open(aside);
+        await sleep(1000);
+      }
+      await open(id);
+      await sleep(5000);
+      await going;
+      unstopped.push(...(await stopAgents(id)));
+      await open(asides[0]);
+      await sleep(2000);
+      const kept = await keptOf(t);
+      rounds.push({ round, seconds: Math.round((Date.now() - t0) / 1000), ...kept });
+      console.log(`    round ${round}: ${kept.heapMB} MB, ${kept.nodes} nodes (${kept.elements} in the document, most under ${kept.heaviest.slice(-2).join(" > ")}), ${kept.listeners} listeners`);
+      if (!HEAP || (round !== 1 && round !== ROUNDS)) continue;
+      const text = await snapshotOf(t);
+      writeFileSync(join(HEAP, `day-${round}.heapsnapshot`), text);
+      if (round === 1) first = kindsOf(text);
+      else if (first) rounds[rounds.length - 1].grew = grewOf(first, kindsOf(text));
+    }
+    const [a, b] = [rounds[0], rounds[rounds.length - 1]];
+    return { rounds, perRoundKB: rounds.length > 1 ? Math.round(((b.heapMB - a.heapMB) * 1024) / (rounds.length - 1)) : null, ...(HEAP ? { heap: HEAP } : {}), ...(unstopped.length ? { unstopped } : {}) };
   });
   t.close();
   await quit(data, app);
