@@ -29,6 +29,8 @@ import { THREAD_LIMITS } from "../src/core/threads.js";
 import { SUBAGENT_EFFORTS } from "../src/core/schema.js";
 import { LETTERS_ALONE, LETTER_CHARS, OUTBOX_MOST } from "../src/app/letters.js";
 import { THREADS_USAGE } from "../src/cli/thread-tools.js";
+import { AGENT_CATALOGUE } from "../src/core/catalogues.js";
+import { FAILURE_KINDS } from "../src/adapters/agents/acp/failures.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -282,4 +284,20 @@ test("filament-threads names every field of the thread tool, its efforts, its li
   const flags = [...THREADS_USAGE.matchAll(/--([a-z-]+)/g)].map((m) => m[1]);
   assert.ok(flags.length >= 10, flags.join(", "));
   for (const f of flags) assert.match(flat, new RegExp(`--${f}\\b`), `the skill says --${f}`);
+});
+
+// (fails before: yes — x99: the coding agents filled filament-setup to its cap, so a new command (`filament desk`) had
+// no row in its table; they get a skill of their own, held to the agents Filament knows, its command and their failures)
+test("filament-coding-agents names every agent Filament knows by its model names, every agents subcommand, and each kind a failure is said as", () => {
+  const body = skillOf("filament-coding-agents").body;
+  for (const a of AGENT_CATALOGUE) assert.ok(body.includes(`\`${a.prefix}/`), `the skill names ${a.id}'s models (${a.prefix}/…)`);
+  const usage = String(COMMANDS.find((c) => c.name === "agents")?.usage);
+  const subs = [...new Set([...usage.matchAll(/\b([a-z][a-z-]+)\b/g)].map((m) => m[1]).filter((w) => !["agents", "id"].includes(w)))];
+  assert.ok(subs.length >= 12, subs.join(", "));
+  for (const s of subs) assert.match(body, new RegExp(`\`(?:filament )?agents [^\`]*\\b${s}\\b`), `the skill says agents ${s}`);
+  const table = body.slice(body.indexOf("| Kind |"), body.indexOf("\n\n", body.indexOf("| Kind |")));
+  assert.deepEqual([...table.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]), [...FAILURE_KINDS]);
+  const setup = skillOf("filament-setup").body;
+  assert.match(setup, /skill \*\*filament-coding-agents\*\*/, "filament-setup points to it");
+  assert.match(setup, /`filament desk \[list\]`, `desk hide\\\|show <machine>`/, "and has room for filament desk");
 });

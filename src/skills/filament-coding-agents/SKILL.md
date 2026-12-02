@@ -1,0 +1,136 @@
+---
+name: filament-coding-agents
+description: The coding agents Filament drives — Claude Code, Codex, Cursor (its CLI or its SDK), Grok Build, Qoder, Antigravity: installing and connecting each, signing in and its accounts, every plan at once (Library › Accounts & limits), Settings › Coding agents step by step, updates, model names and effort, Filament's tools in each, why an agent's turn failed, and an agent's own `acp` settings. Load it when the person asks to install, connect, sign in or update a coding agent, about an agent's accounts or plan, or why an agent's turn failed.
+---
+
+# Coding agents in Filament
+
+A coding agent is another program's agent (Claude Code, Codex…) that Filament runs a chat on, as it runs its own loop
+on a provider's model. Filament names its command line in your Environment section, or for a coding agent in what
+its server tells you as it connects; `filament` stands for that line here.
+
+## Always
+
+1. A sign-in is the person's: `filament agents sign-in <id>` opens their browser, or gives them a line to run. Never
+   sign in an account they did not ask for, and never your own.
+2. A key is the person's to type: in a terminal of their own (stars), piped in (`--key-stdin`), or one Filament keeps
+   for a provider of theirs (`--from <provider id>`). Never on a command line, never in the chat.
+3. An account **Turned off** is the person's choice (its sign-in kept, no chat runs on it), never a sign-in missing:
+   leave it off.
+4. Look first: `filament agents` says each agent, its state and who each account is signed in as; it changes nothing.
+
+## The agents
+
+| Agent | Install | Its own sign-in | Model names |
+| --- | --- | --- | --- |
+| Claude Code | `npm i -g @agentclientprotocol/claude-agent-acp` (needs Claude Code) | `claude auth login` | `claude-code/<model>` (`sonnet`, `opus`, `opus[1m]`, `haiku`) |
+| Codex | `npm i -g @openai/codex` | `codex login` | `codex/<model>[-<effort>]` |
+| Cursor | its installer from cursor.com | `agent login` | `cursor/<id>` |
+| Grok Build | `irm https://x.ai/cli/install.ps1 \| iex` (PowerShell), or `curl -fsSL https://x.ai/cli/install.sh \| bash` | `grok login`, or an `XAI_API_KEY` | `grok-build/<model>` |
+| Qoder CLI | `npm i -g @qoder-ai/qodercli` | `qodercli login` | `qoder/<model>`; Qoder CN `qoder-cn/<model>` |
+| Antigravity | **Install** on its card (Filament downloads it), or `filament agents install antigravity-acp` | the card's sign-in | `antigravity/<model>` |
+
+- Claude Code, Codex and Cursor are on where their command line is found; Qoder, Qoder CN and Grok Build are added
+  off until **Connect**. `filament agents detect`, or **Detect installed agents** on the console's Upstreams page,
+  looks again. GLM Agent and GitHub Copilot CLI come from **Add a coding agent**'s registry search alone. Gemini CLI
+  is retired in favour of Antigravity.
+- Grok Build runs as `grok agent --no-leader stdio`. Its installer and `cursor-agent update --channel grok` name it
+  `agent` too: Filament's Cursor connection still runs Cursor's own build.
+- A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
+  `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead (skill **filament-proxy**).
+- Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model
+  name (`-xhigh`, `-fast`). A million-token window: the `[1m]` variant (`claude-code/opus[1m]`).
+- Each chat is one agent session, kept across restarts; `/sessions` and `/resume <id or words>` find one again.
+
+## From the command line
+
+| Ask | Command | Changes nothing? |
+| --- | --- | --- |
+| The agents, each account and who it is signed in as | `filament agents [list]` (`--json`) | yes |
+| Look again for the ones installed | `filament agents detect` | no |
+| Install one, in Filament's terminal | `filament agents install <id>` (`claude-code`, `codex`, `cursor`, `antigravity-acp`…) | no |
+| Let Filament run it, or stop that | `filament agents connect <id>`, `agents off <id>` | no |
+| Sign it in, read it again, sign it out | `filament agents sign-in <id> [--account <name>] [--way <id>] [--from <provider id>] [--no-open]`, `agents check <id>`, `agents sign-out <id>` | no |
+| An account added beside its Default, renamed, turned off or on, removed | `filament agents account add <id> <name>`, `agents account rename\|on\|off\|remove <id> --account <name>` | no |
+| Every agent checked, one real word each (costs a little) | `filament doctor --turn`, or `--agent <id>` for one | yes |
+
+Your shell runs `filament agents` and `agents list` without asking, with `--json` or `--help` alone; every other
+command here asks the person first. `--account <name>` picks one of an agent's accounts for `sign-in`, `check` and
+`sign-out`; `check` alone reads each that is on. `account remove` asks (`--yes` asks nothing); the Default keeps its
+name and stays: `agents off <id>` turns it off.
+
+## Settings › Coding agents, step by step
+
+1. **Add a coding agent** lists the ones Filament knows, then ACP's registry's by name (a search field): each with
+   **Connect**, **Install…**, or the page to get its installer.
+2. A connected agent's card: what it does in a chat (a chip per capability), its models (**Refresh**; each with
+   **Agents at once**), and its accounts. An account's row: who it runs as, a meter per plan window and when it was
+   heard, **Sign in**, **Sign out**, **Use a reset credit** where its plan is spent and it holds one, **Check now**, and
+   in its menu **Sign in again**, **Rename**, **Remove**, **Turn off** (the Default keeps its name and stays).
+3. **Add account** names one and signs it in at once. A sign-in by key offers **Use <provider>'s key** where Filament
+   keeps one for that provider, sent without being shown (`--from <provider id>` at a terminal).
+4. The card's menu says its version and updates it, turns the agent off (accounts kept; **Turn on** brings it back),
+   links its docs, and removes one Filament installed.
+5. **Keep coding agents up to date** (`codingAgents.autoUpdate`, on): Filament puts new releases of Claude Code's
+   adapter, Codex and Antigravity in its own folder, checks each offline, and moves the agent once nobody has used it
+   for an hour; the card says how it goes, with **Put back**, and a version that fails to start twice goes back by
+   itself. **Update** does it at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off.
+
+- **Antigravity** (`antigravity/<model>`): **Install** on its card (Google's agy CLI, checked by SHA-512);
+  **Update** then **Refresh** for a new model. Sign in with Google, Gemini Enterprise, a Gemini API
+  key or Agent Platform; an added account signs in in a terminal (`agy acp --login`). Its plan quota shows per model
+  group (Claude and GPT share a weekly window, Gemini has its own), read again with **Check now**. Modes: Default,
+  Accept edits, Plan, Auto where the account offers it. A copy that changed under Filament (agy run by hand updates
+  itself) is said on its card, with **Update** or **Put back**.
+- **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
+  (`experimental.cursorSdk`), `npm install -g @cursor/sdk` (or the card's Install), the console's Settings › Templates
+  › **Cursor through the official SDK**, a Cursor API key, **Test**. `cursor/…` needs none of this.
+
+## Accounts and plans
+
+- An agent can keep several accounts (Settings › Coding agents › **Add account**, or `filament agents account add`);
+  `--account <name>` picks one. Switching a chat's account asks first, as switching its model does (skill
+  **filament-chats**).
+- **Library › Accounts & limits**: every account's plan at once — each window's use, an even pace's mark, its reset
+  — and the chats spending it, each marked lead, thread or agent. One read over ten minutes ago is checked as the
+  page opens; **Check all** and a card's ↻ are the person's press. Settings › Coding agents' account meters link there.
+
+## Filament's tools in each agent
+
+Filament gives each agent its own tools (task graph, memory, the agent tool, threads, Space…) over MCP, so what
+Filament adds reaches every agent, not its own loop alone. Where the chat has Filament's agent tool, the agent's own
+sub-agents are off (Claude Code, Codex, Cursor's SDK, Qoder, Copilot CLI) or refused at the call (Grok Build);
+Cursor's CLI and Antigravity are only asked in words. A tool an agent's own list does not show is reached through
+Filament's `mcp` tool (skill **filament-tools**).
+
+## Why an agent's turn failed
+
+Its request's pill in the console's Traffic names the kind:
+
+| Kind | What happened | What to do |
+| --- | --- | --- |
+| `auth` | Not signed in, or the account cannot be used now | `filament agents sign-in <id>`, or another account |
+| `limit` | A rate limit, an overloaded provider, a plan's window spent | Wait, **Use a reset credit**, or another account or model |
+| `refusal` | The request as sent was refused (a model it does not have) | Another model; read its words |
+| `overflow` | The chat no longer fits its context, or the answer ran past its output limit | Compact (`/compact`) |
+| `timeout` | Its provider did not answer it in time | Send again |
+| `transport` | Its process died, its pipe broke, or its provider failed | Send again; `filament doctor --agent <id>` |
+
+- **Not signed in**: `filament agents sign-in <id>`; `filament agents check <id>` reads it again after a sign-in in
+  another terminal. Codex "not logged in": `codex login`, or the sign-in above.
+- **It works in the home folder**: no project folder reached it; start the chat in a folder.
+- **A new model is missing**: **Refresh** on its card; for Antigravity **Update** first.
+
+## An agent's own settings (`acp.*`)
+
+Each coding agent is an upstream whose `acp` block the console's Upstreams page edits; it matters most where another
+app uses a coding agent as its model:
+- `acp.permissions`: how its permission prompts are answered: `allow-all` (the default), `allow-once`, `read-only`,
+  `reject`, or `ask` (its own choices, put to the person).
+- `acp.clientBridge`: `prompts` (the default), `full`, `native` (Claude Code through Filament's toolset), `off`.
+- `acp.cwdDefault`, `acp.cwdAllowlist`, `acp.cwdFromUserMessages`: where the agent works when the client names no folder.
+- `acp.sessionIdleMinutes` (240): when an idle session is let go; `acp.housekeeping` and `acp.housekeepingModel`:
+  title requests answered by Filament; `acp.thoughts`, `acp.toolActivity`: how its thinking and tool calls show.
+
+Installing Filament, keys, models and the rest of the command line: skill **filament-setup**. Agents on another
+machine, lent to this one: skill **filament-machines**.

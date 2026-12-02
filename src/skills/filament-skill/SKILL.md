@@ -14,7 +14,8 @@ Filament may be older.
 
 | The question is about | Load |
 | --- | --- |
-| Installing, starting, the command line and its exit codes, API keys, coding agents (Claude Code, Codex, Cursor, Grok Build, Qoder, Antigravity…) with their accounts, sign-in (a key Filament keeps too) and updates (Settings › Coding agents step by step, Antigravity, Cursor's SDK), every plan at once (Library › Accounts & limits), an agent's own `acp` settings, why an agent's turn failed, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
+| Installing, starting, the command line and its exit codes, API keys, models, settings by path, the desktop app, where things live, why no model answers | **filament-setup** |
+| Coding agents (Claude Code, Codex, Cursor and its SDK, Grok Build, Qoder, Antigravity…): installing and connecting one, its model names and effort, sign-in (a key Filament keeps too), accounts, updates, Settings › Coding agents step by step, every plan at once (Library › Accounts & limits), Filament's tools in each, why an agent's turn failed, an agent's own `acp` settings | **filament-coding-agents** |
 | Settings page by page: where a row is, what it does, the setting path behind it, where a change reaches (this browser, new chats, a project, one chat, Filament), `/set`, `filament set` and `filament settings set` | **filament-settings** |
 | Chats: the left bar, starting a chat, worktrees, the permission modes and their asks, every chat command, a running turn (steer, stop, the queue), archiving, the panes, Changes and rewind, context and compaction | **filament-chats** |
 | Long-term memory: what it keeps, its tools, turning it off, correcting or forgetting, its model, Settings › Memory and the console's memory settings, backups and restoring, importing chats from other agents, the engine | **filament-memory** |

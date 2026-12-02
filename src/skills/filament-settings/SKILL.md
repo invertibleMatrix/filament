@@ -55,7 +55,7 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
   (`codingAgents.autoUpdate`, on; `FILAMENT_AGENT_UPDATES=0` keeps it off, and the switch can't turn it back on):
   Filament updates Claude Code's adapter, Codex and Antigravity by itself, each new version checked offline before any
   chat uses it. A card's **Update** does it at once; **Put back** returns the version it moved from. Skill
-  **filament-setup**.
+  **filament-coding-agents**.
 
 ## New chats (every chat that chose nothing; Applies to a project or a Space)
 

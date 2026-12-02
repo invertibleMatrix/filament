@@ -94,7 +94,7 @@ and **Remove this provider…** (with the routes only it serves). Each model row
 empty for no limit), **Tune ›** (what it can do here and its list price), **Backups ›**, a tick to hide it from
 pickers (its name still answers), **Hide all** / **Show all**, and **Add a model by name** for one the list leaves out.
 A coding agent's account is under Settings › Coding agents instead, and every account's plan at once in Library ›
-**Accounts & limits** (skill **filament-setup**).
+**Accounts & limits** (skill **filament-coding-agents**).
 
 ## When a provider fails
 
