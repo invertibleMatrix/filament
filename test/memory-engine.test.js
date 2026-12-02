@@ -13,6 +13,7 @@ import { engineState } from "../src/memory-install.js";
 import { stallWords } from "../src/ui/lib/engine.js";
 import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const FAKE = fileURLToPath(new URL("./fixtures/fake-sidecar.mjs", import.meta.url));
 const SIDECAR = fileURLToPath(new URL("../sidecar/mnemosyne_sidecar.py", import.meta.url));
@@ -163,7 +164,7 @@ test("engine: a stop whose taskkill never finishes ends the engine directly, and
   useTaskkill("taskkill");
   let settled = false;
   try {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     void e.stop().then(() => (settled = true));
     for (let i = 0; i < 100 && !settled; i++) {
       t.mock.timers.tick(250);
@@ -203,7 +204,7 @@ test("engine: a closed engine never starts again: its process ends, and every ca
 test("engine: a call the engine is slow to answer is waited for, and nothing restarts the engine for it; its stop answers it", async (t) => {
   const e = engine({ FAKE_SIDECAR_HANG_ON: "get" }, { quickMs: 200, backoffMs: [10, 10, 10] });
   await e.ensure(); const pid = e.status().pid;
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   let settled = false;
   const slow = e.get("m1").finally(() => (settled = true));
   slow.catch(() => {});

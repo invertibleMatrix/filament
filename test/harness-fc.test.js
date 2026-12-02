@@ -25,6 +25,7 @@ import { viewSettingsOf } from "../src/ui/harness/view-settings.js";
 import { cacheWidget, predictNextRead, warmthOf, hitOf, carriedOf, callOf } from "../src/ui/harness/widgets/cache.js";
 import { KNOBS } from "../src/services/session-settings.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf, recordingPopover } from "./helpers/fake-dom.js";
+import { mockTimers } from "./helpers/clock.js";
 
 // --- the recording h (test/helpers/fake-dom.js): the widgets and the frame run without a DOM ---
 
@@ -864,7 +865,7 @@ test("the cache instrument predicts from the warmth now: an expired cache reads 
 
 test("the cache popover's clock: the warmth counts down while it is open, the prediction redraws the moment the cache goes cold, and the timer ends with the popover", async (t) => {
   const start = 1_000_000_000_000;
-  t.mock.timers.enable({ apis: ["setInterval", "Date"], now: start });
+  mockTimers(t.mock.timers, { apis: ["setInterval", "Date"], now: start });
   const usage = { usd: 0.3, requests: 5, input: 1000, output: 3000, cacheRead: 90000, cacheWrite: 9000, savedUsd: 0.8, last: { at: start - 298_000, input: 100, cacheRead: 30000, cacheWrite: 900, output: 200 } };
   const spec = cacheWidget(ctxOf({ settings: { usage, cache: MARKED, effective: { context: { results: "keep" } } } }, { preview: async () => null }), { h: widgetH, drawIn: fakeDrawIn });
   const { pops } = openWidget(spec);

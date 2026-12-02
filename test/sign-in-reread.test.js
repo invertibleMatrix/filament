@@ -24,6 +24,7 @@ import { writeListening } from "../src/cli/listening.js";
 import { runCli } from "../src/cli/main.js";
 import { startApp, FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
 import { removeDirs, scaledMs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const FAKE_CODEX = join(FIXTURES, "fake-codex-app-server.mjs");
 /** The variable the fake reads its key from, and the way that names it. */
@@ -398,7 +399,7 @@ describe("the re-read's finding 15: a sign-in's start, one step at a time (app/a
   // (fails before: yes — the first sign-in's 15 minutes were never stopped once the second took its place: they ended
   // the sign-in that waited then, five minutes old, as one nobody finished in 15)
   test("no sign-in's 15 minutes outlive it: one asked for twice at once and finished leaves a later sign-in its own 15 minutes", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     const { logins, s } = stand();
     s.hold = true;
     const both = Promise.all([logins.signIn("cx", { way: "chatgpt" }), logins.signIn("cx", { way: "chatgpt" })]);

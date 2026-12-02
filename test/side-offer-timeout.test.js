@@ -17,6 +17,7 @@ import { createGraphRunner } from "../src/app/agent/graph-runner.js";
 import { CLOCK_GRACE_MS, sideActions, sideClockWords, sideOfferRow } from "../src/ui/harness/conversation/side-offer.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** @type {string[]} */
 const made = [];
@@ -177,7 +178,7 @@ function rig({ cwd, worktree = true, chains = new Map([["c1", { id: "c1", meta: 
 }
 
 describe("the runner answers the card at its deadline", () => {
-  beforeEach(() => mock.timers.enable({ apis: ["setTimeout"] }));
+  beforeEach(() => mockTimers(mock.timers, { apis: ["setTimeout"] }));
   afterEach(() => mock.timers.reset());
   /**
    * Time for what a card's answer reads first — git, on a real clock — to land, so "nothing started" is seen after it
@@ -186,7 +187,7 @@ describe("the runner answers the card at its deadline", () => {
   const quiet = async () => {
     mock.timers.reset();
     await new Promise((r) => setTimeout(r, 500));
-    mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(mock.timers, { apis: ["setTimeout"] });
   };
 
   test("copies and a model: at 60 seconds its tasks start, each in its own copy on the turn's model, and the agent hears no answer came", async () => {
@@ -230,7 +231,7 @@ describe("the runner answers the card at its deadline", () => {
       r.pass(60_000);
       mock.timers.reset();
       await until(() => r.launches.length === 2, "the card's tasks start");
-      mock.timers.enable({ apis: ["setTimeout"] });
+      mockTimers(mock.timers, { apis: ["setTimeout"] });
       assert.deepEqual(/** @type {any[]} */ (r.launches).map((l) => [l.task.id, l.worktree]), [["api", false], ["ui", false]], JSON.stringify(o));
       assert.deepEqual(r.g().tasks.filter((/** @type {any} */ t) => t.side).map((/** @type {any} */ t) => t.side.folder), ["yours", "yours"]);
       assert.deepEqual(r.tells.map((d) => d.text), [tg.sideTimedNote(["api", "ui"])], JSON.stringify(o));
@@ -376,7 +377,7 @@ describe("the card counts down", () => {
   let doc = null;
   beforeEach(() => {
     doc = stubDocument();
-    mock.timers.enable({ apis: ["setInterval", "Date"], now: T0 });
+    mockTimers(mock.timers, { apis: ["setInterval", "Date"], now: T0 });
   });
   afterEach(() => {
     mock.timers.reset();

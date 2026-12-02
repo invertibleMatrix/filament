@@ -7,6 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 
 // The page's API client keeps the `fetch` it finds when it is first imported: the stand-in goes first.
 const g = /** @type {any} */ (globalThis);
@@ -38,7 +39,7 @@ const AWAY = { id: "m-away", name: "Away", color: "pink", icon: "cloud", status:
  * @param {{ machines?: any[], answer?: (p: any) => any, bridge?: boolean, settings?: () => any }} o
  */
 function openOn(t, { machines = [STUDIO, LAB, AWAY], answer = () => ({ ok: true, status: 200, json: { chats: [] } }), bridge = true, settings } = {}) {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const doc = stubDocument();
   const was = { frame: g.requestAnimationFrame, element: g.HTMLElement, local: g.localStorage };
   g.requestAnimationFrame = (/** @type {() => void} */ fn) => setTimeout(fn, 0);

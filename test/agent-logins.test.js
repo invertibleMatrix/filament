@@ -20,6 +20,7 @@ import { BROWSER_WAIT_MS, createAgentLogins } from "../src/app/agent-logins.js";
 import { changeConfig } from "../src/app/config-change.js";
 import { startApp, FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const FAKE_CODEX = join(FIXTURES, "fake-codex-app-server.mjs");
 const FAKE_SDK = pathToFileURL(join(FIXTURES, "fake-cursor-sdk.mjs")).href;
@@ -1088,7 +1089,7 @@ describe("a sign-in's start and end, one step at a time (app/agent-logins.js, Ha
 
   // (fails before: no — a guard the mutation pass asked for: no page's sign-in was left waiting past its 15 minutes)
   test("a page's sign-in nobody finished in 15 minutes stops by itself, and fails saying so", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     const { logins, s } = stand();
     await logins.signIn("cx", { way: "chatgpt" });
     t.mock.timers.tick(BROWSER_WAIT_MS);

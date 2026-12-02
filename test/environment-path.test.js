@@ -13,6 +13,7 @@ import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, delimiter } from "node:path";
 import * as environment from "../src/app/agent/environment.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const { pathToolsOf, captureEnvironment, environmentText, cachedCapture, createEnvironmentKeeper, ENVIRONMENT_VERSION } = environment;
 /** Every promise that can settle has, as the event loop's next turn finds them. */
@@ -158,7 +159,7 @@ const pooledFs = (threads, ms, names) => {
 // (fails before: yes — one 2 s deadline for the whole scan, every folder asked at once: behind the file system's four
 // threads the last folders had not been taken up when it passed, and their tools were left out without a word)
 test("folders queued behind slow ones are read, not dropped: a few listings at a time, each its own wait from when it is issued", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"] });
   // A cold Windows PATH: twelve folders, the virus scanner taking 900 ms over each, four threads.
   const tools = ["git", "gh", "node", "npm", "npx", "pnpm", "yarn", "bun", "deno", "python", "go", "cargo"];
   const dirs = tools.map((_, i) => `C:\\cold-${i}`);
@@ -172,7 +173,7 @@ test("folders queued behind slow ones are read, not dropped: a few listings at a
 });
 
 test("a PATH whose folders answer slowly holds the scan no longer than its cap: what was not read by then is counted unread", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"] });
   const tools = ["git", "gh", "node", "npm", "npx", "pnpm", "yarn", "bun", "deno", "python", "python3", "py", "pip", "pip3", "uv", "poetry"];
   const dirs = tools.map((_, i) => `C:\\slow-${i}`);
   // Each folder takes 1.9 s, inside its own wait: four rounds of four would take 7.6 s.
@@ -190,7 +191,7 @@ test("a PATH whose folders answer slowly holds the scan no longer than its cap: 
 });
 
 test("on POSIX a folder's checks of its tools count inside its wait: one whose files do not answer is left unread, the scan going on", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"] });
   const nfs = "/envpath-nfs/bin";
   const local = "/envpath-local/bin";
   /** @type {(() => void)[]} */
@@ -213,7 +214,7 @@ test("on POSIX a folder's checks of its tools count inside its wait: one whose f
 // (fails before: yes — a folder that did not answer was left out and the section said "Not on PATH" for every Unix
 // tool it could hold)
 test("a capture with folders left unread never says a tool is absent that could be in them; an old capture, without the count, reads as it did", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"] });
   const share = "Z:\\envpath-share\\bin";
   /** @type {(names: string[]) => void} */
   let release = () => {};
@@ -243,7 +244,7 @@ test("a capture with folders left unread never says a tool is absent that could 
 // (fails before: yes — a listing that never answered stood for its folder for the process's life: every later scan
 // waited on the same dead promise)
 test("a folder whose listing hangs is asked again by a scan past its minute, never while the listing is young; the share back answers", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"] });
   const stuck = "Y:\\envpath-share\\bin";
   /** @type {((names: string[]) => void)[]} */
   const hanging = [];
@@ -282,7 +283,7 @@ test("a folder whose listing hangs is asked again by a scan past its minute, nev
 });
 
 test("folders asked again past listings that hang take half the pool at most: one more waits until one of them answers", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"] });
   const x = "X:\\envpath-dead\\a";
   const y = "X:\\envpath-dead\\b";
   /** @type {((names: string[]) => void)[]} */

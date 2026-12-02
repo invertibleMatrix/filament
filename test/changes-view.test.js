@@ -15,6 +15,7 @@ import { Archive } from "../src/services/memory/archive.js";
 import { MemoryService } from "../src/services/memory/index.js";
 import { gitRoutes } from "../src/http/admin/git.js";
 import { createRouter } from "../src/http/router.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -202,7 +203,7 @@ describe("GET /api/git/changes", { skip: !hasGit && "git is not on PATH" }, () =
    * that under a full suite's load.
    * @param {import("node:test").TestContext} t
    */
-  const stillClock = (t) => t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const stillClock = (t) => mockTimers(t.mock.timers, { apis: ["Date"], now: Date.now() });
 
   // (fails before: yes — there was no such read; Changes read Branch's, with no writer named)
   test("the chat's folder, its sub-agent's copy and the repository's worktree where another chat writes: each file with whose it is", async () => {

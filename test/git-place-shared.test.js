@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { gitProgram } from "../src/adapters/git/snapshot.js";
 import { gitRoutes } from "../src/http/admin/git.js";
 import { createRouter } from "../src/http/router.js";
+import { mockTimers } from "./helpers/clock.js";
 
 let hasGit = true;
 try {
@@ -84,7 +85,7 @@ const routes = (root, places = []) => {
  * between its asks, each several git processes, take longer than that under a full suite's load.
  * @param {import("node:test").TestContext} t
  */
-const stillClock = (t) => t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+const stillClock = (t) => mockTimers(t.mock.timers, { apis: ["Date"], now: Date.now() });
 
 // (fails before: yes — every ask read the place anew: two asks at once were twice the processes, an ask again as many)
 test("asks at once share one read of the place, and an ask within a few seconds starts no git process", { skip: !hasGit && "git is not on PATH" }, async (t) => {

@@ -11,6 +11,7 @@ import { LIVE_LOST_WORDS } from "../src/ui/harness/conversation/timeline.js";
 import { executeMemoryTool, memoryToolDefs } from "../src/app/memory-tools.js";
 import { startApp } from "./helpers/app.js";
 import { gate } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 // (fails before: yes — the page kept nothing of what it said; a toast was gone in six seconds)
 test("the page's words go with their chat, gathered; while the server can't be reached they wait and go in order; a refusal drops them", async () => {
@@ -99,7 +100,7 @@ test("the page's words go with their chat, gathered; while the server can't be r
 
 // (fails before: yes — nothing sent the page's words)
 test("the lines go by themselves: a moment after they are said, and a while after the server could not be reached", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   /** @type {string[]} */
   const got = [];
   let tries = 0;
@@ -139,7 +140,7 @@ test("the lines go by themselves: a moment after they are said, and a while afte
 
 // (fails before: yes — a reload lost every line still waiting for the server)
 test("lines still waiting when the page reloads are kept in the tab's store, and the reloaded page posts them", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   /** @type {Map<string, string>} */
   const m = new Map();
   const store = {

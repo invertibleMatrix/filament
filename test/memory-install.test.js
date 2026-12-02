@@ -16,6 +16,7 @@ import { engineDir, engineState, installEngine, downloadEngine, uninstallEngine,
 import * as inst from "../src/memory-install.js";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const WIN = process.platform === "win32";
 const tmp = () => mkdtempSync(join(tmpdir(), "filament-meminst-"));
@@ -170,7 +171,7 @@ test("downloadEngine: abort kills the child and rejects cleanly; a slow step has
     const recs = [], slow = new AbortController(), turns = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
     let settled = false;
     try {
-      const run = downloadEngine({ dataDir, signal: slow.signal, fetchImpl: fakeFetch(archive, []), spawnImpl: fakeSpawn(dataDir, recs, { hang: (line) => /python install/.test(line) }), onProgress: (e) => { if (e.step === "python" && e.status === "start") mock.timers.enable({ apis: ["setTimeout"] }); } });
+      const run = downloadEngine({ dataDir, signal: slow.signal, fetchImpl: fakeFetch(archive, []), spawnImpl: fakeSpawn(dataDir, recs, { hang: (line) => /python install/.test(line) }), onProgress: (e) => { if (e.step === "python" && e.status === "start") mockTimers(mock.timers, { apis: ["setTimeout"] }); } });
       run.then(() => (settled = true), () => (settled = true));
       while (!recs.some((r) => /python install/.test(r.line))) await turns(1);
       mock.timers.tick(24 * 3600_000);

@@ -16,6 +16,7 @@ import { archivedStubs, roundRows } from "../src/ui/harness/conversation/tools/r
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const ROOT = resolve("/work/proj");
 const IN_ROOT = join(ROOT, "src", "a.js");
@@ -834,7 +835,7 @@ describe("the updates the run is read from (AC1-2)", () => {
   // (fails before: yes — the turn ended with its prompt, so Claude's answer to a background task that ended during the
   // turn's last model call came after it, to no one)
   test("the rest of the turn: Claude's answer to a task that ended after the turn's last model call began", async (tt) => {
-    tt.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    mockTimers(tt.mock.timers, { apis: ["setTimeout", "Date"] });
     const reader = () => createUpdateReader({ out: { tools: [] }, conv: {}, turn: {}, onEvent: () => {}, notes: [] });
     /** Whether a promise has settled yet: its value, or "pending". @param {Promise<string>} p */
     const now = (p) => Promise.race([p, Promise.resolve("pending")]);
@@ -908,7 +909,7 @@ describe("the updates the run is read from (AC1-2)", () => {
   // (fails before: no — a guard the mutation pass asked for: the fake's cycle always said the context's size and went
   // idle right after its result)
   test("a turn of the agent's own ends after its cycle's result: with the context's size, Claude idle, or a moment later", async (tt) => {
-    tt.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    mockTimers(tt.mock.timers, { apis: ["setTimeout", "Date"] });
     const own = () => createUpdateReader({ out: { tools: [] }, conv: {}, turn: {}, onEvent: () => {}, notes: [], own: true, state: "running" });
     /** Whether a promise has settled yet: its value, or "pending". @param {Promise<string>} p */
     const now = (p) => Promise.race([p, Promise.resolve("pending")]);

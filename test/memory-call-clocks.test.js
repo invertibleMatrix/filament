@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { MemoryService } from "../src/memory-service.js";
 import { defaultsOf, RULES } from "../src/core/schema.js";
 import { textOpen, textDelta, textClose } from "./helpers/sse.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const cfgWith = (/** @type {any} */ memory = {}) => ({
   memory: { enabled: false, ...memory },
@@ -83,7 +84,7 @@ test("a memory call has no clock: a head slow to come and a stream that pauses a
     held.push(res);
     heard?.();
   });
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   try {
     const m = d.memory(cfgWith());
     let came = next();

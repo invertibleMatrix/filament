@@ -7,6 +7,7 @@
 import { test, after, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { pageEvents } from "./helpers/page-events.js";
+import { mockTimers } from "./helpers/clock.js";
 import { createTerminalService } from "../src/services/terminal.js";
 import { windowsPtyOf } from "../src/adapters/terminal/pty.js";
 
@@ -118,7 +119,7 @@ beforeEach(() => {
   sockets = [];
   observed = [];
   fits = { cols: 120, rows: 40 };
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
 });
 afterEach(() => mock.timers.reset());
 

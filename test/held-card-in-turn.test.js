@@ -7,6 +7,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 import { alignEvents, cardBoxes } from "../src/ui/harness/lib/labels.js";
 import { createTimeline } from "../src/ui/harness/conversation/timeline.js";
 import { heldActions } from "../src/ui/harness/conversation/held-launch.js";
@@ -42,7 +43,7 @@ const card = (id, at) => ({
 
 test("an answered card stands after the round its agent asked in; one waiting stays under the turn", async () => {
   // A waiting card's clock ticks each second: the test's own, so nothing keeps running after it.
-  mock.timers.enable({ apis: ["setInterval"] });
+  mockTimers(mock.timers, { apis: ["setInterval"] });
   const dom = stubDocument();
   const restore = pageGlobals();
   /** @type {Map<string, any>} */

@@ -12,6 +12,7 @@ import { stubDocument } from "./helpers/dom-stub.js";
 import { agentRow, NOW } from "./helpers/side-view.js";
 import { until } from "./helpers/wait.js";
 import { runSocketStandIn } from "./helpers/run-socket.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the stand-in server answers, by the whole address; null leaves the request unanswered. @type {(url: string) => Response | null} */
@@ -143,7 +144,7 @@ describe("a running agent's thread opened midway", () => {
   test("a replay that falls quiet is drawn as it comes, with no round's words glued to the later rounds'", async () => {
     const t = await opened();
     await frameTurn();
-    mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    mockTimers(mock.timers, { apis: ["setTimeout", "Date"] });
     t.send(hello(LOG.length));
     t.send(WORDS);
     t.send(LOG[0]);
@@ -201,7 +202,7 @@ describe("a running agent's thread opened midway", () => {
   test("a replay that keeps coming is drawn as it comes once it has waited its most", async () => {
     const t = await opened();
     await frameTurn();
-    mock.timers.enable({ apis: ["setTimeout", "Date"] });
+    mockTimers(mock.timers, { apis: ["setTimeout", "Date"] });
     t.send(hello(1000));
     t.send(LOG[0]);
     await landed();

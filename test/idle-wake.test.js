@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import { IDLE_WAKE_MAX_MIN, IDLE_WAKE_MIN, createIdleWaker, idleText, idleWaitMinutes, idleWakeMinutes } from "../src/app/sessions/idle-wake.js";
 import { IDLE_WAKE_LINE, wakeLineFor } from "../src/app/sessions/wake.js";
 import { dropIdleNotes, peekShellExits, tellLater, tellShellExits, wakeDue, wakeKindOf } from "../src/adapters/tools/hands.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const MIN = 60_000;
 const T0 = 1_000_000;
@@ -48,7 +49,7 @@ describe("the idle wake's minutes and words", () => {
 });
 
 describe("the idle waker", () => {
-  beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 }));
+  beforeEach(() => mockTimers(mock.timers, { apis: ["setTimeout", "Date"], now: T0 }));
   afterEach(() => mock.timers.reset());
 
   /** @param {{ minutes?: () => unknown, minuteMs?: number | ((chat: string) => number) }} [o] */

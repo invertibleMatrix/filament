@@ -17,6 +17,7 @@ import { memoryRoutes, changesMatching, TURN_MATCH_MOST } from "../src/http/admi
 import { createRouter } from "../src/http/router.js";
 import { removeDirs } from "./helpers/wait.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -190,7 +191,7 @@ const settle = async () => {
  *   `folder`: the folder the files search reads, none where it is not said
  */
 function openOn(t, { chat = { chainId: "c1", cwd: "H:/w/app", turns: [{ status: "done", rec: { memory: { turn: 3 } } }] }, actions = [], settings = null, history = /** @type {string[]} */ ([]), folder = "" } = {}) {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   /** @param {number} ms */
   const wait = async (ms) => {
     t.mock.timers.tick(ms);

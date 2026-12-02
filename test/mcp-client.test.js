@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeDirs, until } from "./helpers/wait.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { mockTimers } from "./helpers/clock.js";
 import { connectMcp, createMcpPool, messagesFromHttp, specKey, isMcpTool, McpError } from "../src/adapters/tools/mcp-client.js";
 import { eventStreamReader } from "../src/core/event-stream.js";
 import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/agent/tools.js";
@@ -40,30 +41,18 @@ const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
 const reply = (blocks, stop = "end_turn", model = "brain-model") => anthropicReply("", { model, stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
 const readLog = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-/** Node's own timer, made on the real clock: no mock makes one (`closedAtItsEnd`). */
-const RealTimeout = /** @type {new (...a: any[]) => NodeJS.Timeout} */ (
-  (() => {
-    const probe = setTimeout(() => {}, 0);
-    clearTimeout(probe);
-    return probe.constructor;
-  })()
-);
-
 /**
  * A close, its caps held: no timer fires while it runs, so it settles on what it waits for — taskkill's end and the
  * server's — however long a busy machine's taskkill takes (0.6 s idle, 3.7–10.8 s beside 64 busy processes, where the
  * close's 3 s cap settled it with the server still running). A close that waits for nothing settles at once all the
  * same, the server still there. The caps held are the timers made while it runs: one made before it — a Filament's own,
- * the spawn pool's clock on a git call under way as Filament stops — is cleared on the real clock, as the code that made
- * it clears it when it is done. The mock's clear knows only its own timers, and one of those it was handed stayed armed
- * and held the file's process past its tests (the stall of 12-02).
+ * the spawn pool's clock on a git call under way as Filament stops — is cleared on the real clock (`mockTimers`), as the
+ * code that made it clears it when it is done. The mock's clear knows only its own timers, and one of those it was
+ * handed stayed armed and held the file's process past its tests (the stall of 12-02).
  * @param {import("node:test").TestContext} t @param {() => Promise<unknown>} close
  */
 async function closedAtItsEnd(t, close) {
-  const clearReal = globalThis.clearTimeout;
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const clearMocked = globalThis.clearTimeout;
-  globalThis.clearTimeout = (/** @type {any} */ timer) => (timer instanceof RealTimeout ? clearReal(timer) : clearMocked(timer));
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   try {
     await close();
   } finally {
@@ -525,7 +514,7 @@ describe("MCP client — stdio and streamable HTTP against the scripted server",
     const cp = /** @type {any} */ (childProcess);
     const real = cp.spawn;
     // The cap's timer never fires here: a close that waited on it would never settle.
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     try {
       await works.close();
       cp.spawn = function (/** @type {any[]} */ ...args) {

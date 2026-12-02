@@ -23,6 +23,7 @@ import { alignEvents, turnStateWords } from "../src/ui/harness/lib/labels.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until, gate } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const TEN_MIN = 600_000;
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -457,7 +458,7 @@ describe("through the front door", () => {
     });
     await new Promise((r) => door.listen(0, "127.0.0.1", () => r(undefined)));
     const internal = createInternalCall({ config: () => ({ server: { port: /** @type {any} */ (door.address()).port } }), log: () => {} });
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     try {
       let came = next();
       let settled = false;

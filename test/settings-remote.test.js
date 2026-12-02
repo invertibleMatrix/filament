@@ -16,6 +16,7 @@ import { SECTIONS, PAGE_ROWS } from "../src/ui/harness/settings/page.js";
 import { readFileSync } from "node:fs";
 import { codeOf, deviceName, claimWords, clearWords, goesTo, inTheClear, mountPair, LOOK_PATH, NO_NAME_WORDS, SLOW_NAME_WORDS, opensAt, pageMove, pageNameOf, printOf, printWords } from "../src/ui/pair.js";
 import { startApp } from "./helpers/app.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const T0 = Date.parse("2026-11-06T12:00:00Z");
 /** A pairing's link as the network's listener makes it: https, the code and the certificate's fingerprint. */
@@ -1064,7 +1065,7 @@ test("the look at the name: a picture that loads, one that fails, one that never
       made.push(this);
     }
   };
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   try {
     const loads = opensAt(`http://filament-0123456789ab.localhost:7777${LOOK_PATH}`);
     assert.equal(made[0].src, `http://filament-0123456789ab.localhost:7777${LOOK_PATH}`);

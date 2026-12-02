@@ -7,6 +7,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked for, in order, as `GET /api/…`. @type {string[]} */
@@ -80,7 +81,7 @@ function hosted() {
  * be. @param {any} t @param {any} host
  */
 const pulse = (t, host) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   try {
     host.pulse();
     t.mock.timers.tick(1200);

@@ -6,6 +6,7 @@
 // timer: the server finds work brought into the folder another way only as the list is read.
 import { test, before, after, mock } from "node:test";
 import assert from "node:assert/strict";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 const ADDED = ["EventSource", "addEventListener", "requestAnimationFrame", "cancelAnimationFrame"].filter((k) => !(k in g));
@@ -47,7 +48,7 @@ const letGo = async (store) => {
 
 // (fails before: yes — the failed read was the last: nothing read the list again)
 test("a read of the list that fails is tried again in a moment, and the list stands once it answers", async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
   const store = mod.createSubagentStore();
   try {
     store.setChain("c1");
@@ -87,7 +88,7 @@ const groups = (store) => side.sideGroups(store.rows(), store.own()).map((x) => 
 // (fails before: yes — with nothing running the list was read no more: work brought into the folder with git, which the
 // server finds only as the list is read, stayed under Needs you until something else read it)
 test("work that waits for Apply with nothing running keeps the list read on a slower timer, and it rests once nothing waits", async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
   const store = mod.createSubagentStore();
   try {
     store.setChain("c1");

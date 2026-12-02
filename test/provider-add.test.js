@@ -17,6 +17,7 @@ import { createProviders } from "../src/app/providers.js";
 import { redactConfig, configView } from "../src/services/config/store.js";
 import { fmt } from "../src/ui/lib/format.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** The dashboard's mutable bag, loosely typed as the pages read it. @type {any} */
 const state = runtimeState;
@@ -65,7 +66,7 @@ let follow;
 /** What the store's secret.key cannot open, as a test sets it. @type {string[]} */
 let lost;
 beforeEach((t) => {
-  /** @type {any} */ (t).mock.timers.enable({ apis: ["setTimeout"] }); // the probe's 600 ms quiet time is the test's to run
+  mockTimers(/** @type {any} */ (t).mock.timers, { apis: ["setTimeout"] }); // the probe's 600 ms quiet time is the test's to run
   calls = [];
   probeAnswer = PROBE;
   lost = [];

@@ -38,6 +38,7 @@ import { artifactView, downloadOf, readsOf } from "../src/http/admin/artifacts.j
 import { ARTIFACT_GUIDE, ARTIFACT_TOOL, artifactCall } from "../src/app/agent/artifacts.js";
 import * as charts from "../src/ui/artifacts/charts.js";
 import { readsWords } from "../src/ui/harness/lib/artifacts.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** A moment the words name: 2027-01-15 08:00 UTC. */
 const NOW = Date.UTC(2027, 0, 15, 8, 0);
@@ -335,7 +336,7 @@ describe("Filament's own numbers (AF-D12, AFC-129 to AFC-131)", () => {
 
   // (fails before: yes — nothing was told when Filament's numbers changed)
   test("followed: which feeds a call changes, said at most once a second; heard only while someone follows", (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 10_000 });
+    mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"], now: 10_000 });
     const usage = new EventEmitter();
     const feeds = createFeeds({ usage: /** @type {any} */ (usage), archive: () => null });
     /** @type {string[][]} */

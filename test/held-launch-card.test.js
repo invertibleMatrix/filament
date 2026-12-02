@@ -15,6 +15,7 @@ import { h } from "../src/ui/lib/dom.js";
 import { placeBoundary } from "../src/ui/harness/conversation/history.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const T0 = Date.UTC(2026, 10, 14, 9, 0);
 /** @param {Partial<import("../src/ui/harness/conversation/held-launch.js").HoldView>} [o] @returns {import("../src/ui/harness/conversation/held-launch.js").HoldView} */
@@ -229,7 +230,7 @@ describe("the card", () => {
   });
 
   test("the clock counts from the time left the server said, by the page's own clock, moving only its line", async () => {
-    mock.timers.enable({ apis: ["setInterval", "Date"], now: T0 + 999_000 });
+    mockTimers(mock.timers, { apis: ["setInterval", "Date"], now: T0 + 999_000 });
     try {
       const p = page();
       /** @type {string[]} */

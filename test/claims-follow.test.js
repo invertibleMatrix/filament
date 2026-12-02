@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { followClaims, claimsTouched, turnTouched, followTurnMemory, firstScope } from "../src/ui/lib/claims.js";
 import { listenerSet } from "../src/ui/lib/listeners.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** A fan-out: `say` hands each listener a message. */
 function fanOut() {
@@ -29,7 +30,7 @@ const change = (claim, action, project, more = {}) => ({ type: "change", id: "e1
 const mocked = new WeakSet();
 /** A page following the fan-out, what it was handed recorded. @param {any} t @param {{ alive?: () => boolean }} [o] */
 function follow(t, o = {}) {
-  if (!mocked.has(t)) t.mock.timers.enable({ apis: ["setTimeout"] });
+  if (!mocked.has(t)) mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   mocked.add(t);
   const bus = fanOut();
   /** @type {any[]} */
@@ -155,7 +156,7 @@ test("turnTouched: a change to a claim the turn shows, a claim filed in its sess
 });
 
 test("followTurnMemory reads the turn's memory again when a change touches it, and on anything missed", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const bus = fanOut();
   let reads = 0;
   /** @type {any} */

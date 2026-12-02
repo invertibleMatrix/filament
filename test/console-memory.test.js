@@ -16,6 +16,7 @@ import { outcomesPanel } from "../src/ui/pages/memory-outcomes.js";
 import { memory, memories, projects, memGate } from "../src/ui/pages/memory.js";
 import { fmt } from "../src/ui/lib/format.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** The console's mutable bag, loosely typed as the pages read it. @type {any} */
 const state = runtimeState;
@@ -440,7 +441,7 @@ test("the Memory page's Archive card says why the archive did not open, in the a
 // (fails before: yes — the owner's top complaint, Filament crawls: the archive's messages were summed at each read of the
 // status; counted once in the background, the card said "–" for them, as for a figure that is not there)
 test("the Memory page's Archive card says its messages are being counted, and reads again until they are", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const figures = { projects: 1, chains: 2, turns: 3, items: 4, compactions: 0, trimSlices: 0, injections: 5 };
   /** @type {any[]} */
   const asked = [];
@@ -616,7 +617,7 @@ const change = (claim, action, project, more = {}) => ({ type: "change", id: "e1
 const LIST = "/memory/claims?state=standing&project=p1";
 
 test("the claim browser reads again what a change touches, and nothing else; a correction being written waits; a tab left lets go (M7-D37)", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const { claimsEl } = await openBrowser();
   /** What the panels read for these messages. @param {any[]} msgs */
   const readFor = async (...msgs) => {
@@ -657,7 +658,7 @@ test("the claim browser reads again what a change touches, and nothing else; a c
 });
 
 test("a Projects card's dossier reads again on a change in its project while shown, and on a rewrite even hidden (M7-D37)", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const el = dossierView({ id: "p1", name: "filament", dossier: 1 });
   /** @param {any[]} msgs */
   const readFor = async (...msgs) => {
@@ -692,13 +693,13 @@ const readFor = async (t, ...msgs) => {
 };
 
 test("Everywhere: a change to a claim its list shows is read, wherever the claim went (M7-D37)", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   await openBrowser({ scope: null });
   assert.deepEqual(await readFor(t, page(1, change("i7", "moved", "p1", { by: "owner" }))), ["/memory/claims/scopes", "/memory/claims?state=standing"]);
 });
 
 test("the project shown, deleted elsewhere: the tab goes where it opens, once a correction being written is put away (M7-D37)", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const { S, claimsEl } = await openBrowser();
   click(rowsOf(claimsEl).i7, "Correct");
   const field = tagged(claimsEl, "textarea")[0];
@@ -747,7 +748,7 @@ test("the questions are the scope picked last: a read overtaken by a newer one i
 });
 
 test("a Projects card whose project is deleted elsewhere says so, and reads nothing more (M7-D37)", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const el = dossierView({ id: "p1", name: "filament", dossier: 1 });
   click(el, "Show");
   await settle();

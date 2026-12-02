@@ -10,6 +10,7 @@ import { SessionTurns } from "../src/services/session-turns.js";
 import { queueText, createWaitingQueue, waitingStore, waitingOwes } from "../src/ui/harness/waiting.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { gate, until, upstreamControls } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 import { chainKeyForConversationId } from "../src/services/memory/brain.js";
 import { MemoryService } from "../src/memory-service.js";
 import { createFinish } from "../src/app/finish.js";
@@ -114,7 +115,7 @@ describe("the harness queue's logic (D14, DOM-free)", () => {
   };
 
   test("it sends itself when the move is done; cancel keeps it unsent; a busy re-answer waits again", async () => {
-    mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(mock.timers, { apis: ["setTimeout"] });
     try {
       /** @type {any} */
       let held = { ...MOVE };
@@ -163,7 +164,7 @@ describe("the harness queue's logic (D14, DOM-free)", () => {
   });
 
   test("a racing send that loses the lock re-arms instead of dropping the message", async () => {
-    mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(mock.timers, { apis: ["setTimeout"] });
     try {
       let races = 0;
       const sent = [];

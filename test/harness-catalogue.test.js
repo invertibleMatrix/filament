@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createCatalogueKeeper } from "../src/ui/harness/lib/catalogue.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ p) => readFileSync(join(ROOT, p), "utf8");
@@ -35,7 +36,7 @@ test("two reads in flight answer in any order: only the newest is painted", asyn
 });
 
 test("a burst of saves reads once, after the quiet time — and what runs before the read failing never keeps it from happening", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   let reads = 0;
   let befores = 0;
   const keeper = createCatalogueKeeper({
@@ -57,7 +58,7 @@ test("a burst of saves reads once, after the quiet time — and what runs before
 });
 
 test("a copy that never landed is stale, a failed read leaves it stale, and a fresh one is re-read only once it is older than asked", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   let clock = 1_000;
   let fail = true;
   let reads = 0;

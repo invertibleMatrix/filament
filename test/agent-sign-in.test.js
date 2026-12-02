@@ -25,6 +25,7 @@ import { createAgentAccounts } from "../src/services/agent-accounts.js";
 import { startApp, FAKE_ACP_AGENT } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** @typedef {import("../src/core/agent-limits.js").SignInReading} SignInReading */
 /** @typedef {import("../src/core/agent-limits.js").Identity} Identity */
@@ -215,7 +216,7 @@ describe("an agent that keeps who it runs as to itself (app/agent-logins.js)", (
 
   // (fails before: yes — nothing read an agent's sign-in without a turn)
   test("read at start and as a page reads the accounts, once a minute at most: every enabled agent that doesn't say who it runs as, none that does", async (t) => {
-    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    mockTimers(t.mock.timers, { apis: ["Date"], now: 1_000_000 });
     const { l, accounts, said, asked } = stand({ says: { cc: true } });
     said.cur = { signedIn: true, identity: who("Ada Lovelace", "dev@example.com") };
     said.gem = { signedIn: false, identity: { ...NONE, detail: "a gateway chosen" } };

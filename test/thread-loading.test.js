@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { agentRow, NOW } from "./helpers/side-view.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 /** Each agent's reads, answered when the test says. @type {Map<string, ((r: Response) => void)[]>} */
@@ -83,7 +84,7 @@ test("a thread's read that lands while its place is off the page is drawn, there
 
 // (fails before: yes — a 503 said "This thread is gone", and nothing asked again)
 test("a read that fails while Filament is busy keeps what is shown and asks again, later each time; only a 404 says it is gone", async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
   /** Wait for a condition on the turns of the event loop alone: the clock is the test's. @param {() => boolean} ok @param {string} what */
   const turns = async (ok, what) => {
     for (let i = 0; i < 200 && !ok(); i++) await new Promise((r) => setImmediate(r));

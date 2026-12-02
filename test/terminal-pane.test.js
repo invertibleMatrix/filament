@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { pageEvents } from "./helpers/page-events.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked for, in order, as `METHOD /api/…`. @type {string[]} */
@@ -125,7 +126,7 @@ function hosted() {
  * has no refresh. @param {any} t @param {any} host
  */
 const pulse = (t, host) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   try {
     host.pulse();
     t.mock.timers.tick(1200);

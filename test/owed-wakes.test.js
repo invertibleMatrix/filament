@@ -29,6 +29,7 @@ import {
 import { createIdleWaker, idleGoneText, idleText } from "../src/app/sessions/idle-wake.js";
 import { WAKE_LINE, wakeLineFor } from "../src/app/sessions/wake.js";
 import { OWED_MAX_AGE_MS, OWED_STAGGER_MS, createOwedKeeper, restoreOwed, staleWords, wakeOwedAtStart } from "../src/app/sessions/owed-wakes.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const MIN = 60_000;
 const T0 = 5_000_000_000;
@@ -94,7 +95,7 @@ describe("what waits untold for a chat's agent, kept across a restart", () => {
 });
 
 describe("a come-back across a restart", () => {
-  beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 }));
+  beforeEach(() => mockTimers(mock.timers, { apis: ["setTimeout", "Date"], now: T0 }));
   afterEach(async () => {
     mock.timers.reset();
     await disposeBackgroundShells();
@@ -149,7 +150,7 @@ describe("a come-back across a restart", () => {
 });
 
 describe("an idle check-in across a restart", () => {
-  beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: T0 }));
+  beforeEach(() => mockTimers(mock.timers, { apis: ["setTimeout", "Date"], now: T0 }));
   afterEach(() => mock.timers.reset());
 
   /** @param {Record<string, any[]>} runs */

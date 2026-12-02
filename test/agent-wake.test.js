@@ -32,11 +32,12 @@ import { prefs } from "../src/ui/harness/prefs.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 after(() => disposeBackgroundShells());
 
 describe("come_back: set, replaced, dropped, and told when its time comes", () => {
-  before(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 }));
+  before(() => mockTimers(mock.timers, { apis: ["setTimeout", "Date"], now: 1_000_000 }));
   after(() => mock.timers.reset());
 
   // (fails before: yes — no tool came back to a chat later; a model could only sleep or poll)
@@ -295,7 +296,7 @@ describe("through a real Filament", () => {
 });
 
 describe("the come-back's switch and the person's Stop (the Hunter's finds of 10-27)", () => {
-  before(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5_000_000 }));
+  before(() => mockTimers(mock.timers, { apis: ["setTimeout", "Date"], now: 5_000_000 }));
   after(() => mock.timers.reset());
 
   // (fails before: yes — come_back was no name of the chat's tool switches: loop.tools.come_back false left it on)
@@ -324,7 +325,7 @@ describe("the come-back's switch and the person's Stop (the Hunter's finds of 10
 });
 
 describe("the come-back seen and cancelled: the server (the Designer's of 10-27)", () => {
-  before(() => mock.timers.enable({ apis: ["setTimeout", "Date"], now: 9_000_000 }));
+  before(() => mockTimers(mock.timers, { apis: ["setTimeout", "Date"], now: 9_000_000 }));
   after(() => mock.timers.reset());
 
   // (fails before: yes — nothing heard a come-back change, and nothing listed them: the page could not show one)

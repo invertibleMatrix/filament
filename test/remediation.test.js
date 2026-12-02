@@ -10,6 +10,7 @@ import { forwardRequest } from "../src/proxy.js";
 import { Archive } from "../src/archive.js";
 import { runHand } from "../src/hands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
+import { mockTimers } from "./helpers/clock.js";
 
 // Regression pins for the W1 remediation batch (see vault: Remediation Plan.md).
 
@@ -45,7 +46,7 @@ test("1.14 a provider's head is waited for however long it takes; its caller's s
   const slow = http.createServer((req, res) => { req.resume(); req.on("end", () => { held.push(res); heard(); }); });
   await new Promise((r) => slow.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${slow.address().port}/`;
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   try {
     let came = next();
     let settled = false;

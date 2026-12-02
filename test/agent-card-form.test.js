@@ -11,6 +11,7 @@ import { cut } from "../src/core/text.js";
 import { sessionRoutes } from "../src/http/admin/sessions.js";
 import { createRouter } from "../src/http/router.js";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 const ADDED = ["EventSource", "addEventListener", "requestAnimationFrame", "cancelAnimationFrame"].filter((k) => !(k in g));
@@ -114,7 +115,7 @@ const letGo = async (store) => {
 };
 /** The store on chat c1, its list answered. */
 const storeOn = async () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
   const store = mod.createSubagentStore();
   store.setChain("c1");
   reads.shift()?.answer(200, { subagents: [] });

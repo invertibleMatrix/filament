@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { pageShownGate } from "../src/ui/harness/lib/page-shown.js";
 import { lift } from "./helpers/app-lift.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
 /** A few turns of the event loop. */
@@ -262,7 +263,7 @@ test("out of sight, the left bar's list and its runs wait, and each is read once
 test("out of sight, the agents' list waits for its timer and the feed's words, and is read once as the page shows", async () => {
   answer = () => ({ subagents: [{ id: "a1", chainId: "c1", status: "running", exchanges: [], progress: null }] });
   const { createSubagentStore } = await import("../src/ui/harness/lib/subagents.js");
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
   const store = createSubagentStore();
   try {
     showPage();

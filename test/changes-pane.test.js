@@ -9,6 +9,7 @@ import { test, describe, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 /** The addresses the page asked for, in order. @type {string[]} */
@@ -540,7 +541,7 @@ describe("the tab in a page", () => {
   test("on screen with nothing else moving, it reads again every 30 s by itself; let go or off the screen, it stops", async (t) => {
     serve = (u) => (u.startsWith(URL_R) ? ANSWER : undefined);
     // The pane's timers are the test's: `until` waits on timers, so these waits turn the event loop instead.
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     /** @param {() => any} cond @param {string} what */
     const turnsUntil = async (cond, what) => {
       for (let i = 0; i < 2000; i++) {

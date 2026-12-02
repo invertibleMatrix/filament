@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 const { createPaneHost } = await import("../src/ui/harness/panes/pane-host.js");
@@ -73,7 +74,7 @@ test("a turn's end refreshes a pane in place where it can — its button stands 
     assert.deepEqual(p.did.changes, { render: 1, refresh: 1 }, "refreshed, not drawn anew");
     assert.ok(button.isConnected, "its button stands");
     // The run's last pulse is waiting as the turn ends: the refresh at the end is the one, the pulse's goes.
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     try {
       p.host.pulse();
       p.host.refresh();

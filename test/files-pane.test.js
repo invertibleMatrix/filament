@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { gate, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const g = /** @type {any} */ (globalThis);
 /** What the page asked for, in order, as `GET /api/…`. @type {string[]} */
@@ -94,7 +95,7 @@ function hosted() {
  * has no refresh. @param {any} t @param {any} host
  */
 const pulse = (t, host) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   try {
     host.pulse();
     t.mock.timers.tick(1200);

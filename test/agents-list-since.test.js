@@ -11,6 +11,7 @@ import { listVersions } from "../src/core/list-since.js";
 import { sessionRoutes } from "../src/http/admin/sessions.js";
 import { createRouter } from "../src/http/router.js";
 import { readAgents, READ_MOST_MS } from "../src/ui/harness/lib/agents-since.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** @param {string} id @param {string} status @param {number} [round] */
 const row = (id, status, round = 0) => ({ id, status, description: `task ${id}`, progress: { round }, exchanges: [{ prompt: "x".repeat(2000), report: "y".repeat(4000) }] });
@@ -227,7 +228,7 @@ test("the page: a read that fails fails every ask that shares it, the list held 
 
 // (fails before: yes — the review of 11-19: a read that never answered held every later ask of the chat behind it)
 test("the page: a read that never answers is let go after READ_MOST_MS and fails every ask that shares it; the one behind it goes, and answers", { timeout: 5000 }, async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const { asked, read } = held();
   const stuck = readAgents("c15", read);
   await turn();

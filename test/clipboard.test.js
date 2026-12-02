@@ -12,6 +12,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 import { h } from "../src/ui/lib/dom.js";
 import { clipboardText } from "../src/ui/lib/clipboard.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
@@ -86,7 +87,7 @@ describe("copyText says how each copy went", () => {
     written.length = 0;
     doc.document.body.replaceChildren();
     clipboard(async (t) => void written.push(t));
-    mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(mock.timers, { apis: ["setTimeout"] });
   });
   afterEach(() => {
     mock.timers.reset();
@@ -247,7 +248,7 @@ describe("the console and Filament's own artifact pages say it their own way, ov
     said.length = 0;
     doc.document.body.replaceChildren();
     clipboard(async (t) => void written.push(t));
-    mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(mock.timers, { apis: ["setTimeout"] });
   });
   afterEach(() => mock.timers.reset());
 

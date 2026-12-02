@@ -11,6 +11,7 @@ import { AcpProcess } from "../src/adapters/agents/acp/process.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { FAKE_ACP_AGENT } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const quiet = () => {};
 /** Real time passing, a few event-loop turns at a time, while the test's clock is mocked. @param {number} ms */
@@ -67,7 +68,7 @@ describe("an agent's own steps have no clock", () => {
     /** How many sessions the agent was asked to open. */
     const opened = () => readFileSync(calls, "utf8").split("\n").filter((l) => l.includes('"session/new"')).length;
     await p.initialize();
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     const slow = watch(p.request("session/new", { cwd: dir, mcpServers: [] }));
     t.mock.timers.tick(61_000);
     await breathe(20);
@@ -102,7 +103,7 @@ describe("an agent's own steps have no clock", () => {
   test("a handshake has no clock: a probe's wait ends at its limit, a turn's at its stop, and the handshake goes on", async (t) => {
     const gate = join(dir, "init-gate");
     const p = started(t, { FAKE_ACP_INIT_GATE: gate });
-    t.mock.timers.enable({ apis: ["setTimeout"] });
+    mockTimers(t.mock.timers, { apis: ["setTimeout"] });
     const turn = watch(p.initialize());
     const stop = new AbortController();
     const stopped = watch(p.initialize({ signal: stop.signal }));
@@ -212,7 +213,7 @@ describe("an agent's own steps have no clock", () => {
   test("a probe waits a minute for the agent's handshake, and says what it waited for", async (t) => {
     const b = new AcpBridge(/** @type {any} */ ({ log: quiet }));
     try {
-      t.mock.timers.enable({ apis: ["setTimeout"] });
+      mockTimers(t.mock.timers, { apis: ["setTimeout"] });
       const listed = watch(b.listSessions(upstreamOf("probe-held", { FAKE_ACP_INIT_GATE: join(dir, "probe-gate-never") })));
       await breathe(300);
       t.mock.timers.tick(60_000);

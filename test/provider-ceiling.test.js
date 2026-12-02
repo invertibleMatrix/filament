@@ -14,6 +14,7 @@ import { lendsWords, seatsOf } from "../src/core/pool.js";
 import { heldWords } from "../src/ui/harness/lib/model-rows.js";
 import { judgeReply } from "../src/app/pipeline/dispatch/verdict.js";
 import * as attempt from "../src/app/pipeline/dispatch/attempt.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const TEN_MIN = 600_000;
 const HOUR = 3_600_000;
@@ -133,7 +134,7 @@ describe("a provider's ceiling the provider confirms", () => {
 
   // (fails before: yes — the owner's word of 10-23: the waiting calls all went when the hold lifted)
   test("under a confirmed ceiling the gate lets one more call go as the hold ends, and another each hold after", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 5_000_000 });
+    mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"], now: 5_000_000 });
     const b = new HealthBoard();
     const g = new ConcurrencyGate();
     const ceiling = () => {

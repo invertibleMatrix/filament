@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ConcurrencyGate } from "../src/resilience.js";
 import { HealthBoard } from "../src/resilience.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const one = () => ({ cap: 1, liftsAt: null });
 
@@ -28,7 +29,7 @@ test("ConcurrencyGate: limit 1 serializes; another model is a separate lane", as
 // (fails before: yes — a wait for a slot failed after 120 s: "waited 120000 ms for a slot for cheap-1 at u" —
 // HarnessV3-FailurePoints §4 A)
 test("ConcurrencyGate: a wait for a slot has no deadline; its signal ends it", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const g = new ConcurrencyGate();
   const a = await g.acquire("u", "cheap-1", one);
   let settled = false;

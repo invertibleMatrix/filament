@@ -10,6 +10,7 @@ import { chatCard, chatCardFacts } from "../src/ui/harness/lib/chat-card.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const mk = /** @type {any} */ (fakeH);
 const NOW = Date.UTC(2026, 11, 1, 12);
@@ -102,7 +103,7 @@ test("the card is drawn as the design has it: the maker's tile without a hover o
 test("the card shows beside the bar, level with its row, once the pointer rests half a second; one at a time; never on a row's button or a drag", async () => {
   const doc = stubDocument();
   const g = /** @type {any} */ (globalThis);
-  mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  mockTimers(mock.timers, { apis: ["setTimeout", "setInterval"] });
   // The page's window's timers are the mocked ones, read as each is called.
   g.window.setTimeout = (/** @type {() => void} */ fn, /** @type {number} */ ms) => setTimeout(fn, ms);
   g.window.clearTimeout = (/** @type {any} */ t) => clearTimeout(t);

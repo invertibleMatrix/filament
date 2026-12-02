@@ -16,6 +16,7 @@ import { createRunLog, RUN_MOVED_MS, STANDING_TYPES } from "../src/services/runs
 import { FOLD_TYPES } from "../src/ui/harness/lib/now.js";
 import { createNow } from "../src/ui/harness/now-list.js";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /**
  * A run log on its own bus, with what the feed's `runs` topic was said.
@@ -31,7 +32,7 @@ function logged({ persist = false, dir = mkdtempSync(join(tmpdir(), "filament-ru
 }
 
 test("a run's start and end are said at once; a turn's standing at most once a beat, as it stands then; its words and output never", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const { bus, runs, said, done } = logged();
   runs.startRun({ id: "t1", kind: "agent-turn", title: "Turn", meta: { chain: "c1" } });
   assert.deepEqual(said, [{ type: "run-moved", id: "t1", kind: "agent-turn", chain: "c1", status: "running", events: 1 }], "its start, at once");
@@ -58,7 +59,7 @@ test("a run's start and end are said at once; a turn's standing at most once a b
 });
 
 test("a sub-agent's run is said at its start and end alone; a run an earlier process left open, as its end is written", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   const { bus, runs, said, done } = logged();
   runs.startRun({ id: "s1", kind: "subagent", title: "Helper", meta: { chain: "c2" } });
   for (const type of STANDING_TYPES) bus.publish("run:s1", { type, round: 1, id: "x" });
@@ -124,7 +125,7 @@ test("Now reads a moved turn's fold alone, from the event it read last, a read a
 });
 
 test("closed, the log says nothing that waited", () => {
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
   try {
     const { bus, runs, said, done } = logged();
     runs.startRun({ id: "t2", kind: "coding-agent", title: "Turn", meta: { chain: "c3" } });

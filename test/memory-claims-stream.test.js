@@ -15,6 +15,7 @@ import { memoryRoutes } from "../src/http/admin/memory.js";
 import { MemoryService } from "../src/memory-service.js";
 import { world } from "./fixtures/memory-world.mjs";
 import { startApp } from "./helpers/app.js";
+import { mockTimers } from "./helpers/clock.js";
 
 /** One SSE block as `{ sse, data }`: the id it carried, its data parsed; a heartbeat is none. @param {string} block */
 const frameOf = (block) => {
@@ -488,7 +489,7 @@ test("the stream pings every 25 s while its reader stays, and never once it left
     const svc = w.svc;
     const A = claimIn(svc, "k1", "p1", "The queue drains every minute.");
     await settle();
-    t.mock.timers.enable({ apis: ["setInterval"] });
+    mockTimers(t.mock.timers, { apis: ["setInterval"] });
     const s = await openStream(svc);
     const pings = () => s.raw().split(": ping\n\n").length - 1;
     t.mock.timers.tick(24_999);

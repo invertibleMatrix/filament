@@ -23,6 +23,7 @@ import { createRunLog } from "../src/services/runs.js";
 import { CUT_AGAIN, RESUME_LINE, noteRunningAtStop, takeRunningAtStop } from "../src/app/sessions/resume-cut.js";
 import { TEST_ENVIRONMENT, anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const H = { "x-api-key": "k" };
 
@@ -600,7 +601,7 @@ test("the events stream waits out memory's open, however long, past the other re
 // the open ended, after its close: its tab counted as open, and its ping ran, for as long as Filament did)
 test("a page that leaves while its events stream waits for memory's open has nothing attached: its tab does not count as open", async (t) => {
   // The stream's ping is the one interval: held by the test, so one left running holds nothing up.
-  t.mock.timers.enable({ apis: ["setInterval"] });
+  mockTimers(t.mock.timers, { apis: ["setInterval"] });
   const g = gate();
   const sseClients = new Set();
   /** @type {string[]} */
@@ -663,7 +664,7 @@ test("the page's events stream answered with no stream is opened again, each tim
   g.addEventListener = (/** @type {string} */ type, /** @type {() => void} */ fn) => (page[type] = fn);
   let reloads = 0;
   g.location = { reload: () => reloads++ };
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
   /** The stream open now, answered with no stream: the browser closes it for good. */
   const refuse = () => {
     const s = streams.at(-1);

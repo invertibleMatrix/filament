@@ -43,6 +43,7 @@ import { startApp, FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
 import { gate, removeDirs, until } from "./helpers/wait.js";
 import { fakeH, fakeDrawIn, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { stubDocument } from "./helpers/dom-stub.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (/** @type {string} */ p) => readFileSync(join(ROOT, p), "utf8");
@@ -832,7 +833,7 @@ describe("the words every page says an account in (ui/lib/accounts.js)", () => {
   });
 
   test("followed off the feed: read on each (re)connect, change and save of the configuration, never two at once, again past the soonest reset", async (t) => {
-    t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW });
+    mockTimers(t.mock.timers, { apis: ["setTimeout", "Date"], now: NOW });
     /** @type {((msg: any) => void)[]} */
     const subs = [];
     const send = (/** @type {any} */ msg) => {

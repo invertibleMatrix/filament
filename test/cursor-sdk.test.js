@@ -12,6 +12,7 @@ import { createApp } from "../src/server.js";
 import { expandModelNames, selectSdkModel, describeSdkTool, loadCursorSdk, sdkStatus, installCursorSdk } from "../src/cursor-sdk.js";
 import { CursorSdkBridge, mcpToolOf } from "../src/adapters/agents/cursor-sdk.js";
 import { until } from "./helpers/wait.js";
+import { mockTimers } from "./helpers/clock.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = pathToFileURL(join(here, "fixtures", "fake-cursor-sdk.mjs")).href;
@@ -329,7 +330,7 @@ test("the upstream test reports the key owner and the model count; the SDK statu
 // HarnessV3-FailurePoints FP-D3)
 test("the SDK's install has no clock: npm runs until it ends or the person stops it, its output as it comes", async () => {
   const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
-  mock.timers.enable({ apis: ["setTimeout"] });
+  mockTimers(mock.timers, { apis: ["setTimeout"] });
   try {
     const before = npms.length;
     const run = installCursorSdk({ spawnImpl: fakeNpm, platform: "linux" });
