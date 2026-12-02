@@ -3,6 +3,7 @@
 // `conversationKey`) maps to the agent session that continues it; the map survives a restart (the agent reopens the
 // session). Idle past its own limit, an outside client's conversation is forgotten, and a harness chat's keeps its
 // session (`idleStep`, ../idle.js).
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readSessionOffer, modelSelection } from "./negotiate.js";
 import { idleStep } from "../idle.js";
@@ -11,17 +12,6 @@ import { addressGiven, addressKept } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { relayServer, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
 
-/**
- * What the map keeps of a conversation across a restart. `commands` are what the agent published for the session: the
- * composer's menu offers them before the agent republishes them after a restart. `mcpNative` and `steering` are kept
- * because they describe what the AGENT's session was given, and that survives a restart (the session is reopened).
- * Without them a restored conversation fell back to "unknown", and unknown was treated as "toolset offered" — so after
- * any restart the six file tools came back for every bridge mode, including `off`, and a steered session kept the
- * tools but lost its instruction (turns is persisted, so the first-turn injection never fires again): an
- * instruction-less leak measurement.
- * @param {any} c
- * @returns {any}
- */
 /** The updates that are the agent answering: its words, its thinking, its calls, its plan. */
 const ANSWERS = new Set(["agent_message_chunk", "agent_thought_chunk", "tool_call", "plan"]);
 
@@ -80,7 +70,7 @@ export function givenAgain(conv, upstream = []) {
   const at = servers.findIndex(isOwn);
   const again = at >= 0 ? addressGiven(/** @type {string} */ (ownAddress(servers[at]))) : null;
   if (again) conv.mcpToken = again.token;
-  conv.opened = { ...conv.opened, mcpServers: [...fromConfig, ...servers.map((/** @type {any} */ s, /** @type {number} */ i) => (again && i === at ? atAddress(s, again.url) : s))] };
+  conv.opened = ownedWhole({ ...conv.opened, mcpServers: [...fromConfig, ...servers.map((/** @type {any} */ s, /** @type {number} */ i) => (again && i === at ? atAddress(s, again.url) : s))] });
 }
 
 /**
@@ -106,8 +96,61 @@ export function forkGiven(opened) {
   };
 }
 
-function kept(c) {
-  return {
+/**
+ * The values the file keeps once for every record that holds them, by field, each as its record keeps it from the
+ * conversation's: the commands an agent published, and what a session was opened with (`keptOpened`). An agent's
+ * sessions hold the same, and they are most of the map: 3.2 MB of 3.7 MB at 83 chats. A record names its own by their
+ * keys (`shares`).
+ *
+ * A conversation's value of these is replaced whole, never changed in place, and frozen through (`frozenWhole`): a
+ * session's commands as the agent says them (`absorbUpdate`), what it was opened with as the bridge gives it
+ * (`ownedWhole`: `givenAgain`, its `#openAgain` and `#runTurn`), each as the file is read (`keptConversations`) and as a
+ * save first meets it. So the records read from the file hold one object for each value, and a value's text in the file
+ * stands until its conversation holds another (`SessionMap`'s `#sharedTexts`); a write into one throws where it would
+ * change every chat that holds it.
+ * @type {Readonly<Record<string, (v: any) => any>>}
+ */
+const SHARED = Object.freeze({ commands: (v) => v, opened: keptOpened });
+
+/**
+ * A value of those the file keeps once (`SHARED`), frozen through where it stands: a write into any part of it throws
+ * (this code is strict). Every part of it must be its own, as one read from the file or made for it is; one with parts
+ * another holds too is given its own first (`ownedWhole`).
+ * @template T @param {T} v @returns {T}
+ */
+export function frozenWhole(v) {
+  if (v && typeof v === "object" && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const part of Object.values(v)) frozenWhole(part);
+  }
+  return v;
+}
+
+/**
+ * A value of those the file keeps once (`SHARED`) as a conversation is given it, its parts its own: copied, as some are
+ * another's too — the configuration's servers, the turn's, a constant's settings — then frozen through (`frozenWhole`).
+ * @template T @param {T} v @returns {T}
+ */
+export function ownedWhole(v) {
+  return frozenWhole(structuredClone(v));
+}
+
+/**
+ * What the map keeps of a conversation across a restart. `commands` are what the agent published for the session: the
+ * composer's menu offers them before the agent republishes them after a restart. `mcpNative` and `steering` are kept
+ * because they describe what the AGENT's session was given, and that survives a restart (the session is reopened).
+ * Without them a restored conversation fell back to "unknown", and unknown was treated as "toolset offered" — so after
+ * any restart the six file tools came back for every bridge mode, including `off`, and a steered session kept the
+ * tools but lost its instruction (turns is persisted, so the first-turn injection never fires again): an
+ * instruction-less leak measurement.
+ * `share`: the key in the file of a value it keeps once (`SHARED`), from the conversation's value; the record names its
+ * own by their keys in `shares`. Without it, each value is in its record.
+ * @param {any} c @param {((field: string, value: object) => string) | null} [share]
+ * @returns {any}
+ */
+export function kept(c, share = null) {
+  /** @type {any} */
+  const rec = {
     sessionId: c.sessionId,
     cwd: c.cwd,
     turns: c.turns,
@@ -191,7 +234,7 @@ function kept(c) {
     // The chat's compaction the session stands on, and the session from before it while an undo can still bring it
     // back (AC5-1).
     basedOn: c.basedOn,
-    before: c.before ? kept(c.before) : null,
+    before: c.before ? kept(c.before, share) : null,
     // A harness chat's: its record outlives idleness (`idleStep`).
     ...(c.harness ? { harness: true } : {}),
     // Its last turn was refused by the model's provider: the chat's next turn lets it go, after a restart too.
@@ -200,14 +243,56 @@ function kept(c) {
     ...(c.made ? { made: true } : {}),
     // What the session was last opened with, and what its agent could do with it then (HarnessV4_Tasks C33): a way of
     // the agent's own — its compaction, its summary — opens the session again with the same, in a process started
-    // for it, where none holds it (a restart, an idle agent let go). And the line it stands on.
-    ...(c.opened ? { opened: keptOpened(c.opened) } : {}),
+    // for it, where none holds it (a restart, an idle agent let go). And the line it stands on. As the conversation
+    // holds it here; as the record keeps it below (`SHARED`).
+    ...(c.opened ? { opened: c.opened } : {}),
     ...(c.line != null ? { line: c.line } : {}),
     // What the session's transcript saved of its running totals, as far as Filament knows (the bridge's `saved`): a
     // query that resumes it after a restart goes on from them, since Filament ends its agents with their tree.
     ...(c.saved ? { saved: c.saved } : {}),
   };
+  /** @type {Record<string, string>} */
+  const shares = {};
+  for (const [field, keep] of Object.entries(SHARED)) {
+    const v = rec[field];
+    if (!v || typeof v !== "object") continue;
+    if (share) {
+      shares[field] = share(field, v);
+      delete rec[field];
+    } else rec[field] = keep(v);
+  }
+  if (Object.keys(shares).length) rec.shares = shares;
+  return rec;
 }
+
+/**
+ * The conversations a file of the map holds, each record as it was kept (`kept`), its shared values in place: one object
+ * for each value (`shared`, by its key), which every record that names it holds. A file of version 1 held each in its
+ * record. A record that names a value the file lacks is read without it, and `lacking` is told.
+ * @param {any} j  the file, parsed @param {(field: string, key: string) => void} [lacking]
+ * @returns {Record<string, any>}
+ */
+export function keptConversations(j, lacking = () => {}) {
+  const conversations = j?.conversations && typeof j.conversations === "object" ? j.conversations : {};
+  const shared = j?.shared && typeof j.shared === "object" ? j.shared : {};
+  /** @param {any} rec @returns {any} */
+  const placed = (rec) => {
+    if (!rec || typeof rec !== "object") return rec;
+    const { shares, ...out } = rec;
+    // A field is a name like any, never the record's own part (`__proto__`).
+    for (const [field, key] of Object.entries(shares && typeof shares === "object" ? shares : {}))
+      if (typeof key === "string" && Object.hasOwn(shared, key)) Object.defineProperty(out, field, { value: frozenWhole(shared[key]), enumerable: true, writable: true, configurable: true });
+      else lacking(field, String(key));
+    if (out.before) out.before = placed(out.before);
+    return out;
+  };
+  return Object.fromEntries(Object.entries(conversations).map(([k, c]) => [k, placed(c)]));
+}
+
+/** The map's file as this build writes it: its shared values once (`SHARED`). */
+const MAP_VERSION = 2;
+/** A shared value's key in the file: its text's SHA-256, 132 bits of it. @param {string} text */
+const sharedKey = (text) => createHash("sha256").update(text).digest("base64url").slice(0, 22);
 
 /** How many sessions' commands are kept while no conversation holds them (`SessionMap`'s `#early`): throwaway sessions publish theirs too. */
 const EARLY_SESSIONS = 32;
@@ -223,6 +308,20 @@ export class SessionMap extends Map {
    * @type {Map<string, any[]>}
    */
   #early = new Map();
+  /**
+   * Each value the file keeps once (`SHARED`), by its field and the conversation's value: its key and its text in the
+   * file, made as a save first meets the value, and taken as they are by every save after while a conversation holds it.
+   * A value is replaced whole, never changed in place, so its text stands.
+   * @type {Record<string, WeakMap<object, { key: string, text: string }>>}
+   */
+  #sharedTexts = Object.fromEntries(Object.keys(SHARED).map((field) => [field, new WeakMap()]));
+  /**
+   * The shared values the last save wrote, their texts by key: a value met anew whose text is among them takes that
+   * text, so the texts kept are one for each value however many objects hold it — each session's commands are an object
+   * of its own until a restart reads them as one.
+   * @type {Map<string, string>}
+   */
+  #sharedWritten = new Map();
   /**
    * What each harness chat's sessions spent between turns that no turn showed, by the chat, added up (the bridge's
    * `#keepUnshown`): the chat's next turn books it, after a restart too, so it is kept with the map.
@@ -259,9 +358,13 @@ export class SessionMap extends Map {
     // mapping is gone, and a restart that silently forgets them is exactly the kind of loss that must be logged.
     try {
       const j = JSON.parse(readFileSync(this.stateFile, "utf8"));
-      for (const [k, c] of Object.entries(j.conversations || {})) this.set(k, { ...c, procKey: null });
+      /** @type {Set<string>} */
+      const lacked = new Set();
+      for (const [k, c] of Object.entries(keptConversations(j, (field, key) => lacked.add(`${field} ${key}`)))) this.set(k, { ...c, procKey: null });
       for (const [chain, spent] of Object.entries(j.unshown || {})) this.unshown.set(chain, spent);
       this.log("debug", `[acp] restored ${this.size} conversation(s)`);
+      if (lacked.size)
+        this.log("warn", `[acp] the session map in ${this.stateFile} lacks ${lacked.size} value(s) its chats name (${[...lacked].slice(0, 3).join(", ")}): those chats are restored without them`);
     } catch (/** @type {any} */ e) {
       if (e?.code !== "ENOENT")
         this.log(
@@ -289,9 +392,29 @@ export class SessionMap extends Map {
     if (!this.stateFile) return Promise.resolve();
     let text;
     try {
-      const conversations = {};
-      for (const [k, c] of this) conversations[k] = kept(c);
-      text = JSON.stringify({ version: 1, conversations, ...(this.unshown.size ? { unshown: Object.fromEntries(this.unshown) } : {}) }, null, 1);
+      // The shared values the records name, by key: one no record names any more is not written.
+      /** @type {Map<string, string>} */
+      const shared = new Map();
+      /** @param {string} field @param {object} value */
+      const share = (field, value) => {
+        const texts = this.#sharedTexts[field];
+        let t = texts.get(value);
+        if (!t) {
+          // Its text stands while the conversation holds it: frozen, where a way it came by left it not.
+          frozenWhole(value);
+          const made = JSON.stringify(SHARED[field](value));
+          const key = sharedKey(made);
+          texts.set(value, (t = { key, text: shared.get(key) ?? this.#sharedWritten.get(key) ?? made }));
+        }
+        shared.set(t.key, t.text);
+        return t.key;
+      };
+      const conversations = [...this].map(([k, c]) => `${JSON.stringify(k)}:${JSON.stringify(kept(c, share))}`);
+      // Read as one stringify of the whole would read, a value or a record a line.
+      const values = [...shared].map(([key, t]) => `${JSON.stringify(key)}:${t}`);
+      const unshown = this.unshown.size ? `,\n"unshown":${JSON.stringify(Object.fromEntries(this.unshown))}` : "";
+      text = `{"version":${MAP_VERSION},\n"shared":{\n${values.join(",\n")}},\n"conversations":{\n${conversations.join(",\n")}}${unshown}}\n`;
+      this.#sharedWritten = shared;
     } catch (/** @type {any} */ e) {
       this.log("warn", `[acp] could not save session map: ${e.message}`);
       return Promise.resolve();
@@ -323,9 +446,10 @@ export class SessionMap extends Map {
       k === "session_info_update" ||
       k === "config_option_update"
     ) {
+      // Made here, every part its own: frozen as it is (`SHARED`).
       const commands =
         k === "available_commands_update"
-          ? (u.availableCommands || []).map((x) => ({ name: x.name, description: x.description || "", hint: x.input?.hint || "" })).filter((x) => x.name)
+          ? frozenWhole((u.availableCommands || []).map((x) => ({ name: x.name, description: x.description || "", hint: x.input?.hint || "" })).filter((x) => x.name))
           : null;
       let held = false;
       for (const c of this.values())

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { FIXTURES, FAKE_ACP_AGENT } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
+import { keptConversations } from "../src/adapters/agents/acp/sessions.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
 import { CODEX_SCHEMA_BYTES } from "../src/adapters/agents/chat-servers.js";
@@ -75,7 +76,7 @@ describe("an ACP agent (Claude Code's adapter)", () => {
     } finally {
       await first.shutdown();
     }
-    const kept = JSON.parse(readFileSync(state(), "utf8")).conversations;
+    const kept = keptConversations(JSON.parse(readFileSync(state(), "utf8")));
     const rec = /** @type {any} */ (Object.values(kept)[0]);
     assert.deepEqual(rec.opened.can, { fork: true, reopen: true, reportsCompaction: true });
     assert.equal(rec.opened.modelId, "fake-a");
@@ -124,7 +125,7 @@ describe("an ACP agent (Claude Code's adapter)", () => {
     }
     const text = readFileSync(file, "utf8");
     assert.ok(!text.includes(token), "no token on disk");
-    const rec = /** @type {any} */ (Object.values(JSON.parse(text).conversations)[0]);
+    const rec = /** @type {any} */ (Object.values(keptConversations(JSON.parse(text)))[0]);
     assert.deepEqual([rec.mcpToken, rec.opened.mcpServers.map((/** @type {any} */ s) => s.url)], [undefined, [`${mcpBase}/mcp/`]], "Filament's server kept by its address alone");
 
     const second = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile: file }));
@@ -162,11 +163,14 @@ describe("an ACP agent (Claude Code's adapter)", () => {
     } finally {
       await first.shutdown();
     }
-    // The record as an older Filament left it: the session opened with no options of Claude Code's.
-    const kept = JSON.parse(readFileSync(file, "utf8"));
-    const rec = /** @type {any} */ (Object.values(kept.conversations)[0]);
-    delete rec.opened.sessionMeta._meta.claudeCode.options;
-    writeFileSync(file, JSON.stringify(kept));
+    // The record as an older Filament left it, in a file of version 1: the session opened with no options of Claude Code's.
+    const kept = keptConversations(JSON.parse(readFileSync(file, "utf8")));
+    const rec = /** @type {any} */ (Object.values(kept)[0]);
+    // A value read is frozen (sessions.js `SHARED`): the record is given one of its own.
+    const opened = structuredClone(rec.opened);
+    delete opened.sessionMeta._meta.claudeCode.options;
+    rec.opened = opened;
+    writeFileSync(file, JSON.stringify({ version: 1, conversations: kept }));
 
     const second = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile: file }));
     try {
@@ -203,7 +207,7 @@ describe("an ACP agent (Claude Code's adapter)", () => {
     }
     const text = readFileSync(file, "utf8");
     assert.ok(!text.includes("s3cret-api-token-1234"), "no secret on disk");
-    const rec = /** @type {any} */ (Object.values(JSON.parse(text).conversations)[0]);
+    const rec = /** @type {any} */ (Object.values(keptConversations(JSON.parse(text)))[0]);
     assert.deepEqual(rec.opened.mcpServers, [], "nor the server it rides in");
     const second = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile: file }));
     try {

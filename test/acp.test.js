@@ -12,6 +12,7 @@ import { flattenMessages, determineCwd, choosePermission, conversationKey, extra
 import { estimateBodyTokens } from "../src/core/tokens.js";
 import { mergeRules, shapeAnthropic, parseModelSuffix } from "../src/rules.js";
 import { until } from "./helpers/wait.js";
+import { keptConversations } from "../src/adapters/agents/acp/sessions.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE = join(here, "fixtures", "fake-acp-agent.mjs");
@@ -1169,7 +1170,7 @@ test("conversation map survives a restart and the agent session is reloaded", as
   await new Promise((r) => setTimeout(r, 500)); await a1.stop();
   assert.ok(existsSync(join(dir, "acp-sessions.json")), "session map written");
   // (fails before: yes — the map dropped the commands the agent published: the composer's menu had none until it spoke)
-  assert.deepEqual(Object.values(JSON.parse(readFileSync(join(dir, "acp-sessions.json"), "utf8")).conversations).map((c) => c.commands.map((x) => x.name)), [["review", "commit"]]);
+  assert.deepEqual(Object.values(keptConversations(JSON.parse(readFileSync(join(dir, "acp-sessions.json"), "utf8")))).map((c) => c.commands.map((x) => x.name)), [["review", "commit"]]);
   const a2 = createApp({ dataDir: dir, overrides: { port: 0 } }); const p2 = (await a2.start()).port;
   await (await fetch(`http://127.0.0.1:${p2}/v1/messages`, { method: "POST", headers: { ...H, "x-session-id": "persist" }, body: JSON.stringify({ model: "agent/fake-a", max_tokens: 20, messages: [{ role: "user", content: "before restart" }, { role: "assistant", content: "x" }, { role: "user", content: "after restart" }] }) })).json();
   const lines = readFileSync(log2, "utf8").trim().split("\n").map((l) => JSON.parse(l));

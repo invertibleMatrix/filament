@@ -33,7 +33,7 @@ import { agySignIn, readAgyQuota, signInExpired } from "../agy-quota.js";
 import { agentEnv, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
-import { SessionMap, forkGiven, givenAgain, ownAddress, resumedConversation, newConversation } from "./sessions.js";
+import { SessionMap, forkGiven, givenAgain, ownAddress, ownedWhole, resumedConversation, newConversation } from "./sessions.js";
 import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
 import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, openedNative, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
 import { heldAtStart, heldOpened, heldUnknownSaid, heldWanted } from "./own-agents.js";
@@ -3605,7 +3605,7 @@ export class AcpBridge extends TurnBridge {
         const says = claudeSessionHeaders({ cwd: conv.cwd, env: agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env, door: filamentsDoor(this.ownPlaces, own), started: proc.env });
         sessionMeta = withSettingsHeaders(sessionMeta, says.ownHeaders, says.atDoor);
       }
-      conv.opened = { ...conv.opened, sessionMeta };
+      conv.opened = ownedWhole({ ...conv.opened, sessionMeta });
     }
     // A session lost under a prompt is opened again so, as a turn opens it (`#establish`): closed first where it was
     // lost in this process.
@@ -3636,7 +3636,7 @@ export class AcpBridge extends TurnBridge {
         effort: o.currentEffort ?? conv.effort,
       });
     if (o.modes.length) Object.assign(conv, { availableModes: o.modes, mode: o.currentMode || conv.mode });
-    conv.opened = { ...conv.opened, can: sessionCan(proc) };
+    conv.opened = ownedWhole({ ...conv.opened, can: sessionCan(proc) });
     if (ranOn.modelId) {
       /** @type {string[]} */
       const notes = [];
@@ -5629,7 +5629,8 @@ export class AcpBridge extends TurnBridge {
     // One opened again with its system prompt as it was (`keptPrompt`) keeps that.
     const keptAt = keptPrompt ? promptIn(conv.opened.sessionMeta) : null;
     const openedMeta = keptAt ? withPrompt(sessionMeta, keptAt.prompt, keptAt.at) : sessionMeta;
-    if (offeredNow) conv.opened = { mcpServers, sessionMeta: openedMeta, modelId: modelId ?? null, full: fullBridge === true, ...(proc.heldNames?.length ? { held: heldWants } : {}), can: sessionCan(proc), ...(chatNames.length ? { chat: chatNames } : {}), ...(ownAtDoor ? { ownAtDoor: true } : {}), ...(turn.toolsAt?.agentsChat === true ? { fenced: true } : {}) };
+    // Its own copy, frozen (sessions.js `SHARED`): the turn's servers and options are the turn's.
+    if (offeredNow) conv.opened = ownedWhole({ mcpServers, sessionMeta: openedMeta, modelId: modelId ?? null, full: fullBridge === true, ...(proc.heldNames?.length ? { held: heldWants } : {}), can: sessionCan(proc), ...(chatNames.length ? { chat: chatNames } : {}), ...(ownAtDoor ? { ownAtDoor: true } : {}), ...(turn.toolsAt?.agentsChat === true ? { fenced: true } : {}) });
     // The line the session stands on (HarnessV4_Tasks A3): the one it was opened with, said then, or a later one that
     // asks the same window. A session that could not be opened again keeps the line it has.
     if (offeredNow && plan.lineWords) notes.push(plan.lineWords);

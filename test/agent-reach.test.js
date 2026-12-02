@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mcpServerProblem, mergeFolders, reachOf, resolveSettings, scopeOf, validateLayer, valueProblems } from "../src/services/session-settings.js";
 import { CODEX_SCHEMA_BYTES, acpServers, chatKeyOf, codexServers, cursorServers, serversFor, upstreamServersOf } from "../src/adapters/agents/chat-servers.js";
-import { givenAgain } from "../src/adapters/agents/acp/sessions.js";
+import { givenAgain, keptConversations } from "../src/adapters/agents/acp/sessions.js";
 import { resolveInside } from "../src/adapters/tools/fs-fence.js";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
 import { runHand } from "../src/adapters/tools/hands.js";
@@ -444,7 +444,7 @@ describe("end to end: Filament's own agent and a coding agent's session (OC-38 t
     const file = join(shim.dataDir, "acp-sessions.json");
     const kept = JSON.parse(String(await until(() => (existsSync(file) && readFileSync(file, "utf8").includes('"toolsMcp"') ? readFileSync(file, "utf8") : null), "the sessions' record on disk")));
     assert.deepEqual(secretsIn(kept), [], "the chat's servers' env and headers are never written to disk");
-    const conv = /** @type {any} */ (Object.values(kept.conversations)).find((c) => c.sessionId === opened.sessionId);
+    const conv = /** @type {any} */ (Object.values(keptConversations(kept))).find((c) => c.sessionId === opened.sessionId);
     assert.deepEqual(conv.opened.mcpServers.map((/** @type {any} */ s) => s.name), ["filament"], "its open's record leaves the chat's servers out");
     assert.equal(conv.toolsMcp, "", "so a session opened again from it after a restart is given them at the chat's next turn");
     assert.equal(conv.toolsDirs.toLowerCase(), realpathSync.native(added).toLowerCase(), "the folders, which carry no secret, kept as they are");
