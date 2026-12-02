@@ -4,7 +4,8 @@
 // the round and the marks —, until the agent's reply ends with one: [goal: done] (the slice is finished and checked),
 // [goal: blocked: <why>] (it needs the person) — both halt the drive, said on the goal's card —, or [goal: waiting]
 // (what it started wakes it: no round now, and the turn that wakes it decides again). Something that wakes the agent by
-// itself — a sub-agent, a team, a coding agent's own task, a wake on its way — is waited for in the same way. The
+// itself — a sub-agent, a team, a coding agent's own task, a wake on its way — is waited for in the same way, and so are
+// threads its agent started at work: the round comes when one writes, as that turn decides, or when the last one ends. The
 // person's Stop halts it, and so do its cap of rounds and its cap of time, and the person's own words while it drives
 // (the owner's of 11-10, "Match the decision": the round cap, a time cap, and a halt when the person types); the agent's
 // next turn is told why (`haltLine`). `/goal go` drives on with as many again, `/goal hold` halts it.
@@ -88,13 +89,16 @@ export function wordsOf(message) {
  * chat). Its time is read at every end of a live drive, whatever that end decided: a drive whose turns only wait — a
  * come-back's wakes, each ending [goal: waiting] — starts no round, and would else run on past it without bound. Its
  * rounds are counted only where one would start.
+ * Threads its agent started at work (`threads`) hold the round as well (`held`), but wake it only where one writes:
+ * the turn that letter wakes decides again, and where the last one ends with no letter the end is decided again as
+ * this one, with none at work (the session service's).
  * @param {Drive} drive
- * @param {{ stopped: boolean, reply: string | null, waits: boolean, now: number }} o
+ * @param {{ stopped: boolean, reply: string | null, waits: boolean, threads?: boolean, now: number }} o
  *   `reply`: its reply's words, null where it ended without one (a question for the person, a failure); `waits`:
- *   something wakes the agent by itself
- * @returns {{ drive: Drive, post: boolean }}
+ *   something wakes the agent by itself; `threads`: threads its agent started are at work
+ * @returns {{ drive: Drive, post: boolean, held?: true }}
  */
-export function afterTurn(drive, { stopped, reply, waits, now }) {
+export function afterTurn(drive, { stopped, reply, waits, threads = false, now }) {
   if (!drive.on || drive.halted) return { drive, post: false };
   if (stopped) return { drive: { ...drive, halted: { kind: "stopped", at: now } }, post: false };
   const timed = typeof drive.since === "number" && now - drive.since >= DRIVE_MS ? { drive: { ...drive, halted: /** @type {Halt} */ ({ kind: "time", at: now }) }, post: false } : null;
@@ -104,6 +108,7 @@ export function afterTurn(drive, { stopped, reply, waits, now }) {
   if (mark?.kind === "done") return { drive: { ...drive, halted: { kind: "done", at: now } }, post: false };
   if (mark?.kind === "blocked") return { drive: { ...drive, halted: { kind: "blocked", why: mark.why, at: now } }, post: false };
   if (mark?.kind === "waiting" || waits) return timed || { drive, post: false };
+  if (threads) return timed || { drive, post: false, held: true };
   if (drive.round >= drive.cap) return { drive: { ...drive, halted: { kind: "cap", at: now } }, post: false };
   return timed || { drive, post: true };
 }

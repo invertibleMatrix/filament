@@ -2901,19 +2901,19 @@ export class Archive {
       .filter((r) => r.start && typeof r.start === "object");
   }
   // The chains Filament may owe a wake as it starts again (sessions/owed-wakes.js, the nudge map of 11-10): what waited
-  // for their agent and their timers (`owedWakes`), a driving goal's round (`goalOwed`), or a report or letter in their
-  // queue that wakes them (`subagentQueue`'s `wakes`).
-  /** @returns {{ id: string, owed: any, goal: boolean, queued: boolean }[]} */
+  // for their agent and their timers (`owedWakes`), a driving goal's round (`goalOwed`) or one its threads held
+  // (`goalHeld`), or a report or letter in their queue that wakes them (`subagentQueue`'s `wakes`).
+  /** @returns {{ id: string, owed: any, goal: boolean, held: boolean, queued: boolean }[]} */
   owedWakes() {
     return this.#q(
-      "SELECT id, owed, goal, queue FROM (SELECT id, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.owedWakes' END AS owed, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.goalOwed') END AS goal, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.subagentQueue' END AS queue FROM chains) WHERE owed IS NOT NULL OR goal IS NOT NULL OR queue IS NOT NULL",
+      "SELECT id, owed, goal, held, queue FROM (SELECT id, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.owedWakes' END AS owed, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.goalOwed') END AS goal, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.goalHeld') END AS held, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.subagentQueue' END AS queue FROM chains) WHERE owed IS NOT NULL OR goal IS NOT NULL OR held IS NOT NULL OR queue IS NOT NULL",
     )
       .all()
       .map((r) => {
         const queue = r.queue == null ? [] : [JSON.parse(String(r.queue))].flat();
-        return { id: String(r.id), owed: r.owed == null ? null : JSON.parse(String(r.owed)), goal: Number(r.goal) === 1, queued: queue.some((e) => e?.wakes === true) };
+        return { id: String(r.id), owed: r.owed == null ? null : JSON.parse(String(r.owed)), goal: Number(r.goal) === 1, held: Number(r.held) === 1, queued: queue.some((e) => e?.wakes === true) };
       })
-      .filter((r) => r.owed || r.goal || r.queued);
+      .filter((r) => r.owed || r.goal || r.held || r.queued);
   }
   // The chains whose loop's turn paused on a permission card (`meta.paused`, kind permission): as Filament starts, each
   // card is watched for its wait again (sessions/service.js `watchCardWaits`, core/card-wait.js).

@@ -20,7 +20,8 @@ import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { ANY_WAKE_LINE, CHECK_WAKE_LINE, LETTER_WAKE_LINE, REPORT_WAKE_LINE, TIME_WAKE_LINE, WAKE_LINE } from "../src/app/sessions/wake.js";
 import { FLOW_WAITS, RESUME_LINE, TEAM_WAITS } from "../src/app/sessions/resume-cut.js";
-import { tellLater } from "../src/adapters/tools/hands.js";
+import { runningShellsOf, tellLater } from "../src/adapters/tools/hands.js";
+import { briefBlock } from "../src/core/threads.js";
 import { newGoal } from "../src/services/memory/goal.js";
 import { DRIVE_MS } from "../src/core/goal-drive.js";
 
@@ -260,6 +261,10 @@ const QUICK = `node -e "setTimeout(()=>{},1500)"`;
 const restartRig = async (/** @type {((cfg: any) => void) | undefined} */ base = undefined) => {
   /** What the summary of a session past its line waits for, written before its turn goes on: nothing, until a test holds it (`holdSummary`). */
   let summaryWaits = Promise.resolve();
+  /** The requests held at the model by a word their messages carry, until the test lets them go (`holdWord`). @type {Map<string, Promise<void>>} */
+  const holds = new Map();
+  /** How each hold is let go, all of them as the rig closes. @type {Set<() => void>} */
+  const letGos = new Set();
   const up = await fakeUpstream(async (call) => {
     if (call.kind !== "anthropic") return undefined;
     if (systemOf(call.body).includes("compaction summaries")) {
@@ -267,7 +272,12 @@ const restartRig = async (/** @type {((cfg: any) => void) | undefined} */ base =
       return anthropicReply("<summary>\nSUMMARY-OF-EARLIER-TURNS\n</summary>", { model: "m-1" });
     }
     if (!call.body?.tools?.length) return anthropicReply("A title", { model: "m-1" });
+    const messages = JSON.stringify(call.body.messages ?? "");
+    for (const [word, held] of holds) if (messages.includes(word)) await held;
     const last = lastSaid(call.body);
+    // A goal's round, wherever its line rides in the message: the agent marks its slice done.
+    const round = /goal round (\d+) of \d+/.exec(last);
+    if (round) return anthropicReply(`Round ${round[1]}: it ships.\n\n[goal: done]`, { model: "m-1" });
     if (last.includes(RESUME_LINE.slice(0, 60))) return anthropicReply("WENT ON", { model: "m-1" });
     // A letter: its agent opens the envelope, answers one that asks for a reply, and says what a reply to its own read.
     const envelope = (/** @type {any} */ input) => anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: `lt-${up.received.length}`, name: "envelope", input }] });
@@ -326,6 +336,13 @@ const restartRig = async (/** @type {((cfg: any) => void) | undefined} */ base =
       });
       return () => letGo();
     },
+    /** The requests whose messages carry `word` held at the model until the function this gives back is called. @param {string} word */
+    holdWord: (word) => {
+      let letGo = () => {};
+      holds.set(word, new Promise((done) => (letGo = () => done(undefined))));
+      letGos.add(letGo);
+      return () => letGo();
+    },
     /** The chat archived, or brought back. @param {string} id @param {boolean} on */
     archive: async (id, on) => {
       const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: on } } } });
@@ -366,6 +383,7 @@ const restartRig = async (/** @type {((cfg: any) => void) | undefined} */ base =
     },
     /** @param {string[]} more  folders to remove beside its own */
     close: async (...more) => {
+      for (const letGo of letGos) letGo();
       await shim.stop();
       await up.close();
       await removeDirs(dataDir, root, ...more);
@@ -828,6 +846,91 @@ test("a check's verdict that waited across a restart wakes its chat as a check's
     assert.ok(said.includes("CHECK FAILED") && said.includes(JSON.stringify(CHECK_WAKE_LINE).slice(1, 61)), said);
     assert.ok(!said.includes(REPORT_WAKE_LINE.slice(0, 60)), said);
     assert.equal(await r.queued(id), 0);
+  } finally {
+    await r.close();
+  }
+});
+
+/**
+ * A lead whose driving goal's first round its thread held: the thread's turn starts a build in the background and ends,
+ * the build keeping it at work (sessions/service.js `threadsWaited`); the person accepts the goal meanwhile, and the
+ * accept's end holds the round for the thread (`goalHeld`). → the lead, the thread and the thread's turn's run.
+ * @param {Awaited<ReturnType<typeof restartRig>>} r @param {string} slice
+ */
+const heldByThread = async (r, slice) => {
+  const lead = await r.chat();
+  const thread = String(/** @type {any} */ (r.shim.app).sessions.create({ cwd: r.root, model: "m-1", title: `${slice}: its tests`, preset: "plain", thread: lead }).id);
+  const brief = await r.shim.api(`/api/sessions/${thread}/turns`, { method: "POST", body: { content: [briefBlock({ from: lead, title: "Its tests", brief: "start the build." })], thread: true, stream: false } });
+  assert.equal(brief.status, 200, await brief.clone().text());
+  await until(() => (runningShellsOf(thread).length === 1 ? true : null), "the thread's build running past its turn");
+  /** @type {any} */ (r.shim.app).memory.setGoal(lead, { ...newGoal(slice, { now: Date.now() }), slice, estimate: { sizeClass: "days", achievableSlice: slice, assumptions: [], firstStep: "read it", at: Date.now(), model: "m", requestId: null } });
+  await r.send(lead, "/goal accept");
+  await until(() => (heldOf(r, lead) ? true : null), "the round held for the thread");
+  return { lead, thread, run: String(brief.headers.get("x-filament-request-id")) };
+};
+/** Whether the chat keeps a goal's round its threads hold. @param {Awaited<ReturnType<typeof restartRig>>} r @param {string} id */
+const heldOf = (r, id) => r.shim.app.memory.archive?.metaOf(id, ["goalHeld"])?.goalHeld === true;
+/** The goal's rounds the chat's turns were. @param {Awaited<ReturnType<typeof restartRig>>} r @param {string} id */
+const roundsOf = async (r, id) => ((await r.transcript(id)).turns || []).filter((/** @type {any} */ t) => t.goalRound).map((/** @type {any} */ t) => t.goalRound.round);
+/** The chat's goal's drive. @param {Awaited<ReturnType<typeof restartRig>>} r @param {string} id */
+const driveOfChat = (r, id) => /** @type {any} */ (r.shim.app).memory.goalFor(id)?.drive;
+
+// (fails before: yes — nothing at the start read a goal's round its threads held: the restart ended the thread's build,
+// no turn of the thread's came after to let the round go, and it never went)
+test("a goal's round its thread held as Filament stopped goes at the start once the thread's work ended meanwhile, with nothing else coming; one in a chat archived meanwhile is not woken, nor one the person stopped", async () => {
+  // No idle check-in: it would wake the thread after the restart, and that turn's end would let the round go by itself.
+  const r = await restartRig((cfg) => (cfg.sessions = { ...cfg.sessions, idleWakeMinutes: 0 }));
+  try {
+    const { lead, thread } = await heldByThread(r, "the relay ships");
+    const archived = await heldByThread(r, "the docs ship");
+    const stopped = await heldByThread(r, "the cache ships");
+    await r.archive(archived.lead, true);
+    const stop = await r.shim.api(`/api/sessions/${stopped.lead}/stop`, { method: "POST", body: {} });
+    assert.equal(stop.status, 200, await stop.clone().text());
+    assert.deepEqual([heldOf(r, lead), heldOf(r, archived.lead), heldOf(r, stopped.lead), driveOfChat(r, stopped.lead)?.halted?.kind], [true, true, false, "stopped"]);
+    assert.deepEqual([await roundsOf(r, lead), await roundsOf(r, archived.lead)], [[], []], "no round while the threads work");
+
+    await r.again();
+    await r.shim.app.owedWokenAtStart;
+    assert.equal(runningShellsOf(thread).length, 0, "the restart ended the thread's build");
+    assert.equal(r.shim.app.sessions.running().includes(thread), false, "and no turn of the thread's runs");
+    // The round goes with nothing else to bring it: the sweep read the thread at work no more.
+    await until(() => (driveOfChat(r, lead)?.halted?.kind === "done" ? true : null), "the round sent, and the drive done", { timeoutMs: 20_000 });
+    assert.deepEqual([await roundsOf(r, lead), heldOf(r, lead), r.shim.app.sessions.goalOwed(lead)], [[1], false, false]);
+    // The archived chat keeps its round held, for when it is brought back; the stopped one's drive waits for /goal go.
+    await sleepMs(1500);
+    assert.deepEqual([await roundsOf(r, archived.lead), heldOf(r, archived.lead), driveOfChat(r, archived.lead)?.halted ?? null], [[], true, null]);
+    assert.deepEqual([await roundsOf(r, stopped.lead), driveOfChat(r, stopped.lead)?.halted?.kind], [[], "stopped"]);
+  } finally {
+    await r.close();
+  }
+});
+
+// (fails before: no — a guard: before, nothing at the start let a held round go, and the thread's end let it go as it
+// does now; it fails where the sweep decides before the cut turns went on, the thread not at work yet: checked with the
+// decision moved to memory's open)
+test("a goal's round its thread held stays held across a restart while the thread still works — its cut turn gone on —, and goes once that turn ends", async () => {
+  const r = await restartRig((cfg) => (cfg.sessions = { ...cfg.sessions, idleWakeMinutes: 0 }));
+  try {
+    const { lead, thread, run } = await heldByThread(r, "the importer ships");
+    // The thread's next turn ran as Filament went down: what a crash leaves of it, its row still running and its run's log
+    // open (as the cut turn above). Gone on with at the start, its model call is held until the test lets it go.
+    const dataDir = r.shim.dataDir;
+    const start = JSON.parse(readFileSync(join(dataDir, "runs", `${run}.jsonl`), "utf8").split("\n")[0]);
+    /** @type {any} */ (r.shim.app.memory.archive).beginTurn(thread, { requestId: "cut-thread", model: "m-1", upstream: "m", client: "harness", window: "harness", running: true, userMessage: { role: "user", content: [{ type: "text", text: "HOLD-RS-WORK read the results" }] } });
+    const letGo = r.holdWord("HOLD-RS-WORK");
+    await r.shim.stop();
+    writeFileSync(join(dataDir, "runs", "cut-thread.jsonl"), [{ ...start, runId: "cut-thread" }, { type: "round-start", round: 1, n: 2, seq: 0, ts: start.ts + 1, runId: "cut-thread" }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    await r.startOn(dataDir, { owedHoldMs: 1500 });
+    await r.shim.app.owedWokenAtStart;
+    assert.equal(r.shim.app.sessions.running().includes(thread), true, "the thread's cut turn gone on, at work");
+    await sleepMs(1500);
+    assert.deepEqual([await roundsOf(r, lead), heldOf(r, lead), r.shim.app.sessions.goalOwed(lead)], [[], true, false], "held while the thread works");
+    assert.deepEqual(r.shim.app.sessions.threadsWaited(lead), [thread], "the line says the thread it waits on");
+
+    letGo();
+    await until(() => (driveOfChat(r, lead)?.halted?.kind === "done" ? true : null), "the round sent as the thread's turn ended, and the drive done", { timeoutMs: 20_000 });
+    assert.deepEqual([await roundsOf(r, lead), heldOf(r, lead)], [[1], false]);
   } finally {
     await r.close();
   }

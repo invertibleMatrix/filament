@@ -18,7 +18,9 @@
 // team's chat. A come_back or an idle check-in whose time came while Filament was not running comes once then, the
 // come_back saying it came late; one still to come waits for its time again — and wakes nothing where the start did
 // not go on with its chat (server.js `heldAtStart`), which anything that comes since wakes as it would any chat. What
-// was told never to wake its chat — the person's Stop of a command, a restart's word — stays so (`quiet`).
+// was told never to wake its chat — the person's Stop of a command, a restart's word — stays so (`quiet`). A goal's
+// round its threads held is owed nothing as memory opens: the sweep decides it again by what the threads do now — the
+// round goes where none is at work any more, and stays held where one still is, for that thread's end to release.
 import { redactSecrets } from "../../core/redact.js";
 import { idleCutText } from "./idle-wake.js";
 
@@ -43,8 +45,10 @@ export const OWED_HOLD_MAX_MS = 15_000;
  * @typedef {{ untold: UntoldItem[], comeBack: KeptComeBack | null, idle: KeptIdleWake | null }} Owed  what a chat is
  *   owed: what waits untold for its agents (hands.js `untoldOf`), its come-back (`comeBackKept`), its idle check-in
  *   (idle-wake.js `kept`)
- * @typedef {{ chainId: string, owed: Owed, goal: boolean, queued: boolean }} KeptOwed  a chat's, as Filament starts:
- *   `goal`, a driving goal's round owed; `queued`, a report or letter in its queue that wakes it
+ * @typedef {{ chainId: string, owed: Owed, goal: boolean, held?: boolean, queued: boolean }} KeptOwed  a chat's, as
+ *   Filament starts: `goal`, a driving goal's round owed; `held`, one its threads held (service.js `goalHeld`), owed
+ *   nothing now — the sweep decides it again once the cut turns went on (server.js `sweepOwed`); `queued`, a report or
+ *   letter in its queue that wakes it
  * @typedef {"untold" | "comeBack" | "idle"} OwedPart  a part of what a chat keeps, each given back by itself
  */
 
@@ -60,8 +64,9 @@ const wakes = (x) => x.kind !== "cancel" && x.quiet !== true;
  * words (an exit's text, the lines a watch caught, a come-back's note) archived as messages, as the chat's waiting
  * reports are, encrypted at rest when the archive is; its commands' lines redacted, as the record of its running
  * commands is. Nothing owed clears it. `kept()` reads back every chat's as Filament starts, with the chats a goal's
- * round or a waking report or letter is owed to. `stop()`: Filament's stop clears what it holds and keeps nothing more,
- * so what was owed as it stopped stays kept. What fails is logged, and never fails the change that asked.
+ * round or a waking report or letter is owed to, and those whose goal's round their threads held. `stop()`: Filament's
+ * stop clears what it holds and keeps nothing more, so what was owed as it stopped stays kept. What fails is logged,
+ * and never fails the change that asked.
  * @param {{ archive: () => any, log?: (level: string, msg: string) => void }} o
  */
 export function createOwedKeeper({ archive, log = () => {} }) {
@@ -192,7 +197,7 @@ export function createOwedKeeper({ archive, log = () => {} }) {
       const rows = all.map((/** @type {any} */ r) => {
         // A chat that kept something is kept again whatever the start gives back, so what it no longer holds goes.
         written.set(r.id, r.owed ? "\0read" : "");
-        return { chainId: r.id, owed: r.owed ? owedOf(a, r.owed) : nothing(), goal: !!r.goal, queued: !!r.queued };
+        return { chainId: r.id, owed: r.owed ? owedOf(a, r.owed) : nothing(), goal: !!r.goal, held: !!r.held, queued: !!r.queued };
       });
       // Once every chat's was read: a read that fails midway gives nothing back, and holds no chat's keep for a
       // start's own that will not come.

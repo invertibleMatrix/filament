@@ -2198,7 +2198,9 @@ you: answer in the chat, then `/goal go`), when you press Stop, when you type `/
 agent, or after 20 rounds or 2 hours, whichever comes first. A reply
 that ends `[goal: waiting]` — a background command it started will wake it, say — starts no round; neither does one
 while a sub-agent, a team or a coding agent's own task it started still works, or a wake is on its way: the turn that
-wakes it decides again. The 2 hours are read as every turn ends while it drives, one that waits for a wake too; the 20
+wakes it decides again. Threads it started at work hold the round too: a thread's letter wakes the agent, and that
+turn decides again (a thread still at work holds it still); where the last one ends with no letter, the round goes
+then. The 2 hours are read as every turn ends while it drives, one that waits for a wake too; the 20
 count only the rounds Filament starts. Where the time runs out, a come-back the agent had set is dropped with it, as
 your Stop drops one, and Filament's line to the agent says so. A message of yours while it drives — or a note into the
 round under way — halts it: your message goes to the agent as ever, and no round starts by itself until `/goal go`. Your answer to a question the agent
@@ -6090,7 +6092,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   Settings shows it; what came rides with its next turn, and Filament's log says why. A come-back or an idle check-in
   whose time came while Filament was not running comes once as it starts, among the chats woken one after another, the
   come-back's words saying it comes late and by how much; one still to come waits for its time. The restart ended the
-  commands a check-in watched, so it tells the agent that instead and asks where its work stands.
+  commands a check-in watched, so it tells the agent that instead and asks where its work stands. A goal's round its
+  chat's threads held is weighed again once those chats are woken: where no thread is at work any more — the restart
+  ended a thread's build, say — the round goes then; where one still is, it waits for that thread's end, as before.
   Three rules are the start's alone, and weigh only what it gave back. A chat you last wrote in over a day ago is
   given it all back but not woken — unless a come-back its agent set came due within the day. Only your own messages
   count, not Filament's turns (a routine's run, an app's ask, a team's opening, a thread's brief, a watcher's turn or
@@ -7825,7 +7829,9 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   this chat's permissions: Edit* (the mode left out where they differ), each thread by its model's mark, its name
   (pressed, it opens it) and what it runs on (*GPT-5.5 · high · Codex*, *GLM-5.3 · Filament's agent*). While your
   chat rests and threads it started are at work or wait for your answer, the line after its last turn says *Waiting
-  for 2 threads. It continues when one of them writes.* It goes as a turn of your chat starts — the one a letter wakes
+  for 2 threads. It continues when one of them writes.* A thread resting between its own turns is at work while
+  something of its own goes on — a command it started runs, a sub-agent of its works, a thread of its own is at work —,
+  as its own row in Now keeps it under Working. It goes as a turn of your chat starts — the one a letter wakes
   it to — and says nothing after you press Stop, which nothing wakes, or in an archived chat or project. A thread
   detached from it is waited on no more. Your chat's row in Now says the same count (*4 threads · waits on 2*), and
   keeps the chat under Working while it waits.

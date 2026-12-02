@@ -17,6 +17,7 @@ import { archiveAsk, threadsBackWords } from "../src/ui/harness/lib/thread-archi
 import { threadOfWords, threadParent, threadsLinked, threadsNested } from "../src/ui/harness/lib/labels.js";
 import { threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { until } from "./helpers/wait.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -221,6 +222,9 @@ describe("a thread archived, brought back or detached", () => {
     assert.equal(withOf(queue.id), null, "and archived again on its own");
     const sent = await call(`${S(lead.id)}/turns`, { content: "Pick this up again.", stream: false });
     assert.equal(sent.status, 200, sent.text);
+    // (fails before: yes, under the covering run's load — the server brings a lead's threads back beside its turn, never
+    // holding the turn for them (thread-archive.js `unarchived`), and this read them as soon as the turn answered)
+    await until(() => !archivedOf(sync.id) && existsSync(sync.folder), "the thread archived with the lead to come back with it");
     assert.deepEqual([archivedOf(lead.id), archivedOf(sync.id), existsSync(sync.folder)], [false, false, true], "the thread archived with it came back with it");
     assert.deepEqual([archivedOf(queue.id), existsSync(queue.folder)], [true, false], "not the one archived again on its own");
     assert.equal(archivedOf(alone.id), true);

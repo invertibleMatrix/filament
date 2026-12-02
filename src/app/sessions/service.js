@@ -87,7 +87,7 @@ import { IDLE_BESIDE_WAKE_LINE, LETTER_WAKE_LINE, WAKE_HELD, WAKE_ROOM, WORD_ABO
 import { DRIVE_MS, afterTurn, driveOf, goalRoundLine, goalRoundOf, haltLine, wordsOf } from "../../core/goal-drive.js";
 import { TURN_BY, byOfTurn, turnBy } from "../../core/turn-by.js";
 import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.js";
-import { createStretches } from "./stretch.js";
+import { createStretches, goesOn } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
 import { THREAD_LINK, briefFrom, isThreadBrief } from "../../core/threads.js";
@@ -910,6 +910,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     }
   };
   /**
+   * A goal's round its chat's threads hold, or hold no more (`goalAfterThreads`), kept in the chat's meta (`goalHeld`),
+   * where a restart finds it: written only where it moved. Bookkeeping, logged where it fails.
+   * @param {string} chainId @param {boolean} held
+   */
+  const keepGoalHeld = (chainId, held) => {
+    try {
+      const a = archive();
+      if (!a.hasChain(chainId) || (a.metaOf(chainId, ["goalHeld"])?.goalHeld === true) === held) return;
+      a.mergeMeta(chainId, { goalHeld: held || undefined });
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${chainId}: whether its threads hold its goal's round could not be kept (${e?.message || e})`);
+    }
+  };
+  /**
    * The chats a driving goal's next round is owed to (core/goal-drive.js): a turn's end owes it, the round's turn takes it.
    * Kept with the chat (`goalOwed` in its meta), so a restart owes it still (sessions/owed-wakes.js, the nudge map of 11-10).
    * @type {Set<string>}
@@ -936,9 +950,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * — the person's Stop of a command, a restart's word, a wake refused — keeps nothing; nor does a wake that waits out
    * the wait its failed turn set (wake.js `ended`: a minute, or a plan's reset hours away), through which nothing of the
    * chat's is at work — the turn its wait ends with begins a stretch of its own.
-   * @param {string} chainId @returns {import("./stretch.js").Waits}
+   * `above`: the chats whose threads are weighed on the way down to this one (`threadsWaited`), none of them weighed again.
+   * @param {string} chainId @param {readonly string[]} [above] @returns {import("./stretch.js").Waits}
    */
-  const waitsOf = (chainId) => ({
+  const waitsOf = (chainId, above = []) => ({
     commands: runningShellsOf(chainId).length,
     agents: subagents?.wakingWork?.(chainId) || 0,
     tasks: (agentTasks?.(chainId) || []).filter((t) => t.background === true).length,
@@ -946,7 +961,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // …its task graph's checks Filament runs, whose verdict wakes its agent (the owner's of 11-06)…
     checks: graphChecks?.(chainId) || 0,
     // …the threads it waits on — none once the person stopped it, or archived it —…
-    threads: memory.archive ? threadsWaited(chainId, { across: true }).length : 0,
+    threads: memory.archive ? threadsWaited(chainId, { across: true, above }).length : 0,
     // …or a driving goal's round, owed until its turn takes it.
     coming: !!wakeComing?.(chainId, { held: false }) || goalOwed.has(String(chainId)),
   });
@@ -4110,8 +4125,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A turn's end, for its chat's driving goal (core/goal-drive.js, the owner's of 11-05): halted by the reply's mark or the
    * person's Stop, its next round owed and sent (`goalRound`, the waker's) — or neither, where something wakes the agent
-   * by itself. An end that owes no round takes back one an earlier end owed and no turn took (the review of 11-11): this
-   * end decides. Bookkeeping: what fails in it is logged, and never fails the turn.
+   * by itself, or threads its agent started are at work (`goalAfterThreads`). An end that owes no round takes back one
+   * an earlier end owed and no turn took (the review of 11-11): this end decides. Bookkeeping: what fails in it is
+   * logged, and never fails the turn.
    * @param {any} chain @param {LiveTurn} live @param {any[]} mine  the turn's archived rows
    * @param {{ command: boolean, planning?: boolean }} o  `command`: the turn was a command Filament answered — its answer
    *   names the marks, and is never the agent's; `planning`: a planning turn — its Stop and marks halt the drive, but it
@@ -4125,32 +4141,72 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const last = mine.at(-1);
       const stopped = live.cancel.signal.aborted || !!last?.meta?.stopped;
       const reply = !endedWithReply(live, mine) ? null : command ? "" : wordsOf(archive().getMessage(last.final_hash)?.message);
-      // What wakes the agent by itself — not the goal's own round, which this decides.
+      // What wakes the agent by itself — not the goal's own round, which this decides —, and the threads its agent
+      // started at work, which hold the round until one writes or the last one ends (`goalAfterThreads`).
       const w = waitsOf(chain.id);
-      const next = afterTurn(drive, { stopped, reply, waits: w.agents + w.tasks + w.teams > 0 || !!wakeComing?.(chain.id), now: now() });
-      // Left out by Memory settings while it drove: the round it would owe halts it instead (the owner's of 11-05).
-      const out = next.post ? memory.chatLeftOut?.(chain.id) || null : null;
-      if (out) {
-        haltGoal(chain.id, { kind: "leftout", why: out });
-        return;
-      }
-      // Its time ran out: a come-back its agent set goes with it, as with the person's Stop — a drive whose turns only
-      // wait would else go on past its time by them, one come-back after another (the review of 11-11) —, and the line
-      // on why it halted says so, as the tool's answer had said it would come.
-      const timed = next.drive.halted?.kind === "time" && !drive.halted;
-      const had = timed && (!!comeBackOf(chain.id) || peekShellExits({ session: chain.id, agent: null }).some((x) => x.kind === "wake"));
-      if (had) {
-        cancelComeBack(chain.id);
-        log("info", `sessions: session ${chain.id}: its goal's drive halted as its time ran out, and the come-back its agent had set was dropped with it`);
-      }
-      const driven = had && next.drive.halted ? { ...next.drive, halted: { ...next.drive.halted, comeBack: true } } : next.drive;
-      if (driven !== drive) memory.setGoal(chain.id, { ...goal, drive: driven });
-      if (driven.halted && !drive.halted) publish?.(chain.id, { type: "goal", drive: driven });
-      if (!next.post || !goalRound || planning) return void goalOwed.delete(chain.id);
-      goalOwed.add(chain.id);
-      goalRound(chain.id);
+      goalDecided(chain.id, goal, drive, afterTurn(drive, { stopped, reply, waits: w.agents + w.tasks + w.teams > 0 || !!wakeComing?.(chain.id), threads: w.threads > 0, now: now() }), planning);
     } catch (/** @type {any} */ e) {
       log("warn", `sessions: session ${chain.id}: its goal's next round was not weighed (${e?.message || e})`);
+    }
+  }
+
+  /**
+   * What an end decided for a chat's driving goal (core/goal-drive.js `afterTurn`), done: its next round owed and sent,
+   * its drive halted and said, or neither — and the round held for its threads, or held no more (`goalHeld` in its
+   * meta, kept across a restart): each end decides anew. `planning`: a planning turn's end, which posts no round.
+   * @param {string} chainId @param {any} goal @param {import("../../core/goal-drive.js").Drive} drive
+   * @param {ReturnType<typeof afterTurn>} next @param {boolean} planning
+   */
+  function goalDecided(chainId, goal, drive, next, planning) {
+    keepGoalHeld(chainId, !!next.held && !planning);
+    // Left out by Memory settings while it drove: the round it would owe halts it instead (the owner's of 11-05).
+    const out = next.post ? memory.chatLeftOut?.(chainId) || null : null;
+    if (out) {
+      haltGoal(chainId, { kind: "leftout", why: out });
+      return;
+    }
+    // Its time ran out: a come-back its agent set goes with it, as with the person's Stop — a drive whose turns only
+    // wait would else go on past its time by them, one come-back after another (the review of 11-11) —, and the line
+    // on why it halted says so, as the tool's answer had said it would come.
+    const timed = next.drive.halted?.kind === "time" && !drive.halted;
+    const had = timed && (!!comeBackOf(chainId) || peekShellExits({ session: chainId, agent: null }).some((x) => x.kind === "wake"));
+    if (had) {
+      cancelComeBack(chainId);
+      log("info", `sessions: session ${chainId}: its goal's drive halted as its time ran out, and the come-back its agent had set was dropped with it`);
+    }
+    const driven = had && next.drive.halted ? { ...next.drive, halted: { ...next.drive.halted, comeBack: true } } : next.drive;
+    if (driven !== drive) memory.setGoal(chainId, { ...goal, drive: driven });
+    if (driven.halted && !drive.halted) publish?.(chainId, { type: "goal", drive: driven });
+    if (!next.post || !goalRound || planning) return void goalOwed.delete(chainId);
+    goalOwed.add(chainId);
+    goalRound(chainId);
+  }
+
+  /**
+   * A driving goal's round its chat's threads held (`goalHeld` in its meta, core/goal-drive.js `afterTurn`): once none
+   * of them is at work — the last one ended with no letter — the end that held it is decided again with none at work,
+   * as a reply with no mark (it had none): its round owed and sent, its drive halted by its cap or its time, or left to
+   * what else wakes the agent. A thread that writes wakes the agent instead, and that turn's end decides. Nothing while
+   * a turn of the chat runs or holds it, a question of its own waits or it lies archived: a turn's end decides then, or
+   * it waits on its threads again once brought back. Bookkeeping: what fails in it is logged. @param {string} chainId
+   */
+  function goalAfterThreads(chainId) {
+    try {
+      const a = archive();
+      const head = a.chainHead(chainId);
+      const meta = head ? a.metaOf(head.id, ["paused", "lastStop", "archived", "goalHeld"]) || {} : {};
+      if (!head || meta.goalHeld !== true) return;
+      const chain = { ...head, meta };
+      if (liveOf(chain) || waitingNow(chain) || notByItself(chain)) return;
+      const goal = memory.goalFor?.(chainId);
+      const drive = driveOf(goal);
+      // Its drive halted or gone, or the person stopped the chat: nothing is held any more.
+      if (!drive || drive.halted || stoppedSince(chain)) return void keepGoalHeld(chainId, false);
+      if (threadsWaited(chainId).length) return;
+      const w = waitsOf(chainId);
+      goalDecided(chainId, goal, drive, afterTurn(drive, { stopped: false, reply: "", waits: w.agents + w.tasks + w.teams > 0 || !!wakeComing?.(chainId), now: now() }), false);
+    } catch (/** @type {any} */ e) {
+      log("warn", `sessions: session ${chainId}: its goal's round its threads held was not weighed again (${e?.message || e})`);
     }
   }
 
@@ -4195,6 +4251,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   function haltGoal(chainId, { kind, why }) {
     goalOwed.delete(chainId);
+    keepGoalHeld(chainId, false);
     const goal = memory.goalFor?.(chainId);
     const drive = driveOf(goal);
     if (!drive || drive.halted) return null;
@@ -5047,15 +5104,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * The threads a chat waits on (the owner's design of 11-30, screen 6: "Waiting for 2 threads. It continues when one
-   * of them writes."): those its own agent started that are at work — a turn of theirs runs, or a question of theirs
-   * waits for the person — while the chat itself rests where a letter of theirs wakes it: no turn of its own runs, no
-   * question of its own waits, the person did not stop its newest turn (FO-D50) and nothing holds it from going on by
-   * itself (`notByItself`). Their ids, the newest started first; none for a chat that waits on none.
+   * of them writes."): those its own agent started that are at work — a turn of theirs runs, a question of theirs
+   * waits for the person, or their own work stretch goes on between their turns: a command of theirs runs, a sub-agent
+   * of theirs works, a thread of their own is at work… (`waitsOf`, stretch.js `goesOn`) — while the chat itself rests
+   * where a letter of theirs wakes it: no turn of its own runs, no question of its own waits, the person did not stop
+   * its newest turn (FO-D50) and nothing holds it from going on by itself (`notByItself`). Their ids, the newest
+   * started first; none for a chat that waits on none.
    * `across`: a turn of its own running is let be — its work stretch counts them across its turns, as it counts its
-   * commands (`waitsOf`); between its turns the two are the same.
-   * @param {string} chainId @param {{ across?: boolean }} [o] @returns {string[]}
+   * commands (`waitsOf`); between its turns the two are the same. `above`: the chats whose threads are weighed on the
+   * way down to this one — threads go a tree deep (core/threads.js THREAD_LIMITS), and one found among them again is
+   * not weighed again.
+   * @param {string} chainId @param {{ across?: boolean, above?: readonly string[] }} [o] @returns {string[]}
    */
-  function threadsWaited(chainId, { across = false } = {}) {
+  function threadsWaited(chainId, { across = false, above = [] } = {}) {
     const a = archive();
     const started = a.threadsOf?.(String(chainId))?.started || [];
     if (!started.length) return [];
@@ -5063,11 +5124,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!head) return [];
     const chain = { ...head, meta: a.metaOf(head.id, ["paused", "lastStop", "archived"]) || {} };
     if ((!across && liveOf(chain)) || waitingNow(chain) || stoppedSince(chain) || notByItself(chain)) return [];
+    const down = [...above, String(chainId)];
     return started.filter((/** @type {string} */ id) => {
+      if (down.includes(String(id))) return false;
       const t = a.chainHead(id);
       if (!t) return false;
       const thread = { ...t, meta: a.metaOf(t.id, ["paused"]) || {} };
-      return !!liveOf(thread) || !!waitingNow(thread);
+      return !!liveOf(thread) || !!waitingNow(thread) || goesOn(waitsOf(String(id), down));
     });
   }
 
@@ -6130,13 +6193,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!liveTurns.has(String(chainId || ""))) stretchStep(String(chainId || ""), "weighed", () => stretches.settle(String(chainId || "")));
   };
   /**
-   * What a chat waits on moved by no turn of its own — a thread its agent started began or ended a turn, its question
-   * ended, it was detached; the person stopped the chat, archived it or brought it back —: where no turn of it runs or
-   * holds it, its work stretch says what it waits for now, ends where nothing keeps it, or begins where something keeps
-   * it (stretch.js `weigh`). A turn of its own weighs it at its start and its end. @param {string} chainId
+   * What a chat waits on moved by no turn of its own — a thread its agent started began or ended a turn, its own
+   * stretch moved, its question ended, it was detached; the person stopped the chat, archived it or brought it back —:
+   * where no turn of it runs or holds it, its work stretch says what it waits for now, ends where nothing keeps it, or
+   * begins where something keeps it (stretch.js `weigh`). A turn of its own weighs it at its start and its end. A goal's
+   * round its threads held goes first where none is at work now (`goalAfterThreads`): owed, it keeps the stretch going
+   * into its turn. @param {string} chainId
    */
   const stretchWeigh = (chainId) => {
     const id = String(chainId || "");
+    goalAfterThreads(id);
     stretchStep(id, "weighed", () => {
       const key = archive().chainHead(id)?.key;
       if (!liveTurns.has(id) && !(key && sessionTurns?.holder(key))) stretches.weigh(id);

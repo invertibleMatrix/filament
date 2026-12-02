@@ -2388,6 +2388,19 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       log("warn", `threads: what chat ${chainId} waits on was not said again (${e?.message || e})`);
     }
   };
+  // A thread is at work for its lead while its own work stretch goes on between its turns — its command running, its
+  // sub-agent at work, its own threads (sessions/service.js `threadsWaited`) —: as that stretch begins, ends or moves
+  // with no turn of the thread's — the person's Stop of its last command, a wake of it come to nothing —, what its lead
+  // waits on is said again and the lead's stretch weighed again, as at a thread's turn's start and end.
+  const stopThreadStretches = events.subscribe("compactions", (/** @type {any} */ e) => {
+    if (e?.type !== "stretch" || !e.chainId) return;
+    try {
+      const lead = memory.archive?.threadsOf?.(String(e.chainId))?.from;
+      if (lead) waitsMoved(lead);
+    } catch (/** @type {any} */ e2) {
+      log("warn", `threads: what chat ${e.chainId}'s lead waits on was not weighed again (${e2?.message || e2})`);
+    }
+  });
   // Late-bound on purpose: the service takes the pipeline, the pipeline's commands take the service — a cycle
   // resolved by reading the property at call time (the /autofit command), never at wiring time.
   deps.sessions = sessions;
@@ -2674,6 +2687,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   const restoredAtStart = new Map();
   /**
+   * The chats whose driving goal's round their threads held as Filament last stopped (`goalHeld` in their meta,
+   * sessions/service.js `goalAfterThreads`), read back as memory opens: the sweep decides each again (`sweepOwed`).
+   * @type {Set<string>}
+   */
+  const goalsHeldAtStart = new Set();
+  /**
    * The chats this start does not go on with, by chat: why, and what it gave back to each (`gave`; the review of
    * 11-11). The sweep weighs every chat the start gave something back to by the start's own rules (`startSkip`), and
    * those owed a wake now are skipped for it; but a come-back or an idle check-in armed again for later comes after the
@@ -2920,13 +2939,21 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    * start gave something back to is weighed by the start's own rules first, at once (`startSkip`): one it does not go
    * on with is held (`heldAtStart`), so its come-back or idle check-in armed again for later wakes nothing either; one
    * a turn took already — a cut turn the start sent on, the person's message — is live, and held by none. A held chat
-   * something new came for meanwhile (`cameSince`) is woken at its turn all the same. → each chat's outcome.
+   * something new came for meanwhile (`cameSince`) is woken at its turn all the same.
+   * A goal's round its threads held as Filament stopped (`goalsHeldAtStart`) is decided again once the sweep woke what it
+   * owed — the cut turns gone on, the threads owed a wake sent theirs —, so a thread is at work by what it does now: the
+   * round goes where none is any more (their work ended while Filament was down), and stays held where one still is,
+   * for that thread's end to release as ever. A chat the start does not go on with keeps it held, unless something came
+   * for it since; one archived or stopped meanwhile is not woken (sessions/service.js `goalAfterThreads`). → each chat's
+   * outcome, once those are decided too.
    */
   const sweepOwed = () => {
     const chats = [...(owedAtStart || [])];
     owedAtStart = null;
     const owedNow = new Set(chats);
-    for (const chainId of new Set([...chats, ...restoredAtStart.keys()])) {
+    const goalsHeld = [...goalsHeldAtStart];
+    goalsHeldAtStart.clear();
+    for (const chainId of new Set([...chats, ...restoredAtStart.keys(), ...goalsHeld])) {
       if (tookAtStart.has(chainId)) continue;
       /** @type {string | null} */
       let why = null;
@@ -2937,7 +2964,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
       if (!why) continue;
       heldAtStart.set(chainId, { why, gave: restoredAtStart.get(chainId) ?? new Set() });
-      if (!owedNow.has(chainId)) log("info", `sessions: ${chainId} is not gone on with as Filament started: ${why}. What its timers bring as they come waits for the chat's next turn`);
+      if (!owedNow.has(chainId)) log("info", `sessions: ${chainId} is not gone on with as Filament started: ${why}. What its timers bring as they come${goalsHeld.includes(chainId) ? ", and the goal's round its threads held," : ""} waits for the chat's next turn`);
     }
     restoredAtStart.clear();
     tookAtStart.clear();
@@ -2947,7 +2974,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       const held = heldAtStart.get(chainId);
       return held && !cameSince(chainId, held) ? held.why : null;
     };
-    return wakeOwedAtStart({ chats, skip: (chainId) => liveSkip(chainId) ?? heldWhy(chainId) ?? quotaSkip(chainId), wake: wakeAnyOwed, stop: () => draining, log, staggerMs: Number.isFinite(Number(overrides.owedStaggerMs)) ? Number(overrides.owedStaggerMs) : OWED_STAGGER_MS }).finally(() => freshAtStart.clear());
+    return wakeOwedAtStart({ chats, skip: (chainId) => liveSkip(chainId) ?? heldWhy(chainId) ?? quotaSkip(chainId), wake: wakeAnyOwed, stop: () => draining, log, staggerMs: Number.isFinite(Number(overrides.owedStaggerMs)) ? Number(overrides.owedStaggerMs) : OWED_STAGGER_MS })
+      .then((out) => {
+        // What each waits on said again and weighed, its held round first (`waitsMoved`: service.js `stretchWeigh`).
+        for (const chainId of goalsHeld) if (!draining && !heldWhy(chainId)) waitsMoved(chainId);
+        return out;
+      })
+      .finally(() => freshAtStart.clear());
   };
   /** Whether a turn holds a chat now. @param {string} chainId */
   const chatBusy = (chainId) => {
@@ -3606,6 +3639,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // Each by the id it is told under: an idle check-in's is its timer's (idle-wake.js `fire`).
           restoredAtStart.set(r.chainId, new Set([...r.owed.untold.map((x) => x.id), ...(r.owed.comeBack ? [r.owed.comeBack.id] : []), ...(r.owed.idle ? [`idle-${r.owed.idle.id}`] : [])]));
           if (r.owed.comeBack) comeBackAtStart.set(r.chainId, r.owed.comeBack.at);
+          if (r.held) goalsHeldAtStart.add(r.chainId);
         }
         const owed = restoreOwed(rows, { keepUntold, keepComeBack, restoreIdle: (chainId, k) => idleWake.restore(chainId, k), oweGoal: (chainId) => sessions.oweGoal(chainId), kept: keepOwed, log });
         for (const chainId of owed) wakeSoon(chainId);
@@ -4466,6 +4500,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           // A button running stops with its tree, its run kept as it ended.
           await Promise.race([dashboards.stop(), new Promise((r) => setTimeout(r, 3000).unref())]);
           stopRoutinesAsks();
+          stopThreadStretches();
           guidance?.stop();
           stopGuidanceBus();
           stopSayingWatchers();

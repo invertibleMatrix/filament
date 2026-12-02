@@ -15,7 +15,9 @@
 // A turn begins a new stretch where nothing is open — unless what it waited on woke it: a command's end, a report, a
 // team's result, a thread's letter, its coding agent's own task, a cut turn going on. Between turns, a thread's turn
 // begins and ends with none of the chat's own: what the chat waits on is weighed again then (`weigh`), and a chat that
-// rests with nothing going on begins one where a thread at work keeps it now.
+// rests with nothing going on begins one where a thread at work keeps it now. A thread whose own stretch goes on
+// between its turns — its command running, its sub-agent at work, its own threads — is at work for its lead too, and
+// its stretch's every move weighs its lead's again (server.js).
 
 /**
  * What keeps a chat's stretch going between its turns: how many of its commands run, of its sub-agents work for its
@@ -35,8 +37,11 @@
  * @typedef {{ metaOf: (chainId: string, keys: readonly string[]) => Record<string, any> | null, mergeMeta: (chainId: string, patch: Record<string, any>) => any }} StretchArchive
  */
 
-/** @param {Waits} w */
-const goesOn = (w) => w.coming || w.commands + w.agents + w.tasks + w.teams + (w.checks || 0) + (w.threads || 0) > 0;
+/**
+ * Whether what a chat waits on keeps its stretch going between its turns — what keeps a thread at work for its lead
+ * there too (sessions/service.js `threadsWaited`). @param {Waits} w
+ */
+export const goesOn = (w) => w.coming || w.commands + w.agents + w.tasks + w.teams + (w.checks || 0) + (w.threads || 0) > 0;
 /** @param {Waits} w @returns {StretchWaits} */
 const said = (w) => ({ commands: w.commands, agents: w.agents, tasks: w.tasks, teams: w.teams, checks: w.checks || 0, threads: w.threads || 0 });
 
@@ -137,7 +142,10 @@ export function createStretches({ archive, waits, moved = () => {}, now = Date.n
     going(running) {
       /** @type {StretchRow[]} */
       const out = [];
-      for (const [chainId, g] of [...going]) {
+      for (const chainId of [...going.keys()]) {
+        // As it stands now: a thread's end said here weighs its lead's at once (server.js), which may end or begin it.
+        const g = going.get(chainId);
+        if (!g) continue;
         if (running(chainId)) {
           out.push({ chainId, since: g.since });
           continue;

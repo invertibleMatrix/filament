@@ -10,7 +10,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { gate, removeDirs, until } from "./helpers/wait.js";
+import { briefBlock } from "../src/core/threads.js";
 import { DRIVE_MS, DRIVE_ROUNDS, afterTurn, driveFrom, driveOf, driveShort, driveWords, goalMarkOf, goalRoundLine, goalRoundOf, haltLine } from "../src/core/goal-drive.js";
 import { parseGoalCommand } from "../src/app/commands/parse.js";
 import { newGoal } from "../src/services/memory/goal.js";
@@ -71,6 +72,19 @@ describe("the drive's words and its arithmetic", () => {
     assert.deepEqual(afterTurn(drive({ round: 20 }), ended("more")), { drive: drive({ round: 20, halted: { kind: "cap", at: NOW } }), post: false });
     const held = drive({ halted: { kind: "held", at: 1 } });
     assert.deepEqual(afterTurn(held, ended("more")), { drive: held, post: false }, "a halted drive stays so");
+  });
+
+  // (fails before: yes — an end read no thread at work: the round went while threads the agent started still worked)
+  test("a turn's end while threads its agent started work: no round, held for them — not where something wakes the agent, its mark says more, or the clock or a question decides; the cap waits for the round", () => {
+    const d = drive();
+    assert.deepEqual(afterTurn(d, ended("started a thread", { threads: true })), { drive: d, post: false, held: true });
+    assert.deepEqual(afterTurn(d, ended("started both", { threads: true, waits: true })), { drive: d, post: false }, "a sub-agent's report wakes it: its turn decides");
+    assert.deepEqual(afterTurn(d, ended("started a thread [goal: waiting]", { threads: true })), { drive: d, post: false }, "its own word that it waits");
+    assert.equal(afterTurn(d, ended("ok [goal: done]", { threads: true })).drive.halted?.kind, "done");
+    assert.deepEqual(afterTurn(d, ended(null, { threads: true })), { drive: d, post: false }, "a question for the person: their answer's turn decides");
+    const late = drive({ since: NOW - DRIVE_MS });
+    assert.deepEqual(afterTurn(late, ended("more", { threads: true })), { drive: { ...late, halted: { kind: "time", at: NOW } }, post: false }, "its time at every end");
+    assert.deepEqual(afterTurn(drive({ round: 20 }), ended("more", { threads: true })), { drive: drive({ round: 20 }), post: false, held: true }, "no round starts: the cap is read when it would");
   });
 
   // (fails before: yes — the owner's of 11-10, "Match the decision": a drive had a cap of rounds alone)
@@ -155,6 +169,8 @@ describe("a Filament chat's goal, driven", () => {
   const others = new Map();
   /** How many of the agent's next requests the provider refuses before any reply, by the chat's goal words. @type {Map<string, number>} */
   const fails = new Map();
+  /** A thread's turns held at their model call, by a word of their brief, until the test lets them go. @type {Map<string, ReturnType<typeof gate>>} */
+  const threadHolds = new Map();
   const said = (/** @type {string} */ t) => anthropicReply("", { model: "brain-model", stop: "end_turn", blocks: [{ type: "text", text: t }], usage: { input_tokens: 30, output_tokens: 7 } });
 
   before(async () => {
@@ -162,6 +178,8 @@ describe("a Filament chat's goal, driven", () => {
     up = await fakeUpstream(async (call) => {
       if (call.kind !== "anthropic") return undefined;
       if (!call.body?.tools?.length) return said("A title");
+      const words = JSON.stringify(call.body.messages ?? "");
+      for (const [word, g] of threadHolds) if (words.includes(word)) await g.promise;
       const system = JSON.stringify(call.body.system ?? "");
       const last = call.body.messages.at(-1);
       const round = goalRoundOf(last);
@@ -191,6 +209,7 @@ describe("a Filament chat's goal, driven", () => {
   });
   after(async () => {
     for (const g of gates.values()) g.go();
+    for (const g of threadHolds.values()) g.open();
     await shim.stop();
     await up.close();
     await removeDirs(shim.dataDir, root);
@@ -525,6 +544,46 @@ describe("a Filament chat's goal, driven", () => {
     await settled(id);
     assert.deepEqual(await rounds(id), [1], "no round goes");
     assert.equal(goal(id).drive.halted, null, "waiting, not halted");
+  });
+
+  // (fails before: yes — an end read no thread at work as something the agent waits on: round 2 went while the thread
+  // round 1 started still worked, and the drive halted done before its work came back)
+  test("a thread its agent started at work holds the next round: its letter wakes the agent, whose end holds it still while the thread works; the thread's end with no letter sends it", async () => {
+    const slice = "the relay ships";
+    /** @type {() => void} */
+    let go = () => {};
+    const atModel = new Promise((r) => (go = () => r(undefined)));
+    gates.set(slice, { reached: false, go, gate: atModel });
+    const id = await chatWithGoal(slice, (n) => (n === 1 ? "Started a thread on the relay's tests." : "The relay ships; its tests pass. [goal: done]"));
+    others.set(slice, "Read its letter; it works on.");
+    await send(id, "/goal accept");
+    await until(() => (gates.get(slice)?.reached ? true : null), "round 1 at the model", { timeoutMs: 20_000 });
+    // Round 1 starts a thread, as its agent would, and the thread works on past round 1's end.
+    const thread = sessions().create({ cwd: root, model: "agent/brain-model", title: "Relay tests", preset: "plain", thread: id });
+    const held = gate();
+    threadHolds.set("HOLD-GOAL-T", held);
+    const threadTurn = shim.api(`/api/sessions/${encodeURIComponent(thread.id)}/turns`, { method: "POST", body: { content: [briefBlock({ from: id, title: "Relay tests", brief: "Run the relay's tests. HOLD-GOAL-T" })], thread: true, stream: false } });
+    await until(() => (sessions().running().includes(thread.id) ? true : null), "the thread at work");
+    go();
+    await until(async () => ((await rounds(id)).length === 1 && (await turns(id)).at(-1).final ? true : null), "round 1 ended", { timeoutMs: 20_000 });
+    await rests(id);
+    await settled(id);
+    const heldFor = () => /** @type {any} */ (shim.app).memory.archive.metaOf(id, ["goalHeld"])?.goalHeld ?? null;
+    assert.deepEqual([await rounds(id), owed(id), heldFor()], [[1], [false, null], true], "no round while its thread works: held for it, owed none");
+    assert.deepEqual(sessions().threadsWaited(id), [thread.id], "the line says the thread it waits on");
+
+    // The thread writes: its letter wakes the agent, and that turn's end decides again — the thread works on, so it holds.
+    const sent = /** @type {any} */ (shim.app).letters.send(thread.id, { to: id, subject: "Halfway", text: "Half of the relay's tests pass." });
+    assert.equal(sent.ok, true, sent.text);
+    await wokeAndEnded(id);
+    await settled(id);
+    assert.deepEqual([await rounds(id), heldFor()], [[1], true], "the letter's turn sends no round while the thread works");
+
+    // The thread's turn ends with no letter: none at work, the round goes — and the agent marks the slice done there.
+    others.set(slice, "The relay ships; its tests pass. [goal: done]");
+    held.open();
+    assert.equal((await threadTurn).status, 200);
+    assert.equal((await halted(id, "the drive halted, done")).kind, "done");    assert.deepEqual([await rounds(id), heldFor(), owed(id)], [[1, 2], null, [false, null]], "round 2 went once the thread ended, and nothing is held");
   });
 
   // (fails before: yes — the same review: a round whose post was refused for good, or threw, stayed owed)
