@@ -64,6 +64,26 @@ test("the search tool keeps to its project and what holds in every project; it c
     assert.ok(!results(await executeMemoryTool(model, "filament_memory_search", { query: "heron queue drains", all_projects: "yes" })).some((r) => r.id === far));
   }));
 
+// (fails before: yes — the archive's own pass, which finds what the engine holds no copy of, read the asker's project
+// alone: what holds in every project never came, and a search of every project's kept to the asker's)
+test("where the engine holds no copy, the archive's own pass reaches the same: its project's and what holds in every project, every project's where asked", () =>
+  world({ cwd: ALPHA }, async (w) => {
+    w.failOps(["remember"]);
+    const alpha = (await w.session("alpha-1").send("hello")).sit.project.id;
+    const far = (await w.svc.scope({ role: "owner", project: alpha }).remember("The plover index rebuilds at noon in alpha.", { kind: "fact" })).id;
+    const first = await w.session("beta-1", { cwd: BETA }).send("hello");
+    const pid = first.sit.project.id;
+    const mine = (await w.svc.scope({ role: "owner", project: pid }).remember("The plover index rebuilds every night at two.", { kind: "fact" })).id;
+    const everywhere = (await w.svc.scope({ role: "owner" }).remember("The plover index is the user's name for any search index rebuild.", { kind: "fact" })).id;
+    await w.settle();
+    const model = w.svc.scope({ role: "model", project: pid, chain: first.prep.chain, turn: first.prep.turn });
+    const kept = results(await executeMemoryTool(model, "filament_memory_search", { query: "plover index rebuilds", limit: 30 }));
+    assert.deepEqual(kept.filter((r) => r.id.startsWith("i")).map((r) => r.id).sort(), [mine, everywhere].sort(), "unasked: its own and what holds everywhere");
+    const all = results(await executeMemoryTool(model, "filament_memory_search", { query: "plover index rebuilds", limit: 30, all_projects: true }));
+    assert.deepEqual(all.filter((r) => r.id.startsWith("i")).map((r) => r.id).sort(), [far, mine, everywhere].sort(), "asked: every project's");
+    assert.deepEqual(all.find((r) => r.id === far), { id: far, project: "alpha" }, "another project's, named");
+  }));
+
 // (fails before: yes — a chat in no folder was recalled the memory of every project, and of every other chat in none)
 test("a chat in no folder is recalled what holds in every project alone: neither another folderless chat's memory nor any project's", () =>
   world({ cwd: ALPHA }, async (w) => {

@@ -4017,15 +4017,17 @@ export class MemoryBrain {
           ? "no query words"
           : "the engine is not ready (not installed, starting, or degraded)",
       });
-    // Learned items for this project (confirmed first) that overlap any of the queries: a chat in no folder's, the ones
-    // that hold in every project.
+    // Learned items that overlap any of the queries, as the engine's are reached: this project's and the ones that hold
+    // in every project (a chat in no folder's, those alone), every project's where asked; none this session learned.
     try {
       const t = this.now();
       let considered = 0,
         kept = 0;
       const best = (text) => Math.max(0, ...all.map((q) => overlap(q, text)));
-      for (const it of this.archive.items.list({ projectId: home === undefined ? projectId : home, limit: 200 })) {
+      const reached = home === undefined ? [undefined] : home === null ? [null] : [home, null];
+      for (const it of reached.flatMap((pid) => this.archive.items.list({ projectId: pid, limit: 200 }))) {
         if (isRetired(it.status) || oldAbility(it.kind)) continue;
+        if (excludeChainId && it.chain_id === excludeChainId) continue;
         considered++;
         // A procedure by its goal (M5-6), outside an explicit search: how much of it the task names.
         const goal = it.kind === "procedure" && mode !== "search" ? goalOfProcedure(it.text) ?? "" : null;
@@ -4050,7 +4052,7 @@ export class MemoryBrain {
         ms: Math.round((this.now() - t) * 10) / 10,
         considered,
         kept,
-        note: "items learned from past sessions of this project, matched by word overlap (a procedure by its goal)",
+        note: "items learned from past sessions of this project and every project's (all where asked), matched by word overlap (a procedure by its goal)",
       });
     } catch {}
     // Past sessions matching what the user typed before — none of a chat Memory settings leave out (`keptToItself`).
