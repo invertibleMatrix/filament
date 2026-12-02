@@ -42,6 +42,11 @@ export const UNDRAG_COLUMN_CSS = ".content-col, .content-col *, .content-col *::
 export const GUEST_MOVES = 24;
 /** An address of a machine's harness: `#/`, one part after the mark, no space. */
 const HARNESS_HASH = /^#\/[^\s#]*$/;
+/**
+ * A chat's address in a harness (src/ui/harness/lib/desk.js `deskRoute`), its own page and nothing else: `#/task/<its
+ * id>`, an id as a chat on another machine is named (http/admin/remote.js `LEAD_CHAT`).
+ */
+export const CHAT_HASH = /^#\/task\/[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * What This computer's page asks to show in place (harness-preload.cjs `showChat`), read as the app takes it: the
@@ -1666,6 +1671,32 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     rail = null;
   }
 
+  /**
+   * A machine shown at an address of its harness (pk-list: a project there picked in this computer's new-chat menu,
+   * `#/new/<folder>`): its page sent there where it was sent to Filament's — loaded or still loading, the newest
+   * address wins (the review of pk-list) —, else opened at it once that machine answers, within `WANTED_MS`. False for
+   * This computer, a machine the window does not keep, or an address that is none of a harness's own (`#/…`, one part
+   * after the mark, no space).
+   * @param {string} id @param {string} hash
+   */
+  function openOn(id, hash) {
+    if (gone || !HARNESS_HASH.test(String(hash))) return false;
+    const m = machineOf(id);
+    if (!m || m.local) return false;
+    const v = viewOf(m);
+    // Its chat shown in place goes from there: its whole page shows, at the address asked.
+    if (guest?.id === id) unguest();
+    if (v.at !== null && v.page && alive(v.view)) {
+      v.wanted = null;
+      if (!whole(v, hash)) void Promise.resolve(v.view.webContents.loadURL(`${v.page}${hash}`)).catch(() => {});
+    } else {
+      v.only = "";
+      v.chat = "";
+      v.wanted = { hash, asked: now() };
+    }
+    return select(id);
+  }
+
   refresh();
   return {
     refresh,
@@ -1687,30 +1718,22 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       closePop();
       return select(id);
     },
+    openOn,
     /**
-     * A machine shown at an address of its harness (pk-list: a project there picked in this computer's new-chat menu,
-     * `#/new/<folder>`): its page sent there where it was sent to Filament's — loaded or still loading, the newest
-     * address wins (the review of pk-list) —, else opened at it once that machine answers, within `WANTED_MS`. False for
-     * This computer, a machine the window does not keep, or an address that is none of a harness's own (`#/…`, one part
-     * after the mark, no space).
-     * @param {string} id @param {string} hash
+     * A chat another machine's page names on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a
+     * thread's lead, on the machine whose agents started it there): `here` where the id is This computer's own Filament's
+     * (`hereId`), which the app opens in its own page; `there` once the window's machine of that id shows at it
+     * (`openOn`); null where it opens nowhere — the page not the machine before the person (`showing`), an address that
+     * is no chat's (`CHAT_HASH`), an id the window keeps no machine of.
+     * @param {string | null} from  the page's machine (`hearsPage`) @param {string} id @param {string} hash @param {string} hereId
+     * @returns {"here" | "there" | null}
      */
-    openOn: (id, hash) => {
-      if (gone || !HARNESS_HASH.test(String(hash))) return false;
-      const m = machineOf(id);
-      if (!m || m.local) return false;
-      const v = viewOf(m);
-      // Its chat shown in place goes from there: its whole page shows, at the address asked.
-      if (guest?.id === id) unguest();
-      if (v.at !== null && v.page && alive(v.view)) {
-        v.wanted = null;
-        if (!whole(v, hash)) void Promise.resolve(v.view.webContents.loadURL(`${v.page}${hash}`)).catch(() => {});
-      } else {
-        v.only = "";
-        v.chat = "";
-        v.wanted = { hash, asked: now() };
-      }
-      return select(id);
+    openNamed: (from, id, hash, hereId) => {
+      if (gone || !from || from === LOCAL_ID || showing() !== from || !CHAT_HASH.test(String(hash))) return null;
+      const at = String(id || "").toLowerCase();
+      if (!at) return null;
+      if (at === String(hereId || "").toLowerCase()) return "here";
+      return openOn(at, hash) ? "there" : null;
     },
     /**
      * A machine's update page pressed (`updatePage`, machine-preload.cjs `update`): this app's update taken up where this

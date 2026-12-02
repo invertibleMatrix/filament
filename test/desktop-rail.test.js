@@ -552,6 +552,29 @@ describe("the rail, run", () => {
     assert.equal(v.webContents.loads.length, n, "nothing loaded for them");
   });
 
+  // (fails before: yes — rt3b: a thread's lead, named on its machine's page by the id of the machine whose agents
+  // started it, opened nowhere: that page knew no way to the app's machines)
+  test("a chat a machine's page names on a machine by its id: This computer's is the app's to open in its page, a kept machine's shows at it; from a page out of sight, at an address that is no chat's, or for an id the window keeps not, nowhere", async () => {
+    const t = rig({ answers: { "m-box": answered(BOX.routes[1]), "m-mac": answered(MAC.routes[0]) } });
+    await t.settle();
+    const here = "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c";
+    t.r.select("m-box");
+    await t.settle();
+    assert.equal(t.r.openNamed("m-box", here.toUpperCase(), "#/task/lead0001", here), "here", "This computer's own Filament's id");
+    assert.equal(t.r.active(), "m-box", "the app opens it in its own page: the rail moves nothing");
+    assert.equal(t.r.openNamed("m-box", "M-MAC", "#/task/lead0001", here), "there");
+    await t.settle();
+    assert.equal(t.r.active(), "m-mac", "shown");
+    assert.equal(t.viewOf("persist:machine-m-mac").webContents.loads.at(-1), "https://mac.tail1234.ts.net/ui/harness.html#/task/lead0001", "at its chat");
+    assert.equal(t.r.openNamed("m-box", "m-mac", "#/task/lead0001", here), null, "the box's page, out of sight now");
+    assert.equal(t.r.openNamed(LOCAL_ID, "m-box", "#/task/c1", here), null, "This computer's page opens its own");
+    assert.equal(t.r.openNamed(null, "m-box", "#/task/c1", here), null, "no machine's page");
+    for (const bad of ["#/settings", "#/new/x", "#/task/a b", "#/task/c1/side", "#/task/", "javascript:alert(1)", ""]) assert.equal(t.r.openNamed("m-mac", "m-box", bad, here), null, bad);
+    assert.equal(t.r.openNamed("m-mac", "m-none", "#/task/c1", here), null, "an id the window keeps no machine of");
+    assert.equal(t.r.openNamed("m-mac", "", "#/task/c1", ""), null, "no id: This computer's neither");
+    assert.equal(t.r.active(), "m-mac", "none of them moved the window");
+  });
+
   // (fails before: yes — the review of pk-list: openOn read the view's committed address, so a pick while its page
   // loaded was kept for a later open, and one made while the machine did not answer opened its page there whenever it
   // came back)
@@ -2428,7 +2451,8 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.deepEqual(Object.keys(m.bridge), ["filamentMachines", "filamentBrowser"], "no other bridge");
   // Showing a chat alone beside This computer's list (s1j): its way to its whole page, and the list's keys by their id;
   // and the app's update page's act (s4c).
-  assert.deepEqual(Object.keys(m.bridge.filamentMachines).sort(), ["deskKey", "full", "onState", "open", "titleBar", "update"]);
+  // (rt3b) And a chat it names on a machine by that machine's id: a thread's lead.
+  assert.deepEqual(Object.keys(m.bridge.filamentMachines).sort(), ["deskKey", "full", "onState", "open", "openOn", "titleBar", "update"]);
   assert.deepEqual(Object.keys(m.bridge.filamentBrowser).sort(), Object.keys(loadPreload("harness-preload.cjs").bridge.filamentBrowser).sort());
   m.bridge.filamentMachines.open({ x: "12", y: 3, width: 40, height: 28, more: "dropped" });
   m.bridge.filamentMachines.titleBar({ color: "#101010", symbolColor: 7, extra: 1 });
@@ -2453,6 +2477,10 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     ["filament:machines-update", "install"],
   ]);
   assert.deepEqual(got, [{ shown: true }]);
+  // (fails before: yes — rt3b) Its asks plain words, cut: main answers whether it showed.
+  const named = loadPreload("machine-preload.cjs", { "filament:machines-open-on": true });
+  assert.equal(await named.bridge.filamentMachines.openOn("I".repeat(80), { toString: () => "#/task/lead0001" }), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(named.invoked)), [["filament:machines-open-on", { id: "I".repeat(64), route: "#/task/lead0001" }]]);
   const h = loadPreload("harness-preload.cjs");
   assert.deepEqual(Object.keys(h.bridge.filamentMachines).sort(), ["call", "hideChat", "onDesk", "onEvent", "onGuest", "onKey", "onState", "open", "placeChat", "seen", "showChat"], "This computer's controls wear its colours through its own bridge");
   h.bridge.filamentMachines.open({ x: 1, y: 2, width: 3, height: 4 });
@@ -2546,6 +2574,10 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
     // (fails before: yes — any machine's view, one out of sight or kept from before, pulled the window to its whole page)
     `ipcMain.on("filament:machines-full", (e, route) => {\n    const id = rail?.hearsPage(e.sender, e.senderFrame);\n    if (id && id !== LOCAL_ID && rail?.guest() === id) rail?.openOn(id, String(route ?? ""));`,
     `if (!id || id === LOCAL_ID || rail?.guest() !== id || !DESK_KEYS.includes(String(key)) || !w || w.isDestroyed()) return;\n    w.webContents.focus();\n    w.webContents.send("filament:desk-key", String(key));`,
+    // (fails before: yes — rt3b) A chat a machine's page names on a machine: as the rail reads it (`openNamed`), This
+    // computer's opened in its own page, at its own Filament's id.
+    `const went = rail?.openNamed(rail.hearsPage(e.sender, e.senderFrame), String(p?.id ?? ""), route, hereId()) ?? null;\n    return went === "here" ? !!openWindow("harness", route) : went === "there";`,
+    `const hereId = () => {\n    try {\n      return String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase();`,
     // Its Browser pane's pages placed over it where it shows in place too.
     `active: rail?.showing() ?? null,`,
   ])

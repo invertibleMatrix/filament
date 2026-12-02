@@ -34,6 +34,11 @@ const READ_ONLY = MODES.find((x) => x.id === "read-only") || MODES[0];
 
 /** Where a rule in force comes from, as its row says it. */
 const RULE_FROM = { chat: "From Always allow in this chat", learned: "From Always allow in this project", session: "Set for this session", project: "Set for this project" };
+/**
+ * Where a rule the thread's lead on another machine keeps it to comes from (sessions/service.js `rulesInForceOf`): that
+ * chat holds it while this one is its thread, so its row has no Forget. @param {RuleRow} r
+ */
+const ruleFrom = (r) => (r.from === "lead" ? `Kept by its lead${r.on ? ` on ${r.on}` : " on another machine"}` : RULE_FROM[/** @type {keyof typeof RULE_FROM} */ (r.from)] || r.from);
 
 /** The files a rule's pattern names, in words: `*.md` files, files with no extension, any file, else the glob itself. @param {string} p */
 const filesOf = (p) => (p === "(no extension)" ? "files with no extension" : p === "*" ? "any file" : /^\*\.[^\\/*?]+$/.test(p) ? `${p} files` : p);
@@ -84,7 +89,7 @@ export function switchAnswer(turn, mode) {
   return turn?.paused?.kind === "permission" ? switchWords(mode) : null;
 }
 
-/** A row of the session's rulesInForce (HarnessV3-AtHome AH-D7). @typedef {{ tool: string, pattern: string, verdict: string, from: string }} RuleRow */
+/** A row of the session's rulesInForce (HarnessV3-AtHome AH-D7). @typedef {{ tool: string, pattern: string, verdict: string, from: string, on?: string }} RuleRow */
 
 /**
  * @param {{ onChange?: (id: string) => void, onUseDefault?: () => void, onForget?: (rule: RuleRow) => void }} [cb]
@@ -142,8 +147,8 @@ export function createModeSwitch(cb = {}, { h: mk = h, menu: openMenu = menu, dr
       mk("div", { class: "mode-rule-text" },
         // The words' backticks are markup: a command is set in mono, and no backtick is drawn (HarnessV3-Launch LD-D20).
         mk("span", { class: "mode-rule-words" }, ...ruleWords(r).split("`").map((part, i) => (i % 2 ? mk("code", { class: "mode-rule-code" }, part) : part)).filter((p) => p !== "")),
-        mk("span", { class: "mode-rule-from" }, RULE_FROM[/** @type {keyof typeof RULE_FROM} */ (r.from)] || r.from)),
-      mk("button", { class: "mode-rule-forget", type: "button", title: "Forget this rule: the agent asks again", onclick: () => { shown?.close(); cb.onForget?.(r); } }, "Forget"));
+        mk("span", { class: "mode-rule-from" }, ruleFrom(r))),
+      r.from === "lead" ? null : mk("button", { class: "mode-rule-forget", type: "button", title: "Forget this rule: the agent asks again", onclick: () => { shown?.close(); cb.onForget?.(r); } }, "Forget"));
 
   /** @param {Event} e */
   const open = (e) => {

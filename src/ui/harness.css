@@ -1435,6 +1435,10 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .ref-chip.is-chat { color: inherit; text-decoration: none; cursor: pointer; }
 .ref-chip.is-chat:hover { text-decoration: underline; }
 .ref-chip.is-chat.is-gone { opacity: 0.55; cursor: default; text-decoration: line-through; }
+/* A chat on another machine (lib/chat-open.js `chatThereEl`): a press opens it there; where this page cannot, its name. */
+.ref-chip.is-chat.is-there { margin: 0; border: 0; font: inherit; font-size: var(--text-ui-sm); }
+.ref-chip.is-chat.is-there.is-off { cursor: default; }
+.ref-chip.is-chat.is-there.is-off:hover { text-decoration: none; }
 /* A project file the message tagged with @, its lines with it (the owner's of 11-04): a press opens it beside the chat. */
 .ref-chip.is-file { margin: 0; border: 0; color: inherit; font: inherit; font-size: var(--text-ui-sm); cursor: pointer; }
 .ref-chip.is-file:hover { text-decoration: underline; }

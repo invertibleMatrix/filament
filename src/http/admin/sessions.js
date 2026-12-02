@@ -44,7 +44,7 @@ import { cancelByPerson } from "../../app/agent/come-back.js";
 import { goalOf } from "../../services/memory/truth.js";
 import { listVersions } from "../../core/list-since.js";
 import { driverOf } from "./browser.js";
-import { fullControl, grantEnds } from "../../services/devices.js";
+import { fullControl, grantEnds, machineIdOf } from "../../services/devices.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
 import { agentsPage } from "../../core/teams-on.js";
 
@@ -648,7 +648,8 @@ export function sessionRoutes(a) {
         // agents"): a device minted again lets the one before go, and its name with it.
         // A chat started in a copy taken for its launch (transfers.js `place`) is that copy's, whose turns hold it
         // (services/copies.js `bind`, `lease`). One started as the thread of a chat on their machine keeps that chat as
-        // they named it (`agentLead`: its id there, its title, whether its agent hears of the first finished reply), never
+        // they named it (`agentLead`: its id there, its title, whether its agent hears of the first finished reply, their
+        // Filament's id where they said it, by which an app that keeps their machine opens that chat), never
         // read as a chat of this machine's: its first message is that chat's agent's brief (sessions/service.js), and what
         // that chat keeps it to (`keeps`, settings that only narrow) holds over every layer of its settings here
         // (services/session-settings.js `keptTo`).
@@ -657,7 +658,7 @@ export function sessionRoutes(a) {
           const copy = a.remoteCopies?.copyAt(r.who.device.id, String(made.cwd || b.cwd || ""));
           const bound = copy && a.remoteCopies.bind(copy.id, String(made.id)) ? { copy: copy.id } : {};
           // `owes`: its first reply, owed to that chat where it asked for it, settled once it is in the outbox (app/threads.js).
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: String(b.lead.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(b.lead.keeps ? { keeps: b.lead.keeps } : {}) } } : {};
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: String(b.lead.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(b.lead.keeps ? { keeps: b.lead.keeps } : {}), ...(machineIdOf(b.lead.machine) ? { machine: machineIdOf(b.lead.machine) } : {}) } } : {};
           memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
           // Two starts in one copy at once both passed the 409 above, and the other's chat ran a turn first: this one is
           // let go, as the 409 would have said (the swarm's review of 11-10). A chat never bound there would work in it unheld.

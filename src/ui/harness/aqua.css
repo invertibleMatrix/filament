@@ -1074,7 +1074,7 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 .brief-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 6px; font-size: var(--text-ui-sm); color: var(--aq-label-3); }
 /* "Brief from" on one line; the starter's long name is what gives up its room, cut with an ellipsis (a flex chip cuts
    no text: it lays out as a line). */
-.brief-who { flex: none; white-space: nowrap; }
+.brief-who, .brief-on { flex: none; white-space: nowrap; }
 .brief-head > .ref-chip, .brief-named { display: inline-block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--aq-label); font-weight: 500; }
 .brief-head > .ref-chip .ref-ic { vertical-align: -2px; margin-right: 2px; }
 .brief-ic { flex: none; display: inline-flex; color: var(--color-sys-indigo-text); }

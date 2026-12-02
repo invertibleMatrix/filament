@@ -310,7 +310,17 @@ export const LISTED_KINDS = Object.freeze(["interactive", "fork"]);
 export const SEARCH_KINDS = Object.freeze(["interactive", "fork", "subagent"]);
 // The keys of a chat's meta its row in the session list reads (`sessions`), each taken out alone: a list reads fifty
 // chats, and each one's meta grows with it.
-const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "craft", "beside", "ranOn", "remoteThread"]);
+const LISTED_META = Object.freeze(["lastLearn", "namedApart", "cwd", "places", "import", "pinned", "archived", "unread", "fork", "agentDevice", "agentFrom", "agentLead", "craft", "beside", "ranOn", "remoteThread"]);
+/**
+ * What a row of the person's list shows of the chat on another machine whose agents started this one as its thread
+ * (`agentLead`, http/admin/sessions.js): that chat's id there and its title (`lead`), and their Filament's id where they
+ * said it (`machineId`) — none of what it keeps the thread to. Nothing for a chat that is no such thread.
+ * @param {any} lead @returns {{ lead?: { chat: string, title: string }, machineId?: string }}
+ */
+const leadFromAgents = (lead) =>
+  lead && typeof lead === "object" && typeof lead.chat === "string"
+    ? { lead: { chat: lead.chat, title: String(lead.title || "") }, ...(typeof lead.machine === "string" && lead.machine ? { machineId: lead.machine } : {}) }
+    : {};
 /**
  * What a row of the person's list shows of a thread on another machine's stand-in (`remoteThread`, app/remote-threads.js):
  * its machine, its chat there, its branch here, why it is followed no more, whether any of its work came onto its branch
@@ -5605,8 +5615,10 @@ export class MemoryBrain {
         // A lead: how many threads its agent started, archived ones too — `filament chats` marks its row by it.
         ...(started.has(ch.id) ? { threads: started.get(ch.id) } : {}),
         // A chat another machine's agents started here (the remote-agents plan's s-ui): the sidebar marks it "From
-        // MacBook's agents" — a name null once this machine keeps none of them.
-        ...(agentsOf && typeof ch.meta?.agentDevice === "string" ? { fromAgents: { name: (typeof ch.meta.agentFrom === "string" && ch.meta.agentFrom) || agentsOf(ch.meta.agentDevice) } } : {}),
+        // MacBook's agents" — a name null once this machine keeps none of them —; started as the thread of a chat there
+        // (`agentLead`), "Thread of Build the login flow on MacBook", that chat its `lead`, and their Filament's id where
+        // they said it (`machineId`), by which an app that keeps their machine opens it.
+        ...(agentsOf && typeof ch.meta?.agentDevice === "string" ? { fromAgents: { name: (typeof ch.meta.agentFrom === "string" && ch.meta.agentFrom) || agentsOf(ch.meta.agentDevice), ...leadFromAgents(ch.meta.agentLead) } } : {}),
         // A thread on another machine's stand-in, in the person's own list (`standInRow`): the sidebar says where it runs,
         // and its state there, which the route that lists it adds (http/admin/memory.js).
         ...(standIn ? { remoteThread: standIn } : {}),

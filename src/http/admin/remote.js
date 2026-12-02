@@ -19,7 +19,7 @@ import { networkShare, outsideRootsWords, realFolder, underRoots } from "../../a
 import { MODEL_MARKS } from "../../app/acp-turn.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { PERMISSION_MODES } from "../../app/agent/prompt.js";
-import { GRANTS, heldGrant } from "../../services/devices.js";
+import { GRANTS, heldGrant, machineIdOf } from "../../services/devices.js";
 import { THREAD_LIMITS } from "../../core/threads.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf } from "../../core/secret-files.js";
@@ -203,22 +203,24 @@ export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy
  */
 const LEAD_CHAT = /^[A-Za-z0-9_-]{1,64}$/;
 /**
- * Why `lead` cannot start their chat as a thread, in words; null where it can: `{ chat, title, notify, keeps? }` and
- * nothing else — the chat on their machine whose agent starts it (`LEAD_CHAT`), that chat's title (THREAD_LIMITS.title
- * characters at most, on one line), whether that agent hears of the thread's first finished reply, and what that chat
+ * Why `lead` cannot start their chat as a thread, in words; null where it can: `{ chat, title, notify, keeps?, machine? }`
+ * and nothing else — the chat on their machine whose agent starts it (`LEAD_CHAT`), that chat's title (THREAD_LIMITS.title
+ * characters at most, on one line), whether that agent hears of the thread's first finished reply, what that chat
  * keeps its thread to: settings that only narrow what a chat may do (session-settings.js `keepsProblem`), kept over
- * every layer here (`keptTo`).
+ * every layer here (`keptTo`), and their Filament's id (services/machine.js), by which a desktop app that keeps their
+ * machine opens that chat from the thread's pages here; nothing is let in or granted by it.
  * @param {unknown} lead
  * @returns {string | null}
  */
 export function leadRefusal(lead) {
-  if (!lead || typeof lead !== "object" || Array.isArray(lead)) return "lead is the chat on your machine whose agent starts this one as its thread: { chat, title, notify, keeps? }";
+  if (!lead || typeof lead !== "object" || Array.isArray(lead)) return "lead is the chat on your machine whose agent starts this one as its thread: { chat, title, notify, keeps?, machine? }";
   const l = /** @type {Record<string, unknown>} */ (lead);
-  const more = Object.keys(l).find((k) => !["chat", "title", "notify", "keeps"].includes(k));
-  if (more) return `lead holds chat, title, notify and keeps alone; ${more} is more than that`;
+  const more = Object.keys(l).find((k) => !["chat", "title", "notify", "keeps", "machine"].includes(k));
+  if (more) return `lead holds chat, title, notify, keeps and machine alone; ${more} is more than that`;
   if (typeof l.chat !== "string" || !LEAD_CHAT.test(l.chat)) return "lead's chat is that chat's id on your machine: letters, digits, - and _, 64 at most";
   if (typeof l.title !== "string" || l.title.length > THREAD_LIMITS.title || /[\r\n]/.test(l.title)) return `lead's title is that chat's title, on one line, ${THREAD_LIMITS.title} characters at most`;
   if (typeof l.notify !== "boolean") return "lead's notify is whether that chat's agent hears of this one's first finished reply: true or false";
+  if (Object.hasOwn(l, "machine") && !machineIdOf(l.machine)) return "lead's machine is your Filament's id, as /.well-known/filament says it";
   const keeps = Object.hasOwn(l, "keeps") ? keepsProblem(l.keeps) : null;
   return keeps ? `lead's ${keeps}` : null;
 }

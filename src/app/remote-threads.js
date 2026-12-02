@@ -209,6 +209,7 @@ const owedIn = (file) => {
  *   remove: (chainId: string) => Promise<unknown>,
  *   moved?: (standIn: string) => void,
  *   shown?: (standIn: string) => void,
+ *   self?: () => string,
  *   owedFile?: string | null,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
@@ -219,8 +220,9 @@ const owedIn = (file) => {
  *   project's first copy to a machine is asked once whoever sends it; `moved`: what a thread's lead waits on moved — its
  *   state there, its machine away or back, its follower ended — (server.js, which says it again); `shown`: what a page
  *   shows of a thread moved — those, and its work come onto its branch or refused (`standIn`; server.js says it on the
- *   `turns` topic); `owedFile`: where what
- *   the threads' machines are owed is kept, so a restart owes it still (none: kept while Filament runs); `wait`: a
+ *   `turns` topic); `self`: this Filament's id (services/machine.js), which a thread's lead is named on there by, so the
+ *   thread's pages there open it in an app that keeps this machine; `owedFile`: where what the threads' machines are
+ *   owed is kept, so a restart owes it still (none: kept while Filament runs); `wait`: a
  *   brief's wait for its machine's word (REMOTE_STARTS_MS); `pause`: a follower's wait before it asks a machine that did
  *   not answer again, ended early by its stop (tests shorten both)
  */
@@ -964,7 +966,8 @@ export function createRemoteThreads(deps) {
         }
       }
       const settings = { ...(o.effort ? { model: { effort: o.effort } } : {}), ...(mode ? { loop: { permissions: mode } } : {}) };
-      const lead = { chat: o.starter.id, title: o.starter.title.replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title), notify: o.notify, ...(kept.keeps ? { keeps: kept.keeps } : {}) };
+      const self = String(deps.self?.() || "");
+      const lead = { chat: o.starter.id, title: o.starter.title.replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title), notify: o.notify, ...(kept.keeps ? { keeps: kept.keeps } : {}), ...(self ? { machine: self } : {}) };
       /** @type {string} */
       let chat;
       try {

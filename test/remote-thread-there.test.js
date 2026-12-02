@@ -34,10 +34,14 @@ const briefFrom = (from, words) => [briefBlock({ from, title: LEAD.title, brief:
 test("a thread's lead is { chat, title, notify } and nothing else, its chat an id of their machine's", () => {
   assert.equal(leadRefusal(LEAD), null);
   assert.equal(leadRefusal({ ...LEAD, chat: "a_b-C9", title: "", notify: false }), null);
+  // (rt3b) Their Filament's id, by which an app that keeps their machine opens that chat from the thread's pages.
+  assert.equal(leadRefusal({ ...LEAD, machine: "0B7E4C1A-2F3D-4E5A-9B8C-7D6E5F4A3B2C" }), null);
   for (const [lead, words] of /** @type {const} */ ([
     [null, /^lead is the chat on your machine whose agent starts this one as its thread/],
     [[LEAD], /^lead is the chat on your machine/],
-    [{ ...LEAD, cwd: "/" }, /^lead holds chat, title, notify and keeps alone; cwd is more than that$/],
+    [{ ...LEAD, cwd: "/" }, /^lead holds chat, title, notify, keeps and machine alone; cwd is more than that$/],
+    [{ ...LEAD, machine: "Laptop" }, /^lead's machine is your Filament's id/],
+    [{ ...LEAD, machine: 7 }, /^lead's machine is your Filament's id/],
     [{ ...LEAD, chat: "two words" }, /^lead's chat is that chat's id on your machine/],
     [{ ...LEAD, chat: "x".repeat(65) }, /^lead's chat is that chat's id/],
     [{ ...LEAD, chat: "a)b" }, /^lead's chat is that chat's id/],
@@ -279,6 +283,28 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await refused(await agents(`${S(id)}/turns`, { method: "POST", body: { content: briefFrom(LEAD.chat, "And again."), by: "thread", stream: false } }), 409, /its first message, and this chat has turns: write it a letter instead/);
   });
 
+  // (fails before: yes — rt3b: its pages named no lead, and their Filament's id was kept nowhere)
+  test("its pages name its lead on their machine: the transcript's linked chats, its row in the list and `filament threads`, with their Filament's id where they said it", async () => {
+    const MAC = "0B7E4C1A-2F3D-4E5A-9B8C-7D6E5F4A3B2C";
+    const id = await thread({ machine: MAC, notify: false });
+    assert.equal(metaOf(id, ["agentLead"]).agentLead.machine, MAC.toLowerCase(), "kept as a Filament's id");
+    const named = { id: LEAD.chat, title: LEAD.title, machine: "Laptop", machineId: MAC.toLowerCase() };
+    const read = await (await there.api(`${S(id)}/transcript`)).json();
+    assert.deepEqual(read.threads, { from: named, started: [] }, "a thread here, of a chat there");
+    assert.deepEqual(read.turns[0].brief, { from: LEAD.chat });
+    const row = (await (await there.api(`/api/memory/sessions?ids=${encodeURIComponent(id)}`)).json()).sessions[0];
+    assert.deepEqual(row.fromAgents, { name: "Laptop", lead: { chat: LEAD.chat, title: LEAD.title }, machineId: MAC.toLowerCase() });
+    assert.deepEqual((await (await there.api(`${S(id)}/threads`)).json()).lead, named);
+    // Its letters with its lead name it so, both ways.
+    assert.equal(writes(id, { to: "lead", subject: "Hi", text: "HELLO" }).ok, true);
+    assert.equal((await fromLead(id, { id: "lt_4444dddd", subject: "Hi back", text: "HELLO BACK" })).status, 200);
+    const cards = await (await there.api(`${S(id)}/thread-cards`)).json();
+    assert.deepEqual(cards.letters.map((/** @type {any} */ l) => [l.way, l.with]).sort(), [["in", { ...named, lead: true }], ["out", { ...named, lead: true }]]);
+    // A thread whose machine said no id: named there all the same, by name alone.
+    const plain = await thread({ notify: false });
+    assert.deepEqual((await (await there.api(`${S(plain)}/transcript`)).json()).threads.from, { id: LEAD.chat, title: LEAD.title, machine: "Laptop" });
+  });
+
   // (fails before: yes — keeps was more than a lead holds, and nothing kept a thread to its lead's settings)
   test("what its lead keeps it to crosses and holds in its turns, over the chat's own writes, and in a fork of it", async () => {
     mkdirSync(join(project, "build"), { recursive: true });
@@ -296,7 +322,8 @@ describe("a thread from another machine, on the machine it runs on", () => {
     const kept = { rules: KEEPS.loop.rules.map((r) => ({ ...r, lead: true })), bashDeny: true, secondLook: true, grep: false, memory: [false, false] };
     const s = await settingsOf(id);
     assert.deepEqual(keptIn(s), kept);
-    assert.deepEqual(s.rulesInForce.filter((/** @type {any} */ r) => r.from === "lead").map((/** @type {any} */ r) => [r.tool, r.pattern, r.verdict]), [["bash", "rm *", "deny"], ["bash", "git push*", "ask"]]);
+    // Each named by the machine whose chat keeps it to them (rt3b: the permission switch's "Kept by its lead on Laptop").
+    assert.deepEqual(s.rulesInForce.filter((/** @type {any} */ r) => r.from === "lead").map((/** @type {any} */ r) => [r.tool, r.pattern, r.verdict, r.on]), [["bash", "rm *", "deny", "Laptop"], ["bash", "git push*", "ask", "Laptop"]]);
     // The person here writes the chat's own settings: none reaches past what its lead keeps it to, and its rule stays.
     const wrote = await there.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { grep: true }, secondLook: false, rules: [] }, privacy: { learn: true, bashDeny: [] } } } });
     assert.equal(wrote.status, 200, await wrote.clone().text());
@@ -330,7 +357,8 @@ describe("a thread from another machine, on the machine it runs on", () => {
   // (fails before: yes — a lead was refused them as an unknown field, and taken from anyone else as nothing at all)
   test("a lead in words their gate refuses, from their device with Agents off, or from anyone but their agents, is refused in words", async () => {
     await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, chat: "a b" } } }), 400, /^lead's chat is that chat's id on your machine/);
-    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, folder: base } } }), 400, /^lead holds chat, title, notify and keeps alone; folder is more than that$/);
+    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, folder: base } } }), 400, /^lead holds chat, title, notify, keeps and machine alone; folder is more than that$/);
+    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, machine: "Laptop" } } }), 400, /^lead's machine is your Filament's id/);
     for (const [keeps, words] of /** @type {const} */ ([
       [{ loop: { rules: [{ tool: "bash", pattern: "npm test", verdict: "allow" }] } }, /an allow rule widens what a chat may do/],
       [{ loop: { tools: { grep: true } } }, /holds the tools switched off alone; grep is true$/],

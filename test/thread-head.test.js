@@ -19,6 +19,10 @@ import { createComposer } from "../src/ui/harness/composer/composer.js";
 import { THREAD_HINT, THREAD_LETTERS, THREAD_TAG, accountPillOf, standInWords, threadAsksWords, threadHeadOf } from "../src/ui/harness/lib/thread-head.js";
 import { threadsChip, threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
+import { fromAgentsWords, threadsLinked } from "../src/ui/harness/lib/labels.js";
+import { openChatThere, setThereWay } from "../src/ui/harness/lib/chat-open.js";
+import { createModeSwitch } from "../src/ui/harness/composer/mode.js";
+import { fakeDrawIn, fakeH, textOf } from "./helpers/fake-dom.js";
 
 const NOW = Date.UTC(2026, 11, 1, 12);
 /** A coding agent's account on a plan, its 5-hour window the fullest, as the page keeps it. @param {any} [over] @returns {any} */
@@ -304,6 +308,123 @@ describe("the page draws a thread's words, and a chat that is no thread's none",
     assert.match(app, /composer\.setAccounts\(state\.accounts\);\n\s+paintThreadHead\(chatOf\(state\.currentId\)\);/, "the accounts or the model moved");
     assert.match(app, /rail\.refreshInPlace\(\);\n\s+paintThreadHead\(chatOf\(state\.currentId\)\);/, "its place read: its branch");
     assert.match(app, /briefFoot: \(\) => headerModule\.briefFoot,/);
+  });
+});
+
+describe("a thread of a chat on another machine, on the machine it runs on (the remote threads plan's rt3b)", () => {
+  /** @type {ReturnType<typeof stubDocument>} */
+  let doc;
+  beforeEach(() => { doc = stubDocument(); });
+  afterEach(() => {
+    setThereWay(null);
+    doc.restore();
+  });
+  const noop = () => {};
+  /** The lead's machine's Filament's id, as that machine said it. */
+  const MAC = "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c";
+  /** The transcript's `threads` of a thread whose lead is on the Mac, as this machine's server names it (`threadsNamed`). */
+  const read = { from: { id: "lead0001", title: "Ship remote access v2", machine: "Mac", machineId: MAC.toUpperCase() }, started: [] };
+  /** Its row in the sessions list (brain.js `leadFromAgents`). */
+  const row = { id: "t1", title: "Owner gate", fromAgents: { name: "Mac", lead: { chat: "lead0001", title: "Ship remote access v2" }, machineId: MAC } };
+  const lead = { id: "lead0001", title: "Ship remote access v2", machine: { id: MAC, name: "Mac" } };
+  /** @param {any} el @param {string} sel */
+  const all = (el, sel) => /** @type {any[]} */ (Array.from(el.querySelectorAll(sel)));
+
+  // (fails before: yes — its row and its header said "From Mac's agents", and its transcript named no lead: no Thread tag)
+  test("its words: the left bar's and the header's 'Thread of <lead> on <machine>'; its linked chats name that lead there, from the read or from the list, and it is a thread here", () => {
+    assert.equal(fromAgentsWords(row), "Thread of Ship remote access v2 on Mac");
+    assert.equal(fromAgentsWords({ fromAgents: { name: null, lead: { chat: "x", title: "" } } }), "Thread of a chat on another machine");
+    assert.equal(fromAgentsWords({ fromAgents: { name: "Mac" } }), "From Mac's agents", "their chat started with no lead");
+    assert.deepEqual(threadsLinked("t1", read, [row]).from, lead, "from the transcript's read");
+    assert.deepEqual(threadsLinked("t1", null, [row]).from, lead, "from the list's row, before the read");
+    assert.deepEqual(threadsLinked("t1", { from: { id: "lead0001", title: "", machine: "" } }, []).from, { id: "lead0001", title: "a chat", machine: { id: "", name: "another machine" } }, "none named: said so");
+    // A thread here: its tag, this machine's model and account, how it asks — no lead's mode is read here.
+    const head = threadHeadOf(inputs({ from: lead, lead: null }));
+    assert.deepEqual([head?.model, head?.asks, head?.there], ["GPT-5.5 · high", "Edit", undefined]);
+  });
+
+  // (fails before: yes — the header's chip said nothing of it, or opened its lead's id as a chat of this machine's)
+  test("the header's chip: 'Thread of <lead> on <machine>'; its row says where and opens it there through the page's way, never here; greyed where the page has none", async () => {
+    const hd = /** @type {any} */ (createHeader({ onFork: noop, onReload: noop, onRenamed: noop, onArchived: noop, onToast: noop, getChat: () => null }));
+    doc.document.body.append(hd.el);
+    const chip = hd.el.querySelector(".c-thread");
+    hd.setThreads(threadsChip("t1", read, () => null, threadsLinked("t1", read, [row])));
+    assert.equal(hd.el.querySelector(".c-thread-words").textContent, "Thread of Ship remote access v2 on Mac");
+    assert.equal(chip.title, "A thread the agent of “Ship remote access v2” on Mac started: open one");
+    /** The chip's menu, opened: the lead's row. */
+    const leadRow = () => {
+      chip.dispatch("click");
+      const menus = all(doc.document.body, ".zc-menu");
+      return /** @type {any[]} */ (menus[menus.length - 1]?.children || []).find((r) => r.querySelector(".zc-menu-desc")?.textContent === "On Mac");
+    };
+    assert.equal(leadRow()?.hasAttribute("disabled"), true, "no way to the Mac from this page: named, greyed");
+    chip.dispatch("click");
+    /** @type {any[]} */
+    const went = [];
+    setThereWay((m, chat) => (went.push([m, chat]), true));
+    const g = /** @type {any} */ (globalThis);
+    const was = g.location;
+    g.location = { hash: "" };
+    try {
+      const r = leadRow();
+      assert.equal(r?.hasAttribute("disabled"), false);
+      r.dispatch("click");
+      await new Promise((ok) => setImmediate(ok));
+      assert.deepEqual(went, [[{ id: MAC, name: "Mac" }, "lead0001"]], "opened on the Mac");
+      assert.equal(g.location.hash, "", "never as a chat of this machine's");
+    } finally {
+      g.location = was;
+    }
+  });
+
+  // (fails before: yes — the brief's card linked its lead's id as a chat here, which greyed as not kept once pressed)
+  test("the brief's card names its lead with its machine: a press opens it there through the page's way, said where it did not; where the page has none, its name says where it is; never a link to a chat here", async () => {
+    const turn = { n: 1, turnId: 1, by: "thread", brief: { from: "lead0001" }, user: { role: "user", content: [briefBlock({ from: "lead0001", title: "Ship remote access v2", brief: "Say hello." })] } };
+    const [t] = transcriptTurns({ turns: [turn], threads: read });
+    assert.deepEqual(/** @type {any} */ (t).brief, { from: "lead0001", title: "Ship remote access v2", text: "Say hello.", machine: { id: MAC, name: "Mac" } });
+    const words = /** @type {any} */ (briefRow(t, { onCopy: noop }));
+    assert.equal(words.querySelector("a.ref-chip"), null, "no link to a chat of this machine's");
+    assert.deepEqual([".brief-who", ".is-there", ".brief-on"].map((s) => words.querySelector(s)?.textContent), ["Brief from", "Ship remote access v2", "on Mac"], "Brief from <lead> on <machine>");
+    const named = words.querySelector(".is-there");
+    assert.deepEqual([named.tagName, named.textContent, named.getAttribute("title")], ["SPAN", "Ship remote access v2", "Ship remote access v2 is a chat on Mac: open it there"]);
+    /** @type {any[]} */
+    const went = [];
+    let opens = true;
+    setThereWay((m, chat) => (went.push([m.id, chat]), opens));
+    const link = /** @type {any} */ (briefRow(t, { onCopy: noop })).querySelector(".is-there");
+    assert.deepEqual([link.tagName, link.querySelector("a"), link.getAttribute("title")], ["BUTTON", null, "Open Ship remote access v2 on Mac, where it is"]);
+    link.dispatch("click");
+    await new Promise((ok) => setImmediate(ok));
+    assert.deepEqual(went, [[MAC, "lead0001"]]);
+    // The window keeps no Mac: the toast says so.
+    /** @type {string[]} */
+    const said = [];
+    opens = false;
+    await openChatThere(lead.machine, "lead0001", "Ship remote access v2", { say: (m) => void said.push(m) });
+    assert.deepEqual(said, ["Mac is not in this window: Ship remote access v2 did not open. Open it on Mac"]);
+    // Its machine's id not known (a machine that said none): its name alone, whatever the page's way.
+    const unknown = transcriptTurns({ turns: [turn], threads: { from: { ...read.from, machineId: undefined } } })[0];
+    assert.equal(/** @type {any} */ (briefRow(unknown, { onCopy: noop })).querySelector(".is-there").tagName, "SPAN");
+  });
+
+  // (fails before: yes — a rule its lead keeps it to said "lead" and offered a Forget the server refuses)
+  test("the permission switch names a rule its lead keeps it to as kept by its lead on that machine, with no Forget", () => {
+    /** @type {any[][]} */
+    const menus = [];
+    const sw = createModeSwitch({ onForget: noop }, { h: /** @type {any} */ (fakeH), drawIn: fakeDrawIn, menu: /** @type {any} */ ((/** @type {any[]} */ items) => { menus.push(items); return { el: fakeH("div"), close() {} }; }) });
+    sw.setRules([
+      { tool: "bash", pattern: "rm *", verdict: "deny", from: "lead", on: "Mac" },
+      { tool: "bash", pattern: "git push", verdict: "ask", from: "lead", on: "" },
+      { tool: "bash", pattern: "npm test", verdict: "allow", from: "session" },
+    ]);
+    /** @type {any} */ (sw.el).dispatch("click");
+    const items = menus.at(-1) || [];
+    const drawn = items.slice(items.findIndex((i) => i.type === "label" && i.label === "Remembered rules") + 1).map((i) => i.node);
+    assert.deepEqual(drawn.map((n) => textOf(n)), [
+      "Never runs |rm *|Kept by its lead on Mac",
+      "Asks before running |git push|Kept by its lead on another machine",
+      "Runs |npm test| without asking|Set for this session|Forget",
+    ]);
   });
 });
 

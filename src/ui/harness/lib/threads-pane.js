@@ -64,8 +64,8 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
 /**
  * The header's linked chats' chip (header.js `setThreads`): the chat that started the one shown; the threads the
  * Threads pane lists, each by its name, with whose thread it is where that is not the chat shown's (`of`); and the chat
- * shown's own threads that are archived.
- * @typedef {{ from: { id: string, title: string } | null, started: { id: string, title: string, of: string }[],
+ * shown's own threads that are archived. A starter on another machine says it (`machine`): it opens there, never here.
+ * @typedef {{ from: { id: string, title: string, machine?: import("./labels.js").ThereMachine } | null, started: { id: string, title: string, of: string }[],
  *   archived: { id: string, title: string }[] }} ChipThreads
  */
 
@@ -178,7 +178,7 @@ export function threadsUnder(lead, read, now) {
  * @param {string} chain  the chat shown's
  * @param {{ started?: readonly { id: string, archived?: boolean }[] } | null | undefined} read  its transcript's `threads`
  * @param {(chain: string) => ChatNow | null} now
- * @param {{ from: { id: string, title: string } | null, started: { id: string, title: string }[] }} linked
+ * @param {ReturnType<typeof import("./labels.js").threadsLinked>} linked
  * @returns {ChipThreads}
  */
 export function threadsChip(chain, read, now, linked) {

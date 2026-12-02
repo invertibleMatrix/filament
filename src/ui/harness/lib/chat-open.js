@@ -37,6 +37,44 @@ export async function openTaggedChat(id, el = null, { read = api, say = toast, g
 }
 
 /**
+ * How this page opens a chat on another machine (app.js): true once it shows, false where the window shows no machine
+ * of that id.
+ * @typedef {(machine: import("./labels.js").ThereMachine, chat: string) => boolean | Promise<boolean>} ThereWay
+ */
+/** This page's `ThereWay`; null where it has none — a browser —: such a chat is named in words alone. @type {ThereWay | null} */
+let thereWay = null;
+/** This page's way to a chat on another machine (`thereWay`), set once as it loads. @param {ThereWay | null} way */
+export const setThereWay = (way) => void (thereWay = way);
+/** Whether a chat on `machine` opens from this page: it has a way, and knows that machine's id. @param {import("./labels.js").ThereMachine} machine */
+export const opensThere = (machine) => !!thereWay && !!machine.id;
+
+/**
+ * A chat on another machine as an element — a thread's lead there (the remote threads plan's rt3b) —, never a link to a
+ * chat of this machine's: pressed, it opens on that machine where this page has a way and knows the machine's id
+ * (`openChatThere`); else its name, saying where it is. @param {string} title @param {string} chat
+ * @param {import("./labels.js").ThereMachine} machine @param {string} [cls]  the element's own class beside a chat link's
+ */
+export function chatThereEl(title, chat, machine, cls = "") {
+  const kids = [h("span", { class: "ref-ic", html: ICONS.messageCircle }), title];
+  if (!opensThere(machine)) return h("span", { class: `ref-chip is-chat is-there is-off ${cls}`.trim(), title: `${title} is a chat on ${machine.name}: open it there` }, ...kids);
+  return h("button", {
+    class: `ref-chip is-chat is-there ${cls}`.trim(), type: "button", "data-there": chat, title: `Open ${title} on ${machine.name}, where it is`,
+    onclick: (/** @type {MouseEvent} */ e) => { e.stopPropagation(); void openChatThere(machine, chat, title); },
+  }, ...kids);
+}
+
+/**
+ * Open a chat on another machine (`chatThereEl`, the header's chip): that machine shown at it where this page's way
+ * can; where not, the toast says why. @param {import("./labels.js").ThereMachine} machine @param {string} chat
+ * @param {string} title @param {{ say?: (msg: string, kind?: string) => void }} [o]
+ */
+export async function openChatThere(machine, chat, title, { say = toast } = {}) {
+  if (!thereWay || !opensThere(machine)) return void say(`${title} is a chat on ${machine.name}: open it there`);
+  const ok = await Promise.resolve(thereWay(machine, chat)).catch(() => false);
+  if (ok === false) say(`${machine.name} is not in this window: ${title} did not open. Open it on ${machine.name}`, "err");
+}
+
+/**
  * Every chat link under `root` opens its chat on a press (`openTaggedChat`): one listener for the page, heard first, so
  * no row's own press handles it; a row that carries a chat's id of its own (Import's) is its own. A press with a
  * modifier, or another button, is left to the browser.

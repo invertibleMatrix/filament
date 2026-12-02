@@ -2477,11 +2477,15 @@ export function workingWords(holder) {
 /**
  * A chat another machine's agents started here (the remote-agents plan's s-ui), as its sidebar row and its header say
  * it, from the sessions list's `fromAgents`: whose agents — "From MacBook's agents", "From another machine's agents"
- * once this machine keeps no name of them; nothing for any other chat.
- * @param {{ fromAgents?: { name: string | null } | null } | null | undefined} s
+ * once this machine keeps no name of them —; started as the thread of a chat there (`lead`), whose: "Thread of Build
+ * the login flow on MacBook". Nothing for any other chat.
+ * @param {{ fromAgents?: { name: string | null, lead?: { chat: string, title: string } } | null } | null | undefined} s
  */
 export function fromAgentsWords(s) {
-  return s?.fromAgents ? `From ${s.fromAgents.name ? possessive(s.fromAgents.name) : "another machine's"} agents` : "";
+  const f = s?.fromAgents;
+  if (!f) return "";
+  if (f.lead) return `Thread of ${f.lead.title || "a chat"} on ${f.name || "another machine"}`;
+  return `From ${f.name ? possessive(f.name) : "another machine's"} agents`;
 }
 
 /**
@@ -2672,11 +2676,12 @@ export function threadsFolded(marks, max) {
  * The chats linked to the one shown by a thread (core/threads.js), as its header's chip names them: the one whose agent
  * started it, and those its own agent started. Read from its transcript (`read`: every one, whatever the list holds) and
  * from the sessions list's `threadOf` (a thread started since the read); each named as the list names it now, else as
- * the read did.
+ * the read did. A thread of a chat on another machine (`machine` in the read, `fromAgents.lead` in the list) names it
+ * as that machine's agents did, with that machine (`ThereMachine`): never a chat of this machine's.
  * @param {string | null | undefined} chain  the chat shown's
- * @param {{ from?: { id: string, title?: string } | null, started?: { id: string, title?: string }[] } | null | undefined} read
+ * @param {{ from?: { id: string, title?: string, machine?: string, machineId?: string } | null, started?: { id: string, title?: string }[] } | null | undefined} read
  * @param {any[]} sessions  the sessions list's rows
- * @returns {{ from: { id: string, title: string } | null, started: { id: string, title: string }[] }}
+ * @returns {{ from: { id: string, title: string, machine?: ThereMachine } | null, started: { id: string, title: string }[] }}
  */
 export function threadsLinked(chain, read, sessions) {
   const id = chain ? String(chain) : "";
@@ -2686,13 +2691,25 @@ export function threadsLinked(chain, read, sessions) {
   const titled = new Map([...(read?.from ? [read.from] : []), ...(read?.started || [])].map((t) => [String(t.id), String(t.title || "")]));
   /** @param {string} at */
   const named = (at) => ({ id: at, title: String(rows.get(at)?.title || rows.get(at)?.preview || titled.get(at) || "another chat") });
-  const from = read?.from?.id || rows.get(id)?.threadOf || null;
   const listed = (sessions || []).filter((s) => String(s.threadOf || "") === id).map((s) => String(s.id));
-  return {
-    from: from ? named(String(from)) : null,
-    started: [...new Set([...listed, ...(read?.started || []).map((t) => String(t.id))])].map(named),
-  };
+  const started = [...new Set([...listed, ...(read?.started || []).map((t) => String(t.id))])].map(named);
+  // A lead on another machine: as the read names it, else as the list's row does.
+  const agents = rows.get(id)?.fromAgents;
+  const far = typeof read?.from?.machine === "string" ? read.from : null;
+  if (far || agents?.lead) {
+    const title = String((far ? far.title : agents.lead.title) || "") || "a chat";
+    const machine = { id: String((far ? far.machineId : agents.machineId) || "").toLowerCase(), name: String((far ? far.machine : "") || agents?.name || "") || "another machine" };
+    return { from: { id: String(far ? far.id : agents.lead.chat), title, machine }, started };
+  }
+  const from = read?.from?.id || rows.get(id)?.threadOf || null;
+  return { from: from ? named(String(from)) : null, started };
 }
+
+/**
+ * The machine a chat that is none of this one's lives on, as a link to it is drawn (lib/chat-open.js `chatThereEl`):
+ * its Filament's id as a desktop app keeps it, in lower case ("" where it is not known), and its name.
+ * @typedef {{ id: string, name: string }} ThereMachine
+ */
 
 /**
  * The words a way on sends again for a turn — Retry, Compact and send, Continue on (HarnessV3-ACP AC3-6): what the

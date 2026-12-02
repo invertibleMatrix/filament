@@ -54,15 +54,17 @@ function briefOf(said) {
 }
 /**
  * A brief turn's view: who sent it, named as the transcript's `threads` names that chat now where it is the one, else as
- * the block named it — never the block's "untitled" — and the agent's words.
+ * the block named it — never the block's "untitled" — and the agent's words. A chat on another machine says that
+ * machine (`machine`, labels.js `ThereMachine`): its link opens it there, never here.
  * @param {{ from?: unknown }} mark  the transcript's @param {any[] | string | undefined} said
- * @param {{ id?: string, title?: string } | null | undefined} starter  the transcript's `threads.from`
+ * @param {{ id?: string, title?: string, machine?: string, machineId?: string } | null | undefined} starter  the transcript's `threads.from`
  */
 function briefTurn(mark, said, starter) {
   const from = mark.from ? String(mark.from) : null;
   const b = briefOf(said);
-  const now = starter && from && String(starter.id) === from ? String(starter.title || "") : "";
-  return { from, title: now || (b.title === "untitled" ? "" : b.title), text: b.text };
+  const it = starter && from && String(starter.id) === from ? starter : null;
+  const title = String(it?.title || "") || (b.title === "untitled" ? "" : b.title);
+  return { from, title, text: b.text, ...(typeof it?.machine === "string" ? { machine: { id: String(it.machineId || "").toLowerCase(), name: it.machine || "another machine" } } : {}) };
 }
 /** What the flow tells a team box it goes on with (core/flow.js FLOW_GO_ON). */
 export const FLOW_GO_ON = "[Filament: the person asks you to go on with your part of the flow from where you stopped. End on your result: your final reply is handed on.]";
@@ -656,7 +658,7 @@ const madeOf = new WeakMap();
  * server's turn the reading kept unchanged (lib/transcript-since.js), the turn after it, and what else of the reading it
  * reads. Nothing of it is made anew — what the page read and drew of it stands — but its boundary rows, placed again,
  * and a read of its work that failed, asked again.
- * @param {{ turns?: any[], boundaries?: any[], paused?: { requestId?: string | null, reply?: any } | null, threads?: { from?: { id?: string, title?: string } | null, started?: any[] } | null, reviews?: Record<string, any[]> | null }} transcript
+ * @param {{ turns?: any[], boundaries?: any[], paused?: { requestId?: string | null, reply?: any } | null, threads?: { from?: { id?: string, title?: string, machine?: string, machineId?: string } | null, started?: any[] } | null, reviews?: Record<string, any[]> | null }} transcript
  * @param {any[] | null} [was]  the chat's turns as the page holds them
  */
 export function transcriptTurns(transcript, was = null) {

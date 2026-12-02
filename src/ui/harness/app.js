@@ -106,7 +106,7 @@ import { createHeldSteers } from "./lib/held-steers.js";
 import { pictureUrl, SENT_TYPES } from "./lib/picture-view.js";
 import { createSpeedMeter, pausesWriting } from "./lib/speed.js";
 import { isScreen, libraryOf, newChatFolder, onScreen, parseRoute, routeFor } from "./lib/router.js";
-import { chatLinks } from "./lib/chat-open.js";
+import { chatLinks, setThereWay } from "./lib/chat-open.js";
 import { createCatalogueKeeper, CONSOLE_WINDOW } from "./lib/catalogue.js";
 import { renderSettings } from "./settings/page.js";
 import { renderLibrary } from "./library/page.js";
@@ -1356,6 +1356,26 @@ chipActions.openChat = (chain) => openChain(chain);
 // …and a sub-agent's chat on another machine, where the desktop app opens that machine's pages: in place beside the bar
 // where it can, else on that machine's whole page (s2e).
 chipActions.openOnMachine = typeof (/** @type {any} */ (globalThis).filamentApp?.openOn) === "function" ? (m, chat) => sidebar.openOnMachine(m, deskRoute({ chain: chat, thread: null })) : null;
+/**
+ * How a chat on another machine named on this page opens — a thread's lead there (lib/chat-open.js `chatThereEl`): the
+ * app's own page shows it as a row of that machine's would, where the window keeps that machine; another machine's page
+ * the app shows asks the app (machine-preload.cjs `openOn`), which opens it on This computer or a machine it keeps.
+ * None in a browser: such a chat is named in words.
+ * @param {any} g  the page's globals
+ * @returns {import("./lib/chat-open.js").ThereWay | null}
+ */
+function thereWayOf(g) {
+  const route = (/** @type {string} */ chat) => deskRoute({ chain: chat, thread: null });
+  if (typeof g.filamentApp?.openOn === "function")
+    return (m, chat) => {
+      if (!sidebar.deskEvery().some((x) => x.id === m.id)) return Promise.resolve(g.filamentApp.openOn(m.id, route(chat))).then((ok) => ok !== false);
+      sidebar.openOnMachine(m, route(chat));
+      return true;
+    };
+  if (typeof g.filamentMachines?.openOn === "function") return (m, chat) => Promise.resolve(g.filamentMachines.openOn(m.id, route(chat))).then((ok) => ok === true);
+  return null;
+}
+setThereWay(thereWayOf(globalThis));
 // …and whether that list was answered: only then is a sub-agent it has no row of one Filament holds no longer.
 chipActions.subagentsKnown = () => holdsShown(subagentStore) && subagentStore.known();
 // …and how such a one ended, as its own run's log says.

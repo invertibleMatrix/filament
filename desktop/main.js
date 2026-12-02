@@ -459,11 +459,16 @@ async function run() {
    */
   const hereLook = () => {
     const h = readHere(machinesFile);
-    let id = "";
-    try {
-      id = String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase();
-    } catch {}
+    const id = hereId();
     return { color: h.color || colorOf({ id: id || LOCAL_ID }), icon: iconOf(h) };
+  };
+  /** This computer's own Filament's id (<dataDir>/machine.json, services/machine.js), in lower case; "" where none is read. */
+  const hereId = () => {
+    try {
+      return String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase();
+    } catch {
+      return "";
+    }
   };
   /** A colour's dot for a menu's row (lib/tray.js `swatchBitmap`), made once each. @type {Map<string, Electron.NativeImage>} */
   const swatches = new Map();
@@ -1843,6 +1848,14 @@ async function run() {
   ipcMain.on("filament:machines-full", (e, route) => {
     const id = rail?.hearsPage(e.sender, e.senderFrame);
     if (id && id !== LOCAL_ID && rail?.guest() === id) rail?.openOn(id, String(route ?? ""));
+  });
+  // A machine's page naming a chat on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a thread's
+  // lead, on the machine whose agents started it there), from the page before the person alone: This computer's opens
+  // in its page, another kept machine's shows at it (rail.js `openNamed`).
+  ipcMain.handle("filament:machines-open-on", (e, p) => {
+    const route = String(p?.route ?? "");
+    const went = rail?.openNamed(rail.hearsPage(e.sender, e.senderFrame), String(p?.id ?? ""), route, hereId()) ?? null;
+    return went === "here" ? !!openWindow("harness", route) : went === "there";
   });
   ipcMain.on("filament:machines-key", (e, key) => {
     const id = rail?.hearsPage(e.sender, e.senderFrame);

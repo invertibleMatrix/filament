@@ -1094,10 +1094,10 @@ export function createRemoteAgents({ machines, wait = pause }) {
     },
     /**
      * A thread's chat started on the machine `which` names (POST /sessions with `lead`: the chat here whose agent
-     * starts it, its title, whether its first finished reply comes back, and what this chat keeps it to). → its id
-     * there; refused in that machine's words.
+     * starts it, its title, whether its first finished reply comes back, what this chat keeps it to, and this Filament's
+     * id). → its id there; refused in that machine's words.
      * @param {string} which
-     * @param {{ cwd: string, title: string, model: string, settings: Record<string, any>, lead: { chat: string, title: string, notify: boolean, keeps?: Record<string, any> } }} o
+     * @param {{ cwd: string, title: string, model: string, settings: Record<string, any>, lead: { chat: string, title: string, notify: boolean, keeps?: Record<string, any>, machine?: string } }} o
      * @returns {Promise<string>}
      */
     async threadChat(which, { cwd, title, model, settings, lead }) {

@@ -122,7 +122,7 @@ test("a machine whose Filament takes no thread yet is refused in words, before a
  * `holdPauses`: each follower's pause waits until `unpause`. `back`: what that machine answers the `k`th bring back
  * (`backs`), an Error thrown. `archive`: what it answers the `k`th archive or bring back of a chat there, taken where
  * undefined. `owedFile`: where the runner keeps what that machine is owed.
- * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any, archive?: (k: number) => any, owedFile?: string }} [o]
+ * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any, archive?: (k: number) => any, owedFile?: string, self?: string }} [o]
  */
 function machineSide(o = {}) {
   /** @type {any[][]} */
@@ -249,6 +249,7 @@ function machineSide(o = {}) {
       meta.delete(id);
     },
     moved: (id) => moves.push({ id, ...runner.stateOf(id), atWork: runner.atWork(id) }),
+    ...(o.self ? { self: () => String(o.self) } : {}),
     owedFile: o.owedFile ?? null,
     wait: () => new Promise((r) => (outrun = () => r(undefined))),
     pause: async (ms) => {
@@ -300,6 +301,12 @@ test("a thread on another machine: on the first of this chat's models that answe
   assert.deepEqual(named.calls.map((c) => c[0]), ["at", "chat", "brief"]);
   assert.deepEqual(named.calls[1][2], { cwd: "/srv/widgets", title: "Hello", model: "m-1", settings: { model: { effort: "high" }, loop: { permissions: "edit" } }, lead: { chat: "s1", title: "Lead chat", notify: false } });
   named.runner.stop();
+  // (fails before: yes — rt3b) This Filament's id named with its lead, by which an app that keeps this machine opens it
+  // from the thread's pages there.
+  const self = machineSide({ self: "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c" });
+  await self.runner.start(startOf({ model: "m-1", folder: "/srv/widgets", effective: {}, ctx: {} }));
+  assert.deepEqual(self.calls[1][2].lead, { chat: "s1", title: "Lead chat", notify: false, machine: "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c" });
+  self.runner.stop();
 });
 
 // (fails before: yes — rt2a)

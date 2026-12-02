@@ -248,20 +248,27 @@ function briefSaidIn(t) {
 
 /**
  * The chat on another machine whose agent started this one as its thread (`agentLead`, http/admin/sessions.js): its id
- * there, its title, and the name of the machine whose agents they are (`agentFrom`). Kept on another machine's agents'
- * chat alone, so null for any other chat, and where its meta cannot be read.
+ * there, its title, the name of the machine whose agents they are (`agentFrom`), and that machine's Filament's id where
+ * it said it (`machineId`, "" where not), by which an app that keeps it opens that chat. Kept on another machine's
+ * agents' chat alone, so null for any other chat, and where its meta cannot be read.
  * @param {any} a  memory's archive @param {string} chainId
- * @returns {{ chat: string, title: string, machine: string } | null}
+ * @returns {{ chat: string, title: string, machine: string, machineId: string } | null}
  */
 function agentLeadOf(a, chainId) {
   try {
     const m = a.metaOf(chainId, ["agentDevice", "agentLead", "agentFrom"]);
     if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string") return null;
-    return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" ? m.agentFrom : "" };
+    return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" ? m.agentFrom : "", machineId: typeof m.agentLead.machine === "string" ? m.agentLead.machine : "" };
   } catch {
     return null;
   }
 }
+
+/**
+ * A lead on another machine as a chat's rows name it (`agentLeadOf`): the name of its machine, and that machine's
+ * Filament's id where it is known. @param {{ machine: string, machineId: string }} lead
+ */
+const leadThere = (lead) => ({ machine: lead.machine, ...(lead.machineId ? { machineId: lead.machineId } : {}) });
 
 /** The turn number of a chain's newest turn, or 0. @param {any[]} turns */
 const lastN = (turns) => (turns.length ? Number(turns[turns.length - 1].n) || 0 : 0);
@@ -441,8 +448,9 @@ export function settingsChangeOfLine(line) {
  * comes from, `learned` for what Always allow remembered, `chat` for a command the chat keeps always allowed
  * (d-allow, agent/chat-always.js): its `tool` the hand's family (bash, powershell), its `pattern` the command as kept —
  * or `lead` for one the chat on another machine whose agent started this one as its thread keeps it to
- * (session-settings.js `keptTo`), which stays while the chat is that chat's thread.
- * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", from: "session" | "project" | "learned" | "chat" | "lead" }} RuleInForce
+ * (session-settings.js `keptTo`), which stays while the chat is that chat's thread; `on`, that chat's machine by name
+ * ("" where none is kept).
+ * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", from: "session" | "project" | "learned" | "chat" | "lead", on?: string }} RuleInForce
  */
 
 /**
@@ -1745,7 +1753,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {RuleInForce[]} */
     const out = [
       ...kept.filter((k) => here?.(k.folder)).map((k) => ({ tool: k.hand, pattern: k.command, verdict: /** @type {const} */ ("allow"), from: /** @type {const} */ ("chat") })),
-      ...rulesFrom({ loop: resolved.effective.loop }).filter((r) => !r.shipped).map((r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.lead ? /** @type {const} */ ("lead") : r.learned ? /** @type {const} */ ("learned") : layer })),
+      ...rulesFrom({ loop: resolved.effective.loop }).filter((r) => !r.shipped).map((r) => (r.lead ? { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: /** @type {const} */ ("lead"), on: typeof chain.meta?.agentFrom === "string" ? chain.meta.agentFrom : "" } : { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.learned ? /** @type {const} */ ("learned") : layer })),
     ];
     const listed = (/** @type {string} */ tool, /** @type {string} */ pattern) => out.some((r) => r.from === "learned" && r.tool === tool && r.pattern === pattern);
     const confirmed = chain.project_id ? archive().items.list({ projectId: chain.project_id, kind: "permission", status: "confirmed", limit: 500 }) : [];
@@ -5043,15 +5051,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * in one read: the chat whose agent started it, and those its own agent started, the newest first. A chat deleted
    * since is left out, but for its starter, whose id stands still. The starter says its permission mode in force
    * (`permissions`), which a thread's brief's foot sets beside the thread's own; none for one deleted since. A thread
-   * archived says so (`archived`): the lead's Threads pane leaves it out, as the sessions list does.
+   * archived says so (`archived`): the lead's Threads pane leaves it out, as the sessions list does. A thread of a chat
+   * on another machine names it as that machine's agents did (`agentLeadOf`), with its machine's name and its
+   * Filament's id where known (`leadThere`): never a chat of this machine's, and no mode of its own read here.
    * @param {string} chainId
-   * @returns {{ from: { id: string, title: string, permissions?: string } | null, started: { id: string, title: string, archived?: true }[] }}
+   * @returns {{ from: { id: string, title: string, permissions?: string, machine?: string, machineId?: string } | null, started: { id: string, title: string, archived?: true }[] }}
    */
   function threadsNamed(chainId) {
     const a = archive();
     const link = a.threadsOf?.(chainId) || { from: null, started: [] };
+    const there = link.from ? null : agentLeadOf(a, chainId);
+    const lead = there ? { id: there.chat, title: there.title, ...leadThere(there) } : null;
     const ids = [...(link.from ? [link.from] : []), ...link.started];
-    if (!ids.length) return { from: null, started: [] };
+    if (!ids.length) return { from: lead, started: [] };
     const rows = new Map(a.listChains({ ids, archived: "all", limit: ids.length, keys: ["archived"] }).map((/** @type {any} */ c) => [String(c.id), c]));
     /** @param {string} id */
     const named = (id) => {
@@ -5074,7 +5086,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
     };
     return {
-      from: link.from ? { ...(named(link.from) ?? { id: link.from, title: "" }), ...permissionsOf(link.from) } : null,
+      from: link.from ? { ...(named(link.from) ?? { id: link.from, title: "" }), ...permissionsOf(link.from) } : lead,
       started: link.started.flatMap(startedOf),
     };
   }
@@ -5113,7 +5125,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const other = otherOf(l);
       return {
         type: "letter", id: l.id, at: l.at, afterTurn: turnBegunBy(all, l.at), way: l.to === chainId ? "in" : "out",
-        with: there && other === there.chat ? { id: other, title: there.title, lead: true, machine: there.machine } : { id: other, title: names.get(other) ?? "", lead: other === lead },
+        with: there && other === there.chat ? { id: other, title: there.title, lead: true, ...leadThere(there) } : { id: other, title: names.get(other) ?? "", lead: other === lead },
         subject: l.subject, text: l.text, chars: l.chars, words: l.words,
       };
     });
@@ -5206,7 +5218,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * A chat's threads as `filament threads` lists them (GET /sessions/:id/threads): the chat whose agent started it, here
-   * or on another machine (`agentLead`), and each thread its agent started, newest first — its title, what it does now
+   * or on another machine (`agentLead`: its machine's name, and its Filament's id where known, `leadThere`), and each
+   * thread its agent started, newest first — its title, what it does now
    * (`state`: waits on the person; works, as a turn of its runs or its work stretch goes on between its turns, stretch.js
    * `goesOn`, as its lead waits on it; or rests), the branch of its own worktree, whether it is archived, and for one on
    * another machine its stand-in's record as its pages show it (`remote`, remote-threads.js `StandIn`): its state is
@@ -5218,11 +5231,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const a = archive();
     const chain = chainOf(id);
     const link = a.threadsOf?.(chain.id) || { from: null, started: [] };
-    const there = a.metaOf(chain.id, ["agentLead", "agentFrom"]) || {};
+    const there = link.from ? null : agentLeadOf(a, chain.id);
     const lead = link.from
       ? { id: String(link.from), title: String(a.chainHead(String(link.from))?.title || "") }
-      : typeof there.agentLead?.chat === "string"
-        ? { id: there.agentLead.chat, title: String(there.agentLead.title || ""), machine: String(there.agentFrom || "") }
+      : there
+        ? { id: there.chat, title: there.title, ...leadThere(there) }
         : null;
     const threads = (link.started || []).flatMap((/** @type {string} */ t) => {
       const head = a.chainHead(String(t));

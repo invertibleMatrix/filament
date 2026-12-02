@@ -3158,6 +3158,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // What a page shows of it moved (its state there, its machine away, its work come onto its branch or refused): said
     // on the `turns` topic whole, so its row, its card in its lead's Threads pane and its own page draw it with no read.
     shown: (standIn) => events.publish("turns", { type: "there", chainId: standIn, there: remoteThreads?.standIn(standIn) ?? null }),
+    self: () => machine.get().id,
     owedFile: join(dataDir, "remote-threads-owed.json"),
     log,
   });

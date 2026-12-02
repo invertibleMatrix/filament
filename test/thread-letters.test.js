@@ -68,8 +68,11 @@ const letter = (o = {}) => ({ type: "letter", id: "lt_1", at: Date.now() - 12 * 
 describe("the words of a thread's cards (lib/thread-letters.js)", () => {
   // (fails before: yes — a letter whose words were not there said one of the chats was private, which neither is)
   test("a letter's head: which way, with whom — the lead as \"the lead\" —; what of it is not kept or could not be read", () => {
-    assert.deepEqual(letterHead(letter()), { way: "From", name: "Owner gate", subject: "The gate" });
-    assert.deepEqual(letterHead(letter({ way: "out", with: { id: "l1", title: "Ship remote access v2", lead: true } })), { way: "To", name: "the lead", subject: "The gate" });
+    assert.deepEqual(letterHead(letter()), { way: "From", name: "Owner gate", subject: "The gate", machine: null });
+    assert.deepEqual(letterHead(letter({ way: "out", with: { id: "l1", title: "Ship remote access v2", lead: true } })), { way: "To", name: "the lead", subject: "The gate", machine: null });
+    // (fails before: yes — rt3b: a lead on another machine was named as one here)
+    assert.deepEqual(letterHead(letter({ with: { id: "l1", title: "Ship remote access v2", lead: true, machine: "Mac", machineId: "0B7E4C1A-2F3D-4E5A-9B8C-7D6E5F4A3B2C" } })), { way: "From", name: "the lead", subject: "The gate", machine: { id: "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c", name: "Mac" } });
+    assert.deepEqual(letterHead(letter({ with: { id: "l1", title: "", lead: true, machine: "" } })).machine, { id: "", name: "another machine" }, "its machine keeps no name here");
     assert.equal(letterNote(letter()), "", "a whole one says nothing more");
     assert.equal(letterNote(letter({ text: "x".repeat(2000), chars: 12_345 })), "Its first 2,000 of 12,345 characters are kept here.");
     assert.equal(letterNote(letter({ words: false, text: "", subject: "" })), "Its words could not be read here.");
@@ -152,6 +155,14 @@ describe("the cards drawn", () => {
     const shut = /** @type {any} */ (letterCard(letter({ id: "lt_4", words: false, text: "", subject: "" })));
     assert.equal(shut.querySelector(".lt-text"), null, "its words not read: none drawn");
     assert.equal(shut.querySelector(".lt-note").textContent, "Its words could not be read here.");
+    // (fails before: yes — rt3b: a thread's letters with its lead on another machine linked that chat's id as one here)
+    const far = { id: "lead0001", title: "Ship remote access v2", lead: true, machine: "Mac", machineId: "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c" };
+    for (const way of /** @type {const} */ (["in", "out"])) {
+      const c = /** @type {any} */ (letterCard(letter({ id: `lt_${way}`, way, with: far })));
+      assert.deepEqual(texts(c, ".lt-way, .lt-name"), [way === "in" ? "From" : "To", "the lead", "on Mac"], `${way}: the lead, on its machine`);
+      assert.equal(c.querySelector("a.ref-chip"), null, "no link to a chat of this machine's");
+      assert.equal(c.querySelector(".lt-name").getAttribute("data-chat"), null);
+    }
   });
 
   // (fails before: yes — there was no card of the threads a turn started)
