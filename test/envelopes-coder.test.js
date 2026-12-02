@@ -270,6 +270,14 @@ describe("through the app", () => {
     return { status: r.status, json, text, id: String(r.headers.get("x-filament-request-id")) };
   };
   const runEvents = async (/** @type {string} */ runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events || [];
+  /**
+   * The background sub-agent that run `runId` launched has ended, its report at the turn's door: what Claude's steps
+   * wait for. Each step it takes with no words to the person is one of a stretch Filament tells it of at five (MT-23),
+   * and a `~steerable` turn ends on the first words it hears — on a busy machine the report came after five steps, and
+   * the turn ended on Filament's word on them before it.
+   * @param {string} runId
+   */
+  const landed = (runId) => until(async () => (await runEvents(runId)).some((e) => e.type === "subagent-end"), "the sub-agent's report to land");
   const notesOf = async (/** @type {string} */ id) => {
     const rec = await shim.record(id);
     return [...(rec.priorChanges || []), ...(rec.changes || [])].map(String);
@@ -334,7 +342,11 @@ describe("through the app", () => {
     const launch = { description: "Map it", prompt: "List the files", run_in_background: true };
     const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~mcpcall agent ${JSON.stringify(launch)} ~steerable`, stream: true, runEvents: true } });
     const runId = String(res.headers.get("x-filament-request-id"));
-    const said = wordsOf(await stepping(res.text()));
+    // Its steps begin once the report landed (`landed`). (fails before: yes, on a busy machine — its steps outran the
+    // report, and its turn ended on Filament's word on five steps with no words, the report going whole after it)
+    const body = res.text();
+    await landed(runId);
+    const said = wordsOf(await stepping(body));
     assert.match(said, /heard:\[Filament: envelope 1, sealed — from your background sub-agent sa_[0-9a-f]{8} \("Map it"\): a\.txt is the only file\. Finish what you are doing first/);
     assert.ok(!said.includes("SUB REPORT: a.txt"), "the report stayed out of the agent's turn");
     const first = /** @type {any} */ (promptWith("~mcpcall agent"));
@@ -378,7 +390,12 @@ describe("through the app", () => {
     const launch = { description: "Map it again", prompt: "List the files", run_in_background: true };
     const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content: `~mcpcall agent ${JSON.stringify(launch)} ~steerable ~stophook`, stream: true, runEvents: true } });
     const runId = String(res.headers.get("x-filament-request-id"));
-    const said = wordsOf(await stepping(res.text()));
+    // Its steps begin once the report landed (`landed`). (fails before: yes, on a busy machine — its steps outran the
+    // report, its turn ended on Filament's word on five steps with no words, and its Stop hook, the report still owed,
+    // kept nothing sealed to remind it of)
+    const body = res.text();
+    await landed(runId);
+    const said = wordsOf(await stepping(body));
     assert.match(said, /heard:\[Filament: envelope 1, sealed — from your background sub-agent sa_[0-9a-f]{8} \("Map it again"\)/);
     const first = /** @type {any} */ (promptWith("~stophook"));
     assert.deepEqual(promptsOf(first.sessionId).length, 1, "its prompt alone: no reminder after its turn");
