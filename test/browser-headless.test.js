@@ -6,7 +6,8 @@
 // popup held before it loads, a certificate no one vouches for failed and a redirect to an app's address ended; Chrome
 // as a script in this process shows a long message read whole and a stop in the middle of a start. With neither app
 // nor Chrome a call says how to get Chrome; an app that connects takes the pages over, told where Filament is reached,
-// and Chrome holds them again once it goes. Where a real Chrome or Edge is on this machine, two tests drive it.
+// and Chrome holds them again once it goes. Where a real Chrome or Edge is on this machine, three tests drive it, and its
+// stop settles once it has ended with every process it started.
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn as nodeSpawn } from "node:child_process";
@@ -29,6 +30,7 @@ import { BROWSER_TOOL } from "../src/app/agent/browser-tool.js";
 import { MediaResult } from "../src/core/media.js";
 import { selfSigned } from "../src/core/x509.js";
 import { startApp } from "./helpers/app.js";
+import { runningWith } from "./helpers/processes.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "helpers", "fake-chrome.mjs");
@@ -475,9 +477,34 @@ describe("the agent's browser in Chrome on this machine", () => {
     assert.deepEqual(order, ["first started", "first ended", "second started"]);
   });
 
+  // (fails before: yes — t-browser-cleanup: a Chrome that never ran gave no exit, and the next start waited out its
+  // deadline for one, then emptied the profile "all the same")
+  test("a Chrome that never ran is none to wait for: the next start goes at once", { timeout: 60_000 }, async () => {
+    // As Node says a start that failed: an error, its exit code set, and no exit after it.
+    const failed = /** @type {any} */ (Object.assign(new EventEmitter(), { stdio: [null, null, null, new PassThrough(), new PassThrough()], stderr: null, exitCode: null, signalCode: null, kill: () => true }));
+    const procs = [failed, scriptedChrome()];
+    /** @type {string[]} */
+    const logged = [];
+    const spawn = () => {
+      const p = procs.shift();
+      if (p === failed)
+        process.nextTick(() => {
+          failed.exitCode = -4058;
+          failed.emit("error", Object.assign(new Error("spawn chrome ENOENT"), { code: "ENOENT" }));
+        });
+      return p;
+    };
+    const chrome = createHeadlessHost({ dataDir: scratch(), find: () => "chrome", log: (_level, line) => void logged.push(line), spawn });
+    after(() => chrome.stop());
+    await assert.rejects(chrome.call("open", { tab: "t1" }), /did not start: Chrome on this machine did not run: spawn chrome ENOENT/);
+    await chrome.call("open", { tab: "t2" });
+    assert.deepEqual(logged.filter((l) => /did not end|had not ended/.test(l)), [], logged.join("\n"));
+  });
+
   // (fails before: yes — t-stop-all: Filament's stop returned while the Chrome it had asked to end still ran, its profile
-  // folder held on Windows)
-  test("a Chrome ended hands its end on, for Filament's stop to wait on: it settles once that Chrome has gone, not as it is asked to", { timeout: 30_000 }, async () => {
+  // folder held on Windows; and t-browser-cleanup: the host's own stop gave nothing to wait on, so whoever stopped it
+  // next removed or started on a profile Chrome still held)
+  test("a Chrome ended hands its end on, for Filament's stop to wait on, and the host's stop settles with it: once that Chrome has gone, not as it is asked to", { timeout: 30_000 }, async () => {
     const proc = scriptedChrome({ holdsOn: true });
     /** @type {Promise<void>[]} */
     const ends = [];
@@ -485,17 +512,19 @@ describe("the agent's browser in Chrome on this machine", () => {
     after(() => chrome.stop());
     await chrome.call("open", { tab: "t1" });
     assert.equal(ends.length, 0, "nothing ended yet");
-    chrome.stop("the desktop app connected: its browser holds the pages");
-    chrome.stop("and again");
+    const stops = [chrome.stop("the desktop app connected: its browser holds the pages"), chrome.stop("and again")];
     assert.deepEqual([proc.kills, ends.length], [["SIGTERM"], 1], "asked to end, its end handed on once");
     let settled = false;
+    let stopped = false;
     void ends[0].then(() => (settled = true));
+    void Promise.all(stops).then(() => (stopped = true));
     await new Promise((r) => setTimeout(r, 100));
-    assert.equal(settled, false, "still running past its ask: its end is not yet carried out");
+    assert.deepEqual({ settled, stopped }, { settled: false, stopped: false }, "still running past its ask: its end is not yet carried out, and neither stop has settled");
     proc.signalCode = "SIGTERM";
     proc.emit("exit", null, "SIGTERM");
     await ends[0];
-    assert.equal(settled, true, "its exit settles it");
+    await Promise.all(stops);
+    assert.deepEqual({ settled, stopped }, { settled: true, stopped: true }, "its exit settles both");
   });
 
   // (fails before: yes — the review of b-headless: clearing emptied only the origins a page reached, and left partitioned
@@ -631,7 +660,8 @@ describe("Filament's every door", () => {
 const REAL = findChrome();
 describe("a real Chrome", () => {
   // (fails before: yes — the review of b-headless: some permissions read as granted, and a redirect to an app's address
-  // was said to no one)
+  // was said to no one.) Its stop is waited for, so nothing of Chrome's holds its profile as the tests' folders go
+  // (fails before: no — t-browser-cleanup: the stop gave nothing to wait on, and the removal waited on Chrome alone)
   test("drives a page: open, snapshot, click, a screenshot, Filament's own address refused, no permission granted, a target=_blank popup a tab of the chat, a redirect to an app's address ended", { skip: REAL ? false : "no Chrome, Chromium or Edge on this machine", timeout: 90_000 }, async () => {
     let ownHits = 0;
     const ownServer = createServer((_q, r) => {
@@ -688,12 +718,14 @@ describe("a real Chrome", () => {
       const redirected = `${out}\n${await browsers.call("c1", { action: "snapshot" })}`;
       assert.ok(redirected.includes("The page tried to go to filament-test-nowhere://open; the browser opens web pages alone."), redirected);
     } finally {
-      chrome.stop();
+      await chrome.stop();
       ownServer.close();
       site.close();
     }
   });
 
+  // Its stop is waited for, so nothing of Chrome's holds its profile as the tests' folders go (fails before: no —
+  // t-browser-cleanup: the stop gave nothing to wait on, and the removal waited on Chrome alone)
   test("a certificate no one vouches for fails the load: Chrome's warning, with its way on, never shows", { skip: REAL ? false : "no Chrome, Chromium or Edge on this machine", timeout: 60_000 }, async () => {
     const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const { pem } = selfSigned({ privateKey, publicKey, name: "Unvouched", dns: ["localhost"], ips: ["127.0.0.1"] });
@@ -710,8 +742,30 @@ describe("a real Chrome", () => {
       const seen = `${went}\n${await browsers.call("c1", { action: "snapshot" })}`;
       assert.doesNotMatch(seen, /Proceed|Advanced|not private|Behind a bad certificate/i, seen);
     } finally {
-      chrome.stop();
+      await chrome.stop();
       site.close();
     }
+  });
+
+  // (fails before: yes — t-browser-cleanup: the stop returned as it asked Chrome alone to end, while Chrome and the
+  // processes it started ran on — on a busy machine for seconds past it, holding its profile —, so the removal of the
+  // tests' folders after them ran out of time)
+  test("a stop settles once Chrome has ended with every process it started: nothing of it runs on, holding its profile", { skip: REAL ? false : "no Chrome, Chromium or Edge on this machine", timeout: 90_000 }, async () => {
+    const dataDir = scratch();
+    const profile = profileOf(dataDir);
+    /** @type {any} */
+    let proc = null;
+    const chrome = createHeadlessHost({ dataDir, spawn: (/** @type {string} */ command, /** @type {string[]} */ args, /** @type {any} */ o) => (proc = nodeSpawn(command, args, o)) });
+    // On Windows, where a process holds the files it opened while it runs: every process of Chrome's — the browser, its
+    // renderers, GPU, utilities and crash handler — carries its profile in its command line.
+    const windows = process.platform === "win32";
+    try {
+      await chrome.call("open", { tab: "t1" });
+      if (windows) assert.ok((await runningWith(profile)).length > 1, "Chrome runs, with processes it started");
+    } finally {
+      await chrome.stop();
+    }
+    assert.ok(proc.exitCode !== null || proc.signalCode !== null, "Chrome had exited as its stop settled");
+    if (windows) assert.deepEqual(await runningWith(profile), [], "none of the processes it started ran on");
   });
 });

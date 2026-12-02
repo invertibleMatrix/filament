@@ -22,6 +22,7 @@ import { homedir } from "node:os";
 import { join, posix, resolve, win32 } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { CDP_EVENTS, CDP_METHODS, PAGE_SIZE, pageSize } from "../../core/browser.js";
+import { killTree } from "../../adapters/tools/kill-tree.js";
 import { ANSWER_MS } from "./host.js";
 
 /** Where the person names the Chrome to run: its whole path. */
@@ -34,6 +35,13 @@ const PROFILE = "headless-chrome";
 export const START_MS = 20_000;
 /** How long a Chrome asked to end (SIGTERM) is given before it is made to (SIGKILL). */
 export const KILL_MS = 3000;
+/**
+ * How long a Chrome ended is waited for to exit, at the most; a start waits as long for the one before it. Windows ends
+ * a process only as it gets to it: beside more busy processes than the machine has cores, Chrome's own end took up to
+ * half a minute past its kill, its profile held all the while. Longer than its tree's end takes (kill-tree.js
+ * `KILL_MS`).
+ */
+const END_MS = 30_000;
 /** How long a search that found no Chrome holds: the next look after it finds one installed meanwhile. */
 export const FIND_AGAIN_MS = 30_000;
 /** A popup that loads no page — a window opened blank — is closed after this. */
@@ -267,37 +275,51 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
     holds.clear();
     if (had) tell({ op: "lost", why: "gone" });
   };
-  /** The Chromes being ended, each once. @type {WeakSet<any>} */
-  const beingEnded = new WeakSet();
+  /** Each Chrome being ended, by its process: its end, which every stop of it waits on. @type {WeakMap<any, Promise<void>>} */
+  const endOf = new WeakMap();
+  /** The ends of Chromes under way, until each is carried out. @type {Set<Promise<void>>} */
+  const ends = new Set();
   /**
-   * A Chrome ended: asked to (SIGTERM), and made to (SIGKILL) where it has not gone in `KILL_MS`. Its end, its exit or
-   * a moment past the SIGKILL, is handed to `ending` (t-stop-all). @param {any} proc
+   * A Chrome ended with every process it started — its renderers, GPU, utilities and crash handler —, on Windows each
+   * ended through Windows' own table (kill-tree.js `killTree`): they would end only after Chrome itself, which a busy
+   * machine puts off by seconds. Elsewhere it is asked to (SIGTERM), and its own go with it. Made to (SIGKILL) where it
+   * has not gone `KILL_MS` after that. → its end, once it is seen to exit (`END_MS` at the most, said where it ran
+   * out), the same for each stop of it; handed to `ending` too (t-stop-all).
+   * @param {any} proc @returns {Promise<void>}
    */
   const endChrome = (proc) => {
-    if (beingEnded.has(proc) || proc.exitCode !== null || proc.signalCode !== null) return;
-    beingEnded.add(proc);
-    const timer = setTimeout(() => {
-      if (proc.exitCode !== null || proc.signalCode !== null) return;
-      try {
-        proc.kill("SIGKILL");
-      } catch {}
-    }, KILL_MS);
-    timer.unref?.();
+    const was = endOf.get(proc);
+    if (was) return was;
+    if (proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let past;
-    const gone = new Promise((seen) => {
-      past = setTimeout(seen, KILL_MS + 2000);
+    const exited = new Promise((seen) => proc.once("exit", () => seen(true)));
+    const killed = killTree(proc, { warn: (what) => log("warn", `browser: Chrome on this machine (${proc.pid}): ${what}; killing it directly`) }).then(() => {
+      timer = setTimeout(() => {
+        if (proc.exitCode !== null || proc.signalCode !== null) return;
+        try {
+          proc.kill("SIGKILL");
+        } catch {}
+      }, KILL_MS);
+      timer.unref?.();
+      return exited;
+    });
+    const over = new Promise((seen) => {
+      past = setTimeout(() => seen(false), END_MS);
       past.unref?.();
-      proc.once("exit", () => {
-        clearTimeout(timer);
-        clearTimeout(past);
-        seen(undefined);
-      });
-    }).then(() => {});
+    });
+    const gone = Promise.race([killed, over]).then((seen) => {
+      clearTimeout(timer);
+      clearTimeout(past);
+      ends.delete(gone);
+      if (!seen) log("warn", `browser: Chrome on this machine (${proc.pid}) had not ended ${END_MS / 1000} s after it was ended; its profile stays held until it does`);
+    });
+    endOf.set(proc, gone);
+    ends.add(gone);
     ending?.(gone);
-    try {
-      proc.kill();
-    } catch {}
+    return gone;
   };
 
   /**
@@ -408,10 +430,10 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
    * @returns {Promise<Browser>}
    */
   async function launch(path, r, before) {
-    // One start at a time, and the Chrome before it gone — a stop asks it to end, and makes it past `KILL_MS` — before
-    // this one takes its profile.
+    // One start at a time, and the Chrome before it gone — a stop ends it with every process it started (`endChrome`)
+    // — before this one takes its profile.
     await before;
-    const went = await Promise.race([ended.then(() => true), new Promise((done) => setTimeout(() => done(false), KILL_MS * 3).unref())]);
+    const went = await Promise.race([Promise.all([ended, ...ends]).then(() => true), new Promise((done) => setTimeout(() => done(false), END_MS).unref())]);
     if (!went) log("warn", "browser: the Chrome before did not end; its profile is emptied all the same");
     if (r.stopped) throw new Error(STOPPED);
     const profile = profileFor(dataDir, path, home);
@@ -457,7 +479,11 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
         }),
     };
     r.b = b;
-    ended = new Promise((resolve) => proc.once("exit", () => resolve(undefined)));
+    ended = new Promise((resolve) => {
+      proc.once("exit", () => resolve(undefined));
+      // One that never ran says so in an error, its exit code set, and no exit follows.
+      proc.once("error", () => proc.exitCode !== null && resolve(undefined));
+    });
     proc.once("exit", (/** @type {number | null} */ code, /** @type {string | null} */ signal) => {
       if (chrome === b) log("warn", `browser: Chrome on this machine ended (${signal || `exit ${code}`})`);
       letGo(b, `Chrome on this machine ended (${signal || `exit ${code}`})`);
@@ -694,8 +720,9 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
 
   /**
    * Chrome stopped — Filament stops, or it holds no page while the desktop app is linked (host.js): what waited on it
-   * fails in `why`'s words, and its tabs go, said (`lost`).
-   * @param {string} [why]
+   * fails in `why`'s words, and its tabs go, said (`lost`). → settled once each Chrome being ended has ended, with every
+   * process it started (`endChrome`): nothing of Chrome's holds its profile then, for a start or a removal next.
+   * @param {string} [why] @returns {Promise<void>}
    */
   function stop(why = "Chrome on this machine was stopped") {
     starting = null;
@@ -709,9 +736,11 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
       }
     }
     const b = chrome;
-    if (!b) return;
-    letGo(b, why);
-    endChrome(b.proc);
+    if (b) {
+      letGo(b, why);
+      endChrome(b.proc);
+    }
+    return Promise.all([...ends]).then(() => {});
   }
 
   return {
