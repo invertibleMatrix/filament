@@ -393,8 +393,10 @@ test("a command's spill files and a background command's log are their owner's a
   const made = [];
   const realStream = fs.createWriteStream;
   const realWrite = fs.writeFileSync;
+  const realWriteOff = fs.promises.writeFile;
   fs.createWriteStream = /** @type {any} */ ((/** @type {any} */ p, /** @type {any} */ o) => (made.push([String(p), o]), realStream(p, o)));
   fs.writeFileSync = /** @type {any} */ ((/** @type {any} */ p, /** @type {any} */ d, /** @type {any} */ o) => (made.push([String(p), o]), realWrite(p, d, o)));
+  fs.promises.writeFile = /** @type {any} */ ((/** @type {any} */ p, /** @type {any} */ d, /** @type {any} */ o) => (made.push([String(p), o]), realWriteOff(p, d, o)));
   syncBuiltinESMExports();
   const owner = { session: "spill-mode", agent: null };
   try {
@@ -408,6 +410,7 @@ test("a command's spill files and a background command's log are their owner's a
   } finally {
     fs.createWriteStream = realStream;
     fs.writeFileSync = realWrite;
+    fs.promises.writeFile = realWriteOff;
     syncBuiltinESMExports();
   }
   const spills = made.filter(([p]) => /filament-bash-[0-9a-z]+-[0-9a-z]+\.log$/.test(p));

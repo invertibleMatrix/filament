@@ -14,10 +14,11 @@
 // capture, what git ignores in the overlay copied in (`promotePatch`). Launching one costs a ref and a folder.
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, copyFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { firstLine, git, repoOf, snapshotTree } from "./snapshot.js";
+import { inFileTurn } from "../tools/file-turn.js";
 import {
   PATCH_RECORDS, SKIP_LFS, TASK_HOME, TASK_REF_PREFIX, batchSnapshot, changedFiles, commonDirOf, copiesOwner, diffTaskWork, fetchLfsAt, forgetTaskWorktree, gitBytes, holdHome, noCopyOf, othersLive, outsideWords,
   takeTaskWorktree,
@@ -228,23 +229,25 @@ export async function copyUp(ws, rel, depth = 0) {
   if (e.size > COPY_UP_MAX) return { kind: "big", size: e.size };
   const b = await gitBytes([...SKIP_LFS, "cat-file", "--filters", `--path=${rel}`, e.sha], { cwd: ws.repo });
   if (b.code !== 0) throw new Error(`git could not read ${rel} (${firstLine(b.err) || `exit ${b.code}`})`);
-  place(abs, b.out, e.mode);
+  await place(abs, b.out, e.mode);
   return { kind: "file", rel };
 }
 /**
  * A file copied up into the overlay — never over one already there: two reads of one file side by side, the second
- * finds the first's. @param {string} abs @param {Buffer} bytes @param {string} mode
+ * finds the first's. Written off the thread in the file's turn (tools/file-turn.js), as the file tools' calls on it go.
+ * @param {string} abs @param {Buffer} bytes @param {string} mode @returns {Promise<void>}
  */
-const place = (abs, bytes, mode) => {
-  mkdirSync(dirname(abs), { recursive: true });
-  try {
-    writeFileSync(abs, bytes, { flag: "wx" });
-  } catch (/** @type {any} */ e) {
-    if (e?.code !== "EEXIST") throw e;
-    return;
-  }
-  if (mode === "100755" && process.platform !== "win32") chmodSync(abs, 0o755);
-};
+const place = (abs, bytes, mode) =>
+  inFileTurn(abs, async () => {
+    await mkdir(dirname(abs), { recursive: true });
+    try {
+      await writeFile(abs, bytes, { flag: "wx" });
+    } catch (/** @type {any} */ e) {
+      if (e?.code !== "EEXIST") throw e;
+      return;
+    }
+    if (mode === "100755" && process.platform !== "win32") await chmod(abs, 0o755);
+  });
 
 /**
  * Many files of `readFrom` copied up at once, for a search: a temporary index of those files alone, checked out into

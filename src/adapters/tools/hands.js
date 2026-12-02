@@ -10,16 +10,12 @@
 // Everything is rooted: a tool call may only touch paths inside `root` (the chat's project folder, or a sub-agent's
 // worktree). Plain fs and child_process.
 import {
-  readFileSync,
-  writeFileSync,
-  mkdirSync,
   readdirSync,
   statSync,
-  existsSync,
   rmSync,
   createWriteStream,
 } from "node:fs";
-import { open, readFile, readdir, stat } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { spawn, execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
@@ -42,6 +38,7 @@ const GREP_MAX_MATCHES = 100;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // read/edit refuse bigger files before loading them: the proxy must not OOM on a model's whim
 
 import { HandError, filamentBelow, keptBelow, keptFolders, resolveInside } from "./fs-fence.js";
+import { busy, inFileTurn } from "./file-turn.js";
 import { globToRegExp } from "../../core/path-glob.js";
 import { keptOut } from "../../core/read-rules.js";
 import { headBytes, tailBytes, headChars } from "../../core/text.js";
@@ -482,14 +479,9 @@ export const sightingKey = (abs) => {
   const one = resolve(abs);
   return process.platform === "win32" ? one.toLowerCase() : one;
 };
-/** @param {string} abs */
-const stampOf = (abs) => {
-  const s = statSync(abs);
-  return { size: s.size, mtimeMs: s.mtimeMs };
-};
 /**
- * `stampOf` without blocking, for a caller that awaits: null where the look failed (`sawFile` then drops the
- * sighting, as a failed `stampOf` does); nothing to look at without a sighting to keep.
+ * A file's size and time as a sighting keeps them, looked at without blocking: null where the look failed (`sawFile`
+ * then drops the sighting); nothing to look at without a sighting to keep.
  * @param {Sightings | null | undefined} seen @param {string} abs
  * @returns {Promise<{ size: number, mtimeMs: number } | null | undefined>}
  */
@@ -501,6 +493,17 @@ const stampNow = async (seen, abs) => {
   } catch {
     return null;
   }
+};
+/**
+ * The size and time a write leaves for its sighting: looked at right after it, in the file's turn, and kept only where
+ * the size is the bytes it wrote — another writer that left the file another length between the write and the look
+ * leaves no sighting (null), so the agent reads it before its next write. One that wrote as many bytes in that moment
+ * is not told apart from the write. `stampNow`'s none without a sighting to keep.
+ * @param {Sightings | null | undefined} seen @param {string} abs @param {Buffer} bytes
+ */
+const stampWritten = async (seen, abs, bytes) => {
+  const s = await stampNow(seen, abs);
+  return s && s.size !== bytes.length ? null : s;
 };
 /** How many of an agent's sightings are looked at side by side (`changedSightings`): the thread pool's four, and a few waiting. */
 const STALE_AT_ONCE = 16;
@@ -522,15 +525,15 @@ const sumOf = (bytes) => {
 };
 /**
  * The agent has the file as it is now; the oldest sighting goes past the limit. `bytes`: what it holds, where the
- * caller has them (a read's, a write's), for a later write to compare. `stamp`: its size and time, where the caller
- * looked already (null where that look failed: the sighting goes).
+ * caller has them (a read's, a write's), for a later write to compare. `stamp`: its size and time, as the caller
+ * looked (null or none where that look failed or was not taken: the sighting goes).
  * @param {Sightings | null | undefined} seen @param {string} abs @param {Buffer | null} [bytes]
  * @param {{ size: number, mtimeMs: number } | null} [stamp]
  */
 const sawFile = (seen, abs, bytes = null, stamp) => {
   if (!seen) return;
   try {
-    sawAs(seen, abs, heldOf(bytes), stamp);
+    sawAs(seen, abs, heldOf(bytes), stamp ?? null);
   } catch {}
 };
 /**
@@ -539,15 +542,15 @@ const sawFile = (seen, abs, bytes = null, stamp) => {
  */
 const heldOf = (bytes) => ({ sum: bytes ? sumOf(bytes) : null, text: bytes && bytes.length <= STALE_TEXT_BYTES ? textOfBytes(bytes) : null });
 /**
- * `sawFile`, from what a sighting keeps of the file's bytes (`heldOf`). May throw where the file cannot be looked at.
+ * `sawFile`, from what a sighting keeps of the file's bytes (`heldOf`).
  * @param {Sightings} seen @param {string} abs @param {{ sum: string | null, text: string | null }} held
- * @param {{ size: number, mtimeMs: number } | null} [stamp]
+ * @param {{ size: number, mtimeMs: number } | null} stamp
  */
 const sawAs = (seen, abs, held, stamp) => {
   const k = sightingKey(abs);
   seen.delete(k);
   if (stamp === null) return;
-  seen.set(k, { ...(stamp || stampOf(abs)), sum: held.sum, abs, ...(held.text != null ? { text: held.text } : {}) });
+  seen.set(k, { ...stamp, sum: held.sum, abs, ...(held.text != null ? { text: held.text } : {}) });
   if (seen.size > SIGHTINGS_LIMIT) seen.delete(/** @type {string} */ (seen.keys().next().value));
   if (held.text != null) keepTexts(seen);
 };
@@ -557,8 +560,11 @@ const sighting = new WeakMap();
  * The agent has the file as it is now, read here (c-news): a coding agent's own read or write, which its tools made, so
  * Filament looks at the file itself, without blocking. One past MAX_FILE_BYTES is seen by its size and time alone; one
  * not there, or no file, is seen not at all. Its size and time are the ones before its bytes were read: a write that
- * lands while they are read moves them, and the next look reads the file again (the review of 11-11). The next look
- * waits for it, so the agent's own edit just before is never taken for someone else's. → whether it kept a sighting.
+ * lands while they are read moves them, and the next look reads the file again (the review of 11-11). One a call of
+ * Filament's has in its turn (file-turn.js `busy`), asked before the look and once its bytes are read, may hold a
+ * write's half: it is seen not at all, as one that could not be looked at, and nothing is told against a half. The
+ * next look waits for it, so the agent's own edit just before is never taken for someone else's. → whether it kept a
+ * sighting.
  * @param {Sightings | null | undefined} seen @param {string} abs @returns {Promise<boolean>}
  */
 export function sightFile(seen, abs) {
@@ -567,12 +573,20 @@ export function sightFile(seen, abs) {
   sighting.set(seen, taking);
   const look = (async () => {
     try {
+      if (busy(abs)) {
+        forgetSighting(seen, abs);
+        return false;
+      }
       const st = await stat(abs);
       if (!st.isFile()) {
         forgetSighting(seen, abs);
         return false;
       }
       const bytes = st.size <= MAX_FILE_BYTES ? await readFile(abs) : null;
+      if (busy(abs)) {
+        forgetSighting(seen, abs);
+        return false;
+      }
       sawFile(seen, abs, bytes, { size: st.size, mtimeMs: st.mtimeMs });
       return true;
     } catch {
@@ -660,6 +674,10 @@ export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE
   const look = async (k) => {
     const had = seen.get(k);
     if (!had?.abs) return null;
+    // A file a call of Filament's has in its turn (file-turn.js `busy`) may hold a write's half: it is passed over this
+    // time, its sighting as it was, and the next look looks again. Asked before the look and again once its bytes are
+    // read, for a write begun meanwhile. The look never waits for the turn.
+    if (busy(had.abs)) return null;
     /** @type {import("node:fs").Stats | null} */
     let st = null;
     try {
@@ -667,7 +685,7 @@ export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE
     } catch (e) {
       if (!isGone(e)) return null;
     }
-    if (!st || !st.isFile()) return { k, had, st, bytes: null, readFailed: null };
+    if (!st || !st.isFile()) return busy(had.abs) ? null : { k, had, st, bytes: null, readFailed: null };
     if (st.size === had.size && st.mtimeMs === had.mtimeMs) return null;
     /** @type {Buffer | null} */
     let bytes = null;
@@ -675,9 +693,9 @@ export async function peekSightings(seen, { limit = STALE_CHECKS, rotate = STALE
       try {
         bytes = await readFile(had.abs);
       } catch (e) {
-        return { k, had, st, bytes: null, readFailed: e };
+        return busy(had.abs) ? null : { k, had, st, bytes: null, readFailed: e };
       }
-    return { k, had, st, bytes, readFailed: null };
+    return busy(had.abs) ? null : { k, had, st, bytes, readFailed: null };
   };
   const looked = await fewAtOnce([...inTurn, ...keys.slice(-limit)], look, STALE_AT_ONCE);
   /** @type {{ abs: string, was: string | null, now: string | null, gone?: boolean, notFile?: boolean }[]} */
@@ -765,7 +783,8 @@ const headOf = async (abs, n) => {
  * A PDF's text, page by page (HarnessV3-Tools TL-D26): `pages` picks them, at most PDF_PAGES_MAX a call; without it,
  * from the first, as many as the result's budget holds, with a note naming the next range. Each page comes under its
  * own line, and its lines are not numbered: a PDF is not text to edit. Its pictures and layout are not read.
- * @param {any} input @param {string} abs @param {number} budget @param {import("node:fs").Stats} st  the read's look at it
+ * @param {any} input @param {string} abs @param {number} budget @param {import("node:fs").Stats} st  the read's look at it,
+ *   in the file's turn: the sighting's size and time, from before its text was taken
  * @param {{ redact?: ((text: string) => string) | null, seen?: Sightings | null, signal?: AbortSignal | null, pdftotext?: string | null }} opts
  * @returns {Promise<string>}
  */
@@ -782,7 +801,7 @@ const readPdf = async (input, abs, budget, st, opts) => {
   } catch (e) {
     throw new HandError(`${path}: pdftotext could not read this PDF — ${/** @type {Error} */ (e).message}`);
   }
-  sawFile(opts.seen, abs, null, await stampNow(opts.seen, abs));
+  sawFile(opts.seen, abs, null, { size: st.size, mtimeMs: st.mtimeMs });
   const total = pages.length;
   const plural = (/** @type {number} */ n) => `${n} page${n === 1 ? "" : "s"}`;
   if (!total) return `[${path} is a PDF with no pages.]`;
@@ -866,27 +885,37 @@ const lfsPointerOf = (bytes) => {
 const opRead = async (input, root, opts = {}) => {
   const budget = contentBudget(opts.maxBytes);
   const abs = resolveInside(root, input.path, { fenced: opts.fenced, reads: opts.reads, theirs: opts.theirs });
-  // Read without holding the event loop: a reply's reads run side by side, and a slow disk's wait is each one's alone
-  // (the Hunter's find of 10-27: read in one go, the batch's reads ran one after another). One look at the file serves
-  // the checks below.
-  /** @type {import("node:fs").Stats | null} */
-  let st = null;
-  try {
-    st = await stat(abs);
-  } catch {}
-  if (!st?.isFile()) throw new HandError(`no such file: ${input.path}`);
-  // A PDF is read through pdftotext at any size (TL-D26): its bytes never load into Filament, only its text.
-  if ((await headOf(abs, 5)) === "%PDF-") return readPdf(input, abs, budget, st, opts);
-  if (st.size > MAX_FILE_BYTES) throw new HandError(tooBigToRead(String(input.path), st.size, opts.shell || SHELL));
-  const bytes = await readFile(abs);
+  // The look at the file and its bytes are taken in its turn (file-turn.js): no write of Filament's begins while they
+  // are read, and none is half made when they are. The sighting's size and time are this look's, from before the bytes
+  // were read, as `sightFile` keeps them: a write by anyone else that lands after the look moves them, and the agent's
+  // next write reads the file again rather than go over what it never saw. A PDF's text is taken outside the turn.
+  const { st, bytes } = await inFileTurn(abs, async () => {
+    // Read without holding the event loop: a reply's reads run side by side, and a slow disk's wait is each one's alone
+    // (the Hunter's find of 10-27: read in one go, the batch's reads ran one after another). One look at the file serves
+    // the checks below.
+    /** @type {import("node:fs").Stats | null} */
+    let st = null;
+    try {
+      st = await stat(abs);
+    } catch {}
+    if (!st?.isFile()) throw new HandError(`no such file: ${input.path}`);
+    // A PDF is read through pdftotext at any size (TL-D26): its bytes never load into Filament, only its text.
+    if ((await headOf(abs, 5)) === "%PDF-") return { st, bytes: null };
+    if (st.size > MAX_FILE_BYTES) throw new HandError(tooBigToRead(String(input.path), st.size, opts.shell || SHELL));
+    return { st, bytes: await readFile(abs) };
+  });
+  if (!bytes) return readPdf(input, abs, budget, st, opts);
+  const stamp = { size: st.size, mtimeMs: st.mtimeMs };
   // A Git LFS pointer in a builder's copy, which holds them where the developer's folder has the files (Phase 0 of the
   // owner's 11-09 plan for big repos): the file is fetched in its place and read, as the developer would read it.
-  const lfs = opts.fetchLfs ? lfsPointerOf(bytes) : null;
-  if (lfs && opts.fetchLfs) {
+  const fetchLfs = opts.fetchLfs;
+  const lfs = fetchLfs ? lfsPointerOf(bytes) : null;
+  if (lfs && fetchLfs) {
     const path = String(input.path);
     if (lfs.size > MAX_FILE_BYTES)
       throw new HandError(`${path} is a Git LFS pointer to a file of ${Math.round(lfs.size / 1048576)} MB, over the read tool's ${MAX_FILE_BYTES / 1048576} MB cap: Filament did not fetch it. To have it in the copy, run git lfs pull --include "${path}" with the bash tool, then take the part you need from it there.`);
-    const got = await opts.fetchLfs(abs);
+    // The fetch checks the pointer is still there and writes the file over it: one step in the file's turn.
+    const got = await inFileTurn(abs, () => fetchLfs(abs));
     if (got.ok) return opRead(input, root, { ...opts, fetchLfs: null });
     if (got.lfs) throw new HandError(`${path} is a Git LFS pointer, and Filament could not fetch the file it stands for (${got.error}). Its pointer reads:\n${bytes.toString("utf8")}`);
   }
@@ -897,13 +926,13 @@ const opRead = async (input, root, opts = {}) => {
     const label = IMAGE_LABELS[type];
     if (bytes.length > IMAGE_MAX_BYTES)
       throw new HandError(`${input.path} is a ${label} image of ${sizeWords(bytes.length)}, past the ${IMAGE_MAX_BYTES / 1048576} MB an image may have. Make a smaller copy (scaled down, or as JPEG) and read that.`);
-    sawFile(opts.seen, abs, bytes, await stampNow(opts.seen, abs));
+    sawFile(opts.seen, abs, bytes, stamp);
     return new MediaResult(`[${input.path}: a ${label} image, ${sizeWords(bytes.length)}.]`, [imageBlock(type, bytes.toString("base64"))]);
   }
   const raw = bytes.toString("utf8");
   if (raw.includes("\0"))
     throw new HandError(`${input.path} looks like a binary file; use bash to inspect it`);
-  sawFile(opts.seen, abs, bytes, await stampNow(opts.seen, abs));
+  sawFile(opts.seen, abs, bytes, stamp);
   // A notebook reads as its cells with their outputs (notebook.js, as Claude Code's Read shows one), numbered as a
   // file's lines are; one whose JSON is not a notebook's reads as the text it is.
   const nb = isNotebookPath(input.path) ? parseNotebook(raw) : null;
@@ -942,34 +971,53 @@ const opRead = async (input, root, opts = {}) => {
  * has not read, written or edited, nor one that changed since — the developer's work, or a command's output. A file
  * whose time or size moved while it holds what the agent saw, its line endings aside, has not changed (Claude Code's
  * guard compares so too): its own copy checked out again for a follow-up rewrites every file of its work.
+ * The guard's look and the write go in the file's turn (file-turn.js): no other call of Filament's changes the file
+ * between them.
  * @param {any} input @param {string} root @param {{ seen?: Sightings | null, fenced?: boolean }} [opts]
  */
 const opWrite = (input, root, opts = {}) => {
   const abs = resolveInside(root, input.path, { fenced: opts.fenced });
-  if (opts.seen && existsSync(abs) && statSync(abs).isFile()) {
-    const had = opts.seen.get(sightingKey(abs));
-    if (!had)
-      throw new HandError(`${input.path} already exists and you have not read it in this session: read it first, then write — or edit the part you mean to change.`);
-    const now = stampOf(abs);
-    const moved = now.size !== had.size || now.mtimeMs !== had.mtimeMs;
-    if (moved && !(had.sum && now.size <= MAX_FILE_BYTES && sumOf(readFileSync(abs)) === had.sum))
-      throw new HandError(`${input.path} changed since you last read it (a command, the developer or another process wrote it): read it again before you overwrite it.`);
-  }
-  mkdirSync(dirname(abs), { recursive: true });
-  const content = String(input.content ?? "");
-  writeFileSync(abs, content, "utf8");
-  sawFile(opts.seen, abs, Buffer.from(content, "utf8"));
-  return `Successfully wrote to ${input.path} (${Buffer.byteLength(content)} bytes)`;
+  return inFileTurn(abs, async () => {
+    if (opts.seen) {
+      /** @type {import("node:fs").Stats | null} */
+      let st = null;
+      try {
+        st = await stat(abs);
+      } catch {}
+      if (st?.isFile()) {
+        const had = opts.seen.get(sightingKey(abs));
+        if (!had)
+          throw new HandError(`${input.path} already exists and you have not read it in this session: read it first, then write — or edit the part you mean to change.`);
+        const moved = st.size !== had.size || st.mtimeMs !== had.mtimeMs;
+        if (moved && !(had.sum && st.size <= MAX_FILE_BYTES && sumOf(await readFile(abs)) === had.sum))
+          throw new HandError(`${input.path} changed since you last read it (a command, the developer or another process wrote it): read it again before you overwrite it.`);
+      }
+    }
+    await mkdir(dirname(abs), { recursive: true });
+    const content = String(input.content ?? "");
+    await writeFile(abs, content, "utf8");
+    const bytes = Buffer.from(content, "utf8");
+    sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
+    return `Successfully wrote to ${input.path} (${Buffer.byteLength(content)} bytes)`;
+  });
 };
 
 const opEdit = (input, root, opts = {}) => {
   const abs = resolveInside(root, input.path, { fenced: opts.fenced });
-  // Read, changed and written in one go, never handing the event loop on: agents side by side (sub-agents, other
-  // chats) editing one file each see the other's edit whole. One look serves both checks.
+  // Read, changed and written in the file's turn (file-turn.js): agents side by side (sub-agents, other chats) editing
+  // one file each see the other's edit whole.
+  return inFileTurn(abs, () => editFile(input, abs, opts));
+};
+/**
+ * An edit's read, change and write of the file at `abs`, in its turn.
+ * @param {any} input @param {string} abs @param {{ seen?: Sightings | null }} opts
+ */
+const editFile = async (input, abs, opts) => {
+  // One look serves both checks.
   /** @type {import("node:fs").Stats | null} */
   let st = null;
   try {
-    st = statSync(abs);
+    st = await stat(abs);
   } catch {}
   if (!st?.isFile()) throw new HandError(`no such file: ${input.path}`);
   if (st.size > MAX_FILE_BYTES)
@@ -977,13 +1025,14 @@ const opEdit = (input, root, opts = {}) => {
       `${input.path} is too large to edit in one call (${Math.round(st.size / 1048576)} MB)`,
     );
   const { edits, words } = shimEdits(input.edits);
-  const raw = editableText(readFileSync(abs), input.path);
+  const raw = editableText(await readFile(abs), input.path);
   // A notebook is edited within its cells' sources, as read shows them, and written back as the notebook it was.
   if (isNotebookPath(input.path) && parseNotebook(raw)) {
     const got = editNotebook(raw, edits, { path: String(input.path), old: words.old, all: words.all }, withoutReadPrefix);
     if ("error" in got) throw new HandError(got.error);
-    writeFileSync(abs, got.text, "utf8");
-    sawFile(opts.seen, abs, Buffer.from(got.text, "utf8"));
+    await writeFile(abs, got.text, "utf8");
+    const bytes = Buffer.from(got.text, "utf8");
+    sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
     return `Successfully replaced ${got.replaced} block${got.replaced === 1 ? "" : "s"} in ${input.path} (cell${got.cells.length === 1 ? "" : "s"} ${got.cells.join(", ")})`;
   }
   const [bom, body] = splitBom(raw);
@@ -1101,8 +1150,9 @@ const opEdit = (input, root, opts = {}) => {
       out = lines.join("\n");
     }
   }
-  writeFileSync(abs, bom + out, "utf8");
-  sawFile(opts.seen, abs, Buffer.from(bom + out, "utf8"));
+  await writeFile(abs, bom + out, "utf8");
+  const bytes = Buffer.from(bom + out, "utf8");
+  sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
   return `Successfully replaced ${replaced} block${replaced === 1 ? "" : "s"} in ${input.path}`;
 };
 
@@ -1449,7 +1499,7 @@ const runCommand = (shell, input, root, opts = {}) =>
     proc.stdout?.on("data", onData);
     proc.stderr?.on("data", onData);
     /** @param {number | null} code @param {"timeout" | "stopped" | null} ended  why it ended before exiting on its own */
-    const finish = (code, ended) => {
+    const finish = async (code, ended) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
@@ -1469,11 +1519,11 @@ const runCommand = (shell, input, root, opts = {}) =>
       const tail = tailLinesWithin(opts.redact ? opts.redact(whole) : whole, budget);
       if (opts.bare) return resolveP({ exit: ended === null && typeof code === "number" ? code : null, output: tail.text, stopped: ended === "stopped" });
       // The line cap can cut before the byte budget does, so the stream never spilled: the whole output is still in
-      // hand (it fit the budget), and goes to the file the notice names.
+      // hand (it fit the budget), and goes to the file the notice names, written off the thread as the stream's is.
       if (!spilled && tail.kept < tail.lines && total <= MAX_BYTES) {
         try {
           const p = spillPath();
-          writeFileSync(p, whole, { mode: SPILL_MODE });
+          await writeFile(p, whole, { mode: SPILL_MODE });
           spilled = p;
         } catch {}
       }

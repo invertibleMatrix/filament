@@ -8,6 +8,7 @@ import { dirname, parse } from "node:path";
 import { spawn } from "node:child_process";
 import { SHELL, cmdLine, startCommand, terminalSpawn, withEnv } from "./shell.js";
 import { runHand, safeEnv } from "./hands.js";
+import { inFileTurn } from "./file-turn.js";
 import { killTree } from "./kill-tree.js";
 
 export class LocalHands {
@@ -21,7 +22,8 @@ export class LocalHands {
     if (!path) throw Object.assign(new Error("path is required"), { code: -32602 });
     let text;
     try {
-      text = await readFile(path, "utf8");
+      // In the file's turn (file-turn.js): never a write of Filament's half made.
+      text = await inFileTurn(path, () => readFile(path, "utf8"));
     } catch (/** @type {any} */ e) {
       throw Object.assign(new Error(`cannot read ${path}: ${e.code || e.message}`), { code: -32002 });
     }
@@ -42,8 +44,11 @@ export class LocalHands {
   async writeTextFile({ path, content }) {
     if (!path) throw Object.assign(new Error("path is required"), { code: -32602 });
     try {
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(path, String(content ?? ""), "utf8");
+      // In the file's turn (file-turn.js), as the hands' write and edit of it go.
+      await inFileTurn(path, async () => {
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, String(content ?? ""), "utf8");
+      });
     } catch (/** @type {any} */ e) {
       throw Object.assign(new Error(`cannot write ${path}: ${e.code || e.message}`), { code: -32000 });
     }
