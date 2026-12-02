@@ -1240,7 +1240,10 @@ describe("filament service, on a Mac host with launchd", () => {
     );
     const words = await m.run(["service", "status"]);
     assert.equal(words.code, EXIT.ok, words.err);
-    assert.match(words.out, /^Filament's service: active, enabled\n {2}agent {4}: .+, in gui\/501\n {2}runs {5}: .+\n {2}filament : 9\.9\.9 answers at http:\/\/127\.0\.0\.1:\d+\n {2}at boot {2}: no — it starts as .+ logs in \(filament service install says the sudo line for its LaunchDaemon\)\nIts log's last lines \(.*server\.log\):\n {2}\[service\] /);
+    // The runner notes Filament's start as its process spawns, and Filament's own first line goes to the same log from
+    // that process: on a busy machine either lands first.
+    // (fails before: yes — a covering run under load read Filament's own line first, where the runner's was expected)
+    assert.match(words.out, /^Filament's service: active, enabled\n {2}agent {4}: .+, in gui\/501\n {2}runs {5}: .+\n {2}filament : 9\.9\.9 answers at http:\/\/127\.0\.0\.1:\d+\n {2}at boot {2}: no — it starts as .+ logs in \(filament service install says the sudo line for its LaunchDaemon\)\nIts log's last lines \(.*server\.log\):\n(?: {2}.*\n)*? {2}\[service\] \S+ Filament started \(process \d+\)/);
     m.set({ disabled: true });
     assert.equal(JSON.parse((await m.run(["service", "status", "--json"])).out).enabled, "disabled");
     m.set({ disabled: false });
