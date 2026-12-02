@@ -15,6 +15,7 @@ import { firstLine, git, gitAbove, gitWithoutHooks, refNameOf, refusedWords, sna
 import { NO_LOCKS, noPlace, parsePorcelainV2, placeInfo } from "./inspect.js";
 import { blobsNow } from "./carry.js";
 import { TASK_HOME } from "./worktree.js";
+import { CHECKOUT_RESET, addThenCheckout, worktreeRecords } from "./worktree-records.js";
 
 /** What the sheet names of what git ignores in a place, at most; the rest are counted. */
 const GOES_MAX = 6;
@@ -104,7 +105,7 @@ export async function worktreesOf(folder) {
   if (dir.error) return none(dir.error);
   if (dir.code !== 0 || !dir.out) return none(gitAbove(folder) ? refusedWords(dir) : "not in a git repository");
   const common = dir.out.split(/\r?\n/)[0];
-  const list = await git(["worktree", "list", "--porcelain", "-z"], { cwd: folder });
+  const list = await worktreeRecords(folder, { alone: false }, () => git(["worktree", "list", "--porcelain", "-z"], { cwd: folder }));
   if (list.code !== 0) return none(firstLine(list.err || list.error || `git worktree list exited ${list.code}`));
   const all = parseWorktrees(list.out);
   const main = all[0] && !all[0].bare ? all[0].path : null;
@@ -293,7 +294,7 @@ export async function removeWorktree(at, path) {
     if (HELD.has(e.code)) return { ok: false, error: `a program is using it (${e.code}): close what works there, then remove it again` };
     return { ok: false, error: `its folder could not be moved aside: ${firstLine(e.message)}` };
   }
-  const r = await git(["worktree", "remove", path], { cwd: at });
+  const r = await worktreeRecords(at, { alone: true }, () => git(["worktree", "remove", path], { cwd: at }));
   if (r.code !== 0) {
     let stays = "";
     try {
@@ -327,8 +328,20 @@ export async function removeWorktree(at, path) {
 export async function putBack(at, { path, branch, head, make = false, from = null }) {
   if (existsSync(path)) return { ok: false, error: `something is at ${path} again` };
   const where = branch ? (make ? ["-b", branch, path, head] : [path, branch]) : ["--detach", path, head];
-  const r = await gitWithoutHooks(["worktree", "add", ...where], { cwd: at, timeoutMs: CHECKOUT_MS });
-  if (r.code !== 0) return { ok: false, error: firstLine(r.err || r.out || r.error || `git worktree add exited ${r.code}`) };
+  const made = await addThenCheckout(
+    at,
+    path,
+    () => gitWithoutHooks(["worktree", "add", "--no-checkout", ...where], { cwd: at, timeoutMs: CHECKOUT_MS }),
+    () => gitWithoutHooks([...CHECKOUT_RESET], { cwd: path, timeoutMs: CHECKOUT_MS }),
+  );
+  const r = made.r;
+  if (r.code !== 0) {
+    const said = firstLine(r.err || r.out || r.error || `git ${made.step === "add" ? "worktree add" : "reset"} exited ${r.code}`);
+    if (made.step === "add" || !make || !branch) return { ok: false, error: made.step === "add" ? said : `its checkout failed: ${said}` };
+    // The branch this call made goes with the folder its checkout could not fill: nothing half made.
+    const dropped = await gitWithoutHooks(["branch", "-D", branch], { cwd: at });
+    return { ok: false, error: `its checkout failed: ${said}${dropped.code === 0 ? "" : `; the branch ${branch} it made stays (${firstLine(dropped.err || dropped.error)})`}` };
+  }
   if (from) {
     const record = recordAt(path);
     try {
@@ -576,10 +589,17 @@ export async function makeWorktree(folder, name, { refuse = () => null, orFree =
   if (plan.lacks) return { ok: false, error: lacksWords(plan.lacks), cannot: "lacks" };
   const branch = await gitWithoutHooks(["branch", name, plan.commit], { cwd: plan.main });
   if (branch.code !== 0) return { ok: false, error: `git did not make the branch ${name}: ${firstLine(branch.err || branch.out || branch.error)}` };
-  const add = await gitWithoutHooks(["worktree", "add", plan.folder, name], { cwd: plan.main, timeoutMs: CHECKOUT_MS });
+  const { main, folder: dest } = plan;
+  const made = await addThenCheckout(
+    main,
+    dest,
+    () => gitWithoutHooks(["worktree", "add", "--no-checkout", dest, name], { cwd: main, timeoutMs: CHECKOUT_MS }),
+    () => gitWithoutHooks([...CHECKOUT_RESET], { cwd: dest, timeoutMs: CHECKOUT_MS }),
+  );
+  const add = made.r;
   if (add.code !== 0) {
     // Its time ran out or it was stopped: that, before what git had said up to then.
-    const said = firstLine(add.error || add.err || add.out || `git worktree add exited ${add.code}`);
+    const said = firstLine(add.error || add.err || add.out || `git ${made.step === "add" ? "worktree add" : "reset"} exited ${add.code}`);
     const dropped = await gitWithoutHooks(["branch", "-D", name], { cwd: plan.main });
     const stays = dropped.code === 0 ? "" : `; the branch ${name} it made stays (${firstLine(dropped.err || dropped.error)})`;
     return { ok: false, error: `git did not make the worktree: ${said}${stays}` };
@@ -748,7 +768,7 @@ export async function removeFork(at, f, { using = () => null } = {}) {
     const kept = f.head && f.head !== f.commit ? ref : null;
     const failed = kept && f.head ? await keepCommits(f.head) : null;
     if (failed) return { ok: false, error: failed };
-    const r = await git(["worktree", "remove", f.path], { cwd: at });
+    const r = await worktreeRecords(at, { alone: true }, () => git(["worktree", "remove", f.path], { cwd: at }));
     return r.code === 0 ? { ok: true, kept, left: null, ignored: null } : { ok: false, error: `git kept its record of the worktree: ${firstLine(r.err || r.out || r.error)}` };
   }
   const snap = await snapshotTree(f.path, { name: `fork-${f.chain}-kept`, ref, message: `Filament: fork ${f.chain}'s folder, kept as its chat was deleted` });

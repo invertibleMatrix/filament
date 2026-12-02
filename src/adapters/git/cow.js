@@ -18,6 +18,7 @@ import { fewAtOnce } from "../../core/at-once.js";
 import { firstLine, git, plainIndex, snapshotTree } from "./snapshot.js";
 import { repoPath } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
+import { worktreeRecords } from "./worktree-records.js";
 
 /** Where a repository's home of copies keeps whether its drive clones: a name its copies' list leaves out. */
 export const COW_FILE = ".cow.json";
@@ -359,7 +360,7 @@ export async function makeClone(repo, dest, commit, { index = null, skip = new S
     }
     const before = Math.floor(statSync(kept).mtimeMs / 1000);
     const quiet = ["-c", `core.hooksPath=${join(dirname(dest), ".no-hooks")}`];
-    const wt = await git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: GIT_MS, signal });
+    const wt = await worktreeRecords(repo, { alone: false }, () => git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: GIT_MS, signal }));
     if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
     const record = recordOf(dest);
     if (!record) return { ok: false, error: "git made the clone's worktree with no record of it" };

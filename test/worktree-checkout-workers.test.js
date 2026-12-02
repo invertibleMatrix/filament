@@ -12,6 +12,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { openCheckTree, openTaskWorktree, releaseTaskWorktree, resetLane, reviveTaskWorktree } from "../src/adapters/git/worktree.js";
 import { git as gitRun } from "../src/adapters/git/snapshot.js";
+import { CHECKOUT_RESET } from "../src/adapters/git/worktree-records.js";
 
 /** @type {string[]} */
 const made = [];
@@ -82,17 +83,20 @@ test("a copy's checkout, its reset at a next question and a lane's reset run par
     assert.deepEqual(await resetLane(c.wt, o.wt.base), { ok: true });
     await releaseTaskWorktree(c.wt, "free");
   });
-  // Filament's own calls, each led by its fsmonitor off (OWN_CONFIG): git worktree add starts a git of its own, its
-  // `-c` given it through the environment.
+  // Filament's own calls, each led by its fsmonitor off (OWN_CONFIG). A copy is made in two steps (worktree-records.js
+  // `addThenCheckout`, x94): git's add with no checkout, in the line of the repository's worktree records, then its
+  // checkout outside it, a `reset --hard` in its folder that holds the checkout's config.
   const own = argvs.filter((a) => a[0] === "-c" && a[1] === "core.fsmonitor=false");
-  const adds = own.filter((a) => holds(a, ["worktree", "add"]));
+  const adds = own.filter((a) => holds(a, ["worktree", "add", "--no-checkout"]));
+  const checkouts = own.filter((a) => holds(a, [...CHECKOUT_RESET]));
   const resets = own.filter((a) => holds(a, ["checkout", "--force", "--detach"]));
-  const lanes = own.filter((a) => holds(a, ["reset", "--hard"]));
-  assert.equal(adds.length, 2, "the builder's copy and the check's were checked out");
+  const lanes = own.filter((a) => holds(a, ["reset", "--hard", "--quiet"]));
+  assert.equal(adds.length, 2, "the builder's copy and the check's were made");
+  assert.equal(checkouts.length, 2, "and each was checked out");
   assert.equal(resets.length, 1, "the builder's own copy was reset at its next question");
   assert.equal(lanes.length, 1, "the lane went back once");
-  for (const a of [...adds, ...resets, ...lanes]) assert.ok(holds(a, WORKERS), `parallel checkout: ${a.join(" ")}`);
-  const [builder, check] = adds;
+  for (const a of [...checkouts, ...resets, ...lanes]) assert.ok(holds(a, WORKERS), `parallel checkout: ${a.join(" ")}`);
+  const [builder, check] = checkouts;
   assert.ok(holds(builder, SKIP_LFS) && holds(resets[0], SKIP_LFS), "a builder's copy skips LFS's smudge");
   assert.ok(!holds(check, SKIP_LFS) && !holds(lanes[0], SKIP_LFS), "a check's copy and a lane smudge as the repository says");
 });

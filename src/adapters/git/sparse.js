@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { lstat, open, readdir, readFile } from "node:fs/promises";
 import { isAbsolute, join, posix, relative, resolve } from "node:path";
 import { firstLine, git, plainIndex } from "./snapshot.js";
+import { worktreeRecords } from "./worktree-records.js";
 
 /**
  * What every git call that reads or applies a copy's cone is given: sparse checkout on, in cone mode, a full index in
@@ -255,7 +256,7 @@ export function writeCone(record, cone) {
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
 export async function checkoutSparse(repo, dest, commit, cone, { config = [], signal = null } = {}) {
-  const wt = await git([...config, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: CHECKOUT_MS, signal });
+  const wt = await worktreeRecords(repo, { alone: false }, () => git([...config, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: CHECKOUT_MS, signal }));
   if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
   const record = recordOf(dest);
   if (!record) return { ok: false, error: "git made no record of the copy" };

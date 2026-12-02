@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { presentOf, skippedPaths, WHOLE_INDEX } from "./sparse.js";
+import { CHECKOUT_RESET, addThenCheckout, worktreeRecords } from "./worktree-records.js";
 
 export const SNAPSHOT_REF_PREFIX = "refs/filament/snapshots/";
 const GIT_TIMEOUT_MS = 60_000;
@@ -837,8 +838,14 @@ export async function addWorktree(folder, { ref, dest = null, suffix = "" }) {
   const path = dest ? resolve(dest) : join(dirname(repo), `${basename(repo)}-fork-${refNameOf(suffix || rv.out.slice(0, 8)).replace(/\//g, "-")}`);
   if (existsSync(path)) return { ok: false, error: `the worktree folder exists already (${path})` };
   await dropStaleRecordOf(repo, path);
-  const wt = await gitWithoutHooks(["worktree", "add", "--detach", path, rv.out], { cwd: repo, timeoutMs: 5 * 60_000 });
-  if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
+  const made = await addThenCheckout(
+    repo,
+    path,
+    () => gitWithoutHooks(["worktree", "add", "--no-checkout", "--detach", path, rv.out], { cwd: repo, timeoutMs: 5 * 60_000 }),
+    () => gitWithoutHooks([...CHECKOUT_RESET], { cwd: path, timeoutMs: 5 * 60_000 }),
+  );
+  const wt = made.r;
+  if (wt.code !== 0) return { ok: false, error: `${made.step === "add" ? "git worktree add" : "its checkout"} failed: ${firstLine(wt.err || wt.out || wt.error)}` };
   return { ok: true, path, repo, commit: rv.out };
 }
 
@@ -846,7 +853,8 @@ export async function addWorktree(folder, { ref, dest = null, suffix = "" }) {
  * git's record of a worktree at `path` whose folder is gone goes — that one record alone, as `git worktree prune` would
  * take it, and only where git keeps no lock on it (a worktree on a drive not mounted, locked by its owner, stays).
  * Nothing else of the repository's records is read for more than its name. A record's `gitdir` is read against the
- * record's own folder: git writes it relative where `worktree.useRelativePaths` is on.
+ * record's own folder: git writes it relative where `worktree.useRelativePaths` is on. The drop runs alone in the
+ * repository's line (worktree-records.js), each record looked at again in its turn.
  * @param {string} repo @param {string} path
  */
 async function dropStaleRecordOf(repo, path) {
@@ -856,6 +864,13 @@ async function dropStaleRecordOf(repo, path) {
   const records = join(resolve(repo, r.out.split(/\r?\n/)[0]), "worktrees");
   const want = resolve(path, ".git");
   const same = (/** @type {string} */ a) => (process.platform === "win32" ? a.toLowerCase() === want.toLowerCase() : a === want);
+  const stale = (/** @type {string} */ record) => {
+    try {
+      return same(resolve(record, readFileSync(join(record, "gitdir"), "utf8").trim())) && !existsSync(join(record, "locked"));
+    } catch {
+      return false;
+    }
+  };
   /** @type {string[]} */
   let names = [];
   try {
@@ -863,11 +878,10 @@ async function dropStaleRecordOf(repo, path) {
   } catch {
     return;
   }
-  for (const n of names) {
-    const record = join(records, n);
-    try {
-      if (!same(resolve(record, readFileSync(join(record, "gitdir"), "utf8").trim())) || existsSync(join(record, "locked"))) continue;
-      await rm(record, { recursive: true, force: true });
-    } catch {}
-  }
+  const found = names.map((n) => join(records, n)).filter(stale);
+  if (!found.length) return;
+  await worktreeRecords(repo, { alone: true }, async () => {
+    if (existsSync(path)) return;
+    for (const record of found) if (stale(record)) await rm(record, { recursive: true, force: true }).catch(() => {});
+  });
 }

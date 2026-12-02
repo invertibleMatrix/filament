@@ -28,6 +28,7 @@ import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, repoOf, snapshot
 import { SPARSE_CONFIG, bigRepo, checkoutSparse, coneOf, coneTooWide, narrowest, readCone, repoPath, typesIn, widenCone, writeCone } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
+import { CHECKOUT_RESET, addThenCheckout, worktreeRecords } from "./worktree-records.js";
 
 export const TASK_REF_PREFIX = "refs/filament/subagents/";
 /** The worktrees' home inside the repository's (common) git folder: the places list leaves them out (GWC-42). */
@@ -180,9 +181,15 @@ async function recordOf(repo, dest) {
   return null;
 }
 /** Git's record of a copy goes, as `git worktree prune` takes one whose folder is gone. @param {string | null} record */
-const dropRecord = (record) => {
+const rmRecord = (record) => {
   if (record) rmSync(record, { recursive: true, force: true });
 };
+/**
+ * `rmRecord`, alone in the line of the repository's worktree records (worktree-records.js): no git of Filament's that
+ * lists the repository's worktrees reads the record as it goes.
+ * @param {string} repo @param {string | null} record
+ */
+const dropRecord = (repo, record) => (record ? worktreeRecords(repo, { alone: true }, async () => rmRecord(record)) : Promise.resolve());
 /**
  * A copy git did not finish making — a stop, or a crash, cut its checkout — goes whole: its folder (its dependency
  * links are made only after the checkout) and git's record of it, whose `locked` mark git leaves while it makes one
@@ -194,7 +201,7 @@ export async function forgetTaskWorktree(repo, dest) {
   try {
     await rm(dest, { recursive: true, force: true });
   } catch {}
-  if (!existsSync(dest)) dropRecord(record);
+  if (!existsSync(dest)) await dropRecord(repo, record);
 }
 /** @param {string} p */
 const isDir = (p) => {
@@ -279,10 +286,10 @@ async function checkout(repo, dest, commit, signal = null, cone = null, lfs = "w
   try {
     await untilStopped(before, signal);
     if (signal?.aborted) return { ok: false, error: STOPPED_MAKING };
-    dropRecord(await recordOf(repo, dest));
+    await dropRecord(repo, await recordOf(repo, dest));
     const quiet = ["-c", `core.hooksPath=${join(home, ".no-hooks")}`];
     mkdirSync(home, { recursive: true });
-    const began = now();
+    let began = now();
     const how = checkoutFor(lfs);
     if (cone) {
       const made = await checkoutSparse(repo, dest, commit, cone, { config: [...quiet, ...how.args], signal });
@@ -291,18 +298,23 @@ async function checkout(repo, dest, commit, signal = null, cone = null, lfs = "w
       if (signal?.aborted) return { ok: false, error: STOPPED_MAKING };
       return made.ok ? { ok: true, ms } : made;
     }
-    const wt = await git([...quiet, ...how.args, "worktree", "add", "--detach", dest, commit], {
-      cwd: repo,
-      env: how.env,
-      timeoutMs: CHECKOUT_MS,
-      signal,
-    });
+    // Its own time starts as git does: a wait in the line of the repository's worktree records is no part of it.
+    const made = await addThenCheckout(
+      repo,
+      dest,
+      () => {
+        began = now();
+        return git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: CHECKOUT_MS, signal });
+      },
+      () => git([...quiet, ...how.args, ...CHECKOUT_RESET], { cwd: dest, env: how.env, timeoutMs: CHECKOUT_MS, signal }),
+    );
     const ms = now() - began;
     if (signal?.aborted) {
       await forgetTaskWorktree(repo, dest);
       return { ok: false, error: STOPPED_MAKING };
     }
-    if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
+    const wt = made.r;
+    if (wt.code !== 0) return { ok: false, error: `${made.step === "add" ? "git worktree add" : "its checkout"} failed: ${firstLine(wt.err || wt.out || wt.error)}` };
     keepCheckout(home, ms);
     return { ok: true, ms };
   } finally {
@@ -399,7 +411,7 @@ async function mainCheckoutOf(repo) {
   } catch {
     return null;
   }
-  const list = await git(["worktree", "list", "--porcelain"], { cwd: repo });
+  const list = await worktreeRecords(repo, { alone: false }, () => git(["worktree", "list", "--porcelain"], { cwd: repo }));
   const first = list.code === 0 ? String(list.out || "").split(/\r?\n\r?\n/)[0] : "";
   const path = /^worktree (.+)$/m.exec(first)?.[1];
   if (!path || /^bare$/m.test(first)) return null;
@@ -724,7 +736,7 @@ async function dropCopy(repo, dest, links) {
   } catch (/** @type {any} */ e) {
     return { ok: false, error: `the worktree folder could not be removed (${firstLine(e?.message)})` };
   }
-  dropRecord(record);
+  await dropRecord(repo, record);
   return { ok: true };
 }
 
@@ -797,7 +809,8 @@ async function trim(repo, home, keep) {
  * Git's records of copies in `home` whose folder is gone — removed by hand, or by a crash between two steps — go, as
  * `git worktree prune` would take them: only Filament's, none being made (`locked`) or moved (its old place claimed),
  * none another living Filament holds. The developer's own worktrees' records are never touched. Each `gitdir` read
- * against its record's folder, as `recordOf` reads it.
+ * against its record's folder, as `recordOf` reads it. Its caller runs it alone in the line of the repository's
+ * worktree records (worktree-records.js).
  * @param {string} home
  */
 function dropStaleRecords(home) {
@@ -820,7 +833,7 @@ function dropStaleRecords(home) {
     const dest = dirname(resolve(record, named));
     if (!sameFolder(dirname(dest), home) || existsSync(dest) || claimed(dest) || existsSync(join(record, "locked"))) continue;
     if (othersLive(home, metaAt(record)?.owner)) continue;
-    dropRecord(record);
+    rmRecord(record);
   }
 }
 
@@ -848,7 +861,7 @@ async function reconcile(repo, home, keep) {
       !(others && !c.meta && changedLately(c.dest, now)),
   );
   for (const c of mine) claim(c.dest);
-  dropStaleRecords(home);
+  await worktreeRecords(repo, { alone: true }, async () => dropStaleRecords(home));
   let gone = 0;
   for (const c of mine) {
     try {
@@ -978,7 +991,7 @@ export async function takeTaskWorktree(folder, { id, commit: asked, base, allowe
       claim(c.dest);
       // Its links named under the place it leaves: they go before it moves.
       unlinkAll(meta.links);
-      const mv = await git(["worktree", "move", c.dest, dest], { cwd: repo, timeoutMs: 5 * 60_000, signal }).finally(() => unclaim(c.dest));
+      const mv = await worktreeRecords(repo, { alone: true }, () => git(["worktree", "move", c.dest, dest], { cwd: repo, timeoutMs: 5 * 60_000, signal })).finally(() => unclaim(c.dest));
       if (mv.code !== 0) {
         writeMeta(c.dest, { ...meta, links: [] });
         continue;
@@ -1910,7 +1923,7 @@ export async function letGoCopy(repo, name, { keep = () => new Set(), at, homes 
       return { ok: false, error: HELD.has(e?.code) ? `a program is using it (${e.code})` : `its folder could not be moved aside: ${firstLine(e?.message)}` };
     }
     unlinkAll(meta.links.map((l) => join(aside, relative(dest, l))));
-    dropRecord(record);
+    await dropRecord(repo, record);
     try {
       // The promise form: electron's Node, the desktop app's, stops at a read-only file in the sync one (HarnessV3-Native NA1).
       await rm(aside, { recursive: true, force: true });
