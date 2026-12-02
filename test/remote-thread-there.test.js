@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { gate, removeDirs, until } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { AGENT_TAKES, agentBodyRefusal, leadRefusal, modesRun } from "../src/http/admin/remote.js";
 import { briefBlock } from "../src/core/threads.js";
@@ -204,14 +204,21 @@ describe("a thread from another machine, on the machine it runs on", () => {
   const fromLead = (id, body) => agents(`${S(id)}/letters`, { method: "POST", body });
   /** The thread's agent writes, as its envelope tool does. @param {string} id @param {Record<string, unknown>} input */
   const writes = (id, input) => /** @type {any} */ (there.app).letters.send(id, input);
+  /** A message that says HOLD ON waits in the model: `reached` opens as it arrives there, and it is answered once `go` opens. */
+  let hold = { reached: gate(), go: gate() };
   before(async () => {
     mkdirSync(project, { recursive: true });
-    // The model behind their chats: a message that says RUN RM has it remove a folder; anything else is answered in words.
-    up = await fakeUpstream((call) => {
+    // The model behind their chats: a message that says RUN RM has it remove a folder, one that says HOLD ON waits for
+    // the test (`hold`); anything else is answered in words.
+    up = await fakeUpstream(async (call) => {
       if (call.kind !== "anthropic") return undefined;
       const last = call.body.messages.at(-1);
       const blocks = Array.isArray(last?.content) ? last.content : [];
       const said = typeof last?.content === "string" ? last.content : blocks.map((/** @type {any} */ b) => b?.text ?? "").join("");
+      if (/HOLD ON/.test(said)) {
+        hold.reached.open();
+        await hold.go.promise;
+      }
       if (/RUN RM/.test(said) && !blocks.some((/** @type {any} */ b) => b?.type === "tool_result"))
         return anthropicReply("", { model: "m-1", stop: "tool_use", blocks: [{ type: "tool_use", id: "rm1", name: "bash", input: { command: "rm -rf build" } }] });
       return anthropicReply("HELLO FROM THE THREAD", { model: "m-1" });
@@ -465,6 +472,66 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await refused(await there.api(`${S(id)}/letters`, { method: "POST", body: letter }), 403, /come from that chat's machine's agents, and nobody else$/);
     await refused(await there.api(`${S(id)}/letters?after=0`), 403, /go to that chat's machine's agents, and nobody else$/);
     await refused(await two.ask(`${S(id)}/letters`, { method: "POST", headers: JSON_TYPE, body: JSON.stringify(letter) }), 403, /and nobody else$/);
+  });
+
+  // (fails before: yes — their device archived nothing here, and live-state said nothing of an archive)
+  test("their thread archived from their machine: its running turn stopped, its copy held no more, its letters still read; brought back, it says whether its copy is still its own", async () => {
+    const copies = /** @type {any} */ (there.app).remoteCopies;
+    const sessions = /** @type {any} */ (there.app).sessions;
+    const taken = copies.take(deviceId, "archived-widgets");
+    assert.ok(taken.ok, taken.why);
+    const id = await start({ cwd: taken.copy.folder, lead: { ...LEAD, notify: false } });
+    assert.equal(metaOf(id, ["copy"]).copy, taken.copy.id, "started in their copy");
+    /** Their machine's archive of it, or its bringing back. @param {unknown} body */
+    const archive = async (body) => {
+      const r = await agents(`${S(id)}/archive`, { method: "POST", body });
+      const j = await r.json();
+      assert.equal(r.status, 200, JSON.stringify(j));
+      return j;
+    };
+    const archived = async () => (await (await agents(`${S(id)}/live-state`)).json()).archived;
+    /** The idle copy a newer launch of its project would take. */
+    const idle = () => copies.idle(deviceId, taken.copy.project)?.id ?? null;
+    // Its brief runs, held in the model, as their machine archives it.
+    hold = { reached: gate(), go: gate() };
+    const brief = agents(`${S(id)}/turns`, { method: "POST", body: { content: briefFrom(LEAD.chat, "HOLD ON"), by: "thread", stream: false } });
+    await hold.reached.promise;
+    assert.equal(await archived(), false);
+    const done = await archive({});
+    assert.equal(done.archived, true);
+    assert.ok(done.stopped, JSON.stringify(done));
+    hold.go.open();
+    await brief;
+    await until(() => !sessions.besideFacts(id).busy, "its turn ended");
+    assert.equal(sessions.besideFacts(id).last.stopped, true);
+    assert.equal(await archived(), true, "their machine reads it archived");
+    assert.deepEqual(await archive({ archived: true }), { ok: true, archived: true, stopped: null }, "archived already");
+    // Past its turn's while, its copy is a copy as any other; its letters to their machine still read.
+    copies.release(taken.copy.id);
+    assert.equal(idle(), taken.copy.id);
+    assert.equal(writes(id, { to: "lead", subject: "Last words", text: "LAST" }).ok, true);
+    assert.deepEqual((await outbox(id)).letters.map((/** @type {any} */ l) => l.subject), ["Last words"]);
+    // Brought back, its copy its own still: held again.
+    assert.deepEqual(await archive({ archived: false }), { ok: true, archived: false, copy: "kept" });
+    assert.equal(await archived(), false);
+    assert.equal(idle(), null);
+    // Archived by the person here too, which their machine reads; a newer launch takes its copy meanwhile, and brought
+    // back, it says its copy is gone.
+    const mine = await there.api(`${S(id)}/archive`, { method: "POST", body: {} });
+    assert.equal(mine.status, 200, await mine.clone().text());
+    assert.equal(await archived(), true);
+    const newer = copies.take(deviceId, "archived-widgets");
+    assert.ok(newer.ok && newer.reused && newer.copy.id === taken.copy.id, JSON.stringify(newer));
+    const gone = await archive({ archived: false });
+    assert.deepEqual([gone.archived, gone.copy], [false, "gone"]);
+    assert.match(gone.why, /^its copy here went to a newer launch of its project while it was archived/);
+    // A chat of theirs that is no thread, one not theirs, and a body past `archived`: refused.
+    const plain = await start();
+    await refused(await agents(`${S(plain)}/archive`, { method: "POST", body: {} }), 409, /^this chat is no thread of a chat on your machine/);
+    const made = await there.api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL } });
+    await refused(await agents(`${S(String((await made.json()).id))}/archive`, { method: "POST", body: {} }), 404, /\S/);
+    await refused(await agents(`${S(id)}/archive`, { method: "POST", body: { threads: true } }), 400, /threads is more than that$/);
+    await refused(await agents(`${S(id)}/archive`, { method: "POST", body: { archived: "yes" } }), 400, /^a JSON object is required: \{ archived\?: true \| false \}/);
   });
 
   // (fails before: yes — kept by its id alone, a letter from there whose id one given here holds was kept for no card)

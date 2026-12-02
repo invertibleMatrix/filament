@@ -545,6 +545,39 @@ export function sessionRoutes(a) {
    */
   const turnReads = (chainId, who) =>
     memory.archive?.fenced?.(String(chainId)) !== true && (!agentsDevice(who) || fullControl(a.devices, /** @type {any} */ (who).device.id));
+  /**
+   * A thread of a chat on another machine archived by that machine's agents, `{ archived?: true }`, or brought back,
+   * `{ archived: false }` (the remote threads plan's D8: its lead archived, deleted or detached there). Archived, a turn
+   * of it that runs is stopped as their Stop stops one, and its copy here is held for it no more (services/copies.js
+   * `threadHeld`); its letters to that chat stay for that machine to read. Brought back, its copy is held again where it
+   * is still its own, and the answer says whether it is (`copy`). Their chats that are no thread are not theirs to
+   * archive. The gate holds them to their own chats (index.js `notTheirs`).
+   * @param {any} r @param {any} b
+   */
+  const agentArchive = (r, b) => {
+    if (!b || typeof b !== "object" || ("archived" in b && typeof b.archived !== "boolean"))
+      return sendJson(r.res, 400, { error: "a JSON object is required: { archived?: true | false }, whether the thread is archived (true where left out) or brought back" });
+    const id = String(r.params.id);
+    const m = memory.archive?.metaOf(id, ["agentLead", "archived", "copy"]);
+    if (typeof m?.agentLead?.chat !== "string") return sendJson(r.res, 409, { error: "this chat is no thread of a chat on your machine: it is archived on this machine alone" });
+    if (b.archived !== false) {
+      if (m.archived) return sendJson(r.res, 200, { ok: true, archived: true, stopped: null });
+      const chain = memory.archive.chainHead(id);
+      const stopped = chain?.native && sessionTurns ? stopChat(chain, { from: "filament" }).stopped : null;
+      return threadArchiveOf()
+        .archive(id)
+        .then(() => sendJson(r.res, 200, { ok: true, archived: true, stopped }));
+    }
+    if (m.archived) native().patchSettings(id, { patch: { display: { archived: false } } });
+    const copy = typeof m.copy === "string" ? a.remoteCopies?.get(m.copy) : null;
+    const own = typeof m.copy === "string" ? (copy?.chat === id ? "kept" : "gone") : null;
+    return sendJson(r.res, 200, {
+      ok: true,
+      archived: false,
+      ...(own ? { copy: own } : {}),
+      ...(own === "gone" ? { why: "its copy here went to a newer launch of its project while it was archived: its turns are refused here, and a new thread takes a fresh copy" } : {}),
+    });
+  };
   return [
     [
       "POST",
@@ -1574,6 +1607,7 @@ export function sessionRoutes(a) {
       "/sessions/:id/archive",
       guard(writes(async (r) => {
         const b = await r.json();
+        if (agentsDevice(r.who)) return agentArchive(r, b);
         if (!b || typeof b !== "object" || ("threads" in b && typeof b.threads !== "boolean"))
           return sendJson(r.res, 400, { error: "a JSON object is required: { threads?: true | false } — whether the threads under the chat are archived with it" });
         return sendJson(r.res, 200, await threadArchiveOf().archive(r.params.id, { threads: b.threads === true }));

@@ -5568,14 +5568,17 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * request (`next`), null while none came: the turn an answer to its pause resumed, read where it ended before anyone
    * looked for it live (another machine's agents, remote-agents.js `resumedThere`). The run is looked for in the newest
    * NEXT_LOOKED turns, never the whole chat. A session that is not there is refused as the transcript refuses it.
+   * `archived`: whether it is archived now, which the machine of the chat whose agent started it as its thread reads
+   * (the remote threads plan's D7).
    * @param {string} id @param {{ after?: string | null }} [o]
    */
   function liveState(id, { after = null } = {}) {
     const chain = headOf(id);
-    if (!after) return { live: liveOf(chain) };
+    const archived = !!archive().metaOf(chain.id, ["archived"])?.archived;
+    if (!after) return { live: liveOf(chain), archived };
     const asked = archive().getTurns(chain.id, { last: NEXT_LOOKED }).find((t) => Array.isArray(t.requestIds) && t.requestIds.includes(String(after)));
     const next = asked ? archive().turnAfter(chain.id, asked.id) : null;
-    return { live: liveOf(chain), next: Array.isArray(next?.requestIds) && next.requestIds.length ? String(next.requestIds.at(-1)) : null };
+    return { live: liveOf(chain), next: Array.isArray(next?.requestIds) && next.requestIds.length ? String(next.requestIds.at(-1)) : null, archived };
   }
 
   /**
