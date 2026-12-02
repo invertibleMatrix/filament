@@ -9,6 +9,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 /** The fields a desk operation may carry (desktop/lib/desk.js `OPS`, which checks each again). */
 const DESK_FIELDS = ["op", "machine", "chat", "q", "after", "cwd", "title", "model", "mode", "content", "ask", "allow", "choice", "words"];
+/** The fields of a new chat's tuning there (desk.js `create`'s `tune`, which checks each again): Auto's effort is null. */
+const TUNE_FIELDS = ["effort", "fast", "flex", "window", "thinking"];
 /** A rectangle as plain numbers. @param {any} r */
 const rectOf = (r) => ({ x: Number(r?.x) || 0, y: Number(r?.y) || 0, width: Number(r?.width) || 0, height: Number(r?.height) || 0 });
 
@@ -203,16 +205,27 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   /**
    * One of the desk's operations on another machine, made by the app as its sign-in there (desktop/lib/desk.js `OPS`):
    * `{ op, machine, … }` — its chats, a search, its holders, a chat's asks or live state; a new chat, a turn, an answer,
-   * a stop, a mode. → what came of it (desk.js `DeskAnswer`). Its fields alone go, as plain values.
+   * a stop, a mode. → what came of it (desk.js `DeskAnswer`). Its fields alone go, as plain values; a new chat's
+   * tuning (`tune`) as plain values of its own fields.
    * @param {any} p @returns {Promise<any>}
    */
   call: (p) => {
-    /** @type {Record<string, string | boolean>} */
+    /** @type {Record<string, string | boolean | Record<string, string | boolean | number | null>>} */
     const q = {};
     for (const k of DESK_FIELDS) {
       const v = p?.[k];
       if (typeof v === "string" || typeof v === "boolean") q[k] = v;
       else if (typeof v === "number" && Number.isFinite(v)) q[k] = String(v);
+    }
+    const t = p?.tune;
+    if (t && typeof t === "object" && !Array.isArray(t)) {
+      /** @type {Record<string, string | boolean | number | null>} */
+      const tune = {};
+      for (const k of TUNE_FIELDS) {
+        const v = t[k];
+        if (v === null || typeof v === "string" || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) tune[k] = v;
+      }
+      q.tune = tune;
     }
     return ipcRenderer.invoke("filament:desk-call", q);
   },

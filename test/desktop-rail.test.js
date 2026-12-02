@@ -2542,6 +2542,15 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
   assert.ok(!("call" in m.bridge.filamentMachines) && !("onEvent" in m.bridge.filamentMachines), "another machine's page has no desk bridge");
   await d.bridge.filamentMachines.call({ op: "answer", machine: "m-box", chat: "c1", ask: "r1.2", allow: false, choice: 2, words: "no", path: "/remote/devices", headers: { cookie: "x" }, content: { evil: true }, url: "https://elsewhere", mode: null });
   assert.deepEqual(JSON.parse(JSON.stringify(d.invoked.find((x) => x[0] === "filament:desk-call")?.[1])), { op: "answer", machine: "m-box", chat: "c1", ask: "r1.2", allow: false, choice: "2", words: "no" });
+  // (fails before: yes — the bridge kept plain top-level values alone, so a Run on chat's tuning never reached its
+  // machine) A new chat's tuning goes as plain values of its own fields, Auto's null and the numbers as they are.
+  await d.bridge.filamentMachines.call({ op: "create", machine: "m-box", cwd: "/w", tune: { effort: null, fast: true, window: 200_000, thinking: 4096, flex: { on: true }, more: "dropped" } });
+  await d.bridge.filamentMachines.call({ op: "create", machine: "m-box", cwd: "/w", tune: ["high"] });
+  const creates = d.invoked.filter((x) => x[0] === "filament:desk-call" && x[1].op === "create").map((x) => x[1]);
+  assert.deepEqual(JSON.parse(JSON.stringify(creates)), [
+    { op: "create", machine: "m-box", cwd: "/w", tune: { effort: null, fast: true, window: 200_000, thinking: 4096 } },
+    { op: "create", machine: "m-box", cwd: "/w" },
+  ]);
   /** @type {any[]} */
   const frames = [];
   const stopFrames = d.bridge.filamentMachines.onEvent((/** @type {any} */ f) => frames.push(f));
