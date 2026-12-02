@@ -4,9 +4,10 @@
 // thread started as the chat's agent starts one with its thread tool, every field the tool takes, through the route
 // that holds the tool's checks (http/admin/sessions.js POST /sessions/:id/threads): the chat's switch for the tool, the
 // starts the person's last message allows, how deep threads go. No turn runs to ask the person, so their yes comes on
-// the command line: --yes for a folder that is not the chat's own, --copy for a project's first copy to another
-// machine, which is the person's press while the desktop app runs, as Run on's send is. The chat's letters with its
-// threads and its lead are read too (`letters`); a letter is written by a chat's agent, with its envelope tool.
+// the command line: --yes for a folder that is not the chat's own, where the chat's mode and rules would ask (they run
+// it unasked or refuse it as they would its agent's write there), --copy for a project's first copy to another machine,
+// which is the person's press while the desktop app runs here, as Run on's send is. The chat's letters with its threads
+// and its lead are read too (`letters`); a letter is written by a chat's agent, with its envelope tool.
 import { CliError, EXIT } from "./client.js";
 import { flagValue } from "./flows.js";
 import { need } from "./library.js";
@@ -60,8 +61,15 @@ const yesWords = (body) => {
   const c = body?.copy || {};
   const mb = (Number(c.bytes) || 0) / 1048576;
   const left = Array.isArray(c.left) && c.left.length ? ` ${c.left.length} left out: ${c.left.map((/** @type {any} */ x) => `${x.path} (${x.why})`).join(", ")}.` : "";
-  return `A copy of ${c.project} goes to ${c.machine} for the thread to work in: ${c.files} files, ${mb < 0.1 ? "under 0.1" : mb.toFixed(1)} MB as a bundle.${left} Run it again with --copy to send it (asked once for this project and machine). While the desktop app runs, that is the person's press there.`;
+  return `A copy of ${c.project} goes to ${c.machine} for the thread to work in: ${c.files} files, ${mb < 0.1 ? "under 0.1" : mb.toFixed(1)} MB as a bundle.${left} Run it again with --copy to send it (asked once for this project and machine). While the desktop app runs on this computer, a copy goes on the person's press alone: ask for the thread in the chat, whose card asks them, or start it from a device paired with full control.`;
 };
+
+/**
+ * How long a start may take: a project's first copy to another machine is the longest, its bundle taken there and
+ * checked out, which a large project takes hours over (app/agent/remote-agents.js bounds each). A call cut short would
+ * take the start back with it, as the server does where its caller hangs up.
+ */
+const START_MS = 3 * 3600_000;
 
 /**
  * `filament threads …`. → the lines to say, and the answer for --json.
@@ -82,8 +90,10 @@ export async function runThreads(client, r) {
   if (sub === "start") {
     try {
       /** @type {any} */
-      const done = await client.post(`${at}/threads`, startInput(r));
-      return { lines: [`${done.text}: it reads its brief now. filament threads ${chat} lists it; filament chat --chat ${done.started.id} writes in it.`], json: done };
+      const done = await client.post(`${at}/threads`, startInput(r), { timeoutMs: START_MS });
+      const m = done.started.machine;
+      const write = m ? `it is chat ${m.chat} on ${m.name}: write in it there, or send it a letter with the envelope tool` : `filament chat --chat ${done.started.id} writes in it`;
+      return { lines: [`${done.text}: it reads its brief now. filament threads ${chat} lists it; ${write}.`], json: done };
     } catch (/** @type {any} */ e) {
       if (e?.body?.yes) throw new CliError(yesWords(e.body), EXIT.usage, e.body);
       throw e;

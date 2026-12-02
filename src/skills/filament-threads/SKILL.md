@@ -18,7 +18,8 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
    **filament-teams**).
 2. Its first message is your `brief`: who leads, what it does, what it sends back and when. It sees nothing else of
    this chat, and its agent is told the brief is not the person's words.
-3. In this chat's folder it works on a branch of its own: what is not committed here is not there.
+3. In this chat's folder it works on a branch of its own: what is not committed here is not there. A copy sent to
+   another machine carries what is not committed too.
 4. Nothing comes back by itself: it writes you a letter, or `notify` brings its first finished reply.
 5. Write it with the `envelope` tool, `to` its id (the tool's answer gives it); it writes you the same way.
 6. Only as many as you can keep track of, each with its own files and branch.
@@ -52,9 +53,10 @@ Limits: 5 starts per message of the person's, 2 levels deep, a brief of 20,000 c
 - It **shares this chat's folder** where it may only read, where `folder` names this chat's own (to share its files),
   or where no worktree can be: no git repository or no commit yet, a folder beside it outside `agentLoop.roots`, a
   subfolder the last commit lacks. The answer says which. Where git itself fails, the start is refused in words.
-- **Another folder**: one no project holds yet asks the person first, whatever a write there would do; a yes makes it
-  a project (and the folder, where it is missing). Only Full access goes on unasked. Another project's folder is asked
-  for as a write there would be. Read only refuses both; a folder outside where chats may work is refused unasked.
+- **Another folder** is judged as a write there would be. One no project holds yet asks the person first even where
+  that write would run unasked, Full access aside; a yes makes it a project (and the folder, where it is missing).
+  Another project's folder asks where that write would ask. Where this chat's mode or rules refuse that write (Read
+  only, a deny rule), the start is refused, nobody asked; so is a folder outside where chats may work.
 - It **asks as this chat does**: its permission mode, rules, second look, folders and the commands the person denied.
   A tool switched off for this chat is off in it; memory learns and indexes in it as here.
 
@@ -65,7 +67,8 @@ Refused in words before the person is asked, where no answer of theirs would let
 - *Not run: the person switched the thread tool off for this chat.* Its **Threads** switch (`thread` in
   `loop.tools`) is the person's.
 - The 5 starts since the person last wrote are used: wait for their word.
-- A thread of a thread, a team's chat, a sub-agent, a routine's run and another machine's agents' chat start none.
+- A thread of a thread, a team's chat, a sub-agent, a routine's run, another machine's agents' chat and a thread's
+  stand-in for its chat on another machine start none.
 - A model that cannot run now, one named with its coding agent's mode or whose route sets one, a `provider` with no
   `model`, an `effort` the list lacks.
 - A thread whose model fails at once is taken back, its worktree and branch with it. One whose brief is refused after
@@ -82,9 +85,12 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   **Without asking** or **Full control** is on there). This chat's rules that refuse or ask, refused commands, second
   look, tools switched off, learning and indexing off go with it; allow rules and added folders stay here, as that
   machine judges its own, and the answer says how many.
-- **Its folder**: a copy of this chat's folder sent there, or `folder` names one there. Before a project's first copy
-  to a machine the person is asked on the turn's card (*Send a copy of … to … for the thread … to work in? N files,
-  … as a bundle.*), once whoever sends it; later starts send what changed. What it changes stays in its copy there.
+- **Its folder**: a copy of this chat's folder sent there, or `folder` names one there. A copy needs this folder in a
+  git repository, and carries its files as they are, committed or not. Before a project's first copy to a machine the
+  person is asked on the turn's card (*Send a copy of … to … for the thread … to work in? N files, … as a bundle.*),
+  once whoever sends it; later starts send what changed.
+- **What it changes stays there**, in its copy or its folder: brief it to say what it changed in its letters, or,
+  where its folder there is a clone, to commit on a branch of its own and push it, for you to fetch here.
 - **Here** it is a stand-in under its lead that runs no turn: a message to it is refused (*this thread runs on
   <machine>: write in it there, or send it a letter with the envelope tool*). The person writes in it on that machine,
   where it is a chat of this machine's agents.
@@ -136,13 +142,17 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 | Ask | Command | Changes nothing? |
 | --- | --- | --- |
 | A chat's lead and threads: each one's state, machine, branch, archived | `filament threads <chat>` (`--json`) | yes |
-| The letters between a chat and its threads and lead | `filament threads letters <chat>` | yes |
+| The letters between a chat and its threads and lead | `filament threads letters <chat>` | yes (asked first: a chat's letters are its words) |
 | A thread started as the chat's agent starts one | `filament threads start <chat> --brief <words>`, with `--title`, `--model`, `--provider`, `--effort`, `--folder`, `--on-machine <name>`, `--notify` | no |
 | A thread archived, brought back, detached | `filament chats archive <id> [--threads]`, `chats unarchive <id>`, `chats detach <id>` | no |
 
-`threads start` holds to the tool's checks. No turn runs to ask the person, so their yes comes on the command line:
-`--yes` for a folder that is not the chat's own, `--copy` for a project's first copy to another machine. Without it
-the command says what it would be and ends with exit 2, nothing started; while the desktop app runs, `--copy` is the
-person's press there. `--on-machine` is the tool's `machine` (`--machine` names the Filament a command talks to).
-Your shell runs `threads <chat>` and `threads letters <chat>` without asking; a start is judged as any command it runs.
-A letter is written by a chat's agent, with its envelope tool.
+`threads start` is held to the tool's checks. No turn runs to ask the person, so their yes comes on the command line:
+`--yes` for a folder the chat's mode and rules would ask about (one they refuse stays refused), `--copy` for a
+project's first copy to another machine. While the desktop app runs on this computer, a copy goes on the person's
+press alone: ask for the thread in the chat, whose card asks them, or start it from a device paired with full
+control. `--on-machine` is the tool's `machine` (`--machine` names the Filament a command talks to). It ends with
+exit 0 once started, 2 where it waits on `--yes` or `--copy` (it says what it would be, nothing started) or a flag is
+wrong, 1 where it is
+refused (the refusal's words); never 5, so a script does not wait on it as on a busy chat.
+Your shell runs `threads <chat>` without asking; `threads letters` and a start are judged as any command it runs. A
+letter is written by a chat's agent, with its envelope tool.

@@ -24,7 +24,7 @@ import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { OWN_WORKERS, SHIPPED_CARDS } from "../../services/agent-cards.js";
 import { TOOL_TEXT, TEAM_TEXT, PERMISSION_MODES, LEAD_HANDS } from "./prompt.js";
 import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js";
-import { describeRule, denialText, searchesOf } from "./rules.js";
+import { describeRule, denialText, ruleFor, rulesFrom, searchesOf } from "./rules.js";
 import { CHECK_MAX } from "./grants.js";
 import { capPatch, lineDiff, unifiedPatch } from "../acp-render.js";
 import { envelopeSummary } from "./envelopes.js";
@@ -1534,6 +1534,26 @@ export function ruled(g, hit, name, input, root = "", reads = null) {
     ? permissionQuestion(name, input, null, root)
     : `May I run ${name} (${argSummary(name, input)})? A rule of this session asks first — answer /allow to run it, or say what to do instead.`;
   return { verdict: "ask", rule, question };
+}
+
+/**
+ * What a chat's mode and rules answer calls of its agent's outside any turn, the worst of them: each call's gate in
+ * `mode`, the chat's rules over it (`ruled`), as http/admin/exec.js judges a command sent for a chat; no learned
+ * permission is asked for (a confirmed one is a rule). A thread's folder from the command line (thread-tool.js
+ * `folderYesOf`).
+ * @param {PermissionMode} mode @param {any} doc  the chat's document, its layers resolved @param {string} root  its folder
+ * @param {readonly { name: string, input: any }[]} calls @returns {"run" | "ask" | "refuse"}
+ */
+export function judgedOutside(mode, doc, root, calls) {
+  const rules = rulesFrom(doc);
+  /** @type {"run" | "ask"} */
+  let worst = "run";
+  for (const c of calls) {
+    const v = ruled(gate(mode, c.name, c.input, null, undefined, null, root), ruleFor(rules, c.name, c.input, { root, shell: null }), c.name, c.input, root).verdict;
+    if (v === "refuse") return "refuse";
+    if (v === "ask") worst = "ask";
+  }
+  return worst;
 }
 
 /** Why the reader did not pass a command, as the model and the developer read it (AH-F2). @param {string} why @param {string} [what] */

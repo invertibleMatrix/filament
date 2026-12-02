@@ -102,11 +102,44 @@ describe("filament threads, against a running Filament", () => {
     assert.equal(existsSync(fresh), true);
     const off = chat("Off", { loop: { tools: { thread: false } } });
     const refused = await run(["threads", "start", off, "--brief", "x"]);
-    assert.notEqual(refused.code, 0);
-    assert.match(refused.text, /the thread tool is switched off for this chat \(its Tools\): switch it on to start one \(HTTP 409\)/);
+    assert.equal(refused.code, EXIT.failed, refused.text);
+    assert.match(refused.text, /the thread tool is switched off for this chat \(its Tools\): switch it on to start one \(HTTP 403\)/);
     const bare = await run(["threads", "start", lead]);
     assert.equal(bare.code, EXIT.usage);
     assert.match(bare.text, /--brief takes the thread's first message/);
+  });
+
+  // (fails before: yes — every refusal of a start was answered 409, which the command line reads as a busy chat: exit 5,
+  // which a script waits on and tries again; a thread's stand-in started threads here; --yes made a folder for a chat
+  // that may only read, and a chat in Full access waited on it, where its agent's tool starts one there unasked)
+  test("a refused start ends with exit 1 in its words, never as a busy chat; --yes is judged by the chat's mode as its agent's write there would be", async () => {
+    const lead = chat("Strict");
+    const bogus = await run(["threads", "start", lead, "--brief", "x", "--effort", "bogus"]);
+    assert.equal(bogus.code, EXIT.failed, bogus.text);
+    assert.match(bogus.text, /effort is one of .+ \(HTTP 400\)/);
+    const standIn = chat("Far lead");
+    app().memory.archive.mergeMeta(standIn, { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c9" } });
+    const far = await run(["threads", "start", standIn, "--brief", "x"]);
+    assert.equal(far.code, EXIT.failed, far.text);
+    assert.match(far.text, /this thread runs on Box, and starts its threads there: write in it there, or send it a letter with the envelope tool \(HTTP 403\)/);
+    assert.deepEqual(threadsOf(standIn), []);
+    // Read only refuses a write there: refused, whether or not the person said yes, and nothing made.
+    const reader = chat("Reader", { loop: { permissions: "read-only" } });
+    const shut = join(root, "shut");
+    for (const yes of [[], ["--yes"]]) {
+      const said = await run(["threads", "start", reader, "--brief", "x", "--folder", shut, ...yes]);
+      assert.equal(said.code, EXIT.failed, said.text);
+      assert.ok(said.text.includes(`the thread did not start in ${shut}: this chat's mode or one of its rules refuses a write there (HTTP 403)`), said.text);
+    }
+    assert.equal(existsSync(shut), false);
+    assert.deepEqual(threadsOf(reader), []);
+    // Full access starts it unasked, as its agent's tool does.
+    const full = chat("Full", { loop: { permissions: "auto" } });
+    const open = join(root, "open");
+    const went = await run(["threads", "start", full, "--brief", "x", "--folder", open]);
+    assert.equal(went.code, 0, went.text);
+    assert.match(went.text, /, a new project made unasked as this chat's mode lets it: it reads its brief now\./);
+    assert.equal(existsSync(open), true);
   });
 
   // (fails before: yes — as above)

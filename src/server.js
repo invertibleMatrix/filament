@@ -75,7 +75,8 @@ import { BROWSER } from "./app/agent/browser-tool.js";
 import { filamentsOwn } from "./core/browser.js";
 import { ruleFor, rulesFrom } from "./app/agent/rules.js";
 import { Assistant } from "./app/assistant.js";
-import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
+import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, loopConfig, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
+import { judgedOutside, permissionMode } from "./app/agent/tools.js";
 import { createLspPool } from "./adapters/lsp/pool.js";
 import { agentKey, agentTitle } from "./core/catalogues.js";
 import { leadingTeams, teamsOn } from "./core/teams-on.js";
@@ -829,7 +830,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /** @type {import("./app/agent/thread-tool.js").ThreadDeps} */
   const thread = {
     start: (chainId, input, ctx) => {
-      if (!threads) throw Object.assign(new Error("threads need Filament's archive"), { status: 409 });
+      if (!threads) throw Object.assign(new Error("threads need Filament's archive"), { status: 503 });
       return threads.start(chainId, input, ctx);
     },
     starts: (chainId) => {
@@ -843,6 +844,26 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         return !deps.sessions || deps.sessions.effectiveOf(chainId)?.loop?.tools?.thread !== false;
       } catch {
         return true;
+      }
+    },
+    // A start outside any turn (`filament threads start`, thread-tool.js `folderYesOf`): the chat's mode as its turn
+    // reads it (turn.js `sessionMode`: its document over this machine's agentLoop), and what that mode and its rules
+    // answer its agent's calls now (tools.js `judgedOutside`). A chat that cannot be read is refused.
+    mode: (chainId) => {
+      try {
+        return deps.sessions ? permissionMode(loopConfig(config.get().agentLoop || {}, deps.sessions.effectiveOf(chainId)?.loop || null).permissions) : null;
+      } catch {
+        return null;
+      }
+    },
+    judge: (chainId, calls) => {
+      try {
+        if (!deps.sessions) return "refuse";
+        const doc = deps.sessions.effectiveOf(chainId);
+        const mode = permissionMode(loopConfig(config.get().agentLoop || {}, doc?.loop || null).permissions);
+        return judgedOutside(mode, doc, String(deps.sessions.launchInfo(chainId)?.cwd || ""), calls);
+      } catch {
+        return "refuse";
       }
     },
   };

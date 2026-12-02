@@ -335,8 +335,8 @@ describe("the thread tool", () => {
     const auto = rig({ known: [here, elsewhere] });
     const u = await auto.threads.start("s1", { brief: "Own the API.", folder: elsewhere }, { folder: async () => ({ asked: false }) });
     assert.deepEqual([u.made, u.asked], [false, false]);
-    await assert.rejects(rig().threads.start("s1", { brief: "x", folder: elsewhere }), { status: 409, message: "a new project folder needs the person's yes, and no turn of this chat runs now to ask it" });
-    await assert.rejects(rig({ known: [here, elsewhere] }).threads.start("s1", { brief: "x", folder: elsewhere }), { status: 409, message: "another folder than this chat's own needs the person's yes, and no turn of this chat runs now to ask it" });
+    await assert.rejects(rig().threads.start("s1", { brief: "x", folder: elsewhere }), { status: 403, message: "a new project folder needs the person's yes, and no turn of this chat runs now to ask it" });
+    await assert.rejects(rig({ known: [here, elsewhere] }).threads.start("s1", { brief: "x", folder: elsewhere }), { status: 403, message: "another folder than this chat's own needs the person's yes, and no turn of this chat runs now to ask it" });
     const outside = process.platform === "win32" ? "Z:\\nowhere\\x" : "/nowhere/x";
     const out = rig();
     await assert.rejects(out.threads.start("s1", { brief: "x", folder: outside }, { folder: out.folder(true) }), { status: 403, message: /under no folder listed in agentLoop\.roots/ });
@@ -941,10 +941,11 @@ describe("a thread's own branch", () => {
     assert.deepEqual(up.threads.reconcile(), { back: 1, owes: 0 });
     await until(() => (branched("thread/never-briefed") === "" ? true : null), "the never-briefed thread's branch deleted");
     assert.doesNotMatch(git(repo, ["worktree", "list"]), /never-briefed/);
-    // git refusing for any other reason refuses the start: a thread meant to keep apart never shares quietly.
+    // git refusing for any other reason refuses the start: a thread meant to keep apart never shares quietly. A failure
+    // of this machine's, never a busy chat's 409, which a command line waits on and tries again.
     const broken = rig({ cwd: repo, known: [repo], effective: EDIT, places: { ...p.places, own: async () => ({ ok: false, error: "git did not make the branch thread/x: boom" }) } });
     await assert.rejects(broken.threads.start("s1", { title: "X", brief: "x" }), (/** @type {any} */ e) => {
-      assert.equal(e.status, 409);
+      assert.equal(e.status, 500);
       assert.equal(e.message, `its worktree could not be made (git did not make the branch thread/x: boom): put right what git says, or name this chat's folder (folder: "${repo}") for it to work on this chat's files`);
       return true;
     });

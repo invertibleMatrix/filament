@@ -405,7 +405,7 @@ export function createThreads(deps) {
     if ("outside" in got) return { tree: null, shares: got.outside };
     if ("cannot" in got && got.cannot === "roots") return { tree: null, shares: "a folder beside it would be under no folder Filament may work in" };
     if ("cannot" in got && got.cannot === "lacks") return { tree: null, shares: "its last commit lacks the folder this chat works in" };
-    throw refused(409, `its worktree could not be made (${got.error}): put right what git says, or name this chat's folder (folder: "${folder}") for it to work on this chat's files`);
+    throw refused(500, `its worktree could not be made (${got.error}): put right what git says, or name this chat's folder (folder: "${folder}") for it to work on this chat's files`);
   };
   /** The worktree being made now: one at a time, so starts side by side of one title each find the next free name. */
   let making = Promise.resolve();
@@ -432,8 +432,12 @@ export function createThreads(deps) {
     const starter = a?.getChain?.(String(starterId || ""));
     if (!starter) throw refused(404, "no such session");
     if (starter.kind === "team") throw refused(400, "a team's chat starts no thread: its main chat's agent does");
-    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine"]) || {};
+    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine", "remoteThread"]) || {};
     if (typeof theirs.agentDevice === "string") throw refused(403, "a chat of another machine's agents starts no thread on this machine");
+    // A thread's stand-in for its chat on another machine (app/remote-threads.js): its agent runs there, and starts its
+    // threads there.
+    if (theirs.remoteThread && typeof theirs.remoteThread === "object")
+      throw refused(403, `this thread runs on ${String(theirs.remoteThread.machine?.name || "another machine")}, and starts its threads there: write in it there, or send it a letter with the envelope tool`);
     // A routine's run is nobody's chat to answer in: it would start threads with nobody's word between them.
     if (theirs.routine) throw refused(403, "a routine's run starts no thread: say in your reply which thread you would start and why, for its person to read");
     // Threads go THREAD_LIMITS.depth levels deep, as sub-agents go one under a chat: a thread hands parts of its
@@ -588,7 +592,7 @@ export function createThreads(deps) {
         const at = askedFor(place);
         let asked = false;
         if (at) {
-          if (!ctx.folder) throw refused(409, `${at.fresh ? "a new project folder" : "another folder than this chat's own"} needs the person's yes, and no turn of this chat runs now to ask it`);
+          if (!ctx.folder) throw refused(403, `${at.fresh ? "a new project folder" : "another folder than this chat's own"} needs the person's yes, and no turn of this chat runs now to ask it`);
           try {
             asked = (await ctx.folder(at)).asked === true;
           } catch (/** @type {any} */ e) {

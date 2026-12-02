@@ -76,10 +76,12 @@ export const THREAD_TOOL_THERE = Object.freeze({
 /**
  * The threads as the agents' tools reach them, wired once by the server: a start as the main agent's, whether a chat
  * starts threads at all, whether its `loop.tools` switch leaves the tool on now, the folder a start would ask for, and
- * why one would be refused whatever the person answers.
+ * why one would be refused whatever the person answers; and, for a start outside any turn (`folderYesOf`), what the
+ * chat's mode and rules answer its agent's calls now (`judge`) and its mode (`mode`).
  * @typedef {{ start: (chain: string, input: import("../threads.js").ThreadStart, ctx: import("../threads.js").ThreadCtx) => Promise<import("../threads.js").ThreadStarted>,
  *   starts: (chain: string) => boolean, on: (chain: string) => boolean, asks?: (chain: string, input: import("../threads.js").ThreadStart) => import("../threads.js").ThreadFolder | null,
- *   refusal?: (chain: string, input: import("../threads.js").ThreadStart) => Promise<string | null> }} ThreadDeps
+ *   refusal?: (chain: string, input: import("../threads.js").ThreadStart) => Promise<string | null>,
+ *   judge?: (chain: string, calls: { name: string, input: any }[]) => "run" | "ask" | "refuse", mode?: (chain: string) => string | null }} ThreadDeps
  */
 
 /**
@@ -135,6 +137,43 @@ export function folderAskOf(turn, input) {
     // A yes is judged again: read-only, or a deny rule, come since overrules it.
     if (judgeNow(calls) === "refuse") throw new Error("the person said yes, but this chat's mode or a rule refuses it now");
     return { asked: !answer.reason };
+  };
+}
+
+/** A folder the chat's mode or rules refuse a write in, as a start outside any turn says it (`folderYesOf`). */
+export const FOLDER_REFUSED_HERE = "this chat's mode or one of its rules refuses a write there";
+
+/**
+ * The person's yes for a thread's folder where no turn runs to ask it (`filament threads start`, http/admin/sessions.js
+ * POST /sessions/:id/threads), judged as `folderAskOf` judges the tool's in a turn: the chat's mode and rules as they
+ * stand (`ThreadDeps.judge`, `mode`) run it unasked or refuse it, and where they ask, `yes` answers for the person (the
+ * command line's --yes). Without it, `wanted` is told the folder, and the start is refused.
+ * @param {ThreadDeps} deps @param {string} chain @param {any} input  the start's @param {boolean} yes
+ * @param {(f: import("../threads.js").ThreadFolder) => void} wanted
+ * @returns {NonNullable<import("../threads.js").ThreadCtx["folder"]>}
+ */
+export function folderYesOf(deps, chain, input, yes, wanted) {
+  /** @param {{ name: string, input: any }[]} calls */
+  const judgeNow = (calls) => deps.judge?.(chain, calls) ?? "refuse";
+  return (f) => {
+    const ask = folderAskOf(
+      {
+        judgeNow,
+        modeNow: () => deps.mode?.(chain) ?? null,
+        // The switch's own answer: run unasked, or refused.
+        permit: async (calls) => {
+          if (judgeNow(calls) === "refuse") throw new Error(FOLDER_REFUSED_HERE);
+          return { asked: false };
+        },
+        askPerson: async () => {
+          if (yes) return { outcome: "answered", answers: { permission: { chosen: ["allow"] } } };
+          wanted(f);
+          return null;
+        },
+      },
+      input,
+    );
+    return /** @type {NonNullable<typeof ask>} */ (ask)(f);
   };
 }
 

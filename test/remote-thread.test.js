@@ -898,14 +898,16 @@ describe("a thread on another machine, from the machine of the chat that starts 
     const start = ["threads", "start", lead, "--brief", "Say hello to your lead.", "--title", "CLI hello", "--on-machine", "Workstation"];
     const asked = await cli(start);
     assert.equal(asked.code, EXIT.usage, asked.text);
-    assert.match(asked.text, /^filament threads: A copy of tools goes to Workstation for the thread to work in: \d+ files?, under 0\.1 MB as a bundle\. Run it again with --copy to send it \(asked once for this project and machine\)\./);
+    assert.match(asked.text, /^filament threads: A copy of tools goes to Workstation for the thread to work in: \d+ files?, under 0\.1 MB as a bundle\. Run it again with --copy to send it \(asked once for this project and machine\)\. While the desktop app runs on this computer, a copy goes on the person's press alone: ask for the thread in the chat, whose card asks them, or start it from a device paired with full control\.$/);
     assert.deepEqual([threadsOf(lead), await theirChats()], [[], chats], "nothing started, here or there");
     const said = await cli([...start, "--copy"]);
     assert.equal(said.code, 0, said.text);
     const [standIn] = threadsOf(lead);
     assert.ok(standIn, said.text);
-    assert.match(said.text, new RegExp(`^Started the thread "CLI hello" \\(${standIn}\\) on \\S*m-1 on Workstation, in edit mode there, in a copy of this chat's folder there \\(.+\\), which the person allowed: it reads its brief now\\.`));
-    assert.equal(textOf((await firstThere(String(archiveHere().metaOf(standIn, ["remoteThread"]).remoteThread.chat))).final), "HELLO FROM THE THREAD");
+    const there = String(archiveHere().metaOf(standIn, ["remoteThread"]).remoteThread.chat);
+    // Its chat is there: the line says where to write in it, never `filament chat` here, which its stand-in refuses.
+    assert.match(said.text, new RegExp(`^Started the thread "CLI hello" \\(${standIn}\\) on \\S*m-1 on Workstation, in edit mode there, in a copy of this chat's folder there \\(.+\\), which the person allowed: it reads its brief now\\. filament threads ${lead} lists it; it is chat ${there} on Workstation: write in it there, or send it a letter with the envelope tool\\.$`));
+    assert.equal(textOf((await firstThere(there)).final), "HELLO FROM THE THREAD");
     const listed = await cli(["threads", lead]);
     assert.match(listed.text, new RegExp(`^- ${standIn}  CLI hello  (rests|at work) · on Workstation$`, "m"));
   });

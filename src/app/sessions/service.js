@@ -5185,9 +5185,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * A chat's threads as `filament threads` lists them (GET /sessions/:id/threads): the chat whose agent started it, here
-   * or on another machine (`agentLead`), and each thread its agent started, oldest first — its title, what it does now
-   * (`state`: waits on the person, works, or rests), the branch of its own worktree, whether it is archived, and for one
-   * on another machine its stand-in's record (`remote`: the machine, its chat there, why it is out of reach where it is).
+   * or on another machine (`agentLead`), and each thread its agent started, newest first — its title, what it does now
+   * (`state`: waits on the person; works, as a turn of its runs or its work stretch goes on between its turns, stretch.js
+   * `goesOn`, as its lead waits on it; or rests), the branch of its own worktree, whether it is archived, and for one on
+   * another machine its stand-in's record (`remote`: the machine, its chat there, why it is out of reach where it is).
    * @param {string} id
    */
   function threadList(id) {
@@ -5210,7 +5211,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         {
           id: String(head.id),
           title: String(head.title || ""),
-          state: waitingNow(at) ? "asks" : liveOf(at) ? "works" : "rests",
+          state: waitingNow(at) ? "asks" : liveOf(at) || goesOn(waitsOf(String(head.id))) ? "works" : "rests",
           branch: typeof meta.threadTree?.branch === "string" ? meta.threadTree.branch : null,
           archived: !!meta.archived,
           ...(rt ? { remote: { machine: String(rt.machine?.name || ""), chat: String(rt.chat || ""), ended: rt.ended ? String(rt.ended.why || "it is followed no more") : null } } : {}),

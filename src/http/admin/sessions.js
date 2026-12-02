@@ -28,7 +28,7 @@ import { helpersMade, madeIn } from "./artifacts.js";
 import { allowedFolderSoon } from "./folder.js";
 import { PAUSE_KINDS, newFolderRefusal } from "../../app/agent/turn.js";
 import { askOf, shownCommand } from "../../app/agent/tools.js";
-import { startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
+import { folderYesOf, startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
 import { choicesOf } from "../../app/agent/subagents.js";
 import { makeWorktree, takeBack } from "../../adapters/git/places.js";
 import { lastCheckout } from "../../adapters/git/worktree.js";
@@ -1564,16 +1564,18 @@ export function sessionRoutes(a) {
         const threads = list.threads.map((/** @type {any} */ t) => {
           if (!t.remote) return t;
           const s = a.remoteThreads?.stateOf(t.id);
-          return { ...t, state: s?.there?.asking ? "asks" : s?.there?.busy ? "works" : "rests", remote: { ...t.remote, away: s?.away ? String(s.away.why || "") : null } };
+          return { ...t, state: s?.there?.asking ? "asks" : s?.there?.busy || s?.there?.goesOn ? "works" : "rests", remote: { ...t.remote, away: s?.away ? String(s.away.why || "") : null } };
         });
         return sendJson(r.res, 200, { ...list, threads });
       }),
     ],
     // A thread of the chat, started as its agent's thread tool starts one (`filament threads start`; app/threads.js
     // `start`): the same checks, its slot among the starts the person's last message allows, the chat's switch for the
-    // tool. No turn runs to ask the person, so the body answers for them — `yes`: a folder that is not the chat's own;
-    // `copy`: a project's first copy to another machine, a press as Run on's send is (press.js). One that needs either
-    // and was not given it is refused with what it would be (`yes`: "folder" or "copy").
+    // tool, each refusal with its own status (none reads as a busy chat). No turn runs to ask the person, so the body
+    // answers for them — `yes`: a folder that is not the chat's own, judged first as a write of its agent's would be now
+    // (thread-tool.js `folderYesOf`: the chat's mode and rules run it unasked or refuse it); `copy`: a project's first
+    // copy to another machine, a press as Run on's send is (press.js). One that needs either and was not given it is
+    // refused with what it would be (`yes`: "folder" or "copy").
     [
       "POST",
       "/sessions/:id/threads",
@@ -1585,23 +1587,18 @@ export function sessionRoutes(a) {
         if (!a.threadTool) return sendJson(r.res, 503, { error: "threads are not wired in this Filament" });
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
         const at = threadAtOf(a.threadTool, r.params.id);
-        if (!at) return sendJson(r.res, 409, { error: "this chat starts no threads: a team's chat, a sub-agent's and another machine's agents' chat do not" });
-        if (at.on && !at.on()) return sendJson(r.res, 409, { error: "the thread tool is switched off for this chat (its Tools): switch it on to start one" });
+        if (!at) return sendJson(r.res, 403, { error: "this chat starts no threads: a team's chat, a sub-agent's and another machine's agents' chat do not" });
+        if (at.on && !at.on()) return sendJson(r.res, 403, { error: "the thread tool is switched off for this chat (its Tools): switch it on to start one" });
         const input = { title: b.title, brief: b.brief, model: b.model, provider: b.provider, effort: b.effort, folder: b.folder, notify: b.notify === true, machine: b.machine };
-        const why = (await a.threadTool.refusal?.(r.params.id, input)) ?? null;
-        if (why) return sendJson(r.res, 409, { error: why });
-        const folder = at.asks?.(input) ?? null;
-        if (folder && b.yes !== true)
-          return sendJson(r.res, 409, { error: `${folder.fresh ? "a new project folder" : "another folder than this chat's own"}, ${folder.folder}, takes the person's yes`, yes: "folder", folder: folder.folder, fresh: folder.fresh });
-        /** The copy a start would send, where it asked for it and the body did not answer. */
-        const wanted = { copy: /** @type {import("../../app/agent/remote-agents.js").SendAsk | null} */ (null) };
+        /** What a start would ask the person for, where it asked and the body did not answer: a folder, or a copy. */
+        const wanted = { folder: /** @type {import("../../app/threads.js").ThreadFolder | null} */ (null), copy: /** @type {import("../../app/agent/remote-agents.js").SendAsk | null} */ (null) };
         const hangUp = new AbortController();
         r.res.on("close", () => {
           if (!r.res.writableEnded) hangUp.abort();
         });
         try {
           const t = await at.start(input, {
-            folder: b.yes === true ? async () => ({ asked: true }) : null,
+            folder: folderYesOf(a.threadTool, r.params.id, input, b.yes === true, (f) => (wanted.folder = f)),
             send: async (o) => {
               if (b.copy === true) return true;
               wanted.copy = o;
@@ -1611,7 +1608,8 @@ export function sessionRoutes(a) {
           });
           return sendJson(r.res, 200, { ok: true, started: t, text: startedWords(t) });
         } catch (/** @type {any} */ e) {
-          const copy = wanted.copy;
+          const { folder, copy } = wanted;
+          if (folder) return sendJson(r.res, 409, { error: `${folder.fresh ? "a new project folder" : "another folder than this chat's own"}, ${folder.folder}, takes the person's yes`, yes: "folder", folder: folder.folder, fresh: folder.fresh });
           if (copy) return sendJson(r.res, 409, { error: `a copy of ${copy.project} to ${copy.machine}, ${copy.files} files, takes the person's yes`, yes: "copy", copy });
           throw e;
         }
