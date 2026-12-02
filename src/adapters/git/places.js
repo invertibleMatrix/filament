@@ -371,6 +371,47 @@ export const worktreeFolder = (main, name) => join(dirname(main), `${basename(ma
  *   folder of the place it starts from, where its template is copied from (HarnessV4_Four_Plan FO-D33)
  */
 
+/**
+ * The repository's branches by their short names, in lower case: on Windows a branch's file and its folder take no
+ * second name that differs only so. None where git could not list them.
+ * @param {string} folder
+ */
+async function branchesOf(folder) {
+  const refs = await git(["for-each-ref", "--format=%(refname:short)", "refs/heads/"], { cwd: folder });
+  return new Set(refs.code === 0 ? refs.out.split(/\r?\n/).filter(Boolean).map((b) => b.toLowerCase()) : []);
+}
+
+/**
+ * The makes of new worktrees in each repository, by its common git folder, as the newest one's turn: the next waits for
+ * the one before it to end. @type {Map<string, Promise<void>>}
+ */
+const making = new Map();
+/**
+ * `fn` in the turn of the repository whose common git folder is `common`: the makes of new worktrees in one repository
+ * go one at a time (GWC-112), each from its name's check through its branch and its folder.
+ * @template T @param {string} common @param {() => Promise<T>} fn @returns {Promise<T>}
+ */
+async function inTurn(common, fn) {
+  const key = normalizeCwd(common);
+  const before = making.get(key) || Promise.resolve();
+  /** @type {() => void} */
+  let done = () => {};
+  /** @type {Promise<void>} */
+  const mine = new Promise((r) => (done = () => r()));
+  const turn = before.then(() => mine);
+  making.set(key, turn);
+  // The entry goes once every make before it and this one are over.
+  void turn.then(() => {
+    if (making.get(key) === turn) making.delete(key);
+  });
+  try {
+    await before;
+    return await fn();
+  } finally {
+    done();
+  }
+}
+
 /** Why a chat cannot work in the subfolder `lacks` of a new worktree, in words (GW-D50). @param {string} lacks */
 export const lacksWords = (lacks) => `${lacks} is not in the commit the new worktree starts at, so it would not have that folder`;
 
@@ -484,33 +525,49 @@ async function plainFilesAmong(root, paths) {
  * folder the chat would work in (the same place in it as `folder` in its own, GWC-117), the commit it starts at and
  * the branch that commit is on (GWC-104, GWC-105), how many uncommitted files stay behind in `here`, the place `folder`
  * is in (GWC-103). `bad`: why the name is no branch name (GWC-106); `taken`: "branch" or "folder", with the first free
- * name (GWC-48); `refused`: why Filament may not work in the new folder, as `refuse` says (GWC-107); `lacks`: the
- * subfolder `folder` is, where the commit holds no such folder — one git does not track (GW-D50, GWC-119). Not ok
- * where no worktree can start from `folder`.
+ * name (GWC-48), "folder" only where the branches read before the folder and after it both lack the name; `refused`:
+ * why Filament may not work in the new folder, as `refuse` says (GWC-107); `lacks`: the subfolder `folder` is, where
+ * the commit holds no such folder — one git does not track (GW-D50, GWC-119). Not ok where no worktree can start from
+ * `folder`.
  * @param {string} folder @param {string} name
  * @param {{ refuse?: (folder: string) => string | null }} [o]
  * @returns {Promise<WorktreePlan>}
  */
 export async function planWorktree(folder, name, { refuse = () => null } = {}) {
-  const wt = await worktreesOf(folder);
+  return planIn(await worktreesOf(folder), folder, name, refuse);
+}
+
+/**
+ * `planWorktree` over the worktrees of `folder`'s repository as `worktreesOf` read them.
+ * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder @param {string} name
+ * @param {(folder: string) => string | null} refuse
+ * @returns {Promise<WorktreePlan>}
+ */
+async function planIn(wt, folder, name, refuse) {
   if (!wt.ok) return { ok: false, error: wt.error || "not in a git repository" };
   if (!wt.main) return { ok: false, error: "a bare repository has no main folder to put a worktree beside" };
   const main = wt.main;
-  const [at, commit, refs, left] = await Promise.all([
+  const [at, commit, read, left] = await Promise.all([
     placeInfo(folder),
     git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], { cwd: folder }),
-    git(["for-each-ref", "--format=%(refname:short)", "refs/heads/"], { cwd: folder }),
+    branchesOf(folder),
     leftBehind(folder),
   ]);
   const uncommitted = left.ok ? left.count : null;
   if (!at.ok || !at.place) return { ok: false, error: at.error || "not in a git repository" };
   if (commit.code !== 0 || !commit.out) return { ok: false, error: "its branch has no commit yet: a worktree starts at a commit" };
-  // Compared without case: on Windows a branch's file and its folder take no second name that differs only so.
-  const branches = new Set(refs.code === 0 ? refs.out.split(/\r?\n/).filter(Boolean).map((b) => b.toLowerCase()) : []);
-  /** @param {string} n */
+  let branches = read;
+  /** @param {string} n @returns {"branch" | "folder" | null} */
   const takenBy = (n) => (branches.has(n.toLowerCase()) ? "branch" : existsSync(worktreeFolder(main, n)) ? "folder" : null);
   const bad = badName(name);
-  const taken = bad ? null : takenBy(name);
+  let taken = bad ? null : takenBy(name);
+  // Another program making a worktree of the name meanwhile — the person's git, another Filament: this one's makes take
+  // turns — writes its branch, then its folder, so one begun since the branches were read shows its folder alone. The
+  // branches read again after the folder say which holds the name, as they would had this read come after it.
+  if (taken === "folder") {
+    branches = await branchesOf(folder);
+    taken = takenBy(name);
+  }
   let free = null;
   for (let i = 2; taken && !free && i <= FREE_MAX; i++) if (!badName(`${name}-${i}`) && !takenBy(`${name}-${i}`)) free = `${name}-${i}`;
   const made = bad ? null : worktreeFolder(main, name);
@@ -555,17 +612,32 @@ export async function planWorktree(folder, name, { refuse = () => null } = {}) {
 /**
  * Make the worktree a chat's first send asked for (GW-D45): checked again as `planWorktree` reads it, then its branch
  * made at the commit `folder` is at, then the worktree checked out on it, without the repository's hooks (GW-D11). The
- * branch comes first so that two sends of one name cannot both have it (GWC-112): the second is refused, and only a
- * branch this call made is ever deleted. When the checkout fails, that branch is deleted; git takes back the folder it
- * began. `orFree`: the name is Filament's own, made from the message, so a taken one gives way to the first free one
- * (GW-D44). Refusals in words, with a free name where the name is taken.
+ * makes in one repository take turns, each from its check through its branch and its folder (GWC-112): a second send
+ * of one name checks what the first made. The branch comes first so that a program other than this Filament cannot
+ * have it too: the make git refuses it goes on as one that came after that program's, and only a branch this call made
+ * is ever deleted. When the checkout fails, that branch is deleted; git takes back the folder it began. `orFree`: the
+ * name is Filament's own, made from the message, so a taken one gives way to the first free one (GW-D44). Refusals in
+ * words, with a free name where the name is taken.
  * @param {string} folder @param {string} name
  * @param {{ refuse?: (folder: string) => string | null, orFree?: boolean }} [o]
  * @returns {Promise<MadeWorktree>}
  */
 export async function makeWorktree(folder, name, { refuse = () => null, orFree = false } = {}) {
-  let plan = await planWorktree(folder, name, { refuse });
-  if (plan.ok && plan.taken && orFree && plan.free) plan = await planWorktree(folder, (name = plan.free), { refuse });
+  const wt = await worktreesOf(folder);
+  // No repository to take a turn in: refused as its check refuses it.
+  if (!wt.common) return makeIn(wt, folder, name, refuse, orFree);
+  return inTurn(wt.common, () => makeIn(wt, folder, name, refuse, orFree));
+}
+
+/**
+ * `makeWorktree` in its repository's turn, over the worktrees of `folder`'s repository as `worktreesOf` read them.
+ * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder @param {string} name
+ * @param {(folder: string) => string | null} refuse @param {boolean} orFree
+ * @returns {Promise<MadeWorktree>}
+ */
+async function makeIn(wt, folder, name, refuse, orFree) {
+  let plan = await planIn(wt, folder, name, refuse);
+  if (plan.ok && plan.taken && orFree && plan.free) plan = await planIn(wt, folder, (name = plan.free), refuse);
   if (!plan.ok) return plan;
   if (plan.bad) return { ok: false, error: `“${name}” is no branch name: ${plan.bad}` };
   if (plan.taken || !plan.folder || !plan.cwd) {
@@ -575,7 +647,12 @@ export async function makeWorktree(folder, name, { refuse = () => null, orFree =
   if (plan.refused) return { ok: false, error: plan.refused, cannot: "roots" };
   if (plan.lacks) return { ok: false, error: lacksWords(plan.lacks), cannot: "lacks" };
   const branch = await gitWithoutHooks(["branch", name, plan.commit], { cwd: plan.main });
-  if (branch.code !== 0) return { ok: false, error: `git did not make the branch ${name}: ${firstLine(branch.err || branch.out || branch.error)}` };
+  if (branch.code !== 0) {
+    // Another program made the branch since the check: this make goes on as one that came after it does, refused in
+    // the same words, or Filament's own name gives way to a free one.
+    if ((await branchesOf(plan.main)).has(name.toLowerCase())) return makeIn(wt, folder, name, refuse, orFree);
+    return { ok: false, error: `git did not make the branch ${name}: ${firstLine(branch.err || branch.out || branch.error)}` };
+  }
   const add = await gitWithoutHooks(["worktree", "add", plan.folder, name], { cwd: plan.main, timeoutMs: CHECKOUT_MS });
   if (add.code !== 0) {
     // Its time ran out or it was stopped: that, before what git had said up to then.

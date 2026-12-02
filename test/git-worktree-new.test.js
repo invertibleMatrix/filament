@@ -2,10 +2,12 @@
 // A chat's first send in a new worktree (HarnessV4_Git_Plan step 5). The name judged as git would (GWC-106); the plan
 // read before the send: branch, folder, the folder the chat works in, the commit it starts at, what stays behind
 // (GW-D45, GWC-103, GWC-104, GWC-105, GWC-107, GWC-117), a taken name with a free one (GWC-48); the make, its branch
-// first and no hook run (GW-D11), so two sends of one name make one (GWC-112), a checkout that fails leaves no branch;
-// the take-back (GWC-108). Against a real app: the plan's row, a chat made in a new worktree under the main folder's
-// project (GW-D8, GWC-109), a made name that gives way (GW-D44), refusals that make nothing, an existing worktree's
-// folder as a chat's (GW-D49), a live client in a worktree (GWC-110), and Memory's excluded folders (GW-D48, GWC-111).
+// first and no hook run (GW-D11), so two sends of one name make one (GWC-112): the makes of one repository take turns,
+// and what another program makes while a check reads (held at git's calls, helpers/git-fault.js) is read as made before
+// it; a checkout that fails leaves no branch; the take-back (GWC-108). Against a real app: the plan's row, a chat made
+// in a new worktree under the main folder's project (GW-D8, GWC-109), a made name that gives way (GW-D44), refusals that
+// make nothing, an existing worktree's folder as a chat's (GW-D49), a live client in a worktree (GWC-110), and Memory's
+// excluded folders (GW-D48, GWC-111).
 // And a flow's own worktree (HarnessV4_OneAgent_Plan OA5): made where it can be, else why the folder is used.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -16,6 +18,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { badName, makeWorktree, ownWorktree, planWorktree, putBack, removeWorktree, takeBack, worktreeFolder } from "../src/adapters/git/places.js";
 import { normalizeCwd, projectIdOf } from "../src/core/project-id.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { gitFaultsHere } from "./helpers/git-fault.js";
+
+/** Git calls held in this process, armed before the pool starts its first thread. */
+const faults = gitFaultsHere();
+/** The words a plan reads the branches with (`planWorktree`). */
+const BRANCH_LIST = ["for-each-ref", "--format=%(refname:short)", "refs/heads/"];
+/** A promise's answer, or "late" past `ms`. @template T @param {Promise<T>} p @param {number} ms @returns {Promise<T | "late">} */
+const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms, "late").unref())]);
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -295,11 +305,62 @@ describe("makeWorktree and takeBack", { skip: !hasGit && "git is not on PATH" },
     const both = await Promise.all([makeWorktree(repo, "twin"), makeWorktree(repo, "twin")]);
     const ok = both.filter((m) => m.ok);
     assert.equal(ok.length, 1, JSON.stringify(both));
-    const other = both.find((m) => !m.ok);
-    assert.match(String(other && !other.ok && other.error), /the branch twin is there already|did not make the branch twin/);
+    // The makes of one repository take turns: the second checks the name once the first has made it.
+    assert.deepEqual(both.find((m) => !m.ok), { ok: false, error: "the branch twin is there already; twin-2 is free", free: "twin-2" });
     assert.equal(branches(repo).filter((b) => b === "twin").length, 1);
     assert.equal(listed(repo).filter((n) => n === "proj-twin").length, 1);
     assert.equal(run(join(base, "proj-twin"), ["symbolic-ref", "--short", "HEAD"]), "twin", "the made one is whole");
+  });
+
+  // (fails before: yes — their checks crossed: the later one was refused in git's words, "git did not make the branch
+  // pair-1: fatal: a branch named 'pair-1' already exists", or for the folder, and Filament's own name made nothing)
+  test("two makes of one name started together in one process, from two worktrees of the repository, again and again: one makes it, the other is refused for the branch, or Filament's own name takes the free one (GWC-112, GW-D44)", async () => {
+    const side = join(base, "proj-side");
+    run(repo, ["worktree", "add", "-q", "-b", "side", side]);
+    for (let i = 1; i <= 8; i++) {
+      const pair = await Promise.all([makeWorktree(repo, `pair-${i}`), makeWorktree(side, `pair-${i}`)]);
+      assert.equal(pair.filter((m) => m.ok).length, 1, JSON.stringify(pair));
+      assert.deepEqual(pair.find((m) => !m.ok), { ok: false, error: `the branch pair-${i} is there already; pair-${i}-2 is free`, free: `pair-${i}-2` });
+      const ours = await Promise.all([makeWorktree(side, `ours-${i}`, { orFree: true }), makeWorktree(repo, `ours-${i}`, { orFree: true })]);
+      assert.deepEqual(ours.map((m) => m.ok && m.name).sort(), [`ours-${i}`, `ours-${i}-2`], JSON.stringify(ours));
+    }
+  });
+
+  // (fails before: yes — its check read the branches before the other program's branch and the folder after its
+  // checkout, and named the folder: "the folder …proj-crossed is there already; crossed-2 is free")
+  test("another program makes the name's branch and folder while a make checks it: refused for the branch, as a make after it (GWC-112)", async () => {
+    const check = faults.arm({ match: { has: BRANCH_LIST }, hold: true });
+    const late = makeWorktree(repo, "crossed");
+    assert.notEqual(await within(check.reached, 30_000), "late", "its branches read");
+    run(repo, ["worktree", "add", "-q", "-b", "crossed", join(base, "proj-crossed")]);
+    check.go();
+    assert.deepEqual(await late, { ok: false, error: "the branch crossed is there already; crossed-2 is free", free: "crossed-2" });
+  });
+
+  // (fails before: yes — its check read the name free, and git refused its branch in its own words: "git did not make
+  // the branch even: fatal: a branch named 'even' already exists")
+  test("another program makes the name's branch after a make's check read it free: refused as a make after it (GWC-112)", async () => {
+    const check = faults.arm({ match: { has: BRANCH_LIST }, hold: true });
+    const late = makeWorktree(repo, "even");
+    assert.notEqual(await within(check.reached, 30_000), "late", "its branches read");
+    run(repo, ["branch", "even"]);
+    check.go();
+    assert.deepEqual(await late, { ok: false, error: "the branch even is there already; even-2 is free", free: "even-2" });
+    assert.equal(existsSync(join(base, "proj-even")), false, "no folder made");
+  });
+
+  // (fails before: yes — git refused its branch and nothing was made: "git did not make the branch own: fatal: a branch
+  // named 'own' already exists")
+  test("Filament's own name whose branch another program made after its check read it free gives way to the free one (GWC-112, GW-D44)", async () => {
+    const check = faults.arm({ match: { has: BRANCH_LIST }, hold: true });
+    const late = makeWorktree(repo, "own", { orFree: true });
+    assert.notEqual(await within(check.reached, 30_000), "late", "its branches read");
+    run(repo, ["branch", "own"]);
+    check.go();
+    const gave = await late;
+    assert.equal(gave.ok && gave.name, "own-2", JSON.stringify(gave));
+    same(gave.ok && gave.folder, join(base, "proj-own-2"));
+    assert.equal(run(join(base, "proj-own-2"), ["symbolic-ref", "--short", "HEAD"]), "own-2");
   });
 
   // (fails before: yes — as above)
