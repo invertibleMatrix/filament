@@ -143,7 +143,9 @@ test("the left bar: a chat's row under Projects says when Filament tries its fai
     const set = sb.loadHolders();
     reads.shift()?.({ holders: [], wakesAgain: [{ chainId: "c1", wakeAgain: { at: t + 100 * 60_000 } }] });
     await set;
-    await line(new RegExp(`(^|· )failed · tries again at ${messageTimeLabel(t + 100 * 60_000).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "the read's word");
+    // Its time in the row's own words (`wakeAgainFact`, its wording pinned above): past midnight, "at 00:20 tomorrow".
+    // (fails before: yes — read as a past moment's label, it lost "tomorrow" and failed every evening from 22:20)
+    await line(new RegExp(`(^|· )failed · ${wakeAgainFact({ at: t + 100 * 60_000 }, t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "the read's word");
     const cleared = sb.loadHolders();
     reads.shift()?.({ holders: [], wakesAgain: [] });
     await cleared;
