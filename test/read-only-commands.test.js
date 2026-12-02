@@ -17,7 +17,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 
 const WIN = process.platform === "win32";
 /** The programs a fake Git (Windows) or the fake PATH folder (elsewhere) holds; rg, node and python sit in their own. */
-const PROGRAMS = ["ls", "cat", "head", "tail", "wc", "du", "grep", "sed", "find", "git", "cut", "sort", "uniq", "tr"];
+const PROGRAMS = ["ls", "cat", "head", "tail", "wc", "du", "grep", "sed", "find", "git", "cut", "sort", "uniq", "tr", "uname", "sw_vers", "arch", "hostname", "date", "nproc", "whoami", "id"];
 const exe = (/** @type {string} */ name) => (WIN ? `${name}.exe` : name);
 /** A program file the lookup can find. @param {string} dir @param {string} name */
 const tool = (dir, name) => {
@@ -572,6 +572,45 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["notepad --version", /^`notepad` is not one of the programs known to only read$/],
       ["cargo --version", /^`cargo` is not one/],
       ["yarn -v", /^`yarn` is not one/],
+    ]))
+      no(c, why);
+  });
+
+  // (fails before: yes — x93: a read-only sub-agent on a Mac was refused `uname -sm` and `sw_vers -productVersion`)
+  test("what the machine is: uname, sw_vers, arch, hostname, date, nproc, whoami and id in their reading forms alone; a form that sets or runs something asks", () => {
+    for (const c of [
+      "uname", "uname -a", "uname -sm", "uname -s -m -r", "uname --kernel-name --machine",
+      "sw_vers", "sw_vers -productVersion", "sw_vers --buildVersion",
+      "arch",
+      "hostname", "hostname -s", "hostname -f", "hostname --fqdn",
+      "date", "date -u", "date +%Y-%m-%d", "date -u '+%H:%M %Z'", "date -R", "date -I", "date -Iseconds", "date --iso-8601", "date --iso-8601=seconds", "date --rfc-3339=ns",
+      "nproc", "nproc --all", "nproc --ignore=2",
+      "whoami",
+      "id", "id -u", "id -un", "id --groups",
+      "uname -sm && sw_vers -productVersion", "cd src && uname -a", "uname -s | tr A-Z a-z",
+    ]) yes(c);
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      // A name sets the machine's; -F sets it from a file, -b at boot.
+      ["hostname box", /^hostname box: a name sets the machine's: only `hostname` alone, or with its flags that print, only reads$/],
+      ["hostname -F /etc/hostname", /^hostname -F is not one of its flags known to only print$/],
+      ["hostname -b", /^hostname -b is not one of its flags known to only print$/],
+      // A time sets the clock, as -s does; -f and -r read a file; BSD's -d sets the clock's summer time.
+      ["date 120112002026", /^date 120112002026: a time sets the clock: only `date` alone, with a \+FORMAT or its flags that print, only reads$/],
+      ["date -s 12:00", /^date -s is not one of its flags known to only print$/],
+      ["date -f dates.txt", /^date -f is not one of its flags known to only print$/],
+      ["date -r a.txt", /^date -r is not one of its flags known to only print$/],
+      ["date -d tomorrow", /^date -d is not one of its flags known to only print$/],
+      ["date --iso-8601date", /^date --iso-8601date is not one of its flags known to only print$/],
+      ["date +%Y +%m", /^date \+%m: date takes one \+FORMAT$/],
+      // macOS's arch runs the program after it.
+      ["arch -arm64 node -v", /^arch -arm64: arch with anything after it runs a program \(macOS's `arch -arm64 <program>`\): only `arch` alone only reads$/],
+      ["uname box", /^uname box: uname takes its flags alone$/],
+      ["uname -x", /^uname -x is not one of its flags known to only print$/],
+      ["uname -s*", /^uname -s\*: an unquoted glob — quote it$/],
+      ["sw_vers productVersion", /^sw_vers productVersion: sw_vers takes its keys alone: -productName, -productVersion, -productVersionExtra, -buildVersion$/],
+      ["whoami /all", /^whoami \/all: whoami takes nothing here$/],
+      ["id root", /^id root: id takes its flags alone here, saying who it runs as$/],
+      ["nproc --ignore=x", /^nproc --ignore=x is not one of its flags known to only print$/],
     ]))
       no(c, why);
   });

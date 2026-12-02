@@ -74,7 +74,8 @@ each conversation: its archive is the transcript, and every request is built fro
 
 ## Permission modes and asks
 
-- In every mode, commands that only read run unasked (`ls`, `grep`, `git status/log/diff`…); a `$` variable makes a
+- In every mode, commands that only read run unasked (`ls`, `grep`, `git status/log/diff`, `uname -sm`, `sw_vers`,
+  `whoami`…; never `hostname <name>` or `date <time>`, which set them); a `$` variable makes a
   command ask; writes inside `.git` ask even in Edit automatically and Full access; `privacy.bashDeny` patterns are
   refused always.
 - Edit automatically edits in its folder and runs read-only commands; it asks before other commands and before writing

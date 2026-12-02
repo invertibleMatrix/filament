@@ -5932,7 +5932,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   one of its folders too, piped through `cut`, `sort`, `uniq` or `tr` as well (never `sort -o`, nor `uniq` with a second
   file or an option after its file, either of which it writes), and with a glob in an option's value
   (`grep -rn --include=*.js`) — a `$` variable still asks,
-  as one you pass to commands may hold a secret — and so do a toolchain asked its version (`node -v`, `python --version`, `gcc --version`) and
+  as one you pass to commands may hold a secret — and so do a toolchain asked its version (`node -v`, `python --version`, `gcc --version`),
+  the programs that say what the machine is with their flags that print (`uname -sm`, `sw_vers -productVersion`, `arch`,
+  `hostname -s`, `date +%F`, `nproc`, `whoami`, `id -un`; never `hostname <name>` or `date <time>`, which set them, nor
+  `arch -arm64 <program>`, which runs one), and
   git's reading forms (`git status`, `log`, `diff`, `show`, `rev-parse`, `branch --list`) with the options that only
   read, run in the project's folder itself when it holds its own `.git`. A PowerShell script that only reads runs
   without asking too — `Get-Content`, `Get-ChildItem`, `Select-String` and the cmdlets that shape what a pipeline
