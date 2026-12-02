@@ -2504,7 +2504,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Where a chat's setting comes from: an agent's launch keeps to the list the person set (the owner's of 11-19).
     settingFrom: (chainId, path) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.sources?.[path] ?? null) : null),
     session: (chainId) => (memory?.archive ? sessions.launchInfo(chainId) : null),
-    view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, /** @type {Parameters<typeof sessions.contextView>[2]} */ (o)) : Promise.resolve(null)),
+    view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, o) : Promise.resolve(null)),
     windowView: (chainId, o) => (memory?.archive?.hasChain(chainId) ? sessions.windowView(chainId, o) : Promise.resolve(null)),
     sinceMessage: (chainId) => (memory?.archive?.hasChain(chainId) ? sessions.sinceMessage(chainId) : 0),
     asking: (chainId) => !!memory?.archive?.hasChain(chainId) && sessions.asking(chainId),

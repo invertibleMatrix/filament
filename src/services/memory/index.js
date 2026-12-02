@@ -338,7 +338,7 @@ export class MemoryService {
     home = homedir(),
     repoState = null,
     mayAsk = () => true,
-  } = /** @type {any} */ ({})) {
+  }) {
     // Where other coding agents keep their chats (the Import section reads under it).
     this.home = home;
     // The Mnemosyne client and installer (adapters/sidecar) come from the composition root: this service imports no adapter.
@@ -2512,7 +2512,7 @@ export class MemoryService {
   // see Archive.forkChain for what is inherited and what deliberately is not), under a key no client conversation
   // reaches (`n:`): a fork is the harness's own chat, which the sessions route makes (app/sessions/service.js `fork`).
   /** @param {string} chainId @param {{ atTurn: number }} o */
-  forkSession(chainId, { atTurn } = /** @type {any} */ ({})) {
+  forkSession(chainId, { atTurn }) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     const r = /** @type {Archive} */ (this.archive).forkChain(String(chainId), { atTurn, key: `n:fork-${randomBytes(9).toString("base64url")}` });
     if (r?.error) throw new Error(r.error);

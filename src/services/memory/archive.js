@@ -541,6 +541,7 @@ export class Archive {
     // the person's, whatever its words; one begun before is read by Filament's lines as they read. Stamped as it opens.
     if (!Number.isFinite(this.schemaMetaGet("bySince"))) this.schemaMetaSet("bySince", this.now());
     this.items = {
+      /** @param {ItemIn} o */
       add: (o) => this.#itemAdd(o),
       list: (o) => this.#itemList(o),
       get: (id) => this.#itemGet(id),
@@ -3034,7 +3035,7 @@ export class Archive {
    *   format?: string | null, engine?: any, userMessage: any, command?: boolean, startedAt?: number | null, own?: any, running?: boolean,
    *   alongside?: boolean, joinsRunning?: boolean, send?: string | null, apart?: string | null, brief?: boolean, by?: string | null }} o
    */
-  beginTurn(chainId, { requestId = null, model = null, upstream = null, client = null, window = null, format = null, engine = null, userMessage, command = false, startedAt = null, own = null, running = false, alongside = false, joinsRunning = false, send = null, apart = null, brief = false, by = null } = /** @type {any} */ ({})) {
+  beginTurn(chainId, { requestId = null, model = null, upstream = null, client = null, window = null, format = null, engine = null, userMessage, command = false, startedAt = null, own = null, running = false, alongside = false, joinsRunning = false, send = null, apart = null, brief = false, by = null }) {
     if (userMessage === undefined) throw new Error("Archive: beginTurn needs a userMessage");
     return this.#tx(() => {
       const t = this.now();
@@ -3356,7 +3357,7 @@ export class Archive {
   // The final assistant message closes the turn: final_hash, ended_at, output_chars (given, else the text length), the
   // answer's text in the search index (replacing an earlier one if a turn is finished twice) and chains.turns = finished turns.
   /** @param {number} turnId @param {{ finalMessage: any, requestId?: string | null, outputChars?: number | null }} o */
-  finishTurn(turnId, { finalMessage, requestId = null, outputChars = null } = /** @type {any} */ ({})) {
+  finishTurn(turnId, { finalMessage, requestId = null, outputChars = null }) {
     return this.#tx(() => {
       const row = this.#q("SELECT id, chain_id, n, request_ids_json, ended_at FROM turns WHERE id = ?").get(
         turnId,
@@ -4821,9 +4822,10 @@ export class Archive {
   // ---- learned items ---------------------------------------------------------------------------------------------
   // Same project + kind + normalised text (case, whitespace, trailing punctuation) is one item → { id, deduped }.
   /**
-   * @param {{ projectId?: string | null, chainId?: string | null, turnId?: number | null, kind: string, text: string, status?: string, importance?: number,
+   * @typedef {{ projectId?: string | null, chainId?: string | null, turnId?: number | null, kind: string, text: string, status?: string, importance?: number,
    *   memoryId?: string | null, origin?: string | null, slot?: { slot: string, value?: string | null, multi?: boolean } | null, finder?: any,
-   *   quoted?: { quote: string, turn?: number | null, by?: string | null } | null }} o
+   *   quoted?: { quote: string, turn?: number | null, by?: string | null } | null }} ItemIn  a learned item as `items.add` files it
+   * @param {ItemIn} o
    */
   #itemAdd({
     projectId = null,
@@ -4838,7 +4840,7 @@ export class Archive {
     slot = null,
     finder = null,
     quoted = null,
-  } = /** @type {any} */ ({})) {
+  }) {
     if (!kind || !text) throw new Error("Archive: items.add needs kind and text");
     if (!ITEM_STATUSES.includes(status)) throw new Error(`Archive: bad item status ${status}`);
     if (origin != null && !ITEM_ORIGINS.includes(origin)) throw new Error(`Archive: bad item origin ${origin}`);

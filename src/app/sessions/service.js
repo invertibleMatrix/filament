@@ -6750,6 +6750,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   };
 
   /**
+   * The turn a view "since your last message" begins after (HarnessV4_Tasks E15 step 7, AG-206): the one before the
+   * newest turn a message of the developer's began — finished or running now; never an answer of Filament's own to a
+   * chat command, a turn an agent began by itself, or one taken back. 0: from the session's start.
+   * @param {string} id
+   */
+  function sinceMessage(id) {
+    const chain = chainOf(id);
+    const mine = archive().turnBodies(chain.id).findLast((/** @type {any} */ t) => !t.meta?.command && !t.meta?.own && !t.meta?.rewound);
+    return mine ? Math.max(0, Number(mine.n) - 1) : 0;
+  }
+
+  /**
    * What a sub-agent launched from this session is shown of it (subagents.js): the completed turns composed in `form`
    * by the composer every request of the session goes through — compactions as they stand — and rendered as plain
    * text. Local: no model is called, nothing is written.
@@ -6771,18 +6783,6 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   `resultChars`: how much of each tool result the text keeps (2,000 characters; Infinity: all of it)
    * @returns {Promise<SessionView | null>}
    */
-  /**
-   * The turn a view "since your last message" begins after (HarnessV4_Tasks E15 step 7, AG-206): the one before the
-   * newest turn a message of the developer's began — finished or running now; never an answer of Filament's own to a
-   * chat command, a turn an agent began by itself, or one taken back. 0: from the session's start.
-   * @param {string} id
-   */
-  function sinceMessage(id) {
-    const chain = chainOf(id);
-    const mine = archive().turnBodies(chain.id).findLast((/** @type {any} */ t) => !t.meta?.command && !t.meta?.own && !t.meta?.rewound);
-    return mine ? Math.max(0, Number(mine.n) - 1) : 0;
-  }
-
   async function contextView(id, form, { running = false, changes = null, after = 0, resultChars = 2000 } = {}) {
     const chain = chainOf(id);
     const completed = modelTurns(chain.id);

@@ -1644,7 +1644,7 @@ export class MemoryBrain {
   // store: MemoryStore or null (archive-only). archive: Archive. getConfig: () => memory config group.
   /**
    * @param {{ store?: any, archive: import("./archive.js").Archive, getConfig?: () => any, log?: (level: string, msg: string) => void,
-   *   now?: () => number, toolDefs?: any, callModel?: ((a: any) => Promise<any>) | null, chainFor?: ((sit: any, o: { dry: boolean }) => any) | null,
+   *   now?: () => number, callModel?: ((a: any) => Promise<any>) | null, chainFor?: ((sit: any, o: { dry: boolean }) => any) | null,
    *   observe?: ((e: any) => void) | null, settingsOf?: ((chainId: string) => any) | null, chatModelOf?: ((chainId: string) => string | null) | null,
    *   runOf?: ((requestId: any) => any) | null, repoState?: ((folder: string) => any) | null, mayAsk?: (folder: string) => boolean,
    *   pendingLoads?: Map<string, any> | null }} o
@@ -1655,7 +1655,6 @@ export class MemoryBrain {
     getConfig = () => ({}),
     log = () => {},
     now = () => Date.now(),
-    toolDefs = null,
     callModel = null,
     chainFor = null,
     observe = null,
@@ -1665,7 +1664,7 @@ export class MemoryBrain {
     repoState = null,
     mayAsk = () => true,
     pendingLoads = null,
-  } = /** @type {any} */ ({})) {
+  }) {
     // observe: the observation bus's producer end (M5-4), told what a proxied client's tool calls did; null when memory
     // does not learn. settingsOf: a chain's settings document as every door resolves it (session-settings
     // `resolveChainSettings`, over the whole config), or null. chatModelOf: the model a chat's turns name, by its id (a
@@ -1681,7 +1680,6 @@ export class MemoryBrain {
     this.getConfig = getConfig;
     this.log = log;
     this.now = now;
-    this.toolDefs = toolDefs;
     this.callModel = callModel;
     this.chainFor = chainFor;
     this.observe = observe;

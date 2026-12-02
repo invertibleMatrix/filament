@@ -79,7 +79,7 @@ export async function consistentCopy(srcFile, dest) {
 export class BackupManager {
   // service: MemoryService (folder, archive, store); getConfig: () => memory config group
   /** @param {{ service: import("./index.js").MemoryService, getConfig?: () => any, log?: (level: string, msg: string) => void, now?: () => number }} o */
-  constructor({ service, getConfig = () => ({}), log = () => {}, now = () => Date.now() } = /** @type {any} */ ({})) {
+  constructor({ service, getConfig = () => ({}), log = () => {}, now = () => Date.now() }) {
     this.service = service;
     this.getConfig = getConfig;
     this.log = log;

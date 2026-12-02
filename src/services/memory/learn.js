@@ -214,20 +214,20 @@ export class MemoryLearner {
   // none, the memory plan's m1), or null when the caller does not say (callModel then answers for itself). whyNoModel:
   // (chainId) => why `model` names none, in words.
   /**
-   * @param {{ archive: import("./archive.js").Archive, brain?: import("./brain.js").MemoryBrain | null, callModel: (a: any) => Promise<any>,
+   * @param {{ archive: import("./archive.js").Archive, brain: import("./brain.js").MemoryBrain, callModel: (a: any) => Promise<any>,
    *   model?: ((chainId: string | null | undefined) => string) | null, whyNoModel?: (chainId: string | null | undefined) => string,
    *   getConfig?: () => any, log?: (level: string, msg: string) => void, now?: () => number }} o
    */
   constructor({
     archive,
-    brain = null,
+    brain,
     callModel,
     model = null,
     whyNoModel = () => "no learning model",
     getConfig = () => ({}),
     log = () => {},
     now = () => Date.now(),
-  } = /** @type {any} */ ({})) {
+  }) {
     this.archive = archive;
     this.brain = brain;
     this.callModel = callModel;
@@ -501,7 +501,7 @@ export class MemoryLearner {
       if (!ch) return done({ skipped: "no chain" });
       // The session said no, memory is off for it, or Memory settings leave it out: not even a forced run reads it — the
       // flag is the developer's word, the force is the operator's.
-      const optedOut = learningOptOut(ch.meta || {}, this.brain?.turnsAsideWhy?.(chainId) ?? null);
+      const optedOut = learningOptOut(ch.meta || {}, this.brain.turnsAsideWhy(chainId));
       if (optedOut) return done({ skipped: optedOut });
       run.cursor = run.through = Number(ch.meta?.learnedThrough) || 0;
       const reading = this.archive.turnsToRead(chainId, { fromTurn: force ? 1 : run.cursor + 1, calls: TURN_CALLS, words: wordsOfMessage });
@@ -592,9 +592,9 @@ export class MemoryLearner {
     const ch = this.archive.getChain(chainId);
     const first = span[0].n;
     const last = span[span.length - 1].n;
-    const shown = this.brain?.openThreads(ch.project_id) ?? [];
-    const goals = this.brain?.procedureGoals(ch.project_id) ?? [];
-    const notes = this.brain?.shownClaims(chainId, { through: span[span.length - 1].id }) ?? [];
+    const shown = this.brain.openThreads(ch.project_id);
+    const goals = this.brain.procedureGoals(ch.project_id);
+    const notes = this.brain.shownClaims(chainId, { through: span[span.length - 1].id });
     const sofar = first > 1 && ch.state?.summary ? ` The session so far, as learned from its earlier turns: ${clip(ch.state.summary, 400)}` : "";
     const user = `Project: ${this.archive.getProject(ch.project_id)?.name || "unknown"}.${sofar} Session turns ${first} to ${last}:\n\n${redactSecrets(this.#replyBefore(chainId, span[0]) + span.map((t) => t.text).join("\n\n"))}${threadList(shown)}${goalList(goals)}${noteList(notes)}`;
     let parsed = parseJson(await model({ system: LEARN_PROMPT, user }));
@@ -732,11 +732,11 @@ export class MemoryLearner {
       const ch = chainId ? this.archive?.getChain(chainId) : null;
       if (!ch) return end({ skipped: "no chain" });
       if (!this.cfg().learn) return end({ skipped: "learning is off (memory.capture.learn)" });
-      const optedOut = learningOptOut(ch.meta, this.brain?.turnsAsideWhy?.(chainId) ?? null);
+      const optedOut = learningOptOut(ch.meta, this.brain.turnsAsideWhy(chainId));
       if (optedOut) return end({ skipped: optedOut });
       if (!this.callModel || (this.model && !this.model(chainId))) return end({ skipped: this.whyNoModel(chainId) });
       if (!String(e.report ?? "").trim()) return end({ skipped: "the report is empty" });
-      const goals = this.brain?.procedureGoals(ch.project_id) ?? [];
+      const goals = this.brain.procedureGoals(ch.project_id);
       const user = findingsText(e, this.archive.getProject(ch.project_id)?.name || "unknown", goals);
       this.#op(`learning from ${from}`, {
         sub: "start",
@@ -804,7 +804,7 @@ export class MemoryLearner {
           capped = true;
           break;
         }
-        const filed = await /** @type {import("./brain.js").MemoryBrain} */ (this.brain).fileLearned(
+        const filed = await this.brain.fileLearned(
           {
             projectId: ch.project_id,
             chainId,
@@ -875,7 +875,7 @@ export class MemoryLearner {
       this.archive.setState(chainId, st);
       out.state = st;
       // The open threads the session finished close, and the ones it worked on are said again (M5-5).
-      out.threads = await /** @type {import("./brain.js").MemoryBrain} */ (this.brain).settleThreads({ projectId: ch.project_id, chainId, turnId: tail?.id ?? null, shown, closed: parsed.state.closed, still: parsed.state.still });
+      out.threads = await this.brain.settleThreads({ projectId: ch.project_id, chainId, turnId: tail?.id ?? null, shown, closed: parsed.state.closed, still: parsed.state.still });
     }
     const byN = new Map(turns.map((t) => [t.n, t]));
     for (const t of Array.isArray(parsed.turns) ? parsed.turns : []) {
@@ -901,8 +901,8 @@ export class MemoryLearner {
       if (before && !apartTurn(before)) out.corrected += this.archive.outcomes.correctTurn(chainId, row.id);
     }
     // What the session showed of the claims it was shown (d4): a suspicion for the curator to judge, or said again.
-    const judged = this.brain?.judgeShown({ chainId, projectId: ch.project_id, notes, contradicted: parsed.contradicted, held: parsed.held, turnOf: (/** @type {number} */ n) => (read.has(n) ? byN.get(n) : null) ?? tail ?? null });
-    if (judged) Object.assign(out, { contradicted: judged.suspected, held: judged.held });
+    const judged = this.brain.judgeShown({ chainId, projectId: ch.project_id, notes, contradicted: parsed.contradicted, held: parsed.held, turnOf: (/** @type {number} */ n) => (read.has(n) ? byN.get(n) : null) ?? tail ?? null });
+    Object.assign(out, { contradicted: judged.suspected, held: judged.held });
     const { dailyCap } = this.cfg();
     // Unfinished work, and what comes next, are open threads (M5-5): claims a later session picks up, closes, or meets
     // again on the file they name. Their words are filed whole, as an item's are.
@@ -939,7 +939,7 @@ export class MemoryLearner {
           Number(it.importance) || (it.kind === "rule" ? 0.9 : it.kind === "decision" ? 0.75 : 0.6),
         ),
       );
-      const filed = await /** @type {import("./brain.js").MemoryBrain} */ (this.brain).fileLearned(
+      const filed = await this.brain.fileLearned(
         {
           projectId: ch.project_id,
           chainId,
