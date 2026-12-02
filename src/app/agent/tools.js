@@ -671,7 +671,7 @@ export const AGENT_TOOL = Object.freeze({
  * The agent tool's fields for a sub-agent on another machine (the remote-agents plan's s-tools), after its own: offered
  * only where this Filament keeps a machine for its agents, so a Filament with none sends the tool it always sent.
  */
-const MACHINE_FIELDS = Object.freeze({
+export const AGENT_MACHINE_FIELDS = Object.freeze({
   machine: { type: "string", description: "Another machine paired for Filament's agents, by its name or id: the sub-agent runs there. With list_models, the models that answer there, by name alone: model narrows them by name, provider not at all." },
   cwd: { type: "string", description: "With machine: the folder there it works in. Left out: its own copy of this chat's folder there, or, where that machine makes none, its clone of this project there, found by its git remote." },
   list_machines: { type: "boolean", description: "true, instead of a launch: list the machines paired for Filament's agents, each with whether it answers now, what it has to work with (system, CPUs and load, memory, GPU, coding agents, models) and its clones of this project. With list_models, both lists." },
@@ -720,7 +720,7 @@ const tagWords = (kinds) => (kinds.named.length ? " Or a saved agent's tag, to a
 /**
  * The agent tool of a session that names saved agents for its agent (AG-6): the same tool, its kind field taking their
  * tags beside its own two words — a copy of Builder or Reviewer in that card's place (AG-80) — its text listing each
- * with its line. `machines`: this Filament keeps a machine for its agents, and the tool takes `machine` (MACHINE_FIELDS).
+ * with its line. `machines`: this Filament keeps a machine for its agents, and the tool takes `machine` (AGENT_MACHINE_FIELDS).
  * With nobody named, Builder and Reviewer as they ship (`places`) and no machine, it is the tool itself.
  * @param {readonly Askable[]} [asks] @param {readonly Askable[]} [places] @param {boolean} [machines]
  */
@@ -739,7 +739,7 @@ export function agentToolFor(asks = [], places = [], machines = false) {
         properties: {
           ...props,
           subagent_type: { ...props.subagent_type, enum: [...kinds.own, ...kinds.named].map((a) => a.tag), description: `${ownWords(kinds.own, "your tools")}${tagWords(kinds)}` },
-          ...(machines ? MACHINE_FIELDS : {}),
+          ...(machines ? AGENT_MACHINE_FIELDS : {}),
         },
       },
     });
@@ -1143,7 +1143,7 @@ export function coderAgentToolFor({ asks, places = [], held = false, machines = 
           changes: props.changes,
           attach: ATTACH_FIELD,
           list_models: fields.list_models,
-          ...(machines ? MACHINE_FIELDS : {}),
+          ...(machines ? AGENT_MACHINE_FIELDS : {}),
         },
       },
     });

@@ -1489,7 +1489,7 @@ export const TOOL_TEXT = Object.freeze({
   coderAsk:
     "The saved agents the person named for this session, each asked by its tag here with prompt as your question or the whole task. Each runs as its card says: it sees of this session only what its card says (by default nothing; context does not apply), may do what its level says (after its line), and answers short, its verdict or its result first. Give it what it needs and leave your own leaning out where you want its view; what it changed waits in its own copy for apply_changes. They are:",
   // After the agent tool's own text, the loop's and a coding agent's alike, where this Filament keeps a machine for its
-  // agents (the remote-agents plan's s-tools): its fields machine, cwd and list_machines (tools.js MACHINE_FIELDS), and
+  // agents (the remote-agents plan's s-tools): its fields machine, cwd and list_machines (tools.js AGENT_MACHINE_FIELDS), and
   // which machine to choose (p-caps) — list_machines says what each has. A coding agent's copy stays under 2,048
   // characters, where Claude Code cuts a description.
   agentMachine:
