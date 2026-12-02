@@ -2166,6 +2166,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     registry: () => subagents,
     guides: (from, to) => !!guidance?.mayWrite(from, to),
     kept: (l) => events.publish("turns", { type: "thread-cards", chainIds: [l.from, l.to] }),
+    // A thread on another machine's follower (app/remote-threads.js), made further down: it sends what its lead writes it.
+    there: { queued: (standIn) => remoteThreads?.queued(standIn), away: (standIn) => !!remoteThreads?.away(standIn) },
     log,
   });
   // The idle wake (sessions/idle-wake.js, the owner's of 11-08: "so that you are not stuck forever"): a chat's agent that

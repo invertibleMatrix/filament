@@ -1759,8 +1759,9 @@ export function sessionRoutes(a) {
     [
       // A thread of a chat on another machine (the remote threads plan's D3): that chat's letters come in from that
       // machine's agents, `{ id, subject, text, reply?, answers? }`, each once (app/letters.js `fromLead`), the thread
-      // woken for one as for any letter; `{ heard: true }`, the person wrote in that chat: the thread's letters count from
-      // none again (`leadHeard`). The gate holds the device to its own chats (index.js `notTheirs`).
+      // woken for one as for any letter, a refusal of the letter alone said so (`letter`); `{ heard: true }`, the person
+      // wrote in that chat: the thread's letters count from none again (`leadHeard`). The gate holds the device to its
+      // own chats (index.js `notTheirs`).
       "POST",
       "/sessions/:id/letters",
       guard(writes(async (r) => {
@@ -1773,7 +1774,7 @@ export function sessionRoutes(a) {
           return a.letters.leadHeard(r.params.id) ? sendJson(r.res, 200, { ok: true }) : sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
         }
         const got = a.letters.fromLead(r.params.id, b);
-        if (!got.ok) return sendJson(r.res, got.status, { error: got.error });
+        if (!got.ok) return sendJson(r.res, got.status, { error: got.error, ...(got.letter ? { letter: true } : {}) });
         return sendJson(r.res, 200, { ok: true, at: got.at, ...(got.again ? { again: true } : {}) });
       })),
     ],

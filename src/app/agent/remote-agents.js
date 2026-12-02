@@ -450,6 +450,33 @@ export function createRemoteAgents({ machines, wait = pause }) {
   };
 
   /**
+   * The machine a thread on another machine runs on, by its id: refused with `gone` where it is kept here for this
+   * Filament's agents no more — nothing reaches the thread then. @param {string} which
+   */
+  const threadMachine = (which) => {
+    try {
+      return machineOf(which);
+    } catch (/** @type {any} */ e) {
+      throw Object.assign(e, { gone: true });
+    }
+  };
+  /**
+   * A call for a thread on its machine that failed, in words that name the machine and what was asked (`what`):
+   * `gone` where that machine will never answer for the thread again — the call itself refused there, its agents'
+   * grant switched off and a refusal of one letter (`letter`) aside —, `grant` where that grant is off, else as a
+   * machine that did not answer.
+   * @param {import("../../services/machines/remotes.js").Machine} m @param {any} e @param {string} what
+   */
+  const threadRefusal = (m, e, what) => {
+    const status = Number(e?.status) || 0;
+    const grant = e?.body?.grant === "agents";
+    const letter = e?.body?.letter === true;
+    const refused = e instanceof CliError && status >= 400 && status < 500;
+    const words = `${m.name} ${refused ? "refused" : "did not answer"} ${what}: ${refusedWords(m, e)}`;
+    return Object.assign(new Error(words), { grant, letter, gone: refused && status !== 408 && status !== 429 && !grant && !letter });
+  };
+
+  /**
    * What this chat's folder is in git, for the sync a sub-agent there is told: its remote, HEAD, branch, whether it is
    * dirty, and whether its HEAD is on a remote-tracking branch of that remote — the one its clone there is matched by —:
    * pushed, so the other machine can fetch it; one on a fork's alone is not (the review of 11-10). Null outside git.
@@ -1130,22 +1157,30 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * @returns {Promise<any>}
      */
     async threadMail(which, chat, { after, wait: secs, seen = null, signal = null }) {
-      /** @type {import("../../services/machines/remotes.js").Machine} */
-      let m;
-      try {
-        m = machineOf(which);
-      } catch (/** @type {any} */ e) {
-        throw Object.assign(e, { gone: true });
-      }
+      const m = threadMachine(which);
       const c = await clientOf(m);
       const q = new URLSearchParams({ after: String(after), wait: String(secs), ...(seen ? { seen } : {}) });
       try {
         return await c.get(`/sessions/${encodeURIComponent(chat)}/letters?${q}`, { timeoutMs: secs * 1000 + ANSWER_MS * 3, ...(signal ? { signal } : {}) });
       } catch (/** @type {any} */ e) {
-        const status = Number(e?.status) || 0;
-        const grant = e?.body?.grant === "agents";
-        const words = e instanceof CliError ? `${m.name} refused this Filament's read of the thread's letters: ${refusedWords(m, e)}` : `${m.name} did not answer this Filament's read of the thread's letters: ${refusedWords(m, e)}`;
-        throw Object.assign(new Error(words), { grant, gone: e instanceof CliError && status >= 400 && status < 500 && status !== 408 && status !== 429 && !grant });
+        throw threadRefusal(m, e, "this Filament's read of the thread's letters");
+      }
+    },
+    /**
+     * A letter of the lead's to its thread on the machine `which` names, or the person's word in the lead (`{ heard:
+     * true }`), sent there (POST /sessions/:id/letters): that machine takes a letter of an id once, so one sent again
+     * goes once. Refused as `threadMail` is, and with `letter` where that machine refused the letter itself — a field it
+     * lacks, a reply to no letter that waits for one there —, the thread standing all the same.
+     * @param {string} which @param {string} chat @param {Record<string, unknown>} body
+     * @returns {Promise<any>}
+     */
+    async threadLetter(which, chat, body) {
+      const m = threadMachine(which);
+      const c = await clientOf(m);
+      try {
+        return await c.post(`/sessions/${encodeURIComponent(chat)}/letters`, body, { timeoutMs: ANSWER_MS * 3 });
+      } catch (/** @type {any} */ e) {
+        throw threadRefusal(m, e, body.heard ? "the person's word for the thread" : "a letter to the thread");
       }
     },
     /**

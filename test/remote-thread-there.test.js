@@ -463,6 +463,11 @@ describe("a thread from another machine, on the machine it runs on", () => {
       [{ heard: false }, 400, /^\{ heard: true \} says the person wrote/],
     ]))
       await refused(await fromLead(id, body), status, words);
+    // A refusal of the letter itself says so, and one of the chat does not: the lead's machine drops the one letter and
+    // keeps following the thread (app/remote-threads.js `notTaken`).
+    assert.equal((await (await fromLead(id, { ...letter, answers: "lt_ffffffff" })).json()).letter, true);
+    assert.equal((await (await fromLead(id, { ...letter, text: " " })).json()).letter, true);
+    assert.equal((await (await fromLead(plain, letter)).json()).letter, undefined);
     await refused(await agents(`${S(id)}/letters?after=-1`), 400, /^after is the number of the last letter taken/);
     await refused(await agents(`${S(id)}/letters?after=0&wait=x`), 400, /^wait is how many seconds/);
     // A letter to a thread before its brief waits for its first turn, which finds it.
