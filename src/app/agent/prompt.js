@@ -729,6 +729,12 @@
 // or with its next turn (agent/thread-tool.js `startedForLead`): the thread, its id, where it runs, how to write it and
 // what comes back, in the loop and a coding agent's prompt alike. The tool's own answer says the same as it did, its
 // last sentences now shared. No byte moves where no thread is started so, nor in the system prompt.
+//
+// Version 138 (the remote threads plan, rt2d: a thread on another machine's work comes back as its branch): the start's
+// answer for a thread in a copy there says the branch here its work comes back onto as each of its turns there ends, or
+// that what it changes stays there; its lead's letters from Filament say a bring back refused for good, and files left
+// with conflict markers on the branch or kept off it. No byte moves for a thread here, nor in the system prompt or any
+// tool's description.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -738,7 +744,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 137;
+export const PROMPT_VERSION = 138;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";

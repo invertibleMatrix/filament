@@ -2837,12 +2837,13 @@ function overlapsOf(text) {
 
 /**
  * The entries of a commit's tree at `paths`, by path: each one's mode, type and id; a path with none is absent.
- * @param {string} repo @param {string} commit @param {string[]} paths
+ * `place`: the commit as a failure names it.
+ * @param {string} repo @param {string} commit @param {string[]} paths @param {string} place
  * @returns {Promise<Map<string, { mode: string, type: string, sha: string }>>}
  */
-async function entriesAt(repo, commit, paths) {
+async function entriesAt(repo, commit, paths, place) {
   const r = await gitBytes(["ls-tree", "-z", "--full-tree", commit, "--", ...paths], { cwd: repo });
-  if (r.code !== 0) throw new Error(`git could not read your folder's tree (${firstLine(r.err) || `exit ${r.code}`})`);
+  if (r.code !== 0) throw new Error(`git could not read ${place}'s tree (${firstLine(r.err) || `exit ${r.code}`})`);
   const out = new Map();
   for (const rec of r.out.toString("utf8").split("\0")) {
     const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(rec);
@@ -2892,6 +2893,29 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
   const snap = await folderSnapshot(repo, { name: `subagent-${id}-rebase` });
   if (!snap.ok) return snap;
   const folder = snap.commit;
+  const redone = await redoOnto(repo, folder, { base, head }, { message: `Filament: sub-agent ${id}'s work, redone on your folder` });
+  if (!redone.ok) return redone;
+  if (!(await keepTaskWork(repo, id, { base: folder, head: redone.commit }))) return { ok: false, error: "git would not keep its work on its refs" };
+  return { ok: true, base: folder, head: redone.commit, files: await changedFiles(repo, folder, redone.commit), marked: redone.marked, left: redone.left };
+}
+
+/** How a redo's `left` names what it goes onto, and whoever changed that: a sub-agent's rebase's (`rebaseTaskWork`). */
+const FOLDER_WORDS = Object.freeze({ place: "your folder", them: "you" });
+
+/**
+ * A change (`base`→`head`) redone on the commit `onto`, file by file, as one commit on it: a file only it changed as it
+ * left it, one both changed merged three ways, one whose lines overlap with git's conflict markers in it (`marked`,
+ * named in the commit's message: `rebaseMarks`); one it cannot bring in — a delete against a change, a binary both
+ * changed, a folder or a link in the way, a link or a submodule of its own, a file it changed that `onto` lacks —
+ * stays as `onto` has it, named (`left`). A change of a file's mode alone comes as its content does. `skip`: the paths
+ * it leaves as `onto` has them, unsaid. `words`: how `left` names `onto` and whoever changed it. Nothing but git's
+ * objects is written: no ref, index or folder. → the commit, `onto` itself where nothing came.
+ * @param {string} repo @param {string} onto @param {{ base: string, head: string }} change
+ * @param {{ message: string, skip?: ((path: string) => boolean) | null, words?: { place: string, them: string } }} o
+ * @returns {Promise<{ ok: true, commit: string, marked: string[], left: ApplyConflict[] } | { ok: false, error: string }>}
+ */
+export async function redoOnto(repo, onto, { base, head }, { message, skip = null, words = FOLDER_WORDS }) {
+  const { place, them } = words;
   /** @type {string[]} */
   const records = [];
   /** @type {string[]} */
@@ -2901,6 +2925,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
   const special = (/** @type {string} */ m) => m === "120000" || m === "160000";
   try {
     for (const f of await changedFiles(repo, base, head)) {
+      if (skip?.(f.path)) continue;
       /** @param {ConflictKind} kind @param {string} why */
       const leave = (kind, why) => left.push({ path: f.path, why, kind });
       /** @param {string} mode @param {string} sha */
@@ -2910,24 +2935,24 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
         continue;
       }
       const ups = f.path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
-      const tree = await entriesAt(repo, folder, [...ups, f.path]);
+      const tree = await entriesAt(repo, onto, [...ups, f.path], place);
       const at = tree.get(f.path) || null;
       const onTheWay = f.status === "D" ? "" : ups.find((p) => tree.get(p)?.type === "blob") || "";
-      if (onTheWay) leave("place", `your folder has a file where its folder should be (${onTheWay})`);
-      else if (at && (at.type !== "blob" || special(at.mode))) leave("place", at.type === "tree" ? "your folder has a folder there" : "your folder has a link there: apply it by hand");
+      if (onTheWay) leave("place", `${place} has a file where its folder should be (${onTheWay})`);
+      else if (at && (at.type !== "blob" || special(at.mode))) leave("place", at.type === "tree" ? `${place} has a folder there` : `${place} has a link there: apply it by hand`);
       else if (f.status === "D") {
         if (at && at.sha === f.srcSha) records.push(`0 ${"0".repeat(at.sha.length)}\t${f.path}`);
-        else if (at) leave("deleted", "it deleted it; you changed it since");
-      } else if (at?.sha === f.dstSha) continue;
+        else if (at) leave("deleted", `it deleted it; ${them} changed it since`);
+      } else if (at?.sha === f.dstSha && at.mode === f.dstMode) continue;
       else if (!at) {
         if (f.status === "A") put(f.dstMode, f.dstSha);
-        else leave("gone", "it changed it; it is gone from your folder");
+        else leave("gone", `it changed it; it is gone from ${place}`);
       } else if (f.status !== "A" && at.sha === f.srcSha) put(f.dstMode, f.dstSha);
       else {
         // Both changed it, or both added a file there (from an empty start).
         const [o, b, t] = await Promise.all([blobOf(repo, at.sha), f.status === "A" ? Buffer.alloc(0) : blobOf(repo, f.srcSha), blobOf(repo, f.dstSha)]);
         if ([o, b, t].some(isBinary)) {
-          leave("binary", "a binary file both you and it changed");
+          leave("binary", `a binary file both ${them} and it changed`);
           continue;
         }
         const m = await mergeFile(o, b, t);
@@ -2943,7 +2968,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
   } catch (/** @type {any} */ e) {
     return { ok: false, error: e.message };
   }
-  let commit = folder;
+  let commit = onto;
   if (records.length) {
     const tmp = mkdtempSync(join(tmpdir(), "filament-rebase-"));
     try {
@@ -2952,7 +2977,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
       // Every git that writes the temporary index writes it whole: never a split index, whose shared part would land in
       // the repository's git folder.
       const unsplit = ["-c", "core.splitIndex=false"];
-      const rt = await gitBytes([...unsplit, "read-tree", folder], { cwd: repo, env });
+      const rt = await gitBytes([...unsplit, "read-tree", onto], { cwd: repo, env });
       if (rt.code !== 0) return { ok: false, error: said(rt, "read-tree") };
       const ui = await gitBytes([...unsplit, "update-index", "-z", "--add", "--remove", "--index-info"], { cwd: repo, env, input: Buffer.from(records.map((r) => `${r}\0`).join(""), "utf8") });
       if (ui.code !== 0) return { ok: false, error: said(ui, "update-index") };
@@ -2960,8 +2985,8 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
       if (wt.code !== 0) return { ok: false, error: said(wt, "write-tree") };
       // The files left with markers ride in its message, so an apply knows them after a restart too (`rebaseMarks`).
       const trailers = marked.filter((p) => !p.includes("\n")).map((p) => `${MARKED_TRAILER}${p}`);
-      const message = [`Filament: sub-agent ${id}'s work, redone on your folder`, ...(trailers.length ? ["", ...trailers] : [])].join("\n");
-      const ct = await gitBytes(["commit-tree", wt.out.toString("utf8").trim(), "-p", folder, "-m", message], { cwd: repo });
+      const whole = [message, ...(trailers.length ? ["", ...trailers] : [])].join("\n");
+      const ct = await gitBytes(["commit-tree", wt.out.toString("utf8").trim(), "-p", onto, "-m", whole], { cwd: repo });
       if (ct.code !== 0) return { ok: false, error: said(ct, "commit-tree") };
       commit = ct.out.toString("utf8").trim();
     } finally {
@@ -2970,8 +2995,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
       } catch {}
     }
   }
-  if (!(await keepTaskWork(repo, id, { base: folder, head: commit }))) return { ok: false, error: "git would not keep its work on its refs" };
-  return { ok: true, base: folder, head: commit, files: await changedFiles(repo, folder, commit), marked, left };
+  return { ok: true, commit, marked, left };
 }
 
 /**

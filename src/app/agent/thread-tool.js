@@ -263,12 +263,14 @@ const whereWords = (t) =>
 /**
  * Where a thread on another machine started, as its answer says it: the machine, the mode it runs in there (where that
  * machine's grants hold it below this chat's, said so), its folder there (a copy of this chat's folder, sent on the
- * person's yes or as one sent before), and what of this chat's settings stays here.
+ * person's yes or as one sent before, and the branch here its work comes back onto, or that it stays there), and what
+ * of this chat's settings stays here.
  * @param {import("../threads.js").ThreadStarted} t @param {NonNullable<import("../threads.js").ThreadStarted["machine"]>} m
  */
 const thereWords = (t, m) => {
   const mode = m.mode ? `, in ${m.mode} mode there${m.sent && m.sent !== m.mode ? ` (it lets this Filament's agents run no further than that, where this chat runs in ${m.sent})` : ""}` : ", in the mode that machine sets its chats";
-  const folder = m.copy ? `, in a copy of this chat's folder there (${t.folder})${t.asked ? ", which the person allowed" : ""}` : `, in ${t.folder} there`;
+  const back = t.branch ? `, its work coming back onto the branch ${t.branch} here as each of its turns there ends` : ", what it changes staying there";
+  const folder = m.copy ? `, in a copy of this chat's folder there (${t.folder})${t.asked ? ", which the person allowed" : ""}${back}` : `, in ${t.folder} there`;
   const counts = [m.stays.allows, m.stays.folders];
   const stays = [m.stays.allows ? `${m.stays.allows} allow rule${m.stays.allows === 1 ? "" : "s"}` : "", m.stays.folders ? `${m.stays.folders} added folder${m.stays.folders === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
   const one = counts.filter(Boolean).length === 1 && counts.includes(1);

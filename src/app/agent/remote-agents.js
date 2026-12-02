@@ -152,10 +152,11 @@ export const SEND_COPY = "send a copy";
  * this project's clone; null where it was not read — none named, or a Filament there from before) and what this chat's
  * folder is in git (`here`, null outside git). A launch that names no folder there works in a copy of its own (cp-place):
  * `pending` until its first message goes, the folder here it is a copy of; then `copy` (`copyPlace`), and `cwd` in it;
- * `repo`, the repository here it was sent from, which its change comes back into where that machine sends it back
- * (`back`, cp-back); `keeps`, how long that machine says it keeps what is changed there after its chat last worked in
- * the copy, in milliseconds — none from one that says none, which keeps it only until a newer launch takes the copy.
- * @typedef {{ id: string, folder: string, project: string, commit: string, repo: string, back: boolean, files: number, left: { path: string, why: string }[], reused: boolean, keeps?: number }} CopyThere
+ * `head`, the commit that folder was on as it went (null in a repository with no commit yet); `repo`, the repository
+ * here it was sent from, which its change comes back into where that machine sends it back (`back`, cp-back); `keeps`,
+ * how long that machine says it keeps what is changed there after its chat last worked in the copy, in milliseconds —
+ * none from one that says none, which keeps it only until a newer launch takes the copy.
+ * @typedef {{ id: string, folder: string, project: string, commit: string, head: string | null, repo: string, back: boolean, files: number, left: { path: string, why: string }[], reused: boolean, keeps?: number }} CopyThere
  * @typedef {{ machine: { id: string, name: string }, cwd: string, system: any, remote: string | null,
  *   clone: { path: string, head: string | null, branch: string | null, dirty: boolean | null } | null,
  *   folder?: { gone: boolean, git: boolean, same: boolean } | null,
@@ -573,11 +574,11 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * (`SEND_TRIES`), one it took already answered as taken; one built on a commit that machine no longer holds goes
      * whole (`lacks`). `signal` stops it between any two parts. The first copy of a project to a machine goes only on the
      * person's yes (`ask`, the card; `sent` keeps it); a no sends nothing. A machine whose Filament takes no copy, or
-     * that has no git, is refused in words. → the commit there, the folder of this chat in the project (`sub`), and what
-     * stayed here.
+     * that has no git, is refused in words. → the commit there, the commit the folder was on as it went (`head`), the
+     * folder of this chat in the project (`sub`), and what stayed here.
      * @param {string} which
      * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null, partBytes?: number }} o
-     * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, named: { repo?: string }, commit: string, sub: string, files: number, bytes: number, left: { path: string, why: string }[] }>}
+     * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, named: { repo?: string }, commit: string, head: string | null, sub: string, files: number, bytes: number, left: { path: string, why: string }[] }>}
      *   `named`: what tells its repository apart there (`repoKeyOf`), as it went with the send; empty where that machine takes none
      */
     async sendCopy(which, { folder, ask, sent, signal = null, partBytes = PART_BYTES }) {
@@ -617,7 +618,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
         const b = await bundleSnapshot(folder, { machine: m.machine.id, project, haves, signal, ask: sent.has(m.machine.id, repo) ? null : asked });
         if (!b.ok) throw new Error(`no copy of ${project} was made to send: ${b.error}`);
         try {
-          const out = { machine: { id: m.machine.id, name: m.name }, project, repo, named, commit: b.commit, sub: b.sub, files: b.files, bytes: b.bytes, left: b.left };
+          const out = { machine: { id: m.machine.id, name: m.name }, project, repo, named, commit: b.commit, head: b.head, sub: b.sub, files: b.files, bytes: b.bytes, left: b.left };
           if (b.unchanged || !b.file) return out;
           const fh = await open(b.file, "r");
           try {
@@ -756,7 +757,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const sep = folder.includes("\\") ? "\\" : "/";
       const cwd = out.sub ? `${folder.replace(/[\\/]+$/, "")}${sep}${out.sub.split("/").join(sep)}` : folder;
       const keeps = Number(placed.keeps);
-      const copy = { id: String(placed.copy), folder, project: out.project, commit: out.commit, repo: out.repo, back: takes(c, "back"), files: out.files, left: out.left, reused: placed.reused === true, ...(Number.isFinite(keeps) && keeps > 0 ? { keeps } : {}) };
+      const copy = { id: String(placed.copy), folder, project: out.project, commit: out.commit, head: out.head, repo: out.repo, back: takes(c, "back"), files: out.files, left: out.left, reused: placed.reused === true, ...(Number.isFinite(keeps) && keeps > 0 ? { keeps } : {}) };
       // This folder as it stood when it went: a follow-up of a launch stopped before its copy was made sends it later.
       const h = await hereOf(p.pending.from).catch(() => null);
       const here = h ? { head: h.head, branch: h.branch, dirty: h.dirty, pushed: h.pushed } : p.here;

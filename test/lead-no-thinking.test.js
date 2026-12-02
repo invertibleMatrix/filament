@@ -205,7 +205,7 @@ describe("the words: a worker's thinking is its own (TG2-D60, prompt version 30)
 
   // (fails before: yes — version 29)
   test("prompt version 30, 31 since a lead's brief may go to attempts (TG2-D53), 32 since E4 (a model that takes no tools: model-no-tools.test.js), and 33 since V2-1 (a task's check: checked-done.test.js)", () => {
-    assert.equal(PROMPT_VERSION, 137);
+    assert.equal(PROMPT_VERSION, 138);
   });
 
   // (fails before: yes — a lead was told a look gives what each worker thought)

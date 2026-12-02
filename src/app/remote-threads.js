@@ -9,8 +9,10 @@
 // that refuse or ask (session-settings.js `threadKeepsOf`), what would widen it staying here, and the answer says so.
 // Each thread that stands is followed from here (`follow`, the plan's D7): its letters read from its outbox there and
 // handed to its lead as the stand-in's (letters.js `fromThread`), its state there read with them for what its lead
-// waits on (`atWork`), its cursor kept so a restart reads on where it stopped (`resume`).
-import { THREAD_LIMITS, briefBlock } from "../core/threads.js";
+// waits on (`atWork`), its cursor kept so a restart reads on where it stopped (`resume`). What it changes in its copy
+// there comes back as each of its turns there ends, onto its branch here (`bringBack`, adapters/git/thread-branch.js).
+import { asSentOf, carryOntoBranch, dropThreadBranch, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
+import { THREAD_LIMITS, briefBlock, threadBranch } from "../core/threads.js";
 import { threadKeepsOf } from "../services/session-settings.js";
 import { PERMISSION_MODES } from "./agent/prompt.js";
 import { FOLLOW_MAX_MS, wordsThere } from "./agent/remote-agents.js";
@@ -27,6 +29,14 @@ const AWAY_FIRST_MS = 1000;
 const WHY_CHARS = 300;
 /** A letter's id, as Filament gives it here and on another machine (letters.js). */
 const LETTER_ID = /^lt_[0-9a-f]{8,32}$/;
+/** How long what a thread changed in its copy there may take to come back: a large change, slowly. */
+const BACK_MS = 60 * 60_000;
+/** How long a bring back cut short waits before a read of its thread asks for it again: twice as long after each one more, BACK_AGAIN_MOST_MS at most. */
+const BACK_AGAIN_MS = 60_000;
+/** The longest wait before a bring back cut short is asked for again. */
+const BACK_AGAIN_MOST_MS = 30 * 60_000;
+/** How many of the files that stay off a thread's branch its lead's letter names: the rest are counted. */
+const LEFT_SAID = 8;
 
 /**
  * A thread's state on its machine, as its follower last read it (sessions/service.js `threadState` there): a turn of it
@@ -89,15 +99,37 @@ const MODELS_SAID = 8;
  * its model and the mode it runs in there, the copy made there for it, how far its outbox there was read (`cursor`),
  * whether its brief was taken there (`briefed`), whether its start was answered as started (`answered`: past
  * REMOTE_STARTS_MS with no word from there), its brief until it is taken (`brief`), and why it is followed no more,
- * where that machine will never answer for it again (`ended`).
+ * where that machine will never answer for it again (`ended`). Where it works in a copy that comes back: its branch
+ * in the lead's repository here (`repo`), the commit sent (`base`), and its bring backs (`back`).
  * @typedef {{ machine: { id: string, name: string }, chat: string, cwd: string, model: string, mode: string | null, copy: string | null, cursor: number, briefed: boolean,
- *   answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number } }} RemoteThread
+ *   answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string, back?: ThreadBack }} RemoteThread
+ */
+/**
+ * A thread's bring backs (`bringBack`): its newest capture brought here (`capture`, null before the first), its branch's
+ * tip as this Filament last left it (at first the lead's folder as the copy went), the moment there of the turn's end it
+ * last read (`last`: that machine's clock, compared alone), why that read did not come (`why`, null where it did), what
+ * refusal its lead was last told of (`told`: a `BackRefusal`, null since its work came), and what came back but stays
+ * off its branch.
+ * @typedef {{ capture: string | null, tip: string, last: number | null, why: string | null, told?: BackRefusal | null, left: { path: string, why: string }[] }} ThreadBack
+ */
+/**
+ * Why a thread's work did not come back for good, until its next turn there ends: past what may come back, or not what
+ * that machine said it sent (`refused`), its copy gone there (`gone`), longer than BACK_MS (`slow`), its branch here gone
+ * (`branch-gone`) or checked out in a worktree (`branch-out`).
+ * @typedef {"refused" | "gone" | "slow" | "branch-gone" | "branch-out"} BackRefusal
  */
 /**
  * What the follower of a thread here knows of it (`stateOf`): its state there as last read (null before its first
  * read), since when its machine has not answered and what its last read said (`away`, null while it answers), and why
  * it is followed no more (`ended`, kept on its stand-in).
  * @typedef {{ there: ThreadThere | null, away: { since: number, why: string } | null, ended: { why: string, at: number } | null }} Followed
+ */
+/** A bring back cut short: the turn's end it read, when, and how many in a row (`backDue`). @typedef {{ last: number, at: number, tries: number }} BackFailed */
+/**
+ * The copy of the lead's folder sent for a thread, as its branch is made from it (`branchFor`): its commit there, the
+ * repository, whether that machine sends changes back, the commit the folder was on as it went (null with no commit
+ * yet), and what stayed here.
+ * @typedef {{ commit: string, repo: string, back: boolean, head: string | null, left: { path: string, why: string }[] }} SentCopy
  */
 
 /**
@@ -138,8 +170,9 @@ export function createRemoteThreads(deps) {
   /**
    * The threads followed now, by their stand-in: what each knows of its thread, whether it has read it once (`read`),
    * whether it settles a brief a stop left unsettled (`again`), whether it sends what waits on its stand-in now
-   * (`sending`) and something more was written meanwhile (`sendAgain`), and its stop.
-   * @type {Map<string, { there: ThreadThere | null, away: { since: number, why: string } | null, read: boolean, again: boolean, sending: boolean, sendAgain: boolean, stop: AbortController }>}
+   * (`sending`) and something more was written meanwhile (`sendAgain`), the turn's end whose bring back was last cut
+   * short, when, and how many times in a row (`backFailed`), and its stop.
+   * @type {Map<string, { there: ThreadThere | null, away: { since: number, why: string } | null, read: boolean, again: boolean, sending: boolean, sendAgain: boolean, backFailed: BackFailed | null, stop: AbortController }>}
    */
   const followers = new Map();
   /** A thread followed no more here: its follower stopped, whatever it was waiting on. @param {string} id */
@@ -155,8 +188,14 @@ export function createRemoteThreads(deps) {
    */
   const takeBack = async (id, machine, chat, why) => {
     unfollow(id);
+    const rt = threadOf(id);
     await deps.remove(id).catch((/** @type {any} */ e) => log("warn", `threads: ${id}, a thread on ${machine.name} that did not start, stays here (${e?.message || e})`));
     await archiveThere(machine, chat, why);
+    // Its branch here goes with it where nothing came onto it, as a local thread's worktree goes with its branch.
+    if (rt?.branch && rt.repo && rt.back && rt.back.capture == null) {
+      const stays = await dropThreadBranch(rt.repo, id, { branch: rt.branch, at: rt.back.tip });
+      if (stays) log("warn", `threads: ${id}, a thread on ${machine.name} that did not start: ${stays}`);
+    }
   };
   /**
    * The stand-in's record of its thread, as kept now; null where the stand-in is gone or keeps none.
@@ -295,6 +334,152 @@ export function createRemoteThreads(deps) {
     return out.length > 0 || heard > 0;
   };
   /**
+   * A thread's branch in its lead's repository (thread/<its title>, the first free name from it), made at the lead's
+   * folder as its copy went (thread-branch.js `asSentOf`): the commit it was on, with what it held not committed on it
+   * as one commit. The copy sent is held for its bring backs. None where that machine sends nothing back, the project
+   * has no commit yet, or git made none: logged, and its work stays there.
+   * @param {string} id @param {string} title @param {SentCopy} sent @param {string} name
+   * @returns {Promise<string | null>}
+   */
+  const branchFor = async (id, title, sent, name) => {
+    /** @param {string} why */
+    const none = (why) => {
+      log("warn", `threads: thread ${id} on ${name} has no branch here, and what it changes there stays there: ${why}`);
+      return null;
+    };
+    if (!sent.back) {
+      log("info", `threads: ${name} sends no change back yet, so what thread ${id} changes there stays there`);
+      return null;
+    }
+    if (!sent.head) return none(`${sent.repo} has no commit yet`);
+    try {
+      const at = await asSentOf(sent.repo, { head: sent.head, sent: sent.commit, left: sent.left, message: `Filament: your folder as it went to ${name} for the thread "${title.replace(/\s+/g, " ")}"` });
+      if (!at.ok) return none(at.error);
+      const made = await makeThreadBranch(sent.repo, threadBranch(title, now()), at.commit);
+      if (!made.ok) return none(made.error);
+      if (!(await holdThreadCommit(sent.repo, id, "sent", sent.commit))) log("warn", `threads: the copy sent for thread ${id} is not held in ${sent.repo}: a later copy of its project to ${name} may let git prune it`);
+      change(id, { branch: made.branch, repo: sent.repo, base: sent.commit, back: { capture: null, tip: at.commit, last: null, why: null, told: null, left: [] } });
+      // Its stand-in keeps no word of it: the branch goes, as nothing would ever come onto it.
+      if (threadOf(id)?.branch !== made.branch) {
+        const stays = await dropThreadBranch(sent.repo, id, { branch: made.branch, at: at.commit });
+        return none(`its stand-in did not keep it${stays ? `, and ${stays}` : ""}`);
+      }
+      return made.branch;
+    } catch (/** @type {any} */ e) {
+      return none(String(e?.message || e));
+    }
+  };
+  /**
+   * What a bring back came to: onto its branch (`moved` false where nothing new came), its tip, the files left with git's
+   * conflict markers, and those that came back but stay off it; or why not, and whether a later read asks again.
+   * @typedef {{ ok: true, moved: boolean, tip: string, marked: string[], left: { path: string, why: string }[] } | { ok: false, why: string, again: boolean }} BackSaid
+   */
+  /** Each thread's bring back under way, the next waiting on it (`bringBack`). @type {Map<string, Promise<BackSaid>>} */
+  const backing = new Map();
+  /**
+   * What a thread changed in its copy there since its work last came back, brought onto its branch here: the branch
+   * read first (thread-branch.js `threadBranchAt`), then the change captured there and taken in here, its sha-256 checked
+   * (remote-agents.js `takeBack`, from the newest capture held here), then redone on the branch's tip
+   * (`carryOntoBranch`), never into its lead's folder. One at a time a thread. `last`: the moment there of the turn's end
+   * it reads, kept once its work came, or once it was refused until its next turn there ends (a `BackRefusal`), which
+   * its lead is told by letter, once a reason; one cut short (that machine away, a turn of it running there again, the
+   * branch moved meanwhile, its follower stopped) is asked for again by a later read of its follower. Its lead hears too
+   * of files left with git's conflict markers on the branch, or kept off it.
+   * @param {string} id @param {number | null} last @param {AbortSignal} [signal]  its follower's stop
+   * @returns {Promise<BackSaid>}
+   */
+  const bringBack = (id, last, signal) => {
+    const next = (backing.get(id) ?? Promise.resolve()).then(() => bringOnce(id, last, signal)).catch((/** @type {any} */ e) => {
+      const why = wordsThere(e?.message || e, WHY_CHARS);
+      log("warn", `threads: thread ${id}'s bring back stopped (${why})`);
+      return /** @type {BackSaid} */ ({ ok: false, why, again: true });
+    });
+    backing.set(id, next);
+    void next.finally(() => backing.get(id) === next && backing.delete(id));
+    return next;
+  };
+  /** @param {{ kind?: "gone" | "out" }} r @returns {BackRefusal | null} */
+  const branchRefusal = (r) => (r.kind === "gone" ? "branch-gone" : r.kind === "out" ? "branch-out" : null);
+  /** @param {string} id @param {number | null} last @param {AbortSignal} [signal] @returns {Promise<BackSaid>} */
+  const bringOnce = async (id, last, signal) => {
+    const rt = threadOf(id);
+    if (!rt?.branch || !rt.repo || !rt.base || !rt.copy || !rt.back) return { ok: false, why: "it keeps no branch here: what it changes stays on its machine", again: false };
+    const { branch, repo, base, back: b, machine } = rt;
+    const { lead, title } = linkOf(id);
+    /** @param {string} subject @param {string} text */
+    const tell = (subject, text) => {
+      if (!lead) return;
+      const sent = deps.letters.send(id, { to: lead, subject: `${title}: ${subject}`, text });
+      if (!sent.ok) log("warn", `threads: ${id}'s lead was not told of its work (${sent.text})`);
+    };
+    /**
+     * Not come: why kept; refused until its next turn there ends (`refusal`), its lead told once a reason, else asked for
+     * again by a later read.
+     * @param {string} why @param {BackRefusal | null} refusal @returns {BackSaid}
+     */
+    const notCome = (why, refusal) => {
+      change(id, { back: { ...b, why, ...(refusal ? { last, told: refusal } : {}) } });
+      log(refusal ? "warn" : "info", `threads: what thread ${id} changed on ${machine.name} did not come onto its branch ${branch} here (${why})${refusal ? "" : "; asked for again"}`);
+      if (refusal && refusal !== b.told) {
+        const after =
+          refusal === "gone"
+            ? `Its copy there is gone, so nothing more of its work comes back; its branch keeps what came before.`
+            : `It stays in its copy there, and is asked for again as its next turn there ends.`;
+        tell("its work did not come back", `What the thread "${title}" (${id}) changed on ${machine.name} did not come onto its branch ${branch} here: ${why}. ${after}`);
+      }
+      return { ok: false, why, again: !refusal };
+    };
+    try {
+      const stands = await threadBranchAt(repo, branch);
+      if (!stands.ok) return notCome(stands.error, branchRefusal(stands));
+      const from = b.capture ?? base;
+      // Beside the newest capture brought, the newest taken in: one whose redo on the branch was cut short.
+      const held = await heldThreadCommit(repo, id, "back");
+      const haves = [...new Set([b.capture, held].filter((x) => typeof x === "string"))];
+      const slow = AbortSignal.timeout(BACK_MS);
+      /** @type {Awaited<ReturnType<typeof deps.remote.takeBack>>} */
+      let got;
+      try {
+        got = await deps.remote.takeBack(machine.id, { copy: /** @type {string} */ (rt.copy), chat: rt.chat, repo, base, haves, signal: signal ? AbortSignal.any([signal, slow]) : slow });
+      } catch (/** @type {any} */ e) {
+        const why = wordsThere(e?.message || e, WHY_CHARS);
+        if (slow.aborted) return notCome(why, "slow");
+        if (e?.kind === "gone") return notCome(why, "gone");
+        return notCome(why, e?.kind === "cut" || e?.runs === true ? null : "refused");
+      }
+      // Nothing since: the capture it holds already, or the copy as sent where it was never brought.
+      if (got.commit === from) {
+        change(id, { back: { ...b, last, why: null, told: null } });
+        return { ok: true, moved: false, tip: b.tip, marked: [], left: b.left };
+      }
+      if (!(await holdThreadCommit(repo, id, "back", got.commit))) log("warn", `threads: thread ${id}'s newest capture is not held in ${repo}: its next bring back may come whole`);
+      const carried = await carryOntoBranch(repo, { branch, from, to: got.commit, message: `Filament: the thread "${title.replace(/\s+/g, " ")}" on ${machine.name}, its copy there as it stood` });
+      if (!carried.ok) return notCome(carried.error, branchRefusal(carried));
+      change(id, { back: { capture: got.commit, tip: carried.tip, last, why: null, told: null, left: carried.left } });
+      log("info", `threads: what thread ${id} changed on ${machine.name} came onto its branch ${branch} here (${carried.tip.slice(0, 10)})`);
+      const marked = carried.marked.length ? `, with git's conflict markers in ${carried.marked.slice(0, LEFT_SAID).join(", ")}${carried.marked.length > LEFT_SAID ? `, and ${carried.marked.length - LEFT_SAID} more` : ""}` : "";
+      const left = carried.left.length
+        ? `; ${carried.left.length} ${carried.left.length === 1 ? "file stays" : "files stay"} off it, as its branch holds ${carried.left.length === 1 ? "it" : "them"}: ${carried.left.slice(0, LEFT_SAID).map((l) => `${l.path} (${l.why})`).join("; ")}${carried.left.length > LEFT_SAID ? `; and ${carried.left.length - LEFT_SAID} more` : ""}`
+        : "";
+      if (marked || left) tell("its work came back, some of it apart", `What the thread "${title}" (${id}) changed on ${machine.name} came onto its branch ${branch} here${marked}${left}. Look at it before it is merged.`);
+      return { ok: true, moved: carried.moved, tip: carried.tip, marked: carried.marked, left: carried.left };
+    } catch (/** @type {any} */ e) {
+      return notCome(wordsThere(e?.message || e, WHY_CHARS), null);
+    }
+  };
+  /**
+   * Whether a thread's read finds a turn of it ended there since its work last came back, nothing of it at work there
+   * now (no turn, no question waiting, no work stretch going on), its branch here kept fresh. A bring back of that
+   * turn's end cut short waits BACK_AGAIN_MS before a read asks again, twice as long after each one more.
+   * @param {string} id @param {ThreadThere} s @param {{ backFailed: BackFailed | null }} f
+   */
+  const backDue = (id, s, f) => {
+    const back = threadOf(id)?.back;
+    if (!back || s.busy || s.asking || s.goesOn || !s.began || s.last == null || s.last === back.last || backing.has(id)) return false;
+    const failed = f.backFailed;
+    return !(failed?.last === s.last && now() - failed.at < Math.min(BACK_AGAIN_MOST_MS, BACK_AGAIN_MS * 2 ** (failed.tries - 1)));
+  };
+  /**
    * A thread whose brief a stop left unsettled, followed again as Filament starts (`again`), its start answered as
    * started: settled from what its machine says. A turn of it ran or runs there: it took its brief. None: its brief, kept
    * on its stand-in until then, is posted again, once a start; refused there, the start is taken back and its lead told.
@@ -326,7 +511,7 @@ export function createRemoteThreads(deps) {
    */
   const follow = (id, again = false) => {
     if (followers.has(id)) return;
-    const f = { there: /** @type {ThreadThere | null} */ (null), away: /** @type {{ since: number, why: string } | null} */ (null), read: false, again, sending: false, sendAgain: false, stop: new AbortController() };
+    const f = { there: /** @type {ThreadThere | null} */ (null), away: /** @type {{ since: number, why: string } | null} */ (null), read: false, again, sending: false, sendAgain: false, backFailed: /** @type {BackFailed | null} */ (null), stop: new AbortController() };
     followers.set(id, f);
     const { signal } = f.stop;
     const run = async () => {
@@ -375,6 +560,14 @@ export function createRemoteThreads(deps) {
         const moved = back || (state?.key ?? null) !== (f.there?.key ?? null);
         f.there = state;
         if (moved) deps.moved?.(id);
+        // A turn of it ended there since its work last came back: what it changed comes onto its branch here.
+        if (state && backDue(id, state, f)) {
+          const at = /** @type {number} */ (state.last);
+          void bringBack(id, at, signal).then((r) => {
+            const was = f.backFailed;
+            f.backFailed = !r.ok && r.again ? { last: at, at: now(), tries: was?.last === at ? was.tries + 1 : 1 } : null;
+          });
+        }
         if (f.again && !rt.briefed) await settle(id, rt, f);
         // Its lead takes no letter now (Filament stopping): read again, a moment on.
         if (held) await pause(AWAY_FIRST_MS, signal);
@@ -413,6 +606,15 @@ export function createRemoteThreads(deps) {
     },
     /** Whether a thread's machine does not answer its follower now. @param {string} id */
     away: (id) => !!followers.get(String(id))?.away,
+    /**
+     * The person's Bring back: what a thread changed there since its work last came back, brought onto its branch here
+     * now, as a turn's end there brings it (`bringBack`). @param {string} id @returns {Promise<BackSaid>}
+     */
+    bringBack(id) {
+      const key = String(id);
+      const f = followers.get(key);
+      return bringBack(key, f?.there?.last ?? threadOf(key)?.back?.last ?? null, f?.stop.signal);
+    },
     /**
      * As Filament starts: each thread on another machine that stands followed again from its cursor — archived here, or
      * ended, none —, its brief settled where a stop left it unsettled (`settle`). One whose start a stop cut before it
@@ -470,6 +672,8 @@ export function createRemoteThreads(deps) {
       let cwd = o.folder;
       /** @type {string | null} */
       let copy = null;
+      /** The copy sent: what its branch here is made from. @type {SentCopy | null} */
+      let sent = null;
       let asked = false;
       if (!cwd) {
         const send = o.ctx.send;
@@ -484,6 +688,8 @@ export function createRemoteThreads(deps) {
           const placed = await deps.remote.copyPlace(pending, { ask, sent: deps.sent, signal: o.ctx.signal ?? null });
           cwd = placed.cwd;
           copy = placed.copy?.id ?? null;
+          const c = placed.copy;
+          if (c) sent = { commit: c.commit, repo: c.repo, back: c.back, head: c.head, left: c.left };
         } catch (/** @type {any} */ e) {
           throw refused(e?.said ? 403 : 502, String(e?.message || e));
         }
@@ -513,6 +719,8 @@ export function createRemoteThreads(deps) {
         throw e;
       }
       const standIn = id;
+      // Its branch here, as a local thread's worktree has one: what it changes there comes back onto it.
+      const branch = sent ? await branchFor(standIn, o.title, sent, name) : null;
       follow(standIn);
       const posting = deps.remote.threadBrief(at.machine.id, chat, content);
       const early = await Promise.race([posting, wait(REMOTE_STARTS_MS).then(() => undefined)]);
@@ -535,14 +743,14 @@ export function createRemoteThreads(deps) {
           await refusedLate(standIn, o.starter.id, o.title, at.machine, chat, r.why);
         });
       }
-      log("info", `threads: ${o.starter.id} started thread ${standIn} on ${name} (its chat there ${chat}) on ${model} in ${cwd}${copy ? " (a copy)" : ""}`);
+      log("info", `threads: ${o.starter.id} started thread ${standIn} on ${name} (its chat there ${chat}) on ${model} in ${cwd}${copy ? " (a copy)" : ""}${branch ? `, its work coming back onto ${branch}` : ""}`);
       return {
         id: standIn,
         title: o.title,
         model,
         effort: o.effort,
         folder: cwd,
-        branch: null,
+        branch,
         shares: null,
         made: false,
         asked,

@@ -813,8 +813,8 @@ describe("the thread tool", () => {
     assert.equal(await theirs.threads.refusal("s1", { brief: "x", machine: "Box" }), "a chat of another machine's agents starts no thread on this machine");
   });
 
-  // (fails before: yes — rt2a: the answer had no words for a thread on another machine)
-  test("the call's answer for a thread on another machine names that machine, the mode it runs in there and why, its folder there, and what of this chat's settings stays here", async () => {
+  // (fails before: yes — rt2a: the answer had no words for a thread on another machine; rt2d: nor for where its work goes)
+  test("the call's answer for a thread on another machine names that machine, the mode it runs in there and why, its folder there and the branch here its work comes back onto, and what of this chat's settings stays here", async () => {
     /** @param {any} machine @param {Record<string, unknown>} [more] */
     const answer = async (machine, more = {}) => {
       const r = await threadCall({ title: "Hello", brief: "Say hello.", machine: "Box" }, {
@@ -828,9 +828,10 @@ describe("the thread tool", () => {
       return r.ok ? r.text : "";
     };
     assert.equal(
-      await answer({ name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } }, { asked: true }),
-      `Started the thread "Hello" (st1) on m-1 on Box, in edit mode there, in a copy of this chat's folder there (/c/widgets), which the person allowed: it reads your brief now. Write it with Filament's envelope tool, to: "st1". Nothing comes back by itself: it writes you when its brief says to. Go on with your work.`,
+      await answer({ name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } }, { asked: true, branch: "thread/hello" }),
+      `Started the thread "Hello" (st1) on m-1 on Box, in edit mode there, in a copy of this chat's folder there (/c/widgets), which the person allowed, its work coming back onto the branch thread/hello here as each of its turns there ends: it reads your brief now. Write it with Filament's envelope tool, to: "st1". Nothing comes back by itself: it writes you when its brief says to. Go on with your work.`,
     );
+    assert.match(await answer({ name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } }), /in a copy of this chat's folder there \(\/c\/widgets\), what it changes staying there: it reads your brief now\./, "a machine that sends nothing back");
     assert.match(
       await answer({ name: "Box", chat: "c9", mode: "edit", sent: "auto", copy: false, stays: { allows: 2, folders: 1 } }),
       /on m-1 on Box, in edit mode there \(it lets this Filament's agents run no further than that, where this chat runs in auto\), in \/c\/widgets there; this chat's 2 allow rules and 1 added folder stay here, as that machine judges its own: it reads your brief now\./,

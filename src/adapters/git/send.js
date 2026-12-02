@@ -293,7 +293,8 @@ async function leaveOut({ pre, cwd, env, at, keepSent = false, signal = null }) 
  * @param {string} folder
  * @param {{ machine: string, project: string, haves?: readonly string[], signal?: AbortSignal | null,
  *   ask?: ((o: { files: number, bytes: number, untracked: string[], left: { path: string, why: string }[] }) => Promise<unknown>) | null }} o
- * @returns {Promise<{ ok: true, repo: string, sub: string, commit: string, basis: string | null, files: number, left: { path: string, why: string }[], untracked: string[], unchanged: boolean, dir: string | null, file: string | null, bytes: number, sha256: string }
+ * `head`: the commit the folder was on as its snapshot was taken (null in a repository with no commit yet).
+ * @returns {Promise<{ ok: true, repo: string, sub: string, commit: string, basis: string | null, head: string | null, files: number, left: { path: string, why: string }[], untracked: string[], unchanged: boolean, dir: string | null, file: string | null, bytes: number, sha256: string }
  *   | { ok: false, error: string }>}
  */
 export async function bundleSnapshot(folder, { machine, project, haves = [], signal = null, ask = null }) {
@@ -354,7 +355,7 @@ export async function bundleSnapshot(folder, { machine, project, haves = [], sig
       } catch {}
     }
     sub ??= "";
-    const base = { ok: /** @type {const} */ (true), repo, sub, commit, basis, files: shaped.files, left, untracked: shaped.fresh };
+    const base = { ok: /** @type {const} */ (true), repo, sub, commit, basis, head: snap.parent ?? null, files: shaped.files, left, untracked: shaped.fresh };
     const asked = { files: base.files, untracked: base.untracked, left: base.left };
     // Asked before the bundle, measured from this commit; the ref every send of the project to that machine shares moves
     // after the yes, just before the bundle reads it: another send while the person answers is never bundled on this yes.
