@@ -564,6 +564,7 @@ export function shellExitWords(r) {
  * round starts or the run does (HarnessV4_Visuals_Plan VS-D11). `place` is where the agent works now, from the newest
  * `place` event: null while it has worked in the chat's folder alone (HarnessV4_Git_Plan §11). A round whose reply
  * ended the agent's turn before Filament woke it within the turn is `woke`: when the reply ended and when it went on.
+ * `endedAt` is when the run ended, by its clock: null while it runs.
  * @param {any[]} events
  */
 export function alignEvents(events) {
@@ -634,6 +635,8 @@ function createAlignment() {
   let turnState = null;
   /** When the turn reached its coding agent: the run's "sent" (proposal_ux §4.3, the live line). @type {number | null} */
   let sentAt = null;
+  /** When the run ended, by its run-end's time. @type {number | null} */
+  let endedAt = null;
   /** The note the reply ends on (LD-D7): said ahead of its words, so the copy never lands where the page draws its card.
    *  @type {{ kind: string, text: string, quoted?: boolean } | null} */
   let note = null;
@@ -719,6 +722,7 @@ function createAlignment() {
       // the run no longer: it is `left`, its end the session's list's (lib/subagents.js `endFromList`), and the call
       // it was making is not followed here. A coding agent's sub-agent has no life past its run.
       case "run-end":
+        endedAt = Number(e.ts) > 0 ? Number(e.ts) : null;
         for (const cl of byRound.values()) cl.writing.clear();
         for (const cl of byRound.values())
           for (const t of cl.tools.values()) {
@@ -1150,7 +1154,7 @@ function createAlignment() {
     let maxRound = 0;
     for (const r of byRound.keys()) maxRound = Math.max(maxRound, r);
     const waiting = [...asked.values()].filter((a) => a.waits && !settled.has(String(a.id)));
-    return { byRound, maxRound, steers, dropped, turnState, sentAt, note, planned, waiting, place, notices, opened };
+    return { byRound, maxRound, steers, dropped, turnState, sentAt, endedAt, note, planned, waiting, place, notices, opened };
   };
   return { add, result };
 }
@@ -3643,7 +3647,8 @@ export function envelopeNoteWords(k) {
  * nothing said or thought between them — joins its box, so calls fold across rounds as one round's do (an agent makes
  * one call per model call). A round that drew a note ends its box, and so does one that drew a visual, which stands
  * right after its box (HarnessV4_Visuals_Plan VC-41): everything keeps the order it happened in. So does a round a
- * card for sub-agents that change files was asked in (`ends`), whose answered line stands right after it. Pure.
+ * card for sub-agents that change files was asked in, or a card of the chat's threads happened in (`ends`): the card
+ * stands right after it. Pure.
  * @param {{ kind: string, block?: { type?: string } }[]} segments  the turn's segments, no cards among them
  * @param {Map<number, any>} byRound
  * @param {number[]} rounds  the rounds that draw a box, in order

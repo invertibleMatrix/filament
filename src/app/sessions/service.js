@@ -5135,9 +5135,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * The threads a chat's agent started (archive.js `startedThreads`), as the transcript's rows: one per turn that
    * started any (the owner's design of 11-30, screen 6: "Started 3 threads with this chat's permissions: Edit"), after
-   * it (`turnBegunBy`), each thread named as the sessions list names it, with what it runs on as its row says
-   * (brain.js `ranOnRow`), its effort, and the permission mode in force in it — set from this chat's as it started
-   * (app/threads.js) —; `mode` the one they share, null where they differ. A thread deleted since is left out.
+   * it (`turnBegunBy`), each thread named as the sessions list names it, with when it started — the page stands each
+   * at the round it started in —, what it runs on as its row says (brain.js `ranOnRow`), its effort, and the
+   * permission mode in force in it — set from this chat's as it started (app/threads.js) —; `mode` the one they share,
+   * null where they differ. A thread deleted since is left out.
    * @param {string} chainId @param {readonly { n: number, startedAt: number }[]} all  its turns in outline
    */
   function threadsStartedRows(chainId, all) {
@@ -5145,7 +5146,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const starts = a.startedThreads?.(chainId) || [];
     if (!starts.length) return [];
     const rows = new Map(a.listChains({ ids: starts.map((/** @type {any} */ s) => s.id), archived: "all", limit: starts.length, keys: ["ranOn"] }).map((/** @type {any} */ c) => [String(c.id), c]));
-    /** @type {Map<number, { at: number, threads: { id: string, title: string, on: any, effort: string | null, mode: string | null }[] }>} */
+    /** @type {Map<number, { at: number, threads: { id: string, title: string, at: number, on: any, effort: string | null, mode: string | null }[] }>} */
     const byTurn = new Map();
     for (const s of starts) {
       const c = rows.get(s.id);
@@ -5156,10 +5157,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         eff = effectiveOf(s.id);
       } catch {}
       const n = turnBegunBy(all, s.at);
-      const row = byTurn.get(n) || { at: s.at, threads: /** @type {{ id: string, title: string, on: any, effort: string | null, mode: string | null }[]} */ ([]) };
+      const row = byTurn.get(n) || { at: s.at, threads: /** @type {{ id: string, title: string, at: number, on: any, effort: string | null, mode: string | null }[]} */ ([]) };
       row.threads.push({
         id: s.id,
         title: String(c.title || c.preview || ""),
+        at: s.at,
         on: ranOnRow(c.meta?.ranOn, c.model),
         effort: typeof eff?.model?.effort === "string" && eff.model.effort ? eff.model.effort : null,
         mode: typeof eff?.loop?.permissions === "string" && eff.loop.permissions ? eff.loop.permissions : null,

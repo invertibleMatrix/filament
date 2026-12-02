@@ -1116,9 +1116,10 @@ function setThreadWaits(chainId, waits) {
 }
 /**
  * A chat's cards of its threads read again (sessions/service.js `threadCards`), as the feed says a letter of its was
- * kept or its agent started a thread: each placed where it stands among its turns, once — one that stands already and
- * is the same draws nothing (history.js `placeBoundary`) —, and drawn where its turn is. A chat with no turn yet has
- * nowhere to place them: its first read of its transcript brings them.
+ * kept or its agent started a thread: each placed on the turn it happened in, once — one that stands already and is the
+ * same draws nothing (history.js `placeBoundary`) —, and drawn in that turn's work where it happened, else after it
+ * (timeline.js `threadCardsMoved`). A chat with no turn yet has nowhere to place them: its first read of its transcript
+ * brings them.
  * @param {any} chat
  */
 async function readThreadCards(chat) {
@@ -1132,7 +1133,7 @@ async function readThreadCards(chat) {
   }
   for (const b of [...(cards?.started || []), ...(cards?.letters || [])]) {
     const home = placeBoundary(chat.turns, b);
-    if (home) transcript.drawBoundaries(home);
+    if (home) transcript.threadCardsMoved(home);
   }
 }
 /**

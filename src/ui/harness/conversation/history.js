@@ -947,9 +947,9 @@ export function meterTurnOf(turns, heldOf) {
 
 /**
  * Boundary rows onto the turns: a settings change sits before the first turn that ran under the new document; a
- * compaction, a move to another place, the developer's sub-agent sent off or back between turns, the side-by-side
- * card (Phase 5), and a thread's letter and the card of the threads a turn started, sit after the turn they follow
- * (before the next one when there is one).
+ * compaction, a move to another place, the developer's sub-agent sent off or back between turns and the side-by-side
+ * card (Phase 5) sit after the turn they follow (before the next one when there is one); a thread's letter and the card
+ * of the threads a turn started are that turn's, whatever follows it (the timeline stands each in its work).
  * @param {any[]} turns @param {any[]} boundaries
  */
 export function placeBoundaries(turns, boundaries) {
@@ -982,6 +982,14 @@ export function placeBoundary(turns, b) {
         list[i] = b;
         return t;
       }
+    // The turn begun last before it holds it, whatever follows: it stands in that turn's work where it happened, or
+    // after the turn where it came once the turn was over (timeline.js `placeCards`; the owner's of 12-03: the cards
+    // "stick around at the bottom of transcript"). One before the chat's first turn stands before it.
+    const own = byN(Number(b.afterTurn));
+    if (own) {
+      own.boundariesAfter.push(b);
+      return own;
+    }
   }
   if (b.type === "team") {
     const same = (/** @type {any} */ x) => x.type === "team" && x.id === b.id && x.event === b.event;

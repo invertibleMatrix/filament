@@ -36,6 +36,7 @@ import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
 import { waitingOnRow } from "./waiting-on.js";
 import { letterCard, startCard, threadsWaitRow } from "./thread-cards.js";
+import { cardKey, cardsInWork, leftAfter } from "../lib/thread-letters.js";
 import { createLiveLine } from "./live-line.js";
 import { memoryNoteEl } from "./cards.js";
 import { filesRewoundRow, rewoundRow } from "./rewound.js";
@@ -2257,6 +2258,51 @@ export function createTimeline(host, cb) {
     return el;
   }
 
+  /**
+   * The cards of the chat's threads a turn holds that stand in its work (lib/thread-letters.js `cardsInWork`), each at
+   * the round its moment falls in: the newest whose calls began by then (`heldRound`), before the first call where none
+   * had. None past the end of the turn's run, by its log's clock, else the turn's own end: such a card came once the
+   * turn was over, and stands after it. None where its run's log holds nothing to place them by.
+   * @param {any} turn @param {any} al @returns {import("../lib/thread-letters.js").CardInWork[]}
+   */
+  function threadCardsOf(turn, al) {
+    const rows = (turn.boundariesAfter || []).filter((/** @type {any} */ b) => b?.type === "letter" || b?.type === "threads");
+    if (!rows.length || !al.byRound.size) return [];
+    const end = Number(al.endedAt) || (LIVE.has(turn.status) || turn.status === "open" ? 0 : Number(turn.endedAt) || 0);
+    return cardsInWork(rows, (at) => (end && at > end ? null : (heldRound(al.byRound, at) ?? -1)));
+  }
+
+  /**
+   * Each card in the turn's work right after the box of its round, past what stands after that box — its pictures, its
+   * lines, the cards answered there and the cards placed before it; one before the turn's first call at the head of its
+   * work. Each is the row it has after the turn too (`threadRowOf`). @param {any} turn @param {any} v
+   * @param {import("../lib/thread-letters.js").CardInWork[]} cards @returns {string[]} the keys of what they hold
+   */
+  function placeThreads(turn, v, cards) {
+    /** @type {string[]} */
+    const here = [];
+    for (const c of cards) {
+      const el = threadRowOf(v, c.row);
+      if (!el) continue;
+      let idx = turn.segments.findLastIndex((/** @type {any} */ s) => s.kind === "cards" && Number(s.round) <= c.round) + 1;
+      while (["visual", "artifact", "compacted", "hold", "thread"].includes(turn.segments[idx]?.kind)) idx++;
+      turn.segments.splice(idx, 0, { kind: "thread", round: c.round, el });
+      here.push(...c.holds);
+    }
+    return here;
+  }
+
+  /**
+   * A card of the chat's threads on a turn's view, after the turn or in its work (`placeThreads`), by its key: kept
+   * while what it says holds, else drawn again into the one that stands (render.js `keptRow`), so a card that moves
+   * between the two is the one that stood, its Show all as the reader left it. Null for a card of no thread.
+   * @param {any} v @param {any} b @returns {HTMLElement | null}
+   */
+  function threadRowOf(v, b) {
+    if (b.type === "threads" && !b.threads?.length) return null;
+    return keptRow((v.threadRows ||= new Map()), cardKey(b), JSON.stringify(b), () => /** @type {HTMLElement} */ (boundaryRow(b, false)));
+  }
+
   /** A turn's calls as its archived work holds them (D8), for a turn no run of its own draws: each box of cards
    *  after the words that led to its calls, in the order the work happened (`takeWork`'s parts). A box is drawn
    *  once, and again only when calls joined it. The visuals its main agent drew, as the transcript lists them, stand
@@ -2725,9 +2771,13 @@ export function createTimeline(host, cb) {
       // (placeCards, `hereShown`): its row steps aside, and stands after the turn where there is no line (the run's log
       // swept).
       // An answered card for sub-agents that change files stands where its agent asked while it is drawn there
-      // (placeCards, `heldHere`).
-      const after = (turn.boundariesAfter || []).filter((/** @type {any} */ b) => !(v.hereShown && isOwnDuring(b, turn.n)) && !(b.type === "held" && v.heldHere?.has(b.id)));
-      placeChildren(v.after, keptBoundaries((v.keptAfter ||= new Map()), after, false, (/** @type {any} */ b) => (b.type === "held" ? heldRowOf(v, b) : null)));
+      // (placeCards, `heldHere`); so does a card of the chat's threads, where it happened (`threadHere`), the threads
+      // its work does not hold on a card of their own here.
+      const after = (turn.boundariesAfter || [])
+        .filter((/** @type {any} */ b) => !(v.hereShown && isOwnDuring(b, turn.n)) && !(b.type === "held" && v.heldHere?.has(b.id)))
+        .flatMap((/** @type {any} */ b) => leftAfter(b, v.threadHere));
+      const made = (/** @type {any} */ b) => (b.type === "held" ? heldRowOf(v, b) : b.type === "letter" || b.type === "threads" ? threadRowOf(v, b) : null);
+      placeChildren(v.after, keptBoundaries((v.keptAfter ||= new Map()), after, false, made));
     },
 
     /** What rode ahead of the turn's message, said under it once the turn's head counts it (HarnessV3-Readiness
@@ -2927,7 +2977,7 @@ export function createTimeline(host, cb) {
         v.noticesKey = noticesKey;
         v.notices = al.notices?.length ? noticesEl(al.notices) : null;
       }
-      turn.segments = (turn.segments || []).filter((s) => s.kind !== "cards" && s.kind !== "files" && s.kind !== "asked" && s.kind !== "visual" && s.kind !== "artifact" && s.kind !== "compacted" && s.kind !== "hold");
+      turn.segments = (turn.segments || []).filter((s) => s.kind !== "cards" && s.kind !== "files" && s.kind !== "asked" && s.kind !== "visual" && s.kind !== "artifact" && s.kind !== "compacted" && s.kind !== "hold" && s.kind !== "thread");
       // Undo on the files card: the rewind's confirm at this turn, with the files alone chosen (the Designer's §1).
       const onUndo = () => cb.onRewind?.(chat, turn, { what: "files" });
       const drawn = [...al.byRound.entries()].sort((x, y) => x[0] - y[0]).filter(([, cell]) => {
@@ -2952,10 +3002,14 @@ export function createTimeline(host, cb) {
       const heldAt = heldRounds(turn, al);
       // Weighed once each: a card heard again re-places the turn only where one was answered since (`heldMoved`).
       v.heldWeighed = new Set(heldAt.keys());
+      // The cards of the chat's threads it holds stand where each happened (`threadCardsOf`), each right after its
+      // round, which ends its box.
+      const threads = threadCardsOf(turn, al);
+      const ends = [...[...heldAt.values()].filter((r) => r != null), ...threads.map((c) => c.round).filter((r) => r >= 0)];
       // Read once for every box (labels.js `cardAnchors`): what each box splices in below is no block, so where a round
       // lands is read off the segments as they stand at its box.
       const anchorAt = cardAnchors(turn.segments, al.byRound);
-      for (const rounds of cardBoxes(turn.segments, al.byRound, drawn, live, [...heldAt.values()].filter((r) => r != null))) {
+      for (const rounds of cardBoxes(turn.segments, al.byRound, drawn, live, ends)) {
         const whole = mergedCell(rounds.map((r) => al.byRound.get(r)));
         const own = (whole.compactions || []).filter(ownCompacted);
         const cell = own.length ? { ...whole, compactions: whole.compactions.filter((/** @type {any} */ k) => !ownCompacted(k)) } : whole;
@@ -2989,6 +3043,14 @@ export function createTimeline(host, cb) {
       const held = placeHeld(turn, v, heldAt);
       if (held.join(" ") !== [...(v.heldHere || [])].join(" ")) {
         v.heldHere = new Set(held);
+        api_.drawBoundaries(turn);
+      }
+      // The cards of the chat's threads (the owner's of 12-03: they "stick around at the bottom of transcript and any
+      // in progress work the agent now does is all above these cards"): each in the work where it happened, out of the
+      // rows after the turn.
+      const placed = placeThreads(turn, v, threads);
+      if (placed.join(" ") !== [...(v.threadHere || [])].join(" ")) {
+        v.threadHere = new Set(placed);
         api_.drawBoundaries(turn);
       }
       // A run whose events were swept (or never landed) leaves the turn without cards: the archived work's (D8)
@@ -3053,6 +3115,13 @@ export function createTimeline(host, cb) {
         const answered = (turn.boundariesAfter || []).filter((/** @type {any} */ b) => b?.type === "held" && heldAnswered(b, chainId));
         if (answered.some((/** @type {any} */ b) => !v.heldWeighed?.has(b.id))) this.placeCards(turn);
       }
+    },
+
+    /** A turn's cards of the chat's threads read again (app.js `readThreadCards`): each placed in its work where it
+     *  happened, once its run is aligned and its row drawn (placeCards), the rest after it. @param {any} turn */
+    threadCardsMoved(turn) {
+      if (turn.aligned && view.has(turn)) this.placeCards(turn);
+      this.drawBoundaries(turn);
     },
 
     /**

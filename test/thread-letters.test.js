@@ -19,7 +19,7 @@ import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { removeDirs } from "./helpers/wait.js";
-import { LETTER_LINES, OWN_AGENT, letterHead, letterNote, runnerWords, startedHead, startedRowWords, threadsWaitWords, threadsWaiting } from "../src/ui/harness/lib/thread-letters.js";
+import { LETTER_LINES, OWN_AGENT, cardKey, cardsInWork, leftAfter, letterHead, letterNote, runnerWords, startedHead, startedRowWords, threadsWaitWords, threadsWaiting } from "../src/ui/harness/lib/thread-letters.js";
 import { letterCard, startCard, threadsWaitRow } from "../src/ui/harness/conversation/thread-cards.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
 import { placeBoundary, transcriptTurns } from "../src/ui/harness/conversation/history.js";
@@ -66,6 +66,19 @@ const texts = (el, sel) => Array.from(/** @type {any[]} */ (el.querySelectorAll(
  */
 const letter = (o = {}) => ({ type: "letter", id: "lt_1", at: Date.now() - 12 * 60_000, afterTurn: 1, way: "in", with: { id: "t1", title: "Owner gate", lead: false }, subject: "The gate", text: "Gate is on every path now.", chars: 26, words: true, ...o });
 
+/** A round of a run's log: its start at `ts`, after `blocksBefore` of the reply's blocks, and one command it ran. @param {number} r @param {number} blocksBefore @param {number} ts @param {string} command */
+const round = (r, blocksBefore, ts, command) => [
+  { type: "round-start", round: r, blocksBefore, ts },
+  { type: "tool-start", round: r, id: `c${r}`, name: "bash", args: { command }, ts: ts + 50 },
+  { type: "tool-end", round: r, id: `c${r}`, name: "bash", ok: true, ts: ts + 900 },
+];
+/** A turn's calls and its cards of its threads, in the order drawn: each call by its command, each card by its head. @param {any} el */
+const drawnOrder = (el) =>
+  el.querySelectorAll(".tool-row, .thread-card-row").map((/** @type {any} */ x) =>
+    x.classList.contains("thread-card-row")
+      ? x.querySelector(".tc-count")?.textContent ?? `${x.querySelector(".lt-way").textContent} ${x.querySelector(".lt-name").textContent}`
+      : /cmd-\w+/.exec(x.textContent)?.[0] ?? x.textContent);
+
 describe("the words of a thread's cards (lib/thread-letters.js)", () => {
   // (fails before: yes — a letter whose words were not there said one of the chats was private, which neither is)
   test("a letter's head: which way, with whom — the lead as \"the lead\" —; what of it is not kept or could not be read", () => {
@@ -94,6 +107,36 @@ describe("the words of a thread's cards (lib/thread-letters.js)", () => {
     assert.equal(runnerWords(glm, known), OWN_AGENT);
     assert.equal(startedRowWords({ id: "c", title: "Docs", on: glm, effort: null, mode: "edit" }, runnerWords(glm, known)).sub, "GLM-5.3 · Filament's agent");
     assert.equal(runnerWords(null, known), "", "nothing says what it runs on");
+  });
+
+  // (fails before: yes — the owner's of 12-03: no card had a place in its turn's work, each stood after its turn)
+  test("each card's place in its turn's work: a letter at its moment, the threads a turn started by the round each started in; the rest after the turn", () => {
+    /** Rounds of a second each from 1,000; before them -1; past 5,000 the turn is over. @param {number} at */
+    const roundOf = (at) => (at > 5000 ? null : at < 1000 ? -1 : Math.floor(at / 1000));
+    const t = (/** @type {string} */ id, /** @type {number} */ at, mode = "edit") => ({ id, title: id.toUpperCase(), at, on: null, effort: null, mode });
+    const started = { type: /** @type {const} */ ("threads"), afterTurn: 1, at: 1100, mode: null, threads: [t("a", 1100), t("b", 3100, "full"), t("c", 1200), t("d", 6000)] };
+    const sent = letter({ id: "lt_out", at: 2100, way: "out" });
+    const early = letter({ id: "lt_early", at: 500 });
+    const late = letter({ id: "lt_late", at: 7000 });
+    const held = { type: "held", id: "hl_1", at: 1500 };
+    const cards = cardsInWork([late, started, sent, held, early], roundOf);
+    assert.deepEqual(cards.map((c) => [c.key, c.round, c.at, c.holds]), [
+      ["letter:lt_early", -1, 500, ["letter:lt_early"]],
+      ["threads:a", 1, 1100, ["thread:a", "thread:c"]],
+      ["letter:lt_out", 2, 2100, ["letter:lt_out"]],
+      ["threads:b", 3, 3100, ["thread:b"]],
+    ], "oldest first; one that came once the turn was over, and any other row, none");
+    assert.deepEqual(cards[1].row, { ...started, mode: "edit", threads: [t("a", 1100), t("c", 1200)] }, "one card for a round's threads, with the permissions they share");
+    assert.equal(/** @type {any} */ (cards[3].row).mode, "full");
+    assert.equal(cardsInWork([{ ...started, threads: [{ ...t("e", 0), at: undefined }] }], roundOf)[0].round, 1, "a thread that says no moment: its card's");
+    const here = new Set(cards.flatMap((c) => c.holds));
+    assert.deepEqual(leftAfter(sent, here), [], "a letter its work holds stands there alone");
+    assert.deepEqual(leftAfter(late, here), [late], "one that came once the turn was over stands after it");
+    assert.deepEqual(leftAfter(started, here), [{ ...started, mode: "edit", threads: [t("d", 6000)] }], "the threads its work does not hold, on a card of their own");
+    assert.deepEqual(leftAfter(started, new Set(["thread:a", "thread:b", "thread:c", "thread:d"])), [], "all held: none");
+    assert.deepEqual(leftAfter(started, new Set()), [started]);
+    assert.deepEqual(leftAfter(held, here), [held], "any other row as it is");
+    assert.equal(cardKey(started), cardKey(/** @type {any} */ (cards[1].row)), "the card after the turn is the one that moves into its work");
   });
 
   // (fails before: yes — no line said a chat waited on its threads)
@@ -204,10 +247,13 @@ describe("the cards drawn", () => {
     assert.equal(placeBoundary(turns, structuredClone(l)), null, "the same letter read again: placed once");
     const sec = (/** @type {number} */ n) => host.querySelector(`section.turn[data-turn='${n}']`);
     assert.ok(sec(2).querySelector(".lt-card"), "a letter after the turn begun before it, the last");
-    assert.deepEqual(texts(sec(2), ".tc-name"), ["Owner gate"], "the start card before the next turn");
+    // (changed with the owner's of 12-03: a card is the turn's it happened in, whatever follows — with no run to place
+    // it in, it stands after that turn, where the next turn's head had held it)
+    assert.deepEqual(texts(sec(1), ".tc-name"), ["Owner gate"], "the start card after the turn it was started in");
+    assert.deepEqual(texts(sec(2), ".tc-name"), [], "never before the next turn's message");
     const more = { ...started, threads: [...started.threads, { id: "t2", title: "Docs", on: null, effort: null, mode: "edit" }] };
     const home = placeBoundary(turns, more);
-    assert.equal(home, turns[1]);
+    assert.equal(home, turns[0]);
     tl.drawBoundaries(home);
     assert.deepEqual(texts(host, ".tc-name"), ["Owner gate", "Docs"], "a thread more: the card drawn anew in its place, never twice");
 
@@ -220,6 +266,74 @@ describe("the cards drawn", () => {
     const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
     assert.match(css, /\.transcript-tail:has\([^{]*\):has\(> \.transcript-threads-wait:empty\) \{ display: none; \}/, "the tail stays shown while the line stands in it");
     assert.equal(threadsWaitRow(3).getAttribute("data-threads"), "3");
+  });
+
+  // (fails before: yes — the owner's of 12-03: a running turn's cards stood at its foot, after every call, and the calls
+  // and thinking that came after them were drawn above them)
+  test("a running turn's cards stand in its work at the round each happened in, what it does after them comes under them, and each is drawn once", () => {
+    const host = /** @type {any} */ (document.createElement("div"));
+    document.body.append(host);
+    const tl = /** @type {any} */ (createTimeline(host, /** @type {any} */ ({})));
+    const turn = { n: 1, status: "streaming", past: false, runId: "run-lead", blocks: ["Starting a thread.", "Writing to it.", "Reading its art."].map((text) => ({ type: "text", text })), steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: 500 };
+    const chat = { chainId: "lead", turns: [turn], live: null };
+    tl.render(chat);
+    const events = [{ type: "run-start", ts: 600 }, ...round(1, 0, 1000, "cmd-start"), ...round(2, 1, 2000, "cmd-write")];
+    tl.applyEvents(turn, events);
+    const art = { id: "t1", title: "ZSwarm UI art", lead: false };
+    // The thread its round-1 call started and the letter its round-2 call wrote, read as the feed says each was kept.
+    for (const b of [
+      { type: "threads", afterTurn: 1, at: 1100, mode: "full", threads: [{ id: "t1", title: "ZSwarm UI art", at: 1100, on: { model: "glm-5.3" }, effort: null, mode: "full" }] },
+      letter({ id: "lt_to", at: 2100, way: "out", with: art }),
+    ]) {
+      const home = placeBoundary(chat.turns, b);
+      assert.equal(home, turn, "the running turn holds it");
+      tl.drawBoundaries(home);
+    }
+    events.push(...round(3, 2, 3000, "cmd-read"));
+    tl.applyEvents(turn, events);
+    const sec = host.querySelector("section.turn[data-turn='1']");
+    assert.deepEqual(drawnOrder(sec), ["cmd-start", "Started 1 thread", "cmd-write", "To ZSwarm UI art", "cmd-read"], "each card after its round's call; the next round's under it");
+    // Its answer comes while round 3's call runs, and no event follows for a while: placed at once.
+    tl.threadCardsMoved(placeBoundary(chat.turns, letter({ id: "lt_from", at: 3100, with: art })));
+    assert.deepEqual(drawnOrder(sec).slice(-2), ["cmd-read", "From ZSwarm UI art"]);
+    const card = sec.querySelector("[data-letter='lt_from']");
+    // The agent works on: its next round comes under every card, which stand as they were drawn.
+    events.push(...round(4, 3, 4000, "cmd-next"));
+    tl.applyEvents(turn, events);
+    assert.deepEqual(drawnOrder(sec), ["cmd-start", "Started 1 thread", "cmd-write", "To ZSwarm UI art", "cmd-read", "From ZSwarm UI art", "cmd-next"]);
+    assert.equal(sec.querySelector("[data-letter='lt_from']"), card, "the card that stood: never made again");
+    assert.equal(sec.querySelectorAll(".thread-card-row").length, 3, "each card once");
+    assert.equal(sec.lastElementChild.querySelector(".thread-card-row"), null, "none left after the turn");
+  });
+
+  // (fails before: yes — a turn drawn again from its run had its cards before the next turn's message, after all its
+  // work)
+  test("a turn read again from its run has its cards in its work where each happened; one that came after its run ended stands after it", () => {
+    const host = /** @type {any} */ (document.createElement("div"));
+    document.body.append(host);
+    const tl = /** @type {any} */ (createTimeline(host, /** @type {any} */ ({})));
+    /** A turn as the transcript lists it. @param {number} n @param {number} startedAt @param {number} endedAt */
+    const said = (n, startedAt, endedAt) => ({ n, turnId: `turn-${n}`, requestIds: [`req-${n}`], run: true, startedAt, endedAt, user: { role: "user", content: [{ type: "text", text: `Turn ${n}.` }] }, final: { role: "assistant", content: [{ type: "text", text: `Turn ${n} done.` }] } });
+    const art = { id: "t1", title: "ZSwarm UI art", lead: false };
+    const thread = (/** @type {string} */ id, /** @type {number} */ at) => ({ id, title: id === "t1" ? "ZSwarm UI art" : "Docs", at, on: { model: "glm-5.3" }, effort: null, mode: "full" });
+    const turns = transcriptTurns({
+      turns: [said(1, 500, 5000), said(2, 9000, 9500)],
+      boundaries: [
+        { type: "threads", afterTurn: 1, at: 1100, mode: "full", threads: [thread("t1", 1100), thread("t2", 3100)] },
+        letter({ id: "lt_to", at: 2100, way: "out", with: art }),
+        letter({ id: "lt_woke", at: 8000, with: art }),
+      ],
+    });
+    const chat = { chainId: "lead", turns, live: null };
+    tl.render(chat);
+    const sec = (/** @type {number} */ n) => host.querySelector(`section.turn[data-turn='${n}']`);
+    assert.deepEqual(drawnOrder(sec(1)), ["Started 2 threads", "To ZSwarm UI art", "From ZSwarm UI art"], "before its run is read: after the turn");
+    const started = sec(1).querySelector(".thread-card-row.is-started");
+    tl.applyEvents(turns[0], [{ type: "run-start", ts: 600 }, ...round(1, 0, 1000, "cmd-start"), ...round(2, 0, 2000, "cmd-write"), ...round(3, 0, 3000, "cmd-docs"), { type: "round-start", round: 4, blocksBefore: 0, ts: 4000 }, { type: "run-end", status: "done", ts: 4900 }]);
+    assert.deepEqual(drawnOrder(sec(1)), ["cmd-start", "Started 1 thread", "cmd-write", "To ZSwarm UI art", "cmd-docs", "Started 1 thread", "From ZSwarm UI art"], "each in its work at its round, a thread's card each; the letter that woke the chat after it");
+    assert.deepEqual(texts(sec(1).lastElementChild, ".lt-name"), ["ZSwarm UI art"], "the letter that came once the turn was over, after it");
+    assert.equal(sec(1).querySelector(".thread-card-row.is-started"), started, "the card that stood after the turn is the one that moved into its work");
+    assert.deepEqual(drawnOrder(sec(2)), [], "nothing before the next turn's message");
   });
 
   // (fails before: yes — the page neither kept what a chat waited on nor read a letter kept)

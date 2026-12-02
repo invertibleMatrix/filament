@@ -106,7 +106,9 @@ test("the timeline: the line out of its round's box, the folds around it, the ro
   assert.match(cards, /if \(\(lines > 0\) !== !!v\.hereShown\) \{\n\s+v\.hereShown = lines > 0;\n\s+api_\.drawBoundaries\(turn\);/);
   assert.match(timeline, /const parts = live \|\| !v\.fold \? \{ before: \[\], head: fold, after: \[\] \} : foldParts\(fold, replies, /, "settled only: while it runs, the line stands in the work");
   assert.match(timeline, /placeChildren\(v\.group, \[v\.sig, \.\.\.parts\.before\.map\(\(s\) => s\.el\), v\.fold\.el, \.\.\.parts\.after\.flatMap\(\(p, i\) => \[lineOf\(p\), \.\.\.\(p\.with \|\| \[\]\)\.map\(\(s\) => s\.el\), folds\[i\]\]\), v\.shots, v\.final\]\.filter\(Boolean\)\);/);
-  assert.match(timeline, /const after = \(turn\.boundariesAfter \|\| \[\]\)\.filter\(\(\/\*\* @type \{any\} \*\/ b\) => !\(v\.hereShown && isOwnDuring\(b, turn\.n\)\) && !\(b\.type === "held" && v\.heldHere\?\.has\(b\.id\)\)\);/);
+  // (changed with the owner's of 12-03 — fails before: yes, no card of the chat's threads left the rows after the turn
+  // for its work)
+  assert.match(timeline, /const after = \(turn\.boundariesAfter \|\| \[\]\)\s+\.filter\(\(\/\*\* @type \{any\} \*\/ b\) => !\(v\.hereShown && isOwnDuring\(b, turn\.n\)\) && !\(b\.type === "held" && v\.heldHere\?\.has\(b\.id\)\)\)\s+\.flatMap\(\(\/\*\* @type \{any\} \*\/ b\) => leftAfter\(b, v\.threadHere\)\);/);
   assert.match(timeline, /if \(pv && !prev\.foldHeld\) \{\n\s+if \(pv\.fold\?\.el\) [^\n]+\n\s+for \(const p of pv\.parts \|\| \[\]\) if \(p\) p\.el\.open = false;/, "closed with the turn's fold, at the next turn's start");
   const row = timeline.slice(timeline.indexOf("function ownCompactionRow(k, b) {"), timeline.indexOf("function reportNote("));
   assert.match(row, /b \? compactionRowWords\(b, \{ here: true \}\) : roundCompactionWords\(k\)/, "the row's words once there is one, the agent's before");

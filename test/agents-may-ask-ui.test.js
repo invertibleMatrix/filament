@@ -319,7 +319,9 @@ describe("a finished turn keeps the main agent's asks in view", () => {
     assert.match(timeline, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), el: box \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/);
     assert.match(timeline, /if \(asked\.length\) turn\.segments\.push\(\{ kind: "asked", round: Infinity, el: h\("div", \{ class: "cards asked-cards" \}, \.\.\.asked\) \}\);/);
     assert.match(timeline, /if \(!turn\.segments\.some\(\(s\) => s\.kind === "cards" \|\| s\.kind === "compacted"\) && !asked\.length\) archiveCards\(turn\);/, "the archived stubs do not stand in for cards drawn apart");
-    assert.match(timeline, /s\.kind !== "cards" && s\.kind !== "files" && s\.kind !== "asked" && s\.kind !== "visual" && s\.kind !== "artifact" && s\.kind !== "compacted" && s\.kind !== "hold"\);/, "drawn anew each time the turn's cards are placed");
+    // (changed with the owner's of 12-03 — fails before: yes, no card of the chat's threads stood in a turn's work, so
+    // none was among what is drawn anew)
+    assert.match(timeline, /s\.kind !== "cards" && s\.kind !== "files" && s\.kind !== "asked" && s\.kind !== "visual" && s\.kind !== "artifact" && s\.kind !== "compacted" && s\.kind !== "hold" && s\.kind !== "thread"\);/, "drawn anew each time the turn's cards are placed");
     assert.match(timeline, /const \{ asked, rest \} = askedApart\(segmentsShown\(turn\)\);\s+const \{ lastText, lead, pictures, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
     assert.match(timeline, /\.\.\.lead\.map\(\(s\) => s\.el\), \.\.\.pictures\.map\(\(s\) => s\.el\), \.\.\.asked\.map\(\(\/\*\* @type \{any\} \*\/ s\) => s\.el\), lastText \? lastText\.el : null,/, "over the answer, where the agent's decision follows");
   });

@@ -1,9 +1,10 @@
 // @ts-check
 // The cards of a chat's threads in its transcript (the owner's design of 11-30, "Left bar, limits and threads", screens
-// 6 and 7), each a row between its turns: a letter with a thread or with the lead — which way it went, with whom, when,
-// its text plain, a long one held to six lines until Show all, as a long message is held until its chevron opens it;
-// the threads a turn started, each by its maker's tile, its name and what it runs on; and the line after the last turn
-// while the chat waits on threads at work. Their words are lib/thread-letters.js's.
+// 6 and 7), each a row in the work of the turn it happened in, at its round, or after that turn where it came once the
+// turn was over (timeline.js `placeCards`): a letter with a thread or with the lead — which way it went, with whom,
+// when, its text plain, a long one held to six lines until Show all, as a long message is held until its chevron opens
+// it; the threads a turn started, each by its maker's tile, its name and what it runs on; and the line after the last
+// turn while the chat waits on threads at work. Their words are lib/thread-letters.js's.
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { chatLinkEl, chatThereEl } from "../lib/chat-open.js";
@@ -44,9 +45,9 @@ export function letterCard(l) {
 }
 
 /**
- * The card of the threads a turn started: how many and the permissions they took, then a row each — its maker's tile,
- * its name, which opens it, and what it runs on. `known`: what names who runs each (lib/thread-letters.js
- * `runnerWords`), the page's own lists where none is handed.
+ * The card of the threads a turn started — in one round, where its work holds it —: how many and the permissions they
+ * took, then a row each — its maker's tile, its name, which opens it, and what it runs on. `known`: what names who runs
+ * each (lib/thread-letters.js `runnerWords`), the page's own lists where none is handed.
  * @param {import("../lib/thread-letters.js").ThreadsRow} r
  * @param {Parameters<typeof runnerWords>[1]} [known]
  */

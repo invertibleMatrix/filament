@@ -139,15 +139,16 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   picker or Account instrument); the brief's card says when it came, how it asks (*Edit, same as its lead*), its branch
   and *Writes to the lead by letter*; its box says the person's words count before the brief. The header's chip
   (*Thread of …*, *2 threads*) opens the linked chats. In the lead, the call's row names the thread and its branch.
-- **Letters in both transcripts**: each letter is a card after the turn begun last before it went (*From Owner gate ·
-  12 min ago*, *To the lead*), six lines until **Show all**. Filament keeps a letter's first 2,000 characters for its
-  card, which memory never reads (where they cannot be opened: *Its words could not be read here.*); deleting either
-  chat takes its letters.
-- **In the lead**, a turn that started threads has a card after it (*Started 3 threads with this chat's permissions:
-  Edit*). Its **Threads** pane (the header's button, or the Agents tab's line, while it has threads; an orange dot
-  while one needs the person): a card per thread, Needs you, then Working, then Done; its branch (*merged*), a
-  permission's **Allow once** / **Deny** in place, or its last letter; **Archive** on a done one with nothing to merge.
-  In a thread, its newest letter to its lead is its card's letter.
+- **Letters in both transcripts**: each letter is a card (*From Owner gate · 12 min ago*, *To the lead*), six lines
+  until **Show all**, in the work of the turn it went in, right after the step running then, so what the agent does
+  after it comes below it, and folded with that work once the turn is over; one that came between turns stands after
+  the turn before it. Filament keeps a letter's first 2,000 characters for its card, which memory never reads (where
+  they cannot be opened: *Its words could not be read here.*); deleting either chat takes its letters.
+- **In the lead**, the threads a turn started have a card at the step that started them (*Started 3 threads with this
+  chat's permissions: Edit*). Its **Threads** pane (the header's button, or the Agents tab's line, while it has
+  threads; an orange dot while one needs the person): a card per thread, Needs you, then Working, then Done; its branch
+  (*merged*), a permission's **Allow once** / **Deny** in place, or its last letter; **Archive** on a done one with
+  nothing to merge. In a thread, its newest letter to its lead is its card's letter.
 - **Archiving the lead asks**: **Archive all** (its threads and theirs) or **Only this chat**, which leaves them under
   the nearest chat above that is not archived. An archived thread's worktree is put away and its branch kept, never
   one with uncommitted or untracked files, a locked one or one another chat works in; brought back, its folder is
