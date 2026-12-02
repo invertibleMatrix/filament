@@ -259,7 +259,7 @@ describe("the menu and the chip, in a stand-in page", () => {
       spaceOf: () => null,
       machineNames: async () => ({ machines: [{ id: "mac-1", name: "Kai’s MacBook Pro" }, { id: "box-2", name: "Studio" }, { id: "box-3", name: "Pi" }] }),
       otherMachines: () => new Promise((r) => (say = r)),
-      openOn: (id, cwd) => void opened.push([id, cwd]),
+      openOn: (m, cwd) => void opened.push([m.id, m.name, cwd]),
     });
     doc.document.body.append(empty.el);
     const pressed = /** @type {any} */ (empty.el).querySelector(".chooser-chip").onclick({ stopPropagation() {} });
@@ -296,7 +296,7 @@ describe("the menu and the chip, in a stand-in page", () => {
     await until(() => beside() !== menu, "its projects beside it");
     assert.deepEqual([...beside().querySelectorAll(".zc-menu-item")].map((/** @type {any} */ r) => [labelOf(r), descOf(r)]), [["webshop", "/Users/kai/Filament/webshop"], ["notes", "/Users/kai/notes"]]);
     [...beside().querySelectorAll(".zc-menu-item")][0].dispatch("click");
-    assert.deepEqual(opened, [["mac-1", "/Users/kai/Filament/webshop"]], "a new chat there, in its folder");
+    assert.deepEqual(opened, [["mac-1", "Kai’s MacBook Pro", "/Users/kai/Filament/webshop"]], "a new chat there, in its folder, the machine named for its open in place");
     assert.deepEqual(o.set, [], "this computer's chooser stays where it was");
     await pressed;
   });

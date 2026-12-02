@@ -170,12 +170,12 @@ export const VIEW_ONLY_START_WORDS = "This device is view-only: it reads this Fi
  *   chatOf?: () => any, onHeld?: (c: { patch: Record<string, any> }) => void, start?: StartHooks,
  *   spaceOf?: (cwd: string) => { name: string, own: boolean } | null,
  *   otherMachines?: () => Promise<{ machines: OtherMachine[] } | null>, machineNames?: () => Promise<{ machines: OtherMachine[] } | null>,
- *   openOn?: (machine: string, cwd: string) => void, runOn?: RunOnHooks, alsoOn?: (cwd: string) => string[] }} cb
+ *   openOn?: (machine: { id: string, name: string }, cwd: string) => void, runOn?: RunOnHooks, alsoOn?: (cwd: string) => string[] }} cb
  *   `spaceOf`: the Space a chat in a folder works in (the left bar's `spaceFor`); `otherMachines`: the machines the
  *   desktop app keeps beside this computer, each with its projects as it lists them, read by the app with its sign-in
  *   there (null where no app answers: a browser's page, another machine's); `machineNames`: the same machines by name
- *   alone, nothing asked of them, at once; `openOn`: a new chat on one of them, in a folder of its own, opened in its
- *   page (pk-list, the owner's of 11-10); `runOn`: where the new chat runs (`RunOnHooks`); `alsoOn`: the other machines
+ *   alone, nothing asked of them, at once; `openOn`: a new chat on one of them, in a folder of its own: its own Start,
+ *   shown beside this list as its chats are (the owner's of 12-02); `runOn`: where the new chat runs (`RunOnHooks`); `alsoOn`: the other machines
  *   that have a project's repository, by their names, as the desk lists their chats
  * @returns {{ el: HTMLElement, refresh: () => void, paintChip: () => void, paintStart: () => void, placesMoved: (msg: any) => void, draftChanged: () => void }}
  */
@@ -261,9 +261,9 @@ export function createEmptyState(cb) {
   // server the press opened nothing for seconds, waiting on the disk). Its rows stand: one that stays is the element it
   // was, under the pointer (`menu`'s `set`).
   // The machines the desktop app keeps stand under this computer's projects, a row each, as soon as the app names them:
-  // its projects, as the app reads them there, open beside it, and one picked opens a new chat in that machine's page,
-  // in its folder (pk-list). A read that comes seconds later changes what a row says and opens, never how many rows
-  // there are, so nothing moves under the pointer (the review of pk-list).
+  // its projects, as the app reads them there, open beside it, and one picked opens that machine's own Start in its
+  // folder, beside this list (pk-list; the owner's of 12-02). A read that comes seconds later changes what a row says
+  // and opens, never how many rows there are, so nothing moves under the pointer (the review of pk-list).
   chip.onclick = async (e) => {
     e.stopPropagation();
     let folders = knownFolders();
@@ -286,7 +286,7 @@ export function createEmptyState(cb) {
               desc: x.projects === undefined ? "Reading its projects…" : !x.projects ? "Its projects can't be read" : x.projects.length ? `${x.projects.length} project${x.projects.length === 1 ? "" : "s"}` : "No projects there yet",
               icon: "network",
               submenu: x.projects?.length
-                ? x.projects.map((p) => ({ key: `on:${x.id}:${keyOf(p.cwd)}`, label: p.name || leafOf(p.cwd), desc: p.cwd, icon: "folder", onClick: () => cb.openOn?.(x.id, p.cwd) }))
+                ? x.projects.map((p) => ({ key: `on:${x.id}:${keyOf(p.cwd)}`, label: p.name || leafOf(p.cwd), desc: p.cwd, icon: "folder", onClick: () => cb.openOn?.({ id: x.id, name: x.name }, p.cwd) }))
                 : [{ key: `on:${x.id}:none`, label: x.projects === undefined ? "Reading its projects…" : x.projects ? "No projects there yet" : "Its projects can't be read", desc: x.projects === null ? x.words || undefined : undefined, icon: "folder", disabled: true }],
             })),
           ]

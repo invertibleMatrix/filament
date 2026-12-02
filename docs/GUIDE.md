@@ -4820,8 +4820,11 @@ that one. A chat is not made in a folder outside `agentLoop.roots`, whichever ag
 
 In the desktop app the chooser also lists your other machines, under *Your other machines*, a row each as soon as you
 open it; its projects open beside it once that machine answers, newest first, read with this app's sign-in there (a
-full device, your tailnet login, or an SSH tunnel). Picking one opens that machine's page in the rail on a new chat in
-that folder, there: the chat runs on that machine, with its agents and its models. A machine that does not answer, is
+full device, your tailnet login, or an SSH tunnel). Picking one shows that machine's own Start in that folder beside
+your left bar, as its chats open from the list: the window stays on this computer, and your first message there starts
+the chat on that machine, with its agents and its models, which then stays in place and stands in your list under that
+machine. A machine whose Filament is too old to show a page beside the list opens its whole page in the rail instead,
+and says so once. A machine that does not answer, is
 paired view-only, or runs a Filament too old to open a new chat from here says why beside its row; one with no projects
 yet says so. A browser's page, and another machine's page, list no other machines. A page opened at a new chat's
 address (`#/new/<folder>`) opens it only in one of its own projects, never in a folder on a share: any other folder

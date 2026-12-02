@@ -978,7 +978,7 @@ function pausePointer(turn, words, onGo) {
  *   onHeld?: (c: { patch: Record<string, any> }) => void,
  *   start?: import("./empty.js").StartHooks, spaceOf?: (cwd: string) => { name: string, own: boolean } | null,
  *   otherMachines?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>,
- *   machineNames?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>, openOn?: (machine: string, cwd: string) => void,
+ *   machineNames?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>, openOn?: (machine: { id: string, name: string }, cwd: string) => void,
  *   runOn?: import("./empty.js").RunOnHooks, alsoOn?: (cwd: string) => string[], briefFoot?: () => HTMLElement | null }} cb
  *   `otherMachines`, `machineNames`, `openOn`: the new chat's menu's other machines, and a new chat on one (empty.js);
  *   `runOn`, `alsoOn`: where the new chat runs, and the machines a project is on too (empty.js); `briefFoot`: a thread's

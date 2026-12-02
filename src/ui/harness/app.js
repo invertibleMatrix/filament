@@ -2927,13 +2927,15 @@ const transcript = createTimeline(shell.convFrame, {
   // The Start says the Space its folder works in (the Designer's walk of 10-29).
   spaceOf: (cwd) => spaceForFolder(cwd),
   // The new chat's menu lists the machines the desktop app keeps, with their projects as the app reads them there; one
-  // picked opens a new chat in that machine's page, in its folder (pk-list, the owner's of 11-10). Only the app's own
-  // page has the bridge: a browser's, or another machine's page, lists none.
+  // picked opens that machine's own Start in its folder beside this list, as its chats open from the list (the owner's
+  // of 12-02: the window went over to that machine's whole page), else on that page where its Filament shows nothing
+  // alone (pk-list, the owner's of 11-10). Only the app's own page has the bridge: a browser's, or another machine's
+  // page, lists none.
   ...(typeof /** @type {any} */ (window).filamentApp?.machineProjects === "function"
     ? {
         otherMachines: () => /** @type {any} */ (window).filamentApp.machineProjects(),
         ...(typeof (/** @type {any} */ (window).filamentApp.machineNames) === "function" ? { machineNames: () => /** @type {any} */ (window).filamentApp.machineNames() } : {}),
-        openOn: (/** @type {string} */ machine, /** @type {string} */ cwd) => void /** @type {any} */ (window).filamentApp.openOn?.(machine, routeFor("home", { folder: cwd })),
+        openOn: (/** @type {{ id: string, name: string }} */ m, /** @type {string} */ cwd) => sidebar.openOnMachine(m, routeFor("home", { folder: cwd })),
       }
     : {}),
   // Run on (the remote desk's s2c): where a new chat runs, beside its project — the app's own page alone, whose desk

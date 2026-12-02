@@ -110,7 +110,10 @@ stay there whatever is switched on.
   Left out, its chats leave the list, Now and Ctrl+K, but for a Run on chat whose changes wait to come back; its chip
   still counts what waits, and picking it opens that machine. `filament desk` lists each.
 - **In place**: pressing another machine's chat shows that machine's own page of it beside this computer's left bar;
-  what is sent there runs there. **Open full page** shows that machine whole.
+  what is sent there runs there. **Open full page** shows that machine whole. A project of another machine picked in
+  the Start's project menu (*Your other machines*) shows that machine's own Start in that folder the same way: the
+  first message there starts the chat on that machine, which stays in place. From a terminal:
+  `filament chat --machine <name> --folder <path there> <message>`.
 - **Needs you**: each waiting ask of another machine (its question, a permission, its sub-agents' asks) has a card with
   one button per answer, a words box and **Open**. A plan, a long command, a secret and changes are answered in the
   chat (**Open**). An answer from a View-only device, a tailnet login or a tunnel with no device is refused: pair as
