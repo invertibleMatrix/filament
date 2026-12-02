@@ -262,6 +262,19 @@ describe("a tool's words and schema, as each program reads them", () => {
     assert.deepEqual(out.properties.p, { type: "object", properties: { a: { type: "string" }, b: { type: "number" } }, required: ["a", "b"] });
     assert.deepEqual(out.properties.v.anyOf[1].items, { description: "(the same shape as J, which holds it)" });
   });
+  // (fails before: yes — a definition reused down every branch was written out at each place, doubling at each level with
+  // no bound, and a $ref naming a key every object has — `constructor` — was read as a definition and dropped)
+  test("a definition reused down every branch is written out within a bound; a $ref naming no definition of the schema's stays", () => {
+    const defs = Object.fromEntries([...Array(20).keys()].map((i) => [`L${i}`, { type: "object", properties: { a: { $ref: `#/$defs/L${i + 1}` }, b: { $ref: `#/$defs/L${i + 1}` } } }]));
+    const out = refsWritten({ type: "object", $defs: { ...defs, L20: { type: "string" } }, properties: { root: { $ref: "#/$defs/L0" } } });
+    const words = JSON.stringify(out);
+    assert.ok(words.length < 1_000_000, `written out within a bound: ${words.length} characters`);
+    assert.ok(!words.includes("$ref"), "every reference written out or named");
+    assert.match(words, /\(the same shape as L\d+\)/, "past the bound, a reference is named");
+    assert.deepEqual(out.properties.root.properties.a.properties.b.type, "object", "the first of it written out");
+    const own = refsWritten({ type: "object", $defs: { P: { type: "string" } }, properties: { c: { $ref: "constructor" }, t: { $ref: "toString" }, p: { $ref: "#/$defs/P" } } });
+    assert.deepEqual(own.properties, { c: { $ref: "constructor" }, t: { $ref: "toString" }, p: { type: "string" } });
+  });
   // (fails before: yes — the review of 11-28: a schema whose definitions are shared, written out at each place, could pass
   // what Codex declares, and Codex would declare a tool it typed before untyped)
   test("Codex: what Filament writes in never takes a schema it declares whole past its cap", () => {

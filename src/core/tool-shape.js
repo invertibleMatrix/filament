@@ -175,28 +175,38 @@ export function keywordsSaid(schema, drops) {
 const unescaped = (s) => s.replace(/~1/g, "/").replace(/~0/g, "~");
 
 /**
+ * The most nodes a schema's references are written out to (`refsWritten`): a definition used twice in another, used
+ * twice in the next, doubles at each level. Far past any program's cap on a schema.
+ */
+const REFS_NODES_MAX = 5000;
+
+/**
  * A schema with each `$ref` into its own `$defs` (or `definitions`) written out where it stands, its own words over the
  * definition's, and those keys gone: for a program that drops `$defs`, whose model would read a reference to nothing. A
- * definition that holds itself is written out once on each path, then named. A reference elsewhere stays as it is.
+ * definition that holds itself is written out once on each path, then named; past REFS_NODES_MAX nodes written, each
+ * reference is named. A reference elsewhere stays as it is.
  * @param {any} schema
  */
 export function refsWritten(schema) {
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) return schema;
-  /** @type {Record<string, any>} */
-  const defs = {};
+  /** @type {Map<string, { name: string, schema: any }>} */
+  const defs = new Map();
   for (const [at, held] of [["$defs", schema.$defs], ["definitions", schema.definitions]])
-    if (held && typeof held === "object") for (const [n, s] of Object.entries(held)) defs[`#/${at}/${n}`] = { name: n, schema: s };
-  if (!Object.keys(defs).length) return schema;
+    if (held && typeof held === "object") for (const [n, s] of Object.entries(held)) defs.set(`#/${at}/${n}`, { name: n, schema: s });
+  if (!defs.size) return schema;
+  let nodes = 0;
   /** @param {any} node @param {readonly string[]} path @returns {any} */
   const walk = (node, path) => {
-    if (Array.isArray(node)) return node.map((n) => walk(n, path));
+    if (Array.isArray(node)) return (nodes++, node.map((n) => walk(n, path)));
     if (!node || typeof node !== "object") return node;
-    const ref = typeof node.$ref === "string" ? defs[node.$ref] || defs[unescaped(node.$ref)] : null;
+    nodes++;
+    const ref = typeof node.$ref === "string" ? defs.get(node.$ref) || defs.get(unescaped(node.$ref)) : null;
     if (ref) {
       const { $ref: _r, ...rest } = node;
-      if (path.includes(ref.name)) {
+      const holds = path.includes(ref.name);
+      if (holds || nodes > REFS_NODES_MAX) {
         const had = typeof rest.description === "string" ? rest.description : typeof ref.schema?.description === "string" ? ref.schema.description : "";
-        return { ...rest, ...(ref.schema?.type !== undefined && rest.type === undefined ? { type: ref.schema.type } : {}), description: `${had ? `${had} ` : ""}(the same shape as ${ref.name}, which holds it)` };
+        return { ...rest, ...(ref.schema?.type !== undefined && rest.type === undefined ? { type: ref.schema.type } : {}), description: `${had ? `${had} ` : ""}(the same shape as ${ref.name}${holds ? ", which holds it" : ""})` };
       }
       // Its own words over the definition's; properties and what is required beside a reference join the definition's.
       const def = ref.schema && typeof ref.schema === "object" ? ref.schema : {};
