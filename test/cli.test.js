@@ -595,6 +595,9 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
     // A plan the agent said stopped, no window to show it, nothing frees it at a time; extra usage that pays past a spent window.
     assert.deepEqual(limitOf({ upstream: "codex", account: { identity: id("bo@x"), windows: [], spent: true, freeAt: null, reached: "credits_depleted" } }, { several: false, now }), { state: "spent", window: null, freeAt: null, words: "the plan stopped its turns" });
     assert.equal(limitOf({ upstream: "cc", account: { identity: id("a@x"), windows: [win({ usedPercent: 100, state: "spent" })], fullest: "five", spent: false, extraCovers: true } }, { several: false, now }).words, "5-hour spent, extra usage pays past it, resets in 2 h 1 min");
+    // Antigravity's groups each spent, where they bound every model it runs: no one window says it.
+    const groupsSpent = { identity: id("bo@g"), windows: [win({ id: "pro", label: "Gemini Pro", usedPercent: 100, state: "spent", models: ["gemini-*"], resetsAt: now + 60 * 60_000 }), win({ id: "3p", label: "Claude and GPT", usedPercent: 100, state: "spent", models: ["claude-*", "gpt-*"] })], fullest: "3p", spent: true, freeAt: now + 60 * 60_000 };
+    assert.deepEqual(limitOf({ upstream: "ag", account: groupsSpent }, { several: false, now }).words, "every model group spent: one has room again in 1 h");
     assert.deepEqual(limitsOf([{ upstream: "x", off: true }]), { accounts: [], ready: 0, on: 0 });
     const none = await fakeFilament({ "GET /agent-accounts": () => ({ agents: [] }) });
     try {

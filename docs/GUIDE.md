@@ -1379,7 +1379,10 @@ Service on Linux). Filament only reads that sign-in and sends it to Google alone
 agy as it next runs. The quota is read again at a turn's end and while a long one runs, about every ten minutes, and
 at once with **Check now**. Each group of
 models has a weekly window of its own (Claude and GPT share one, Gemini has its own): a spent group stops its own
-models, and the other group's still have room. A Gemini API key or Agent Platform has no plan's quota to show.
+models, and the other group's still have room. Once every group is spent the account has none: it reads spent
+(red in Library › Accounts & limits, *every model group spent* in `filament agents limits`) until the first group
+resets, and is held as any spent plan is. Where Google's answer left a group out, the account is not called spent:
+that group's models may still have room. A Gemini API key or Agent Platform has no plan's quota to show.
 
 A Gemini CLI connection
 you turned on keeps running as it is set up; its card says Google retired it, and what turning it off does. One that is

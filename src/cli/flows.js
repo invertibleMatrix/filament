@@ -342,7 +342,11 @@ export function limitOf(row, { several, now }) {
   const resets = window?.resetsAt != null && window.resetsAt > now ? `, resets in ${aheadWords(window.resetsAt - now)}` : "";
   if (a.spent) {
     const free = typeof a.freeAt === "number" && a.freeAt > now ? a.freeAt : null;
-    return { state: "spent", window, freeAt: free, words: `${window && w?.state === "spent" ? `${window.label} spent` : "the plan stopped its turns"}${free ? `: free again in ${aheadWords(free - now)}` : ""}` };
+    // Antigravity's groups each spent, where they bound every model it runs: no one window says it.
+    const groups = (a.windows || []).filter((/** @type {any} */ x) => x.models?.length);
+    const everyGroup = groups.length > 1 && groups.every((/** @type {any} */ x) => x.state === "spent") && !(a.windows || []).some((/** @type {any} */ x) => x.state === "spent" && !x.models?.length);
+    const what = everyGroup ? "every model group spent" : window && w?.state === "spent" ? `${window.label} spent` : "the plan stopped its turns";
+    return { state: "spent", window, freeAt: free, words: `${what}${free ? `: ${everyGroup ? "one has room again" : "free again"} in ${aheadWords(free - now)}` : ""}` };
   }
   if (!window) return { state: "ready", window: null, freeAt: null, words: a.noWindows ? String(a.noWindows) : "no plan window read yet: its agent reports them with its turns" };
   const share = window.usedPercent == null ? "" : ` ${Math.round(window.usedPercent)}%`;

@@ -22,7 +22,7 @@ import { pushNote, appendNotes, cwdSourceText } from "../../../core/notes.js";
 import { mainCounted } from "../../../core/answering-model.js";
 import { SETTINGS_UNREAD } from "../../../core/redact.js";
 import { agentArgs, agentKey, agentLaunchEnv, agentTitle, catalogueSignIn, confirmedOf, pagesRefused, signInAdvice } from "../../../core/catalogues.js";
-import { accountRecord, agyIdentity, claudeExtra, claudeIdentity, claudeUsageExtra, claudeUsageWindows, claudeWindow, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
+import { accountRecord, agyEveryModel, agyIdentity, claudeExtra, claudeIdentity, claudeUsageExtra, claudeUsageWindows, claudeWindow, mergeWindows, sameIdentity } from "../../../core/agent-limits.js";
 import { classifyFailure, saysSignedOut } from "./failures.js";
 import { flattenMessages, isUserTurn, textOf } from "../../../core/wire/flatten.js";
 import { conversationKey } from "../../../core/conversation.js";
@@ -193,10 +193,11 @@ const AGY_SIGN_IN = "agy's Google sign-in";
 const GOOGLE_QUOTA = "Google's quota service";
 /**
  * What a reading of a plan came to (`#askUsage`): whether there was a plan to read, its windows and extra usage and
- * where they came from, whether they are its whole set (`whole`), and a word for Check now where nothing was read —
- * one that stands as a reading does (`standing`: nothing changes it before the sign-in does, or agy's next run).
+ * where they came from, whether they are its whole set (`whole`) and bound every model the agent runs between them
+ * (`everyModel`, Antigravity's families), and a word for Check now where nothing was read — one that stands as a
+ * reading does (`standing`: nothing changes it before the sign-in does, or agy's next run).
  * @typedef {{ plan: boolean, windows?: import("../../../core/agent-limits.js").PlanWindow[], extra?: any, source?: string,
- *   said?: string | null, standing?: boolean, whole?: boolean }} PlanRead
+ *   said?: string | null, standing?: boolean, whole?: boolean, everyModel?: boolean }} PlanRead
  */
 /**
  * A check that had nothing to read or say: the agent's own word on who it runs as says it all.
@@ -1213,8 +1214,9 @@ export class AcpBridge extends TurnBridge {
   }
   // Windows of the plan and its extra usage, as the agent said them: kept with its account, and handed to the server's
   // store. Each of Claude's channels says its own part of the extra usage, so what one says joins what the other said.
-  // `whole`: the windows are the plan's whole set (Google's for Antigravity), and one no longer named is gone.
-  #heardWindows(upstream, windows, extra, source, whole = false) {
+  // `whole`: the windows are the plan's whole set (Google's for Antigravity), and one no longer named is gone;
+  // `everyModel`: they bound every model the agent runs between them (`PlanRead`), said only where a reading knows.
+  #heardWindows(upstream, windows, extra, source, { whole = false, everyModel = undefined } = {}) {
     if (!windows.length && !extra) return;
     const a = this.accounts.get(upstream.id) || { identity: null, windows: [], extra: null, at: 0 };
     const ids = new Set(windows.map((w) => w.id));
@@ -1222,7 +1224,7 @@ export class AcpBridge extends TurnBridge {
     if (extra) a.extra = { ...a.extra, ...extra };
     a.at = Date.now();
     this.accounts.set(upstream.id, a);
-    this.heardAccount(upstream.id, { source, windows, extra, ...(whole ? { whole: true } : {}) });
+    this.heardAccount(upstream.id, { source, windows, extra, ...(whole ? { whole: true } : {}), ...(everyModel !== undefined ? { everyModel } : {}) });
   }
   /** upstream id -> the `/usage` ask under way (`#askUsage`), and its stop: its upstream let go of (`letGo`) */
   #usageAsks = new Map();
@@ -1265,7 +1267,7 @@ export class AcpBridge extends TurnBridge {
     const goneBy = () => stop.signal.aborted;
     /** @type {Promise<import("../../../core/ports.js").AccountCheck>} */
     const ask = (google ? this.#googleUsage(upstream, stop.signal) : this.#claudeUsage(upstream, stop.signal))
-      .then(({ plan, windows = [], extra = null, source = "", said: word = null, standing = false, whole = false }) => {
+      .then(({ plan, windows = [], extra = null, source = "", said: word = null, standing = false, whole = false, everyModel = undefined }) => {
         if (goneBy()) return NOTHING_ASKED;
         if (!plan) {
           if (standing) this.#usageAt.set(id, Date.now());
@@ -1273,7 +1275,7 @@ export class AcpBridge extends TurnBridge {
         }
         if (!windows.length && !extra) return { read: false, said: said.empty };
         this.#usageAt.set(id, Date.now());
-        this.#heardWindows(upstream, windows, extra, source, whole);
+        this.#heardWindows(upstream, windows, extra, source, { whole, everyModel });
         return { read: true, said: usageKey(this.accounts.get(id)) === was ? said.same : null };
       })
       .catch((e) => {
@@ -1312,7 +1314,7 @@ export class AcpBridge extends TurnBridge {
     this.#heardWho(upstream, agyIdentity({ email: signIn.email, method: signIn.method, tier: this.#tiers.get(upstream.id) }), AGY_SIGN_IN);
     if (signInExpired(signIn)) return { plan: false, said: said.expired, standing: true };
     const windows = await this.agyQuota.read({ signIn, agyVersion: this.profiles.all()[upstream.id]?.agent?.version || "", filamentVersion: CLIENT_INFO.version });
-    return { plan: true, windows, extra: null, source: GOOGLE_QUOTA, whole: true };
+    return { plan: true, windows, extra: null, source: GOOGLE_QUOTA, whole: true, everyModel: agyEveryModel(windows) };
   }
   /**
    * What a throwaway agent says, its session keeping no transcript: who it runs as, which Claude's adapter says as it

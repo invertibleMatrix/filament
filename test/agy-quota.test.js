@@ -12,7 +12,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { accountRecord, agyIdentity, agyQuotaWindows, bounds, meteredApart } from "../src/core/agent-limits.js";
+import { accountRecord, agyEveryModel, agyIdentity, agyQuotaWindows, bounds, meteredApart } from "../src/core/agent-limits.js";
 import { AGY_QUOTA_HOSTS, agySignIn, agyTokenFile, credentialScript, credentialText, keptText, readAgyQuota, readSignIn, signInExpired } from "../src/adapters/agents/agy-quota.js";
 import { createAgentAccounts } from "../src/services/agent-accounts.js";
 import { agentCause } from "../src/adapters/agents/acp/failures.js";
@@ -231,6 +231,25 @@ describe("a group's window spent stops its models alone", () => {
     assert.equal(/** @type {any} */ (s.view("cl")).spent, true, "a window of every model spends the account");
   });
 
+  // (fails before: yes — the review of x105: an Antigravity account whose every group was spent read as having room, so
+  // Filament could pick it and its turn fail)
+  test("every group spent, where they bound every model agy runs between them: the account has no room, free again as the first resets; a family unread leaves it room", () => {
+    assert.equal(agyEveryModel([CLAUDE_GPT, GEMINI]), true);
+    assert.equal(agyEveryModel([CLAUDE_GPT]), false, "Gemini's family unread");
+    assert.equal(agyEveryModel([{ ...CLAUDE_GPT, models: ["claude-*"] }, GEMINI]), false, "GPT's family unread");
+    const s = createAgentAccounts({ now: () => T0, log: () => {} });
+    const geminiSpent = { ...GEMINI, usedPercent: 100, status: /** @type {const} */ ("rejected"), resetsAt: T0 + 3_600_000 };
+    s.report("agy", { source: "Google's quota service", identity: id, windows: [spentGroup, geminiSpent], whole: true, everyModel: true });
+    assert.deepEqual([/** @type {any} */ (s.view("agy")).spent, /** @type {any} */ (s.view("agy")).freeAt], [true, T0 + 3_600_000], "free as Gemini's group resets, before Claude's");
+    s.report("agy", { source: "Google's quota service", windows: [spentGroup, { ...GEMINI, resetsAt: R }], whole: true, everyModel: true });
+    assert.deepEqual([/** @type {any} */ (s.view("agy")).spent, /** @type {any} */ (s.view("agy")).freeAt], [false, null], "one group with room");
+    const other = agyIdentity({ email: "other@example.com", method: "consumer", tier: "" });
+    s.report("agy", { source: "agy", identity: other, windows: [spentGroup, geminiSpent] });
+    assert.equal(/** @type {any} */ (s.view("agy")).spent, false, "another account's reading says nothing of whether its groups bound every model");
+    s.report("part", { source: "Google's quota service", identity: id, windows: [spentGroup], whole: true, everyModel: false });
+    assert.equal(/** @type {any} */ (s.view("part")).spent, false, "a family unread may have room still");
+  });
+
   test("a whole reading is the plan's whole set: a window it no longer names is gone from the store; any other reading keeps it", () => {
     const s = createAgentAccounts({ now: () => T0, log: () => {} });
     s.report("agy", { source: "Google's quota service", identity: id, windows: [CLAUDE_GPT, { ...GEMINI, id: "gemini-weekly" }], whole: true });
@@ -289,7 +308,9 @@ describe("Antigravity's plan through the app (fake agy 1.5, a stand-in for Googl
    * reset as reset, and the day's answers above have theirs fixed on 11-28 and 11-29. @param {any} answer
    */
   const ahead = (answer) => JSON.parse(JSON.stringify(answer).replace(/"resetTime":"[^"]+"/g, () => `"resetTime":"${new Date(Date.now() + 6 * 86_400_000).toISOString()}"`));
-  const g = google({ [`${D}|retrieveUserQuotaSummary`]: ahead(SUMMARY), [`${D}|fetchAvailableModels`]: ahead(MODELS) });
+  /** Google's answers as the stand-in gives them, by host and call: a test may change them for a while. */
+  const answers = { [`${D}|retrieveUserQuotaSummary`]: ahead(SUMMARY), [`${D}|fetchAvailableModels`]: ahead(MODELS) };
+  const g = google(answers);
   /** The fake as a program the catalogue knows by its name (`agy`): beside a shim of npm's kind on Windows. @param {string} name */
   const programNamed = (name) => {
     const dir = join(root, name);
@@ -394,5 +415,22 @@ describe("Antigravity's plan through the app (fake agy 1.5, a stand-in for Googl
     const wall = (await healthOf("agywork"))?.wall;
     assert.equal(wall?.kind, "out", "no group read: the whole agent is held");
     assert.ok(wall.until >= before + 7_840_000 && wall.until <= Date.now() + 7_840_000, `until agy's own word: ${wall.until - before}`);
+  });
+
+  // (fails before: yes — the review of x105: every group spent read as room, in the Library's row and the command line)
+  test("Check now with every group spent: the account has no room, and is free again as the first group resets", async () => {
+    const was = { ...answers };
+    const spent = (/** @type {any} */ a) => JSON.parse(JSON.stringify(a).replace(/"remainingFraction":[\d.]+/g, '"remainingFraction":0'));
+    for (const k of Object.keys(answers)) answers[k] = spent(was[k]);
+    try {
+      signIns = (home) => (home ? null : { ...readSignIn(kept(), "file"), expiresAt: Date.now() + 3_600_000 });
+      const r = await check("agy");
+      assert.equal(r.checked.read, true);
+      assert.deepEqual(r.agent.account.windows.map((/** @type {any} */ w) => [w.id, w.state]), [["3p-weekly", "spent"], ["gemini-models", "spent"]]);
+      assert.equal(r.agent.account.spent, true, "no model of it has room");
+      assert.equal(r.agent.account.freeAt, Math.min(...r.agent.account.windows.map((/** @type {any} */ w) => w.resetsAt)));
+    } finally {
+      Object.assign(answers, was);
+    }
   });
 });

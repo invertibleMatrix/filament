@@ -96,10 +96,11 @@ export const meteredWith = (account, model) => {
  * windows it reported, its extra usage, its credits and reset credits, why it stopped (Codex's
  * `rateLimitReachedType`; null where a full reading says it hasn't), and why it has no windows to report. A field
  * left out is one the agent didn't speak of. `whole`: its windows are the plan's whole set (Google's for Antigravity),
- * so a window it no longer names is gone.
+ * so a window it no longer names is gone. `everyModel`: its windows that bound some models alone (`models`) name,
+ * together, every model the agent runs (`agyEveryModel`), so the account has no room once each of them is spent.
  * @typedef {{ source: string, identity?: Identity | null, windows?: PlanWindow[], extra?: ExtraUsage | null,
  *   credits?: Credits | null, resetCredits?: ResetCredits | null, reached?: string | null,
- *   noWindows?: string | null, whole?: boolean }} AccountReport
+ *   noWindows?: string | null, whole?: boolean, everyModel?: boolean }} AccountReport
  */
 
 /**
@@ -465,6 +466,13 @@ export function agyQuotaWindows(summary, models) {
     });
   return out;
 }
+
+/**
+ * Whether Antigravity's windows bound every model it runs: each family it meters apart names one of them. Where they
+ * do, each spent leaves the account no room; where a family went unread, its models may have room still.
+ * @param {PlanWindow[]} windows
+ */
+export const agyEveryModel = (windows) => AGY_FAMILIES.every((f) => windows.some((w) => f.models.every((m) => w.models?.includes(m))));
 
 /**
  * Antigravity's identity, as agy's own Google sign-in names it: the account's email, its way in (a consumer's Google
