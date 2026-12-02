@@ -464,7 +464,8 @@ describe("copies of a repository, one checkout at a time", () => {
   const bigRepo = async (side) => {
     const dir = mkdtempSync(join(tmpdir(), "filament-side-wt-"));
     const marks = mkdtempSync(join(tmpdir(), "filament-side-gate-"));
-    made.push(dir, marks);
+    // Its marks removed first: a gate a failed test left shut lets its checkout go before its repository is removed.
+    made.push(marks, dir);
     git(dir, "init", "-q");
     git(dir, "config", "core.autocrlf", "false");
     writeFileSync(join(dir, ".gitattributes"), "a-gate.txt filter=gate\n");

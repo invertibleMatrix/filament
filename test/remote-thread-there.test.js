@@ -615,6 +615,12 @@ describe("a thread from another machine, on the machine it runs on", () => {
     assert.deepEqual(await (await byKey("k-lost-1")).json(), { ok: true, archived: true, chat: id });
     // A key no start of theirs carried: nothing made, nothing archived.
     assert.deepEqual(await (await byKey("k-none")).json(), { ok: true, archived: false, chat: null });
+    // (fails before: yes — x114, x113's second read) Its start's body reaching this machine only after their ask, held up
+    // in the network while their call ran out: it makes nothing, as that answer said.
+    const chats = () => /** @type {any} */ (there.app).memory.archive.agentChats([deviceId]).length;
+    const before = chats();
+    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, notify: false, start: "k-none" } } }), 409, /^this start was taken back by your machine, which never heard its answer/);
+    assert.equal(chats(), before, "no chat made");
     // A start's key is kept for their agents alone: the person here and their full device archive nothing by one.
     await refused(await there.api("/api/thread-starts/k-lost-1/archive", { method: "POST", body: {} }), 403, /^a start's key is kept for another machine's agents/);
     await refused(await two.ask("/api/thread-starts/k-lost-1/archive", { method: "POST", headers: JSON_TYPE, body: "{}" }), 403, /^a start's key is kept for another machine's agents/);

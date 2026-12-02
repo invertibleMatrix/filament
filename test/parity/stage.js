@@ -714,9 +714,17 @@ export async function openStage() {
     },
     async stop() {
       try {
-        await shim.stop();
-        await agentsMachine.stop();
-        await up.close();
+        // Each stopped in turn, whichever stop before it threw: none is left running beside the next agent's stage.
+        /** @type {unknown} */
+        let failed = null;
+        for (const stop of [() => shim.stop(), () => agentsMachine.stop(), () => up.close()]) {
+          try {
+            await stop();
+          } catch (e) {
+            failed ??= e;
+          }
+        }
+        if (failed) throw failed;
       } finally {
         for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k];
         else process.env[k] = v;

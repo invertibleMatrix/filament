@@ -464,7 +464,8 @@ export function createRemoteAgents({ machines, wait = pause }) {
   /**
    * A call for a thread on its machine that failed, in words that name the machine and what was asked (`what`):
    * `gone` where that machine says the thread's chat is none of this Filament's there (http/admin/index.js
-   * `notTheirs`), which it will never answer for again; `grant` where its agents' grant is off; `letter` where it
+   * `notTheirs`), or knows this Filament's agents' device no more (`clientOf`'s), which it will never answer for
+   * again; `grant` where its agents' grant is off; `letter` where it
    * refused that letter alone. Any other refusal — its chats unread there a while, a field it lacks — is as a machine
    * that did not answer, asked again: a refusal alone never ends a thread (rt5's second read).
    * @param {import("../../services/machines/remotes.js").Machine} m @param {any} e @param {string} what
@@ -475,7 +476,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
     const letter = e?.body?.letter === true;
     const refused = e instanceof CliError && status >= 400 && status < 500;
     const words = `${m.name} ${refused ? "refused" : "did not answer"} ${what}: ${refusedWords(m, e)}`;
-    return Object.assign(new Error(words), { grant, letter, gone: refused && e?.body?.gone === true });
+    return Object.assign(new Error(words), { grant, letter, gone: (refused && e?.body?.gone === true) || e?.gone === true });
   };
 
   /**
@@ -1162,7 +1163,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * What a thread's start with the key `start` made on the machine `which` names, archived there (POST
      * /thread-starts/:key/archive): its answer was never heard here. What it says (`chat`: the chat archived, null where
      * the start made none), else why not in words, `gone` where that machine will never answer for the thread again
-     * (`threadRefusal`). @param {string} which @param {string} start
+     * (`threadRefusal`), or takes a start's key no more. @param {string} which @param {string} start
      * @returns {Promise<{ ok: true, body: any } | { ok: false, why: string, gone: boolean }>}
      */
     async threadStartArchive(which, start) {
@@ -1175,6 +1176,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
       }
       try {
         const c = await clientOf(m);
+        if (!takes(c, "thread-starts")) return { ok: false, why: `${m.name} takes a start's key no more, so it cannot be asked what one made there`, gone: true };
         return { ok: true, body: await c.post(`/thread-starts/${encodeURIComponent(start)}/archive`, {}, { timeoutMs: ANSWER_MS * 3 }) };
       } catch (/** @type {any} */ e) {
         const r = threadRefusal(m, e, "this Filament's archive of what the thread's start made");

@@ -959,11 +959,18 @@ export function createRemoteThreads(deps) {
      * ended, none —, its brief settled where a stop left it unsettled (`settle`). One whose start a stop cut before it
      * was answered is taken back, as a local thread's brief never posted is: nobody heard of it. What a stop left owed to
      * the threads' machines is asked again (`owe`), what a start it cut made there among it (`keepStart`) — but where
-     * that start's stand-in stands: what it made is that thread's.
+     * that start's stand-in stands: what it made is that thread's. Where the stand-ins cannot be read, the rest owed is
+     * asked again all the same, and what starts made is held until they can be.
      * @returns {{ followed: number, back: number }}
      */
     resume() {
-      const threads = deps.archive().remoteThreads();
+      let threads;
+      try {
+        threads = deps.archive().remoteThreads();
+      } catch (e) {
+        for (const [key, o] of owed) if (o.chat !== null) void settleOwed(key);
+        throw e;
+      }
       const standing = new Set(threads.map((t) => t.thread?.start).filter((s) => typeof s === "string"));
       for (const [key, o] of owed) if (o.chat === null && standing.has(o.start)) dropStart(key);
       for (const key of owed.keys()) void settleOwed(key);

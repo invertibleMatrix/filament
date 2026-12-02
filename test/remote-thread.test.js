@@ -138,6 +138,42 @@ test("a thread's machine refusing a call ends the thread only where it says the 
   }
 });
 
+// (fails before: yes — x114, x113's second read: this device revoked there, or its pairing run out, came back from an
+// archive as a machine that did not answer, so what that machine was owed was asked for every 30 seconds for good; and a
+// machine that took a start's key no more was asked for one as long)
+test("a thread's machine that knows this Filament's device no more, or takes a start's key no more, will never answer for what it is owed", async () => {
+  /** @type {any[]} */
+  const asked = [];
+  /** @type {any} */
+  let answer = null;
+  const m = { machine: { id: "m1" }, name: "Box", device: { scope: "agent" } };
+  const client = (/** @type {string[]} */ takes) => ({ state: { takes }, post: async (/** @type {string} */ path) => (asked.push(path), { ok: true, archived: false, chat: null }) });
+  const remote = createRemoteAgents({
+    machines: /** @type {any} */ ({
+      list: () => [m],
+      find: () => m,
+      clientOf: async () => {
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+    }),
+  });
+  /** Whether a refused call says that machine will never answer for it. @param {Promise<any>} said */
+  const goneIn = async (said) => (await said).gone;
+  answer = Object.assign(new Error("Box knows this device no more: pair it again"), { known: false });
+  assert.equal(await goneIn(remote.threadArchive("Box", "c1", true)), true, "an archive");
+  assert.equal(await goneIn(remote.threadStartArchive("Box", "k1")), true, "a start's archive");
+  answer = new Error("fetch failed");
+  assert.equal(await goneIn(remote.threadArchive("Box", "c1", true)), false, "a machine that does not answer is asked again");
+  assert.equal(await goneIn(remote.threadStartArchive("Box", "k1")), false);
+  answer = client(["threads"]);
+  assert.deepEqual(await remote.threadStartArchive("Box", "k1"), { ok: false, why: "Box takes a start's key no more, so it cannot be asked what one made there", gone: true });
+  assert.deepEqual(asked, [], "nothing asked of it");
+  answer = client(["threads", "thread-starts"]);
+  assert.deepEqual(await remote.threadStartArchive("Box", "k1"), { ok: true, body: { ok: true, archived: false, chat: null } });
+  assert.deepEqual(asked, ["/thread-starts/k1/archive"]);
+});
+
 /**
  * The machine a thread starts on, kept in the test as the runner reaches it (agent/remote-agents.js): what it says it
  * takes and runs, the copy it is sent, the chat started there, the brief posted, archives, and each read of a thread's
@@ -151,9 +187,10 @@ test("a thread's machine refusing a call ends the thread only where it says the 
  * (`backs`), an Error thrown. `archive`: what it answers the `k`th archive or bring back of a chat there, taken where
  * undefined. `owedFile`: where the runner keeps what that machine is owed. `chat`: what a start's call of the thread's
  * chat there does, an Error thrown ("c9" where undefined); `startArchive`: what it answers the `k`th archive of what a
- * start made, by its key ({ archived: true, chat: "c9" } where undefined). Each start's key is k1, k2…
+ * start made, by its key ({ archived: true, chat: "c9" } where undefined). Each start's key is k1, k2… `unread`: thrown
+ * by each read of the stand-ins.
  * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any, archive?: (k: number) => any, owedFile?: string, self?: string,
- *   chat?: (body: any) => any, startArchive?: (k: number) => any }} [o]
+ *   chat?: (body: any) => any, startArchive?: (k: number) => any, unread?: Error }} [o]
  */
 function machineSide(o = {}) {
   /** @type {any[][]} */
@@ -256,7 +293,10 @@ function machineSide(o = {}) {
     metaOf: (/** @type {string} */ id, /** @type {string[]} */ keys) => (meta.has(id) ? Object.fromEntries(keys.filter((k) => k in meta.get(id)).map((k) => [k, meta.get(id)[k]])) : null),
     threadsOf: () => ({ from: "s1", started: [] }),
     getChain: (/** @type {string} */ id) => (meta.has(id) ? { id, title: "Hello" } : null),
-    remoteThreads: () => [...meta].filter(([, m]) => m.remoteThread).map(([id, m]) => ({ id, thread: m.remoteThread, archived: !!m.archived })),
+    remoteThreads: () => {
+      if (o.unread) throw o.unread;
+      return [...meta].filter(([, m]) => m.remoteThread).map(([id, m]) => ({ id, thread: m.remoteThread, archived: !!m.archived }));
+    },
   };
   /** @type {ReturnType<typeof createRemoteThreads>} */
   const runner = createRemoteThreads({
@@ -466,6 +506,17 @@ test("a start carries a key kept here before it is asked: one whose answer was l
     await until(() => owedIn(stoppedFile).length === 0, "settled");
     assert.deepEqual(again.calls.filter((c) => c[0] === "start-archive"), [["start-archive", "m1", "k8"]], "a start that made nothing there archives nothing, and is settled");
     again.runner.stop();
+    // (fails before: yes — x114) The stand-ins unread as Filament starts: a thread's chat owed is asked all the same; a
+    // start's waits, its stand-in maybe standing.
+    const unreadFile = join(dir, "unread.json");
+    writeFileSync(unreadFile, JSON.stringify([cut("k9"), { machine: { id: "m1", name: "Box" }, chat: "c4", archived: true, why: "you archived its stand-in", at: 1 }]));
+    const read = new Error("the archive is closed");
+    const blind = machineSide({ owedFile: unreadFile, unread: read });
+    assert.throws(() => blind.runner.resume(), (/** @type {any} */ e) => e === read);
+    await until(() => owedIn(unreadFile).length === 1, "the chat's archive asked");
+    assert.deepEqual(blind.calls.filter((c) => c[0] === "archive" || c[0] === "start-archive"), [["archive", "m1", "c4", true]]);
+    assert.deepEqual(owedIn(unreadFile), [["m1", null, "k9"]], "the start's held");
+    blind.runner.stop();
   } finally {
     await removeDirs(dir);
   }

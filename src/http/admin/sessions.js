@@ -559,11 +559,35 @@ export function sessionRoutes(a) {
     return archiving.archive(id).then(() => stopped);
   };
   /**
+   * The start keys another machine's agents asked about (`startArchive`), by their device's id and the key, each kept
+   * an hour, 1,000 at most: a start whose body reaches this Filament only after that ask — held up in the network while
+   * their call ran out, as a closed socket's unsent bytes are still sent — makes nothing (POST /sessions, below). Kept
+   * in memory alone: a restart here ends every connection such a body could come on.
+   * @type {Map<string, number>}
+   */
+  const startsAsked = new Map();
+  const STARTS_ASKED_MS = 60 * 60_000;
+  const STARTS_ASKED_MOST = 1000;
+  /** @param {string} device @param {string} key */
+  const startAsked = (device, key) => {
+    const at = startsAsked.get(`${device} ${key}`);
+    return at != null && Date.now() - at < STARTS_ASKED_MS;
+  };
+  /** @param {string} device @param {string} key */
+  const keepStartAsked = (device, key) => {
+    const now = Date.now();
+    startsAsked.delete(`${device} ${key}`);
+    startsAsked.set(`${device} ${key}`, now);
+    for (const [k, at] of startsAsked) {
+      if (now - at < STARTS_ASKED_MS && startsAsked.size <= STARTS_ASKED_MOST) break;
+      startsAsked.delete(k);
+    }
+  };
+  /**
    * What a start of another machine's agents' thread made, archived by the key it carried (`agentLead.start`): their
    * machine never heard that start's answer, so the chat it made here goes as a thread taken back does. A start that made
-   * nothing archives nothing: its chat is made in the step its body is read (POST /sessions, below), so by the time their
-   * machine asks, its own call over, that start made its chat or never will. Their own chats alone are looked through.
-   * → `{ ok, archived, chat }`: the chat it made, archived now or before, or none.
+   * nothing archives nothing, and makes nothing after: its key is kept as asked (`keepStartAsked`). Their own chats alone
+   * are looked through. → `{ ok, archived, chat }`: the chat it made, archived now or before, or none.
    * @param {any} r
    */
   const startArchive = (r) => {
@@ -571,6 +595,7 @@ export function sessionRoutes(a) {
     const archive = memory.archive;
     if (!archive) return sendJson(r.res, 503, { error: "this Filament cannot read its chats now: ask again in a while" });
     const key = String(r.params.key);
+    keepStartAsked(r.who.device.id, key);
     const made = archive.agentChats([r.who.device.id]).find((c) => archive.metaOf(c.id, ["agentLead"])?.agentLead?.start === key);
     if (!made) return sendJson(r.res, 200, { ok: true, archived: false, chat: null });
     if (archive.metaOf(made.id, ["archived"])?.archived) return sendJson(r.res, 200, { ok: true, archived: true, chat: made.id });
@@ -620,6 +645,11 @@ export function sessionRoutes(a) {
         // (remote.js `leadRefusal`): that machine's agents' device sends it, and it is kept on their chat (`agentLead`, below).
         if (b.lead != null && !agentsDevice(r.who))
           return sendJson(r.res, 400, { error: "lead names the chat on another machine whose agent starts this one as its thread: that machine's agents send it, and nobody else" });
+        // A start their machine already asked about, its answer never heard there (`startArchive`), makes nothing: its
+        // body came late. For their starts nothing is awaited from here to the chat made below (no worktree is theirs to
+        // ask for, remote.js AGENT_BODIES), so an ask after this point finds the chat.
+        if (typeof b.lead?.start === "string" && startAsked(r.who.device.id, b.lead.start))
+          return sendJson(r.res, 409, { error: "this start was taken back by your machine, which never heard its answer: it makes nothing now" });
         // `preset`: there are none; a client written before them sends none or "plain", any other name is refused (draftOf).
         // Another machine's agents' chat runs with memory's recall and tools off while their device holds no Full control
         // (the remote-agents plan's f-fence; archive.js `fenced`, read at each resolution of its settings): their machine

@@ -7886,7 +7886,8 @@ another machine of yours to run it on.
   that machine refuses for itself comes back as *Parser: a letter not taken*. A start whose answer never came — that
   machine cut off as it made the chat, or this Filament stopped meanwhile — leaves no chat running there: each start
   carries a key of its own, kept with the chat it makes, and Filament asks that machine to archive whatever that key
-  made, as it answers, also after a restart; a start that did answer, its stand-in made here, is asked nothing.
+  made, as it answers, also after a restart — and the start itself, reaching it only after that ask, makes nothing
+  there. A start that did answer, its stand-in made here, is asked nothing.
 - **Its work comes back as a branch here.** A thread in a copy there gets a branch in your chat's repository,
   `thread/<its title>` (the next free name where that one is taken), as a thread here gets its worktree's; the start's
   answer names it, or says that what it changes stays there (in a folder your agent named there, where that machine
