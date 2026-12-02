@@ -2895,6 +2895,31 @@ async function handle(m) {
       const said = answers.map((r, i) => `mcp${"ab"[i]}:${r.error ? `error:${r.error.message}` : (r.result?.content || []).map((c) => c.text).join("")}`).join(" ");
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `${said} ` } });
     }
+    // `~mcptwice <tool> <json>`: two calls of one of Filament's own tools in one model message, as Claude Code makes
+    // them: each announced, its tool_use block raw under the message's one id as its model writes it; then asked one
+    // after the other, in the message's order — Claude Code runs a call of a tool its server does not mark read-only
+    // alone —, each ended with its answer, its result raw. Their answers said back in order, a message of their own:
+    // `mcpa:<text> mcpb:<text>`.
+    const twice = /~mcptwice (\S+) (\{.*\})/.exec(text);
+    if (twice) {
+      const [, tool, json] = twice;
+      const msg = `m_twice_${s.prompts.length}`;
+      const ids = ["a", "b"].map((k) => `mcp_t${k}_${s.prompts.length}`);
+      for (const id of ids) {
+        notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, status: "pending", ...mcpAnnounced("filament", tool, JSON.parse(json)) });
+        asst(msg, [{ type: "tool_use", id, name: `mcp__filament__${tool}`, input: JSON.parse(json) }]);
+      }
+      const said = [];
+      for (const [i, id] of ids.entries()) {
+        const r = await askFilament(s, tool, JSON.parse(json));
+        const answer = r.error ? `error:${r.error.message}` : (r.result?.content || []).map((c) => c.text).join("");
+        res(id, answer);
+        notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: r.error || r.result?.isError ? "failed" : "completed" });
+        said.push(`mcp${"ab"[i]}:${answer}`);
+      }
+      say(sessionId, "agent_message_chunk", `${said.join(" ")} `, `${msg}_said`);
+      asst(`${msg}_said`, [{ type: "text", text: `${said.join(" ")} ` }]);
+    }
     // `~servercall <server> <tool> <json>`: a call of a tool of one of the chat's servers the session opens with (at
     // Filament's door, over HTTP or Filament's relay), announced and ended as an agent's program streams one; its answer
     // logged whole (`served-answer`), for the parity harness to read as the agent's program hands it to its model

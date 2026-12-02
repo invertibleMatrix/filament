@@ -18,6 +18,7 @@ import { saysCache } from "../core/cache-facts.js";
 import { announceable, notRunWords } from "./acp-render.js";
 import { rawType } from "../adapters/agents/acp/updates.js";
 import { askedOf } from "../adapters/agents/asks.js";
+import { LAUNCH_TOOL } from "../adapters/agents/context.js";
 import { imageBlock, picturesIn } from "../core/media.js";
 import { createNowIn } from "./now-in.js";
 import { envelopeSummary } from "./agent/envelopes.js";
@@ -167,6 +168,18 @@ const unfenced = (s) => {
  */
 /** @typedef {{ id: string, round: number }} OwnCall  one of the agent's calls on the run: its card's id, its round */
 /**
+ * Calls of Filament's agent tool the agent asked together (`batchOf`): `over` once none can join them any more and
+ * each has its result, or the turn has ended.
+ * @typedef {{ over: Promise<void> }} LaunchBatch
+ */
+/**
+ * The agent's calls of Filament's agent tool asked together (Phase 0 of the owner's 11-09 plan for big repos), as
+ * Claude's raw messages list them: the calls of one model message one after another, no call of another tool between
+ * — as the loop runs a round's agent calls side by side. `whole` once a call of another tool, or a block of another
+ * message, came after it: none joins it any more.
+ * @typedef {LaunchBatch & { msg: string, calls: string[], whole: boolean, end: () => void }} Batch
+ */
+/**
  * @typedef {object} Sub  one sub-agent of the turn: the call that launched it, which others nest under, or its own
  *   session where no call of the run's stands for it
  * @property {string} id  the call that launched it, or its session
@@ -304,8 +317,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
    */
   /** @type {Map<string, { msg: string, name: string, input: any, sub: Sub | null, nested?: true }>} */
   const rawCalls = new Map();
-  /** Who waits to hear which model message a call came in (`messageOf`), by the call's id. @type {{ id: string, found: (said: { msg: string, nested?: true } | null) => void }[]} */
+  /** Who waits to hear which model message a call came in (`messageOf`, `batchOf`), by the call's id. @type {{ id: string, found: (said: { msg: string, nested?: true } | null) => void }[]} */
   const awaitingMessage = [];
+  /** The batch the main thread's newest call is in, while calls may still join it (`batchBlock`). @type {Batch | null} */
+  let batchNow = null;
+  /** Each batch by the ids of its calls. @type {Map<string, Batch>} */
+  const batches = new Map();
   /** The call that launched each task Claude runs beside its work, by the task's id (its `task_started`). */
   /** @type {Map<string, string>} */
   const taskCalls = new Map();
@@ -759,6 +776,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     if (!c.started) start(c);
     flushOutput(c);
     c.ended = true;
+    batchMoved(batches.get(c.id));
     const raw = rawResults.get(c.id);
     // A sub-agent's own call that brought no result of its own reports what the sub-agent said.
     if (!c.output && !c.result) c.result = subs.get(c.id)?.words || "";
@@ -1231,6 +1249,36 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     publish({ type: "round-cache", round, input, cacheRead, cacheWrite, ...(callTtlMs ? { ttlMs: callTtlMs } : {}) });
   };
 
+  /** Whether the model has the result of its call by that id: Claude's raw message says it, or the call ended. @param {string} id */
+  const hasResult = (id) => rawResults.has(id) || calls.get(id)?.ended === true;
+  /** A batch is over once it is whole and each of its calls has its result. @param {Batch | undefined} b */
+  const batchMoved = (b) => {
+    if (b?.whole && b.calls.every(hasResult)) b.end();
+  };
+  /**
+   * A block of the main thread's model message `msg`, in the message's order, as Claude's raw message says it: a call
+   * of Filament's agent tool joins the batch open in that message, else begins one; a call of another tool, or any
+   * block of another message, makes the open one whole. A message Claude names no id for asks nothing together.
+   * @param {string} msg @param {any} b
+   */
+  const batchBlock = (msg, b) => {
+    const launch = !!msg && b?.type === "tool_use" && !!b.id && String(b.name || "") === `mcp__filament__${LAUNCH_TOOL}`;
+    if (batchNow && (batchNow.msg !== msg || (b?.type === "tool_use" && !launch))) {
+      batchNow.whole = true;
+      batchMoved(batchNow);
+      batchNow = null;
+    }
+    if (!launch) return;
+    if (!batchNow) {
+      /** @type {() => void} */
+      let end = () => {};
+      const over = new Promise((/** @type {(v?: void) => void} */ r) => (end = r));
+      batchNow = { msg, calls: [], whole: false, over, end };
+    }
+    batchNow.calls.push(String(b.id));
+    batches.set(String(b.id), batchNow);
+  };
+
   /** @param {any} message */
   const onRaw = (message) => {
     const type = String(message?.type || "");
@@ -1247,6 +1295,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       if (main && msg) roundFor(msg, false);
       const u = message.message?.usage;
       if (main && u) heardCall({ input: u.input_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens, split: u.cache_creation }, msg);
+      if (main) for (const b of content) batchBlock(String(message.message?.id || ""), b);
       for (const b of content)
         if (b?.type === "tool_use" && b.id) {
           rawCalls.set(String(b.id), { msg, name: String(b.name || ""), input: b.input ?? null, sub, ...(main ? {} : { nested: /** @type {const} */ (true) }) });
@@ -1271,6 +1320,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     } else if (type === "user") {
       const results = content.filter((/** @type {any} */ b) => b?.type === "tool_result" && b.tool_use_id);
       for (const r of results) rawResults.set(String(r.tool_use_id), { text: textOf(r.content), isError: r.is_error === true });
+      for (const r of results) batchMoved(batches.get(String(r.tool_use_id)));
       // The result of a call that launched a sub-agent. One that came back at once says only that it was launched: the
       // sub-agent runs on in the background. Any other is the call's end, which Claude's adapter says no other way.
       for (const r of results) {
@@ -1430,6 +1480,30 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   /** Calls over MCP that wait to see whose call they came in (`callIsOwn`). @type {{ name: string, found: (own: boolean | null) => void }[]} */
   const asking = [];
   /**
+   * What Claude's raw message said of the agent's call by that id (`messageOf`, `batchOf`): one not said yet is waited
+   * for, CALL_SEEN_MS at most; null where none comes, or the turn is over.
+   * @param {string} id
+   * @returns {Promise<{ msg: string, nested?: true } | null>}
+   */
+  const rawSaid = (id) => {
+    const said = rawCalls.get(id);
+    if (said) return Promise.resolve(said);
+    return new Promise((resolve) => {
+      /** @type {{ id: string, found: (said: { msg: string, nested?: true } | null) => void }} */
+      const w = {
+        id,
+        found: (said) => {
+          clearTimeout(timer);
+          const i = awaitingMessage.indexOf(w);
+          if (i >= 0) awaitingMessage.splice(i, 1);
+          resolve(said);
+        },
+      };
+      const timer = setTimeout(() => w.found(null), CALL_SEEN_MS);
+      awaitingMessage.push(w);
+    });
+  };
+  /**
    * Words the agent took while its turn ran, kept where it took them (`at`, the place in its own conversation), with the
    * pictures that went with them.
    * @param {string} text @param {import("../services/runs.js").SteerImage[]} [images] @param {number} [at]
@@ -1547,6 +1621,8 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       for (const s of asking.splice(0)) s.found(null);
       for (const s of awaitingMessage.splice(0)) s.found(null);
       for (const s of early.splice(0)) clearTimeout(s.timer);
+      // Its calls asked together are over with it (`batchOf`).
+      for (const b of batches.values()) b.end();
       return closing;
     },
     /** Whether the turn is over (`close`): what it takes since is no one's to see. */
@@ -1675,24 +1751,21 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
      * @returns {Promise<{ msg: string, nested: boolean } | null>}
      */
     messageOf(id) {
-      const of = (/** @type {{ msg: string, nested?: true } | null} */ said) => (said ? { msg: said.msg, nested: said.nested === true } : null);
       if (closing || callsUnnamed) return Promise.resolve(null);
-      const said = rawCalls.get(String(id));
-      if (said) return Promise.resolve(of(said));
-      return new Promise((resolve) => {
-        /** @type {{ id: string, found: (said: { msg: string, nested?: true } | null) => void }} */
-        const w = {
-          id: String(id),
-          found: (said) => {
-            clearTimeout(timer);
-            const i = awaitingMessage.indexOf(w);
-            if (i >= 0) awaitingMessage.splice(i, 1);
-            resolve(of(said));
-          },
-        };
-        const timer = setTimeout(() => w.found(null), CALL_SEEN_MS);
-        awaitingMessage.push(w);
-      });
+      return rawSaid(String(id)).then((said) => (said ? { msg: said.msg, nested: said.nested === true } : null));
+    },
+    /**
+     * The agent's calls of Filament's agent tool asked together with its call by that id (`Batch`), whose launches share
+     * one snapshot of the folder. Claude's raw messages alone name the model message of each call, in its order: for
+     * any other agent, null at once — no update of an ACP agent's, nor an item of Codex's, names it, so none of their
+     * calls is known to be asked with another. One not said yet is waited for, CALL_SEEN_MS at most — the call over MCP
+     * and the message race; null where none comes, a sub-agent of the agent's own made it, or the turn is over.
+     * @param {string} id  the call's tool_use id
+     * @returns {Promise<LaunchBatch | null>}
+     */
+    batchOf(id) {
+      if (closing || !rawMessages) return Promise.resolve(null);
+      return rawSaid(String(id)).then(() => batches.get(String(id)) ?? null);
     },
     /**
      * The person's words the agent took into its running turn (AC3-1): the archive keeps them where it took them, with

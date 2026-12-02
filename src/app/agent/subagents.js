@@ -1758,7 +1758,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   run in the background, and its launch may name a task of its graph
  * @property {number | null} [batch]  the round the loop made the call in: the agent calls it runs side by side are a
  *   batch, whose launches share one snapshot of the folder, each as it comes (Phase 0 of the owner's 11-09 plan for big
- *   repos), until the loop ends it (`Subagents.batchOver`); a call of that round after its end begins a batch of its own
+ *   repos), until the loop ends it (`Subagents.batchOver`); a call of that round after its end begins a batch of its own.
+ *   A coding agent's: the door's number for its calls asked together, one after another in one message (agent-launch.js)
  */
 /**
  * @typedef {object} ToolResult
@@ -1775,7 +1776,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
 /**
  * The loop's door behind `agent` — and, for a team's lead, behind `worker` too: turn.js wraps the team's tools in both.
  * `watch`: a team's lead's list of its workers still running, which its `wait` answers with (HarnessV3-AtHome AH-O5).
- * `batchOver`: the loop has made every call of its batch (`ToolLaunch.batch`), which takes no more.
+ * `batchOver`: the loop has made every call of its batch (`ToolLaunch.batch`), which takes no more — or a coding agent's
+ *   launch turn says so of its agent's.
  * @typedef {{ run: (o: ToolLaunch) => Promise<ToolResult>, worker?: (o: ToolLaunch) => Promise<ToolResult>, watch?: () => string, batchOver?: (batch: number) => void }} Subagents
  */
 

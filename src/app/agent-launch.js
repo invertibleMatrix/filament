@@ -52,6 +52,7 @@ export const LAUNCH_GONE = "Filament's agent tool is gone from this session for 
  *   signal: AbortSignal,
  *   stopSignal: AbortSignal,
  *   callOf?: (name: string) => Promise<import("./agent-run.js").OwnCall | null>,
+ *   batchOf?: (id: string) => Promise<import("./agent-run.js").LaunchBatch | null>,
  *   opens?: () => boolean,
  *   onTask?: (() => string | null) | null,
  *   ownWork?: (() => string | null) | null,
@@ -61,19 +62,29 @@ export const LAUNCH_GONE = "Filament's agent tool is gone from this session for 
  *   folder, which the run snapshots, with the files it names; `signal`: the turn's hang-up, which a foreground
  *   sub-agent dies with; `stopSignal`: the developer's stop, which stops one through its own run, its report kept;
  *   `callOf`: the agent's own call a tool
- *   call came in, on its run, once the agent has said it — the sub-agent's card hangs off it; `opens`: whether the
+ *   call came in, on its run, once the agent has said it — the sub-agent's card hangs off it; `batchOf`: the agent's
+ *   calls of the tool asked together with that call, as its run knows them (agent-run.js), whose launches share one
+ *   snapshot of the folder; `opens`: whether the
  *   agent can open an envelope now — Filament's tools reach its session (agent-inbox.js); `onTask`: the line behind what
  *   lands while a task of its own runs on its graph (E41 P1 case 7); `ownWork`: its own running tasks, which a wait
  *   that finds none of Filament's sub-agents running names (E41 P5's measure)
  * @returns {import("./agent-inbox.js").AgentTurn}  its `call` takes agent, wait and envelope; it owes its background
  *   launches' reports
  */
-export function createLaunchTurn({ registry, door, chainId, emit, note, mailbox, reach = () => null, handOver = async () => {}, wrote = () => {}, signal, stopSignal, callOf = async () => null, opens = () => false, onTask = null, ownWork = null }) {
+export function createLaunchTurn({ registry, door, chainId, emit, note, mailbox, reach = () => null, handOver = async () => {}, wrote = () => {}, signal, stopSignal, callOf = async () => null, batchOf = async () => null, opens = () => false, onTask = null, ownWork = null }) {
   // Its wait waits for the chat's background commands too (the gap of 11-10).
   const box = createAgentInbox({ door, emit, note, mailbox, reach, handOver, wrote, signal: AbortSignal.any([signal, stopSignal]), reader: "the agent", opens, onTask, commands: waitedCommands(chainId) });
   let n = 0;
   /** What the launches whose report was their call's answer spent. */
   let spent = 0;
+  /** The door's number for each batch of the agent's calls (`ToolLaunch.batch`), given at its first launch. @type {Map<import("./agent-run.js").LaunchBatch, number>} */
+  const batches = new Map();
+  /** @param {import("./agent-run.js").LaunchBatch} b */
+  const numberOf = (b) => {
+    let k = batches.get(b);
+    if (k == null) batches.set(b, (k = batches.size + 1));
+    return k;
+  };
   return {
     async call(name, input, { patienceMs = MCP_PATIENCE_MS } = {}) {
       if (name === "wait") {
@@ -87,6 +98,13 @@ export function createLaunchTurn({ registry, door, chainId, emit, note, mailbox,
       // What the session names is read at each call, in the registry: a launch that names no model runs on this chat's
       // and its card's models, else the agent's own.
       const own = await callOf(name);
+      // The agent's calls of the tool asked together, one after another in one message, share one snapshot of the
+      // folder, as a round's agent calls do in the loop (Phase 0 of the owner's 11-09 plan for big repos): a batch of the
+      // door's, ended once its run says none of them is still to come (`over`), or once a call of it changed the folder
+      // — an apply, a sub-agent that works in it —, so that a launch after it sees the change.
+      const asked = own ? await batchOf(own.id) : null;
+      const batch = asked ? numberOf(asked) : null;
+      const over = () => void (batch != null && door.subagents.batchOver?.(batch));
       try {
         const r = await door.subagents.run({
           id: own ? own.id : `mcp:${++n}`,
@@ -97,13 +115,19 @@ export function createLaunchTurn({ registry, door, chainId, emit, note, mailbox,
           stopSignal,
           withinMs: heldFor(patienceMs),
           coder: true,
+          batch,
         });
         note(r.note);
         spent += r.spentUsd;
-        if (r.wrote) wrote(r.writes || null);
+        if (r.wrote) {
+          wrote(r.writes || null);
+          over();
+        }
         return { text: r.text, ...(r.ok ? {} : { isError: true }) };
       } catch (/** @type {any} */ e) {
         return { text: `Error: ${e?.message || e}`, isError: true };
+      } finally {
+        void asked?.over.then(over);
       }
     },
     take: box.take,

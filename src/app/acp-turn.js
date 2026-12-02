@@ -5148,6 +5148,7 @@ export function createAcpTurn(deps) {
         signal: clientAbort.signal,
         stopSignal: stopCtl.signal,
         callOf: async (name) => (run.agent ? run.agent.callFor(name) : null),
+        batchOf: async (id) => (run.agent ? run.agent.batchOf(id) : null),
         opens: () => run.facts?.opensEnvelopes === true,
         onTask: graphOn && graphs ? onTaskOnce : null,
         ownWork: graphOn && graphs ? () => graphs.ownWork(chainId, { solo: true }) : null,
