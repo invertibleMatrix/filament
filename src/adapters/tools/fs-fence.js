@@ -1,11 +1,12 @@
 // @ts-check
 // The filesystem fence for the tools Filament runs on a model's behalf: a path may only resolve inside its root.
 // Lexical containment AND real-path containment (a symlink or junction inside the root must not lead outside it),
-// case-insensitive on Windows. A path that does not exist yet is checked through its deepest existing ancestor.
+// case-insensitive on Windows. A path that does not exist yet is checked where it lands: through its deepest part that
+// is there, and through a link to nothing yet on its way — its last part's too, where a write makes the file it names.
 // Inside it, what another machine's agents never read (`keptFromAgents`): a repository's own `.git` and a credentials
 // folder, by the path's names and where the filesystem resolves it — one rule for every door their reads go through.
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { basename, resolve, dirname, join, relative, sep } from "node:path";
+import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { basename, resolve, dirname, join, parse, relative, sep } from "node:path";
 import { credentialFolderOf } from "../../core/secret-files.js";
 
 /** The error a tool shows the model as its result line; a refused path reads like any other tool failure. */
@@ -49,23 +50,84 @@ export const fileKey = (root, p) => normCase(landing(resolve(root), p));
  */
 const GIT_NAME = /^(?:\.git|git~\d+)[. ]*(?::.*)?$/i;
 
+/** Windows' `\\?\` before a long path: the fence compares paths without it. */
+const LONG_PREFIX = /^\\\\\?\\(?=[A-Za-z]:)/;
+/** How many links to nothing yet one path may lead through: more than any system follows (Windows 63, Linux 40, macOS 32), so a path past it opens nowhere. */
+const LINK_HOPS = 64;
+
 /**
- * A path where the filesystem itself resolves it (`realpathSync.native`: a link on its way at what it opens, and on
- * Windows a short name at its long one), through its deepest part that is there; as written where none of it is.
- * @param {string} abs
+ * Where the filesystem resolves a path that is there (`realpathSync.native`: a link on its way at what it opens, and on
+ * Windows a short name at its long one); link by link (`realpathSync`) on a drive whose system cannot say. Throws where
+ * it is not there. @param {string} p
  */
-export const resolvedPath = (abs) => {
-  /** @type {string[]} */
-  const rest = [];
-  for (let probe = abs; ; probe = dirname(probe)) {
-    try {
-      return join(realpathSync.native(probe).replace(/^\\\\\?\\(?=[A-Za-z]:)/, ""), ...rest);
-    } catch {
-      if (dirname(probe) === probe) return abs;
-      rest.unshift(basename(probe));
-    }
+const realOf = (p) => {
+  try {
+    return realpathSync.native(p).replace(LONG_PREFIX, "");
+  } catch (/** @type {any} */ e) {
+    if (e?.code === "ENOENT" || e?.code === "ENOTDIR" || e?.code === "ELOOP") throw e;
+    return realpathSync(p);
   }
 };
+
+/**
+ * Where a link's target `to` leads, read from its folder `from` where the filesystem resolves it; `spelled`, that folder
+ * as the path spells it. Null where Windows could read it from another folder: a target that climbs (`..`), or names a
+ * drive or its root without the other, Windows reads from the folder as the path spells it past a junction and from
+ * where it is past a symlink, which nothing here tells apart.
+ * @param {string} to @param {string} from @param {string} spelled
+ */
+const linkLeads = (to, from, spelled) => {
+  const t = to.replace(LONG_PREFIX, "");
+  const whole = /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(t);
+  if (process.platform === "win32" && !whole && (/^(?:[a-z]:|[\\/])/i.test(t) || t.split(/[\\/]+/).includes("..")) && normCase(from) !== normCase(spelled)) return null;
+  return resolve(from, t);
+};
+
+/**
+ * Where a path lands as the filesystem opens or makes it: through its deepest part that is there (`realOf`), and on
+ * through a link to nothing yet on its way — its last part's too, which a write makes where the link leads —, the link
+ * read from its own folder (`linkLeads`). As written where none of it is there; null where its links lead on past
+ * LINK_HOPS, or where Windows could read one from another folder.
+ * @param {string} abs @returns {string | null}
+ */
+const landsAt = (abs) => {
+  let path = abs;
+  for (let hops = 0; hops <= LINK_HOPS; hops++) {
+    /** @type {string[]} */
+    const rest = [];
+    let probe = path;
+    let to = "";
+    for (;;) {
+      try {
+        return join(realOf(probe), ...rest);
+      } catch {}
+      // Not there, or a link to nothing (or round a loop), which the walk follows rather than passes.
+      try {
+        to = readlinkSync(probe);
+        break;
+      } catch {}
+      if (dirname(probe) === probe) return path;
+      rest.unshift(basename(probe));
+      probe = dirname(probe);
+    }
+    let from = dirname(probe);
+    try {
+      from = realOf(from);
+    } catch {}
+    const leads = linkLeads(to, from, dirname(probe));
+    if (leads === null) return null;
+    path = join(leads, ...rest);
+  }
+  return null;
+};
+
+/**
+ * A path where the filesystem itself resolves it (`realpathSync.native`: a link on its way at what it opens, and on
+ * Windows a short name at its long one), through its deepest part that is there and through a link to nothing yet on its
+ * way (`landsAt`); as written where none of it is, or where its links cannot be followed to their end.
+ * @param {string} abs
+ */
+export const resolvedPath = (abs) => landsAt(abs) ?? abs;
 
 /**
  * Whether a path names a share (`\\host\share`, `//host/share`) on Windows: a look at one goes out over the network to
@@ -194,20 +256,33 @@ export function keptBelow(dir, bases) {
 
 /** How many folders `holdsKept` looks through before it says it cannot tell. */
 const HOLDS_MAX = 5000;
+/** Whether a path is a folder, through a link where it is one. @param {string} p */
+const isFolder = (p) => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Whether the tree under `dir` holds what another machine's agents never read (`keptFromAgents`), for a command that
  * reads every file below a folder: where, by its path, at the first found; "many" past `HOLDS_MAX` folders, too many to
  * tell here; null for none. Nearest folders first, so a repository's own `.git` is found at once. A link is judged by
- * where it leads and not walked into, as such a command leaves it. Folders alone: the `.git` a worktree has is a file
- * that names its git folder and holds no config, and a search of a worktree, or of a copy, would ask every time for it.
- * `hidden`: whether the walk goes into a folder whose name starts with `.` — by the folder it is in, its real path, and
- * its name —, for a command whose own walk passes over hidden names (rg's); without it, into every one.
- * @param {string} dir @param {readonly string[]} bases @param {{ hidden?: (folder: string, name: string) => boolean }} [o]
+ * where it leads; a folder's link is walked into with `follow`, as Windows PowerShell's recursion walks it, each folder
+ * once by its real path, and left as grep's and rg's walks leave it without. Folders alone: the `.git` a worktree has is
+ * a file that names its git folder and holds no config, and a search of a worktree, or of a copy, would ask every time
+ * for it. `deep` false: a listing of `dir` alone read file by file, so its links to what is no folder alone. `hidden`:
+ * whether the walk goes into a folder whose name starts with `.` — by the folder it is in, its real path, and its name —,
+ * for a command whose own walk passes over hidden names (rg's); without it, into every one.
+ * @param {string} dir @param {readonly string[]} bases
+ * @param {{ deep?: boolean, follow?: boolean, hidden?: (folder: string, name: string) => boolean }} [o]
  * @returns {{ kept: string, at: string } | "many" | null}
  */
-export function holdsKept(dir, bases, { hidden } = {}) {
+export function holdsKept(dir, bases, { deep = true, follow = false, hidden } = {}) {
   const realBases = bases.map((b) => resolvedPath(resolve(b)));
   const todo = [resolvedPath(resolve(dir))];
+  const seen = new Set(todo.map(normCase));
   for (let i = 0; i < todo.length; i++) {
     if (i >= HOLDS_MAX) return "many";
     /** @type {import("node:fs").Dirent[]} */
@@ -220,9 +295,17 @@ export function holdsKept(dir, bases, { hidden } = {}) {
     for (const e of entries) {
       if (e.isFile() || (hidden && e.name.startsWith(".") && !hidden(todo[i], e.name))) continue;
       const p = join(todo[i], e.name);
-      const kept = keptByNames(e.isSymbolicLink() ? resolvedPath(p) : p, realBases);
+      const link = e.isSymbolicLink();
+      if (!deep && !link) continue;
+      const to = link ? resolvedPath(p) : p;
+      const folder = link ? (follow || !deep) && isFolder(to) : e.isDirectory();
+      if (!deep && folder) continue;
+      const kept = keptByNames(to, realBases);
       if (kept) return { kept, at: p };
-      if (e.isDirectory()) todo.push(p);
+      if (deep && folder && !seen.has(normCase(to))) {
+        seen.add(normCase(to));
+        todo.push(to);
+      }
     }
   }
   return null;
@@ -239,7 +322,17 @@ export function holdsKept(dir, bases, { hidden } = {}) {
  * @param {{ fenced?: boolean, reads?: readonly string[], theirs?: boolean }} [o]
  * @returns {string}
  */
-export function resolveInside(root, p, { fenced = true, reads = [], theirs = false } = {}) {
+export function resolveInside(root, p, o = {}) {
+  return judged(root, p, o).abs;
+}
+
+/**
+ * `resolveInside`'s judgement: the path as named, and where it lands (`landsAt`) — as named, unfenced.
+ * @param {string | null | undefined} root @param {unknown} p
+ * @param {{ fenced?: boolean, reads?: readonly string[], theirs?: boolean }} [o]
+ * @returns {{ abs: string, real: string }}
+ */
+function judged(root, p, { fenced = true, reads = [], theirs = false } = {}) {
   if (!root) throw new HandError("no folder is configured for this session's file tools");
   const rootAbs = resolve(root);
   if (!existsSync(rootAbs)) throw new HandError(`the hands root does not exist: ${root}`);
@@ -248,7 +341,7 @@ export function resolveInside(root, p, { fenced = true, reads = [], theirs = fal
     // A chat of theirs that reads where it says (Auto, where their device may run without asking) never reads
     // Filament's data folder all the same (s0d).
     if (theirs && inFilamentFolder(abs)) throw Object.assign(new HandError(keptRefusal(`"${p}"`, FILAMENT_KEPT)), { kept: FILAMENT_KEPT });
-    return abs;
+    return { abs, real: abs };
   }
   /** @param {string} base */
   const lexically = (base) => contained(abs, resolve(base));
@@ -256,20 +349,41 @@ export function resolveInside(root, p, { fenced = true, reads = [], theirs = fal
   // A path outside is refused by its words, before the disk is asked: a drive or a share that is not there is never
   // looked for.
   if (!bases.some(lexically)) throw new HandError(`"${p}" resolves outside the allowed task folder${reads.length ? " and the folders added to it" : ""}`);
-  let probe = abs;
-  while (!existsSync(probe)) {
-    const up = dirname(probe);
-    // A drive's root is its own parent: an added folder on a drive that is gone has nothing above it that exists.
-    if (up === probe) throw new HandError(`"${p}" is on a drive or share that is not there`);
-    probe = up;
-  }
-  const probeReal = realpathSync(probe);
+  const real = landsAt(abs);
+  if (real === null) throw new HandError(`"${p}" leads through links Filament cannot follow to their end, which may reach outside the allowed task folder`);
   /** @param {string} base */
-  const really = (base) => existsSync(base) && contained(probeReal, realpathSync(resolve(base)));
-  if (!bases.some(really)) throw new HandError(`"${p}" reaches outside the allowed task folder through a link`);
+  const really = (base) => {
+    const at = existsSync(base) ? landsAt(resolve(base)) : null;
+    return at !== null && contained(real, at);
+  };
+  // A drive's root is its own parent: an added folder on a drive that is gone has nothing above it that exists.
+  if (!bases.some(really)) throw new HandError(existsSync(parse(abs).root) ? `"${p}" reaches outside the allowed task folder through a link` : `"${p}" is on a drive or share that is not there`);
   const kept = theirs ? keptFromAgents(abs, bases) : "";
   if (kept) throw Object.assign(new HandError(keptRefusal(`"${p}"`, kept)), { kept });
-  return abs;
+  return { abs, real };
+}
+
+/** A write's open where the last part of its path is no link: fs's "w", and on POSIX through no link put there since. */
+const NO_LINK_LAST = constants.O_NOFOLLOW ? constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW : "w";
+
+/**
+ * Where and how a write opens the file `p` names inside `root` (fs's `flag`), judged again as it is about to
+ * (`resolveInside`): a write that waited for its turn lands where the fence finds it does now, never through a link put
+ * on its way meanwhile. A last part that is a link is opened where the link leads, judged, not through the link, which
+ * could be turned elsewhere since; the last part it opens is no link, and on POSIX it opens as none (O_NOFOLLOW), so a
+ * link put there after this look fails the write. Windows has no such flag: a link put on the way between this look and
+ * the open is followed. Unfenced (Full Access), as named, as fs's "w".
+ * @param {string | null | undefined} root @param {unknown} p @param {{ fenced?: boolean }} [o]
+ * @returns {{ path: string, flag: string | number }}
+ */
+export function writeTarget(root, p, { fenced = true } = {}) {
+  const { abs, real } = judged(root, p, { fenced });
+  if (!fenced) return { path: abs, flag: "w" };
+  let link = false;
+  try {
+    link = !!lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink();
+  } catch {}
+  return { path: link ? real : abs, flag: NO_LINK_LAST };
 }
 
 /** How deep `markdownUnder` reads a folder's subfolders, how many files it lists at most, how many entries it looks at. */

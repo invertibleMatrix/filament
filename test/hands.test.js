@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs, { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, existsSync } from "node:fs";
+import fs, { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, existsSync, symlinkSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { runHand, resolveInside, HandError, RESULT_BUDGET_BYTES, guardResult, disposeSpills } from "../src/hands.js";
 import { SHELL } from "../src/adapters/tools/shell.js";
 import { takeShellExits, shellNow } from "../src/adapters/tools/hands.js";
+import { inFileTurn } from "../src/adapters/tools/file-turn.js";
 import { until } from "./helpers/wait.js";
 
 const root = mkdtempSync(join(tmpdir(), "filament-hands-"));
@@ -232,6 +233,121 @@ test("review regressions: mid-line exact edits, CRLF newText, symlink escape, hu
   const scoped = await runHand("grep", { pattern: "flux", path: "walker", glob: "src/*.ts" }, { root, noRg: true });
   assert.match(scoped, /a\.ts:1/); assert.ok(!scoped.includes("readme.md"), "path-scoped glob works in the walker");
 });
+
+/** Whether this machine makes a link to a file: Windows does with Developer Mode or for an administrator. */
+const fileLinks = (() => {
+  // In a folder of its own: rmSync leaves a link to nothing standing on Windows, and the root's searches would meet it.
+  const at = mkdtempSync(join(tmpdir(), "filament-hands-link-"));
+  try {
+    symlinkSync(join(at, "nothing"), join(at, "link"), "file");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+})();
+const NO_FILE_LINKS = "this machine makes no link to a file (Windows: neither Developer Mode nor an administrator)";
+/** A working folder and a folder beside it, gone after `fn`. @param {(work: string, out: string) => Promise<void>} fn */
+const besideOut = async (fn) => {
+  const box = mkdtempSync(join(tmpdir(), "filament-hands-fence-"));
+  mkdirSync(join(box, "work"));
+  mkdirSync(join(box, "out"));
+  try {
+    await fn(join(box, "work"), join(box, "out"));
+  } finally {
+    rmSync(box, { recursive: true, force: true });
+  }
+};
+
+// (fails before: yes — the review of 12-03: the fence walked up past a link to nothing to the first folder that was
+// there, inside, and the write went through the link and made the file outside: by an absolute target, a relative one
+// read from the link's folder, and a chain of links alike)
+test("sandbox: a link to nothing yet is judged where it leads: a write through one that leads outside is refused and makes nothing there; inside, it lands", { skip: !fileLinks && NO_FILE_LINKS }, () =>
+  besideOut(async (work, out) => {
+    symlinkSync(join(out, "abs.txt"), join(work, "abs.txt"), "file");
+    symlinkSync(join("..", "out", "rel.txt"), join(work, "rel.txt"), "file");
+    symlinkSync(join(out, "chain.txt"), join(work, "hop"), "file");
+    symlinkSync(join(work, "hop"), join(work, "chain.txt"), "file");
+    for (const name of ["abs.txt", "rel.txt", "chain.txt"]) {
+      assert.throws(() => resolveInside(work, name), /through a link/, name);
+      await assert.rejects(() => runHand("write", { path: name, content: "PWNED" }, { root: work }), /through a link/, name);
+    }
+    assert.deepEqual(fs.readdirSync(out), [], "nothing made outside");
+    // Links that lead round each other lead nowhere: refused in words, never followed for ever.
+    symlinkSync(join(work, "b"), join(work, "a"), "file");
+    symlinkSync(join(work, "a"), join(work, "b"), "file");
+    assert.throws(() => resolveInside(work, "a"), /link/);
+    // A link to a file not made yet inside is written where it leads, as ever.
+    symlinkSync(join(work, "made.txt"), join(work, "later.txt"), "file");
+    assert.match(await runHand("write", { path: "later.txt", content: "here" }, { root: work }), /^Successfully wrote to later\.txt/);
+    assert.equal(readFileSync(join(work, "made.txt"), "utf8"), "here");
+  }));
+
+// (fails before: yes on Windows — a link to nothing whose target climbs (`..`) from a folder reached through a junction:
+// Windows reads that `..` by the path's letters, the fence read the folder where it is, and the write landed beside the
+// working folder) Elsewhere the system reads it from where the folder is, as the fence does: there it lands inside.
+test("sandbox: a link to nothing that climbs from a folder reached through a link makes nothing outside", { skip: !fileLinks && NO_FILE_LINKS }, () =>
+  besideOut(async (work) => {
+    mkdirSync(join(work, "d1", "d2"), { recursive: true });
+    symlinkSync(join(work, "d1", "d2"), join(work, "j"), process.platform === "win32" ? "junction" : "dir");
+    symlinkSync(join("..", "..", "x.txt"), join(work, "d1", "d2", "up"), "file");
+    const got = await runHand("write", { path: "j/up", content: "x" }, { root: work }).catch((/** @type {any} */ e) => e);
+    assert.equal(existsSync(join(work, "..", "x.txt")), false, "nothing beside the working folder");
+    if (process.platform === "win32") assert.match(String(got?.message), /link/);
+    else assert.equal(readFileSync(join(work, "x.txt"), "utf8"), "x");
+  }));
+
+// (fails before: yes — a write and an edit were judged once, before they waited for the file's turn, and went through a
+// link put in the file's place meanwhile: the file outside was written)
+test("sandbox: a write and an edit are judged again as they write: a link put in the file's place while they waited is never written through", { skip: !fileLinks && NO_FILE_LINKS }, () =>
+  besideOut(async (work, out) => {
+    for (const name of ["write", "edit"]) {
+      const file = join(work, `${name}.txt`);
+      writeFileSync(file, "old");
+      writeFileSync(join(out, `${name}.txt`), "old outside");
+      /** @type {() => void} */
+      let release = () => {};
+      /** @type {() => void} */
+      let started = () => {};
+      const holding = new Promise((r) => (started = () => r(undefined)));
+      const held = inFileTurn(file, () => (started(), new Promise((r) => (release = () => r(undefined)))));
+      const call = runHand(name, name === "write" ? { path: `${name}.txt`, content: "new" } : { path: `${name}.txt`, edits: [{ oldText: "old", newText: "new" }] }, { root: work });
+      await holding;
+      rmSync(file);
+      symlinkSync(join(out, `${name}.txt`), file, "file");
+      release();
+      await held;
+      await assert.rejects(call, /through a link/, name);
+      assert.equal(readFileSync(join(out, `${name}.txt`), "utf8"), "old outside", `${name}: the file outside as it was`);
+    }
+  }));
+
+// (fails before: yes — the write opened its file through whatever stood there as it opened it) Between the fence's last
+// look and the open, a link put in the file's place is never followed where the system can say so.
+test("sandbox: a write opens its file through no link put in its place after the fence's last look", { skip: process.platform === "win32" ? "Windows has no O_NOFOLLOW: a link put there in that moment is followed (fs-fence.js writeTarget)" : !fileLinks && NO_FILE_LINKS }, () =>
+  besideOut(async (work, out) => {
+    const file = join(work, "late.txt");
+    writeFileSync(file, "old");
+    writeFileSync(join(out, "late.txt"), "old outside");
+    const fsp = fs.promises;
+    const real = fsp.writeFile;
+    fsp.writeFile = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any} */ d, /** @type {any} */ o) => {
+      if (p === file) {
+        rmSync(file);
+        symlinkSync(join(out, "late.txt"), file, "file");
+      }
+      return real(p, d, o);
+    });
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(runHand("write", { path: "late.txt", content: "new" }, { root: work }));
+    } finally {
+      fsp.writeFile = real;
+      syncBuiltinESMExports();
+    }
+    assert.equal(readFileSync(join(out, "late.txt"), "utf8"), "old outside");
+  }));
 
 test("a caller's budget: every hand cuts itself inside it — whole lines, a notice naming the next step — so no later slice takes the notice", async () => {
   const budget = RESULT_BUDGET_BYTES;

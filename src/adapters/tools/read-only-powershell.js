@@ -26,7 +26,8 @@
 //   are out of the agent's reach — nothing in the working folder.
 // - For another machine's agents (`agentsDevice`): no path in a repository's own `.git` or in a credentials folder
 //   inside their folder, as bash's reader keeps it (read-only-commands.js `NOT_READ_BY_THEM`), and no listing piped on
-//   — read file by file — that starts in one or, where it recurses, holds one.
+//   — read file by file — that starts in one, lists a link to a file of one or, where it recurses, holds one, through
+//   the folders' links it walks into too.
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { holdsKept, keptFromAgents, keptWords, resolveInside } from "./fs-fence.js";
@@ -272,15 +273,16 @@ function leadsOut(dir, at, deep) {
 
 /**
  * Why a listing of `dir` piped on would hand another machine's agents a file they never read, or null: the folder is in
- * a repository's own `.git` or a credentials folder, or — `deep` — its tree holds one, or more folders than are looked
- * through here (fs-fence.js `holdsKept`).
+ * a repository's own `.git` or a credentials folder, a link it lists leads to a file of one, or — `deep` — its tree
+ * holds one, through the folders' links Windows PowerShell walks into, or more folders than are looked through here
+ * (fs-fence.js `holdsKept`).
  * @param {string} dir @param {Place} at @param {boolean} deep
  */
 function keptIn(dir, at, deep) {
   const bases = [at.root, ...at.reads.map((r) => r.dir)];
   const own = keptFromAgents(dir, bases);
   if (own) return `it lists ${keptWords(own)}, ${NOT_READ_BY_THEM}`;
-  const held = deep ? holdsKept(dir, bases) : null;
+  const held = holdsKept(dir, bases, { deep, follow: true });
   if (held === "many") return `it lists too many folders to check here for one ${NOT_READ_BY_THEM}`;
   return held ? `it lists ${relative(at.realRoot, held.at) || held.at}, in ${keptWords(held.kept)}, ${NOT_READ_BY_THEM}` : null;
 }

@@ -16,6 +16,18 @@ import { createAgentPermits } from "../src/app/agent-permits.js";
 import { permissionShape } from "../src/services/memory/permissions.js";
 
 const WIN = process.platform === "win32";
+/** Whether this machine makes a link to a file: Windows does with Developer Mode or for an administrator. */
+const fileLinks = (() => {
+  const at = mkdtempSync(join(tmpdir(), "filament-rops-link-"));
+  try {
+    symlinkSync(join(at, "nothing"), join(at, "link"), "file");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+})();
 
 describe("readOnlyPowerShell (HarnessV4_Tasks C10)", () => {
   let base = "";
@@ -247,6 +259,37 @@ describe("readOnlyPowerShell (HarnessV4_Tasks C10)", () => {
       syncBuiltinESMExports();
       rmSync(big, { recursive: true, force: true });
     }
+  });
+
+  /** What another machine's agents are refused of a repository's own `.git`. */
+  const IN_GIT = /in a repository's own \.git folder, which another machine's agents never read unasked$/;
+
+  // (fails before: yes — the review of 12-03: a recursive listing piped on judged a folder's link by where it leads
+  // without walking it, where Windows PowerShell walks into it: a repository's .git below it was read file by file)
+  test("for another machine's agents, a recursive listing piped on walks a folder's link as -Recurse does, round a loop once", () => {
+    const kept = join(base, "kept-folders");
+    for (const d of [join("nested", ".git"), "deep", "loop", "folders"]) mkdirSync(join(kept, d), { recursive: true });
+    writeFileSync(join(kept, "nested", ".git", "config"), "[remote]\n");
+    symlinkSync(join(kept, "nested"), join(kept, "deep", "j"), "junction");
+    symlinkSync(join(kept, "loop"), join(kept, "loop", "again"), "junction");
+    symlinkSync(join(kept, "nested", ".git"), join(kept, "folders", "meta"), "junction");
+    const at = { root: kept, agentsDevice: true };
+    assert.match(why("Get-ChildItem deep -Recurse | Select-String x", at), IN_GIT);
+    assert.deepEqual(reads("Get-ChildItem loop -Recurse | Select-String x", at), { ok: true }, "a link back up is walked once");
+    assert.deepEqual(reads("Get-ChildItem folders | Select-String x", at), { ok: true }, "one level: a folder's link is listed, and nothing in it read");
+    assert.deepEqual(reads("Get-ChildItem deep -Recurse | Select-String x", { root: kept }), { ok: true }, "the person's own, as before");
+  });
+
+  // (fails before: yes — the review of 12-03: a listing of one folder piped on was judged by that folder alone, and a
+  // link in it to a file of .git was read where it leads)
+  test("for another machine's agents, a listing of one folder piped on reads a file's link where it leads", { skip: !fileLinks && "this machine makes no link to a file (Windows: neither Developer Mode nor an administrator)" }, () => {
+    const kept = join(base, "kept-files");
+    for (const d of [".git", "flat"]) mkdirSync(join(kept, d), { recursive: true });
+    writeFileSync(join(kept, ".git", "config"), "[remote]\n");
+    writeFileSync(join(kept, "flat", "a.txt"), "a\n");
+    symlinkSync(join(kept, ".git", "config"), join(kept, "flat", "cfg"), "file");
+    assert.match(why("Get-ChildItem flat | Select-String x", { root: kept, agentsDevice: true }), IN_GIT);
+    assert.deepEqual(reads("Get-ChildItem flat | Select-String x", { root: kept }), { ok: true }, "the person's own, as before");
   });
 
   // (fails before: yes — the same)

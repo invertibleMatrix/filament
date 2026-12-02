@@ -37,7 +37,7 @@ const GREP_MAX_LINE = 500;
 const GREP_MAX_MATCHES = 100;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // read/edit refuse bigger files before loading them: the proxy must not OOM on a model's whim
 
-import { HandError, filamentBelow, keptBelow, keptFolders, resolveInside } from "./fs-fence.js";
+import { HandError, filamentBelow, keptBelow, keptFolders, resolveInside, writeTarget } from "./fs-fence.js";
 import { busy, inFileTurn } from "./file-turn.js";
 import { globToRegExp } from "../../core/path-glob.js";
 import { keptOut } from "../../core/read-rules.js";
@@ -995,7 +995,9 @@ const opWrite = (input, root, opts = {}) => {
     }
     await mkdir(dirname(abs), { recursive: true });
     const content = String(input.content ?? "");
-    await writeFile(abs, content, "utf8");
+    // Judged again as it is written: a link put on its way while the write waited for its turn leads it nowhere.
+    const to = writeTarget(root, input.path, { fenced: opts.fenced });
+    await writeFile(to.path, content, { encoding: "utf8", flag: to.flag });
     const bytes = Buffer.from(content, "utf8");
     sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
     return `Successfully wrote to ${input.path} (${Buffer.byteLength(content)} bytes)`;
@@ -1006,13 +1008,14 @@ const opEdit = (input, root, opts = {}) => {
   const abs = resolveInside(root, input.path, { fenced: opts.fenced });
   // Read, changed and written in the file's turn (file-turn.js): agents side by side (sub-agents, other chats) editing
   // one file each see the other's edit whole.
-  return inFileTurn(abs, () => editFile(input, abs, opts));
+  return inFileTurn(abs, () => editFile(input, root, abs, opts));
 };
 /**
- * An edit's read, change and write of the file at `abs`, in its turn.
- * @param {any} input @param {string} abs @param {{ seen?: Sightings | null }} opts
+ * An edit's read, change and write of the file at `abs`, `input.path` from `root`, in its turn: its write judged again
+ * as it writes (fs-fence.js `writeTarget`).
+ * @param {any} input @param {string} root @param {string} abs @param {{ seen?: Sightings | null, fenced?: boolean }} opts
  */
-const editFile = async (input, abs, opts) => {
+const editFile = async (input, root, abs, opts) => {
   // One look serves both checks.
   /** @type {import("node:fs").Stats | null} */
   let st = null;
@@ -1030,7 +1033,8 @@ const editFile = async (input, abs, opts) => {
   if (isNotebookPath(input.path) && parseNotebook(raw)) {
     const got = editNotebook(raw, edits, { path: String(input.path), old: words.old, all: words.all }, withoutReadPrefix);
     if ("error" in got) throw new HandError(got.error);
-    await writeFile(abs, got.text, "utf8");
+    const to = writeTarget(root, input.path, { fenced: opts.fenced });
+    await writeFile(to.path, got.text, { encoding: "utf8", flag: to.flag });
     const bytes = Buffer.from(got.text, "utf8");
     sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
     return `Successfully replaced ${got.replaced} block${got.replaced === 1 ? "" : "s"} in ${input.path} (cell${got.cells.length === 1 ? "" : "s"} ${got.cells.join(", ")})`;
@@ -1150,7 +1154,8 @@ const editFile = async (input, abs, opts) => {
       out = lines.join("\n");
     }
   }
-  await writeFile(abs, bom + out, "utf8");
+  const to = writeTarget(root, input.path, { fenced: opts.fenced });
+  await writeFile(to.path, bom + out, { encoding: "utf8", flag: to.flag });
   const bytes = Buffer.from(bom + out, "utf8");
   sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
   return `Successfully replaced ${replaced} block${replaced === 1 ? "" : "s"} in ${input.path}`;
