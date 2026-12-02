@@ -3341,7 +3341,11 @@ and what it ended with, as memory summed it up. A line with nothing to say is le
 their tooltips. A folded project's head shows the marks of its chats there that wait for you (orange dot), then of those
 at work (turning ring), three at most, then how many more ("+2"). In **Now**, a row wears its
 maker's mark on a tile in the maker's colour, and each agent at work for the chat its own smaller mark, turning, on a
-line under it. **Ctrl+K** searches chats and actions —
+line under it. Every other tile of a model wears the same mark, white on the maker's colour: the message box's model
+chip, the model picker's rows, the tune popover's head, the Team view's seats and the Changes pane's agents — a model a
+coding agent chooses itself ("default", "auto") its agent's maker's, a maker with no mark its first letter. The
+picker's search finds a model by that maker too: "anthropic" finds Claude Code's own model, "cursor" only Cursor's.
+**Ctrl+K** searches chats and actions —
 in the desktop app, the chats of every other machine the left bar lists too, each under **On** its name as that
 machine answers, below what is shown, a line naming those still searching; Enter opens it on that machine —, and changes the open chat's settings in words: type `line 70`, `1m`, `ask`, `max`, a model's name (`sonnet`), `mem off`
 or `may product`, and a row under **This chat** says where it stands now and what the change does — Enter
@@ -6936,7 +6940,8 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   agent and not to the main agent, and the line over the box says so before you send: who gets it, on which model,
   what it will be shown and how large that is. Several tags ask several at once, each blind to the others. With one
   tag, in a chat whose list holds models of two makers or more, the line offers **one per model family**: that
-  agent is asked once on the first model of each maker, each answer blind to the others. The answer
+  agent is asked once on the first model of each maker — the maker its tile shows, a coding agent's own model
+  ("default") its agent's — each answer blind to the others. The answer
   is a card in the chat with **Ask again**, **Send to main agent**, **Copy** and **Open**. The card stands folded:
   your question is its first line and the answer its first line, while the agent works too; its chevron, or a
   click on the question, opens both whole. The main agent hears

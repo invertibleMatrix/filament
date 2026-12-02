@@ -25,7 +25,6 @@ import { h, morphChildren, on } from "../lib/dom.js";
 import { api } from "./lib/api.js";
 import { ICONS, glyphOf } from "./lib/icons.js";
 import { awayWords } from "./lib/desk.js";
-import { vendorOf } from "./lib/families.js";
 import { finishedWords } from "./lib/labels.js";
 import { makerMark, makerNamed, makerOf, makerTile } from "./lib/makers.js";
 import { DONE_SHOWN, FOLD_TAIL, QUIET_MS, ageOf, behindItsRun, blankFold, chainsThatNeed, chainsWithThreads, foldEvents, groupAt, leadOf, nowKey, nowRows, placeChats, quietWords, readInTurns, runsToFold, stayRow, threadsLed, withThreads } from "./lib/now.js";
@@ -459,7 +458,7 @@ export function createNow(o) {
       ? makerTile(mk, maker, { tip: !carded })
       : mk("span", {
         class: `now-tile t-${r.tile}`,
-        ...(r.tile === "model" ? { style: `--tile:${vendorOf(r.model).hue}` } : {}),
+        ...(r.tile === "model" ? { style: `--tile:${(maker || makerOf(r.model)).hue}` } : {}),
         html: /** @type {any} */ (ICONS)[r.icon] || ICONS.messageSquare,
       });
     const line = mk("span", { class: "now-line" },

@@ -106,14 +106,25 @@ export function makerMark(m, mk, o = {}) {
 }
 
 /**
+ * A maker's mark in a tile of its caller's own class, size and hue (`attrs`: Now's rows, the model picker's and the
+ * composer chip's `.mp-tile`, a team's seats, the Changes pane's agents): the mark where Filament has its maker's, else
+ * its letter — one tone, the tile's, white on the hue its caller gives it. A maker that says nothing (`makerNamed`) is
+ * its caller's glyph's tile.
+ * @param {(tag: string, attrs?: any, ...kids: any[]) => any} m @param {Maker} mk @param {Record<string, any>} attrs
+ */
+export function makerGlyph(m, mk, attrs) {
+  const a = { ...attrs, "data-maker": mk.key };
+  return mk.paths ? m("span", { ...a, html: svgOf(mk.paths) }) : m("span", a, mk.letter);
+}
+
+/**
  * A maker's tile on a row of Now: its mark in white on its hue, its letter where Filament has none of its maker's (a
  * maker that says nothing, `makerNamed`, is the row's glyph's tile: its caller's). `tip: false`: no hover of its own,
  * where a card says it.
  * @param {(tag: string, attrs?: any, ...kids: any[]) => any} m @param {Maker} mk @param {{ tip?: boolean }} [o]
  */
 export function makerTile(m, mk, o = {}) {
-  const attrs = { class: `now-tile t-maker${mk.paths ? "" : " ltr"}`, style: `--tile:${mk.hue}`, "data-maker": mk.key, title: o.tip === false ? null : makerWords(mk) || null };
-  return mk.paths ? m("span", { ...attrs, html: svgOf(mk.paths) }) : m("span", attrs, mk.letter);
+  return makerGlyph(m, mk, { class: `now-tile t-maker${mk.paths ? "" : " ltr"}`, style: `--tile:${mk.hue}`, title: o.tip === false ? null : makerWords(mk) || null });
 }
 
 /**

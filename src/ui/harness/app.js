@@ -383,6 +383,7 @@ function changesCtx(ctx) {
     subagents: () => (ctx.chat?.chainId && subagentStore.chainId() === String(ctx.chat.chainId) ? subagentStore.rows() : []),
     openSubagent: (/** @type {string} */ id) => openSubagent(id),
     model: (/** @type {any} */ chat) => baseModelOf(chat?.model || composer.modelName() || ""),
+    agent: (/** @type {string} */ model) => agentOf(model)?.agent || null,
     band: (/** @type {any} */ chat) => bandCtx(chat),
   };
 }
@@ -3818,7 +3819,7 @@ function askFacts() {
     runningTokens: mine ? askSizes.running : 0,
     limit: chat?.chainId ? subagentStore.limit() : null,
     refusedPictures: (model) => subagentStore.refusedPictures(model),
-    families: poolFamilies(poolRows(chat?.view?.settings?.effective?.subagents?.pool), String(composer.modelName() || chat?.model || lastModel() || "")),
+    families: poolFamilies(poolRows(chat?.view?.settings?.effective?.subagents?.pool), String(composer.modelName() || chat?.model || lastModel() || ""), (model) => agentOf(model)?.agent || null),
   };
 }
 /** Whether a word names a file of the open chat's project exactly: its path, or its name. @param {string} word */

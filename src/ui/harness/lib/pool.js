@@ -5,7 +5,8 @@
 // — and always an order: a row holds no count; what caps it is each model's limit at its provider, where one is set, and
 // what its provider showed — no number caps a chat (the owner's word of 11-05). Without a document. The rules a launch
 // follows are the server's (core/pool.js); what a row takes now is asked of it (POST /api/subagents/seats).
-import { AGENT_LEVELS, levelWords, prettyModel, vendorOf } from "./families.js";
+import { AGENT_LEVELS, levelWords, prettyModel } from "./families.js";
+import { makerOf } from "./makers.js";
 
 /** How many rows a pool holds at most (core/pool.js's). */
 export const POOL_ROWS = 8;
@@ -173,18 +174,20 @@ const sentenceOf = (s) => {
 
 /**
  * The pool's models by family, in its order: the first model of each maker, the main agent's for the nameless row.
- * A model whose maker the page does not know is a family of its own.
- * @param {PoolRow[]} rows @param {string} [main]
+ * A model's maker is the one its tile wears (lib/makers.js `makerOf`): a coding agent's own model ("default", "auto")
+ * its agent's, as `agentOf` says the agent a model runs on. A model whose maker the page does not know is a family of
+ * its own.
+ * @param {PoolRow[]} rows @param {string} [main] @param {(model: string) => string | null} [agentOf]
  * @returns {{ family: string, model: string }[]}
  */
-export function poolFamilies(rows, main = "") {
+export function poolFamilies(rows, main = "", agentOf = () => null) {
   /** @type {{ family: string, model: string }[]} */
   const out = [];
   for (const r of rows) {
     const model = r.model || nameOf(main);
     if (!model) continue;
-    const v = vendorOf(model);
-    const family = v.key === "other" ? `other:${model.toLowerCase()}` : v.key;
+    const mk = makerOf({ model, agent: agentOf(model) });
+    const family = mk.key === "other" ? `other:${model.toLowerCase()}` : mk.key;
     if (!out.some((f) => f.family === family)) out.push({ family, model });
   }
   return out;

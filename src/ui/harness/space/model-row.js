@@ -95,7 +95,7 @@ export function modelRow({ lead = "", named, cls = "", catalogue, modelSelect = 
   // The message box's chip — Auto, the model's own, and the meter of its levels —, its pick told here alone, never kept
   // as the tuning a new chat starts from: the caller keeps it.
   const tuner = effort?.tuning
-    ? createEffortControl({ onTune: (t) => pickLevel(String(t.effort || "")) }, { keeps: false, foot: false, named: effortNamed, side: "bottom", align: "start" })
+    ? createEffortControl({ onTune: (t) => pickLevel(String(t.effort || "")), accounts: () => catalogue?.accounts?.() || [] }, { keeps: false, foot: false, named: effortNamed, side: "bottom", align: "start" })
     : null;
   // The agents' chip, as Library's, a flow's and the pool's: its default first, then the levels the model takes.
   const agentChip = effort && !effort.tuning

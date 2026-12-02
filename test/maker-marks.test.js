@@ -4,7 +4,7 @@
 // `ranOnOf`, memory/index.js `turnFactsAdd`, brain.js `ranOnRow`); the page reads the maker of the model the agent said
 // answered, else of the model sent, else of the agent itself (lib/makers.js), and draws its vendored mark — its ring
 // while it works, one badge in its corner.
-import { test, describe, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,12 +12,17 @@ import { join } from "node:path";
 import { ranOnOf } from "../src/core/turn-facts.js";
 import { MemoryService } from "../src/memory-service.js";
 import { MARKS } from "../src/ui/harness/vendor/makers/marks.mjs";
-import { VENDORS } from "../src/ui/harness/lib/families.js";
-import { makerMark, makerNamed, makerOf, makerTile, makerWords, onKey, runOn, subagentOn } from "../src/ui/harness/lib/makers.js";
+import { VENDORS, vendorOf } from "../src/ui/harness/lib/families.js";
+import { poolFamilies } from "../src/ui/harness/lib/pool.js";
+import { makerGlyph, makerMark, makerNamed, makerOf, makerTile, makerWords, onKey, runOn, subagentOn } from "../src/ui/harness/lib/makers.js";
 import { readDesk, readDeskChats } from "../src/ui/harness/lib/desk.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { fakeH } from "./helpers/fake-dom.js";
+import { createModelSelect, familyOn, modelTile } from "../src/ui/harness/composer/model.js";
+import { createTeamView } from "../src/ui/harness/views/team.js";
+import { fakeH, fakeDrawIn } from "./helpers/fake-dom.js";
+import { stubDocument } from "./helpers/dom-stub.js";
+import { teamIO } from "./helpers/team-view.js";
 
 const mk = /** @type {any} */ (fakeH);
 
@@ -179,6 +184,116 @@ test("Anthropic's mark is Claude's spark, one tone as every mark is: the row's i
   // colour, and a mark sets no style; this keeps Claude's, and every other, so)
   assert.deepEqual(Object.keys(await import("../src/ui/harness/vendor/makers/marks.mjs")), ["MARKS"], "the module holds the marks' paths and nothing else");
   assert.equal(mark.attrs.style ?? null, null, "a mark sets no colour of its own");
+});
+
+/** The spark as a tile sets it. */
+const SPARK_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="${SPARK}"/></svg>`;
+/** The first node under `n` wearing a class, on the fake DOM. @param {any} n @param {string} cls @returns {any} */
+const classed = (n, cls) => {
+  if (!n || typeof n !== "object") return null;
+  if (String(n.attrs?.class || "").split(/\s+/).includes(cls)) return n;
+  for (const k of n.kids || []) { const hit = classed(k, cls); if (hit) return hit; }
+  return null;
+};
+
+// (fails before: yes — the model picker's rows, the composer's chip, a team's seats and the Changes pane's agents drew
+// families.js `vendorOf`'s letter on the maker's hue: Claude Opus an "A" there and Claude's spark in the left bar;
+// `makerGlyph` and `familyOn` are new)
+test("a model's tile wears its maker's mark as the left bar does, white on its hue; its letter only where Filament has no mark", () => {
+  const opus = modelTile("claude-opus-5-5", {}, mk);
+  assert.deepEqual([opus.attrs.class, opus.attrs.style, opus.attrs["data-maker"], opus.attrs.html, opus.kids], ["mp-tile", `--tile:${VENDORS.anthropic.hue}`, "anthropic", SPARK_SVG, []]);
+  const chip = modelTile("gpt-5.5", { size: "sm" }, mk);
+  assert.deepEqual([chip.attrs.class, chip.attrs["data-maker"]], ["mp-tile is-sm", "openai"]);
+  assert.match(chip.attrs.html, /^<svg viewBox="0 0 24 24" fill="currentColor" /, "one tone: the tile's white");
+  const unknown = modelTile("mystery-9", { class: "chg-tile" }, mk);
+  assert.deepEqual([unknown.attrs.class, unknown.attrs.style, unknown.attrs.html, unknown.kids], ["mp-tile chg-tile", `--tile:${VENDORS.other.hue}`, undefined, ["M"]], "a maker Filament has no mark of: its letter");
+  // A coding agent's own model ("default") is its agent's maker's, the agent as its source's account says it.
+  const accounts = /** @type {any[]} */ ([{ upstream: "cc", agent: "claude-code" }]);
+  const ccDefault = { id: "cc/default", upstream: "cc" };
+  assert.deepEqual(familyOn(ccDefault, accounts), { model: "cc/default", upstream: "cc", agent: "claude-code" });
+  assert.equal(modelTile(familyOn(ccDefault, accounts), {}, mk).attrs.html, SPARK_SVG);
+  assert.deepEqual(modelTile(familyOn(ccDefault, []), {}, mk).kids, ["C"], "its source's letter while no account says the agent");
+  assert.equal(modelTile("cc/default", {}, mk).attrs.html, ICONS.bot, "nothing says whose: a coding agent's glyph, never an empty tile");
+  // The one drawing every tile shares: the caller's class and hue kept, the maker's mark in it.
+  const glyph = makerGlyph(mk, makerOf("claude-opus-5-5"), { class: "x-tile", style: "--tile:red" });
+  assert.deepEqual([glyph.attrs.class, glyph.attrs.style, glyph.attrs["data-maker"], glyph.attrs.html], ["x-tile", "--tile:red", "anthropic", SPARK_SVG]);
+});
+
+// (fails before: yes — `VENDOR_IDS` read every "auto" and "default" as Cursor's, and the pool grouped by `vendorOf`
+// alone: Claude Code's own model stood under Cursor, apart from Claude Opus)
+test("a model's maker is one for its tile and its pool group: an agent's own model its agent's, never Cursor's by its name", () => {
+  assert.deepEqual(["default", "auto", "cc/default", "cursor-auto", "composer-2.5", "cursor-gpt-5.5"].map((id) => vendorOf(id).key), ["other", "other", "other", "cursor", "cursor", "openai"], "a bare \"default\" or \"auto\" names no maker; Cursor's own ids still Cursor's");
+  const agentOf = (/** @type {string} */ m) => (m.startsWith("cc/") ? "claude-code" : m.startsWith("cu/") ? "cursor" : null);
+  const rows = /** @type {any[]} */ (["cc/default", "claude-opus-5-5", "cu/auto", "gpt-5.5"].map((model) => ({ model, seats: Infinity })));
+  const groups = poolFamilies(rows, "", agentOf);
+  assert.deepEqual(groups, [{ family: "anthropic", model: "cc/default" }, { family: "cursor", model: "cu/auto" }, { family: "openai", model: "gpt-5.5" }]);
+  for (const g of groups) assert.equal(modelTile({ model: g.model, agent: agentOf(g.model) }, {}, mk).attrs["data-maker"], g.family, `${g.model}: its tile's maker is its group's`);
+  assert.deepEqual(poolFamilies([rows[0]]), [{ family: "other:cc/default", model: "cc/default" }], "no agent known: a family of its own, not Cursor's");
+});
+
+// (fails before: yes — the Team view's head drew `vendorOf`'s letter: your agent on Claude Code's own model a "C" on
+// Cursor's hue, as "default" read for Cursor's)
+test("the Team view's tile for your agent's model wears its maker's mark, a coding agent's own model its agent's", () => {
+  const io = teamIO({ model: () => "cc/default", account: () => /** @type {any} */ ({ upstream: "cc", agent: "claude-code" }) });
+  const view = createTeamView(/** @type {any} */ (io), { h: fakeH, place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn, later: () => {} });
+  view.paint({ chainId: "c1", turns: [], live: null, view: { settings: { engine: { mode: "model" }, effective: { engine: {} }, flat: {} } } });
+  const tile = classed(view.el, "tv-tile");
+  assert.deepEqual([tile?.attrs.class, tile?.attrs["data-maker"], tile?.attrs.html], ["mp-tile tv-tile", "anthropic", SPARK_SVG]);
+});
+
+describe("the composer's model chip and the model picker, on the stub document", () => {
+  /** @type {ReturnType<typeof stubDocument>} */
+  let doc;
+  before(() => { doc = stubDocument(); });
+  after(() => { doc.restore(); });
+  /** A family as `/api/models` folds one. @param {string} id @param {string} upstream @returns {any} */
+  const fam = (id, upstream) => ({ id, upstream, kind: "model", members: [{ id, effort: null, speed: null, thinking: null, window: null }], effort: null, speed: null, thinking: null, window: null });
+
+  // (fails before: yes — the chip and the rows drew `vendorOf`'s letter: Claude Opus an "A", Claude Code's own model a
+  // "C" on Cursor's hue)
+  test("the chip and the picker's rows wear their maker's mark; an agent's own model its agent's, once the accounts say the agent", () => {
+    const body = /** @type {any} */ (doc.document.body);
+    body.replaceChildren();
+    const s = /** @type {any} */ (createModelSelect({ onPick: () => {} }));
+    body.append(s.el);
+    s.setFamilies([fam("cc/default", "cc"), fam("claude-opus-5-5", "anthropic"), fam("mystery-9", "lab")]);
+    s.set("cc/default");
+    const chipTile = () => s.el.querySelector(".model-chip-tile").firstElementChild;
+    assert.deepEqual([chipTile().getAttribute("data-maker"), chipTile().textContent], ["other", "C"], "before the accounts: its source's letter");
+    s.setAccounts([{ upstream: "cc", agent: "claude-code" }]);
+    assert.deepEqual([chipTile().getAttribute("class"), chipTile().getAttribute("data-maker"), chipTile().innerHTML], ["mp-tile is-sm", "anthropic", SPARK_SVG], "the accounts landing paint the chip again");
+    s.el.onclick({ stopPropagation() {} });
+    const search = body.querySelector(".mp-search-input");
+    search.value = "e";
+    search.oninput();
+    const tiles = /** @type {any[]} */ (body.querySelectorAll(".mp-row")).map((r) => r.querySelector(".mp-tile"));
+    assert.deepEqual(tiles.map((t) => [t.getAttribute("data-maker"), t.innerHTML || t.textContent]), [["anthropic", SPARK_SVG], ["anthropic", SPARK_SVG], ["other", "M"]]);
+  });
+
+  // (fails before: yes — the search read `vendorOf(f.id).name`: Claude Code's own model ("default") was found by
+  // "cursor", and not by "anthropic")
+  test("the picker's search finds a model by the maker its tile wears: Claude Code's own model under Anthropic, never Cursor", () => {
+    const body = /** @type {any} */ (doc.document.body);
+    body.replaceChildren();
+    const s = /** @type {any} */ (createModelSelect({ onPick: () => {} }));
+    body.append(s.el);
+    s.setFamilies([fam("cc/default", "cc"), fam("cu/auto", "cu"), fam("claude-opus-5-5", "api"), fam("glm-5.3", "zai")]);
+    s.setAccounts([{ upstream: "cc", agent: "claude-code" }, { upstream: "cu", agent: "cursor" }]);
+    s.el.onclick({ stopPropagation() {} });
+    const search = body.querySelector(".mp-search-input");
+    /** The rows a search lists, by their key. @param {string} words */
+    const found = (words) => {
+      search.value = words;
+      search.oninput();
+      return /** @type {any[]} */ (body.querySelectorAll(".mp-row")).map((r) => r.getAttribute("data-key"));
+    };
+    assert.deepEqual(found("cursor"), ["row:cu:cu/auto"], "Cursor's own model alone");
+    assert.deepEqual(found("anthropic"), ["row:cc:cc/default", "row:api:claude-opus-5-5"]);
+    assert.deepEqual([found("zhipu"), found("z.ai")], [["row:zai:glm-5.3"], ["row:zai:glm-5.3"]], "a maker by its company's name and its mark's");
+    assert.equal(s.matches("cursor"), true);
+    s.setAccounts([]);
+    assert.deepEqual(found("cursor"), [], "no account says the agents: nobody's \"auto\" or \"default\" is Cursor's by its name");
+  });
 });
 
 // (fails before: yes — another machine's chats said nothing of their model)

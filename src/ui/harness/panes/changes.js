@@ -17,8 +17,9 @@ import { diffCount, diffView, menu, tooltip } from "../lib/ui.js";
 import { copyText } from "../lib/clipboard.js";
 import { richPainter } from "../lib/diff-render.js";
 import { editorButton as openButton } from "../lib/editors.js";
-import { vendorOf } from "../lib/families.js";
+import { subagentOn } from "../lib/makers.js";
 import { ageOf } from "../lib/now.js";
+import { modelTile } from "../composer/model.js";
 import { kids } from "../widgets/kit.js";
 import { createBand } from "./agents-band.js";
 import { binaryWords, clockOf, cutWords, dirLeaf, gitWords, splitPatch } from "./changes-data.js";
@@ -28,8 +29,9 @@ import { FILES_SHOWN, changesModel, emptyOf, linesWords } from "./changes-places
  * What the pane is handed beside the host's own: the chat's sub-agents and the door to one's thread, the model its agent
  * runs on, and what the copies' Apply reads and does.
  * @typedef {{ chat: any, setBadge?: (n: number) => void, subagents: () => import("../lib/subagents.js").SubagentRow[],
- *   openSubagent: (id: string) => void, model: (chat: any) => string, head?: HTMLElement,
+ *   openSubagent: (id: string) => void, model: (chat: any) => string, agent?: (model: string) => string | null, head?: HTMLElement,
  *   band?: (chat: any) => import("./agents-band.js").BandDoors, now?: () => number }} ChangesCtx
+ *   `agent`: the coding agent a model runs on, as its account says it, whose maker an agent's own model's tile wears;
  *   `head`: the tile's place for the pane's own controls (proposal_ux §3.5) — Read again goes there; `band`: a copy's
  *   Apply, an agent's thread, its chat, its stop
  */
@@ -293,9 +295,10 @@ function createPane(body, ctx, v) {
   /** An agent in a place: its two lines and its ⋯; unfolded, its files. @param {import("./changes-places.js").PlaceBlock} b @param {import("./changes-places.js").AgentLine} a */
   function agentEl(b, a) {
     const open = unfolded(a);
-    const vendor = a.model ? vendorOf(a.model) : null;
-    const tile = vendor
-      ? h("span", { class: "mp-tile chg-tile", style: `--tile:${vendor.hue}`, "aria-hidden": "true" }, vendor.mark)
+    // Its model's tile, its maker's mark: a sub-agent's reads the model its calls went to and its coding agent's; a chat's
+    // agent, the coding agent its model runs on — an agent's own model ("default") is its agent's maker's.
+    const tile = a.model
+      ? modelTile(a.sub ? subagentOn(a.sub) : { model: a.model, agent: ctx.agent?.(a.model) || null }, { class: "chg-tile" })
       : h("span", { class: "agb-ic", html: icon("messageSquare") });
     const toggle = () => {
       v.agents.set(a.key, !open);

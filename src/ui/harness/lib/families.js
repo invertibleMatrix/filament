@@ -1,6 +1,6 @@
 // @ts-check
 // Models as a person reads them (HarnessV3 §15 item 92), DOM-free: a name in words ("claude-opus-5-5" → "Claude
-// Opus 5.5"), whose model it is (the tile's mark and hue), the family a session's model belongs to with the tuning it
+// Opus 5.5"), whose model it is (its maker and hue), the family a session's model belongs to with the tuning it
 // carries, and what a choice writes — a member id for a family whose variants are ids, the model.effort /
 // model.fast / model.window / thinking settings for a model Filament tunes itself. The families are the server's
 // (`/api/models` → `families`, core/model-families.js); nothing here guesses a capability.
@@ -102,7 +102,9 @@ const VENDOR_IDS = [
   ["zhipu", /^glm|zhipu|z-ai/],
   ["qwen", /^qwen|^qwq|^qmodel|^q\d/],
   ["deepseek", /deepseek|^dmodel|^dfmodel/],
-  ["cursor", /^composer|^auto|^default/],
+  // Cursor's own Composer; an id Cursor prefixes is read below. A bare "auto" or "default" names no maker: it is any coding
+  // agent's own choice, whose maker its agent is (lib/makers.js `makerOf`).
+  ["cursor", /^composer/],
   ["nvidia", /nemotron|nvidia/],
   ["meta", /llama|^meta/],
   ["mistral", /mistral|mixtral|codestral/],
@@ -110,13 +112,16 @@ const VENDOR_IDS = [
 ];
 
 /**
- * Whose model a catalogue id is, for its tile: a mark and a hue.
+ * Whose model a catalogue id is: its maker's key, name, letter and hue. A tile draws the maker as lib/makers.js `makerOf`
+ * reads it, its mark where Filament has one.
  * @param {unknown} id
  * @returns {{ key: string, name: string, mark: string, hue: string }}
  */
 export function vendorOf(id) {
-  const s = (String(id || "").split("/").pop() || "").toLowerCase().replace(/^cursor-/, "");
-  const key = VENDOR_IDS.find(([, r]) => r.test(s))?.[0];
+  const name = (String(id || "").split("/").pop() || "").toLowerCase();
+  const s = name.replace(/^cursor-/, "");
+  // An id Cursor prefixes is its own model where it names no other maker's: `cursor-auto` Cursor's, `cursor-gpt-5.5` OpenAI's.
+  const key = VENDOR_IDS.find(([, r]) => r.test(s))?.[0] || (s !== name ? "cursor" : undefined);
   if (key) return { key, ...VENDORS[key] };
   const first = prettyModel(id).replace(/[^A-Za-z0-9]/g, "")[0] || "?";
   return { key: "other", ...VENDORS.other, mark: first.toUpperCase() };

@@ -16,7 +16,8 @@
 import { h, morphChildren, standing } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { popover } from "../lib/ui.js";
-import { familyName, prettyModel, vendorOf, windowWords, locate, levelWords, pickable } from "../lib/families.js";
+import { VENDORS, familyName, prettyModel, windowWords, locate, levelWords, pickable } from "../lib/families.js";
+import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
 import { fullestOf, gaugeOf, glanceOf, offered, readsAs, summaryWords } from "../../lib/accounts.js";
 import { gaugeSvg, stateColor } from "../widgets/kit.js";
@@ -141,13 +142,28 @@ export function pickerFoot({ note, none, title, onUseDefault }, mk = h) {
 }
 
 /**
- * A model's tile: its maker's mark on its hue, a rounded square like an app icon.
- * @param {string} id @param {{ size?: "sm" | "md" }} [o]
+ * A model's tile, a rounded square like an app icon: its maker's mark in white on its hue, as the left bar and Now draw
+ * it (lib/makers.js) — its letter where Filament has no mark of its maker's, a coding agent's glyph where nothing names
+ * one. `on`: its name, or what it runs on (`familyOn`): a model that names none ("default", "auto") is its coding
+ * agent's maker's. `class`: the tile's own beside `mp-tile` (a team's seat, the Changes pane's agent).
+ * @param {import("../lib/makers.js").RanOn | string} on @param {{ size?: "sm" | "md", class?: string }} [o] @param {typeof h} [mk]
  */
-export function modelTile(id, o = {}) {
-  const v = vendorOf(id);
-  return h("span", { class: `mp-tile${o.size === "sm" ? " is-sm" : ""}`, style: `--tile:${v.hue}`, "aria-hidden": "true" }, v.mark);
+export function modelTile(on, o = {}, mk = h) {
+  const maker = makerOf(on);
+  const attrs = { class: ["mp-tile", o.size === "sm" ? "is-sm" : "", o.class || ""].filter(Boolean).join(" "), style: `--tile:${maker.hue}`, "aria-hidden": "true" };
+  return makerNamed(maker) ? makerGlyph(mk, maker, attrs) : mk("span", { ...attrs, html: ICONS.bot });
 }
+
+/**
+ * What a family runs on, as its tile reads it (lib/makers.js `makerOf`): its model, its source, and the coding agent
+ * that source is, as the page's accounts say it.
+ * @param {{ id: string, upstream?: string }} f @param {readonly AgentRow[]} accounts
+ * @returns {import("../lib/makers.js").RanOn}
+ */
+export const familyOn = (f, accounts) => ({ model: String(f.id), upstream: String(f.upstream || ""), agent: accounts.find((r) => r.upstream === f.upstream)?.agent || null });
+
+/** A maker's names a search finds it by: its mark's ("Z.ai") and its company's ("Zhipu"); none for no maker known. @param {import("../lib/makers.js").Maker} mk */
+const makerNames = (mk) => [mk.name, VENDORS[mk.key]?.name || ""];
 
 /** @param {number} n */
 const usd = (n) => `$${n >= 10 ? Math.round(n) : Number(n.toFixed(2)).toString()}`;
@@ -223,7 +239,7 @@ export function createModelSelect(cb = {}) {
     const at = located();
     label.textContent = current ? (at ? familyName(at.family) : prettyModel(shownName(current))) : blank;
     // Painted at every view of the chat: the tile drawn in place, under a resting pointer the element that stood.
-    morphChildren(tileBox, [current ? modelTile(at?.family?.id || shownName(current), { size: "sm" }) : h("span", { class: "mp-tile is-sm is-empty", html: ICONS.sparkles })]);
+    morphChildren(tileBox, [current ? modelTile(at ? familyOn(at.family, accounts) : shownName(current), { size: "sm" }) : h("span", { class: "mp-tile is-sm is-empty", html: ICONS.sparkles })]);
     chip.title = locked || [shownName(current), note].filter(Boolean).join(" · ") || "Model";
     chip.toggleAttribute("disabled", !!locked);
     chip.classList.toggle("is-locked", !!locked);
@@ -239,9 +255,10 @@ export function createModelSelect(cb = {}) {
   })));
   /** The upstream names as the dashboard spells them (the rows carry them once the config lands). */
   const upstreamName = (/** @type {string} */ id) => models.find((m) => m.upstream === id && m.upstreamName)?.upstreamName || machines.find((m) => m.upstream === id)?.name || id;
-  /** What a query matches: the ids and the name, the maker and the source, and what the model can be tuned for. @param {any} f @param {string} key */
+  /** What a query matches: the ids and the name, the maker as its tile wears it (`familyOn`) and the source, and what
+   *  the model can be tuned for. @param {any} f @param {string} key */
   const haystack = (f, key) => [
-    f.id, prettyModel(f.id), f.label || "", f.note || "", ...f.members.map((/** @type {any} */ m) => m.id), vendorOf(f.id).name, upstreamName(key),
+    f.id, prettyModel(f.id), f.label || "", f.note || "", ...f.members.map((/** @type {any} */ m) => m.id), ...makerNames(makerOf(familyOn(f, accounts))), upstreamName(key),
     f.speed?.options?.includes("fast") ? "fast" : "", f.speed?.options?.includes("flex") ? "flex" : "", f.thinking ? "thinking" : "",
     ...(f.effort?.levels || []).map((/** @type {string} */ l) => levelWords(l)), ...(f.window?.options || []).map((/** @type {number} */ n) => windowWords(n)),
     f.codingAgent ? "coding agent" : "", f.noTools ? "no tools" : "",
@@ -305,7 +322,7 @@ export function createModelSelect(cb = {}) {
         // One highlight, the way a macOS list keeps it: the pointer and the arrow keys move the same one.
         onpointermove: () => { const i = rows.findIndex((r) => r.family === f); if (i >= 0 && i !== hi) { hi = i; paintHi(false); } },
       },
-        modelTile(f.id),
+        modelTile(familyOn(f, accounts)),
         h("span", { class: "mp-row-text" },
           h("span", { class: "mp-row-name" }, familyName(f)),
           h("span", { class: "mp-row-facts" }, ...facts.map((x) => h("span", { class: `mp-fact${x.tone ? ` is-${x.tone}` : ""}`, ...(x.title ? { title: x.title } : {}) }, x.icon ? h("span", { class: "mp-fact-ic", html: /** @type {any} */ (ICONS)[x.icon] || "" }) : null, x.text)))),
@@ -425,8 +442,9 @@ export function createModelSelect(cb = {}) {
     setNote(n) { note = n || null; paint(); },
     /** Fixed to the model it shows, the reason on its title (a fork runs on the main agent's) — or free again with null. */
     setLocked(reason) { locked = reason || null; paint(); },
-    /** The coding agents' accounts: which agents have a tab, and what each carries (the next open draws them). @param {AgentRow[]} rows */
-    setAccounts(rows) { accounts = Array.isArray(rows) ? rows : []; },
+    /** The coding agents' accounts: which agents have a tab, and what each carries (the next open draws them); whose
+     *  maker the chip's tile wears for an agent's own model ("default"). @param {AgentRow[]} rows */
+    setAccounts(rows) { accounts = Array.isArray(rows) ? rows : []; paint(); },
     /** The machines whose models this Filament keeps (`machinesOf`): a tab for each, before its listing has a model too (the next open draws them). @param {ReturnType<typeof machinesOf>} list */
     setMachines(list) { machines = Array.isArray(list) ? list : []; },
     open: (query, o) => openMenu(query, o),

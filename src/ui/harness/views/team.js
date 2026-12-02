@@ -23,7 +23,9 @@
 import { h, morphChildren, placeChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { formatWorkedFor } from "../lib/labels.js";
-import { prettyModel, vendorOf } from "../lib/families.js";
+import { prettyModel } from "../lib/families.js";
+import { onKey, subagentOn } from "../lib/makers.js";
+import { modelTile } from "../composer/model.js";
 import { contextGauge, rowWords } from "../lib/subagents.js";
 import { failureCard, failureWords } from "../lib/failure.js";
 import { poolRows } from "../lib/pool.js";
@@ -121,11 +123,13 @@ export function createTeamView(io, o = {}) {
   const later = o.later || ((fn, ms) => { setTimeout(fn, ms); });
   /** @param {string} name @param {string} [cls] */
   const glyph = (name, cls = "inst-ic") => mk("span", { class: cls, html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" });
-  /** A model's tile and name; `also`, a word after its id in its hover. @param {string} id @param {string} [also] */
-  const modelTag = (id, also = "") => {
-    const v = vendorOf(id);
-    return mk("span", { class: "ag-model", title: also ? `${id} · ${also}` : id }, mk("span", { class: "mp-tile is-sm", style: `--tile:${v.hue}`, "aria-hidden": "true" }, v.mark), prettyModel(id));
-  };
+  /**
+   * A model's tile and name: `on`, what it runs on, whose maker's mark its tile wears; `also`, a word after its id in its
+   * hover. @param {string} id @param {import("../lib/makers.js").RanOn} on @param {string} [also]
+   */
+  const modelTag = (id, on, also = "") => mk("span", { class: "ag-model", title: also ? `${id} · ${also}` : id }, modelTile(on, { size: "sm" }, mk), prettyModel(id));
+  /** What the session's model runs on: the coding agent its account is, whose maker an agent's own model is. @param {string} model */
+  const modelOn = (model) => ({ model, agent: io.account(model)?.agent || null });
   /** A figure: its glyph, its text, and what it is. @param {any} lead @param {string} text @param {string} title */
   const fig = (lead, text, title) => mk("span", { class: "ag-fig", title }, lead, text);
   /** A ring for a share of a window, its colour turning orange near the top. @param {number} f @param {number} size @param {number} width @param {string} [color] */
@@ -205,15 +209,15 @@ export function createTeamView(io, o = {}) {
   /** @param {import("../lib/team.js").Leading | null} team */
   const paintHead = (team) => {
     const model = io.model();
-    const tileKey = team ? `team:${team.key}` : `model:${model}`;
+    const on = modelOn(model);
+    const tileKey = team ? `team:${team.key}` : `model:${onKey(on)}`;
     if (tileKey !== head.tileKey) {
       head.tileKey = tileKey;
-      const v = vendorOf(model);
       const look = team ? leadLook(team.key) : null;
       // A team's lead as the squads draw it (§10 O4): its portrait, gold-ringed, the crown on it.
       head.tile.replaceChildren(look
         ? mk("span", { class: `pf s48 t-${look.tone} ring-gold`, "aria-hidden": "true" }, glyph(look.icon, "pf-ic"), glyph("crown", "pf-crown"))
-        : mk("span", { class: "mp-tile tv-tile", style: `--tile:${v.hue}`, "aria-hidden": "true" }, v.mark));
+        : modelTile(on, { class: "tv-tile" }, mk));
     }
     drawIn(head.title, team
       ? [team.name, mk("span", { class: "tv-charge-tag" }, glyph("crown", "tv-charge-ic"), "In charge of this chat")]
@@ -262,11 +266,11 @@ export function createTeamView(io, o = {}) {
     const newest = ownLast(turns);
     const liveTurn = chat.live?.turn && chat.live.turn === newest ? chat.live : null;
     const model = io.model();
-    const tileKey = team ? "crown" : `model:${model}`;
+    const on = modelOn(model);
+    const tileKey = team ? "crown" : `model:${onKey(on)}`;
     if (tileKey !== ld.tileKey) {
       ld.tileKey = tileKey;
-      const v = vendorOf(model);
-      ld.tile.replaceChildren(team ? glyph("crown", "team-tile ld-tile") : mk("span", { class: "mp-tile ld-tile", style: `--tile:${v.hue}`, "aria-hidden": "true" }, v.mark));
+      ld.tile.replaceChildren(team ? glyph("crown", "team-tile ld-tile") : modelTile(on, { class: "ld-tile" }, mk));
     }
     const s = leaderState({
       live: !!chat.live,
@@ -298,7 +302,7 @@ export function createTeamView(io, o = {}) {
     const endedAt = liveTurn ? t : Number(newest?.endedAt);
     const ms = Number.isFinite(startedAt) && Number.isFinite(endedAt) ? Math.max(0, endedAt - startedAt) : null;
     drawIn(ld.figs, kids([
-      model ? modelTag(model) : null,
+      model ? modelTag(model, on) : null,
       ms != null ? fig(glyph("timer", "ag-fig-ic"), formatWorkedFor(ms), liveTurn ? "This turn so far" : "Its newest turn took") : null,
     ]));
     place(ldMain, kids([ldTop, words ? ld.words : null, orders.length ? ld.orders : null, ld.figs]));
@@ -553,7 +557,7 @@ export function createTeamView(io, o = {}) {
       f.spent != null ? fig(null, usd(f.spent), live ? "Spent so far" : "Spent") : null,
       f.ms != null ? fig(glyph("timer", "ag-fig-ic"), formatWorkedFor(f.ms), live ? "Running for" : "Took") : null,
       // A worker whose seat names another model than the one it runs on says that one too (GitHub issue #4).
-      row.model ? modelTag(String(row.model), configuredWords(row)) : null,
+      row.model ? modelTag(String(row.model), subagentOn(row), configuredWords(row)) : null,
     ]));
     // Its running exchange's compactions: how often, the newest's when and how.
     const folds = live ? row.progress?.compactions || [] : [];

@@ -405,8 +405,8 @@ describe("the tab in a page", () => {
   const URL_R = "/api/git/changes?cwd=%2Fr&chain=c1";
 
   /**
-   * The tab mounted as the host mounts it; `clock` is the pane's now.
-   * @param {any} chat @param {{ subagents?: () => any[], clock?: { now: number } }} [o]
+   * The tab mounted as the host mounts it; `clock` is the pane's now; `ctx`, what the host hands it otherwise.
+   * @param {any} chat @param {{ subagents?: () => any[], clock?: { now: number }, ctx?: Record<string, any> }} [o]
    */
   const mount = (chat, o = {}) => {
     const body = h("div", { class: "pane-body" });
@@ -438,6 +438,7 @@ describe("the tab in a page", () => {
       model: () => "claude-opus-5-5",
       band: () => band,
       ...(o.clock ? { now: () => /** @type {{ now: number }} */ (o.clock).now } : {}),
+      ...o.ctx,
     };
     renderChanges(body, /** @type {any} */ (ctx));
     return { body, ctx, badges, opened, diffsOf };
@@ -483,6 +484,22 @@ describe("the tab in a page", () => {
     rowsOf(body, "x.js")[0].dispatch("click");
     await until(() => body.querySelector(".chg-dh-path")?.textContent === "x.js", "the copy's diff");
     assert.deepEqual([diffsOf, body.querySelectorAll(".chg-diff").length], [["sa_1"], 1], "one diff open at a time");
+  });
+
+  // (fails before: yes — a line's tile read families.js `vendorOf(model)` alone: your agent on Claude Code's own model
+  // ("default") wore Cursor's "C", "default" read as Cursor's; the pane knew no agent a model runs on)
+  test("each agent's line wears its model's maker's mark; your agent on a coding agent's own model, its agent's", async () => {
+    serve = (u) => (u.startsWith(URL_R) ? ANSWER : undefined);
+    const chat = { chainId: "c1", cwd: "/r", turns: [], live: null };
+    const agent = (/** @type {string} */ model) => (model === "cc/default" ? "claude-code" : null);
+    const { body } = mount(chat, { ctx: { model: () => "cc/default", agent } });
+    await settled(body);
+    /** The tile of the first line by this name. @param {string} name @returns {any} */
+    const tileOf = (name) => body.querySelectorAll(".chp-agent").find((/** @type {any} */ r) => r.querySelector(".agb-name")?.textContent === name)?.querySelector(".mp-tile");
+    const yours = tileOf("Your agent");
+    assert.deepEqual([yours?.getAttribute("class"), yours?.getAttribute("data-maker")], ["mp-tile chg-tile", "anthropic"]);
+    assert.match(yours.innerHTML, /^<svg viewBox="0 0 24 24" fill="currentColor" /, "Claude's spark, one tone");
+    assert.deepEqual(["Scout: find the retry", "Fix login"].map((n) => tileOf(n)?.getAttribute("data-maker")), ["zhipu", "anthropic"], "a sub-agent's and another chat's, theirs");
   });
 
   // (fails before: yes — the old pane read its turn again on every snapshot of a running turn, never cancelled: the

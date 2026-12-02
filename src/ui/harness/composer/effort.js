@@ -12,8 +12,9 @@ import { h, morphChildren, standing } from "../../lib/dom.js";
 import { store } from "../../lib/store.js";
 import { ICONS } from "../lib/icons.js";
 import { popover } from "../lib/ui.js";
-import { LEVELS as WORDS, levelWords, familyName, vendorOf, windowWords, tuningFace, speedCaption, windowAgainst, priceLine, needsThinking, locate } from "../lib/families.js";
-import { modelTile } from "./model.js";
+import { LEVELS as WORDS, levelWords, familyName, windowWords, tuningFace, speedCaption, windowAgainst, priceLine, needsThinking, locate } from "../lib/families.js";
+import { makerOf } from "../lib/makers.js";
+import { familyOn, modelTile } from "./model.js";
 
 const KEY = "harness.lastEffort";
 const TUNING_KEY = "harness.lastTuning";
@@ -130,7 +131,8 @@ function seg(o) {
 }
 
 /**
- * @param {{ onTune?: (want: Tuning, changed: keyof Tuning) => void, onReset?: () => void }} [cb]
+ * @param {{ onTune?: (want: Tuning, changed: keyof Tuning) => void, onReset?: () => void, accounts?: () => readonly import("../../lib/accounts.js").AgentRow[] }} [cb]
+ *   `accounts`: the coding agents' accounts, whose agent's maker the head's tile wears for a model an agent chooses itself
  * @param {{ keeps?: boolean, foot?: boolean, named?: string, side?: "top" | "bottom", align?: "start" | "end" }} [o]
  *   `keeps` false: a level chosen for something other than a new chat (a Space's agents, a routine — space/model-row.js),
  *   so the person's last tuning is neither read nor written; `foot` false: no foot, where Auto says the model's own;
@@ -322,11 +324,12 @@ export function createEffortControl(cb = {}, o = {}) {
 
   const content = () => {
     const f = /** @type {Family} */ (family);
-    const v = vendorOf(f.id);
+    // Whose model it is, as the chip beside it says it: a coding agent's own model ("default") is its agent's maker's.
+    const on = familyOn(f, cb.accounts?.() || []);
     const price = priceLine(f);
     return [
-      h("div", { class: "inst-head", "data-key": "head" }, modelTile(f.id),
-        h("div", { class: "inst-head-text" }, h("div", { class: "inst-title" }, familyName(f)), h("div", { class: "inst-sub" }, [v.name, price].filter(Boolean).join(" · ") || f.upstream))),
+      h("div", { class: "inst-head", "data-key": "head" }, modelTile(on),
+        h("div", { class: "inst-head-text" }, h("div", { class: "inst-title" }, familyName(f)), h("div", { class: "inst-sub" }, [makerOf(on).name, price].filter(Boolean).join(" · ") || f.upstream))),
       f.effort ? effortSection() : null,
       f.thinking ? thinkingSection() : null,
       f.speed ? speedSection() : null,

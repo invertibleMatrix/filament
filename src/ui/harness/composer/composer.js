@@ -136,9 +136,12 @@ export function createComposer(host, cb) {
     onPick: (f) => pickFamily(f),
     onUseDefault: () => { markModel(); cb.onSettingChange?.("model.name", null); },
   });
+  /** The coding agents' accounts (`setAccounts`): the picker's tabs, and whose maker an agent's own model's tile wears. @type {import("../../lib/accounts.js").AgentRow[]} */
+  let accounts = [];
   const effort = createEffortControl({
     onTune: (want, changed) => { const f = effort.family(); if (f) writeTuning(f, want, changed); },
     onReset: () => resetTuning(),
+    accounts: () => accounts,
   });
   // What the box's message may carry is what Filament takes in one request, as the page read it with the config.
   const atts = createAttachments({ onChange: () => refresh(), onReject: (msg) => cb.onToast?.(msg) }, { most: () => Number(state.config?.server?.maxBodyBytes) || 0 });
@@ -1410,7 +1413,7 @@ export function createComposer(host, cb) {
       markModel();
     },
     /** The coding agents' accounts (HarnessV3-ACP AC3-6): the picker's agents' tabs carry their plans. @param {import("../../lib/accounts.js").AgentRow[]} rows */
-    setAccounts(rows) { model.setAccounts(rows); },
+    setAccounts(rows) { accounts = Array.isArray(rows) ? rows : []; model.setAccounts(rows); },
     /** The machines whose models this Filament keeps (model.js `machinesOf`): the picker's tab for each, listed or not yet. @param {ReturnType<typeof import("./model.js").machinesOf>} list */
     setMachines(list) { model.setMachines(list); },
     /** The plan's notice over the box, or none (`noticeOf` in lib/accounts.js): shown unless put away in this browser. @param {{ key: string, tone: "warn" | "error", text: string } | null} n */
