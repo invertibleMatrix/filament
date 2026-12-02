@@ -17,8 +17,9 @@ import { SessionMap } from "../src/adapters/agents/acp/sessions.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { CursorSdkBridge } from "../src/adapters/agents/cursor-sdk.js";
 import { CHAT_KEPT_MS, idleStep } from "../src/adapters/agents/idle.js";
+import { settled } from "../src/adapters/agents/whole-file.js";
 import { FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
-import { until } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 
 const quiet = () => {};
 const HOUR = 3600_000;
@@ -81,6 +82,9 @@ const downAndAfter = async (bridge, file, [idleOn, busyOn], running, end = () =>
   const idleSince = idle.lastUsed;
   rmSync(file, { force: true });
   bridge.shutdown();
+  // The stop's own write of the map, waited for alone: the end of its agents, which ends the busy chat's turn and the
+  // save after it, comes later.
+  await settled(file);
   assert.equal(savedChat(file, idleKey)?.lastUsed, idleSince, "the idle chat, written as it was");
   assert.ok(savedChat(file, busyKey)?.lastUsed > Date.now() - HOUR, "the chat whose turn ran, used until the shutdown");
   rmSync(file);
@@ -153,7 +157,7 @@ describe("an ACP agent's chats", () => {
       await turn(first, upstream, "hello");
       const [key] = chatOf(first, "acp-failed");
       await until(() => savedChat(stateFile, key), "the chat saved");
-      first.shutdown();
+      await first.shutdown();
       idleOnDisk(stateFile, key);
       again = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
       await assert.rejects(turn(again, upstream, "please ~rpcrefuse this"));
@@ -422,22 +426,22 @@ describe("the idle sweep's rule", () => {
 });
 
 describe("a chat map's save cut short", () => {
-  /** node:fs as the bridges import it, whose writes the test cuts. */
-  const fs = createRequire(import.meta.url)("node:fs");
+  /** node:fs/promises as the bridges' maps import it (whole-file.js), whose writes the test cuts. */
+  const fsp = createRequire(import.meta.url)("node:fs/promises");
   /**
    * Every write cut short until `restore`, as a crash or a full disk cuts one: the start of what it was given lands in
    * its file, then it fails.
    */
   const cutWrites = () => {
-    const real = fs.writeFileSync;
-    fs.writeFileSync = (/** @type {any} */ file, /** @type {any} */ data) => {
-      real(file, String(data).slice(0, 20));
+    const real = fsp.writeFile;
+    fsp.writeFile = async (/** @type {any} */ file, /** @type {any} */ data) => {
+      await real(file, String(data).slice(0, 20));
       throw Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
     };
     syncBuiltinESMExports();
     return {
       restore() {
-        fs.writeFileSync = real;
+        fsp.writeFile = real;
         syncBuiltinESMExports();
       },
     };
@@ -447,18 +451,18 @@ describe("a chat map's save cut short", () => {
 
   // (fails before: yes — the bug hunt of 10-30, AGT-2: each bridge wrote its map over its file in place, so a save cut
   // short left the file torn, and at the next start every chat lost its agent session at once)
-  test("leaves the map its file held whole: the ACP agents', Codex's and Cursor's, each chat in it reopened at the next start", () => {
+  test("leaves the map its file held whole: the ACP agents', Codex's and Cursor's, each chat in it reopened at the next start", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-kept-cut-"));
     /** Each map, saved whole with one chat, then a save with one more cut short; what the next start reads. */
     const maps = {
-      acp: (/** @type {string} */ stateFile) => {
+      acp: async (/** @type {string} */ stateFile) => {
         const first = new SessionMap({ stateFile, log: quiet });
         first.set("one", chat("acp"));
-        first.flush();
+        await first.flush();
         first.set("two", chat("acp"));
         const cut = cutWrites();
         try {
-          first.flush();
+          await first.flush();
         } finally {
           cut.restore();
         }
@@ -466,45 +470,45 @@ describe("a chat map's save cut short", () => {
         again.load();
         return [...again.keys()];
       },
-      codex: (/** @type {string} */ stateFile) => {
+      codex: async (/** @type {string} */ stateFile) => {
         const first = new CodexBridge({ log: quiet, stateFile });
         first.convs.set("one", /** @type {any} */ (chat("codex")));
-        first.shutdown();
+        await first.shutdown();
         const second = new CodexBridge({ log: quiet, stateFile });
         second.convs.set("two", /** @type {any} */ (chat("codex")));
         const cut = cutWrites();
         try {
-          second.shutdown();
+          await second.shutdown();
         } finally {
           cut.restore();
         }
         const again = new CodexBridge({ log: quiet, stateFile });
         const keys = [...again.convs.keys()];
-        again.shutdown();
+        await again.shutdown();
         return keys;
       },
-      cursor: (/** @type {string} */ stateFile) => {
+      cursor: async (/** @type {string} */ stateFile) => {
         const first = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, loader: SDK, stateFile }));
         first.convs.set("one", chat("cursor"));
-        first.shutdown();
+        await first.shutdown();
         const second = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, loader: SDK, stateFile }));
         second.convs.set("two", chat("cursor"));
         const cut = cutWrites();
         try {
-          second.shutdown();
+          await second.shutdown();
         } finally {
           cut.restore();
         }
         const again = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, loader: SDK, stateFile }));
         const keys = [...again.convs.keys()];
-        again.shutdown();
+        await again.shutdown();
         return keys;
       },
     };
     try {
-      for (const [name, kept] of Object.entries(maps)) assert.deepEqual(kept(join(dir, `${name}-sessions.json`)), ["one"], `${name}'s map`);
+      for (const [name, kept] of Object.entries(maps)) assert.deepEqual(await kept(join(dir, `${name}-sessions.json`)), ["one"], `${name}'s map`);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      await removeDirs(dir);
     }
   });
 });
@@ -562,7 +566,7 @@ describe("Codex's chats", () => {
       await turn(first, upstream, "hello");
       const [key] = chatOf(first, "cx-failed");
       await until(() => savedChat(stateFile, key), "the chat saved");
-      first.shutdown();
+      await first.shutdown();
       idleOnDisk(stateFile, key);
       again = new CodexBridge({ log: quiet, stateFile });
       await assert.rejects(turn(again, upstream, "~fail"));
@@ -873,7 +877,7 @@ describe("Cursor's chats", () => {
       await turn(first, upstream, "hello");
       const [key] = chatOf(first, "cur-failed");
       await until(() => savedChat(stateFile, key), "the chat saved");
-      first.shutdown();
+      await first.shutdown();
       idleOnDisk(stateFile, key);
       again = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, stateFile, loader: SDK }));
       await assert.rejects(turn(again, upstream, "~fail"));

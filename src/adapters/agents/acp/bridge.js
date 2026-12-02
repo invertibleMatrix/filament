@@ -3238,44 +3238,52 @@ export class AcpBridge extends TurnBridge {
   /**
    * What a harness chat's session spent between turns that no turn showed (`#unshown`), booked with the chat's next
    * turn, whoever's, which says so: its tokens and the models that counted them join the turn's, and so does its cost.
-   * The map is written at once without it, so a restart never books it again.
+   * The map is written at once without it, so a restart never books it again: the turn awaits the write it returns
+   * before its answer goes out.
    * @param {string | null | undefined} chain @param {any} out @param {string[]} notes @param {any} upstream
+   * @returns {Promise<void>}
    */
   #bookUnshown(chain, out, notes, upstream) {
-    const u = this.#takeUnshown(chain);
-    if (!u) return;
-    addSpent(out, u);
+    const took = this.#takeUnshown(chain);
+    if (!took) return Promise.resolve();
+    addSpent(out, took.spent);
     notes.push(`acp: what ${agentTitle(upstream)} spent in a cycle of its own between turns, which no turn showed, is booked with this turn`);
+    return took.written;
   }
   /**
-   * What a harness chat kept of its sessions' spend between turns (`#unshown`), taken for the one booking it gets: the
-   * map is written without it at once. Null where it kept none.
+   * What a harness chat kept of its sessions' spend between turns (`#unshown`), taken for the one booking it gets
+   * (`spent`): the map is written without it at once, and its booking waits for that write (`written`). Null where it
+   * kept none.
    * @param {string | null | undefined} chain
+   * @returns {{ spent: any, written: Promise<void> } | null}
    */
   #takeUnshown(chain) {
     const u = chain ? this.#unshown.get(chain) : null;
     if (!u || !chain) return null;
     this.#unshown.delete(chain);
-    this.convs.flush();
-    return u;
+    return { spent: u, written: this.convs.flush() };
   }
   /**
    * What a harness chat kept of its sessions' spend between turns (`#unshown`) as the chat goes, and no turn of it
    * will book it: booked on the chat's own record where it has one to book on (`onSpentLeft`) — never where it was
-   * deleted, which leaves none — else let go of with a line in the log naming it. Nothing of it is left behind.
+   * deleted, which leaves none — else let go of with a line in the log naming it, once the map is written without it.
+   * Nothing of it is left behind.
    * @param {string} chain @param {string} why  how the chat went @param {{ book?: boolean }} [o]
    */
   #settleLeft(chain, why, { book = true } = {}) {
-    const u = this.#takeUnshown(chain);
-    if (!u) return;
-    let booked = false;
-    try {
-      booked = book && !!this.onSpentLeft?.({ chain, facts: u, why });
-    } catch (/** @type {any} */ e) {
-      this.log("warn", `[acp] ${chain}: what its agent spent between turns could not be booked on the chat (${e.message})`);
-    }
-    if (booked) return void this.log("info", `[acp] ${chain}: what its agent spent between turns, which no turn showed, is booked on the chat as it goes (${why}): ${spentWords(u)}`);
-    this.log("info", `[acp] ${chain}: what its agent spent between turns, which no turn showed, goes with the chat (${why}), booked nowhere: ${spentWords(u)}`);
+    const took = this.#takeUnshown(chain);
+    if (!took) return;
+    const u = took.spent;
+    void took.written.then(() => {
+      let booked = false;
+      try {
+        booked = book && !!this.onSpentLeft?.({ chain, facts: u, why });
+      } catch (/** @type {any} */ e) {
+        this.log("warn", `[acp] ${chain}: what its agent spent between turns could not be booked on the chat (${e.message})`);
+      }
+      if (booked) return void this.log("info", `[acp] ${chain}: what its agent spent between turns, which no turn showed, is booked on the chat as it goes (${why}): ${spentWords(u)}`);
+      this.log("info", `[acp] ${chain}: what its agent spent between turns, which no turn showed, goes with the chat (${why}), booked nowhere: ${spentWords(u)}`);
+    });
   }
   /**
    * A harness chat deleted (the server's word): its conversations go, each session let go of in the process that holds
@@ -6150,7 +6158,7 @@ export class AcpBridge extends TurnBridge {
       if (modelUsage) out.modelUsage = modelUsage;
       out.agentModel = answeringModel(reader, out, conv);
       this.#ownCost(proc, conv.sessionId, out);
-      this.#bookUnshown(chain, out, notes, upstream);
+      const unshownKept = this.#bookUnshown(chain, out, notes, upstream);
       if (out.context) conv.context = out.context; // last known context fill, shown by the /compact chat command
       if (out.title) conv.title = out.title;
       // What the prompt said is the session's — unless the agent compacted after it, and its summary may have dropped
@@ -6160,6 +6168,7 @@ export class AcpBridge extends TurnBridge {
       if (moded && !reader.compacted()) conv.modeSaid = moded.said;
       conv.turns++;
       this.#used(conv);
+      await unshownKept;
       return out;
     } catch (e) {
       // The turn takes no more words: they go as the next message.
@@ -6176,7 +6185,7 @@ export class AcpBridge extends TurnBridge {
       if (spent.modelUsage) out.modelUsage = spent.modelUsage;
       out.agentModel = answeringModel(reader, out, conv);
       this.#ownCost(proc, conv.sessionId, out);
-      this.#bookUnshown(chain, out, notes, upstream);
+      const unshownKept = this.#bookUnshown(chain, out, notes, upstream);
       // The failure says Claude's words for the API error it met (kept off the reply): the adapter puts them in its
       // error, and they are added where it did not.
       const met = reader.apiError();
@@ -6187,6 +6196,7 @@ export class AcpBridge extends TurnBridge {
       // background, five seconds at most, and a quick refusal can come first: its word is waited for, so the turn's
       // record names whose plan ran out.
       if (classifyFailure(e)?.kind === "limit" && readProfile(proc.initResult).account) await proc.heardWho(5000);
+      await unshownKept;
       throw e;
     } finally {
       // The agent's answer is in — unless a Force stop let go of it, and its agent works on: the stop's cancel
@@ -6327,9 +6337,10 @@ export class AcpBridge extends TurnBridge {
     const proc = conv.procKey ? this.procs.get(conv.procKey) : null;
     if (this.convs.get(convKey) !== conv || !proc || proc.exited) {
       // What the cycle spent before its process ended, read from what the session held (`#keepUnshown`): the failure
-      // carries it, for the turn's record.
-      const facts = this.#takeUnshown(conv.chain);
-      throw Object.assign(new Error(`${agentTitle(upstream)}'s session closed before its own turn could show it`), { code: "ACP_OWN_GONE", ...(facts ? { facts } : {}) });
+      // carries it, for the turn's record, once the map is written without it.
+      const took = this.#takeUnshown(conv.chain);
+      await took?.written;
+      throw Object.assign(new Error(`${agentTitle(upstream)}'s session closed before its own turn could show it`), { code: "ACP_OWN_GONE", ...(took ? { facts: took.spent } : {}) });
     }
     const notes = [],
       structured = [];
@@ -6439,11 +6450,12 @@ export class AcpBridge extends TurnBridge {
       if (modelUsage) out.modelUsage = modelUsage;
       out.agentModel = answeringModel(reader, out, conv);
       this.#ownCost(proc, conv.sessionId, out);
-      this.#bookUnshown(conv.chain, out, notes, upstream);
+      const unshownKept = this.#bookUnshown(conv.chain, out, notes, upstream);
       if (out.context) conv.context = out.context;
       if (out.title) conv.title = out.title;
       conv.turns++;
       this.#used(conv);
+      await unshownKept;
       return out;
     } catch (e) {
       this.#used(conv);
@@ -6456,9 +6468,10 @@ export class AcpBridge extends TurnBridge {
       if (spent.modelUsage) out.modelUsage = spent.modelUsage;
       out.agentModel = answeringModel(reader, out, conv);
       this.#ownCost(proc, conv.sessionId, out);
-      this.#bookUnshown(conv.chain, out, notes, upstream);
+      const unshownKept = this.#bookUnshown(conv.chain, out, notes, upstream);
       const met = reader.apiError();
       if (met && e instanceof Error && !e.message.includes(met)) e.message = `${e.message}: ${met}`;
+      await unshownKept;
       throw e;
     } finally {
       await queued?.letGo(onAbort);
@@ -6781,9 +6794,9 @@ export class AcpBridge extends TurnBridge {
     // empty map over every chat's session).
     this.usedUntilNow(this.convs);
     // Its agents end below, and a close Claude Code may still be saving as it exits with them (`ended`): before the map
-    // is written.
+    // is written. The stop waits for the write too.
     for (const p of this.procs.values()) this.#closesCut(p);
-    this.convs.flush();
+    const written = this.convs.flush();
     const letGo = [...this.live, ...this.work].map((t) => t.proc).filter((p) => p?.retire && p.terminals);
     const terminals = [...new Set([...this.procs.values(), ...letGo])].map((p) => this.#endTerminals(p));
     const kills = [...this.procs.values(), ...this.#usageProcs].map((p) => p.kill());
@@ -6791,6 +6804,6 @@ export class AcpBridge extends TurnBridge {
     const letGoKilled = this.stopLetGo();
     for (const sid of [...this.#between.keys()]) this.#dropHeld(sid);
     this.#cycles.clear();
-    return Promise.all([...terminals, ...kills, letGoKilled]).then(() => {});
+    return Promise.all([written, ...terminals, ...kills, letGoKilled]).then(() => {});
   }
 }

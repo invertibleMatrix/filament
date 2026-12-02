@@ -87,7 +87,7 @@ test("a chat stricter than Auto opens its agent on names the SDK takes, and come
     first.set("read-only");
     agentId = (await first.run("one", "kept")).sessionId;
   } finally {
-    first.bridge.shutdown();
+    await first.bridge.shutdown();
   }
   // Filament restarted: the chat's agent is resumed by its id, with the same lists.
   const second = chatOn("strict-open", { stateFile, dir });

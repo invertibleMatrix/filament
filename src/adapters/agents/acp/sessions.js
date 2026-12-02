@@ -3,9 +3,10 @@
 // `conversationKey`) maps to the agent session that continues it; the map survives a restart (the agent reopens the
 // session). Idle past its own limit, an outside client's conversation is forgotten, and a harness chat's keeps its
 // session (`idleStep`, ../idle.js).
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { readSessionOffer, modelSelection } from "./negotiate.js";
 import { idleStep } from "../idle.js";
+import { writeWhole } from "../whole-file.js";
 import { addressGiven, addressKept } from "../turn-bridge.js";
 import { RELAY_ADDRESS_VAR } from "./mcp-relay.js";
 import { relayServer, withSettingsHeaders, withSettingsHooks } from "./toolset.js";
@@ -273,24 +274,31 @@ export class SessionMap extends Map {
   save() {
     if (!this.stateFile) return;
     clearTimeout(this.#saveTimer);
-    this.#saveTimer = setTimeout(() => this.flush(), 300);
+    this.#saveTimer = setTimeout(() => void this.flush(), 300);
     this.#saveTimer.unref?.();
   }
 
-  /** Write the map now, as it stands, a save still waiting with it: its bridge shuts down (the bug report's H10). */
+  /**
+   * Write the map now, as it stands, a save still waiting with it: its bridge shuts down (the bug report's H10), or
+   * what the map gave up must be off the disk before it is booked elsewhere (the bridge's `#takeUnshown`). → once a
+   * write that holds it is in place, or failed, which the log says; it never rejects.
+   * @returns {Promise<void>}
+   */
   flush() {
     clearTimeout(this.#saveTimer);
-    if (!this.stateFile) return;
+    if (!this.stateFile) return Promise.resolve();
+    let text;
     try {
       const conversations = {};
       for (const [k, c] of this) conversations[k] = kept(c);
-      // Written beside the map, then put in its place: a write cut short leaves the map as it was, never torn.
-      const tmp = `${this.stateFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, conversations, ...(this.unshown.size ? { unshown: Object.fromEntries(this.unshown) } : {}) }, null, 1));
-      renameSync(tmp, this.stateFile);
+      text = JSON.stringify({ version: 1, conversations, ...(this.unshown.size ? { unshown: Object.fromEntries(this.unshown) } : {}) }, null, 1);
     } catch (/** @type {any} */ e) {
       this.log("warn", `[acp] could not save session map: ${e.message}`);
+      return Promise.resolve();
     }
+    // Written beside the map, then put in its place, off the thread (whole-file.js): a write cut short leaves the map as
+    // it was, never torn.
+    return writeWhole(this.stateFile, text, (e) => this.log("warn", `[acp] could not save session map: ${e.message}`));
   }
 
   // Session-level facts arrive outside turns too (right after session/new): keep them on the conversation record.

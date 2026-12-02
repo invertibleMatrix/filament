@@ -9,6 +9,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1148,6 +1149,57 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     assert.ok((rec.changes || []).some((/** @type {string} */ c) => /spent in a cycle of its own between turns, which no turn showed, is booked with this turn/.test(c)), (rec.changes || []).join("\n"));
   });
 
+  // (fails before: yes, but only as its hold reaches a write made off the thread: the synchronous write was on the disk
+  // before the answer by construction; what it guards is the turn's wait for that write: checked by taking the wait out,
+  // where the turn answered while the write was held, the map on the disk still holding the spend a restart would book
+  // again)
+  test("a turn that books what a cycle spent between turns answers only once the map on the disk holds none of it", async () => {
+    const id = await session();
+    asks.hold = id;
+    try {
+      await turn(id, "~wake please");
+      await until(() => asks.held.length > 0 || null, "the cycle's ask");
+      await new Promise((r) => setTimeout(r, 200));
+      bridge().procs.get(convOf(id).procKey).child.kill();
+      await until(() => !convOf(id)?.procKey || null, "the agent's process gone");
+    } finally {
+      asks.held.splice(0);
+      asks.hold = "";
+    }
+    assert.ok(bridge().convs.unshown.has(id), "kept for the chat's next turn");
+    const file = String(bridge().stateFile);
+    // The map's every move into its place held, as a busy disk holds one.
+    const fsp = createRequire(import.meta.url)("node:fs/promises");
+    const rename = fsp.rename;
+    /** @type {() => void} */
+    let open = () => {};
+    const gate = new Promise((r) => (open = () => r(undefined)));
+    fsp.rename = async (/** @type {any} */ from, /** @type {any} */ to) => {
+      if (String(to) === file) await gate;
+      return rename(from, to);
+    };
+    syncBuiltinESMExports();
+    const restore = () => {
+      open();
+      fsp.rename = rename;
+      syncBuiltinESMExports();
+    };
+    let answered = false;
+    try {
+      const res = await send(id, "hello again");
+      assert.equal(res.status, 200);
+      const ended = res.text().then(() => void (answered = true));
+      await until(() => !bridge().convs.unshown.has(id) || null, "what the cycle spent taken by the turn");
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(answered, false, "no answer while the map's write is held");
+      restore();
+      await ended;
+    } finally {
+      restore();
+    }
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).unshown?.[id], undefined, "the map on the disk holds none of what the turn booked");
+  });
+
   // (fails before: yes — the chat at rest let go of what its session held, and what the cycle spent with it: the chat's
   // next turn booked none of it)
   test("a cycle Claude ran by itself while its own turn waited, its chat resting idle meanwhile, is booked with the chat's next turn, which says so", async () => {
@@ -1198,6 +1250,8 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     convOf(id).lastUsed = Date.now() - 31 * 24 * 3600_000;
     bridge().sweep();
     assert.equal(convOf(id), undefined, "the chat's record let go of");
+    // Booked once the map is on the disk without it, which the log line follows.
+    await until(() => logged.some((l) => l.includes(id) && /is booked on the chat as it goes/.test(l)) || null, "the chat's booking");
     const now = spendOf();
     /** @param {string} k */
     const grew = (k) => Math.round(((Number(now[k]) || 0) - (Number(was[k]) || 0)) * 1e6) / 1e6;
@@ -1215,6 +1269,8 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     assert.equal(del.status, 200, await del.clone().text());
     assert.equal(convOf(id), undefined, "the chat's conversation goes with it");
     assert.equal(bridge().convs.unshown.has(id), false, "nothing left behind");
+    // Said once the map is on the disk without it.
+    await until(() => logged.some((l) => l.includes(id) && /goes with the chat \(its chat was deleted\)/.test(l)) || null, "the line naming what went");
     assert.ok(logged.some((l) => l.includes(id) && /goes with the chat \(its chat was deleted\), booked nowhere: 901 input, 41 output, 3,000 cache-read and 0 cache-write tokens, \$0\.012 at the API's prices/.test(l)), logged.slice(-5).join("\n"));
   });
 
@@ -1558,12 +1614,12 @@ describe("what a cycle of the agent's own spent, which no turn of its own shows,
       await until(() => !chat().procKey || null, "the agent's process gone");
     };
     /** Filament restarts: the bridge shuts down, and one started after reads its map. */
-    const restart = () => {
-      bridge.shutdown();
+    const restart = async () => {
+      await bridge.shutdown();
       bridge = make();
     };
     const done = async () => {
-      bridge.shutdown();
+      await bridge.shutdown();
       await removeDirs(root);
     };
     return { get bridge() { return bridge; }, upstream, turn, held, chat, exits, restart, logged, root, done };
@@ -1648,12 +1704,12 @@ describe("what a cycle of the agent's own spent, which no turn of its own shows,
       await w.turn("~wake please");
       await w.held();
       await w.exits();
-      w.restart();
+      await w.restart();
       const next = await w.turn("hello again");
       assert.deepEqual(tokensOf(next), CYCLE);
       assert.ok(next.notes.some((/** @type {string} */ n) => BOOKED.test(n)), next.notes.join("\n"));
       // (fails before: no — a guard: booked once, the map written without it before a restart could book it again)
-      w.restart();
+      await w.restart();
       assert.equal((await w.turn("and again")).usage, undefined, "booked once");
     } finally {
       await w.done();

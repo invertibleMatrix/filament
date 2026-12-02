@@ -616,7 +616,7 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
     /** @type {any} */ (shim.app).acp.sweep(Date.now() + 61 * 60_000);
     await until(() => (conv.saved?.usage?.["claude-haiku-4-5"] ? conv : null), "the close to save the session's totals");
     const map = /** @type {any} */ (shim.app).acp.convs;
-    map.flush();
+    await map.flush();
     const kept = Object.values(JSON.parse(readFileSync(map.stateFile, "utf8")).conversations).find((/** @type {any} */ c) => c.sessionId === conv.sessionId);
     assert.deepEqual(kept?.saved, conv.saved, "kept on disk for a restart");
     assert.deepEqual(spentOn(await recordAfter(id, "~ran ~sub")), RAN_WITH_SUB);

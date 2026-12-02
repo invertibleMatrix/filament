@@ -368,7 +368,7 @@ test("Filament's server given through the relay carries its address in a variabl
     // As an earlier start gave it: its program and script where they were then.
     const earlier = { ...relayServer("http://127.0.0.1:5/mcp/secret-token"), command: "/tmp/.mount_old/filament", args: ["/tmp/.mount_old/src/mcp-relay.js"] };
     map.set("k", { sessionId: "s1", cwd: "/w", opened: { mcpServers: [{ name: "files", command: "x", args: [], env: [] }, earlier] } });
-    map.flush();
+    await map.flush();
     const text = (await import("node:fs")).readFileSync(stateFile, "utf8");
     assert.ok(!text.includes("secret-token"), "no token on disk");
     const back = new SessionMap({ stateFile });

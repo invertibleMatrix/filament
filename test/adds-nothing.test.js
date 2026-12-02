@@ -405,7 +405,7 @@ test("Codex's thread asks Filament's door to add nothing through the providers o
     await run("kept", "http://127.0.0.1:20399", { graph: true });
     await run("moved", "http://127.0.0.1:20399", { graph: true });
     assert.equal(opens("thread/start").at(-1)?.params?.config?.[ASK], "none");
-    first.shutdown();
+    await first.shutdown();
     second = new CodexBridge({ log: () => {}, stateFile });
     await second.compactOwn({ upstream, conversationId: "kept", base: 0, keep: "", fork: true, record: () => 5 });
     assert.equal(opens("thread/resume").at(-1)?.params?.config?.[ASK], "none", "still Filament's door");
@@ -430,7 +430,7 @@ test("a session's record on disk keeps none of the person's headers its settings
     const map = new SessionMap({ stateFile, log: () => {} });
     const settings = { attribution: { commit: "" }, env: { [CLAUDE_HEADERS_VAR]: "Helicone-Auth: Bearer sk-secret\nx-filament-adds: none" } };
     map.set("one", /** @type {any} */ ({ sessionId: "s-one", upstreamId: "cc", cwd: dir, turns: 1, lastUsed: Date.now(), opened: { modelId: "m", mcpServers: [], sessionMeta: { _meta: { claudeCode: { options: { settings } } } } } }));
-    map.flush();
+    await map.flush();
     const text = readFileSync(stateFile, "utf8");
     assert.ok(!text.includes("sk-secret"), text);
     const again = new SessionMap({ stateFile, log: () => {} });
@@ -492,7 +492,7 @@ test("Codex's providers at any place Filament is reached are asked — the netwo
       await codexTurn(first, upstream, "nobase", null);
       assert.deepEqual(askedOf(opens("thread/start").at(-1)?.params?.config), AT_DOOR, "with no address given the turn");
       // That thread was given no server of Filament's: opened again after a restart, outside a turn, it is asked too.
-      first.shutdown();
+      await first.shutdown();
       second = new CodexBridge({ log: () => {}, stateFile });
       second.ownPlaces = PLACES;
       await second.compactOwn({ upstream, conversationId: "nobase", base: 0, keep: "", fork: true, record: () => 5 });

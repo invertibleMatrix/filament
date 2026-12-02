@@ -10,7 +10,7 @@
 // tools so every file change and command runs through the chat client's hands (or Filament's, under the policy).
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, mcpAddress, withJudged } from "./turn-bridge.js";
@@ -27,6 +27,7 @@ import { composePrompt, countTaken, told } from "./acp/prompt.js";
 import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME, agentCompacted, contextUpdate, givenNote, givenRecord, givenSays, givenTools, promptFor, said, standingFor, stateOf } from "./context.js";
 import { compactionOf, earlierTriesOf, moveFor, seenOf } from "./compactions.js";
 import { idleDropOp, idleStep } from "./idle.js";
+import { writeWhole } from "./whole-file.js";
 import { conversationKey } from "../../core/conversation.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { saysCache } from "../../core/cache-facts.js";
@@ -640,13 +641,18 @@ export class CursorSdkBridge extends TurnBridge {
   #save() {
     if (!this.stateFile) return;
     clearTimeout(this.#saveTimer);
-    this.#saveTimer = setTimeout(() => this.#write(), 300);
+    this.#saveTimer = setTimeout(() => void this.#write(), 300);
     this.#saveTimer.unref?.();
   }
-  /** Write the session map now, a save still waiting with it. */
+  /**
+   * Write the session map now, a save still waiting with it. → once a write that holds it is in place, or failed, which
+   * the log says; it never rejects.
+   * @returns {Promise<void>}
+   */
   #write() {
     clearTimeout(this.#saveTimer);
-    if (!this.stateFile) return;
+    if (!this.stateFile) return Promise.resolve();
+    let text;
     try {
       const conversations = {};
       for (const [k, c] of this.convs)
@@ -676,13 +682,14 @@ export class CursorSdkBridge extends TurnBridge {
           // A harness chat's: its record outlives idleness (`idleStep`).
           ...(c.harness ? { harness: true } : {}),
         };
-      // Written beside the map, then put in its place: a write cut short leaves the map as it was, never torn.
-      const tmp = `${this.stateFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, conversations }, null, 1));
-      renameSync(tmp, this.stateFile);
+      text = JSON.stringify({ version: 1, conversations }, null, 1);
     } catch (/** @type {any} */ e) {
       this.log("warn", `[sdk] could not save session map: ${e.message}`);
+      return Promise.resolve();
     }
+    // Written beside the map, then put in its place, off the thread (whole-file.js): a write cut short leaves the map as
+    // it was, never torn.
+    return writeWhole(this.stateFile, text, (e) => this.log("warn", `[sdk] could not save session map: ${e.message}`));
   }
 
   async sdk() {
@@ -1044,7 +1051,8 @@ export class CursorSdkBridge extends TurnBridge {
     // The map is written as it stands, the chats with work running used until now: a save still waiting would end with
     // the process (the bug report's H10).
     this.usedUntilNow(this.convs);
-    this.#write();
+    // The stop waits for the write too, whatever the closes' limit.
+    const written = this.#write();
     /** @type {Promise<unknown>[]} */
     const closes = [];
     for (const a of this.agents.values()) {
@@ -1054,7 +1062,7 @@ export class CursorSdkBridge extends TurnBridge {
     }
     this.agents.clear();
     this.openedWith.clear();
-    return Promise.race([Promise.allSettled(closes), new Promise((r) => setTimeout(r, TASKKILL_MS).unref())]).then(() => {});
+    return Promise.all([written, Promise.race([Promise.allSettled(closes), new Promise((r) => setTimeout(r, TASKKILL_MS).unref())])]).then(() => {});
   }
 
   // Resolves with the finished turn, or with { clientAction, turn } when the agent needs the client's hands first.

@@ -338,7 +338,7 @@ describe("the session's options", () => {
       const map = new SessionMap({ stateFile, log: () => {} });
       const settings = { attribution: { commit: "" }, hooks: claudeHooks("http://127.0.0.1:20399/mcp/secret0token"), env: { [CLAUDE_HEADERS_VAR]: "X-Mine: 1" } };
       map.set("one", /** @type {any} */ ({ sessionId: "s-one", upstreamId: "cc", cwd: dir, turns: 1, lastUsed: Date.now(), opened: { modelId: "m", mcpServers: [{ type: "http", name: "filament", url: "http://127.0.0.1:20399/mcp/secret0token", headers: [] }], sessionMeta: { _meta: { claudeCode: { options: { settings } } } } } }));
-      map.flush();
+      await map.flush();
       assert.ok(!readFileSync(stateFile, "utf8").includes("secret0token"), "no token on disk");
       const again = new SessionMap({ stateFile, log: () => {} });
       again.load();
@@ -421,7 +421,7 @@ describe("end to end, with Claude's fake adapter", () => {
     try {
       const first = await say(one, "hello");
       await until(() => existsSync(stateFile) && readFileSync(stateFile, "utf8").includes(String(first.sessionId)), "the chat saved, for a restart to read");
-      one.shutdown();
+      await one.shutdown();
       assert.ok(!readFileSync(stateFile, "utf8").includes("/hooks/"), "no hook on disk");
       two = new AcpBridge(/** @type {any} */ ({ log: () => {}, stateFile }));
       await two.compactOwn({ upstream: up, conversationId: "chat", keep: "", fork: false, record: () => 1 });

@@ -148,7 +148,7 @@ describe("an ACP agent's fresh session", () => {
     try {
       await said(first, "restarted", "three", CHAT, null, reopens);
     } finally {
-      first.shutdown();
+      await first.shutdown();
     }
     const again = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
     try {
@@ -354,7 +354,7 @@ describe("an ACP agent's fresh session", () => {
     try {
       await said(first, "replayed", "three", CHAT, null, reopens);
     } finally {
-      first.shutdown();
+      await first.shutdown();
     }
     const again = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
     try {
@@ -385,7 +385,7 @@ describe("an ACP agent's fresh session", () => {
       await said(first, "heard-command", "/review", away, null, reopens);
       assert.equal(prompts().at(-1), "/review");
     } finally {
-      first.shutdown();
+      await first.shutdown();
     }
     const again = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
     try {
@@ -525,7 +525,7 @@ describe("Cursor's fresh SDK agent", () => {
       assert.ok(sent().at(-1).prompt.startsWith("Tool routing:"), "steered with its first message");
       assert.equal((await ask(first, "owed", "three", CHAT, new AbortController())).stopReason, "cancelled");
     } finally {
-      first.shutdown();
+      await first.shutdown();
     }
     const again = new CursorSdkBridge(/** @type {any} */ ({ log: quiet, stateFile, loader }));
     try {

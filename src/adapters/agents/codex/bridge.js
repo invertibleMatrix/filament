@@ -13,7 +13,7 @@
 // the task graph's — reach it as an MCP server in the thread's config (HarnessV3-ACP AC4). Only the app-server's stable
 // API is used.
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pushNote, appendNotes } from "../../../core/notes.js";
@@ -37,6 +37,7 @@ import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { COMPACTED_WORDS, EARLIER_WORDS, compactionOf, earlierTriesOf, lineOf, moveFor, seenOf } from "../compactions.js";
 import { idleDropOp, idleStep } from "../idle.js";
+import { writeWhole } from "../whole-file.js";
 import { CodexProcess, codexProfile } from "./app-server.js";
 import { CODEX_LIFTS, CODEX_SCHEMA_BYTES, codexServers, serversFor } from "../chat-servers.js";
 import { PROBE_WAIT_MS, agentEnv } from "../agent-process.js";
@@ -536,21 +537,27 @@ export class CodexBridge extends TurnBridge {
   #save() {
     if (!this.stateFile) return;
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.#write(), 300);
+    this.saveTimer = setTimeout(() => void this.#write(), 300);
     this.saveTimer.unref?.();
   }
-  /** Write the thread map now, a save still waiting with it. */
+  /**
+   * Write the thread map now, a save still waiting with it. → once a write that holds it is in place, or failed, which
+   * the log says; it never rejects.
+   * @returns {Promise<void>}
+   */
   #write() {
     clearTimeout(this.saveTimer);
-    if (!this.stateFile) return;
+    if (!this.stateFile) return Promise.resolve();
+    let text;
     try {
-      // Written beside the map, then put in its place: a write cut short leaves the map as it was, never torn.
-      const tmp = `${this.stateFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, conversations: Object.fromEntries([...this.convs].map(([k, c]) => [k, keptThread(c)])) }, null, 1));
-      renameSync(tmp, this.stateFile);
+      text = JSON.stringify({ version: 1, conversations: Object.fromEntries([...this.convs].map(([k, c]) => [k, keptThread(c)])) }, null, 1);
     } catch (/** @type {any} */ e) {
       this.log("warn", `[codex] could not save the thread map: ${e.message}`);
+      return Promise.resolve();
     }
+    // Written beside the map, then put in its place, off the thread (whole-file.js): a write cut short leaves the map as
+    // it was, never torn.
+    return writeWhole(this.stateFile, text, (e) => this.log("warn", `[codex] could not save the thread map: ${e.message}`));
   }
   /** @param {string} title @param {any} [opts] */
   #op(title, opts) {
@@ -1570,10 +1577,11 @@ export class CodexBridge extends TurnBridge {
     // The map is written as it stands, the chats with work running used until now: a save still waiting would end with
     // the process (the bug report's H10).
     this.usedUntilNow(this.convs);
-    this.#write();
+    // The stop waits for the write too.
+    const written = this.#write();
     const kills = [...this.procs.values()].map((p) => p.kill());
     this.procs.clear();
-    return Promise.all([...kills, this.stopLetGo()]).then(() => {});
+    return Promise.all([written, ...kills, this.stopLetGo()]).then(() => {});
   }
 
   /** Resolves with the finished turn, or with { clientAction, turn } when the turn needs the client's hands first. @param {any} opts */

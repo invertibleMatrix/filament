@@ -328,7 +328,7 @@ describe("an ACP agent", () => {
     try {
       await on(first, "default", "one");
     } finally {
-      first.shutdown();
+      await first.shutdown();
     }
     const again = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
     again.agentTools = tools;
@@ -357,7 +357,7 @@ describe("an ACP agent", () => {
     try {
       for (const up of ups) await on(first, up, "one");
     } finally {
-      first.shutdown();
+      await first.shutdown();
     }
     const again = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
     again.agentTools = tools;

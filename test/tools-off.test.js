@@ -72,14 +72,14 @@ describe("what a switched-off tool holds back as the session opens", () => {
 
   // (fails before: yes — the k18 review's finding 1: the record on disk forgot Filament's file tools kept from a session,
   // so after a restart its next turn read them as switched since, and opened it again asking nobody)
-  test("Filament's file tools kept from a session are kept with its record across a restart", () => {
+  test("Filament's file tools kept from a session are kept with its record across a restart", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-hands-kept-"));
     try {
       const stateFile = join(dir, "acp-sessions.json");
       const map = new SessionMap({ stateFile, log: () => {} });
       map.set("one", /** @type {any} */ ({ sessionId: "s-one", upstreamId: "cc", cwd: dir, turns: 1, lastUsed: Date.now(), mcpNative: true, toolsHandsOff: "Bash,Grep", toolsOffNamed: ["Bash", "Grep"] }));
       map.set("two", /** @type {any} */ ({ sessionId: "s-two", upstreamId: "cc", cwd: dir, turns: 1, lastUsed: Date.now(), mcpNative: true, toolsHandsOff: "" }));
-      map.flush();
+      await map.flush();
       const again = new SessionMap({ stateFile, log: () => {} });
       again.load();
       assert.deepEqual([again.get("one")?.toolsHandsOff, again.get("two")?.toolsHandsOff], ["Bash,Grep", undefined]);
