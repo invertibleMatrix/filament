@@ -4824,11 +4824,14 @@ full device, your tailnet login, or an SSH tunnel). Picking one shows that machi
 your left bar, as its chats open from the list: the window stays on this computer, and your first message there starts
 the chat on that machine, with its agents and its models, which then stays in place and stands in your list under that
 machine. A machine whose Filament is too old to show a page beside the list opens its whole page in the rail instead,
-and says so once. A machine that does not answer, is
+and says so once. Beside a machine's projects, **Open folder…** makes a new project there: that machine's Start
+shows beside your list the same way with its own Open folder over it, so the path box and Browse list that machine's
+folders, and your first message there makes the project on that machine. A machine that does not answer, is
 paired view-only, or runs a Filament too old to open a new chat from here says why beside its row; one with no projects
 yet says so. A browser's page, and another machine's page, list no other machines. A page opened at a new chat's
 address (`#/new/<folder>`) opens it only in one of its own projects, never in a folder on a share: any other folder
-opens a plain new chat and says so.
+opens a plain new chat and says so. At `#/new-folder` a page opens its Start with Open folder over it; nothing is
+asked of the disk until you browse or open a folder.
 
 Once you pick a folder ("Start a new chat in [Filament ⌄]"), a folder that has a Space says so under it — "This chat
 works in recipes' Space, whichever agent you pick: it can add tasks, note what it did in What happened, and make or

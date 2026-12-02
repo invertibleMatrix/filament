@@ -170,14 +170,16 @@ export const VIEW_ONLY_START_WORDS = "This device is view-only: it reads this Fi
  *   chatOf?: () => any, onHeld?: (c: { patch: Record<string, any> }) => void, start?: StartHooks,
  *   spaceOf?: (cwd: string) => { name: string, own: boolean } | null,
  *   otherMachines?: () => Promise<{ machines: OtherMachine[] } | null>, machineNames?: () => Promise<{ machines: OtherMachine[] } | null>,
- *   openOn?: (machine: { id: string, name: string }, cwd: string) => void, runOn?: RunOnHooks, alsoOn?: (cwd: string) => string[] }} cb
+ *   openOn?: (machine: { id: string, name: string }, cwd: string) => void, openFolderOn?: (machine: { id: string, name: string }) => void,
+ *   runOn?: RunOnHooks, alsoOn?: (cwd: string) => string[] }} cb
  *   `spaceOf`: the Space a chat in a folder works in (the left bar's `spaceFor`); `otherMachines`: the machines the
  *   desktop app keeps beside this computer, each with its projects as it lists them, read by the app with its sign-in
  *   there (null where no app answers: a browser's page, another machine's); `machineNames`: the same machines by name
  *   alone, nothing asked of them, at once; `openOn`: a new chat on one of them, in a folder of its own: its own Start,
- *   shown beside this list as its chats are (the owner's of 12-02); `runOn`: where the new chat runs (`RunOnHooks`); `alsoOn`: the other machines
+ *   shown beside this list as its chats are (the owner's of 12-02); `openFolderOn`: a new project on one of them, its
+ *   Start shown so with its own Open folder; `runOn`: where the new chat runs (`RunOnHooks`); `alsoOn`: the other machines
  *   that have a project's repository, by their names, as the desk lists their chats
- * @returns {{ el: HTMLElement, refresh: () => void, paintChip: () => void, paintStart: () => void, placesMoved: (msg: any) => void, draftChanged: () => void }}
+ * @returns {{ el: HTMLElement, refresh: () => void, paintChip: () => void, paintStart: () => void, placesMoved: (msg: any) => void, draftChanged: () => void, openFolder: () => void }}
  */
 export function createEmptyState(cb) {
   const greetText = h("span", { class: "greet-text" });
@@ -285,9 +287,16 @@ export function createEmptyState(cb) {
               label: x.name,
               desc: x.projects === undefined ? "Reading its projects…" : !x.projects ? "Its projects can't be read" : x.projects.length ? `${x.projects.length} project${x.projects.length === 1 ? "" : "s"}` : "No projects there yet",
               icon: "network",
-              submenu: x.projects?.length
-                ? x.projects.map((p) => ({ key: `on:${x.id}:${keyOf(p.cwd)}`, label: p.name || leafOf(p.cwd), desc: p.cwd, icon: "folder", onClick: () => cb.openOn?.({ id: x.id, name: x.name }, p.cwd) }))
-                : [{ key: `on:${x.id}:none`, label: x.projects === undefined ? "Reading its projects…" : x.projects ? "No projects there yet" : "Its projects can't be read", desc: x.projects === null ? x.words || undefined : undefined, icon: "folder", disabled: true }],
+              submenu: [
+                ...(x.projects?.length
+                  ? x.projects.map((p) => ({ key: `on:${x.id}:${keyOf(p.cwd)}`, label: p.name || leafOf(p.cwd), desc: p.cwd, icon: "folder", onClick: () => cb.openOn?.({ id: x.id, name: x.name }, p.cwd) }))
+                  : [{ key: `on:${x.id}:none`, label: x.projects === undefined ? "Reading its projects…" : x.projects ? "No projects there yet" : "Its projects can't be read", desc: x.projects === null ? x.words || undefined : undefined, icon: "folder", disabled: true }]),
+                // A machine that answered takes a new project there (the owner's of 12-02): its own Start beside this
+                // list, its Open folder up, whose list is that machine's folders.
+                ...(Array.isArray(x.projects) && cb.openFolderOn
+                  ? [{ type: "separator" }, { key: `on:${x.id}:open`, label: "Open folder…", desc: `A folder on ${x.name}, as a new project there`, icon: "folderPlus", onClick: () => cb.openFolderOn?.({ id: x.id, name: x.name }) }]
+                  : []),
+              ],
             })),
           ]
         : [];
@@ -642,6 +651,10 @@ export function createEmptyState(cb) {
       paintKept();
       // The model moved, maybe: what the chip says of it there (its hover) follows.
       paintRunOn();
+    },
+    /** Open folder asked by the page's address (`#/new-folder`), as the chooser's row asks it; a view-only page starts none. */
+    openFolder: () => {
+      if (!viewOnly()) openFolderDialog();
     },
   };
 }

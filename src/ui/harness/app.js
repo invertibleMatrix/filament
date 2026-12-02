@@ -2936,6 +2936,8 @@ const transcript = createTimeline(shell.convFrame, {
         otherMachines: () => /** @type {any} */ (window).filamentApp.machineProjects(),
         ...(typeof (/** @type {any} */ (window).filamentApp.machineNames) === "function" ? { machineNames: () => /** @type {any} */ (window).filamentApp.machineNames() } : {}),
         openOn: (/** @type {{ id: string, name: string }} */ m, /** @type {string} */ cwd) => sidebar.openOnMachine(m, routeFor("home", { folder: cwd })),
+        // A new project there: its Start with its own Open folder, whose list is that machine's folders.
+        openFolderOn: (/** @type {{ id: string, name: string }} */ m) => sidebar.openOnMachine(m, routeFor("home", { openFolder: true })),
       }
     : {}),
   // Run on (the remote desk's s2c): where a new chat runs, beside its project — the app's own page alone, whose desk
@@ -9956,6 +9958,15 @@ function applyRoute(route) {
       toast(`No project at ${route.folder} on this machine: a new chat opens at an address only in one of its projects`, "err");
     }
     leaveScreen();
+    return;
+  }
+  // A new chat whose folder is picked here (`#/new-folder`) — another machine's Start menu shows this page so, for a new
+  // project on this machine (the owner's of 12-02) —: its Start, with Open folder over it, as the chooser's row opens it;
+  // nothing is asked of the disk until a folder is browsed or opened. The address is taken over by home's.
+  if (route.kind === "home" && route.openFolder) {
+    newChat();
+    leaveScreen();
+    transcript.openFolder();
     return;
   }
   // home, settings, control-room: the conversation view (the settings and control-room screens arrive later).

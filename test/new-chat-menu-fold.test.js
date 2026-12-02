@@ -133,6 +133,8 @@ describe("the menu and the chip, in a stand-in page", () => {
     requestAnimationFrame: (/** @type {(t: number) => void} */ f) => setTimeout(() => f(0), 0),
     MutationObserver: class { observe() {} disconnect() {} },
     getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    // A dialog asks what had the focus (Open folder's).
+    HTMLElement: class {},
   };
   before(() => {
     doc = stubDocument();
@@ -299,6 +301,69 @@ describe("the menu and the chip, in a stand-in page", () => {
     assert.deepEqual(opened, [["mac-1", "Kai’s MacBook Pro", "/Users/kai/Filament/webshop"]], "a new chat there, in its folder, the machine named for its open in place");
     assert.deepEqual(o.set, [], "this computer's chooser stays where it was");
     await pressed;
+  });
+
+  // (fails before: yes — another machine's projects were all its row offered: no new project could be made there from
+  // this window, the owner's of 12-02)
+  test("a machine that answered offers Open folder… beside its projects, a new project there; one that cannot be read offers none", async () => {
+    state.sessions = [];
+    state.projects = [];
+    kept.set("filament.harness.folders", JSON.stringify([]));
+    /** @type {any[]} */
+    const opened = [];
+    const empty = createEmptyState({
+      getFolder: () => "",
+      setFolder: () => {},
+      spaceOf: () => null,
+      otherMachines: async () => ({
+        machines: [
+          { id: "mac-1", name: "Kai’s MacBook Pro", projects: [{ cwd: "/Users/kai/webshop", name: "webshop" }], words: null },
+          { id: "box-3", name: "Pi", projects: [], words: null },
+          { id: "box-2", name: "Studio", projects: null, words: "Studio does not answer: no way to it answers." },
+        ],
+      }),
+      openOn: () => {},
+      openFolderOn: (m) => void opened.push(m),
+    });
+    doc.document.body.append(empty.el);
+    const pressed = /** @type {any} */ (empty.el).querySelector(".chooser-chip").onclick({ stopPropagation() {} });
+    const menu = doc.document.body.querySelector(".zc-menu");
+    const row = (/** @type {string} */ name) => /** @type {any} */ ([...menu.querySelectorAll(".zc-menu-item")].find((r) => labelOf(r) === name));
+    await until(() => !!row("Studio"), "the machines read");
+    /** Its row pressed: what stands beside it, each row's words and whether it is greyed. @param {string} name */
+    const beside = async (name) => {
+      const before = [...doc.document.body.querySelectorAll(".zc-menu")].length;
+      row(name).dispatch("click");
+      await until(() => [...doc.document.body.querySelectorAll(".zc-menu")].length > before, `${name}'s menu`);
+      const sub = /** @type {any} */ ([...doc.document.body.querySelectorAll(".zc-menu")].at(-1));
+      return { sub, rows: [...sub.querySelectorAll(".zc-menu-item")].map((/** @type {any} */ r) => [labelOf(r), r.querySelector(".zc-menu-desc")?.textContent ?? null, r.hasAttribute("disabled")]) };
+    };
+    assert.deepEqual((await beside("Studio")).rows, [["Its projects can't be read", "Studio does not answer: no way to it answers.", true]], "a machine that does not answer takes none");
+    assert.deepEqual((await beside("Pi")).rows, [["No projects there yet", null, true], ["Open folder…", "A folder on Pi, as a new project there", false]]);
+    const mac = await beside("Kai’s MacBook Pro");
+    assert.deepEqual(mac.rows, [["webshop", "/Users/kai/webshop", false], ["Open folder…", "A folder on Kai’s MacBook Pro, as a new project there", false]]);
+    assert.equal(mac.sub.querySelectorAll(".zc-menu-sep").length, 1, "set apart from its projects");
+    [...mac.sub.querySelectorAll(".zc-menu-item")].at(-1).dispatch("click");
+    assert.deepEqual(opened, [{ id: "mac-1", name: "Kai’s MacBook Pro" }]);
+    await pressed;
+  });
+
+  // (fails before: yes — no hook opened the Start's Open folder: an address could not ask it, the owner's of 12-02)
+  test("the Start's Open folder asked by the page's address: its dialog, the path box first; a view-only page opens none", async () => {
+    state.sessions = [];
+    state.projects = [];
+    const empty = createEmptyState({ getFolder: () => "", setFolder: () => {}, spaceOf: () => null });
+    doc.document.body.append(empty.el);
+    empty.openFolder();
+    const d = /** @type {any} */ ([...doc.document.body.querySelectorAll(".zc-dialog")].at(-1));
+    assert.ok(d, "its dialog");
+    assert.match(String(d.textContent), /Open folder/);
+    assert.ok(d.querySelector("input.zc-input"), "a path box");
+    doc.document.body.querySelector(".zc-dialog-x").dispatch("click");
+    const before = doc.document.body.querySelectorAll(".zc-dialog").length;
+    const ro = createEmptyState({ getFolder: () => "", setFolder: () => {}, spaceOf: () => null, start: /** @type {any} */ ({ viewOnly: () => true }) });
+    ro.openFolder();
+    assert.equal(doc.document.body.querySelectorAll(".zc-dialog").length, before, "a view-only page starts no chat");
   });
 
   // (fails before: yes — the review of pk-list: a machine that could not be read showed no row to say why beside it)
