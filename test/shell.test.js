@@ -15,7 +15,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, stopRounds, stopTagged, endTreesOf } from "../src/adapters/tools/shell.js";
 import { EventEmitter } from "node:events";
-import { KILL_MS, TASKKILL_MS } from "../src/adapters/tools/kill-tree.js";
+import { KILL_MS, TASKKILL_MS, endsCarriedOut } from "../src/adapters/tools/kill-tree.js";
 import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription, SHELLS_STOP_MS } from "../src/adapters/tools/hands.js";
 import { DRAIN_MS, SHELL_STOP_MS, STOP_WAIT_MS } from "../src/core/stop-limits.js";
 import { END_WAIT_MS } from "../desktop/lib/supervisor.js";
@@ -97,13 +97,21 @@ const running = runningWith;
  * its own. @param {number} [s]
  */
 const marker = (s = 40) => `${s}.${String(Math.random()).slice(2, 11).padEnd(9, "7")}`;
+/**
+ * The stop a call began, carried out: the call answers as its stop begins, and the stop is kept among the ends under
+ * way until it is (kill-tree.js `endsCarriedOut`), within its own limit (STOP_MS). Then one look at Windows' table
+ * says what is left: polled through the stop, looks that take 6 to 11 s each beside 128 CPU-bound processes on 32
+ * cores (12-02) would say when the last one answered, not when the forks ended.
+ */
+const stopCarriedOut = () => endsCarriedOut(STOP_MS);
 
 describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT_BASH && POWERSHELL) && "needs Git Bash and PowerShell" }, () => {
   // (fails before: taskkill /T from the shell missed what bash forked — Windows' process tree loses MSYS forks)
   test("a timeout takes the shell and its forks", async () => {
     const m = marker();
     await assert.rejects(() => runHand("bash", { command: `(sleep ${m} &) ; sleep ${m}; echo never`, timeout: 2 }, { root }), /timed out after 2 seconds/);
-    await until(async () => (await running(m)).length === 0, "the forked sleeps to be gone", { timeoutMs: 8000 });
+    await stopCarriedOut();
+    assert.deepEqual(await running(m), [], "nothing left once the timeout's stop was carried out");
   });
 
   // (fails with one round: a fork that lands between the scan and its kill outlives the stop; fails before, under load:
@@ -159,7 +167,8 @@ describe("stopping a command stops everything it started (TL-D3)", { skip: !(GIT
     const stop = new AbortController();
     setTimeout(() => stop.abort(), 1500).unref();
     await assert.rejects(() => runHand("bash", { command: `(sleep ${m} &) ; sleep ${m}` }, { root, signal: stop.signal }), /stopped with the turn/);
-    await until(async () => (await running(m)).length === 0, "the forked sleeps to be gone", { timeoutMs: 8000 });
+    await stopCarriedOut();
+    assert.deepEqual(await running(m), [], "nothing left once the turn's stop was carried out");
   });
 
   test("bash_kill stops a background shell with what it left running under nohup, and says so only once it has", async () => {
@@ -241,9 +250,9 @@ describe("a Windows stop's rounds (TL-D3)", () => {
   /** A believed look that found the MSYS process `n` (and killed it). @param {number} n */
   const finds = (n) => ({ seen: [`msys${n}`], programs: [], sure: true });
 
-  test("one round where its look was believed and found nothing: the shell killed with what it started under it", async () => {
-    assert.deepEqual(await rounds([none]), { scans: 1, killed: [["100"]] });
-    assert.deepEqual(await rounds([none], [], { ended: true }), { scans: 1, killed: [] }, "a shell that ended takes no kill");
+  test("a look believed that found nothing ends it where the shell had ended as it began: else the shell is killed with what it started under it, and looked for once more", async () => {
+    assert.deepEqual(await rounds([none]), { scans: 2, killed: [["100"]] });
+    assert.deepEqual(await rounds([none], [], { ended: true }), { scans: 1, killed: [] }, "a shell that ended takes no kill, and one round");
   });
 
   test("another round while a look finds any: the programs it named killed with the shell", async () => {
@@ -484,6 +493,22 @@ describe("the Windows stop's passes (stopRounds)", () => {
     const { io, calls } = ioOf(p, [CLEAN, { seen: ["777"], programs: [{ pid: 777 }], sure: true }, CLEAN], { kill: () => ({ through: true, why: "taskkill exited 128" }), direct: () => p.end() });
     assert.equal(await stopRounds(p, io), "");
     assert.deepEqual([calls.directs, calls.scans, calls.kills], [1, 3, [["4242"], ["777"]]], "the program the second look found goes to taskkill");
+  });
+
+  // (fails before: yes — a command still coming up as its stop began forked while the first look walked: that clean
+  // look ended the stop, which answered "" with both forked sleeps running; 5 of 44 stops begun within 0.15 s of the
+  // start idle, 1 of 6 timeouts beside 128 CPU-bound processes, 12-02)
+  test("a clean look begun while the shell ran proves nothing: the stop looks again once the shell has ended, and says where it could not", async () => {
+    const p = shellProc();
+    const { io, calls } = ioOf(p, [CLEAN, { seen: ["msys9", "msys10"], programs: [], sure: true }, CLEAN]);
+    assert.equal(await stopRounds(p, io), "");
+    assert.deepEqual([calls.scans, calls.kills], [3, [["4242"]]], "the forks the second look killed; the third, clean, ends it");
+    // The passes' time runs out once the first round is over.
+    const q = shellProc();
+    const ticks = [0, 0];
+    const late = ioOf(q, [CLEAN]);
+    assert.equal(await stopRounds(q, { ...late.io, now: () => ticks.shift() ?? Number.MAX_SAFE_INTEGER }), "no look began after its shell ended");
+    assert.equal(late.calls.scans, 1);
   });
 
   // (fails before: yes — the second read of x77: a look whose bash never started closed at once, found nothing, and was

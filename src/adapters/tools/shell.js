@@ -619,20 +619,24 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
  * an MSYS process with nothing open — is told by its maps, which hold msys-2.0.dll where it runs the runtime: MSYS takes
  * some 0.25 s to write a process's maps (it walks the process's heaps and threads; measured 12-02, the same with any
  * environment), against under a millisecond for its open files, so a pass through a loop that forks as fast as it can
- * would spend a second on each four forks it found, while the loop forked on. "msys<id>" stands for each killed, by its
- * MSYS id; "end", its last line, says the pass looked through every process (one whose bash never started prints
- * nothing).
+ * would spend a second on each four forks it found, while the loop forked on. "." begins the look at each process, so
+ * a pass that goes quiet is stuck on one process or on its own start, never one still walking a long table; "msys<id>"
+ * stands for each killed, by its MSYS id; "end", its last line, says the pass looked through every process (one whose
+ * bash never started prints nothing).
  */
 const TAG_STOP =
-  'for d in /proc/[0-9]*; do while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; for f in "$d"/fd/[0-9]*; do [ "$f" != "$d/fd/[0-9]*" ] && rt=1; break; done; [ -n "$rt" ] || while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo "msys${d#/proc/}"; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done; echo end';
+  'for d in /proc/[0-9]*; do echo .; while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; for f in "$d"/fd/[0-9]*; do [ "$f" != "$d/fd/[0-9]*" ] && rt=1; break; done; [ -n "$rt" ] || while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo "msys${d#/proc/}"; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done; echo end';
 /**
  * How long the first pass of TAG_STOP may go quiet; each pass after it may go this much longer (a machine under load
- * starts Git Bash slowly, and a look that finds nothing says nothing until its end). One walks the system's processes
- * in about a second, and says each it kills as it does — one through a loop that forked as fast as it could killed 67
- * in 1.2 s (12-02) —, so one silent this long is taken for hung, and the next round looks again. A pass still killing
- * goes on: one cut at a fixed 5 s, three times over, left that loop's last forks running. A cut ends Git Bash's
- * launcher alone: the bash under it scans on until its next line meets the pipe let go, so it may still kill one more
- * beside the next pass.
+ * starts Git Bash slowly). A pass says each process it begins to look at and each it kills — one through a loop that
+ * forked as fast as it could killed 67 in 1.2 s (12-02) —, so it goes quiet only for its Git Bash's start or its look
+ * at one process, and one silent this long is taken for hung, and the next round looks again. A pass still walking or
+ * still killing goes on, however long the walk: under 128 CPU-bound processes on 32 cores (12-02) Git Bash took 1.6 to
+ * 6.7 s to start and a pass 2.7 to 6 s to walk 40 processes, up to 4.5 s of it on one MSYS process that never answers
+ * (a defunct one: 1 s idle); a pass that said nothing until it found the tag was cut there in three stops of five
+ * before it reached the forks, which lived 7 to 17 s into the stop where they otherwise ended within 4 s. A cut ends
+ * Git Bash's launcher alone: the bash under it scans on until its next line meets the pipe let go, so it may still kill
+ * one more beside the next pass.
  */
 const SCAN_QUIET_MS = 5_000;
 /** How long the stop waits, after its kill, to see the shell it spawned end. */
@@ -679,7 +683,7 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named) 
       over = true;
       clearTimeout(timer);
       const lines = out.split(/\s+/).filter(Boolean);
-      const seen = lines.filter((w) => w !== "end");
+      const seen = lines.filter((w) => w !== "end" && w !== ".");
       done({ seen, programs: seen.filter((w) => /^\d+$/.test(w)).map((w) => ({ pid: Number(w) })), sure: closed && lines.includes("end") });
     };
     const cutPass = () => {
@@ -794,6 +798,9 @@ const goneWithin = (proc, ms) =>
  *   nothing — the 11-26 full suite's copies-route, whose shell, bash and node lived on);
  * - while its kill did not run through (one cut while it walked the shell's tree leaves what it had not reached,
  *   which carries the tag for the next look);
+ * - while its look began before the shell ended: what the shell started once the look had passed is the next look's
+ *   (a command still coming up as its stop begins, as one under load is at its timeout, forks while the first look
+ *   walks; the processes it forked are no longer under it in Windows' tree for its kill to reach);
  * - and while the shell outlives the kill, which is then ended directly (`direct`) so the next look finds what it
  *   started.
  * None begun past PASSES_MS (`now`: performance.now()), so the last one's kill and waits end by STOP_MS. A round whose
@@ -816,7 +823,10 @@ export async function stopRounds(proc, io) {
   let kill = { through: true, why: "" };
   /** What the looks so far found. */
   const before = new Set();
+  /** Whether the shell still ran as the last look began. */
+  let ranAtLook = false;
   for (let round = 0, stalled = 0; stalled < STOP_ROUNDS && now() < until; round++) {
+    ranAtLook = !ended(proc);
     look = await io.scan(round, until);
     const fresh = look.seen.some((w) => !before.has(w));
     for (const w of look.seen) before.add(w);
@@ -833,14 +843,14 @@ export async function stopRounds(proc, io) {
     // The pipes go once the first round has seen the shell end, or ended it directly: what the processes it killed
     // wrote just before has come through.
     if (round === 0) io.killed?.();
-    if (!look.seen.length && look.sure && kill.through && !shellLives) return "";
+    if (!look.seen.length && look.sure && kill.through && !shellLives && !ranAtLook) return "";
     if (!(fresh && look.sure && kill.through)) stalled++;
   }
   // The last round's direct kill is waited for, as each before it was by the next round's look.
   if (!ended(proc)) await io.gone(proc);
   const left = [
     !ended(proc) ? `its shell (${proc.pid}) still runs after its tree's end and a direct kill${kill.why ? ` (${kill.why})` : ""}` : !kill.through ? `what the last tree's end was given may still run (${kill.why})` : "",
-    look && !look.sure ? "the look for what it started did not finish" : look?.seen.length ? "what it started was still being found on the last pass" : "",
+    look && !look.sure ? "the look for what it started did not finish" : look?.seen.length ? "what it started was still being found on the last pass" : ranAtLook && ended(proc) ? "no look began after its shell ended" : "",
   ].filter(Boolean);
   return left.join("; ");
 }
