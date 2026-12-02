@@ -9358,6 +9358,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     setContext(c) {
       ctx = c;
     },
+    /** The projects each machine was sent a copy of with the person's yes, one record for whoever sends one (a thread's, app/remote-threads.js). */
+    sends: sent,
     launch,
     apply,
     markTaken,

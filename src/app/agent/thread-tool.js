@@ -11,6 +11,7 @@
 import { THREAD_LIMITS } from "../../core/threads.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { fromJudged } from "../../adapters/agents/asks.js";
+import { SEND_COPY } from "./remote-agents.js";
 
 export const THREAD = "thread";
 /** A call where the chat starts no threads: no harness chat, a team's own, a sub-agent's, or another machine's agents'. */
@@ -40,6 +41,25 @@ export const THREAD_TOOL = Object.freeze({
       effort: { type: "string", enum: [...SUBAGENT_EFFORTS], description: "How hard it thinks (the highest level its model takes at or below it); model: its model's own." },
       folder: { type: "string", description: "The whole path of the folder it works in. Left out: a git worktree of its own beside this chat's folder, on the branch thread/<its title>, or this chat's folder where it is in no git repository. This chat's own folder: its files as they are, shared with this chat. Another folder is judged as a write there would be; one that is no project yet, or is not there, asks the person first, Full access aside." },
       notify: { type: "boolean", description: "true: its first finished reply comes back to you as a letter." },
+    },
+  },
+});
+/**
+ * The tool where this Filament keeps a machine for its agents (agent/tools.js `keepsAgentsMachine`), as the agent tool
+ * takes `machine` there: a thread started on another machine (app/remote-threads.js), refused in words where that
+ * machine takes none.
+ */
+export const THREAD_TOOL_THERE = Object.freeze({
+  ...THREAD_TOOL,
+  description:
+    `${THREAD_TOOL.description} ` +
+    "machine starts it on another machine paired for Filament's agents (list_machines in the agent tool lists them): a chat of that machine's, on the model named or this chat's where it answers there, in this chat's mode as that machine lets this Filament's agents run, kept to this chat's rules that refuse or ask. It works in a copy of this chat's folder sent there (the person is asked before a project's first copy to a machine), or in folder there. You write each other letters as with any thread.",
+  input_schema: {
+    ...THREAD_TOOL.input_schema,
+    properties: {
+      ...THREAD_TOOL.input_schema.properties,
+      folder: { ...THREAD_TOOL.input_schema.properties.folder, description: `${THREAD_TOOL.input_schema.properties.folder.description} With machine: a folder there, as that machine names it.` },
+      machine: { type: "string", description: "Another machine paired for Filament's agents, by its name or id: the thread runs there. Left out: this machine." },
     },
   },
 });
@@ -140,13 +160,50 @@ export function threadAtOf(deps, chain) {
 }
 
 /**
+ * What the person is asked before a project's first copy goes to another machine for a thread there, on the card of
+ * the turn that starts it, as a sub-agent's is asked on its own card (subagents.js `askSend`): the machine, the project,
+ * how many files and bytes go, which of them are in no commit here, and what stays here and why.
+ * @param {any} input  the call's @param {import("./remote-agents.js").SendAsk} o
+ */
+export function threadSendWords(input, o) {
+  const title = String(input?.title ?? "").replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title);
+  const size = o.bytes >= 1024 ** 2 ? `${(o.bytes / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(o.bytes / 1024))} KB`;
+  const loose = o.untracked.length ? ` ${o.untracked.length} of them ${o.untracked.length === 1 ? "is" : "are"} in no commit here: ${o.untracked.slice(0, 6).join(", ")}${o.untracked.length > 6 ? `, and ${o.untracked.length - 6} more` : ""}.` : "";
+  const held = o.left.length ? ` What stays here: ${o.left.slice(0, 6).map((l) => `${l.path} (${l.why})`).join("; ")}${o.left.length > 6 ? `; and ${o.left.length - 6} more` : ""}.` : "";
+  return `Send a copy of ${o.project} to ${o.machine} for ${title ? `the thread “${title}”` : "a thread"} to work in? ${o.files} files, ${size} as a bundle.${loose}${held} Asked once for this project and machine: later starts send what changed. Answer /allow to send it, or say what to do instead.`;
+}
+
+/**
+ * The person's yes for a project's first copy to another machine (app/threads.js `ThreadCtx.send`), asked on a card of
+ * the turn that starts the thread (`ask`: the loop's card in place, a coding agent's turn's card): their press of Allow
+ * alone sends it; their words, a stop or no answer send nothing.
+ * @param {(form: import("../../adapters/agents/asks.js").AskForm) => Promise<import("../../adapters/agents/asks.js").AskAnswer | null>} ask
+ * @param {any} input  the call's
+ * @returns {(o: import("./remote-agents.js").SendAsk) => Promise<boolean>}
+ */
+export const sendAskOf = (ask, input) => async (o) => {
+  const answer = await ask(fromJudged({ agent: "", tool: SEND_COPY, words: threadSendWords(input, o) }));
+  const said = answer?.outcome === "answered" ? answer.answers?.permission : null;
+  return Array.isArray(said?.chosen) && said.chosen[0] === "allow";
+};
+
+/**
  * What a coding agent's turn gives a start (app/threads.js `ThreadCtx`): the person's yes for a folder that is not the
- * chat's own, asked on the turn's card (`folderAskOf`), and the mode the turn runs in now.
+ * chat's own, asked on the turn's card (`folderAskOf`), the mode the turn runs in now, the person's yes for a project's
+ * first copy to another machine, asked on that card too (`sendAskOf`), and the turn's stop.
  * @param {Pick<import("../../core/ports.js").AgentToolCtx, "permit" | "judgeNow" | "modeNow" | "askPerson" | "signal">} turn
  * @param {any} input  the call's
  * @returns {import("../threads.js").ThreadCtx}
  */
-export const threadCtxOf = (turn, input) => ({ folder: folderAskOf(turn, input), mode: turn.modeNow ?? null });
+export const threadCtxOf = (turn, input) => {
+  const { askPerson } = turn;
+  return {
+    folder: folderAskOf(turn, input),
+    mode: turn.modeNow ?? null,
+    send: askPerson ? sendAskOf((form) => askPerson(form, { signal: turn.signal ?? null }), input) : null,
+    signal: turn.signal ?? null,
+  };
+};
 
 /** @param {string} error @returns {{ ok: false, error: string }} */
 const no = (error) => ({ ok: false, error });
@@ -165,6 +222,21 @@ const whereWords = (t) =>
   (t.branch ? `, on its own branch ${t.branch} made from this folder's last commit` : t.shares ? `, sharing this chat's files ${sharesWords(t.shares)}` : "");
 
 /**
+ * Where a thread on another machine started, as its answer says it: the machine, the mode it runs in there (where that
+ * machine's grants hold it below this chat's, said so), its folder there (a copy of this chat's folder, sent on the
+ * person's yes or as one sent before), and what of this chat's settings stays here.
+ * @param {import("../threads.js").ThreadStarted} t @param {NonNullable<import("../threads.js").ThreadStarted["machine"]>} m
+ */
+const thereWords = (t, m) => {
+  const mode = m.mode ? `, in ${m.mode} mode there${m.sent && m.sent !== m.mode ? ` (it lets this Filament's agents run no further than that, where this chat runs in ${m.sent})` : ""}` : ", in the mode that machine sets its chats";
+  const folder = m.copy ? `, in a copy of this chat's folder there (${t.folder})${t.asked ? ", which the person allowed" : ""}` : `, in ${t.folder} there`;
+  const counts = [m.stays.allows, m.stays.folders];
+  const stays = [m.stays.allows ? `${m.stays.allows} allow rule${m.stays.allows === 1 ? "" : "s"}` : "", m.stays.folders ? `${m.stays.folders} added folder${m.stays.folders === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  const one = counts.filter(Boolean).length === 1 && counts.includes(1);
+  return ` on ${m.name}${mode}${folder}${stays ? `; this chat's ${stays} ${one ? "stays" : "stay"} here, as that machine judges its own` : ""}`;
+};
+
+/**
  * One call of the tool, its answer in words, or its refusal; the runner's refusals in their own words.
  * @param {any} input @param {ThreadAt} at @param {import("../threads.js").ThreadCtx} [ctx]
  * @returns {Promise<{ ok: true, text: string, started: import("../threads.js").ThreadStarted } | { ok: false, error: string }>}
@@ -173,13 +245,14 @@ export async function threadCall(input, at, ctx = {}) {
   if (at.on && !at.on()) return no(THREAD_SWITCHED_OFF);
   try {
     const t = await at.start(
-      { title: input?.title, brief: input?.brief, model: input?.model, provider: input?.provider, effort: input?.effort, folder: input?.folder, notify: input?.notify === true },
+      { title: input?.title, brief: input?.brief, model: input?.model, provider: input?.provider, effort: input?.effort, folder: input?.folder, notify: input?.notify === true, machine: input?.machine },
       ctx,
     );
     const back = t.notify ? "Its first finished reply comes back to you as a letter." : "Nothing comes back by itself: it writes you when its brief says to.";
+    const where = t.machine ? thereWords(t, t.machine) : whereWords(t);
     return {
       ok: true,
-      text: `Started the thread "${t.title}" (${t.id}) on ${t.model}${t.effort ? ` at ${t.effort} effort` : ""}${whereWords(t)}: it reads your brief now. Write it with Filament's envelope tool, to: "${t.id}". ${back} Go on with your work.`,
+      text: `Started the thread "${t.title}" (${t.id}) on ${t.model}${t.effort ? ` at ${t.effort} effort` : ""}${where}: it reads your brief now. Write it with Filament's envelope tool, to: "${t.id}". ${back} Go on with your work.`,
       started: t,
     };
   } catch (/** @type {any} */ e) {

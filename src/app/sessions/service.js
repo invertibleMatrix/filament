@@ -2679,6 +2679,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const clock = turnClock(arrival);
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "the harness goes on in a fork of it");
+    // A thread's stand-in for its chat on another machine (app/remote-threads.js) runs no turn here: its turns are that
+    // chat's, there.
+    const standsFor = chain.meta?.remoteThread;
+    if (standsFor) throw refusal(409, `this thread runs on ${String(standsFor.machine?.name || "another machine")}: write in it there, or send it a letter with the envelope tool`);
     // Who begins the turn (core/turn-by.js): the input's `by`, or the boolean an older caller names its kind by — read
     // once, here; every rule after asks it by a trait, and each kind's own gate below is that kind's.
     const begun = turnBy(input);

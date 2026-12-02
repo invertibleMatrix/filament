@@ -1250,6 +1250,32 @@ export function keepsProblem(keeps) {
 }
 
 /**
+ * What a chat keeps a thread it starts on another machine to (`LEAD_KEEPS`, as `keepsProblem` takes it), from its
+ * effective settings: its rules that refuse, ask or ask with a second look, the commands it never runs, its second look
+ * where on, its tools switched off, and memory's learn and index where off. What would widen it stays here, counted
+ * for the start's answer (`stays`): its allow rules and the folders added to it. `over`: why it cannot be kept, in
+ * words, where it holds more rules or refused commands than LEAD_KEEPS_MAX; null else.
+ * @param {any} effective
+ * @returns {{ keeps: Record<string, any> | null, stays: { allows: number, folders: number }, over: string | null }}
+ */
+export function threadKeepsOf(effective) {
+  const loop = effective?.loop || {};
+  const privacy = effective?.privacy || {};
+  const rules = Array.isArray(loop.rules) ? loop.rules.filter((/** @type {any} */ r) => !ruleProblem(r)) : [];
+  const narrow = rules.filter((/** @type {any} */ r) => r.verdict !== "allow").map((/** @type {any} */ r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict }));
+  const deny = Array.isArray(privacy.bashDeny) ? privacy.bashDeny.filter((/** @type {unknown} */ p) => typeof p === "string" && p.trim()) : [];
+  const off = loop.tools && typeof loop.tools === "object" ? Object.keys(loop.tools).filter((t) => loop.tools[t] === false && LOOP_TOOL_NAMES.includes(t)) : [];
+  const stays = { allows: rules.length - narrow.length, folders: Array.isArray(loop.addedFolders) ? loop.addedFolders.length : 0 };
+  const many = narrow.length > LEAD_KEEPS_MAX ? `${narrow.length} rules` : deny.length > LEAD_KEEPS_MAX ? `${deny.length} commands it never runs` : "";
+  if (many) return { keeps: null, stays, over: `this chat holds ${many}, and a thread on another machine is kept to ${LEAD_KEEPS_MAX} at most` };
+  const keeps = {
+    ...(narrow.length || off.length || loop.secondLook === true ? { loop: { ...(narrow.length ? { rules: narrow } : {}), ...(loop.secondLook === true ? { secondLook: true } : {}), ...(off.length ? { tools: Object.fromEntries(off.map((t) => [t, false])) } : {}) } } : {}),
+    ...(deny.length || privacy.learn === false || privacy.index === false ? { privacy: { ...(deny.length ? { bashDeny: deny } : {}), ...(privacy.learn === false ? { learn: false } : {}), ...(privacy.index === false ? { index: false } : {}) } } : {}),
+  };
+  return { keeps: Object.keys(keeps).length ? keeps : null, stays, over: null };
+}
+
+/**
  * The flat document `flat` kept to what its lead keeps it to (`LEAD_KEEPS`, checked as `keepsProblem` checks it), over
  * whatever the layers say: the lead's rules after this machine's, each marked `lead`, a list of their own that the gate
  * judges apart (agent/rules.js `ruleFor`), so neither list's order softens the other's; its commands refused beside

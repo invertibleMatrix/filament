@@ -91,6 +91,11 @@ export const UNREACHABLE_AFTER_MS = 5 * 60_000;
 export const UNREACHABLE_AGAIN_MS = 60_000;
 /** How long a machine's list of its models is waited for: a machine that went silent holds no list_models or launch long. */
 const MODELS_MS = 20_000;
+/**
+ * How long a thread's brief waits for its machine's head to say whether it took it: past it the thread counts as
+ * started, and a refusal that comes later takes it back (app/remote-threads.js).
+ */
+export const BRIEF_HEAD_MS = 30_000;
 /** How many reads in a row that fail end a read that is no turn's own: the asks there while a call of its turn waits, a turn an answer there resumed looked for. */
 const FOLLOW_TRIES = 5;
 /**
@@ -1014,6 +1019,101 @@ export function createRemoteAgents({ machines, wait = pause }) {
         return null;
       } catch (/** @type {any} */ e) {
         return wordsThere(e?.message || e, ERROR_CHARS);
+      }
+    },
+    /**
+     * Where a thread of a chat here would start on the machine `which` names (the remote threads plan's D1, D6), read
+     * before anything is made there: the machine, the models that answer there now (GET /models), and the mode a chat
+     * of this Filament's agents runs in there for each mode it is set to (GET /remote/me `modes`, as that machine's
+     * grants stand). Refused in words: a machine not kept for this Filament's agents, one that does not answer or whose
+     * agents' grant is off there, one whose Filament takes no thread yet.
+     * @param {string} which
+     * @returns {Promise<{ machine: { id: string, name: string }, models: string[], modes: Record<string, string> | null }>}
+     */
+    async threadAt(which) {
+      const m = machineOf(which);
+      const c = await clientOf(m);
+      if (!takes(c, "threads")) throw new Error(`${m.name} takes no thread yet: update Filament on ${m.name}`);
+      /** @type {any[]} */
+      let got;
+      try {
+        got = await Promise.all([c.get("/remote/me", { timeoutMs: ANSWER_MS }), c.get("/models", { timeoutMs: MODELS_MS })]);
+      } catch (e) {
+        throw new Error(`${m.name} did not say how a thread would run there: ${refusedWords(m, e)}`);
+      }
+      const [me, j] = got;
+      const models = answering(j)
+        .map((x) => String(x.id ?? ""))
+        .filter((n) => MODEL_NAME.test(n) && unnoticed(n) === n);
+      const modes = me?.modes && typeof me.modes === "object" ? Object.fromEntries(Object.entries(me.modes).filter(([k, v]) => typeof v === "string").map(([k, v]) => [k, fieldThere(v, 40)])) : null;
+      return { machine: { id: m.machine.id, name: m.name }, models, modes };
+    },
+    /**
+     * Where a thread on the machine `which` names works when it names no folder there: a copy of its own of the project
+     * the lead's `folder` is in (cp-place, as a sub-agent's launch has one), `pending` until `copyPlace` sends it, never
+     * the person's clone there. Refused in words: a machine whose Filament takes no copy, a folder in no git repository.
+     * @param {string} which @param {string} folder
+     * @returns {Promise<RemotePlace>}
+     */
+    async copyFor(which, folder) {
+      const m = machineOf(which);
+      const c = await clientOf(m);
+      if (!takes(c, "transfer") || !takes(c, "copy")) throw new Error(`${m.name} takes no copy of a project yet: update Filament on ${m.name}, or name a folder there`);
+      const here = await hereOf(folder);
+      if (!here) throw new Error(`this chat's folder (${folder || "none"}) is in no git repository, so no copy of it goes to ${m.name}: name a folder there`);
+      return { machine: { id: m.machine.id, name: m.name }, system: c.state?.system ?? null, remote: here.remote, here: { head: here.head, branch: here.branch, dirty: here.dirty, pushed: here.pushed }, cwd: "", clone: null, pending: { from: folder } };
+    },
+    /**
+     * A thread's chat started on the machine `which` names (POST /sessions with `lead`: the chat here whose agent
+     * starts it, its title, whether its first finished reply comes back, and what this chat keeps it to). → its id
+     * there; refused in that machine's words.
+     * @param {string} which
+     * @param {{ cwd: string, title: string, model: string, settings: Record<string, any>, lead: { chat: string, title: string, notify: boolean, keeps?: Record<string, any> } }} o
+     * @returns {Promise<string>}
+     */
+    async threadChat(which, { cwd, title, model, settings, lead }) {
+      const m = machineOf(which);
+      const c = await clientOf(m);
+      /** @type {any} */
+      let made;
+      try {
+        made = await c.post("/sessions", { cwd, title, model, ...(Object.keys(settings).length ? { settings } : {}), lead });
+      } catch (e) {
+        throw new Error(`${m.name} did not start the thread's chat: ${refusedWords(m, e)}`);
+      }
+      const id = String(made?.id || "");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error(`${m.name} named no chat it started for the thread`);
+      return id;
+    },
+    /**
+     * A thread's brief posted as the first turn of its chat on the machine `which` names (`by: "thread"`), answered as
+     * that machine's head says whether it took it: its turn goes on there whoever hears it, a chat's turn there being no
+     * request's. → null where it took it, else why not in its words, with the status it answered (0 for none).
+     * @param {string} which @param {string} chat @param {unknown[]} content
+     * @returns {Promise<{ status: number, why: string } | null>}
+     */
+    async threadBrief(which, chat, content) {
+      const m = machineOf(which);
+      try {
+        const c = await clientOf(m);
+        await c.begin(`/sessions/${encodeURIComponent(chat)}/turns`, { content, stream: true, by: "thread" }, { timeoutMs: BRIEF_HEAD_MS });
+        return null;
+      } catch (/** @type {any} */ e) {
+        return { status: Number(e?.status) || 0, why: refusedWords(m, e) };
+      }
+    },
+    /**
+     * A thread's chat on the machine `which` names archived there, or brought back (POST /sessions/:id/archive, its own
+     * thread chats alone): what it says, else why not in words. @param {string} which @param {string} chat @param {boolean} archived
+     * @returns {Promise<{ ok: true, body: any } | { ok: false, why: string }>}
+     */
+    async threadArchive(which, chat, archived) {
+      try {
+        const m = machineOf(which);
+        const c = await clientOf(m);
+        return { ok: true, body: await c.post(`/sessions/${encodeURIComponent(chat)}/archive`, { archived }, { timeoutMs: ANSWER_MS * 3 }) };
+      } catch (/** @type {any} */ e) {
+        return { ok: false, why: wordsThere(e?.message || e, ERROR_CHARS) };
       }
     },
     /**

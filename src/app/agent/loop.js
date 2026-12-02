@@ -39,7 +39,7 @@ import { PRESS_FENCED, PRESS_MOVED, PRESS_READ_ONLY, appToolStandIn, pressFields
 import { spaceFields } from "../../core/space.js";
 import { BESIDE_OFF, BESIDE_TEAM, besideCall } from "./beside-tool.js";
 import { FLOW_NAME, FLOW_OFF, flowCall } from "./flow-tool.js";
-import { THREAD, THREAD_OFF, folderVerdict, threadAskWords, threadCall } from "./thread-tool.js";
+import { THREAD, THREAD_OFF, folderVerdict, sendAskOf, threadAskWords, threadCall } from "./thread-tool.js";
 import { CRAFT_NAME, CRAFT_OFF, craftCall } from "./craft-tool.js";
 import { COME_BACK, comeBackCall } from "./come-back.js";
 import { SECRET, SECRET_OFF } from "./secret-tool.js";
@@ -2452,7 +2452,9 @@ async function loopTurn(a, ctl) {
         if (!a.thread) throw new Error(THREAD_OFF);
         // A folder that is not the chat's own was judged before the call ran (`admit`, `answered`): the mode's run or
         // the developer's yes is what its start reads (`threadFolder`). One judged by neither starts nowhere. A turn
-        // held to reading starts a thread that reads only (`mode`).
+        // held to reading starts a thread that reads only (`mode`). One on another machine asks for a project's first
+        // copy there on the call's card, in place (`send`), where a card is answered in this run; the run's stop stops
+        // the copy on its way (`signal`).
         const r = await threadCall(u.input, a.thread, {
           folder: async () => {
             const settled = threadFolder.get(String(u.id));
@@ -2460,6 +2462,8 @@ async function loopTurn(a, ctl) {
             return settled;
           },
           mode: modeNow,
+          send: answerCard && !unattended ? sendAskOf((form) => askOnCard(u, form, new AbortController().signal), u.input) : null,
+          signal: cut ?? null,
         });
         if (!r.ok) throw new Error(r.error);
         out = r.text;

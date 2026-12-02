@@ -36,7 +36,7 @@ import { draftWhere, spaceFields } from "../../core/space.js";
 import { besideAction } from "../../core/beside.js";
 import { BESIDE_TEAM, BESIDE_TOOL } from "./beside-tool.js";
 import { FLOW_NAME, FLOW_TOOL } from "./flow-tool.js";
-import { THREAD, THREAD_TOOL } from "./thread-tool.js";
+import { THREAD, THREAD_TOOL, THREAD_TOOL_THERE } from "./thread-tool.js";
 import { CRAFT_NAME, CRAFT_TOOL } from "./craft-tool.js";
 import { COME_BACK, COME_BACK_TOOL } from "./come-back.js";
 import { SECRET, SECRET_TOOL } from "./secret-tool.js";
@@ -1244,8 +1244,8 @@ const LEAD_READS_OWN = leadToolsOf(null).readsOwn;
  * (agent/come-back.js), after them, and `runCheck`, run_check of a sub-agent that only reads and holds its task's check
  * (agent/run-check.js, x20), then the same own agent's secret (agent/secret-tool.js, t-secret-card), last. `places`: Builder and Reviewer where what they may do is set on them
  * (HarnessV4_ShippedAgents_Plan SA1) — the agent tool says each one's level as it stands. `machines`: this Filament
- * keeps a machine for its agents, and the loop's agent tool takes `machine` (`agentToolFor`), and so does
- * bash_background (`BASH_BACKGROUND_THERE`, c-tools) — each while it is on.
+ * keeps a machine for its agents, and the loop's agent tool takes `machine` (`agentToolFor`), and so do
+ * bash_background (`BASH_BACKGROUND_THERE`, c-tools) and thread (`THREAD_TOOL_THERE`, rt2a) — each while it is on.
  * @param {string} kind @param {readonly any[]} own @param {any} tasks
  * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, askLead?: boolean, asks?: readonly Askable[], places?: readonly Askable[], browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
  */
@@ -1263,11 +1263,12 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
   const runCheckOn = runCheck && !off.has(RUN_CHECK);
   const machinesOn = machines && !off.has(AGENT_TOOL.name);
   const commandsThere = machines && !off.has(BASH_BACKGROUND_THERE.name);
-  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${askLead ? "l" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
+  const threadsThere = machines && !off.has(THREAD);
+  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${askLead ? "l" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}${threadsThere ? "t" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
   let set = SETS.get(key);
   if (!set) {
     const named = asks.length || places.length || machinesOn ? own.map((t) => (t === AGENT_TOOL ? agentToolFor(asks, places, machinesOn) : ROSTER_OF.has(t) ? teamAgentToolFor(asks, ROSTER_OF.get(t)) : t)) : own;
-    const mine = commandsThere ? named.map((t) => (t.name === BASH_BACKGROUND_THERE.name ? BASH_BACKGROUND_THERE : t)) : named;
+    const mine = commandsThere || threadsThere ? named.map((t) => (commandsThere && t.name === BASH_BACKGROUND_THERE.name ? BASH_BACKGROUND_THERE : threadsThere && t === THREAD_TOOL ? THREAD_TOOL_THERE : t)) : named;
     set = Object.freeze(
       [
         ...(graph ? mine.flatMap((t) => (t === PLAN_TOOL ? [t, tasks] : [t])) : mine),

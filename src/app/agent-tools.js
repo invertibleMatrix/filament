@@ -34,7 +34,7 @@ import { SHOW_VISUAL_TOOL, VISUALS_OFF, VISUAL_GUIDE_TOOL, showVisual, visualEve
 import { ARTIFACTS_OFF, ARTIFACT_TOOL, artifactCall, pinnedFor } from "./agent/artifacts.js";
 import { SPACE_TOOL, spaceOffFor, spaceProjectOf, spaceRun } from "./agent/space.js";
 import { BESIDE_OFF, BESIDE_TEAMS_OFF, BESIDE_TOOL, besideAtOf, besideCall } from "./agent/beside-tool.js";
-import { THREAD_OFF, THREAD_TOOL, threadAtOf, threadCall, threadCtxOf } from "./agent/thread-tool.js";
+import { THREAD_OFF, THREAD_TOOL, THREAD_TOOL_THERE, threadAtOf, threadCall, threadCtxOf } from "./agent/thread-tool.js";
 import { FLOW_OFF, FLOW_TOOL, flowAtOf, flowCall } from "./agent/flow-tool.js";
 import { BROWSER, BROWSER_READ_ONLY, BROWSER_TOOL, actingSite } from "./agent/browser-tool.js";
 import { BACKGROUND_COMMAND_MACHINE_TOOL, BACKGROUND_COMMAND_TOOL } from "./agent/commands.js";
@@ -119,6 +119,8 @@ const SPACE_DEF = defOf(SPACE_TOOL);
 const BESIDE_DEF = defOf(BESIDE_TOOL);
 /** The thread tool, as the loop's is (app/agent/thread-tool.js). */
 const THREAD_DEF = defOf(THREAD_TOOL);
+/** The same with machine, where a plain chat's agent tool takes machine (rt2a). */
+const THREAD_MACHINE_DEF = defOf(THREAD_TOOL_THERE);
 /** The flow tool, as the loop's is: it serves the turn a /flow message opens, whose line names it. */
 const FLOW_DEF = defOf(FLOW_TOOL);
 /** The browser, as the loop's is (AT-D7). */
@@ -332,8 +334,8 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
   };
   /**
    * Whether a call's agent is offered `machine`: a plain chat's, given the agent tool, where this Filament keeps a
-   * machine for its agents — its agent tool and its background_command take it (s-tools, c-tools) — and never another
-   * machine's agents' chat. The store is read at each ask: once for a list. @param {AgentToolCtx} ctx
+   * machine for its agents — its agent tool, its background_command and its thread take it (s-tools, c-tools, rt2a) —
+   * and never another machine's agents' chat. The store is read at each ask: once for a list. @param {AgentToolCtx} ctx
    */
   const machinesFor = (ctx) => !!ctx.launch && !ctx.team && !!ctx.chain && !agentsChat(ctx.chain) && keepsAgentsMachine(machines);
   /**
@@ -443,7 +445,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         ...(ctx.artifacts && artifacts ? [ARTIFACT_DEF] : []),
         ...(spaceAt(ctx)?.on?.() ? [SPACE_DEF] : []),
         ...(besideAt(ctx)?.on?.() ? [BESIDE_DEF] : []),
-        ...(threadAt(ctx)?.on?.() ? [THREAD_DEF] : []),
+        ...(threadAt(ctx)?.on?.() ? [kept ? THREAD_MACHINE_DEF : THREAD_DEF] : []),
         ...(flowAt(ctx)?.on?.() ? [FLOW_DEF] : []),
         ...(ctx.browser && ctx.chain && browsers() ? [BROWSER_DEF] : []),
         ...(craftAtOf(craft, ctx.chain) ? [CRAFT_DEF] : []),

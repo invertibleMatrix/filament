@@ -16,7 +16,8 @@ import { createThreads } from "../src/app/threads.js";
 import { ownWorktree, takeBack } from "../src/adapters/git/places.js";
 import { until } from "./helpers/wait.js";
 import { LETTER_CHARS, createLetters } from "../src/app/letters.js";
-import { THREAD_SWITCHED_OFF, THREAD_TOOL, folderAskOf, folderVerdict, threadAskWords, threadAtOf, threadCall, threadCtxOf } from "../src/app/agent/thread-tool.js";
+import { THREAD_SWITCHED_OFF, THREAD_TOOL, THREAD_TOOL_THERE, folderAskOf, folderVerdict, threadAskWords, threadAtOf, threadCall, threadCtxOf } from "../src/app/agent/thread-tool.js";
+import { SEND_COPY } from "../src/app/agent/remote-agents.js";
 import { BRIEF_END, BRIEF_HEAD, THREAD_LIMITS, threadBranch } from "../src/core/threads.js";
 import { agentModeOf } from "../src/app/engine.js";
 import { normalizeConfig } from "../src/services/config/store.js";
@@ -87,10 +88,10 @@ function archiveOn(starter) {
  * `effective`: its settings; `archive`: one kept from an earlier runner, as a restart finds it.
  * `modeOf`: the mode a turn on a model sets its coding agent to (engine.js `agentModeOf`). `cwd`: the starter's folder;
  * `places`: what makes a thread's own worktree, as the server wires it; `hold`: the start's wait never ends, as a stop
- * cuts a call before it answered.
+ * cuts a call before it answered. `remote`: what starts a thread on another machine (app/remote-threads.js).
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
  *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
- *   cwd?: string, places?: any, hold?: boolean }} [o]
+ *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any> } }} [o]
  */
 function rig(o = {}) {
   /** @type {any[]} */
@@ -160,6 +161,7 @@ function rig(o = {}) {
     folderOk: (f) => (existsSync(f) ? { ok: true, why: null } : { ok: false, why: f.startsWith(root) ? "missing" : "outside" }),
     ...(o.modeOf ? { modeOf: o.modeOf } : {}),
     ...(o.places ? { places: o.places } : {}),
+    ...(o.remote ? { remote: o.remote } : {}),
     wait: o.hold ? () => new Promise(() => {}) : () => Promise.resolve(),
   });
   /** @type {any[]} */
@@ -669,6 +671,91 @@ describe("the thread tool", () => {
     assert.deepEqual(no, { ok: false, error: "Not started: say what the thread is to do: its brief is its first message." });
     const shut = await threadCall({ brief: "x", folder: join(root, "shut-app") }, /** @type {any} */ (at), { folder: async () => Promise.reject(new Error("read-only mode refused it")) });
     assert.match(String(!shut.ok && shut.error), /^Not started: the thread did not start in .*shut-app: read-only mode refused it\.$/);
+  });
+
+  // (fails before: yes — the remote threads plan's rt2a: a start took no machine, and ran here in this chat's folder)
+  test("a start that names a machine goes to its runner once this machine's checks passed: its slot taken, no folder asked, the chat's models, mode and settings handed on; refused with no runner, with a provider, from another machine's agents' chat", async () => {
+    /** @type {any[]} */
+    const got = [];
+    const started = { id: "st1", title: "Hello", model: "m-1", effort: null, folder: "/c/widgets", branch: null, shares: null, made: false, asked: true, notify: false, machine: { name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } } };
+    const r = rig({ remote: { start: async (o) => (got.push(o), started) } });
+    assert.equal(r.threads.asks("s1", { brief: "x", machine: "Box", folder: elsewhere }), null, "a folder there is that machine's to judge");
+    const ctx = { mode: () => "edit" };
+    assert.equal(await r.threads.start("s1", { title: "Hello", brief: "Say hello.", machine: " Box ", folder: "/w", effort: "high" }, ctx), started);
+    const [o] = got;
+    assert.deepEqual(
+      { ...o, ctx: null, effective: null },
+      { starter: { id: "s1", title: "Worker" }, brief: "Say hello.", title: "Hello", machine: "Box", model: null, models: ["claude-code/sonnet", "sonnet"], effort: "high", folder: "/w", cwd: here, notify: false, mode: "edit", effective: null, ctx: null },
+    );
+    assert.equal(o.ctx, ctx, "what the turn gives a start: its card and its stop");
+    assert.deepEqual(o.effective.privacy, { bashDeny: ["rm -rf"] }, "the chat's settings, which its runner narrows the thread by");
+    assert.deepEqual([r.made, r.posted, r.starts()], [[], [], 1], "nothing made or posted here; its slot taken");
+    // No turn's mode: the chat's own; a model named goes as named, that machine's to answer.
+    await r.threads.start("s1", { brief: "Say hello.", machine: "Box", model: "m-1" });
+    assert.deepEqual([got[1].mode, got[1].model, got[1].title], ["read-only", "m-1", "Say hello."]);
+    // Refused by its runner: its slot given back.
+    const failing = rig({ remote: { start: async () => Promise.reject(Object.assign(new Error("m-9 does not answer on Box"), { status: 400 })) } });
+    await assert.rejects(failing.threads.start("s1", { brief: "x", machine: "Box" }), /m-9 does not answer on Box/);
+    assert.equal(failing.starts(), 0);
+    await assert.rejects(rig().threads.start("s1", { brief: "x", machine: "Box" }), /this Filament starts no thread on another machine/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", machine: "Box", model: "m-1", provider: "m" }), /provider names who serves a model on this machine: a thread on Box runs on a model named alone/);
+    const theirs = rig({ starter: { id: "s1", kind: "interactive", title: "Worker", device: "d1" }, remote: { start: async () => started } });
+    await assert.rejects(theirs.threads.start("s1", { brief: "x", machine: "Box" }), /a chat of another machine's agents starts no thread on this machine/);
+    assert.equal(await theirs.threads.refusal("s1", { brief: "x", machine: "Box" }), "a chat of another machine's agents starts no thread on this machine");
+  });
+
+  // (fails before: yes — rt2a: the answer had no words for a thread on another machine)
+  test("the call's answer for a thread on another machine names that machine, the mode it runs in there and why, its folder there, and what of this chat's settings stays here", async () => {
+    /** @param {any} machine @param {Record<string, unknown>} [more] */
+    const answer = async (machine, more = {}) => {
+      const r = await threadCall({ title: "Hello", brief: "Say hello.", machine: "Box" }, {
+        chain: "s1",
+        start: async (input) => {
+          assert.equal(input.machine, "Box");
+          return /** @type {any} */ ({ id: "st1", title: "Hello", model: "m-1", effort: null, folder: "/c/widgets", branch: null, shares: null, made: false, asked: false, notify: false, machine, ...more });
+        },
+      });
+      assert.equal(r.ok, true);
+      return r.ok ? r.text : "";
+    };
+    assert.equal(
+      await answer({ name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } }, { asked: true }),
+      `Started the thread "Hello" (st1) on m-1 on Box, in edit mode there, in a copy of this chat's folder there (/c/widgets), which the person allowed: it reads your brief now. Write it with Filament's envelope tool, to: "st1". Nothing comes back by itself: it writes you when its brief says to. Go on with your work.`,
+    );
+    assert.match(
+      await answer({ name: "Box", chat: "c9", mode: "edit", sent: "auto", copy: false, stays: { allows: 2, folders: 1 } }),
+      /on m-1 on Box, in edit mode there \(it lets this Filament's agents run no further than that, where this chat runs in auto\), in \/c\/widgets there; this chat's 2 allow rules and 1 added folder stay here, as that machine judges its own: it reads your brief now\./,
+    );
+    assert.match(await answer({ name: "Box", chat: "c9", mode: null, sent: null, copy: false, stays: { allows: 1, folders: 0 } }), /on m-1 on Box, in the mode that machine sets its chats, in \/c\/widgets there; this chat's 1 allow rule stays here/);
+  });
+
+  // (fails before: yes — rt2a: nothing asked the person before a thread's copy went to another machine)
+  test("a coding agent's turn asks for a project's first copy to another machine on its card, in the thread's words: its Allow alone sends it", async () => {
+    /** @type {any[]} */
+    const forms = [];
+    /** A turn whose card the person answers so. @param {any} answer */
+    const turnWith = (answer) => /** @type {any} */ ({ askPerson: async (/** @type {any} */ form) => (forms.push(form), answer) });
+    const o = { machine: "Box", project: "widgets", files: 12, bytes: 3 * 1024 * 1024, untracked: ["notes.md"], left: [{ path: ".env", why: "a secret's file" }] };
+    const yes = threadCtxOf(turnWith({ outcome: "answered", answers: { permission: { chosen: ["allow"] } } }), { title: "Hello" });
+    assert.equal(await yes.send?.(o), true);
+    assert.equal(forms[0].judged.tool, SEND_COPY);
+    assert.equal(
+      forms[0].title,
+      "Send a copy of widgets to Box for the thread “Hello” to work in? 12 files, 3.0 MB as a bundle. 1 of them is in no commit here: notes.md. What stays here: .env (a secret's file). Asked once for this project and machine: later starts send what changed. Answer /allow to send it, or say what to do instead.",
+    );
+    for (const answer of [{ outcome: "answered", answers: { permission: { chosen: ["deny"] } } }, { outcome: "answered", answers: { permission: { chosen: [], words: "not now" } } }, null])
+      assert.equal(await threadCtxOf(turnWith(answer), {}).send?.(o), false, JSON.stringify(answer));
+    assert.equal(threadCtxOf(/** @type {any} */ ({}), {}).send, null, "no turn to ask in, no card");
+  });
+
+  // (fails before: yes — rt2a: the tool took no machine)
+  test("where this Filament keeps a machine for its agents the tool takes machine, and a folder there, in words with no dash an agent reads as one", () => {
+    assert.equal(THREAD_TOOL_THERE.name, THREAD_TOOL.name);
+    assert.equal(/** @type {any} */ (THREAD_TOOL_THERE.input_schema.properties).machine?.type, "string");
+    assert.equal(/** @type {any} */ (THREAD_TOOL.input_schema.properties).machine, undefined, "the tool it always was elsewhere");
+    assert.match(THREAD_TOOL_THERE.input_schema.properties.folder.description, /With machine: a folder there, as that machine names it\.$/);
+    assert.ok(THREAD_TOOL_THERE.description.startsWith(THREAD_TOOL.description));
+    assert.doesNotMatch(THREAD_TOOL_THERE.description + JSON.stringify(THREAD_TOOL_THERE.input_schema), /—|--/);
   });
 });
 

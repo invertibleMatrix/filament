@@ -34,17 +34,22 @@ const tooDeep = (from) =>
   `a thread of a thread starts none of its own, as threads go ${THREAD_LIMITS.depth} levels deep: say in your reply which thread you would start and why, or ask your lead for it in a letter (Filament's envelope tool, to: "${from}")`;
 
 /**
- * What a start asks for: its title, model and who serves it, effort, folder, brief, and whether its first reply comes
- * back as a letter.
- * @typedef {{ title?: unknown, model?: unknown, provider?: unknown, effort?: unknown, folder?: unknown, brief?: unknown, notify?: unknown }} ThreadStart
+ * What a start asks for: its title, model and who serves it, effort, folder, brief, whether its first reply comes
+ * back as a letter, and the machine it runs on (`machine`: another machine kept for this Filament's agents, where its
+ * folder is a path there; none for this one).
+ * @typedef {{ title?: unknown, model?: unknown, provider?: unknown, effort?: unknown, folder?: unknown, brief?: unknown, notify?: unknown, machine?: unknown }} ThreadStart
  */
 /**
  * A thread started: its chat, title, the model it runs on, its folder, whether that folder became a project now
  * (`made`), and whether the person was asked for the folder and said yes (`asked`). `branch`: the branch of the worktree
  * of its own it works in, null for none. `shares`: why it works in its starter's own folder, on its files as they are —
  * "named" (the start named that folder), "reads" (it may only read), or why git could make it no worktree there —; null
- * where it does not.
- * @typedef {{ id: string, title: string, model: string, effort: string | null, folder: string, branch: string | null, shares: string | null, made: boolean, asked: boolean, notify: boolean }} ThreadStarted
+ * where it does not. `machine`: one started on another machine (app/remote-threads.js), `id` its stand-in here: that
+ * machine's name, its chat there, the mode it runs in there (`mode`, as that machine's grants let the lead's, `sent`;
+ * null where it says none), whether it works in a copy of the lead's folder sent there, and what of the lead's
+ * settings stays here (its allow rules and added folders); `asked` there is the person's yes for that copy.
+ * @typedef {{ id: string, title: string, model: string, effort: string | null, folder: string, branch: string | null, shares: string | null, made: boolean, asked: boolean, notify: boolean,
+ *   machine?: { name: string, chat: string, mode: string | null, sent: string | null, copy: boolean, stays: { allows: number, folders: number } } }} ThreadStarted
  */
 /**
  * A worktree made for a thread, as places.js `ownWorktree` makes one: what takes it back, and where the chat works in it.
@@ -62,8 +67,11 @@ const tooDeep = (from) =>
  * `admit`); a coding agent's call asks on its turn's card (agent/thread-tool.js `folderAskOf`). None where no turn runs.
  * `mode`: the permission mode that turn runs in now. A turn Filament holds to reading — a plan's, a watcher's wake —
  * runs so whatever its chat's own mode says, and a thread it starts reads only too: a chat of its own would else do
- * what the turn that started it may not.
- * @typedef {{ folder?: ((at: ThreadFolder) => Promise<{ asked: boolean }>) | null, mode?: (() => string | null) | null }} ThreadCtx
+ * what the turn that started it may not. `send`: the person's yes for a project's first copy to another machine, for a
+ * thread there, asked on the turn's card (agent/thread-tool.js `sendAskOf`): their Allow alone sends it. `signal`: the
+ * turn's stop, which stops a copy on its way.
+ * @typedef {{ folder?: ((at: ThreadFolder) => Promise<{ asked: boolean }>) | null, mode?: (() => string | null) | null,
+ *   send?: ((o: import("./agent/remote-agents.js").SendAsk) => Promise<boolean>) | null, signal?: AbortSignal | null }} ThreadCtx
  */
 
 /**
@@ -81,6 +89,7 @@ const tooDeep = (from) =>
  *   modeOf?: (model: string) => string | null,
  *   places?: { own: (cwd: string, name: string) => Promise<({ ok: true } & ThreadTree) | { ok: false, outside: string } | { ok: false, error: string, cannot?: "roots" | "lacks" }>, takeBack: (made: { main: string, folder: string, branch: string }) => Promise<string | null>,
  *     template?: (chatId: string, made: ThreadTree) => unknown, untemplate?: (chatId: string, why: string) => unknown },
+ *   remote?: { start: (o: import("./remote-threads.js").RemoteStart) => Promise<ThreadStarted> } | null,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
  * }} deps
@@ -90,7 +99,8 @@ const tooDeep = (from) =>
  *   `agentModeOf`), null for none. `places`: a thread's own worktree made (`own`, as a team's flow box's: under the
  *   folders Filament may work in; `outside` where its folder is in no repository, or one with no commit yet; `cannot`,
  *   a refusal no git puts right), taken back, its project's template copied in and that copy ended; none (a test's), a
- *   thread shares its starter's folder
+ *   thread shares its starter's folder. `remote`: a thread started on another machine (app/remote-threads.js), once
+ *   this machine's checks passed and its slot is taken; none, and a start that names a machine is refused
  */
 export function createThreads(deps) {
   const log = deps.log || (() => {});
@@ -444,6 +454,19 @@ export function createThreads(deps) {
     const provider = String(input.provider ?? "").trim();
     if (provider && !named) throw refused(400, "provider names who serves the thread's model: name the model too");
     if (namesMode(named)) throw refused(400, "name the model alone: a thread asks as its starter does, so its coding agent's mode is not named");
+    const wanted = input.effort == null || String(input.effort).trim() === "" ? null : String(input.effort).trim().toLowerCase();
+    if (wanted && !SUBAGENT_EFFORTS.includes(wanted)) throw refused(400, `effort is one of ${SUBAGENT_EFFORTS.join(", ")}`);
+    const title = String(input.title ?? "").replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title) || brief.split("\n")[0].replace(/\s+/g, " ").slice(0, THREAD_LIMITS.title);
+    // On another machine (app/remote-threads.js): its model, mode and folder are that machine's to say, read as it
+    // starts; nothing here is asked of this machine's models or folders.
+    const machine = String(input.machine ?? "").trim();
+    if (machine) {
+      if (!deps.remote) throw refused(400, "this Filament starts no thread on another machine");
+      if (provider) throw refused(400, `provider names who serves a model on this machine: a thread on ${machine} runs on a model named alone, as list_models with machine lists that machine's`);
+      const models = [...new Set([info.full, info.model].filter(Boolean).map(String))];
+      const there = { machine, model: named || null, models, effort: wanted && wanted !== "model" ? wanted : null, folder: String(input.folder ?? "").trim(), cwd: String(info.cwd || "") };
+      return { there, starter, brief, title, stands, lead: null, place: null };
+    }
     let model = String(info.full || info.model || "");
     if (named) {
       const c = (await deps.registry()?.modelChoice?.(named, provider || null)) || { model: null, why: "Filament cannot read its models now" };
@@ -454,12 +477,9 @@ export function createThreads(deps) {
       if (routed) throw refused(400, `${named} sets its coding agent's mode (${routed}) by its route, and a thread asks as its starter does: name another model, or leave it out for this chat's`);
     }
     if (!model) throw refused(400, "this chat has no model to start a thread on: name one");
-    const wanted = input.effort == null || String(input.effort).trim() === "" ? null : String(input.effort).trim().toLowerCase();
-    if (wanted && !SUBAGENT_EFFORTS.includes(wanted)) throw refused(400, `effort is one of ${SUBAGENT_EFFORTS.join(", ")}`);
     const lead = wanted && wanted !== "model" ? deps.chatEffortOf(model, wanted, true) : { name: model, effort: null };
     const place = placeOf(info, input);
-    const title = String(input.title ?? "").replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title) || brief.split("\n")[0].replace(/\s+/g, " ").slice(0, THREAD_LIMITS.title);
-    return { starter, brief, lead, place, title, stands };
+    return { there: null, starter, brief, lead, place, title, stands };
   };
 
   return {
@@ -471,6 +491,8 @@ export function createThreads(deps) {
      * @param {string} starterId @param {ThreadStart} input @returns {ThreadFolder | null}
      */
     asks(starterId, input) {
+      // A folder on another machine is that machine's to judge (its fence); a copy sent there is asked as it goes.
+      if (String(input?.machine ?? "").trim()) return null;
       try {
         return askedFor(placeOf(deps.sessions.launchInfo(String(starterId || "")) || {}, input || {}));
       } catch {
@@ -542,13 +564,24 @@ export function createThreads(deps) {
      * @returns {Promise<ThreadStarted>}
      */
     async start(starterId, input, ctx = {}) {
-      const { starter, brief, lead, place, title, stands } = await checked(starterId, input || {});
-      const { folder, there } = place;
+      const c = await checked(starterId, input || {});
+      const { starter, brief, title, stands } = c;
       // Its slot among the starts the person's last message allows, on the chat it rests on, taken in one step with the
       // count before anyone is asked: starts that run side by side, from the lead and its threads alike, pass none over
       // the limit. Given back where this one is refused or fails.
       if (!deps.letters.threadStarted(stands.rests, THREAD_LIMITS.perMessage)) throw refused(429, stands.rests === starter.id ? PAST_LIMIT : PAST_LEAD_LIMIT);
       try {
+        if (c.there) {
+          // On another machine, in the lead's mode now (its turn's, held to reading where it is), kept to what the lead's
+          // settings narrow; its stand-in here is linked and counted as any thread.
+          const effective = deps.sessions.settingsOf(starter.id)?.effective || {};
+          const remote = /** @type {NonNullable<typeof deps.remote>} */ (deps.remote);
+          const t = await remote.start({ ...c.there, starter: { id: starter.id, title: String(starter.title || "") }, brief, title, notify: input?.notify === true, mode: ctx.mode?.() || effective.loop?.permissions || null, effective, ctx });
+          deps.started?.(starter.id, t.id);
+          return t;
+        }
+        const { lead, place } = c;
+        const { folder, there } = place;
         // Its folder: the starter's, unless it names one. One no project holds yet becomes one only on the person's
         // yes, Full access aside; another project's is asked for as a write there would be. One that is not there is
         // made then, where chats may work.

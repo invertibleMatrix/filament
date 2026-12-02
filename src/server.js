@@ -208,6 +208,7 @@ import { allowedFolderSoon } from "./http/admin/folder.js";
 import { fewAtOnce } from "./core/at-once.js";
 import { createTeamsBeside } from "./app/teams-beside.js";
 import { createThreads } from "./app/threads.js";
+import { createRemoteThreads } from "./app/remote-threads.js";
 import { createThreadArchive } from "./app/thread-archive.js";
 import { createLetters } from "./app/letters.js";
 import { createFlowRunner } from "./app/flow-runner.js";
@@ -3121,6 +3122,20 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
       untemplate: (chatId, why) => copies.stop(chatId, why),
     },
+    // A thread on another machine (app/remote-threads.js): a chat of that machine's agents there, its stand-in here. A
+    // project's first copy to a machine is asked once, whoever sends it: the sub-agents' record of those yeses is its own.
+    remote: createRemoteThreads({
+      remote: createRemoteAgents({ machines }),
+      sent: subagents.sends,
+      sessions,
+      archive: () => {
+        if (!memory.archive) throw new Error(`no archive: threads need it. ${memory.archiveWhy()}`);
+        return memory.archive;
+      },
+      letters,
+      remove: (chainId) => memory.deleteSession(chainId),
+      log,
+    }),
     log,
   });
   // A thread archived with its lead or alone, brought back, or detached (app/thread-archive.js; the owner's design of

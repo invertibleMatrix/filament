@@ -135,6 +135,36 @@ export function clientAt(url, state, fetchImpl = fetch, signal, { headers: given
     /** @param {string} path */
     del: (path) => call("DELETE", path),
     /**
+     * A call whose answer streams, answered at its head: whether that Filament took it, its body let go unread. For a
+     * turn of a chat there, which goes on there whoever reads it (a chat's turn is the server's, not its request's). A
+     * refusal is a CliError in the server's words, its HTTP status as `status`, as `call`'s; a redirect is never followed.
+     * @param {string} path @param {any} body @param {{ timeoutMs?: number, signal?: AbortSignal }} [o]
+     * @returns {Promise<{ status: number, headers: Headers }>}
+     */
+    async begin(path, body, { timeoutMs = 120_000, signal: own } = {}) {
+      const r = await fetchImpl(`${url}/api${path}`, {
+        method: "POST",
+        headers: { "x-filament-ui": "1", ...always(), "content-type": "application/json" },
+        body: JSON.stringify(body),
+        redirect: "manual",
+        signal: ending(timeoutMs, own),
+      });
+      if (redirected(r)) throw redirectRefusal(r, who);
+      if (!r.ok) {
+        const text = await bodyText(r, ANSWER_MAX, who, `POST ${path}`);
+        /** @type {any} */
+        let j = null;
+        try {
+          j = text ? JSON.parse(text) : null;
+        } catch {
+          j = { text };
+        }
+        throw Object.assign(new CliError(refusalWords(j, r.status), busyOf(j, r.status) ? EXIT.busy : EXIT.failed, j), { status: r.status });
+      }
+      void r.body?.cancel().catch(() => {});
+      return { status: r.status, headers: r.headers };
+    },
+    /**
      * A streamed call: each server-sent event's JSON, as it comes, to `onEvent`; the stream's end resolves. `idleMs`:
      * nothing at all for that long — no event, no ping — ends it with an `idle` error, where a network that drops its
      * packets without a word would hold it open for good (a Filament's streams ping every 15 s of silence). An event past
