@@ -82,6 +82,30 @@ describe("the line of a repository's worktree records", () => {
     assert.notEqual(await commonOf(plain), key);
   });
 
+  // (fails before: yes — a folder inside a repository's was keyed as itself, so a chat working in a subfolder read the
+  // records in a line apart from the remove and the drop its repository's folder ran)
+  test("a subfolder of the main folder or of a worktree is in its repository's line, as git finds the repository from it", async () => {
+    const { root, repo } = repoIn();
+    const wt = join(root, "wt");
+    run(repo, ["worktree", "add", "-q", "--detach", wt, "HEAD"]);
+    for (const sub of [join(repo, "src", "deep"), join(wt, "src")]) mkdirSync(sub, { recursive: true });
+    const key = await commonOf(repo);
+    assert.equal(await commonOf(join(repo, "src", "deep")), key);
+    assert.equal(await commonOf(join(wt, "src")), key);
+    assert.equal(await commonOf(join(repo, ".git", "refs")), key, "a folder inside the git folder too");
+    /** @type {string[]} */
+    const seen = [];
+    const d = gate();
+    const del = worktreeRecords(repo, { alone: true }, async () => (seen.push("delete"), await d.promise));
+    await until(() => seen.length === 1, "the deletion to run");
+    const read = worktreeRecords(join(wt, "src"), { alone: false }, async () => void seen.push("read"));
+    await none();
+    assert.deepEqual(seen, ["delete"], "a read from a worktree's subfolder waits for its repository's deletion");
+    d.open();
+    await Promise.all([del, read]);
+    assert.deepEqual(seen, ["delete", "read"]);
+  });
+
   test("a deletion runs alone: after the reads that joined before it, before those that joined after it; reads run together", async () => {
     const { root, repo } = repoIn();
     const wt = join(root, "wt");

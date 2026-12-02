@@ -105,7 +105,7 @@ export async function listWorktrees(folder) {
   if (dir.error) return none(dir.error);
   if (dir.code !== 0 || !dir.out) return none(gitAbove(folder) ? refusedWords(dir) : "not in a git repository");
   const common = dir.out.split(/\r?\n/)[0];
-  const list = await worktreeRecords(folder, { alone: false }, () => git(["worktree", "list", "--porcelain", "-z"], { cwd: folder }));
+  const list = await worktreeRecords(common, { alone: false }, () => git(["worktree", "list", "--porcelain", "-z"], { cwd: folder }));
   if (list.code !== 0) return none(firstLine(list.err || list.error || `git worktree list exited ${list.code}`));
   return { ok: true, common, all: parseWorktrees(list.out), error: null };
 }

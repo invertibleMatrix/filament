@@ -16,14 +16,15 @@ import { basename, dirname, join, resolve } from "node:path";
 import { normalizeCwd } from "../../core/project-id.js";
 
 /**
- * The git folder a repository's folders share, read from the disk as git reads it, as a key: `<folder>/.git` where it
- * is a folder; where it is a worktree's file, the record its `gitdir:` names and that record's `commondir`; a git
- * folder itself (bare, or one named, or a worktree's record) as it names its own. A record whose `commondir` cannot be
- * read is keyed by where git keeps every record, `<common>/worktrees/<name>`. A folder in none, or one that cannot be
- * read, is its own key. Each as the filesystem resolves it, so a name reached through a junction or a link keys the
- * folder it reaches; as named where it does not resolve. Read off the server's thread: a folder on a share that does not
- * answer holds no request.
- * @param {string} at  a folder of the repository's: its main folder, a worktree's, or a git folder
+ * The git folder a repository's folders share, read from the disk as git finds it from a folder, as a key: a git
+ * folder itself (bare, or one named, or a worktree's record) as it names its own; else the nearest `.git` at or above
+ * the folder — `<folder>/.git` where it is a folder; where it is a worktree's file, the record its `gitdir:` names and
+ * that record's `commondir` —, so a folder inside a repository's (a chat's subfolder) keys its repository. A record
+ * whose `commondir` cannot be read is keyed by where git keeps every record, `<common>/worktrees/<name>`. A folder in
+ * none, one whose `.git` file names no git folder, or one that cannot be read, is its own key. Each as the filesystem
+ * resolves it, so a name reached through a junction or a link keys the folder it reaches; as named where it does not
+ * resolve. Read off the server's thread: a folder on a share that does not answer holds no request.
+ * @param {string} at  a folder of the repository's: its main folder, a worktree's, one inside either, or a git folder
  * @returns {Promise<string>}
  */
 export async function commonOf(at) {
@@ -35,15 +36,20 @@ export async function commonOf(at) {
       ),
     );
   try {
-    const dot = join(at, ".git");
-    const st = await stat(dot).catch(() => null);
+    const from = resolve(at);
     /** @type {string | null} */
-    let gitDir = st?.isDirectory() ? dot : null;
-    if (st?.isFile()) {
-      const named = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dot, "utf8"))?.[1];
-      if (named) gitDir = resolve(at, named);
+    let gitDir = null;
+    for (let dir = from; ; dir = dirname(dir)) {
+      const dot = join(dir, ".git");
+      const st = await stat(dot).catch(() => null);
+      if (st?.isDirectory()) gitDir = dot;
+      else if (st?.isFile()) {
+        const named = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dot, "utf8"))?.[1];
+        if (!named) return key(dir);
+        gitDir = resolve(dir, named);
+      } else if (dir === from && (await stat(join(dir, "HEAD")).then((s) => s.isFile(), () => false))) gitDir = dir;
+      if (gitDir || dirname(dir) === dir) break;
     }
-    if (!gitDir && (await stat(join(at, "HEAD")).then((s) => s.isFile(), () => false))) gitDir = at;
     if (!gitDir) return key(at);
     const dir = gitDir;
     return key(
