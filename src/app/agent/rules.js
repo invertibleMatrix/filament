@@ -18,10 +18,11 @@
 // keyword, a substitution or a process substitution runs, and the line a shell is handed as a string
 // (`plainSpellings`: `cu'rl' x`, `/usr/bin/curl x`, `sudo -u root timeout 5 curl x`, `( curl x )`,
 // `if curl x; then ls; fi`, `echo $(curl x)`, `sh -c 'curl x'` and `start curl x` are all `curl x`); an allow covers
-// the call only when it covers every segment as written, and never a
-// segment that redirects or substitutes (`>`, `<`, backticks, `$(`), whose effect is more than its words say — those
-// fall to the gate. A `cd` into the folder the command already runs in takes it nowhere, so no allow need cover it
-// (HarnessV3-TaskGraph G2-14). `privacy.bashDeny` is the same thing said shorter: deny globs on bash, judged ahead of
+// the call only when it covers every segment as written, and never a segment its shell reads more into than its words
+// say (`uncoverable`): a redirection or a substitution in every shell (`>`, `<`, backticks, `$(`), PowerShell's
+// parentheses, braces and `--%`, cmd's `%NAME%` and `!NAME!` — those fall to the gate. A `cd` into the folder the
+// command already runs in takes it nowhere, so no allow need cover it (HarnessV3-TaskGraph G2-14).
+// `privacy.bashDeny` is the same thing said shorter: deny globs on bash, judged ahead of
 // the rules. A rule on bash speaks for bash_background and powershell too: a command is a command in every spelling, as
 // the gate already judges it, and a second shell must not be a way around a deny (HarnessV3-Tools TL-D5). A PowerShell
 // script is cut at the same marks — its `;`, `|`, newlines and pwsh's `&&`/`||`; a lone `&` is its call operator, and
@@ -52,12 +53,54 @@ import { isList, listOf } from "../../core/lists.js";
  */
 
 const SEGMENT = /\s*(?:&&|\|\||;|\||(?<![<>])&|[\r\n]+)\s*/;
-// A segment no allow rule covers — nor a brief's grant (HarnessV3-TaskGraph-v2 TG2-D44): redirection and substitution
-// put more in a command than its words say.
+// A segment no allow rule covers in any shell — nor a brief's grant (HarnessV3-TaskGraph-v2 TG2-D44), nor a command a
+// chat keeps: a redirection, and bash's substitution, which a part's program may hand on to a POSIX shell of its own
+// (npm's scripts) whatever shell runs the part; in PowerShell a backtick is the escape that writes any character, a
+// mark the cuts never see among them (its `u{26} writes a &).
 export const UNCOVERABLE = /[<>`]|\$\(/;
 export const UNCOVERABLE_WHY = "redirection and substitution are never covered by an allow rule";
 /** Why no allow rule covers a command in a shell that may be any (CommandPlace's `shell` null). */
 export const ANY_SHELL_WHY = "it runs in a shell that may be any — PowerShell among them, which runs what parentheses hold inside a command's words — and no allow rule covers a command there";
+
+/**
+ * A shell's grammar, as the rules read a command in it: a POSIX shell's (bash, Git Bash, sh), cmd.exe's, PowerShell's.
+ * @typedef {"posix" | "cmd" | "powershell"} Grammar
+ */
+/**
+ * What else puts more in a segment than its words say, shell by shell, beside `UNCOVERABLE`: a segment holding it is
+ * covered by no allow rule, grant or kept command there. Every shell's cuts are made first (`SEGMENT`), so each part is
+ * judged alone, and its head is the rule's to match: a group, a keyword, `&`'s call and `.`'s dot-source stand there.
+ * PowerShell runs what parentheses hold among a command's words — `( … )`, `@( … )`, `$( … )`, a method's call — and
+ * a script block or a hashtable's value where a cmdlet calls it (`{ … }`, `@{ … }`), and hands what follows `--%` on
+ * unread, its `%NAME%`s filled in. cmd.exe fills in `%NAME%` before it reads the line, so a value brings marks of its
+ * own, and `!NAME!` as it runs (delayed expansion); its `^` only takes a mark's meaning away, and every mark is cut or
+ * refused escaped or not. A POSIX shell has none of its own beyond `UNCOVERABLE`.
+ * @type {Readonly<Record<Grammar, { mark: RegExp, why: string } | null>>}
+ */
+const MORE_THAN_WORDS = Object.freeze({
+  posix: null,
+  powershell: { mark: /[(){}]|--%/, why: "PowerShell's parentheses, braces and --% are never covered by an allow rule: what they hold runs, or goes on unread" },
+  cmd: { mark: /%[^%\r\n]+%|![^!\r\n]+!/, why: "cmd.exe's %variables% and !variables! are never covered by an allow rule: each is filled in as the line runs" },
+});
+
+/**
+ * The grammar a command hand's command is read in: PowerShell's for the powershell hand, else its shell's (`at.shell`)
+ * — null where that may be any (a coding agent's) or is not known (no `at`).
+ * @param {string} name @param {CommandPlace | null | undefined} at @returns {Grammar | null}
+ */
+export const grammarOf = (name, at) => (name === "powershell" ? "powershell" : !at?.shell ? null : at.shell === "cmd" ? "cmd" : "posix");
+
+/**
+ * Why no allow rule, grant or kept command covers one segment of a command in its shell's grammar — every shell's marks
+ * where the grammar is null — or null where one may. The one rule of what an allow covers: the rules', a brief's grants'
+ * (grants.js `grantFor`), a chat's kept commands' (chat-always.js) and a learned yes's (tools.js `gate`).
+ * @param {string} segment @param {Grammar | null} grammar @returns {string | null}
+ */
+export function uncoverable(segment, grammar) {
+  if (UNCOVERABLE.test(segment)) return UNCOVERABLE_WHY;
+  for (const [g, more] of Object.entries(MORE_THAN_WORDS)) if (more && (grammar === null || grammar === g) && more.mark.test(segment)) return more.why;
+  return null;
+}
 
 /** A command's segments, as the rules judge them: cut at each `&&`, `||`, `;`, `|`, lone `&` and line break. @param {string} command */
 export const commandSegments = (command) =>
@@ -624,7 +667,8 @@ export function covers(rule, subject) {
  * shell that may be any (`at.shell` null, a coding agent's) is PowerShell's too: a `powershell` rule speaks for it, a
  * deny, an ask or a review reads it as PowerShell reads it too, and no allow covers it (`ANY_SHELL_WHY`).
  * @param {readonly Rule[]} rules @param {string} name @param {any} input
- * @param {CommandPlace | null} [at]  where a command starts; without it, an allow must cover every segment
+ * @param {CommandPlace | null} [at]  where a command starts; without it, an allow must cover every segment, and covers
+ *   none that any shell reads more into than its words say (`uncoverable`)
  * @param {string | null} [called]  an MCP tool's name as a Space calls it (`namesTool`)
  * @returns {RuleHit | null}
  */
@@ -661,9 +705,10 @@ export function ruleFor(rules, name, input, at = null, called = null) {
   /** The first rule of a list in order that speaks for a subject; allow rules only where `allowMay`. @param {typeof live} list */
   const first = (list, /** @type {string} */ subject, /** @type {boolean} */ allowMay) =>
     list.find(({ rule }) => (allowMay || rule.verdict !== "allow") && speaks(rule, subject)) || null;
+  const grammar = grammarOf(name, at);
   const judged = segments.map((subject) => {
-    const allowMay = !isCommandHand(name) || (!any && !UNCOVERABLE.test(subject));
-    return { subject, allowMay, hit: first(own, subject, allowMay), lead: first(leads, subject, false) };
+    const why = !isCommandHand(name) ? null : any ? ANY_SHELL_WHY : uncoverable(subject, grammar);
+    return { subject, allowMay: !why, why, hit: first(own, subject, !why), lead: first(leads, subject, false) };
   });
   // The whole of a compound command is a subject for deny and ask (a pattern may span segments); an allow is per segment.
   const wholeHits = parts.length ? [first(own, whole, false), first(leads, whole, false)] : [];
@@ -696,7 +741,7 @@ export function ruleFor(rules, name, input, at = null, called = null) {
   const stopped = judged.find((j) => !j.allowMay && own.some(({ rule }) => rule.verdict === "allow" && covers(rule, j.subject)));
   if (stopped) {
     const a = /** @type {{ rule: Rule, index: number }} */ (own.find(({ rule }) => rule.verdict === "allow" && covers(rule, stopped.subject)));
-    return { verdict: "gate", rule: a.rule, index: a.index, subject: stopped.subject, why: any ? ANY_SHELL_WHY : UNCOVERABLE_WHY };
+    return { verdict: "gate", rule: a.rule, index: a.index, subject: stopped.subject, why: /** @type {string} */ (stopped.why) };
   }
   const partial = judged.find((j) => j.hit?.rule.verdict === "allow");
   const gap = going.find((j) => j.hit?.rule.verdict !== "allow");

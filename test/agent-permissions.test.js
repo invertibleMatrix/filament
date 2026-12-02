@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 import { permissionShape, RUNS_A_COMMAND } from "../src/services/memory/permissions.js";
 import { covers, WRAPPERS } from "../src/app/agent/rules.js";
+import { gate } from "../src/app/agent/tools.js";
 
 const text = (blocks) => (blocks || []).filter((b) => b?.type === "text").map((b) => b.text).join("");
 const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
@@ -139,6 +140,16 @@ test("every wrapper a deny or an ask reads past is a head with no shape", () => 
     assert.ok(RUNS_A_COMMAND.has(w), w);
     assert.equal(permissionShape("bash", { command: `${w} npm test` }), null, w);
   }
+});
+
+// (fails before: yes — a learned `npm test`, the shape of PowerShell's `npm test (calc)`, ran it unasked, and so calc;
+// cmd.exe's `npm test %X%` likewise)
+test("a learned yes lifts no command its shell reads more into than its words say, as no allow rule covers one", () => {
+  const learned = () => true;
+  assert.deepEqual(gate("edit", "powershell", { command: "npm test -- --grep x" }, learned), { verdict: "run", learned: true });
+  for (const command of ["npm test (calc)", "npm test @(calc)", "npm test {calc}", "npm test --% x"]) assert.equal(gate("edit", "powershell", { command }, learned).verdict, "ask", command);
+  assert.equal(gate("edit", "bash", { command: "npm test %X%" }, learned, undefined, null, "", null, "cmd").verdict, "ask", "cmd's variable");
+  assert.equal(gate("edit", "bash", { command: "npm test (calc)" }, learned, undefined, null, "", null, "any").verdict, "ask", "a shell that may be any");
 });
 
 describe("learned permissions in the agent loop", () => {

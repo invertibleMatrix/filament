@@ -114,6 +114,20 @@ describe("what a press keeps, and what a kept command covers (d-allow §2, §4)"
     assert.ok("why" in why && /redirect/.test(why.why), JSON.stringify(why));
   });
 
+  // (fails before: yes — a press kept PowerShell's `node build.js (calc)` and cmd's `node build.js %X%`, words its shell
+  // reads more into)
+  test("a press keeps no part its shell reads more into than its words say: PowerShell's parentheses and braces, cmd's %NAME%", async () => {
+    const { keepsOf } = await chatAlways();
+    /** @param {string} c @param {string} name @param {any} shell */
+    const why = (c, name, shell) => {
+      const k = keepsOf(c, name, { at: { root, shell }, readsOnly: () => null });
+      return "why" in k ? k.why : null;
+    };
+    for (const c of ["node build.js (calc)", "node build.js @(calc)", "node build.js {calc}"]) assert.match(String(why(c, "powershell", "git-bash")), /^its shell reads more into it than its words say/, c);
+    assert.match(String(why("node build.js %X%", "bash", "cmd")), /^its shell reads more into it than its words say/);
+    assert.equal(why("node build.js %X%", "bash", "git-bash"), null, "letters to a POSIX shell");
+  });
+
   // (fails before: yes — no such module)
   test("a kept command covers itself: with what only reads beside it, after a cd that stays put, in its folder and its hand's family alone", async () => {
     const { keptFor } = await chatAlways();

@@ -275,6 +275,41 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
     assert.equal(ruleFor(learned, "bash", { command: "npm test; npm test" })?.verdict, "allow", "each segment is the learned shape");
     assert.equal(ruleFor(/** @type {any} */ ([{ tool: "bash", pattern: "npm test*", verdict: "allow", learned: true }]), "bash", { command: "npm test" }), null, "an old glob-shaped mirror covers nothing");
   });
+  // (fails before: yes — under PowerShell `npm test (calc)`, `npm test @(calc)` and `npm test {calc}` were covered by
+  // bash(npm test*) allow and by a learned `npm test`, and ran calc unasked; under cmd.exe `npm%X%` by bash(npm*) allow)
+  test("an allow covers no segment its shell reads more into than its words say: PowerShell's parentheses, braces and --%, cmd's %NAME% and !NAME!, every shell's redirection and substitution; with no shell known, any of them", () => {
+    /** @type {import("../src/app/agent/rules.js").Rule[]} */
+    const glob = [{ tool: "bash", pattern: "npm*", verdict: "allow" }];
+    /** @type {import("../src/app/agent/rules.js").Rule[]} */
+    const learned = [{ tool: "bash", pattern: "npm test", verdict: "allow", learned: true }];
+    const at = (/** @type {any} */ shell) => ({ root: "C:\\w", shell });
+    /** @param {string} command @param {string} name @param {any} place @param {import("../src/app/agent/rules.js").Rule[]} [rules] */
+    const verdict = (command, name, place, rules = glob) => ruleFor(rules, name, { command }, place)?.verdict ?? null;
+    // PowerShell runs what parentheses hold among a command's words, a script block or a hashtable's value where a
+    // cmdlet calls it, and hands on unread what follows --%.
+    for (const c of ["npm test (calc)", "npm test @(calc)", "npm test {calc}", "npm test @{a=calc}", "npm test --% %X%", "npm test $ExecutionContext.InvokeCommand.InvokeScript('calc')"]) {
+      assert.equal(verdict(c, "powershell", at("git-bash")), "gate", c);
+      assert.equal(verdict(c, "powershell", at("git-bash"), learned), "gate", `learned: ${c}`);
+    }
+    assert.match(String(/** @type {any} */ (ruleFor(glob, "powershell", { command: "npm test (calc)" }, at("git-bash"))).why), /^PowerShell's parentheses, braces and --% are never covered by an allow rule/);
+    for (const c of ["npm test $(calc)", "npm test `u{26}calc", "npm test > out"]) assert.equal(verdict(c, "powershell", at("git-bash")), "gate", c);
+    // Its cuts: each part is a command an allow must cover alone, the called program the head of the part a lone & cuts.
+    for (const c of ["npm test; calc", "npm test | calc", "npm test && calc", "npm test & calc", "& calc", ". calc"]) assert.notEqual(verdict(c, "powershell", at("git-bash")), "allow", c);
+    assert.equal(verdict("& npm test", "powershell", at("git-bash")), "allow", "the call operator's program is the part's head");
+    // cmd.exe fills in %NAME% before it reads the line, and !NAME! as it runs; its ^ takes meaning away, and every mark is cut.
+    for (const c of ["npm test %X%", "npm%X%", "npm test !X!"]) {
+      assert.equal(verdict(c, "bash", at("cmd")), "gate", c);
+      assert.equal(verdict(c, "bash", at("git-bash")), "allow", `letters to a POSIX shell: ${c}`);
+    }
+    assert.match(String(/** @type {any} */ (ruleFor(glob, "bash", { command: "npm test %X%" }, at("cmd"))).why), /^cmd\.exe's %variables% and !variables! are never covered by an allow rule/);
+    for (const c of ["npm test & calc", "npm test && calc", "npm test || calc", "npm test | calc", "npm test ^& calc"]) assert.notEqual(verdict(c, "bash", at("cmd")), "allow", c);
+    // A POSIX shell reads PowerShell's marks as its own words: brace expansion, a glob.
+    assert.equal(verdict("npm test {a,b}", "bash", at("git-bash")), "allow");
+    // No shell known: any of their marks; a shell that may be any: none at all, as before.
+    for (const c of ["npm test (calc)", "npm test {calc}", "npm test --% x", "npm test %X%", "npm test !X!"]) assert.equal(verdict(c, "bash", null), "gate", `no shell known: ${c}`);
+    assert.equal(verdict("npm test", "bash", null), "allow");
+    assert.equal(verdict("npm test", "bash", at(null)), "gate", "a shell that may be any");
+  });
   // (fails before: no — permissionOf was split out of learnedRuleFor for the rules in force, HarnessV3-AtHome AH-D7;
   // the one-line form it replaces here is read nowhere since the rules editor went read-only)
   test("rulesFrom: privacy.bashDeny first as bash deny rules, then loop.rules as written; learnedRuleFor mirrors a permission shape, and permissionOf reads one — a file with no extension too", () => {

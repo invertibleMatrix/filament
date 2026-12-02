@@ -265,6 +265,15 @@ describe("the thread tool", () => {
     assert.deepEqual([plain.model, plain.effort, plain.title], ["claude-code/sonnet", null, "Own the API."], "this chat's model; its title the brief's first line");
   });
 
+  // (fails before: yes — the rules a lead on another machine keeps the starter to, marked `lead`, were copied into the
+  // thread's own layer, which holds no such mark)
+  test("a thread of a chat its lead on another machine keeps to rules takes the starter's own rules alone: the lead's keep it through the keeps it is made with", async () => {
+    const own = { tool: "bash", pattern: "rm *", verdict: "ask" };
+    const r = rig({ effective: { loop: { permissions: "edit", rules: [own, { tool: "bash", pattern: "git push*", verdict: "deny", lead: true }] } } });
+    await r.threads.start("s1", { brief: "Own the API." });
+    assert.deepEqual(r.made[0].settings.loop.rules, [own]);
+  });
+
   // (fails before: yes — the owner's of 12-02, "the thread tool should by default create a thread from same model and
   // provider and same effort level unless asked": a start that named no effort ran at the person's defaults', and a model
   // named alone at whichever of its providers came first)

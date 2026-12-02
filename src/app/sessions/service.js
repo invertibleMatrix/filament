@@ -74,7 +74,7 @@ import { agentOwnPlugins, ownPluginsOf, readsOwnPlugins, withoutPlugins } from "
 const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).map((/** @type {any} */ s) => String(s?.name));
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
-import { KNOBS, readsAlong, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionEngineOf, teamMembersOf, agentTeamsOf } from "../../services/session-settings.js";
+import { KNOBS, readsAlong, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionEngineOf, teamMembersOf, agentTeamsOf, unmarkedRules } from "../../services/session-settings.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
@@ -1792,7 +1792,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const list = Array.isArray(stored?.loop?.rules) ? stored.loop.rules : [];
       const leaves = (/** @type {any} */ r) => named(r) && (r.learned === true ? learned : hits.some((h) => h.from === at));
       if (!list.some(leaves)) continue;
-      const left = list.filter((/** @type {any} */ r) => !leaves(r));
+      // The rest as the layer is read (`unmarkedRules`): one written before a `lead` mark was refused stays, unmarked.
+      const left = unmarkedRules(list.filter((/** @type {any} */ r) => !leaves(r)));
       const change = left.length ? { patch: { loop: { rules: left } } } : { unset: ["loop.rules"] };
       const w = at === "session" ? memory.patchSessionSettings(chain.id, change, { via: "forget" }) : viaMemory(() => memory.patchProjectSettings(chain.project_id, change));
       if (w.errors.length) throw refusal(400, w.errors.join("; "), { errors: w.errors });

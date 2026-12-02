@@ -9,7 +9,8 @@
 // `npm testify`. A check's part of one word (`pytest`) covers only itself, and may_run takes no bare program name. A
 // command of parts (`&&`, `;`, `|`) is covered when each part is a grant's or only reads by the switch's reader
 // (`| tail -20`), and one at least is a grant's; a `cd` into the folder it already runs in counts for nothing (the
-// rules' `staysPut`), and so do `2>&1` and output thrown away. Any other redirect, or a substitution, is covered by no
+// rules' `staysPut`), and so do `2>&1` and output thrown away. Any other redirect, a substitution, or a part its shell
+// reads more into than its words (PowerShell's parentheses, cmd's `%NAME%`: the rules' `uncoverable`) is covered by no
 // grant, as by no allow rule. No grant covers an install — the worktree links the developer's installed packages, so an
 // install changes theirs — a step that cannot be undone (core/signs.js `oneWayOf`), or a command that reaches the
 // developer's folder. A grant turns the gate's own ask into a run and nothing more: a deny rule, an ask rule, read-only
@@ -18,7 +19,7 @@
 // beside a team's brief's. A chat's own always-allow (d-allow, chat-always.js) is read the same way, from exact entries
 // (`exact`): the command as written and no more words after it. The words the lead and the worker read of grants are
 // here. Pure.
-import { UNCOVERABLE, asksFirst, commandMarks, commandSegments, describeRule, ruleFor, staysPut } from "./rules.js";
+import { UNCOVERABLE, asksFirst, commandMarks, commandSegments, describeRule, grammarOf, ruleFor, staysPut, uncoverable } from "./rules.js";
 import { oneWayOf } from "../../core/signs.js";
 import { listed, sentence } from "../../core/text.js";
 import { listOf } from "../../core/lists.js";
@@ -354,7 +355,8 @@ const covers = (g, part) => {
 /**
  * The grants that cover a command a worker in its own worktree asks to run — each once, in the order its parts used
  * them — or null where its brief's do not: each part a grant's, one that only reads or a cd that stays put, one at
- * least a grant's, and none an install, a step that cannot be undone, a redirect or a substitution; nor the command
+ * least a grant's, and none an install, a step that cannot be undone, or a part its shell reads more into than its
+ * words — a redirect, a substitution, PowerShell's parentheses (the rules' `uncoverable`); nor the command
  * one of more than one line, nor one that reaches the developer's folder (`outside`, the fence's reading: by its path,
  * or climbing out of the worktree). What a chat keeps always allowed is read by it too, as exact entries (chat-always.js `keptFor`).
  * @param {Grants} grants @param {string} command @param {string} name  the hand: bash, bash_background or powershell
@@ -371,9 +373,10 @@ export function grantFor(grants, command, name, { at, readsOnly, outside }) {
   if (/[\r\n]/.test(String(command).trim())) return null;
   /** @type {string[]} */
   const used = [];
+  const grammar = grammarOf(name, at);
   for (const part of commandSegments(plain(command))) {
-    if (UNCOVERABLE.test(part)) return null;
     if (staysPut(part, name, at)) continue;
+    if (uncoverable(part, grammar)) return null;
     const g = list.find((x) => covers(x, part));
     if (g) {
       if (!used.includes(g.text)) used.push(g.text);

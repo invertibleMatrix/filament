@@ -251,6 +251,23 @@ test("a grant covers its command as written or followed by more words; parts eac
   assert.deepEqual(grantFor(grants, `Set-Location '${W}'; npm test 2>$null`, "powershell", { ...place, readsOnly: () => ({ ok: false, why: "" }) }), ["npm test"]);
 });
 
+// (fails before: yes — a may_run `npm test` covered PowerShell's `npm test (calc)`, `npm test @(calc)` and
+// `npm test {calc}` as its words followed by more, and ran calc unasked; cmd.exe's `npm test %X%` likewise)
+test("a grant covers no part its shell reads more into than its words say: PowerShell's parentheses, braces and --%, cmd's %NAME% and !NAME!; with no shell known, any of them", () => {
+  const grants = { check: [], mayRun: ["npm test"] };
+  const place = (/** @type {any} */ shell, root = "C:\\w") => ({ at: { root, shell }, readsOnly: () => null, outside: () => false });
+  for (const c of ["npm test (calc)", "npm test @(calc)", "npm test {calc}", "npm test @{a=calc}", "npm test --% x", "npm test $x.Invoke()"])
+    assert.equal(grantFor(grants, c, "powershell", place("git-bash")), null, c);
+  for (const c of ["npm test %X%", "npm test !X!"]) {
+    assert.equal(grantFor(grants, c, "bash", place("cmd")), null, c);
+    assert.equal(grantFor(grants, c, "bash", place(null)), null, `a shell that may be any: ${c}`);
+    assert.deepEqual(grantFor(grants, c, "bash", place("git-bash")), ["npm test"], `letters to a POSIX shell: ${c}`);
+  }
+  assert.deepEqual(grantFor(grants, "npm test -- --grep x", "powershell", place("git-bash")), ["npm test"], "words alone, as before");
+  // (fails before: no — a guard) A cd into its own folder, quoted parentheses and all, still takes PowerShell nowhere.
+  assert.deepEqual(grantFor(grants, 'Set-Location "C:\\a(b)\\w"; npm test', "powershell", place("git-bash", "C:\\a(b)\\w")), ["npm test"]);
+});
+
 // ---- case 12: a loop worker in its worktree -----------------------------------------------------------------------
 
 /**

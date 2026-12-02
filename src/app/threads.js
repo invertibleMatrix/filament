@@ -121,14 +121,16 @@ export function createThreads(deps) {
    * What a chat may do as it stands, to set on its thread: its mode, rules, commands refused, second look and the
    * folders added to its own for reading (`loop.addedFolders`),
    * its tool switches, and what of it memory may learn, index and must redact — each from where its document takes it,
-   * so the thread may no more than its starter whatever its own project says. `deepest`: the thread is at the deepest
-   * level threads go, so it starts none: its thread tool is off, and its agent is never offered it, nor the prompt's
-   * words that name it.
+   * so the thread may no more than its starter whatever its own project says. Its rules are its starter's own: those a
+   * lead on another machine keeps the starter to (marked `lead`, which no layer holds) keep the thread too, through the
+   * keeps it is made with (sessions' `create`). `deepest`: the thread is at the deepest level threads go, so it starts
+   * none: its thread tool is off, and its agent is never offered it, nor the prompt's words that name it.
    * @param {string} id @param {boolean} deepest
    */
   const askingOf = (id, deepest) => {
     const eff = deps.sessions.settingsOf(id)?.effective || {};
     const loop = eff.loop || {};
+    const rules = Array.isArray(loop.rules) ? loop.rules.filter((/** @type {any} */ r) => r?.lead !== true) : loop.rules;
     const privacy = eff.privacy || {};
     const kept = {
       ...(privacy.bashDeny != null ? { bashDeny: privacy.bashDeny } : {}),
@@ -140,7 +142,7 @@ export function createThreads(deps) {
     return {
       loop: {
         ...(loop.permissions != null ? { permissions: loop.permissions } : {}),
-        ...(loop.rules != null ? { rules: loop.rules } : {}),
+        ...(rules != null ? { rules } : {}),
         ...(loop.secondLook != null ? { secondLook: loop.secondLook } : {}),
         // Its starter's layers add up; one layer holds so many, and the thread's own takes the first of them.
         ...(Array.isArray(loop.addedFolders) ? { addedFolders: loop.addedFolders.slice(0, ADDED_FOLDERS_MAX) } : {}),

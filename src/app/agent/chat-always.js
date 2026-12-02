@@ -21,7 +21,7 @@
 // and Forget (the permission switch's Remembered rules) makes the command ask again in the middle of one.
 import { realpathSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { UNCOVERABLE, asksFirst, commandSegments, movesAway, staysPut } from "./rules.js";
+import { UNCOVERABLE, asksFirst, commandSegments, grammarOf, movesAway, staysPut, uncoverable } from "./rules.js";
 import { grantFor, installs, plain, unquoted } from "./grants.js";
 import { oneWayOf } from "../../core/signs.js";
 import { listed } from "../../core/text.js";
@@ -103,7 +103,8 @@ const unread = (command, name, { at, cwd = null }) => {
 /**
  * What a press of "Always allow in this chat" keeps of a command: each part that neither only reads nor is a `cd` into
  * the folder it runs in, once — or why it keeps nothing, in words: an install, a step that cannot be undone, a redirect
- * or a substitution, a command read otherwise than its shell runs it (`unread`), or nothing left to keep. The one rule
+ * or a substitution, a part its shell reads more into than its words (the rules' `uncoverable`), a command read
+ * otherwise than its shell runs it (`unread`), or nothing left to keep. The one rule
  * of what may be kept: the offer is made by it (`keepsFor`), and the route that keeps reads each command by it again.
  * @param {string} command @param {string} name  the hand: bash, bash_background or powershell @param {Reading} place
  * @returns {{ commands: string[] } | { why: string }}
@@ -117,9 +118,12 @@ export function keepsOf(command, name, { at, readsOnly, cwd = null }) {
   if (not) return { why: not };
   /** @type {string[]} */
   const commands = [];
+  const grammar = grammarOf(name, at);
   for (const part of commandSegments(plain(command))) {
+    if (staysPut(part, name, at)) continue;
     if (UNCOVERABLE.test(part)) return { why: "it redirects or substitutes, which puts more in a command than its words say" };
-    if (staysPut(part, name, at) || readsOnly(part)?.ok) continue;
+    if (uncoverable(part, grammar)) return { why: "its shell reads more into it than its words say: PowerShell's parentheses, braces or --%, or cmd.exe's %variables% or !variables!" };
+    if (readsOnly(part)?.ok) continue;
     if (part.length > ALWAYS_CHARS) return { why: `a command kept is at most ${ALWAYS_CHARS.toLocaleString("en-US")} characters` };
     if (!commands.some((c) => same(c, part))) commands.push(part);
   }

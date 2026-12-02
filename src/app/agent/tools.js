@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { HAND_TOOLS, isHandTool, isCommandHand, editsIn } from "../../adapters/tools/hands.js";
+import { callShell } from "../../adapters/tools/shell.js";
 import { WEB_FETCH_TOOL, WEB_SEARCH_TOOL, isWebTool } from "../../adapters/tools/web-hands.js";
 import { isMcpTool } from "../../adapters/tools/mcp-client.js";
 import { MCP_DOOR } from "../../core/mcp-door.js";
@@ -24,7 +25,7 @@ import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { OWN_WORKERS, SHIPPED_CARDS } from "../../services/agent-cards.js";
 import { TOOL_TEXT, TEAM_TEXT, PERMISSION_MODES, LEAD_HANDS } from "./prompt.js";
 import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js";
-import { describeRule, denialText, ruleFor, rulesFrom, searchesOf } from "./rules.js";
+import { commandSegments, describeRule, denialText, grammarOf, ruleFor, rulesFrom, searchesOf, uncoverable } from "./rules.js";
 import { CHECK_MAX } from "./grants.js";
 import { capPatch, lineDiff, unifiedPatch } from "../acp-render.js";
 import { envelopeSummary } from "./envelopes.js";
@@ -1458,7 +1459,8 @@ export const FOREGROUND_SHELLS = new Set(["bash", "powershell"]);
  *   chat's own agent's would (the owner's of 11-26: a Reviewer fired from the Agents tab could read nothing outside its
  *   folder). What does more than read stays refused, said with why.
  * @param {"git-bash" | "cmd" | "any"} [shell]  the shell a command of the `bash` hand's runs in where it is not that
- *   hand's own: a coding agent's (turn-bridge.js LoopCall's `shell`), whose words the link guard reads as that shell's
+ *   hand's own: a coding agent's (turn-bridge.js LoopCall's `shell`), whose words the link guard and a learned yes read
+ *   as that shell's
  * @returns {{ verdict: "run", learned?: true, readOnly?: true, grant?: string[], kept?: string[] } | { verdict: "ask", question: string, why?: string, outside?: true, sends?: true, links?: true } | { verdict: "refuse", text: string, why?: string }}
  *   `grant` is never the gate's own: the grants a worker's brief gives that turned its ask into a run, in the worker's
  *   own worktree (grants.js, HarnessV3-TaskGraph-v2 TG2-D44), as the loop and the session's switch say it; nor is
@@ -1489,10 +1491,18 @@ export function gate(mode, name, input, learned = null, kind = undefined, readOn
   const reads = FOREGROUND_SHELLS.has(name) && readOnly && !input?.press ? readOnly(String(input?.command ?? ""), name, input) : null;
   if (reads?.ok) return { verdict: "run", readOnly: true };
   const why = reads && !reads.ok ? reads.why : null;
+  // A learned yes is a command's shape (`npm test`), which says nothing of what its shell reads more into than its words
+  // (rules.js `uncoverable`): PowerShell's `npm test (calc)` runs on none, as on no allow rule.
+  const learnt = () => {
+    if (!learned || !learned(name, input)) return false;
+    if (!isCommandHand(name)) return true;
+    const grammar = grammarOf(name, { root, shell: callShell(shell)?.kind ?? null });
+    return !commandSegments(String(input?.command ?? "")).some((part) => uncoverable(part, grammar));
+  };
   if (mode === "read-only") {
     const far = reads && !reads.ok && held && held.mode !== "read-only" ? held.reads(String(input?.command ?? ""), name, input) : null;
     if (far?.ok && held?.mode === "auto") return { verdict: "run", readOnly: true };
-    if (far?.ok) return learned && learned(name, input) ? { verdict: "run", learned: true } : { verdict: "ask", question: permissionQuestion(name, input, why, root), ...(why ? { why } : {}) };
+    if (far?.ok) return learnt() ? { verdict: "run", learned: true } : { verdict: "ask", question: permissionQuestion(name, input, why, root), ...(why ? { why } : {}) };
     const said = far && !far.ok ? far.why : why;
     return { verdict: "refuse", text: readOnlyRefusal(name, { why: said }), ...(said ? { why: said } : {}) };
   }
@@ -1500,7 +1510,7 @@ export function gate(mode, name, input, learned = null, kind = undefined, readOn
   const outside = mutates && !git && outsideRoot(input, root);
   if (mode === "edit" && mutates && !git && !outside) return { verdict: "run" };
   if (link) return { verdict: "ask", links: true, question: permissionQuestion(name, input, null, root, linkWords(link)) };
-  if (!git && !outside && learned && learned(name, input)) return { verdict: "run", learned: true };
+  if (!git && !outside && learnt()) return { verdict: "run", learned: true };
   return { verdict: "ask", question: permissionQuestion(name, input, why, root), ...(why ? { why } : {}), ...(outside ? { outside: true } : {}) };
 }
 

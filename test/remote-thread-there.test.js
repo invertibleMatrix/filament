@@ -18,8 +18,8 @@ import { gate, removeDirs, until } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { AGENT_TAKES, agentBodyRefusal, leadRefusal, modesRun } from "../src/http/admin/remote.js";
 import { briefBlock } from "../src/core/threads.js";
-import { LEAD_KEEPS_MAX, LEAD_PATTERN_MAX, flatten, keepsProblem, resolveSettings } from "../src/services/session-settings.js";
-import { readRules, ruleFor, rulesFrom } from "../src/app/agent/rules.js";
+import { LEAD_KEEPS_MAX, LEAD_PATTERN_MAX, flatten, keepsProblem, resolveSettings, threadKeepsOf, validateLayer } from "../src/services/session-settings.js";
+import { globToRegExp, readRules, ruleFor, rulesFrom } from "../src/app/agent/rules.js";
 import { keptOut } from "../src/core/read-rules.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -157,6 +157,53 @@ test("the lead's rules are judged apart from the chat's own: each list first mat
   const rules = [{ tool: "read", pattern: "*.env", verdict: "allow" }, lead({ tool: "read", pattern: "*.env", verdict: "deny" }), lead({ tool: "read", pattern: "*.md", verdict: "ask" })];
   const out = keptOut({ root: "/w", rules: /** @type {any} */ (readRules(rules)) });
   assert.deepEqual([out?.("/w/.env"), out?.("/w/a.md"), out?.("/w/a.js")], [true, false, false]);
+});
+
+// (fails before: yes — a rule of this machine's layers written with `lead: true` was judged among the lead's, so its
+// broad ask came first and softened the lead's deny, and its read allow passed the lead's read deny in what grep and
+// glob leave out)
+test("a lead's mark is Filament's alone: a rule written with it is refused, one a layer kept from before is read as that layer's own, and none softens a lead's deny", () => {
+  const spoofed = [{ tool: "*", pattern: "*", verdict: "ask", lead: true }, { tool: "read", pattern: "*", verdict: "allow", lead: true }];
+  assert.match(String(validateLayer({ loop: { rules: spoofed } }, { at: "session" }).errors[0]), /^"loop\.rules\[0\]" holds lead, which Filament alone sets/);
+  assert.match(String(keepsProblem({ loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny", lead: true }] } })), /^keeps: "loop\.rules\[0\]" holds lead/);
+  const keeps = flatten({ loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "read", pattern: "*.env", verdict: "deny" }] } });
+  for (const at of ["session", "project", "global"]) {
+    const rules = rulesFrom(resolveSettings({ [at]: { loop: { rules: spoofed } }, keeps }).effective);
+    assert.deepEqual(rules.map((r) => [r.tool, r.pattern, r.verdict, r.lead === true]), [["*", "*", "ask", false], ["read", "*", "allow", false], ["bash", "rm *", "deny", true], ["read", "*.env", "deny", true]], at);
+    assert.equal(ruleFor(rules, "bash", { command: "rm x" }, { root: "/w", shell: "bash" })?.verdict, "deny", at);
+    assert.equal(ruleFor(rules, "read", { path: "/w/.env" })?.verdict, "deny", at);
+    assert.equal(keptOut({ root: "/w", rules: /** @type {any} */ (readRules(rules)) })?.("/w/.env"), true, at);
+  }
+});
+
+// (fails before: yes — what grep and glob leave out took a lead's rule marked allow as the first of the lead's list to
+// cover a file, where the gate reads it past)
+test("what grep and glob leave out reads past an allow in the lead's list, as the gate does", () => {
+  const rules = [{ source: globToRegExp("*").source, verdict: "allow", lead: true }, { source: globToRegExp("*.env").source, verdict: "deny", lead: true }];
+  assert.equal(keptOut({ root: "/w", rules })?.("/w/.env"), true);
+});
+
+// (fails before: yes — a thread's own thread on another machine took its own rules and its lead's as one list in that
+// order, so its own ask came before its lead's deny there and softened it; and, the mark refused, its lead's rules
+// would have been dropped)
+test("a thread kept by its lead keeps a thread of its own on another machine to both lists, unmarked, the strictest first", () => {
+  const effective = resolveSettings({ session: { loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "ask" }, { tool: "bash", pattern: "npm *", verdict: "allow" }] } }, keeps: flatten({ loop: { rules: [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "bash", pattern: "git push*", verdict: "review" }] } }) }).effective;
+  const { keeps, stays } = threadKeepsOf(effective);
+  assert.deepEqual(keeps?.loop?.rules, [{ tool: "bash", pattern: "rm *", verdict: "deny" }, { tool: "bash", pattern: "git push*", verdict: "review" }, { tool: "bash", pattern: "rm *", verdict: "ask" }]);
+  assert.deepEqual(stays, { allows: 1, folders: 0 });
+  assert.equal(keepsProblem(keeps), null);
+  const there = rulesFrom(resolveSettings({ keeps: flatten(/** @type {any} */ (keeps)) }).effective);
+  assert.equal(ruleFor(there, "bash", { command: "rm x" }, { root: "/w", shell: "bash" })?.verdict, "deny", "as on the chat that started it");
+  // One list alone keeps its own order: its exceptions stand.
+  const own = threadKeepsOf({ loop: { rules: [{ tool: "bash", pattern: "rm tmp/*", verdict: "ask" }, { tool: "bash", pattern: "rm *", verdict: "deny" }] } });
+  assert.deepEqual(own.keeps?.loop?.rules.map((/** @type {any} */ r) => r.verdict), ["ask", "deny"]);
+});
+
+// (fails before: yes — `loop.tools: null` passed its knob's check and threw in Object.entries, an HTTP 500 where the
+// words belong)
+test("a lead's keeps that hold null for a knob are refused in words", () => {
+  assert.equal(keepsProblem({ loop: { tools: null } }), 'keeps: "loop.tools" is null, which keeps the thread to nothing: leave it out');
+  assert.match(String(leadRefusal({ ...LEAD, keeps: { "loop.tools": null } })), /^lead's keeps: "loop\.tools" is null/);
 });
 
 describe("a thread from another machine, on the machine it runs on", () => {
@@ -375,6 +422,29 @@ describe("a thread from another machine, on the machine it runs on", () => {
     // for every row) Kept apart from the lead it names.
     assert.equal(metaOf(id, ["agentLead"]).agentLead.keeps, undefined);
     assert.deepEqual(metaOf(id, ["leadKeeps"]), { leadKeeps: KEEPS });
+  });
+
+  // (fails before: yes — a rule the chat's own layer held marked `lead` was listed as its lead's, Forget refused it with
+  // a 409, and it softened the lead's deny; a write of one was taken)
+  test("a rule its own layer holds marked as its lead's is the chat's own: listed so, forgotten, and its lead's deny still refuses", async () => {
+    const id = await start({ lead: { ...LEAD, keeps: KEEPS } });
+    const a = /** @type {any} */ (there.app).memory.archive;
+    const spoofed = [{ tool: "*", pattern: "*", verdict: "ask", lead: true }, { tool: "bash", pattern: "echo *", verdict: "ask", lead: true }];
+    await refused(await there.api(`${S(id)}/settings`, { method: "PATCH", body: { patch: { loop: { rules: spoofed } } } }), 400, /"loop\.rules\[0\]" holds lead, which Filament alone sets/);
+    // A layer written before the mark was refused.
+    a.setChainSettings(id, { loop: { rules: spoofed } });
+    const listed = async () => (await (await there.api(`${S(id)}/settings`)).json()).rulesInForce.map((/** @type {any} */ r) => [r.pattern, r.verdict, r.from]);
+    assert.deepEqual(await listed(), [["*", "ask", "session"], ["echo *", "ask", "session"], ["rm *", "deny", "lead"], ["git push*", "ask", "lead"]]);
+    const forgot = await there.api(`${S(id)}/rules/forget`, { method: "POST", body: { tool: "*", pattern: "*" } });
+    assert.equal(forgot.status, 200, await forgot.clone().text());
+    assert.deepEqual(await listed(), [["echo *", "ask", "session"], ["rm *", "deny", "lead"], ["git push*", "ask", "lead"]]);
+    assert.deepEqual(a.chainSettings(id).loop.rules, [{ tool: "bash", pattern: "echo *", verdict: "ask" }], "what it leaves, unmarked");
+    await refused(await there.api(`${S(id)}/rules/forget`, { method: "POST", body: { tool: "bash", pattern: "rm *" } }), 409, /keeps it to bash\(rm \*\)/);
+    // (fails before: no — a guard) A thread it starts here, its own rules alone in its layer, is kept to its lead's
+    // through the keeps it is made with.
+    const sub = String(/** @type {any} */ (there.app).sessions.create({ cwd: project, model: MODEL, title: "Its thread", thread: id, settings: { loop: { rules: [{ tool: "bash", pattern: "echo *", verdict: "ask" }] } } }).id);
+    const subRules = (await (await there.api(`${S(sub)}/settings`)).json()).rulesInForce.map((/** @type {any} */ r) => [r.pattern, r.from]);
+    assert.deepEqual(subRules, [["echo *", "session"], ["rm *", "lead"], ["git push*", "lead"]]);
   });
 
   // (fails before: no — a guard: an agents' chat started with no lead is as it was)

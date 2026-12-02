@@ -494,14 +494,28 @@ export const HOOK_EVENTS = Object.freeze(["pre-tool", "post-tool", "turn-end", "
 // own name too, as its server names it (a dot, a space), which Filament's own loop judges a call by (s6 g-native).
 const TOOL_NAME_RE = /^(\*|[a-z][a-z0-9_-]{0,63}|mcp__[a-z][a-z0-9-]{0,31}__[^\u0000-\u001f]{1,128})$/i;
 
-/** What is wrong with one `loop.rules` entry, in words, or null. @param {any} r */
+/**
+ * What is wrong with one `loop.rules` entry, in words, or null. `lead` is Filament's own mark, on the rules a thread's
+ * lead on another machine keeps it to (`keptTo`), which the gate judges apart: a rule written with it would be judged
+ * among the lead's, where its ask before the lead's deny would soften that deny.
+ * @param {any} r
+ */
 export function ruleProblem(r) {
   if (!r || typeof r !== "object" || Array.isArray(r)) return "must be { tool, pattern, verdict }";
   if (typeof r.tool !== "string" || !TOOL_NAME_RE.test(r.tool)) return "needs a tool name (a hand, an mcp__server__tool, or *)";
   if (typeof r.pattern !== "string" || !r.pattern.trim()) return "needs a pattern (a glob over the call's subject)";
   if (!RULE_VERDICTS.includes(r.verdict)) return `needs a verdict: ${RULE_VERDICTS.join(", ")}`;
+  if (Object.hasOwn(r, "lead")) return "holds lead, which Filament alone sets: on a rule a thread's lead on another machine keeps it to, never on one written";
   return null;
 }
+
+/**
+ * A list of rules without Filament's `lead` mark (`ruleProblem`), as a layer written before the mark was refused may
+ * hold it: only `keptTo` marks a rule its lead's. Anything else as it is.
+ * @template T @param {T} v @returns {T}
+ */
+export const unmarkedRules = (v) =>
+  /** @type {T} */ (Array.isArray(v) ? v.map((r) => (r && typeof r === "object" && !Array.isArray(r) && Object.hasOwn(r, "lead") ? Object.fromEntries(Object.entries(r).filter(([k]) => k !== "lead")) : r)) : v);
 
 /** What is wrong with one `hooks` entry, in words, or null. @param {any} h */
 export function hookProblem(h) {
@@ -723,14 +737,18 @@ export function validateLayer(doc, { at } = {}) {
 /**
  * A stored layer as Filament reads it (HarnessV3-AtHome AH-C1): knob by knob, checked the way a write is checked. A
  * key that names no knob, a knob the layer may not hold, and a value its knob refuses are all skipped, so the layer
- * below decides. Flat, like `flatten`.
+ * below decides. Its rules are read without a `lead` mark (`unmarkedRules`): a layer's rules are its own. Flat, like
+ * `flatten`.
  * @param {any} doc @param {"session" | "project" | "global"} at
  * @returns {Record<string, any>}
  */
 export function readLayer(doc, at) {
   /** @type {Record<string, any>} */
   const out = {};
-  for (const [path, v] of Object.entries(flatten(doc))) if (knobOf(path) && layerHolds(path, at) && !valueProblems(path, v).length) out[path] = v;
+  for (const [path, raw] of Object.entries(flatten(doc))) {
+    const v = path === "loop.rules" ? unmarkedRules(raw) : raw;
+    if (knobOf(path) && layerHolds(path, at) && !valueProblems(path, v).length) out[path] = v;
+  }
   return out;
 }
 
@@ -1189,8 +1207,9 @@ export const sliceConfigOf = (cfg) => ({ ...TRIM_DEFAULTS, ...(cfg?.rules?.trim 
 
 /**
  * @typedef {{ effective: any, flat: Record<string, any>, sources: Record<string, "session" | "project" | "global" | "default">,
- *   live: Record<string, boolean>, hash: string, layers: { session: any, project: any, global: any },
- *   derived?: { path: string, value: any, why: string, note?: string }[], loop?: boolean }} Resolved  `loop`:
+ *   kept?: string[], live: Record<string, boolean>, hash: string, layers: { session: any, project: any, global: any },
+ *   derived?: { path: string, value: any, why: string, note?: string }[], loop?: boolean }} Resolved  `kept`: the knobs
+ *   a thread's lead on another machine holds over every layer (`keptTo`), whatever `sources` says of them; `loop`:
  *   the chain's turns run on Filament's own loop (`resolveChainSettings`), the fact its derivations read
  *
  * @typedef {{ path: string, value: any, why: string, note?: string }} DerivedKnob
@@ -1223,6 +1242,8 @@ export function spaceLayerOf(archive, projectId) {
 export const LEAD_KEEPS = Object.freeze(["loop.rules", "privacy.bashDeny", "loop.secondLook", "loop.tools", "privacy.learn", "privacy.index"]);
 /** The most rules, and commands refused, a lead keeps its thread to. */
 export const LEAD_KEEPS_MAX = 500;
+/** A rule's verdicts, the strictest first: as `ruleFor` takes the stricter of two lists' verdicts. */
+const STRICTEST = Object.freeze(["deny", "review", "ask", "allow"]);
 /**
  * The longest pattern of a rule, or command refused, a lead keeps its thread to, in characters: the thread's machine
  * keeps them on the chat and judges every call by them (rt5's second read).
@@ -1241,6 +1262,8 @@ export function keepsProblem(keeps) {
     if (!LEAD_KEEPS.includes(path)) return `keeps holds ${LEAD_KEEPS.join(", ")} alone, what narrows what a chat may do; ${path} is more than that`;
     const wrong = valueProblems(path, v)[0];
     if (wrong) return `keeps: ${wrong}`;
+    // A knob that takes null (`loop.tools`) is told nothing by it: null narrows nothing.
+    if (v === null) return `keeps: "${path}" is null, which keeps the thread to nothing: leave it out`;
     if ((path === "loop.rules" || path === "privacy.bashDeny") && v.length > LEAD_KEEPS_MAX) return `keeps: "${path}" holds ${LEAD_KEEPS_MAX} at most; this holds ${v.length}`;
     const long = path === "loop.rules" || path === "privacy.bashDeny" ? v.findIndex((/** @type {any} */ x) => String(path === "loop.rules" ? x.pattern : x).length > LEAD_PATTERN_MAX) : -1;
     if (long >= 0) return `keeps: "${path}[${long}]" is a pattern of ${LEAD_PATTERN_MAX} characters at most`;
@@ -1258,8 +1281,9 @@ export function keepsProblem(keeps) {
 
 /**
  * What a chat keeps a thread it starts on another machine to (`LEAD_KEEPS`, as `keepsProblem` takes it), from its
- * effective settings: its rules that refuse, ask or ask with a second look, the commands it never runs, its second look
- * where on, its tools switched off, and memory's learn and index where off. What would widen it stays here, counted
+ * effective settings: its rules that refuse, ask or ask with a second look — its own and those its own lead keeps it
+ * to, unmarked, the strictest first where it holds both —, the commands it never runs, its second look where on, its
+ * tools switched off, and memory's learn and index where off. What would widen it stays here, counted
  * for the start's answer (`stays`): its allow rules and the folders added to it. `over`: why it cannot be kept, in
  * words, where it holds more rules or refused commands than LEAD_KEEPS_MAX, or a pattern past LEAD_PATTERN_MAX; null else.
  * @param {any} effective
@@ -1268,8 +1292,15 @@ export function keepsProblem(keeps) {
 export function threadKeepsOf(effective) {
   const loop = effective?.loop || {};
   const privacy = effective?.privacy || {};
-  const rules = Array.isArray(loop.rules) ? loop.rules.filter((/** @type {any} */ r) => !ruleProblem(r)) : [];
-  const narrow = rules.filter((/** @type {any} */ r) => r.verdict !== "allow").map((/** @type {any} */ r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict }));
+  const shape = (/** @type {any} */ r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict });
+  const rules = Array.isArray(loop.rules) ? loop.rules.filter((/** @type {any} */ r) => !ruleProblem(r && typeof r === "object" ? shape(r) : r)) : [];
+  // Its own rules and those its own lead keeps it to (`keptTo`, marked) are judged apart here, the stricter verdict
+  // winning; the thread takes them as one list, first match within it, so where it holds both the strictest come first:
+  // an ask of either never stands before a deny of the other.
+  const narrowOf = (/** @type {boolean} */ lead) => rules.filter((/** @type {any} */ r) => r.verdict !== "allow" && (r.lead === true) === lead).map(shape);
+  const own = narrowOf(false);
+  const kept = narrowOf(true);
+  const narrow = own.length && kept.length ? [...own, ...kept].sort((a, b) => STRICTEST.indexOf(a.verdict) - STRICTEST.indexOf(b.verdict)) : [...own, ...kept];
   const deny = Array.isArray(privacy.bashDeny) ? privacy.bashDeny.filter((/** @type {unknown} */ p) => typeof p === "string" && p.trim()) : [];
   const off = loop.tools && typeof loop.tools === "object" ? Object.keys(loop.tools).filter((t) => loop.tools[t] === false && LOOP_TOOL_NAMES.includes(t)) : [];
   const stays = { allows: rules.length - narrow.length, folders: Array.isArray(loop.addedFolders) ? loop.addedFolders.length : 0 };
@@ -1287,21 +1318,43 @@ export function threadKeepsOf(effective) {
 /**
  * The flat document `flat` kept to what its lead keeps it to (`LEAD_KEEPS`, checked as `keepsProblem` checks it), over
  * whatever the layers say: the lead's rules after this machine's, each marked `lead`, a list of their own that the gate
- * judges apart (agent/rules.js `ruleFor`), so neither list's order softens the other's; its commands refused beside
- * this machine's; its second look on; its tools off; memory's learn and index off. Nothing it holds widens a value.
+ * judges apart (agent/rules.js `ruleFor`), so neither list's order softens the other's — the one place a rule is
+ * marked so; its commands refused beside this machine's; its second look on; its tools off; memory's learn and index
+ * off. Nothing it holds widens a value. → the knobs it held, whatever the layers had said of them.
  * @param {Record<string, any>} flat @param {Record<string, any>} keeps  flat, as `flatten` gives it
+ * @returns {string[]}
  */
 function keptTo(flat, keeps) {
+  /** @type {string[]} */
+  const held = [];
   const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : []);
-  const rules = list(keeps["loop.rules"]).filter((r) => !ruleProblem(r) && r.verdict !== "allow");
-  if (rules.length) flat["loop.rules"] = [...list(flat["loop.rules"]), ...rules.map((r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, lead: true }))];
+  // Read as a layer's are (`unmarkedRules`): keeps kept before the mark was refused may hold it.
+  const rules = list(unmarkedRules(keeps["loop.rules"])).filter((r) => !ruleProblem(r) && r.verdict !== "allow");
+  if (rules.length) {
+    flat["loop.rules"] = [...list(flat["loop.rules"]), ...rules.map((r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, lead: true }))];
+    held.push("loop.rules");
+  }
   const deny = list(keeps["privacy.bashDeny"]).filter((p) => typeof p === "string" && p.trim());
-  if (deny.length) flat["privacy.bashDeny"] = [...new Set([...list(flat["privacy.bashDeny"]), ...deny])];
-  if (keeps["loop.secondLook"] === true) flat["loop.secondLook"] = true;
+  if (deny.length) {
+    flat["privacy.bashDeny"] = [...new Set([...list(flat["privacy.bashDeny"]), ...deny])];
+    held.push("privacy.bashDeny");
+  }
+  if (keeps["loop.secondLook"] === true) {
+    flat["loop.secondLook"] = true;
+    held.push("loop.secondLook");
+  }
   const tools = keeps["loop.tools"];
   const off = tools && typeof tools === "object" ? Object.keys(tools).filter((t) => LOOP_TOOL_NAMES.includes(t)) : [];
-  if (off.length) flat["loop.tools"] = { ...(flat["loop.tools"] && typeof flat["loop.tools"] === "object" ? flat["loop.tools"] : {}), ...Object.fromEntries(off.map((t) => [t, false])) };
-  for (const k of ["privacy.learn", "privacy.index"]) if (keeps[k] === false) flat[k] = false;
+  if (off.length) {
+    flat["loop.tools"] = { ...(flat["loop.tools"] && typeof flat["loop.tools"] === "object" ? flat["loop.tools"] : {}), ...Object.fromEntries(off.map((t) => [t, false])) };
+    held.push("loop.tools");
+  }
+  for (const k of ["privacy.learn", "privacy.index"])
+    if (keeps[k] === false) {
+      flat[k] = false;
+      held.push(k);
+    }
+  return held;
 }
 
 /**
@@ -1310,7 +1363,7 @@ function keptTo(flat, keeps) {
  * value its knob refuses is skipped, so the layer below decides. `space`: the Space of your own that shows the
  * project (`spaceLayerOf`), between your defaults and the project's, read for its connectors and plugins only; what it
  * names counts as the project's in `sources`. `keeps`: what a thread's lead on another machine keeps it to, over every
- * layer (`keptTo`); `sources` still names the layer each value came from.
+ * layer (`keptTo`); `sources` still names the layer each value came from, and `kept` the knobs the lead held.
  * @param {{ global?: any, space?: any, project?: any, session?: any, keeps?: Record<string, any> | null }} layers @returns {Resolved}
  */
 export function resolveSettings({ global = {}, space = {}, project = {}, session = {}, keeps = null } = {}) {
@@ -1345,8 +1398,8 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
   if (sources[SKILLS_ON] !== "default") flat[SKILLS_ON] = mergeSkillsOn([SKILLS_ON_SHIPPED, g[SKILLS_ON], sp[SKILLS_ON], p[SKILLS_ON], s[SKILLS_ON]]);
   // And the language servers, by name: the ones Filament knows and the plugins' are adapters/lsp/servers.js's to add.
   if (sources[LSP_KNOB] !== "default") flat[LSP_KNOB] = mergeLspServers([g[LSP_KNOB], p[LSP_KNOB], s[LSP_KNOB]]);
-  if (keeps) keptTo(flat, keeps);
-  return { effective: unflatten(flat), flat, sources, live, hash: settingsHash(flat), layers: { session: unflatten(s), project: unflatten(p), global: unflatten(g) } };
+  const kept = keeps ? keptTo(flat, keeps) : [];
+  return { effective: unflatten(flat), flat, sources, kept, live, hash: settingsHash(flat), layers: { session: unflatten(s), project: unflatten(p), global: unflatten(g) } };
 }
 
 /**

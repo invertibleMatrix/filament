@@ -12,13 +12,14 @@
 /**
  * Whether a file is kept out — a read naming it from `root` (`src/a.js`) or whole would be refused: the first rule that
  * covers the name denies, in the chat's own list or in its lead's, or a review covers it beside a deny, as `ruleFor`
- * judges a read. Null where no rule refuses.
+ * judges a read. The lead's list never allows, as `ruleFor` reads it: an allow marked so is read past, never the first
+ * that covers. Null where no rule refuses.
  * @param {{ root: string, rules: ReadRules } | null | undefined} fence
  * @returns {((path: string) => boolean) | null}
  */
 export function keptOut(fence) {
   if (!fence?.rules?.length) return null;
-  const rules = fence.rules.map((r) => ({ re: new RegExp(r.source, "i"), verdict: r.verdict, lead: r.lead === true }));
+  const rules = fence.rules.filter((r) => r.lead !== true || r.verdict !== "allow").map((r) => ({ re: new RegExp(r.source, "i"), verdict: r.verdict, lead: r.lead === true }));
   /** @param {string} name */
   const refused = (name) => {
     const covering = rules.filter((r) => r.re.test(name));

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Archive } from "../src/services/memory/archive.js";
+import { flatten, resolveSettings } from "../src/services/session-settings.js";
 import { NAME_CHARS, NAME_MAX, NAME_PROMPT, NAME_TRIES, FIRST_TURNS, cleanName, createChatNamer, nameInput } from "../src/app/chat-namer.js";
 import { sessionStartBody } from "../src/ui/harness/session-start.js";
 import { startApp, fakeUpstream, anthropicReply, anthropicStream, FAKE_ACP_AGENT } from "./helpers/app.js";
@@ -66,9 +67,9 @@ describe("the name", () => {
 describe("the namer", () => {
   /**
    * A memory whose archive holds one chat, `c1`, its first exchange answered — or the turns `turns` names, their messages
-   * in `messages`. `kept`: Memory settings leave it out; `learn`: its privacy's `learn`.
+   * in `messages`. `kept`: Memory settings leave it out; `learn`: its privacy's `learn`; `doc`: its settings document whole.
    * @param {{ meta?: Record<string, any>, side?: string, answer?: () => Promise<string>, turns?: any[], messages?: Record<string, any>,
-   *   kept?: boolean, learn?: boolean, learnFrom?: string, metaThrows?: boolean }} [o]
+   *   kept?: boolean, learn?: boolean, learnFrom?: string, metaThrows?: boolean, doc?: any }} [o]
    */
   const memoryOf = (o = {}) => {
     /** @type {Record<string, any>} */
@@ -96,7 +97,7 @@ describe("the namer", () => {
       archive,
       keptToItself: () => !!o.kept,
       // All chats' privacy.learn is memory's learning switch: only the chat's own, or its project's, keeps it private.
-      docFor: () => ({ flat: { "privacy.learn": o.learn ?? true }, sources: { "privacy.learn": o.learnFrom || "global" } }),
+      docFor: () => o.doc ?? { flat: { "privacy.learn": o.learn ?? true }, sources: { "privacy.learn": o.learnFrom || "global" } },
       modelFor: () => ({ model: o.side ?? "cheap-1", from: "memory" }),
       callModel: async (/** @type {any} */ a) => (calls.push(a), o.answer ? o.answer() : "Fixing the login bug."),
     };
@@ -217,6 +218,15 @@ describe("the namer", () => {
     namerOf(learnsNothing).namer.turnFinished({ chainId: "c1" });
     await settle();
     assert.deepEqual(learnsNothing.titles, [["c1", "Fixing the login bug"]], "all chats' value is memory's learning switch: the person's switch here stands beside it");
+  });
+
+  // (fails before: yes — a lead on another machine keeping its thread's privacy.learn off held it over every layer
+  // while `sources` named the layer beneath, so the namer read the thread all the same)
+  test("a thread whose lead on another machine keeps it from learning is never read", async () => {
+    const m = memoryOf({ doc: resolveSettings({ keeps: flatten({ privacy: { learn: false } }) }) });
+    namerOf(m).namer.turnFinished({ chainId: "c1" });
+    await settle();
+    assert.deepEqual([m.calls.length, m.titles, m.meta.autoNamed], [0, [], undefined]);
   });
 
   // (fails before: yes — the first turn with a message and an answer was read, a command Filament answered too: a chat

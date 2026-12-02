@@ -7,10 +7,10 @@
 // archive's `autoNamed`), and once: a name of the person's, given as it was made or since, takes the mark off
 // (memory's `display.title` mirror), and so does this name. A chat made while the switch was off is named at its next
 // message once it is on. Memory's learning on or off is not asked — the switch is the person's own —, but a chat kept
-// from memory is never read: Memory settings leave it out (`keptToItself`), or it or its project keeps its turns from
-// learning (`keptPrivate`). Memory's model is asked twice at most (`NAME_TRIES`); a chat with no message to read among
-// its first turns keeps its name. The name rides the `turns` topic (`named`), where the sidebar and the chat's header
-// write it in.
+// from memory is never read: Memory settings leave it out (`keptToItself`), or it, its project or its lead on another
+// machine keeps its turns from learning (`keptPrivate`). Memory's model is asked twice at most (`NAME_TRIES`); a chat
+// with no message to read among its first turns keeps its name. The name rides the `turns` topic (`named`), where the
+// sidebar and the chat's header write it in.
 import { ownTextOf } from "../services/memory/archive.js";
 import { textOfMessage } from "../core/messages.js";
 
@@ -95,10 +95,12 @@ export function firstExchange(a, chainId) {
 
 /**
  * Whether a chat's own settings, or its project's, keep it from learning (`privacy.learn` off there): a private chat or
- * repository. All chats' value is memory's learning switch (`memory.capture.learn`), which the person's switch here
- * stands beside. @param {any} doc  the chat's settings document (`memory.docFor`)
+ * repository — or the chat on another machine whose thread it is keeps it so, over every layer (session-settings.js
+ * `kept`). All chats' value is memory's learning switch (`memory.capture.learn`), which the person's switch here stands
+ * beside. @param {any} doc  the chat's settings document (`memory.docFor`)
  */
-export const keptPrivate = (doc) => doc?.flat?.["privacy.learn"] === false && (doc.sources?.["privacy.learn"] === "session" || doc.sources?.["privacy.learn"] === "project");
+export const keptPrivate = (doc) =>
+  doc?.flat?.["privacy.learn"] === false && (doc.sources?.["privacy.learn"] === "session" || doc.sources?.["privacy.learn"] === "project" || !!doc.kept?.includes?.("privacy.learn"));
 
 /**
  * @param {{ config: () => any, memory: () => any, publish: (msg: any) => void, log?: (level: string, msg: string) => void }} o
