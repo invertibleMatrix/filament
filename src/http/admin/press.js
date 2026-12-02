@@ -402,6 +402,8 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/archive", READS],
   // A chat archived with its threads or alone, its threads' folders put away where nothing would be lost: chats' own state.
   ["POST /sessions/:id/archive", CHAT],
+  // What another machine's agents' own start of a thread made, archived by its key: that start undone.
+  ["POST /thread-starts/:key/archive", NARROWS],
   // A thread's link to its lead taken away: letters between them stop.
   ["POST /sessions/:id/detach", NARROWS],
   // A thread on another machine's work brought onto its own branch here, as each of its turns there ends brings it

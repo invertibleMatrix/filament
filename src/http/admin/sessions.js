@@ -549,6 +549,34 @@ export function sessionRoutes(a) {
   const turnReads = (chainId, who) =>
     memory.archive?.fenced?.(String(chainId)) !== true && (!agentsDevice(who) || fullControl(a.devices, /** @type {any} */ (who).device.id));
   /**
+   * A thread of another machine's agents archived here: a turn of it that runs stopped as their Stop stops one, then its
+   * chat archived (app/thread-archive.js `archive`). → what the stop stopped. @param {string} id
+   */
+  const archiveTheirs = (id) => {
+    const archiving = threadArchiveOf();
+    const chain = memory.archive.chainHead(id);
+    const stopped = chain?.native && sessionTurns ? stopChat(chain, { from: "filament" }).stopped : null;
+    return archiving.archive(id).then(() => stopped);
+  };
+  /**
+   * What a start of another machine's agents' thread made, archived by the key it carried (`agentLead.start`): their
+   * machine never heard that start's answer, so the chat it made here goes as a thread taken back does. A start that made
+   * nothing archives nothing: its chat is made in the step its body is read (POST /sessions, below), so by the time their
+   * machine asks, its own call over, that start made its chat or never will. Their own chats alone are looked through.
+   * → `{ ok, archived, chat }`: the chat it made, archived now or before, or none.
+   * @param {any} r
+   */
+  const startArchive = (r) => {
+    if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "a start's key is kept for another machine's agents: they archive what their start made, and nobody else" });
+    const archive = memory.archive;
+    if (!archive) return sendJson(r.res, 503, { error: "this Filament cannot read its chats now: ask again in a while" });
+    const key = String(r.params.key);
+    const made = archive.agentChats([r.who.device.id]).find((c) => archive.metaOf(c.id, ["agentLead"])?.agentLead?.start === key);
+    if (!made) return sendJson(r.res, 200, { ok: true, archived: false, chat: null });
+    if (archive.metaOf(made.id, ["archived"])?.archived) return sendJson(r.res, 200, { ok: true, archived: true, chat: made.id });
+    return archiveTheirs(made.id).then(() => sendJson(r.res, 200, { ok: true, archived: true, chat: made.id }));
+  };
+  /**
    * A thread of a chat on another machine archived by that machine's agents, `{ archived?: true }`, or brought back,
    * `{ archived: false }` (the remote threads plan's D8: its lead archived, deleted or detached there). Archived, a turn
    * of it that runs is stopped as their Stop stops one, and its copy here is held for it no more (services/copies.js
@@ -565,11 +593,7 @@ export function sessionRoutes(a) {
     if (typeof m?.agentLead?.chat !== "string") return sendJson(r.res, 409, { error: "this chat is no thread of a chat on your machine: it is archived on this machine alone" });
     if (b.archived !== false) {
       if (m.archived) return sendJson(r.res, 200, { ok: true, archived: true, stopped: null });
-      const chain = memory.archive.chainHead(id);
-      const stopped = chain?.native && sessionTurns ? stopChat(chain, { from: "filament" }).stopped : null;
-      return threadArchiveOf()
-        .archive(id)
-        .then(() => sendJson(r.res, 200, { ok: true, archived: true, stopped }));
+      return archiveTheirs(id).then((stopped) => sendJson(r.res, 200, { ok: true, archived: true, stopped }));
     }
     if (m.archived) native().patchSettings(id, { patch: { display: { archived: false } } });
     const copy = typeof m.copy === "string" ? a.remoteCopies?.get(m.copy) : null;
@@ -665,7 +689,9 @@ export function sessionRoutes(a) {
           // own word. What that chat keeps it to is kept apart (`leadKeeps`): a list reads `agentLead` for every row.
           const paired = r.who.device.of ? machineIdOf(a.devices?.get?.(r.who.device.of)?.machine) : "";
           const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
+          // The start's key, where their machine sent one: what it made is archived by it where they never heard its
+          // answer (`startArchive`).
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
           memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
           // Two starts in one copy at once both passed the 409 above, and the other's chat ran a turn first: this one is
           // let go, as the 409 would have said (the swarm's review of 11-10). A chat never bound there would work in it unheld.
@@ -1677,6 +1703,12 @@ export function sessionRoutes(a) {
           return sendJson(r.res, 400, { error: "a JSON object is required: { threads?: true | false } — whether the threads under the chat are archived with it" });
         return sendJson(r.res, 200, await threadArchiveOf().archive(r.params.id, { threads: b.threads === true }));
       })),
+    ],
+    [
+      // What a start of another machine's agents' thread made, archived by the key it carried (`startArchive`).
+      "POST",
+      "/thread-starts/:key/archive",
+      guard(writes(async (r) => startArchive(r))),
     ],
     [
       // A thread detached from its lead (screen 8: "Detach from its lead, which makes it a chat of its own"): the link

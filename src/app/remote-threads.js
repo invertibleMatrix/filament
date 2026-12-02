@@ -13,6 +13,7 @@
 // there comes back as each of its turns there ends, onto its branch here (`bringBack`, adapters/git/thread-branch.js).
 // Its stand-in archived, deleted or detached here archives its chat there (the plan's D8; that machine keeps its
 // record), brought back here brings it back there; a machine that does not answer is owed it until it does (`owe`).
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { asSentOf, carryOntoBranch, dropThreadBranch, dropThreadHolds, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
@@ -104,9 +105,10 @@ const MODELS_SAID = 8;
  * whether its brief was taken there (`briefed`), whether its start was answered as started (`answered`: past
  * REMOTE_STARTS_MS with no word from there), its brief until it is taken (`brief`), and why it is followed no more,
  * where that machine will never answer for it again (`ended`). Where it works in a copy that comes back: its branch
- * in the lead's repository here (`repo`), the commit sent (`base`), and its bring backs (`back`).
+ * in the lead's repository here (`repo`), the commit sent (`base`), and its bring backs (`back`). `start`: its start's
+ * key, by which a restart knows that start was answered (`resume`).
  * @typedef {{ machine: { id: string, name: string }, chat: string, cwd: string, model: string, mode: string | null, copy: string | null, cursor: number, briefed: boolean,
- *   answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string, back?: ThreadBack }} RemoteThread
+ *   answered?: boolean, brief?: unknown[] | null, ended?: { why: string, at: number }, branch?: string, repo?: string, base?: string, back?: ThreadBack, start?: string }} RemoteThread
  */
 /**
  * A thread's bring backs (`bringBack`): its newest capture brought here (`capture`, null before the first), its branch's
@@ -177,11 +179,15 @@ export function standInOf(rt, f, archived) {
 /** A bring back cut short: the turn's end it read, when, and how many in a row (`backDue`). @typedef {{ last: number, at: number, tries: number }} BackFailed */
 /**
  * A call a thread's machine is owed (`owe`): its chat there archived (`archived` true) or brought back, why, and since
- * when.
- * @typedef {{ machine: { id: string, name: string }, chat: string, archived: boolean, why: string, at: number }} OwedThere
+ * when — or, for a start whose answer was never heard here (`start`: its key; `chat` null), what that start made there
+ * archived (`keepStart`).
+ * @typedef {{ machine: { id: string, name: string }, chat: string | null, start?: string, archived: boolean, why: string, at: number }} OwedThere
  */
 /** @param {any} x @returns {x is OwedThere} */
-const owedShape = (x) => !!x && typeof x === "object" && typeof x.machine?.id === "string" && typeof x.machine.name === "string" && typeof x.chat === "string" && typeof x.archived === "boolean";
+const owedShape = (x) =>
+  !!x && typeof x === "object" && typeof x.machine?.id === "string" && typeof x.machine.name === "string" && (typeof x.chat === "string" || (x.chat === null && typeof x.start === "string")) && typeof x.archived === "boolean";
+/** What `owed` keeps a call by: its machine, and its chat there or the start that made it. @param {OwedThere} o */
+const owedKey = (o) => `${o.machine.id} ${typeof o.start === "string" ? `start ${o.start}` : o.chat}`;
 /** The calls owed as a stop left them in `file`; none where it is not there or is no list of them. @param {string | null} file @returns {OwedThere[]} */
 const owedIn = (file) => {
   try {
@@ -215,6 +221,7 @@ const owedIn = (file) => {
  *   wait?: (ms: number) => Promise<void>,
  *   pause?: (ms: number, signal: AbortSignal) => Promise<void>,
  *   now?: () => number,
+ *   startKey?: () => string,
  * }} deps
  *   `sent`: the projects each machine was sent a copy of with the person's yes, the sub-agents' own (subagents.js), so a
  *   project's first copy to a machine is asked once whoever sends it; `moved`: what a thread's lead waits on moved — its
@@ -224,22 +231,23 @@ const owedIn = (file) => {
  *   thread's pages there open it in an app that keeps this machine; `owedFile`: where what the threads' machines are
  *   owed is kept, so a restart owes it still (none: kept while Filament runs); `wait`: a
  *   brief's wait for its machine's word (REMOTE_STARTS_MS); `pause`: a follower's wait before it asks a machine that did
- *   not answer again, ended early by its stop (tests shorten both)
+ *   not answer again, ended early by its stop (tests shorten both); `startKey`: a start's key (a random UUID)
  */
 export function createRemoteThreads(deps) {
   const log = deps.log || (() => {});
   const wait = deps.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const pause = deps.pause || pauseFor;
   const now = deps.now || Date.now;
+  const startKey = deps.startKey || randomUUID;
   const owedFile = deps.owedFile ?? null;
   /** Filament stopping: no follower reads, and nothing owed is asked, after. */
   const stopping = new AbortController();
 
   /**
-   * What the threads' machines are owed, by `<machine id> <chat there>`: the newest word for a chat stands (`owe`).
+   * What the threads' machines are owed, by `owedKey`: the newest word for a chat stands (`owe`).
    * @type {Map<string, OwedThere>}
    */
-  const owed = new Map(owedIn(owedFile).map((o) => [`${o.machine.id} ${o.chat}`, o]));
+  const owed = new Map(owedIn(owedFile).map((o) => [owedKey(o), o]));
   /** `owed` kept in `owedFile`, flushed before it takes its name. */
   const keepOwed = () => {
     if (!owedFile) return;
@@ -281,20 +289,24 @@ export function createRemoteThreads(deps) {
         while (!stopping.signal.aborted) {
           const o = owed.get(key);
           if (!o) return;
-          const r = await deps.remote.threadArchive(o.machine.id, o.chat, o.archived);
+          const r = o.chat === null ? await deps.remote.threadStartArchive(o.machine.id, String(o.start)) : await deps.remote.threadArchive(o.machine.id, o.chat, o.archived);
+          // The chat a start made, by its key: named by that machine's answer, none where the start made none.
+          const chat = o.chat ?? (r.ok && typeof r.body?.chat === "string" ? r.body.chat : null);
+          const which = o.chat === null ? "what the thread's start made" : `the thread's chat ${o.chat}`;
           const what = o.archived ? "archived" : "brought back";
           // A newer word for its chat came meanwhile: that is asked next, at once.
           const newer = owed.get(key) !== o;
           if (!newer && (r.ok || r.gone)) {
             owed.delete(key);
             keepOwed();
-            if (r.ok) log("info", `threads: the thread's chat ${o.chat} on ${o.machine.name} ${what} there (${o.why})`);
-            else log("warn", `threads: the thread's chat ${o.chat} on ${o.machine.name} is not ${what} there, and never will be by this Filament (${r.why}): ${o.why}`);
+            if (r.ok && !chat) log("info", `threads: the thread's start made nothing on ${o.machine.name} to archive (${o.why})`);
+            else if (r.ok) log("info", `threads: the thread's chat ${chat} on ${o.machine.name} ${what} there (${o.why})`);
+            else log("warn", `threads: ${which} on ${o.machine.name} is not ${what} there, and never will be by this Filament (${r.why}): ${o.why}`);
             return;
           }
           if (!newer && !r.ok && r.why !== said) {
             said = r.why;
-            log("info", `threads: ${o.machine.name} is owed the thread's chat ${o.chat} ${what} (${r.why}); asked again until it answers`);
+            log("info", `threads: ${o.machine.name} is owed ${which} ${what} (${r.why}); asked again until it answers`);
           }
           answered();
           s.tried = new Promise((res) => (answered = () => res(undefined)));
@@ -320,13 +332,46 @@ export function createRemoteThreads(deps) {
    * @param {{ id: string, name: string }} machine @param {string} chat @param {boolean} archived @param {string} why
    */
   const owe = (machine, chat, archived, why) => {
-    const key = `${machine.id} ${chat}`;
-    owed.set(key, { machine: { id: machine.id, name: machine.name }, chat, archived, why, at: now() });
+    /** @type {OwedThere} */
+    const o = { machine: { id: machine.id, name: machine.name }, chat, archived, why, at: now() };
+    owed.set(owedKey(o), o);
     keepOwed();
-    return settleOwed(key);
+    return settleOwed(owedKey(o));
   };
   /** A thread's chat there archived: a start taken back. @param {{ id: string, name: string }} machine @param {string} chat @param {string} why */
   const archiveThere = (machine, chat, why) => owe(machine, chat, true, why);
+  /**
+   * A start's key kept before the start is asked, as what that start would make there archived, owed: asked of its
+   * machine only where the start fails (`startFailed`), or a stop cut it (`resume`); let go once its stand-in, which
+   * keeps the key too, stands here (`dropStart`). → its key in `owed`.
+   * @param {{ id: string, name: string }} machine @param {string} start
+   */
+  const keepStart = (machine, start) => {
+    /** @type {OwedThere} */
+    const o = { machine: { id: machine.id, name: machine.name }, chat: null, start, archived: true, why: "its start was cut short", at: now() };
+    owed.set(owedKey(o), o);
+    keepOwed();
+    return owedKey(o);
+  };
+  /**
+   * A start's key let go: its stand-in stands here, so what it made is the thread's, or it was asked without its key,
+   * which its machine keeps none of to archive by. @param {string} key
+   */
+  const dropStart = (key) => {
+    if (owed.delete(key)) keepOwed();
+  };
+  /**
+   * A start that failed: what it made there archived, asked until its machine answers, where it was asked with its key
+   * (`keyed`). @param {string} key @param {boolean} keyed @param {string} why
+   */
+  const startFailed = (key, keyed, why) => {
+    const o = owed.get(key);
+    if (!o) return;
+    if (!keyed) return dropStart(key);
+    owed.set(key, { ...o, why, at: now() });
+    keepOwed();
+    void settleOwed(key);
+  };
   /**
    * The threads followed now, by their stand-in: what each knows of its thread, whether it has read it once (`read`),
    * whether it settles a brief a stop left unsettled (`again`), whether it sends what waits on its stand-in now
@@ -913,14 +958,18 @@ export function createRemoteThreads(deps) {
      * As Filament starts: each thread on another machine that stands followed again from its cursor — archived here, or
      * ended, none —, its brief settled where a stop left it unsettled (`settle`). One whose start a stop cut before it
      * was answered is taken back, as a local thread's brief never posted is: nobody heard of it. What a stop left owed to
-     * the threads' machines is asked again (`owe`).
+     * the threads' machines is asked again (`owe`), what a start it cut made there among it (`keepStart`) — but where
+     * that start's stand-in stands: what it made is that thread's.
      * @returns {{ followed: number, back: number }}
      */
     resume() {
+      const threads = deps.archive().remoteThreads();
+      const standing = new Set(threads.map((t) => t.thread?.start).filter((s) => typeof s === "string"));
+      for (const [key, o] of owed) if (o.chat === null && standing.has(o.start)) dropStart(key);
       for (const key of owed.keys()) void settleOwed(key);
       let followed = 0;
       let back = 0;
-      for (const { id, thread, archived } of deps.archive().remoteThreads()) {
+      for (const { id, thread, archived } of threads) {
         if (archived || thread.ended || typeof thread.chat !== "string" || typeof thread.machine?.id !== "string") continue;
         if (!thread.briefed && !thread.answered) {
           back++;
@@ -994,18 +1043,25 @@ export function createRemoteThreads(deps) {
       const settings = { ...(o.effort ? { model: { effort: o.effort } } : {}), ...(mode ? { loop: { permissions: mode } } : {}) };
       const self = String(deps.self?.() || "");
       const lead = { chat: o.starter.id, title: o.starter.title.replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title), notify: o.notify, ...(kept.keeps ? { keeps: kept.keeps } : {}), ...(self ? { machine: self } : {}) };
+      // The start's key, where that machine takes one, kept before it is asked: an answer lost on its way back, or a stop
+      // as it is asked, leaves no chat there that nobody here knows of, as what the key made is archived there once its
+      // machine answers.
+      const key = at.starts ? startKey() : "";
+      const owedStart = key ? keepStart(at.machine, key) : "";
       /** @type {string} */
       let chat;
       try {
-        chat = await deps.remote.threadChat(at.machine.id, { cwd, title: o.title, model, settings, lead });
+        chat = await deps.remote.threadChat(at.machine.id, { cwd, title: o.title, model, settings, lead, ...(key ? { start: key } : {}) });
       } catch (/** @type {any} */ e) {
-        throw refused(502, String(e?.message || e));
+        const why = String(e?.message || e);
+        if (owedStart) startFailed(owedStart, e?.keyed === true, `its start failed: ${why}`);
+        throw refused(502, why);
       }
       // Its stand-in here, linked to the lead as a local thread is: in the lead's folder, on the model it runs there. Its
       // brief is kept on it until that machine takes it, so a stop meanwhile can post it again (`settle`).
       const content = [briefBlock({ from: o.starter.id, title: o.starter.title, brief: o.brief })];
       /** @type {RemoteThread} */
-      const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content };
+      const rt = { machine: at.machine, chat, cwd, model, mode: runs ?? mode, copy, cursor: 0, briefed: false, answered: false, brief: content, ...(key ? { start: key } : {}) };
       /** @type {string | null} */
       let id = null;
       try {
@@ -1013,9 +1069,11 @@ export function createRemoteThreads(deps) {
         deps.archive().mergeMeta(id, { remoteThread: rt });
       } catch (e) {
         if (id) await deps.remove(id).catch(() => {});
+        dropStart(owedStart);
         await archiveThere(at.machine, chat, "its stand-in here could not be made");
         throw e;
       }
+      dropStart(owedStart);
       const standIn = id;
       // Its branch here, as a local thread's worktree has one: what it changes there comes back onto it.
       const branch = sent ? await branchFor(standIn, o.title, sent, name) : null;

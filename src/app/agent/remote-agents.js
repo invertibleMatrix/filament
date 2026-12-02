@@ -1055,10 +1055,11 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * Where a thread of a chat here would start on the machine `which` names (the remote threads plan's D1, D6), read
      * before anything is made there: the machine, the models that answer there now (GET /models), and the mode a chat
      * of this Filament's agents runs in there for each mode it is set to (GET /remote/me `modes`, as that machine's
-     * grants stand). Refused in words: a machine not kept for this Filament's agents, one that does not answer or whose
-     * agents' grant is off there, one whose Filament takes no thread yet.
+     * grants stand), and whether it takes a start's key (`starts`, `threadChat`). Refused in words: a machine not kept for
+     * this Filament's agents, one that does not answer or whose agents' grant is off there, one whose Filament takes no
+     * thread yet.
      * @param {string} which
-     * @returns {Promise<{ machine: { id: string, name: string }, models: string[], modes: Record<string, string> | null }>}
+     * @returns {Promise<{ machine: { id: string, name: string }, models: string[], modes: Record<string, string> | null, starts: boolean }>}
      */
     async threadAt(which) {
       const m = machineOf(which);
@@ -1076,7 +1077,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
         .map((x) => String(x.id ?? ""))
         .filter((n) => MODEL_NAME.test(n) && unnoticed(n) === n);
       const modes = me?.modes && typeof me.modes === "object" ? Object.fromEntries(Object.entries(me.modes).filter(([k, v]) => typeof v === "string").map(([k, v]) => [k, fieldThere(v, 40)])) : null;
-      return { machine: { id: m.machine.id, name: m.name }, models, modes };
+      return { machine: { id: m.machine.id, name: m.name }, models, modes, starts: takes(c, "thread-starts") };
     },
     /**
      * Where a thread on the machine `which` names works when it names no folder there: a copy of its own of the project
@@ -1096,23 +1097,26 @@ export function createRemoteAgents({ machines, wait = pause }) {
     /**
      * A thread's chat started on the machine `which` names (POST /sessions with `lead`: the chat here whose agent
      * starts it, its title, whether its first finished reply comes back, what this chat keeps it to, and this Filament's
-     * id). → its id there; refused in that machine's words.
+     * id), carrying `start`, the start's key, where that machine takes one (`thread-starts`). → its id there; refused in
+     * that machine's words, `keyed` where the start was asked with its key: what it made there is archived by it
+     * (`threadStartArchive`).
      * @param {string} which
-     * @param {{ cwd: string, title: string, model: string, settings: Record<string, any>, lead: { chat: string, title: string, notify: boolean, keeps?: Record<string, any>, machine?: string } }} o
+     * @param {{ cwd: string, title: string, model: string, settings: Record<string, any>, lead: { chat: string, title: string, notify: boolean, keeps?: Record<string, any>, machine?: string }, start?: string }} o
      * @returns {Promise<string>}
      */
-    async threadChat(which, { cwd, title, model, settings, lead }) {
+    async threadChat(which, { cwd, title, model, settings, lead, start = "" }) {
       const m = machineOf(which);
       const c = await clientOf(m);
+      const keyed = !!start && takes(c, "thread-starts");
       /** @type {any} */
       let made;
       try {
-        made = await c.post("/sessions", { cwd, title, model, ...(Object.keys(settings).length ? { settings } : {}), lead });
+        made = await c.post("/sessions", { cwd, title, model, ...(Object.keys(settings).length ? { settings } : {}), lead: keyed ? { ...lead, start } : lead });
       } catch (e) {
-        throw new Error(`${m.name} did not start the thread's chat: ${refusedWords(m, e)}`);
+        throw Object.assign(new Error(`${m.name} did not start the thread's chat: ${refusedWords(m, e)}`), { keyed });
       }
       const id = String(made?.id || "");
-      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error(`${m.name} named no chat it started for the thread`);
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw Object.assign(new Error(`${m.name} named no chat it started for the thread`), { keyed });
       return id;
     },
     /**
@@ -1151,6 +1155,29 @@ export function createRemoteAgents({ machines, wait = pause }) {
         return { ok: true, body: await c.post(`/sessions/${encodeURIComponent(chat)}/archive`, { archived }, { timeoutMs: ANSWER_MS * 3 }) };
       } catch (/** @type {any} */ e) {
         const r = threadRefusal(m, e, archived ? "this Filament's archive of the thread" : "this Filament's bring back of the thread");
+        return { ok: false, why: wordsThere(r.message, ERROR_CHARS), gone: r.gone };
+      }
+    },
+    /**
+     * What a thread's start with the key `start` made on the machine `which` names, archived there (POST
+     * /thread-starts/:key/archive): its answer was never heard here. What it says (`chat`: the chat archived, null where
+     * the start made none), else why not in words, `gone` where that machine will never answer for the thread again
+     * (`threadRefusal`). @param {string} which @param {string} start
+     * @returns {Promise<{ ok: true, body: any } | { ok: false, why: string, gone: boolean }>}
+     */
+    async threadStartArchive(which, start) {
+      /** @type {import("../../services/machines/remotes.js").Machine} */
+      let m;
+      try {
+        m = threadMachine(which);
+      } catch (/** @type {any} */ e) {
+        return { ok: false, why: wordsThere(e?.message || e, ERROR_CHARS), gone: true };
+      }
+      try {
+        const c = await clientOf(m);
+        return { ok: true, body: await c.post(`/thread-starts/${encodeURIComponent(start)}/archive`, {}, { timeoutMs: ANSWER_MS * 3 }) };
+      } catch (/** @type {any} */ e) {
+        const r = threadRefusal(m, e, "this Filament's archive of what the thread's start made");
         return { ok: false, why: wordsThere(r.message, ERROR_CHARS), gone: r.gone };
       }
     },

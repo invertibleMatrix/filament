@@ -508,6 +508,7 @@ POST /api/terminal/*/input
 POST /api/terminal/*/kill
 POST /api/terminal/*/resize
 POST /api/terminal/*/ticket
+POST /api/thread-starts/*/archive
 POST /api/transfers
 POST /api/transfers/*/commit
 POST /api/transfers/*/part

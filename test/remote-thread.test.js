@@ -149,8 +149,11 @@ test("a thread's machine refusing a call ends the thread only where it says the 
  * (`posts`), an Error thrown, undefined taken; what waits on each stand-in for it is `queueOf`, as letters.js keeps it.
  * `holdPauses`: each follower's pause waits until `unpause`. `back`: what that machine answers the `k`th bring back
  * (`backs`), an Error thrown. `archive`: what it answers the `k`th archive or bring back of a chat there, taken where
- * undefined. `owedFile`: where the runner keeps what that machine is owed.
- * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any, archive?: (k: number) => any, owedFile?: string, self?: string }} [o]
+ * undefined. `owedFile`: where the runner keeps what that machine is owed. `chat`: what a start's call of the thread's
+ * chat there does, an Error thrown ("c9" where undefined); `startArchive`: what it answers the `k`th archive of what a
+ * start made, by its key ({ archived: true, chat: "c9" } where undefined). Each start's key is k1, k2…
+ * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any, archive?: (k: number) => any, owedFile?: string, self?: string,
+ *   chat?: (body: any) => any, startArchive?: (k: number) => any }} [o]
  */
 function machineSide(o = {}) {
   /** @type {any[][]} */
@@ -183,7 +186,17 @@ function machineSide(o = {}) {
       if (!(await ask({ machine: "Box", project: "widgets", files: 3, bytes: 2048, untracked: [], left: [] }))) throw Object.assign(new Error("no copy of widgets went to Box: the person said no"), { said: true });
       return { cwd: "/copies/widgets", copy: { id: "cp1" } };
     },
-    threadChat: async (/** @type {string} */ which, /** @type {any} */ body) => (calls.push(["chat", which, body]), "c9"),
+    threadChat: async (/** @type {string} */ which, /** @type {any} */ body) => {
+      calls.push(["chat", which, body]);
+      const said = o.chat?.(body);
+      if (said instanceof Error) throw said;
+      return said ?? "c9";
+    },
+    threadStartArchive: async (/** @type {string} */ which, /** @type {string} */ start) => {
+      const k = calls.filter((c) => c[0] === "start-archive").length;
+      calls.push(["start-archive", which, start]);
+      return o.startArchive?.(k) ?? { ok: true, body: { ok: true, archived: true, chat: "c9" } };
+    },
     threadBrief: (/** @type {string} */ which, /** @type {string} */ chat, /** @type {unknown[]} */ content) => (calls.push(["brief", which, chat, content]), o.brief ? o.brief(chat) : Promise.resolve(null)),
     threadArchive: async (/** @type {string} */ which, /** @type {string} */ chat, /** @type {boolean} */ archived) => {
       const k = calls.filter((c) => c[0] === "archive").length;
@@ -230,6 +243,7 @@ function machineSide(o = {}) {
   const moves = [];
   const delivered = [...(o.delivered || [])];
   let outrun = () => {};
+  let keys = 0;
   const archive = {
     mergeMeta: (/** @type {string} */ id, /** @type {any} */ patch) => meta.set(id, { ...meta.get(id), ...patch }),
     updateMeta: (/** @type {string} */ id, /** @type {(m: any) => void} */ fn) => {
@@ -280,6 +294,7 @@ function machineSide(o = {}) {
     moved: (id) => moves.push({ id, ...runner.stateOf(id), atWork: runner.atWork(id) }),
     ...(o.self ? { self: () => String(o.self) } : {}),
     owedFile: o.owedFile ?? null,
+    startKey: () => `k${++keys}`,
     wait: () => new Promise((r) => (outrun = () => r(undefined))),
     pause: async (ms) => {
       pauses.push(ms);
@@ -403,6 +418,57 @@ test("a brief that machine refuses at once takes the start back, its chat there 
   await assert.rejects(lost.runner.start(startOf({ folder: "/w" })), /no archive/);
   assert.deepEqual(lost.calls.at(-1), ["archive", "m1", "c9", true]);
   assert.ok(!lost.calls.some((c) => c[0] === "brief"), "no brief for a thread with no stand-in");
+});
+
+// (fails before: yes — x113: a start whose answer never came back left the chat it made there, idle, which nothing here
+// knew of)
+test("a start carries a key kept here before it is asked: one whose answer was lost archives what that key made there, asked until that machine answers; one answered keeps none; a machine that takes no key is sent none; a stop as one was asked archives what it made once Filament starts again, unless its stand-in stands", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-remote-thread-start-"));
+  const owedIn = (/** @type {string} */ f) => JSON.parse(readFileSync(f, "utf8")).map((/** @type {any} */ o) => [o.machine.id, o.chat, o.start ?? null]);
+  const at = { machine: { id: "m1", name: "Box" }, models: ["m-1", "m-2"], modes: null, starts: true };
+  const lostAnswer = () => Object.assign(new Error("Box did not start the thread's chat: fetch failed"), { keyed: true });
+  const away = { ok: false, why: "Box did not answer this Filament's archive of what the thread's start made: fetch failed", gone: false };
+  try {
+    // Its answer lost: refused here, nothing made here, and what its key made there archived once Box answers.
+    const owedFile = join(dir, "lost.json");
+    const lost = machineSide({ at, chat: lostAnswer, startArchive: (k) => (k === 0 ? away : undefined), holdPauses: true, owedFile });
+    await assert.rejects(lost.runner.start(startOf({ folder: "/w" })), (/** @type {any} */ e) => e.status === 502 && e.message === "Box did not start the thread's chat: fetch failed");
+    assert.equal(lost.calls.find((c) => c[0] === "chat")?.[2].start, "k1", "the start carried its key");
+    assert.deepEqual(lost.made, [], "no stand-in");
+    await until(() => lost.pauses.length === 1, "asked again a while on");
+    assert.deepEqual(owedIn(owedFile), [["m1", null, "k1"]], "owed while Box does not answer");
+    lost.unpause();
+    await until(() => owedIn(owedFile).length === 0, "settled once it answers");
+    assert.deepEqual(lost.calls.filter((c) => c[0] === "start-archive"), [["start-archive", "m1", "k1"], ["start-archive", "m1", "k1"]]);
+    lost.runner.stop();
+    // Answered: its stand-in keeps the key, and nothing is owed.
+    const heardFile = join(dir, "heard.json");
+    const heard = machineSide({ at, owedFile: heardFile });
+    await heard.runner.start(startOf({ folder: "/w" }));
+    assert.equal(heard.meta.get("st1").remoteThread.start, "k1");
+    assert.deepEqual(owedIn(heardFile), []);
+    assert.ok(!heard.calls.some((c) => c[0] === "start-archive"));
+    heard.runner.stop();
+    // A machine that takes no key: none sent, and a failed start owes nothing.
+    const old = machineSide({ at: { ...at, starts: false }, chat: () => Object.assign(new Error("Box did not start the thread's chat: fetch failed"), { keyed: false }), owedFile: join(dir, "old.json") });
+    await assert.rejects(old.runner.start(startOf({ folder: "/w" })), /fetch failed/);
+    assert.equal("start" in (old.calls.find((c) => c[0] === "chat")?.[2] ?? {}), false);
+    assert.ok(!existsSync(join(dir, "old.json")) || owedIn(join(dir, "old.json")).length === 0);
+    assert.ok(!old.calls.some((c) => c[0] === "start-archive"));
+    old.runner.stop();
+    // A stop as two starts were asked: the one whose stand-in stands is that thread's; the other's is archived there.
+    const stoppedFile = join(dir, "stopped.json");
+    const cut = (/** @type {string} */ start) => ({ machine: { id: "m1", name: "Box" }, chat: null, start, archived: true, why: "its start was cut short", at: 1 });
+    writeFileSync(stoppedFile, JSON.stringify([cut("k7"), cut("k8")]));
+    const again = machineSide({ owedFile: stoppedFile, startArchive: () => ({ ok: true, body: { ok: true, archived: false, chat: null } }) });
+    again.meta.set("a7", { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c7", cwd: "/w", model: "m-1", mode: "edit", copy: null, cursor: 0, briefed: true, start: "k7" } });
+    again.runner.resume();
+    await until(() => owedIn(stoppedFile).length === 0, "settled");
+    assert.deepEqual(again.calls.filter((c) => c[0] === "start-archive"), [["start-archive", "m1", "k8"]], "a start that made nothing there archives nothing, and is settled");
+    again.runner.stop();
+  } finally {
+    await removeDirs(dir);
+  }
 });
 
 // (fails before: yes — rt5's second read: one throw here stopped the follower until Filament started again)
@@ -949,6 +1015,8 @@ describe("a thread on another machine, from the machine of the chat that starts 
     );
   /** Here's archive. */
   const archiveHere = () => /** @type {any} */ (two.here.app).memory.archive;
+  /** There's archive. */
+  const archiveThere = () => /** @type {any} */ (two.there.app).memory.archive;
   /** The threads a chat here started. @param {string} id @returns {string[]} */
   const threadsOf = (id) => archiveHere().threadsOf(id).started.map(String);
   /** A command here as an agent runs it: no terminal. @param {string[]} argv */
@@ -1045,9 +1113,12 @@ describe("a thread on another machine, from the machine of the chat that starts 
     const rt = archiveHere().metaOf(standIn, ["remoteThread"])?.remoteThread;
     const head = gitIn(widgets, "rev-parse", "HEAD");
     assert.deepEqual(
-      { ...rt, chat: null, copy: null, repo: null, base: null, back: { ...rt.back, last: null } },
-      { machine: { id: two.there.machine.id, name: "Workstation" }, chat: null, cwd, model, mode: "edit", copy: null, cursor: 0, briefed: true, answered: false, brief: null, branch: "thread/hello", repo: null, base: null, back: { capture: null, tip: head, last: null, why: null, told: null, left: [] } },
+      { ...rt, chat: null, copy: null, repo: null, base: null, start: null, back: { ...rt.back, last: null } },
+      { machine: { id: two.there.machine.id, name: "Workstation" }, chat: null, cwd, model, mode: "edit", copy: null, cursor: 0, briefed: true, answered: false, brief: null, start: null, branch: "thread/hello", repo: null, base: null, back: { capture: null, tip: head, last: null, why: null, told: null, left: [] } },
     );
+    // Its start's key, kept with the chat there, so a lost answer could still be taken back by it.
+    assert.match(rt.start, /^[0-9a-f-]{36}$/);
+    assert.equal(archiveThere().metaOf(rt.chat, ["agentLead"])?.agentLead?.start, rt.start);
     assert.ok(rt.copy, "the copy made there for it");
     // Its branch here, made at this chat's commit (its folder held nothing uncommitted), as a local thread's worktree has one; the copy sent held for its bring backs.
     assert.equal(gitIn(widgets, "rev-parse", "refs/heads/thread/hello"), head);

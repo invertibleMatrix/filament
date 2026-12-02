@@ -106,7 +106,9 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   fenced as that machine's words. Your chat waits on it as on a thread here.
 - **Out of reach**: a machine that does not answer is asked again, up to every 30 seconds, and nothing is lost. A
   pairing revoked or run out there ends it, and the lead gets a letter, *<title>: out of reach*. A letter that machine
-  refuses goes no more: *<title>: a letter not taken*.
+  refuses goes no more: *<title>: a letter not taken*. A start whose answer never came (that machine cut off, or this
+  Filament stopped meanwhile) leaves no chat running there: Filament archives what its start's key made there, as that
+  machine answers, after a restart too.
 - **Archived here, archived there**: archiving the stand-in (alone, or with its lead's Archive all) archives its chat
   there, its running turn stopped; brought back here, it comes back there and is followed again, held letters going.
   Deleting the stand-in archives its chat there, which that machine keeps; its branch here stays. **Detach from its

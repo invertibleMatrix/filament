@@ -36,10 +36,15 @@ test("a thread's lead is { chat, title, notify } and nothing else, its chat an i
   assert.equal(leadRefusal({ ...LEAD, chat: "a_b-C9", title: "", notify: false }), null);
   // (rt3b) Their Filament's id, by which an app that keeps their machine opens that chat from the thread's pages.
   assert.equal(leadRefusal({ ...LEAD, machine: "0B7E4C1A-2F3D-4E5A-9B8C-7D6E5F4A3B2C" }), null);
+  // (x113) The start's key, by which their machine archives what it made where it never heard its answer.
+  assert.equal(leadRefusal({ ...LEAD, start: "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c" }), null);
   for (const [lead, words] of /** @type {const} */ ([
     [null, /^lead is the chat on your machine whose agent starts this one as its thread/],
     [[LEAD], /^lead is the chat on your machine/],
-    [{ ...LEAD, cwd: "/" }, /^lead holds chat, title, notify, keeps and machine alone; cwd is more than that$/],
+    [{ ...LEAD, cwd: "/" }, /^lead holds chat, title, notify, keeps, machine and start alone; cwd is more than that$/],
+    [{ ...LEAD, start: "two words" }, /^lead's start is the key of this start/],
+    [{ ...LEAD, start: 7 }, /^lead's start is the key of this start/],
+    [{ ...LEAD, start: "k".repeat(65) }, /^lead's start is the key of this start/],
     [{ ...LEAD, machine: "Laptop" }, /^lead's machine is your Filament's id/],
     [{ ...LEAD, machine: 7 }, /^lead's machine is your Filament's id/],
     [{ ...LEAD, chat: "two words" }, /^lead's chat is that chat's id on your machine/],
@@ -384,7 +389,7 @@ describe("a thread from another machine, on the machine it runs on", () => {
   // (fails before: yes — a lead was refused them as an unknown field, and taken from anyone else as nothing at all)
   test("a lead in words their gate refuses, from their device with Agents off, or from anyone but their agents, is refused in words", async () => {
     await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, chat: "a b" } } }), 400, /^lead's chat is that chat's id on your machine/);
-    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, folder: base } } }), 400, /^lead holds chat, title, notify, keeps and machine alone; folder is more than that$/);
+    await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, folder: base } } }), 400, /^lead holds chat, title, notify, keeps, machine and start alone; folder is more than that$/);
     await refused(await agents("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: { ...LEAD, machine: "Laptop" } } }), 400, /^lead's machine is your Filament's id/);
     for (const [keeps, words] of /** @type {const} */ ([
       [{ loop: { rules: [{ tool: "bash", pattern: "npm test", verdict: "allow" }] } }, /an allow rule widens what a chat may do/],
@@ -592,6 +597,28 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await refused(await agents(`${S(String((await made.json()).id))}/archive`, { method: "POST", body: {} }), 404, /\S/);
     await refused(await agents(`${S(id)}/archive`, { method: "POST", body: { threads: true } }), 400, /threads is more than that$/);
     await refused(await agents(`${S(id)}/archive`, { method: "POST", body: { archived: "yes" } }), 400, /^a JSON object is required: \{ archived\?: true \| false \}/);
+  });
+
+  // (fails before: yes — x113: a start carried no key, and nothing archived the chat one made whose answer their machine
+  // never heard)
+  test("a start's key is kept on the chat it made: their machine archives that chat by it, once however often asked; a key that made nothing archives nothing; nobody but their agents archives by one", async () => {
+    const state = await (await agents("/api/state")).json();
+    assert.ok(state.takes.includes("thread-starts"), JSON.stringify(state.takes));
+    const id = await start({ lead: { ...LEAD, notify: false, start: "k-lost-1" } });
+    assert.equal(metaOf(id, ["agentLead"]).agentLead.start, "k-lost-1");
+    /** Their machine's archive of what a start made, by its key. @param {string} key @param {unknown} [body] */
+    const byKey = (key, body = {}) => agents(`/api/thread-starts/${encodeURIComponent(key)}/archive`, { method: "POST", body });
+    const r = await byKey("k-lost-1");
+    assert.deepEqual([r.status, await r.json()], [200, { ok: true, archived: true, chat: id }]);
+    assert.equal(metaOf(id, ["archived"]).archived, true);
+    // Asked again, its answer lost too: archived already.
+    assert.deepEqual(await (await byKey("k-lost-1")).json(), { ok: true, archived: true, chat: id });
+    // A key no start of theirs carried: nothing made, nothing archived.
+    assert.deepEqual(await (await byKey("k-none")).json(), { ok: true, archived: false, chat: null });
+    // A start's key is kept for their agents alone: the person here and their full device archive nothing by one.
+    await refused(await there.api("/api/thread-starts/k-lost-1/archive", { method: "POST", body: {} }), 403, /^a start's key is kept for another machine's agents/);
+    await refused(await two.ask("/api/thread-starts/k-lost-1/archive", { method: "POST", headers: JSON_TYPE, body: "{}" }), 403, /^a start's key is kept for another machine's agents/);
+    await refused(await byKey("k-lost-1", { archived: true }), 400, /archived is more than that$/);
   });
 
   // (fails before: yes — kept by its id alone, a letter from there whose id one given here holds was kept for no card)

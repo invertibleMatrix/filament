@@ -98,8 +98,9 @@ export const AGENT_ROUTES = Object.freeze([
   // Its sub-agents, followed.
   "GET /sessions/:id/subagents", "GET /sessions/:id/subagents/:sid",
   // A thread of a chat on their machine: that chat's letters in, the thread's to it read (app/letters.js `fromLead`,
-  // `outbox`); archived as that chat's thread ends there, or brought back (http/admin/sessions.js `agentArchive`).
-  "POST /sessions/:id/letters", "GET /sessions/:id/letters", "POST /sessions/:id/archive",
+  // `outbox`); archived as that chat's thread ends there, or brought back (http/admin/sessions.js `agentArchive`); what
+  // a start whose answer they never heard made, archived by its key (`startArchive`).
+  "POST /sessions/:id/letters", "GET /sessions/:id/letters", "POST /sessions/:id/archive", "POST /thread-starts/:key/archive",
   // A file of its folder, as read.
   "GET /files/read",
   // A command run in a folder a chat of theirs may start in, followed, stopped, its ask answered.
@@ -163,6 +164,8 @@ export const AGENT_BODIES = Object.freeze({
   "POST /sessions/:id/letters": ["id", "subject", "text", "reply", "answers", "heard"],
   // Their thread archived, or brought back: never the threads under a chat, which theirs start none of.
   "POST /sessions/:id/archive": ["archived"],
+  // What a start of their thread made, archived by the key it carried (`lead.start`).
+  "POST /thread-starts/:key/archive": [],
   // Its Stop, never the Force stop.
   "POST /sessions/:id/stop": [],
   "POST /runs/:id/answer": ["ask", "outcome", "answers", "reason"],
@@ -194,30 +197,33 @@ const AGENT_SETTINGS = Object.freeze(["model.name", "model.effort", "loop.permis
  * for the person's own chat (POST /transfers/place `for: "person"`), which their machine's app starts there as its full
  * device and reads back as a launch's, under their grant Agents or Copies (`COPY_ROUTES`); `threads`: their chat started
  * as the thread of a chat on their machine (POST /sessions `lead`), its first message that chat's agent's brief (POST
- * /sessions/:id/turns `by: "thread"`).
+ * /sessions/:id/turns `by: "thread"`); `thread-starts`: a key that start carries (`lead.start`), by which what it made
+ * is archived where their machine never heard its answer (POST /thread-starts/:key/archive).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads", "thread-starts"]);
 /**
  * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
  * machine's, whose ids the same shape may take.
  */
 const LEAD_CHAT = /^[A-Za-z0-9_-]{1,64}$/;
 /**
- * Why `lead` cannot start their chat as a thread, in words; null where it can: `{ chat, title, notify, keeps?, machine? }`
- * and nothing else — the chat on their machine whose agent starts it (`LEAD_CHAT`), that chat's title (THREAD_LIMITS.title
- * characters at most, on one line), whether that agent hears of the thread's first finished reply, what that chat
- * keeps its thread to: settings that only narrow what a chat may do (session-settings.js `keepsProblem`), kept over
- * every layer here (`keptTo`), and their Filament's id (services/machine.js), by which a desktop app that keeps their
- * machine opens that chat from the thread's pages here; nothing is let in or granted by it.
+ * Why `lead` cannot start their chat as a thread, in words; null where it can: `{ chat, title, notify, keeps?, machine?,
+ * start? }` and nothing else — the chat on their machine whose agent starts it (`LEAD_CHAT`), that chat's title
+ * (THREAD_LIMITS.title characters at most, on one line), whether that agent hears of the thread's first finished reply,
+ * what that chat keeps its thread to: settings that only narrow what a chat may do (session-settings.js `keepsProblem`),
+ * kept over every layer here (`keptTo`), their Filament's id (services/machine.js), by which a desktop app that keeps
+ * their machine opens that chat from the thread's pages here, and the start's key (`LEAD_CHAT`'s shape), by which their
+ * machine archives what it made where it never heard its answer; nothing is let in or granted by it.
  * @param {unknown} lead
  * @returns {string | null}
  */
 export function leadRefusal(lead) {
-  if (!lead || typeof lead !== "object" || Array.isArray(lead)) return "lead is the chat on your machine whose agent starts this one as its thread: { chat, title, notify, keeps?, machine? }";
+  if (!lead || typeof lead !== "object" || Array.isArray(lead)) return "lead is the chat on your machine whose agent starts this one as its thread: { chat, title, notify, keeps?, machine?, start? }";
   const l = /** @type {Record<string, unknown>} */ (lead);
-  const more = Object.keys(l).find((k) => !["chat", "title", "notify", "keeps", "machine"].includes(k));
-  if (more) return `lead holds chat, title, notify, keeps and machine alone; ${more} is more than that`;
+  const more = Object.keys(l).find((k) => !["chat", "title", "notify", "keeps", "machine", "start"].includes(k));
+  if (more) return `lead holds chat, title, notify, keeps, machine and start alone; ${more} is more than that`;
   if (typeof l.chat !== "string" || !LEAD_CHAT.test(l.chat)) return "lead's chat is that chat's id on your machine: letters, digits, - and _, 64 at most";
+  if (Object.hasOwn(l, "start") && (typeof l.start !== "string" || !LEAD_CHAT.test(l.start))) return "lead's start is the key of this start, kept on your machine: letters, digits, - and _, 64 at most";
   if (typeof l.title !== "string" || l.title.length > THREAD_LIMITS.title || /[\r\n]/.test(l.title)) return `lead's title is that chat's title, on one line, ${THREAD_LIMITS.title} characters at most`;
   if (typeof l.notify !== "boolean") return "lead's notify is whether that chat's agent hears of this one's first finished reply: true or false";
   if (Object.hasOwn(l, "machine") && !machineIdOf(l.machine)) return "lead's machine is your Filament's id, as /.well-known/filament says it";
