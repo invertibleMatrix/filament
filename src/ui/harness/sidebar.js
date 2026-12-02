@@ -32,7 +32,7 @@ import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from 
 import { copyText } from "./lib/clipboard.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
-import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, ownKeysOf, readDesk } from "./lib/desk.js";
+import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, teamLine } from "./lib/now.js";
@@ -60,8 +60,6 @@ const ORG_KEY = "harness.organize";
 const INTERNAL_KEY = "harness.sidebar.internal";
 const SORT_KEY = "harness.sidebar.sort";
 const NOW_TOP_KEY = "harness.sidebar.nowTop";
-/** Whose chats the bar lists in the desktop app (the remote desk of 11-22): "here", This computer's alone; else every machine's. */
-const MACHINES_KEY = "harness.sidebar.machines";
 /** Whether the Library at the foot is open: "0" folded (the owner's word of 10-26), anything else open. */
 const LIB_OPEN_KEY = "harness.sidebar.libraryOpen";
 /**
@@ -461,8 +459,10 @@ export function createSidebar(host, cb, rail = null) {
       toast,
       dialog,
       onChange: () => {
+        // What waits to come back keeps a machine left out's chat in the bar (`keptThere`): its asks and its rows move too.
+        syncInbox();
         now.refresh();
-        if (deskListed()) draw();
+        if (deskListed() || deskDrawn) draw();
       },
     })
     : null;
@@ -523,16 +523,17 @@ export function createSidebar(host, cb, rail = null) {
   // browser, and on another machine's page, there is none, and the bar is as it was.
   /** The desk as the app last told it; null until it does. @type {import("./lib/desk.js").Desk | null} */
   let desk = null;
-  /** Every machine's chats, or This computer's alone (the filter menu's Machines). */
-  let allMachines = true;
-  try {
-    allMachines = localStorage.getItem(MACHINES_KEY) !== "here";
-  } catch {}
   /**
    * The machines whose chats the bar leaves out: the data folder's (state.js `deskHidden`), which the filter menu's
-   * Machines, a machine's ⋯ in the app's machines menu, its card in Settings › Remote access and `filament desk` move.
+   * Machines — This computer's alone is every machine left out —, a machine's ⋯ in the app's machines menu, its card in
+   * Settings › Remote access and `filament desk` move. One truth, so each of them says the same.
    */
   const hiddenMachines = () => deskHidden();
+  /**
+   * A machine left out's chat that stands all the same: a Run on chat whose changes wait to come back here — this
+   * computer's own work, whose Bring back stands nowhere but under its row (desk-work.js). @type {import("./lib/desk.js").DeskKept}
+   */
+  const keptThere = (machine, chain) => !!work?.waiting(machine, chain);
   /** The machines left out as the bar last drew them: drawn again where the configuration moved them since. */
   let hiddenDrawn = "";
   /** The inbox, Now and the list drawn with the machines left out as they stand now. */
@@ -548,34 +549,40 @@ export function createSidebar(host, cb, rail = null) {
     if ([...hiddenMachines()].sort().join(" ") !== hiddenDrawn) hiddenMoved();
   });
   /**
-   * A machine's chats left out of the bar or listed: the bar drawn at once as the page's copy moves (`onConfigMoved`),
+   * Machines' chats left out of the bar or listed: the bar drawn at once as the page's copy moves (`onConfigMoved`),
    * kept for the data folder, and said where it was not kept — the bar then as the configuration has it.
-   * @param {{ id: string, name: string }} m @param {boolean} hide
+   * @param {readonly { id: string, name: string }[]} list @param {boolean} hide
    */
-  async function hideMachine(m, hide) {
-    const got = await setDeskHidden({ [m.id]: hide });
-    if (!got.ok) toast(`${m.name}'s chats ${hide ? "stay in" : "stay out of"} the left bar: ${got.error}`, "err");
+  async function hideMachines(list, hide) {
+    const got = await setDeskHidden(Object.fromEntries(list.map((m) => [m.id, hide])));
+    if (!got.ok) toast(`${list.length === 1 ? `${list[0].name}'s chats` : "Their chats"} ${hide ? "stay in" : "stay out of"} the left bar: ${got.error}`, "err");
   }
   /**
    * Another machine's Done rows cleared or opened here, each at the moment it stood at: gone at once, where its machine's
    * list says it next a moment later. @type {Map<string, number>}
    */
   const clearedThere = new Map();
-  /** Whether the bar lists the other machines' chats now: the app keeps one, and the person wants them. */
-  const deskOn = () => !!desk?.machines.length && allMachines;
+  /**
+   * Whether the bar lists any of the other machines' chats now: the app keeps one, listed, or left out with a chat that
+   * stands all the same (`keptThere`).
+   */
+  const deskOn = () => {
+    const hidden = hiddenMachines();
+    return !!desk?.machines.some((m) => deskShows(m, hidden, keptThere));
+  };
   /** Whether the projects' list holds theirs: by project or by machine, not by time nor in the Archived view. */
   const deskListed = () => deskOn() && organizeBy !== "grouped" && !showArchived;
   /** What the list last drew of the desk (lib/desk.js `deskListKey`), "" for none. */
   let deskDrawn = "";
   /** What it would draw of it now. */
-  const deskListNow = () => (deskListed() ? deskListKey(desk, now.theirsShown(), deskMarks(deskNow())) : "");
+  const deskListNow = () => (deskListed() ? deskListKey(desk, now.theirsShown(), deskMarks(deskNow()), hiddenMachines(), keptThere) : "");
   /** The other machines' Now as the bar draws it: those left out and the Done rows cleared here gone. @returns {import("./lib/desk.js").DeskGroups | null} */
   function deskNow() {
     if (!desk || !deskOn()) return null;
     // Cleared ones let go once their machine's list says them no more, a machine left out too (the review of s1b).
     const every = deskGroups(desk).done;
     for (const [key, at] of clearedThere) if (!every.some((r) => r.key === key && r.at === at)) clearedThere.delete(key);
-    const g = deskGroups(desk, hiddenMachines());
+    const g = deskGroups(desk, hiddenMachines(), keptThere);
     return { ...g, done: g.done.filter((r) => !clearedThere.has(r.key)) };
   }
   /**
@@ -759,28 +766,23 @@ export function createSidebar(host, cb, rail = null) {
   };
   /**
    * The filter menu's Machines, where the app keeps another machine (the remote desk of 11-22): This computer's chats
-   * alone or every machine's, and each other machine's in or out of the list.
+   * alone — every machine the app keeps left out, so one added after is listed, as every machine is by default — or
+   * every machine's, and each other machine's in or out of the list; all of it the data folder's (`hideMachines`).
    */
   const machinesItems = () => {
     if (!desk?.machines.length) return [];
-    const scope = (/** @type {boolean} */ all) => () => {
-      allMachines = all;
-      keep(MACHINES_KEY, all ? "all" : "here");
-      syncInbox();
-      now.refresh();
-      draw();
-    };
+    const machines = desk.machines;
+    const hidden = hiddenMachines();
+    const none = machines.every((m) => hidden.has(m.id));
     return [
       { type: "separator" },
       { type: "label", label: "Machines" },
-      { type: "radio", label: desk.here.name, checked: !allMachines, onClick: scope(false) },
-      { type: "radio", label: "All machines", checked: allMachines, onClick: scope(true) },
-      ...(allMachines
-        ? desk.machines.map((m) => {
-          const hidden = hiddenMachines().has(m.id);
-          return { type: "check", label: m.name, inset: true, checked: !hidden, onClick: () => void hideMachine(m, !hidden) };
-        })
-        : []),
+      { type: "radio", label: desk.here.name, checked: none, onClick: () => { if (!none) void hideMachines(machines, true); } },
+      { type: "radio", label: "All machines", checked: !none, onClick: () => { if (none) void hideMachines(machines, false); } },
+      ...machines.map((m) => {
+        const out = hidden.has(m.id);
+        return { type: "check", label: m.name, inset: true, checked: !out, onClick: () => void hideMachines([m], !out) };
+      }),
     ];
   };
   /** @param {HTMLElement} anchor  the button pressed */
@@ -2801,7 +2803,7 @@ export function createSidebar(host, cb, rail = null) {
     if (byMachine && desk) {
       const hidden = hiddenMachines();
       for (const m of desk.machines) {
-        if (hidden.has(m.id)) continue;
+        if (!deskShows(m, hidden, keptThere)) continue;
         nodes.push(machineLabel(m, awayWords(m)));
         const own = deskChatsHome(m.id);
         nodes.push(...own.apart.map((dg) => deskGroupEl(dg)));
@@ -2818,14 +2820,17 @@ export function createSidebar(host, cb, rail = null) {
   let deskMarked = new Map();
   /**
    * The other machines' chats that stand under the projects: not one Now shows (one chat, one place — Now folded, or
-   * past its Done's newest three, shows it not, and it stands here), a hidden machine's none. With `only`, that
-   * machine's alone, each of its projects apart; else those of a repository a project here has stand under it
-   * (lib/desk.js `deskProjects`, by its `mergeKey`).
+   * past its Done's newest three, shows it not, and it stands here), a hidden machine's none but those that stand all
+   * the same (`keptThere`). With `only`, that machine's alone, each of its projects apart; else those of a repository a
+   * project here has stand under it (lib/desk.js `deskProjects`, by its `mergeKey`).
    * @param {string} [only] @returns {ReturnType<typeof deskProjects>}
    */
   function deskChatsHome(only) {
-    const hidden = only ? new Set((desk?.machines || []).map((m) => m.id).filter((id) => id !== only)) : hiddenMachines();
-    return deskProjects(desk, only ? new Map() : ownKeysOf(state.projects || []), hidden, { merge: !only, inNow: now.theirsShown() });
+    const left = hiddenMachines();
+    const hidden = only ? new Set((desk?.machines || []).map((m) => m.id).filter((id) => id !== only || left.has(id))) : left;
+    /** @type {import("./lib/desk.js").DeskKept} */
+    const kept = only ? (id, chain) => id === only && keptThere(id, chain) : keptThere;
+    return deskProjects(desk, only ? new Map() : ownKeysOf(state.projects || []), hidden, { merge: !only, inNow: now.theirsShown(), kept });
   }
 
   /**
@@ -3182,8 +3187,13 @@ export function createSidebar(host, cb, rail = null) {
     /** The other machines whose chats the bar lists now (the remote desk): Ctrl+K searches them too. */
     deskMachines: () => {
       const hidden = hiddenMachines();
-      return desk && deskOn() ? desk.machines.filter((m) => !hidden.has(m.id)) : [];
+      return desk ? desk.machines.filter((m) => !hidden.has(m.id)) : [];
     },
+    /**
+     * Every other machine the desk tells, its chats listed in the bar or left out: Run on weighs the work on each and
+     * names where a project is too, whatever the bar shows (app.js `runOnRunning`, `alsoOnMachines`).
+     */
+    deskEvery: () => desk?.machines || [],
     /**
      * Another machine's chat shown in place beside the bar, or none (lib/desk-guest.js): its row marked, this computer's
      * open chat's not. @param {{ machine: string, chain: string | null } | null} g

@@ -315,13 +315,33 @@ export async function setNewChatModelPref(m) {
     return { ok: false, error: String(e?.message || e) };
   }
 }
+/** The machines a configuration leaves out of the left bar: ids in lower case, each once. @param {any} config @returns {string[]} */
+const deskListOf = (config) =>
+  [...new Set((Array.isArray(config?.ui?.desk?.hidden) ? config.ui.desk.hidden : []).filter((/** @type {unknown} */ x) => typeof x === "string" && !!x.trim()).map((/** @type {string} */ x) => x.trim().toLowerCase()))];
+/**
+ * The list after each of `moves` in turn (each machine's id, true to leave its chats out), those kept in their order and
+ * those newly left out after them (src/core/desk-hidden.js `deskHiddenAfter`).
+ * @param {string[]} list @param {readonly Record<string, boolean>[]} moves @returns {string[]}
+ */
+const deskAfter = (list, moves) =>
+  moves.reduce((was, move) => {
+    const out = was.filter((id) => move[id] !== false);
+    for (const [id, hide] of Object.entries(move)) if (hide && !out.includes(id)) out.push(id);
+    return out;
+  }, list);
+/**
+ * This page's moves of the machines left out that Filament has not answered yet, in the order made: they stand over
+ * every read of the configuration — its own and app.js's — until each is kept or refused, so a second move made while
+ * the first is written never shows the first undone. @type {Record<string, boolean>[]}
+ */
+const deskPending = [];
 /**
  * Other machines whose chats stay out of this computer's left bar (`ui.desk.hidden`, the data folder's,
- * src/core/desk-hidden.js): the left bar's Machines, a machine's ⋯ in the machines menu, its card in Settings › Remote
- * access and `filament desk` move it. Their ids, in lower case. @param {any} [config] @returns {Set<string>}
+ * src/core/desk-hidden.js), as the page last read it with its own moves not answered yet over it: the left bar's
+ * Machines, a machine's ⋯ in the machines menu, its card in Settings › Remote access and `filament desk` move it. Their
+ * ids, in lower case. @returns {Set<string>}
  */
-export const deskHidden = (config = state.config) =>
-  new Set((Array.isArray(config?.ui?.desk?.hidden) ? config.ui.desk.hidden : []).filter((/** @type {unknown} */ x) => typeof x === "string" && !!x.trim()).map((/** @type {string} */ x) => x.trim().toLowerCase()));
+export const deskHidden = () => new Set(deskAfter(deskListOf(state.config), deskPending));
 /** What hears the page's copy of the configuration move (`onConfigMoved`). @type {Set<() => void>} */
 const configHearers = new Set();
 /**
@@ -342,45 +362,47 @@ export function configMoved() {
       console.error(e);
     }
 }
-/** The page's copy of the configuration with the machines left out as kept, told to what hears it. @param {string[]} ids */
+/** The page's copy of the configuration with the machines left out as Filament holds them. @param {string[]} ids */
 const keptDeskHidden = (ids) => {
   state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), desk: { ...(state.config?.ui?.desk || {}), hidden: ids } } };
-  configMoved();
 };
 /** How many times a move of the machines left out is tried where another write moved them between its read and its write. */
 const DESK_TRIES = 3;
 /**
- * Machines' chats put in the left bar or left out (`moves`: each machine's id, true to leave its chats out), the page's
- * copy at once and the data folder's against the configuration as it stands: read first, and again where another write
- * moved it meanwhile (409 `stale`), as src/core/desk-hidden.js `moveDeskHidden` moves it for the app and the command
- * line. It never throws: what the server refused comes back, the page's copy as the configuration last said it.
+ * Machines' chats put in the left bar or left out (`moves`: each machine's id, true to leave its chats out): shown at
+ * once, over every read until it is answered (`deskPending`), and kept for the data folder against the configuration as
+ * it stands — read first, and again where another write moved it meanwhile (409 `stale`), as src/core/desk-hidden.js
+ * `moveDeskHidden` moves it for the app and the command line. It never throws: what the server refused comes back, the
+ * move let go. What hears the configuration hears each step (`onConfigMoved`).
  * @param {Record<string, boolean>} moves
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
 export async function setDeskHidden(moves) {
-  /** @param {string[]} list */
-  const after = (list) => {
-    const out = list.filter((id) => moves[id] !== false);
-    for (const [id, hide] of Object.entries(moves)) if (hide && !out.includes(id)) out.push(id);
-    return out;
-  };
-  let read = [...deskHidden()];
-  keptDeskHidden(after(read));
+  const mine = { ...moves };
+  deskPending.push(mine);
+  configMoved();
+  /** @type {{ ok: true } | { ok: false, error: string }} */
+  let got = { ok: true };
   for (let tries = 1; ; tries++) {
     try {
       const st = await api("/state");
-      read = [...deskHidden(st?.config)];
-      const next = after(read);
-      keptDeskHidden(next);
-      if (next.length === read.length && next.every((id, i) => id === read[i])) return { ok: true };
-      await api("/config/fields", { method: "PATCH", body: { set: { "ui.desk.hidden": next }, base: Number(st?.configVersion) } });
-      return { ok: true };
+      const read = deskListOf(st?.config);
+      keptDeskHidden(read);
+      const next = deskAfter(read, [mine]);
+      if (next.length !== read.length || next.some((id, i) => id !== read[i])) {
+        await api("/config/fields", { method: "PATCH", body: { set: { "ui.desk.hidden": next }, base: Number(st?.configVersion) } });
+        keptDeskHidden(next);
+      }
+      break;
     } catch (/** @type {any} */ e) {
       if (tries < DESK_TRIES && e?.status === 409 && e?.body?.stale === true) continue;
-      keptDeskHidden(read);
-      return { ok: false, error: String(e?.message || e) };
+      got = { ok: false, error: String(e?.message || e) };
+      break;
     }
   }
+  deskPending.splice(deskPending.indexOf(mine), 1);
+  configMoved();
+  return got;
 }
 /**
  * A browser's own "New chats start on", kept before the data folder held one, let go once the page has read a

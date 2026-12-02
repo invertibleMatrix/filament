@@ -2770,10 +2770,13 @@ function runOnPlaces(folder, fresh = false) {
   runOnReads.set(k, { at: had?.at || 0, value: had?.value ?? null, p });
   return p;
 }
-/** The chats at work on each other machine, as the desk's Now says them: Auto weighs them. @returns {Map<string, number>} */
+/**
+ * The chats at work on each other machine, as the desk's Now says them, its chats listed in the left bar or left out:
+ * Auto weighs them. @returns {Map<string, number>}
+ */
 function runOnRunning() {
   try {
-    return new Map(sidebar.deskMachines().map((m) => [m.id, m.rows.works.length]));
+    return new Map(sidebar.deskEvery().map((m) => [m.id, m.rows.works.length]));
   } catch {
     return new Map();
   }
@@ -2903,13 +2906,16 @@ function allowRunOnSend(ask) {
   });
 }
 
-/** The other machines a project's repository is on too, by their names, as the desk lists their chats. @param {string} cwd */
+/**
+ * The other machines a project's repository is on too, by their names, as the desk tells their chats — listed in the
+ * left bar or left out. @param {string} cwd
+ */
 function alsoOnMachines(cwd) {
   try {
     const k = runOnKey(cwd);
     const p = (state.projects || []).find((x) => runOnKey(x?.cwd) === k);
     const key = mergeKey(p?.remoteKey);
-    return key ? sidebar.deskMachines().filter((m) => m.recent.some((c) => c.merge === key)).map((m) => m.name) : [];
+    return key ? sidebar.deskEvery().filter((m) => m.recent.some((c) => c.merge === key)).map((m) => m.name) : [];
   } catch {
     return [];
   }
@@ -4940,7 +4946,7 @@ const commandCenter = createCommandCenter({
   machines: () => sidebar.deskMachines(),
   ...(typeof (/** @type {any} */ (globalThis).filamentMachines?.call) === "function" ? { deskCall: (/** @type {any} */ p) => /** @type {any} */ (globalThis).filamentMachines.call(p) } : {}),
   // Named as its row named it: a machine gone from the bar since is still said by its name.
-  onOpenThere: (machine, chain, name) => sidebar.openOnMachine({ id: machine, name: name || sidebar.deskMachines().find((m) => m.id === String(machine).toLowerCase())?.name || machine }, deskRoute({ chain, thread: null })),
+  onOpenThere: (machine, chain, name) => sidebar.openOnMachine({ id: machine, name: name || sidebar.deskEvery().find((m) => m.id === String(machine).toLowerCase())?.name || machine }, deskRoute({ chain, thread: null })),
   actions: () => [
     { id: "new", label: WORDS.newChat, icon: "messageCirclePlus", tone: "var(--color-sys-blue)", shortcut: "new-task", when: () => !viewOnlyPage(), run: () => newChat() },
     { id: "next-needs", label: "Open what needs you next", icon: "inbox", tone: "var(--color-sys-orange)", shortcut: "next-needs", run: () => openNextNeeds() },

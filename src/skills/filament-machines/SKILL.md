@@ -106,8 +106,9 @@ stay there whatever is switched on.
   groups them. A machine that does not answer keeps its rows, greyed.
 - **Left bar**: every machine's chats are listed by default. The filter's **Machines**, a machine's **⋯ › Show chats
   in the left bar**, its **Left bar** pill in Settings › Remote access and `filament desk hide|show <machine>` leave one
-  out or list it again (`ui.desk.hidden`, one setting for all four). Left out, its chats leave the list, Now and Ctrl+K;
-  its chip still counts what waits, and picking it opens that machine. `filament desk` lists each.
+  out or list it again (`ui.desk.hidden`, one setting for all four; the filter's This computer alone leaves out all).
+  Left out, its chats leave the list, Now and Ctrl+K, but for a Run on chat whose changes wait to come back; its chip
+  still counts what waits, and picking it opens that machine. `filament desk` lists each.
 - **In place**: pressing another machine's chat shows that machine's own page of it beside this computer's left bar;
   what is sent there runs there. **Open full page** shows that machine whole.
 - **Needs you**: each waiting ask of another machine (its question, a permission, its sub-agents' asks) has a card with

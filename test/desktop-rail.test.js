@@ -297,11 +297,11 @@ function fakeContents() {
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void,
  *   appVersion?: string, updateThere?: any, sshPair?: (alias: string, machine: any) => Promise<any>,
- *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } }} [o]
+ *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> }, menuWaitMs?: number }} [o]
  *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
  *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, appVersion, updateThere, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar } = {}) {
+function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, appVersion, updateThere, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar, menuWaitMs } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -431,6 +431,7 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     ...(appVersion ? { appVersion } : {}),
     ...(updateThere ? { updateThere } : {}),
     ...(leftBar ? { leftBar } : {}),
+    ...(menuWaitMs ? { menuWaitMs } : {}),
     sshPair,
   });
   const settle = async () => {
@@ -2139,6 +2140,28 @@ describe("adding a machine", () => {
     answer(new Set());
     await t.settle();
     assert.deepEqual(rows, []);
+    // (fails before: yes — x98's second read: two presses while it read popped two menus) The newest asked alone draws.
+    /** @type {((v: ReadonlySet<string>) => void)[]} */
+    const answers = [];
+    hidden = () => new Promise((r) => void answers.push(r));
+    /** @type {any[][]} */
+    const menus = [];
+    const shown = rig({ menu: (r) => void menus.push(r), leftBar: { hidden: () => hidden(), move: async () => null } });
+    await shown.settle();
+    shown.r.machineMenu("m-box");
+    shown.r.machineMenu("m-mac");
+    answers[0](new Set());
+    answers[1](new Set(["m-mac"]));
+    await shown.settle();
+    assert.deepEqual(menus.map((r) => r.at(-1).label), ["Remove Mac mini from this window…"], "one menu, the newest's");
+    assert.equal(menus[0][2].checked, false);
+    // A Filament here that does not answer within the menu's wait: the menu all the same, its row said.
+    const slow = rig({ menu: (r) => void menus.push(r), leftBar: { hidden: () => new Promise(() => {}), move: async () => null }, menuWaitMs: 20 });
+    await slow.settle();
+    slow.r.machineMenu("m-box");
+    await new Promise((r) => setTimeout(r, 60));
+    await slow.settle();
+    assert.equal(menus.at(-1)?.[2].label, "Show chats in the left bar (Filament here does not answer)");
     // Its More says it holds the row.
     t.r.openPop(LOCAL_ID, { x: 10, y: 10, width: 100, height: 28 });
     assert.match(String(t.railView().webContents.sent.at(-1)[1].list), /data-more="m-mac" title="Mac mini: Colour, Icon, Show chats in the left bar, Disconnect, Remove…"/);

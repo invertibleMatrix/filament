@@ -528,7 +528,7 @@ test("the page's client asks the server no write on a view-only page and says wh
   // on and Catch me up stood; Check now and the window's Change… said the page "sends nothing")
   assert.match(app, /const stateReady = api\("\/state"\)\n    \.then\(tookState\)\n    \.catch\(\(\) => stateAgain\(1000\)\);/, "a failed read of /state is read again");
   assert.match(app, /if \(!\(status >= 400 && status < 500\)\) stateAgain\(Math\.min\(ms \* 2, 30_000\)\);/);
-  assert.match(app, /before: \(\) => api\("\/state"\)\.then\(\(st\) => \{ state\.config = st\.config \|\| \{\}; heardDevice\(st\); teamsSwitched\(\); \}\),/, "and the device heard wherever it is read");
+  assert.match(app, /before: \(\) => api\("\/state"\)\.then\(\(st\) => \{ state\.config = st\.config \|\| \{\}; heardDevice\(st\); teamsSwitched\(\); configMoved\(\); \}\),/, "and the device heard wherever it is read");
   assert.match(app, /async function useResetCredit\(upstream\) \{\n  if \(viewOnlyPage\(\)\) \{\n    toast\(VIEW_ONLY_REFUSED, "err"\);\n    return null;\n  \}\n  const a = state\.accounts/, "refused before its question");
   assert.match(app, /function armResume\(chat, at\) \{\n  if \(at != null && viewOnlyPage\(\)\) return void toast\(VIEW_ONLY_REFUSED, "err"\);/, "no continue armed");
   assert.match(app, /catchUpLine\.paint\(!viewOnlyPage\(\) && !!id && movedChains\.has\(id\)\);/, "no Catch me up");

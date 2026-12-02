@@ -138,6 +138,30 @@ describe("the page's move (state.js `setDeskHidden`)", () => {
       assert.deepEqual([...deskHidden()], ["m1"]);
     }));
 
+  // (fails before: yes — x98's second read: a second move made while the first was written showed the first undone, and
+  // a read of /api/state landing meanwhile took a move not yet answered off the bar)
+  test("two moves at once in one page: each stands from its press on, over every read, and both are kept", () =>
+    withPage(async () => {
+      const srv = serve();
+      /** @type {string[][]} */
+      const heard = [];
+      const off = onConfigMoved(() => heard.push([...deskHidden()].sort()));
+      try {
+        const a = setDeskHidden({ m2: true });
+        const b = setDeskHidden({ m3: true, m1: false });
+        assert.deepEqual([...deskHidden()].sort(), ["m2", "m3"], "both at once");
+        // app.js reads /api/state meanwhile: the moves not answered yet stand over it.
+        state.config = { ui: { desk: { hidden: ["m1"] } } };
+        assert.deepEqual([...deskHidden()].sort(), ["m2", "m3"]);
+        assert.deepEqual(await Promise.all([a, b]), [{ ok: true }, { ok: true }]);
+        assert.deepEqual([...srv.hidden].sort(), ["m2", "m3"], "both kept, the second read again after the first's write");
+        assert.deepEqual([...deskHidden()].sort(), ["m2", "m3"]);
+        assert.ok(heard.length >= 3 && heard.slice(1).every((h) => h.join(" ") === "m2 m3"), `never one undone: ${JSON.stringify(heard)}`);
+      } finally {
+        off();
+      }
+    }));
+
   // (fails before: yes — the card in Settings › Remote access and the left bar each drew the page's copy as it stood
   // when they last drew, and neither heard the other move it)
   test("what hears the configuration hears each move of the page's own, at once; a hearer that throws keeps none of the others from it; one let go hears no more", () =>

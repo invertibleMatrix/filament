@@ -491,11 +491,13 @@ pair it as Full; its card stays and
 says them. **Clear** under Done marks theirs seen on their machines too — one that does not answer then is told once
 it answers again, while the app runs. A machine that does
 not answer keeps its rows as they last stood, greyed, its words on hover. The filter menu's **Machines** says whose
-chats the bar lists — This computer's alone, or **All machines**, each one ticked in or out. Every machine's chats are
-listed by default; one ticked out leaves the bar, Now, Needs you and Ctrl+K, while its chip in the machines menu still
-counts what waits there and picking it opens that machine. Which are out is the data folder's (`ui.desk.hidden`), so
-every window of the app says the same, and the same switch is a machine's **⋯ › Show chats in the
-left bar**, its **Left bar** pill in Settings › Remote access › Machines and `filament desk hide|show <machine>`
+chats the bar lists — This computer's alone (every machine the app keeps ticked out; one added after is listed), or
+**All machines**, each one ticked in or out. Every machine's chats are listed by default; one ticked out leaves the
+bar, Now, Needs you and Ctrl+K, while its chip in the machines menu still counts what waits there and picking it opens
+that machine. A Run on chat of yours there whose changes wait to come back stays all the same, its **Bring back** with
+it, until they are back; Run on's Auto weighs the work on it as on any machine. Which are out is the data folder's
+(`ui.desk.hidden`), so every window of the app says the same, and the same switch is a machine's **⋯ › Show chats in
+the left bar**, its **Left bar** pill in Settings › Remote access › Machines and `filament desk hide|show <machine>`
 (`filament desk` lists each); a move in one shows in the others at once. **Group by** gains
 **Machine**: This computer's projects first, then each other machine's under its name. Grouped by time, and in the
 Archived view, the other machines' chats show in Now alone; a thread, or a team on a chat's side, shows under its chat

@@ -480,7 +480,7 @@ export function pageKept(said) {
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
  *   updateHere?: () => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
- *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null }} o
+ *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number }} o
  *   `keep`: the machines kept, added, removed, disconnected and connected again, and their colour and icon chosen
  *   (lib/machines.js over the app's file); `menu`: a machine's own menu, at the pointer; `confirm`: the app's question before a machine goes; `ownId`: this computer's own Filament's id, which
  *   is never added as another machine; `peers`: the tailnet's machines that answer as a Filament; `waiting`: each
@@ -495,9 +495,9 @@ export function pageKept(said) {
  *   until it answers on it (`followUpdate`); `sshPair`: a code made on a machine added by `ssh://`, over SSH (add-machine.js
  *   `pairOverSsh`), claimed through its tunnel; `leftBar`: the machines whose chats This computer's left bar leaves out
  *   (the data folder's `ui.desk.hidden`, src/core/desk-hidden.js), read as a machine's menu opens — null where they could
- *   not be read — and moved by its Show chats in the left bar, → why not where it was not moved
+ *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -1541,6 +1541,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     if (was) focus();
   };
 
+  /** The machines' menus asked for: a read of the left bar draws its menu only where it is still the newest asked. */
+  let menusAsked = 0;
   /**
    * Another machine's row of its menu for This computer's left bar (the owner's of 12-02): Show chats in the left bar,
    * ticked unless the bar leaves its chats out (`hidden`), moved through This computer's Filament; one that could not
@@ -1584,14 +1586,24 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       { label: "Colour", submenu: MACHINE_COLORS.map((c) => ({ label: `${c[0].toUpperCase()}${c.slice(1)}`, type: /** @type {const} */ ("radio"), checked: colorOf(m) === c, swatch: COLOR_HEX[/** @type {keyof typeof COLOR_HEX} */ (c)], click: () => dress({ color: c }) })) },
       { label: "Icon", submenu: MACHINE_ICONS.map((i) => ({ label: ICON_WORDS[/** @type {keyof typeof ICON_WORDS} */ (i)], type: /** @type {const} */ ("radio"), checked: iconOf(m) === i, click: () => dress({ icon: i }) })) },
     ];
+    const asked = ++menusAsked;
     if (m.local) return menu(looks);
     if (!leftBar) return othersMenu(m, looks, []);
-    /** The menu drawn once the left bar is read, for the machine as it stands then. @param {ReadonlySet<string> | null} hidden */
+    /**
+     * The menu drawn once the left bar is read, for the machine as it stands then — none where another menu was asked
+     * for since. @param {ReadonlySet<string> | null} hidden
+     */
     const drawn = (hidden) => {
       const still = list.find((x) => x.id === id);
-      if (still && !gone) othersMenu(still, looks, [leftBarRow(still, hidden)]);
+      if (asked === menusAsked && still && !gone) othersMenu(still, looks, [leftBarRow(still, hidden)]);
     };
-    void leftBar.hidden().then(drawn, () => drawn(null));
+    // Read no longer than `menuWaitMs`: past it the row says This computer's Filament does not answer.
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const late = new Promise((r) => void (timer = setTimeout(() => r(null), menuWaitMs)));
+    void Promise.race([leftBar.hidden(), late])
+      .then(drawn, () => drawn(null))
+      .finally(() => clearTimeout(timer));
   }
 
   /**
