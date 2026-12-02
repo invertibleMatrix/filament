@@ -1544,6 +1544,8 @@ export class CodexBridge extends TurnBridge {
     }
     if (dropped) this.#save();
     for (const [tok, p] of this.pendingMcp) if (now - p.at > 30 * 60_000) this.pendingMcp.delete(tok);
+    // What an address no thread holds any more, nor one opening, answered its agent is no fork's to be answered.
+    this.releaseOpened(new Set([...[...this.convs.values()].map((c) => c.mcpToken), ...this.pendingMcp.keys()]));
     // Codex's process stops once it has gone 90 minutes unasked and none of its chats has work queued or running, or
     // was used in the last 30.
     for (const [id, p] of this.procs)
@@ -2026,9 +2028,11 @@ export class CodexBridge extends TurnBridge {
     if (!token) return null;
     const w = this.weighing.get(token);
     if (w) return this.#weighAt(w);
-    for (const c of this.convs.values()) if (c.mcpToken === token) return this.#mcpAt(c);
+    // What it answered the thread as Codex listed it, which a fork of it is answered (`#weighAt`).
+    const opened = this.keepsOpened(token);
+    for (const c of this.convs.values()) if (c.mcpToken === token) return { ...this.#mcpAt(c), opened };
     const p = this.pendingMcp.get(token);
-    return p ? { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph, report: p.report, asksLead: p.asksLead || null, team: p.team, reads: p.reads === true, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, shape: p.shape ?? this.#shapeOf(String(p.upstream?.id || "")), door: p.door ?? null, emit: null } : null;
+    return p ? { opened, conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph, report: p.report, asksLead: p.asksLead || null, team: p.team, reads: p.reads === true, launch: p.launch, held: p.launch === true && p.held === true, visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), patienceMs: TOOL_TIMEOUT_SEC * 1000, shape: p.shape ?? this.#shapeOf(String(p.upstream?.id || "")), door: p.door ?? null, emit: null } : null;
   }
   /**
    * Where Filament's tools stand for a chat's thread (`contextForMcpToken`).
@@ -2147,16 +2151,17 @@ export class CodexBridge extends TurnBridge {
   }
   /**
    * Where Filament's tools stand for a fork that weighs the person's note beside a running turn (k16 for Codex, MT-20):
-   * as for the thread it was forked from, under the turn it was forked under — its chat, its flags —, so the server
-   * lists it the same tools and words, which the provider's cache holds; but bound to no turn: none of its calls is the
-   * turn's, nothing it says reaches the turn's events, it asks nobody, its calls are refused but reading (http/mcp.js
-   * `weighs`), and no hook of Filament's runs in it: its hooks are its own (`ownHooks`), with no handle to answer them,
-   * so one that came would be said as a fault (http/agent-hooks.js).
+   * as for the thread it was forked from, under the turn it was forked under — its chat, its flags —, and answered the
+   * words and tools the thread's address was as Codex listed them (`asOpened`, `ownOpened`), so its prompt is the
+   * thread's, which the provider's cache holds; but bound to no turn: none of its calls is the turn's, nothing it says
+   * reaches the turn's events, it asks nobody, its calls are refused but reading (http/mcp.js `weighs`), and no hook of
+   * Filament's runs in it: its hooks are its own (`ownHooks`), with no handle to answer them, so one that came would be
+   * said as a fault (http/agent-hooks.js).
    * @param {{ conv: CodexConv, parent: LiveTurn }} w @returns {import("../../../core/ports.js").McpContext}
    */
   #weighAt(w) {
     const { hookTool: _tool, hookAnswer: _answer, hookFault: _fault, ...base } = /** @type {any} */ (this.#mcpAt(w.conv));
-    return { ...base, turn: null, turnId: null, emit: null, permit: null, judgeNow: null, modeNow: null, askPerson: null, rulesAsk: null, writing: false, weighs: true, ownHooks: true };
+    return { ...base, asOpened: this.ownOpened.get(String(w.conv.mcpToken || "")) ?? null, turn: null, turnId: null, emit: null, permit: null, judgeNow: null, modeNow: null, askPerson: null, rulesAsk: null, writing: false, weighs: true, ownHooks: true };
   }
 
   /**

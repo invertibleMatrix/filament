@@ -999,6 +999,28 @@ export class TurnBridge {
     this.redactOf = null;
     /** The upstreams and words a warning said were no policy (`policyOf`), each said once. @type {Set<string>} */
     this.policyTold = new Set();
+    /**
+     * What Filament's server answered a session's own address as its agent listed it — `initialize`'s result and the
+     * `tools/list` answer, the newest of each, as they went out —, by the session's MCP token (http/mcp.js, McpContext
+     * `opened`): a fork of the session at an address of its own is answered the same (`asOpened`), so its prompt is the
+     * session's, which the provider's cache holds, whatever the settings say since. Let go of with the token
+     * (`releaseOpened`). @type {Map<string, import("../../core/ports.js").McpOpened>}
+     */
+    this.ownOpened = new Map();
+  }
+  /**
+   * What keeps a session's address's answers as its agent lists it (`ownOpened`): the McpContext's `opened`.
+   * @param {string} token @returns {NonNullable<import("../../core/ports.js").McpContext["opened"]>}
+   */
+  keepsOpened(token) {
+    return (part, answer) => void this.ownOpened.set(token, { ...this.ownOpened.get(token), [part]: answer });
+  }
+  /**
+   * Lets go of what was kept of each address no session holds now, nor one opening (`ownOpened`): `held`, the tokens
+   * that do. @param {Set<string | null | undefined>} held
+   */
+  releaseOpened(held) {
+    for (const tok of this.ownOpened.keys()) if (!held.has(tok)) this.ownOpened.delete(tok);
   }
   /**
    * The redaction what Filament's own hands answer an agent outside Filament's MCP door goes through (p19): an ACP

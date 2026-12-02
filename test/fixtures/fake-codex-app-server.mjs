@@ -773,7 +773,8 @@ async function play(threadId, turnId, text) {
   if (text.startsWith("[Filament: from here on you are a fork of the agent whose conversation is above: a copy")) {
     const message = text.slice(text.lastIndexOf("\n\n") + 2);
     const t = threads.get(threadId);
-    seen("weigh fork", threadId, { heard: (t?.heard || []).slice(0, -1), message, mcpUrl: t?.mcpUrl ?? null, hooks: [...(t?.hooks || [])], ephemeral: t?.ephemeral === true });
+    // Filament's tools as the fork's own address lists them, as Codex lists a forked thread's servers anew.
+    seen("weigh fork", threadId, { heard: (t?.heard || []).slice(0, -1), message, mcpUrl: t?.mcpUrl ?? null, hooks: [...(t?.hooks || [])], ephemeral: t?.ephemeral === true, tools: await listedAt(t?.mcpUrl ?? null) });
     // `~forktries`: it first runs a command that asks approval, then calls Filament's tasks and recall over its own MCP
     // address, and says each answer (`fork tried`).
     if (/~forktries\b/.test(message)) {

@@ -11,7 +11,7 @@ import { McpToolServer } from "../src/http/mcp.js";
 import { MCP_DOOR } from "../src/core/mcp-door.js";
 import { limitsKey, toolLimitsAt } from "../src/core/tool-limits.js";
 import { doorBlocks } from "../src/adapters/agents/acp/prompt.js";
-import { TurnBridge } from "../src/adapters/agents/turn-bridge.js";
+import { TurnBridge, WEIGH_REFUSAL } from "../src/adapters/agents/turn-bridge.js";
 import { createAgentPermits } from "../src/app/agent-permits.js";
 import { readOnlyRefusal } from "../src/app/agent/tools.js";
 import { declinedWords } from "../src/core/refusal-words.js";
@@ -271,5 +271,97 @@ describe("Filament's door for a coding agent (s6 g-door)", () => {
     assert.deepEqual(await door(srv, { action: "call", tool: "mcp__filament__show_visual", args: {} }), { text: "drawn", failed: false });
     assert.deepEqual(found, [[{ id: "call-7", round: 1 }, true]], "the door's call, and whose it is by the door's");
     assert.deepEqual(s.claims, [MCP_DOOR, MCP_DOOR, MCP_DOOR], "claimed once, by the door");
+  });
+});
+
+describe("a fork of a session at an address of its own is answered what its session was as its agent listed it", () => {
+  const VISUAL = { name: "show_visual", description: "Draw a picture.", inputSchema: { type: "object" } };
+  const GUIDE = { name: "visual_guide", description: "Filament's rules for a picture.", inputSchema: { type: "object" } };
+  /**
+   * A bridge's two addresses for one session, as acp/bridge.js gives them: the session's own (`sess`), whose answers
+   * it keeps as they went out (`opened`), and its fork's (`fork`), weighing, answered what was kept (`asOpened`) — and a
+   * second fork's (`bare`) for a session whose answers nothing kept. Filament's own tools as `on` says now.
+   * @param {any} ctx
+   */
+  const addressesOf = (ctx) => {
+    /** @type {Map<string, any>} */
+    const kept = new Map();
+    const on = { guide: true };
+    const tools = { memoryOn: () => false, list: () => [VISUAL, ...(on.guide ? [GUIDE] : [])], has: (/** @type {string} */ n) => n === VISUAL.name || n === GUIDE.name, call: async () => ({ text: "read" }) };
+    const at = (/** @type {string} */ token) =>
+      token === "sess" ? { ...ctx, opened: (/** @type {string} */ part, /** @type {any} */ answer) => void kept.set("sess", { ...kept.get("sess"), [part]: answer }) }
+      : token === "fork" ? { ...ctx, weighs: true, asOpened: kept.get("sess") ?? null }
+      : token === "bare" ? { ...ctx, weighs: true, asOpened: kept.get("none") ?? null }
+      : null;
+    const srv = new McpToolServer({ bridge: /** @type {any} */ ({ contextForMcpToken: at }), tools: /** @type {any} */ (tools) });
+    srv.connectors = /** @type {any} */ (connectorOf());
+    return { srv, on, kept };
+  };
+  /** One JSON-RPC request at a token's address, its answer read whole. @param {McpToolServer} srv @param {string} token @param {any} msg */
+  const askAt = async (srv, token, msg) => {
+    const out = { body: "" };
+    const res = { writeHead() {}, end(/** @type {any} */ b) { out.body += b || ""; } };
+    await srv.handle(/** @type {any} */ ({ method: "POST" }), /** @type {any} */ (res), token, JSON.stringify({ jsonrpc: "2.0", id: 1, ...msg }));
+    return JSON.parse(out.body);
+  };
+  /** @param {McpToolServer} srv @param {string} token */
+  const opens = async (srv, token) => ({
+    init: (await askAt(srv, token, { method: "initialize", params: { protocolVersion: "2025-06-18" } })).result,
+    tools: (await askAt(srv, token, { method: "tools/list" })).result.tools,
+  });
+
+  // (fails before: yes — a fork's initialize and tools/list were built from the settings as they stand at the fork, so a
+  // tool switched off since the session opened was missing from the fork's list and its words: its prompt was not the
+  // session's, and it read none of the session's cache)
+  test("a tool switched off between the session's open and the fork: the fork is listed the session's tools and words as it opened", async () => {
+    const { srv, on } = addressesOf(sessionOf({ door: null }).ctx);
+    const session = await opens(srv, "sess");
+    assert.ok(session.tools.some((/** @type {any} */ t) => t.name === GUIDE.name), "the session was listed it");
+    on.guide = false;
+    assert.equal(srv.heldFor("sess")?.some((t) => t.name === GUIDE.name), false, "as the settings stand now, it is off");
+    const fork = await opens(srv, "fork");
+    assert.deepEqual(fork.tools, session.tools, "its session's list, word for word");
+    assert.deepEqual(fork.init, session.init, "its session's words");
+    // In the protocol's version its program asks for.
+    assert.equal((await askAt(srv, "fork", { method: "initialize", params: { protocolVersion: "2025-03-26" } })).result.protocolVersion, "2025-03-26");
+    // Where nothing was kept of its session, a fork's list is built as the settings stand.
+    const bare = await opens(srv, "bare");
+    assert.equal(bare.tools.some((/** @type {any} */ t) => t.name === GUIDE.name), false);
+    // Its calls are still a weighing fork's: one that changes something is refused before it runs.
+    assert.deepEqual((await askAt(srv, "fork", { method: "tools/call", params: { name: VISUAL.name, arguments: {} } })).result, { content: [{ type: "text", text: WEIGH_REFUSAL }], isError: true });
+  });
+
+  // (fails before: yes — the door a session's list held stays the session's by its token (`#doors`), and a fork is served
+  // at a token of its own: the fork of a session whose door rested on that alone was listed no `mcp`, its words named
+  // none, and a call of it was "unknown tool: mcp")
+  test("a session whose list held the door, the door's reason gone since: its fork is listed the door, and its calls of it are answered", async () => {
+    const { ctx } = sessionOf();
+    /** @type {any} */ (ctx).shape = CLAUDE;
+    const { srv } = addressesOf(ctx);
+    const session = await opens(srv, "sess");
+    assert.ok(session.tools.some((/** @type {any} */ t) => t.name === MCP_DOOR), "listed for the chat's servers at Filament's door");
+    /** @type {any} */ (ctx).door = null;
+    const fork = await opens(srv, "fork");
+    assert.deepEqual(fork.tools.map((/** @type {any} */ t) => t.name), session.tools.map((/** @type {any} */ t) => t.name));
+    assert.match(fork.init.instructions, / Its `mcp` reaches every tool of this session's MCP servers under its own name/);
+    const found = await askAt(srv, "fork", { method: "tools/call", params: { name: MCP_DOOR, arguments: { action: "find", query: "picture" } } });
+    assert.equal(found.error, undefined, JSON.stringify(found.error));
+    assert.equal(typeof found.result.content[0].text, "string", "answered from what it reaches now");
+  });
+
+  // (fails before: yes — nothing of what a session's address answered was kept)
+  test("what a session's address answered is kept as it went out, the newest; a fork writing Filament's summary at the session's own address keeps nothing", async () => {
+    const { ctx } = sessionOf({ door: null });
+    const { srv, on, kept } = addressesOf(ctx);
+    await opens(srv, "sess");
+    const first = kept.get("sess");
+    assert.deepEqual(first.tools.map((/** @type {any} */ t) => t.name), [VISUAL.name, GUIDE.name, MCP_DOOR]);
+    on.guide = false;
+    /** @type {any} */ (ctx).writing = true;
+    await opens(srv, "sess");
+    assert.equal(kept.get("sess"), first, "a summary's fork at the session's address is none of the session's answers");
+    /** @type {any} */ (ctx).writing = false;
+    await opens(srv, "sess");
+    assert.deepEqual(kept.get("sess").tools.map((/** @type {any} */ t) => t.name), [VISUAL.name, MCP_DOOR], "the session's agent listed it again: what its prompt holds now");
   });
 });

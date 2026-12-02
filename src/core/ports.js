@@ -328,7 +328,12 @@
  * session's answers whole under (app/result-store.js, s6 g-results); none where no door holds the chat's servers.
  * `doorAlone`: the session is given Filament's own tools another way (Cursor's SDK, as its custom tools), and its
  * address holds the door alone, for its chat's servers' calls handed back past its program's clock (s6 g-time).
+ * `opened`: at a session's own address, told what the server answered its agent's `initialize` and `tools/list`, as
+ * they went out, which its bridge keeps with the session's token; `asOpened`: at the address of a fork of the session,
+ * what was kept so (`McpOpened`), which the fork is answered in place of what the settings would give now — its
+ * prompt is the session's, which the provider's cache holds; none where nothing was kept.
  * @typedef {{ conv: any, turn: any, cwd: string, upstream: any, native: boolean, chain: string | null, privacyChain?: string | null, redact?: ((text: string) => string) | null, weighs?: boolean, ownHooks?: boolean, handsOff?: string[], results?: string | null, doorAlone?: boolean,
+ *   opened?: ((part: "initialize" | "tools", answer: any) => void) | null, asOpened?: McpOpened | null,
  *   turnId: string | null, graph: boolean, report?: boolean, asksLead?: string | null, team?: boolean, reads?: boolean, launch?: boolean, held?: boolean, visuals?: boolean, artifacts?: boolean, beside?: boolean, thread?: boolean, flow?: boolean, browser?: boolean, skills?: boolean, ask?: boolean, leftOut?: boolean, confined?: boolean, patienceMs?: number, writing?: boolean, by?: any, space?: boolean, checklist?: boolean, split?: ToolSplit | null, reserve?: number, shape?: string | null, door?: McpDoor | null,
  *   permit?: ((calls: { name: string, input: any }[], what: string, o?: { signal?: AbortSignal | null }) => Promise<{ asked: boolean }>) | null,
  *   judgeNow?: ((calls: { name: string, input: any }[]) => "run" | "ask" | "refuse") | null, modeNow?: AgentToolCtx["modeNow"],
@@ -336,6 +341,11 @@
  *   emit: ((ev: any) => void) | null, chat?: boolean, settled?: () => Promise<McpContext>, listed?: (names: string[]) => void,
  *   hookAnswer?: ((event: string, payload: any, o?: { signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null }) => Promise<object>) | null, hookFault?: ((why: string) => void) | null,
  *   hookTool?: ((event: string, body: any) => object) | null }} McpContext
+ */
+/**
+ * What Filament's server answered a session's own address as its agent listed it (McpContext `opened`): `initialize`'s
+ * result and the `tools/list` answer's tools, each the newest, as they went out; either missing until it was asked.
+ * @typedef {{ initialize?: any, tools?: any[] }} McpOpened
  */
 /**
  * Filament's own tools for a coding agent's session, one list and one way to call them for every bridge — over

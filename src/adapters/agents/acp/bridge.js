@@ -4056,15 +4056,17 @@ export class AcpBridge extends TurnBridge {
     // What the server lists at this address, kept by it: a permission request of the session's is Filament's own hand
     // only for one of these (`loopCalls`).
     const listed = (/** @type {string[]} */ names) => void this.ownListed.set(token, new Set(names));
+    // And what it answered the session as its agent listed it, which a fork of it is answered (`#weighAt`, `#summaryAt`).
+    const opened = this.keepsOpened(token);
     // A call finds its turn as the session's own requests do (`#turnFor`, the bug report's P1): while the agent's own
     // turn is asked for, the turn that takes the session judges it, not the one before it, ended.
     for (const c of this.convs.values())
       if (c.mcpToken === token)
-        return { ...this.#mcpAt(c, token, this.turns.get(c.sessionId) || null), listed, settled: async () => this.#mcpAt(c, token, (await this.#turnFor(c.sessionId)) || null) };
+        return { ...this.#mcpAt(c, token, this.turns.get(c.sessionId) || null), listed, opened, settled: async () => this.#mcpAt(c, token, (await this.#turnFor(c.sessionId)) || null) };
     // The session opening: what its turn plans, its split of its agent's budget among it once the bridge made it — the
     // list its agent takes as it opens is its share (s6 g-agy: the offline check of 11-28 found it the core set alone).
     const p = this.pendingMcp.get(token);
-    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, ask: p.ask === true, split: p.split ?? null, reserve: Number(p.reserve) || 0, shape: p.shape ?? null, door: p.door ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed };
+    if (p) return { conv: null, turn: null, cwd: p.cwd, upstream: p.upstream, native: p.native !== false, chain: p.chain, results: p.results ?? null, turnId: null, graph: p.graph === true, report: p.report === true, asksLead: p.asksLead || null, team: p.team === true, reads: p.reads === true, launch: p.launch === true, held: p.launch === true && this.#ownHeld(p.upstream?.id, p.ownOff), visuals: p.visuals === true, artifacts: p.artifacts === true, beside: p.beside === true, thread: p.thread === true, flow: p.flow === true, browser: p.browser === true, skills: p.skills === true, ask: p.ask === true, split: p.split ?? null, reserve: Number(p.reserve) || 0, shape: p.shape ?? null, door: p.door ?? null, leftOut: p.leftOut === true, confined: p.confined === true, by: p.by ?? null, ...(p.space === false ? { space: false } : {}), ...(p.checklist === false ? { checklist: false } : {}), handsOff: p.handsOff ?? [], emit: null, listed, opened };
     return null;
   }
   /**
@@ -4167,16 +4169,18 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * Where Filament's tools stand for a fork that weighs the person's note beside a running turn (k16): as for the
-   * session it was forked from, under the turn it was forked under — its chat, its flags, its redaction —, so the server
-   * lists it the same tools and words, which the provider's cache holds; but bound to no turn: none of its calls is the
-   * turn's, nothing it says reaches the turn's events, it asks nobody, and its calls are refused but reading
-   * (http/mcp.js `weighs`). Its hooks are its own handle's (`#weighHook`), each one heard (`#mustHear`).
+   * session it was forked from, under the turn it was forked under — its chat, its flags, its redaction —, and answered
+   * the words and tools the session's address was as its agent listed them (`asOpened`, `ownOpened`), so its prompt is
+   * the session's, which the provider's cache holds; but bound to no turn: none of its calls is the turn's, nothing it
+   * says reaches the turn's events, it asks nobody, and its calls are refused but reading (http/mcp.js `weighs`). Its
+   * hooks are its own handle's (`#weighHook`), each one heard (`#mustHear`).
    * @param {{ conv: any, parent: LiveTurn, token: string, heard: boolean }} w @returns {import("../../../core/ports.js").McpContext}
    */
   #weighAt(w) {
     const base = this.#mcpAt(w.conv, String(w.conv.mcpToken || ""), w.parent);
     return {
       ...base,
+      asOpened: this.ownOpened.get(String(w.conv.mcpToken || "")) ?? null,
       turn: null,
       turnId: null,
       emit: null,
@@ -4198,15 +4202,17 @@ export class AcpBridge extends TurnBridge {
   /**
    * Where Filament's tools stand for a fork that writes Filament's summary (AC5-4) at an address of its own: as for the
    * session it was forked from between its turns — under its newest turn, whose chat names the tools its server lists
-   * (`contextForMcpToken`) —, so the server lists it the same tools and words, which the provider's cache holds; bound
-   * to no turn, asking nobody, its calls refused (http/mcp.js `writing`), its hooks its own handle's (`#summaryHook`),
-   * each one heard (`#mustHear`).
+   * (`contextForMcpToken`) —, and answered the words and tools the session's address was as its agent listed them
+   * (`asOpened`, `ownOpened`), so its prompt is the session's, which the provider's cache holds; bound to no turn, asking
+   * nobody, its calls refused (http/mcp.js `writing`), its hooks its own handle's (`#summaryHook`), each one heard
+   * (`#mustHear`).
    * @param {{ conv: any, token: string, heard: boolean }} w @returns {import("../../../core/ports.js").McpContext}
    */
   #summaryAt(w) {
     const base = this.#mcpAt(w.conv, String(w.conv.mcpToken || ""), this.turns.get(w.conv.sessionId) || null);
     return {
       ...base,
+      asOpened: this.ownOpened.get(String(w.conv.mcpToken || "")) ?? null,
       turn: null,
       turnId: null,
       emit: null,
@@ -6730,6 +6736,7 @@ export class AcpBridge extends TurnBridge {
     // An address no session holds any more lists nothing to anyone; a fork that weighs holds its own while it does.
     const held = new Set([...this.convs.values()].map((c) => c.mcpToken));
     for (const tok of this.ownListed.keys()) if (!held.has(tok) && !this.pendingMcp.has(tok) && !this.#forksAt.has(tok)) this.ownListed.delete(tok);
+    this.releaseOpened(new Set([...held, ...this.pendingMcp.keys()]));
     // Chats that shared one agent session (`#id`, `/resume`) let go of it once.
     const sessions = new Map(dropped.map((c) => [`${c.procKey}\n${c.sessionId}`, c]));
     for (const c of sessions.values()) {

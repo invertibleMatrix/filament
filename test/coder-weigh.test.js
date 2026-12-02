@@ -112,6 +112,8 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
   /** A folder whose Claude settings keep its hooks out (`disableAllHooks`). */
   const held = join(root, "held");
   const calls = join(root, "calls.jsonl");
+  /** What each session the fake opened was given and listed (FAKE_ACP_SEEN). */
+  const seen = join(root, "seen.jsonl");
   const gates = join(root, "gates");
   const weighGate = join(root, "weigh-gate");
   /** While this file is there, a fork's hooks reach nobody (FAKE_ACP_FORK_HOOKS_LOST). */
@@ -124,7 +126,7 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
     writeFileSync(join(held, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     shim = await startApp({
       configure: (cfg) => {
-        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_QUEUE_GATE: gates, FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_WEIGH_GATE: weighGate, FAKE_ACP_FORK_HOOKS_LOST: hooksLost };
+        const env = { FAKE_ACP_CLAUDE: "1", FAKE_ACP_CALLS: calls, FAKE_ACP_SEEN: seen, FAKE_ACP_QUEUE_GATE: gates, FAKE_ACP_SESSION_CAPS: "resume,close,fork,delete", FAKE_ACP_PRE_HOOK: "1", FAKE_ACP_WEIGH_GATE: weighGate, FAKE_ACP_FORK_HOOKS_LOST: hooksLost };
         cfg.upstreams = [{ id: "cc", name: "cc", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env, cwdDefault: folder, permissions: "allow-all", hints: false } }];
         cfg.routes = [{ match: "cc/*", upstream: "cc", upstreamModel: "{1}", enabled: true }];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
@@ -269,6 +271,30 @@ describe("a fork of Claude's session weighs the person's note while it works (k1
     // Unread, so the page sends it as the next message (app.js `agentUnheard`): never lost with its fork.
     await said(t.runId, (e) => e.type === "steer-unread" && (e.ids || []).includes(note), "the note said unread");
     assert.equal((await runEvents(t.runId)).some((e) => e.type === "steer-aside" && e.id === note && /^(correction|question|work)$/.test(e.as)), false, "no verdict of a stopped fork's");
+  });
+
+  // (fails before: yes — the fork's list was built from the chat's settings as they stood at the fork: the tools the
+  // person switched off since the session opened were missing from it, so its prompt was not the session's and read
+  // none of the session's cache)
+  test("tools the person switches off while Claude works: the fork is listed the tools its session was listed as it opened", async () => {
+    fresh();
+    const id = await session();
+    const from = callsIn(calls).length;
+    const t = await turn(id, "~cached ~queue");
+    await said(t.runId, (e) => e.type === "round-cache", "Claude's call, read from its cache");
+    const [opened] = since(from, "session/new");
+    const listed = callsIn(seen).find((s) => s.what === "open" && s.sessionId === opened.sessionId).tools.map((/** @type {any} */ x) => x.name);
+    assert.ok(listed.includes("thread") && listed.includes("team"), JSON.stringify(listed));
+    const off = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: false, team: false } } } } });
+    assert.equal(off.status, 200, await off.clone().text());
+    await weighed(t.runId, "look at lib/ too ~forktries");
+    await until(() => since(from, "fork tried").length > 0 || null, "the fork's tries");
+    const [tried] = since(from, "fork tried");
+    assert.deepEqual(tried.listed, listed, "the session's list as it opened, the switched-off tools among it");
+    assert.deepEqual([tried.tasksHook, tried.recallHook], ["allow", "allow"], "its own tools still pass its hook");
+    for (const g of ["q1", "q2", "end"]) open(g);
+    writeFileSync(weighGate, "");
+    await words(t.res);
   });
 
   // (fails before: yes — a fork whose hooks reached nobody weighed on, its hook before a call refusing nothing)
@@ -449,5 +475,27 @@ describe("a fork of Codex's thread weighs the person's note while it works (k16,
     const notes = await notesOf(t.runId);
     assert.ok(notes.some((n) => /a fork of Codex's session weighs the person's message aside while it works on/.test(n)), JSON.stringify(notes));
     assert.ok(notes.some((n) => /a fork of Codex's session weighed the person's notes aside: .* tokens in, 9,000 of them read from the cache, 40 out/.test(n)), JSON.stringify(notes));
+  });
+
+  // (fails before: yes — the fork's list was built from the chat's settings as they stood at the fork: the tools the
+  // person switched off since the thread opened were missing from it, so its prompt was not the thread's)
+  test("tools the person switches off while Codex works: the fork is listed the tools its thread was listed as it opened", async () => {
+    rmSync(join(ticks, "done"), { force: true });
+    const id = await session();
+    const from = lines(logs.seen).length;
+    const t = await turn(id, "~hooked ~cached");
+    await said(t.runId, (e) => e.type === "round-cache", "Codex's call, read from its cache");
+    const opened = lines(logs.seen).slice(from).find((s) => s.what === "open");
+    assert.ok(["thread", "team"].every((n) => opened.tools.some((/** @type {any} */ x) => x.name === n)), JSON.stringify(opened.tools.map((/** @type {any} */ x) => x.name)));
+    const off = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch: { loop: { tools: { thread: false, team: false } } } } });
+    assert.equal(off.status, 200, await off.clone().text());
+    const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/steer`, { method: "POST", body: { kind: "note", text: "look at lib/ too", from: "chat", weigh: true } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const note = String((await r.json()).message.id);
+    await said(t.runId, (e) => e.type === "steer-aside" && e.id === note && e.as !== "weighing", "the verdict");
+    const [fork] = lines(logs.seen).slice(from).filter((s) => s.what === "weigh fork");
+    assert.deepEqual(fork.tools, opened.tools, "the thread's list as it opened, the switched-off tools among it");
+    writeFileSync(join(ticks, "done"), "");
+    await words(t.res);
   });
 });

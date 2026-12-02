@@ -617,19 +617,41 @@ export class McpToolServer {
     return ctx ? this.#fitted(ctx, String(token)).whole : null;
   }
 
+  /**
+   * What a session's own address answered its agent as it listed it, kept with the session by its bridge (`ctx.opened`)
+   * as it went out, for a fork of it at an address of its own to be answered the same (`asOpened`). Not what a fork that
+   * writes Filament's summary at the session's own address is answered (`writing`): that is the fork's, not the
+   * session's. @param {any} ctx @param {"initialize" | "tools"} part @param {any} answer
+   */
+  #keepOpened(ctx, part, answer) {
+    if (typeof ctx.opened === "function" && ctx.writing !== true) ctx.opened(part, JSON.parse(JSON.stringify(answer)));
+  }
+
   /** @param {any} m @param {any} ctx @param {any} [sink] @param {AbortSignal | null} [hungUp] @param {string} [token] */
   async #dispatch(m, ctx, sink = {}, hungUp = null, token = "") {
     switch (m.method) {
-      case "initialize": return { protocolVersion: typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-03-26", capabilities: { tools: { listChanged: false } }, serverInfo: { name: "filament", version: VERSION }, instructions: this.#instructions(ctx, token) };
+      case "initialize": {
+        const protocolVersion = typeof m.params?.protocolVersion === "string" ? m.params.protocolVersion : "2025-03-26";
+        // A fork of a session at an address of its own is answered what the session's was as its agent listed it
+        // (`asOpened`): the words its prompt holds, which the provider's cache holds, where the settings may say otherwise
+        // now. Each answer goes in the protocol's version its program asked for.
+        if (ctx.asOpened?.initialize) return { ...ctx.asOpened.initialize, protocolVersion };
+        const result = { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: { name: "filament", version: VERSION }, instructions: this.#instructions(ctx, token) };
+        this.#keepOpened(ctx, "initialize", result);
+        return result;
+      }
       case "ping": return {};
       // The hands only when the agent's built-in tools are off or steered; Filament's own tools as the session has them.
       // What this address listed is Filament's own hand for the agent's permission requests (turn-bridge `loopCalls`):
-      // a server's name is the agent's config's to give, this address only Filament's.
+      // a server's name is the agent's config's to give, this address only Filament's. A fork of a session at an address
+      // of its own is listed what the session's was (`asOpened`), and holds the door where that held it.
       case "tools/list": {
-        const { listed: tools, left } = this.#fitted(ctx, token);
+        const kept = Array.isArray(ctx.asOpened?.tools) ? ctx.asOpened.tools : null;
+        const { listed: tools, left } = kept ? { listed: kept, left: [] } : this.#fitted(ctx, token);
         if (left.length) this.log("info", `[mcp] tools/list (${String(token).slice(0, 6)}) within the agent's budget for its servers' tools: ${left.join(", ")} at Filament's door`);
         ctx.listed?.(tools.map((t) => t.name));
         if (token && tools.some((t) => t.name === MCP_DOOR)) this.#doorBy(token).listed = true;
+        if (!kept) this.#keepOpened(ctx, "tools", tools);
         return { tools };
       }
       case "tools/call":
