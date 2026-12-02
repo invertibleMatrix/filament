@@ -303,8 +303,9 @@ test("the runs route: a restart serves the files card's first rows from disk, it
   await ask("first=1&rounds=1");
   await ask("first=1001");
   // Nor where the walk was fast, told less than git knows, or failed.
+  // Fast by its store's own bar, which no walk reaches: a busy machine's walk past the default second is still fast here.
   const fast = join(temp("runs-fast"), "runs");
-  const fastKept = createChangesKept({ dir: fast });
+  const fastKept = createChangesKept({ dir: fast, slowMs: Infinity });
   await runsRoute(w.rounds, w.a, fastKept)("first=1");
   const partly = join(temp("runs-partly"), "runs");
   const partlyKept = createChangesKept({ dir: partly, slowMs: 0 });
