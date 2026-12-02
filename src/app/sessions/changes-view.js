@@ -7,6 +7,7 @@
 // (ui/harness/panes/changes.js). The fourth is a range,
 // `since:<ref>`: everything from a commit, tag or branch to the folder as it stands. Read only: nothing is staged,
 // written or fetched. What holds a secret is in no patch, of any source: named, none of its lines read (`handedPatch`).
+// A copy of the folder sent to another machine is handed each source as its snapshot holds it (`Snapshot`).
 import { MAX_PATCH_LINES, changesSince, diffFiles, isRev, ownChangesOf, withPatches } from "../../adapters/git/changes.js";
 import { diffsOf, statusOf } from "../../adapters/git/inspect.js";
 import { heldAt, heldOnDisk, secretLeft } from "../../adapters/git/send.js";
@@ -34,6 +35,11 @@ const FILES_READ = 200;
  * @property {string | null} note  why there is no patch, in words; null where there is one
  * @property {boolean} [refused]  a range's point is no commit of this repository: whoever named it is told `note`,
  *   and nothing is launched on it
+ */
+/**
+ * @typedef {{ repo: string, head: string | null, commit: string, left?: { path: string, why: string }[] }} Snapshot  a
+ *   copy of the session's folder sent to another machine (adapters/git/send.js `bundleSnapshot`): its repository, the
+ *   commit HEAD was at as it was taken (null: none yet), its own commit, and what stays here
  */
 
 /**
@@ -167,16 +173,71 @@ const ownPatchOf = (x, home) => {
 };
 /** @param {string[]} names */
 const listed = (names) => `${names.slice(0, 20).join(", ")}${names.length > 20 ? ", …" : ""}`;
+/** What a copy left out for a secret it holds (`secretLeft`), as a patch names it: in the copy's words. @param {{ path: string, why: string }[]} left */
+const heldOf = (left) => left.filter(secretLeft).map((l) => ({ name: l.path, why: l.why }));
 
 /**
- * @param {{ source: string, folder: string | null, turn: number, rounds: import("../../core/types.js").RoundChange[] | null, alone?: Set<string> | null }} o
+ * Of a change's files, those a copy's commit holds changed from where each change starts (`fromOf`; null: the empty
+ * tree), each as the diff from there to `commit` lists it; one it holds as it stood there is in none. Those of one
+ * start come from one diff.
+ * @template {{ path: string, oldPath: string | null }} F
+ * @param {string} repo @param {string} commit @param {F[]} files @param {(f: F) => string | null} fromOf
+ * @returns {Promise<{ ok: true, files: (F & import("../../adapters/git/changes.js").FileChange)[] } | { ok: false, error: string }>}
+ */
+async function heldInCopy(repo, commit, files, fromOf) {
+  const groups = groupsOf(files, (f) => fromOf(f) ?? "");
+  const got = await fewAtOnce(groups, (fs) => diffFiles(repo, fromOf(fs[0]), commit, { paths: [...new Set(fs.flatMap((f) => (f.oldPath ? [f.oldPath, f.path] : [f.path])))] }));
+  const failed = got.find((d) => !d.ok);
+  if (failed) return { ok: false, error: String(failed.error || "git could not read the copy's change") };
+  return {
+    ok: true,
+    files: groups.flatMap((fs, i) => {
+      const now = new Map(got[i].files.map((c) => [c.path, c]));
+      return fs.flatMap((f) => {
+        const c = now.get(f.path);
+        return c ? [{ ...f, ...c }] : [];
+      });
+    }),
+  };
+}
+
+/**
+ * A turn's own files as a copy of the session's folder holds them: each in the copy's repository read from the snapshot
+ * its change starts at to the copy's commit, its `to` (`heldInCopy`); one the copy left out for a secret it holds named
+ * in the copy's words (`held`), none of it read; and those in any other place, which no copy holds (`elsewhere`). What
+ * changed while its commands ran (`during`), the same way, from where that round started (`rounds`). What the folder
+ * became after the snapshot is in none of them.
+ * @param {import("../../adapters/git/changes.js").OwnChanges} own @param {import("../../core/types.js").RoundChange[]} rounds
+ * @param {Snapshot} snapshot
+ */
+async function ownAsCopied({ files, during }, rounds, { repo, commit, left = [] }) {
+  const elsewhere = files.filter((x) => x.place !== repo);
+  const mine = files.filter((x) => x.place === repo);
+  const named = new Set(mine.flatMap((x) => (x.oldPath ? [x.path, x.oldPath] : [x.path])));
+  const held = heldOf(left).filter((l) => named.has(l.name));
+  /** Where a round in the copy's repository started. @param {number | null} round */
+  const startOf = (round) => rounds.find((r) => r.place === repo && r.round === round)?.before ?? null;
+  const [own, ran] = await Promise.all([
+    heldInCopy(repo, commit, mine.filter((x) => !held.some((l) => l.name === x.path)), (x) => x.from),
+    heldInCopy(repo, commit, during.filter((d) => d.place === repo), (d) => startOf(d.round)),
+  ]);
+  if (!own.ok) return { files: [], during: [], held, elsewhere, error: own.error };
+  if (!ran.ok) return { files: [], during: [], held, elsewhere, error: ran.error };
+  return { files: own.files.map((x) => ({ ...x, to: commit })), during: ran.files, held, elsewhere, error: null };
+}
+
+/**
+ * @param {{ source: string, folder: string | null, turn: number, rounds: import("../../core/types.js").RoundChange[] | null, alone?: Set<string> | null, unread?: string | null, snapshot?: Snapshot | null }} o
  *   read only for a turn's source: `turn`, the turn the patch is of — the session's newest finished one (`turn`) or
  *   the one running now (`running`); 0 with none — `rounds`, what that turn's rounds recorded (null: none could
  *   be read), and `alone`, the places only the session works in, where what its commands changed is its own
- *   (HarnessV4_Git_Plan GW-D57)
+ *   (HarnessV4_Git_Plan GW-D57); `unread`, why the session's record, where all three are read, could not be read: the
+ *   turn is not known, said so. `snapshot`: a copy of the folder sent to another machine, whose patch is what it
+ *   holds — a turn's files as its commit holds them (`ownAsCopied`), a range to its commit, what is uncommitted in it
+ *   (`snapshotChangesView`) —: the folder is not read, and what changed in it since is in no copy, and in no patch
  * @returns {Promise<ChangesView>}
  */
-export async function changesView({ source, folder, turn, rounds, alone = null }) {
+export async function changesView({ source, folder, turn, rounds, alone = null, unread = null, snapshot = null }) {
   const ref = String(source).startsWith(SINCE) ? String(source).slice(SINCE.length) : null;
   /** @type {ChangesView["source"]} */
   const src = ref != null ? "since" : source === "running" || source === "turn" ? source : "uncommitted";
@@ -187,6 +248,7 @@ export async function changesView({ source, folder, turn, rounds, alone = null }
   if (ofTurn) {
     // A turn records each round that wrote as it ends: one that runs is read as far as its last such round.
     const now = src === "running";
+    if (unread) return none(`${now ? "the turn running now" : "the session's last finished turn"} is not known: the session's record could not be read (${unread.replace(/[.\s]+$/, "")})`);
     if (!turn) return none(now ? "no turn is running in the session now" : "the session has no finished turn yet");
     if (!rounds?.length)
       return none(now ? `turn ${turn}, running now, has recorded no change so far (it has written nothing in a round that ended, or snapshots are off)` : `turn ${turn} recorded no change (it wrote nothing, or snapshots are off)`);
@@ -194,7 +256,13 @@ export async function changesView({ source, folder, turn, rounds, alone = null }
     if (!out.files.length && out.errors.length) return none(out.errors.map((e) => `${e.place}: ${e.error}`).join("; "));
     if (!out.files.length) return none(now ? `turn ${turn} has changed no files of its own so far` : `turn ${turn} changed no files of its own`);
     const home = (await placeOf(folder)).place;
-    const h = await handedPatch(out.files, {
+    const copied = snapshot ? await ownAsCopied(out, rounds, snapshot) : null;
+    if (copied?.error) return none(copied.error);
+    if (copied && !copied.files.length && !copied.held.length && !copied.elsewhere.length)
+      return none(now ? `the copy holds none of what turn ${turn}, running now, has changed so far` : `the copy holds none of what turn ${turn} changed`);
+    const files = copied ? copied.files : out.files;
+    const h = await handedPatch(files, {
+      held: copied?.held ?? [],
       name: (x) => (x.place === home ? x.path : `${x.place}/${x.path}`),
       // Each file's first lines as the snapshot its change is read to holds them, a place's files of one snapshot together.
       keyed: async (fs) => {
@@ -216,14 +284,31 @@ export async function changesView({ source, folder, turn, rounds, alone = null }
       },
     });
     // What its commands changed in a folder only it works in is shown as its, and named; what else changed while its
-    // commands ran, and its files outside any repository, are named: never shown as its.
-    const ran = out.files.filter((x) => x.via === "command");
+    // commands ran, and its files outside any repository, are named: never shown as its. A copy's: what it changed in
+    // another place is named too, as no part of the copy.
+    const ran = files.filter((x) => x.via === "command");
+    const during = copied ? copied.during : out.during;
+    const elsewhere = copied?.elsewhere ?? [];
     const also = [
       ...(ran.length ? [`(Filament: ${ran.length} of these changed through its commands, not its edit calls, in a folder only this session works in: ${listed(ran.map((x) => x.path))}.)`] : []),
-      ...(out.during.length ? [`(Filament: ${out.during.length} more file${out.during.length === 1 ? "" : "s"} changed while its commands ran — by them or by someone else, Filament cannot tell: ${listed(out.during.map((d) => d.path))}.)`] : []),
+      ...(during.length ? [`(Filament: ${during.length} more file${during.length === 1 ? "" : "s"} changed while its commands ran — by them or by someone else, Filament cannot tell: ${listed(during.map((d) => d.path))}.)`] : []),
       ...(out.outside.length ? [`(Filament: it also wrote outside any repository, so with no diff: ${listed(out.outside.map((o) => o.path))}.)`] : []),
+      ...(elsewhere.length ? [`(Filament: it also changed ${elsewhere.length} file${elsewhere.length === 1 ? "" : "s"} in another repository, which the copy does not hold: ${listed(elsewhere.map((x) => `${x.place}/${x.path}`))}.)`] : []),
     ];
     return { source: src, text: [h.text, ...also].filter(Boolean).join("\n"), files: h.files, shown: h.shown, turn, note: null };
+  }
+  // A copy's: what its snapshot held — from the range's point, or from HEAD as it was taken; the folder is not read.
+  if (snapshot) {
+    if (ref == null) return snapshotChangesView(snapshot);
+    const { repo, commit } = snapshot;
+    const out = await changesSince(repo, ref, { to: commit });
+    if (!out.ok) return { ...none(out.error), ...(out.unknown ? { refused: true } : {}) };
+    // What the copy left out for a secret is named in its words alone: what it holds of one is the committed one, or none.
+    const held = heldOf(snapshot.left || []);
+    const files = out.files.filter((f) => !held.some((l) => l.name === f.path));
+    if (!files.length && !held.length) return none(`nothing has changed since \`${ref}\``);
+    const h = await handedPatch(files, { keyed: keyedBy((paths) => heldAt(repo, commit, paths)), read: async (fs) => (await withPatches(repo, out.commit, commit, fs, MAX_PATCH_LINES)).map(patchOf), held });
+    return { source: src, ref, text: h.text, files: h.files, shown: h.shown, turn: null, note: null };
   }
   // A new folder's files each by its own name: a patch is read of each.
   const st = await statusOf(folder, { eachFile: true });
@@ -272,7 +357,7 @@ export async function snapshotChangesView({ repo, head, commit, left = [] }) {
   const none = (note) => ({ source: "uncommitted", text: "", files: 0, shown: 0, turn: null, note });
   const d = await diffFiles(repo, head, commit);
   if (!d.ok) return none(String(d.error || "git could not read the copy's change"));
-  const held = left.filter(secretLeft).map((l) => ({ name: l.path, why: l.why }));
+  const held = heldOf(left);
   if (!d.files.length && !held.length) return none("nothing is uncommitted in the session's folder");
   const h = await handedPatch(d.files, {
     keyed: keyedBy((paths) => heldAt(repo, commit, paths)),

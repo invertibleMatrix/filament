@@ -195,7 +195,7 @@ export const walkOf = (answer) => walks.get(answer) ?? null;
  * The walk's version, in what an answer kept past the process rests on: moved with any change to how the walk reads
  * git or shapes what it answers (a test pins it to this file's source and to the cuts the routes keep).
  */
-export const WALK_VERSION = 5;
+export const WALK_VERSION = 6;
 
 /**
  * The names of the files that differ between two commits — no counts: what a mark needs.
@@ -801,12 +801,13 @@ export const isRev = (ref) => REV.test(String(ref ?? "")) && !String(ref).includ
 /**
  * The changes from a commit a person names (`isRev`) to the folder as it stands: what was committed since, and what is
  * uncommitted in the files git tracks. A file git does not track yet is in no diff against a commit: the caller reads
- * those from the status. `unknown`: the repository holds no such commit — the one failure that is the caller's word.
+ * those from the status. `to`: a commit the range runs to instead — a snapshot of the folder, which holds those too.
+ * `unknown`: the repository holds no such commit — the one failure that is the caller's word.
  * @param {string} folder @param {string} ref
- * @param {{ patch?: boolean, maxPatchLines?: number }} [opts]
+ * @param {{ patch?: boolean, maxPatchLines?: number, to?: string | null }} [opts]
  * @returns {Promise<{ ok: true, repo: string, commit: string, files: FileChange[], error: null } | { ok: false, repo: string | null, commit: null, files: FileChange[], error: string, unknown: boolean }>}
  */
-export async function changesSince(folder, ref, { patch = false, maxPatchLines = MAX_PATCH_LINES } = {}) {
+export async function changesSince(folder, ref, { patch = false, maxPatchLines = MAX_PATCH_LINES, to = null } = {}) {
   const found = await repoOf(folder);
   /** @param {string} error @param {boolean} [unknown] */
   const none = (error, unknown = false) => ({ ok: /** @type {const} */ (false), repo: found.repo, commit: null, files: [], error, unknown });
@@ -815,9 +816,9 @@ export async function changesSince(folder, ref, { patch = false, maxPatchLines =
   if (!isRev(ref)) return none(`\`${ref}\` is not a commit, tag or branch as git names one`, true);
   const at = await git(["rev-parse", "--verify", "-q", `${ref}^{commit}`], { cwd: repo });
   if (at.code !== 0 || !at.out) return none(`git knows no commit, tag or branch \`${ref}\` in this repository`, true);
-  const d = await diffFiles(repo, at.out, null);
+  const d = await diffFiles(repo, at.out, to);
   if (!d.ok) return none(d.error || "git diff failed");
-  const files = patch ? await withPatches(repo, at.out, null, d.files, maxPatchLines) : d.files;
+  const files = patch ? await withPatches(repo, at.out, to, d.files, maxPatchLines) : d.files;
   return { ok: true, repo, commit: at.out, files, error: null };
 }
 

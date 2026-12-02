@@ -260,6 +260,40 @@ describe("what holds a secret is in no patch", () => {
     holds(await snapshotChangesView({ repo: b.repo, head: b.head, commit: b.commit, left: b.left }), b.left.map((l) => `${l.path} (${l.why})`));
   });
 
+  // (fails before: yes — t-copy-changes-kinds: a copy's turn, running turn and range were read from the folder, not from
+  // what its snapshot held, so what the copy held back was named in the folder's words, an edit made after the snapshot
+  // was in the patch, and a file that changed while a command ran after it was named)
+  test("a copy sent to another machine, its turn's, its running turn's and a range's: what its snapshot held, what the copy held back named in its words", async () => {
+    const dir = secrets();
+    const head = git(dir, "rev-parse", "HEAD");
+    const s = await snapshotTree(dir, { name: "c1/3-1" });
+    const place = git(dir, "rev-parse", "--show-toplevel");
+    /** @type {import("../src/services/memory/archive.js").RoundChange[]} */
+    const rounds = [{ place, round: 1, agent: "", before: head, after: String(s.commit), base: "round", own: ["a.txt", ".npmrc", ".env.example", ".env", "notes/deploy.txt"], command: false }];
+    const b = await bundleSnapshot(dir, { machine: "m", project: "p" });
+    assert.ok(b.ok, b.ok ? "" : b.error);
+    if (b.dir) made.push(b.dir);
+    const snapshot = { repo: b.repo, head: b.head, commit: b.commit, left: b.left };
+    // After the snapshot: an edit by hand, and a round of the turn that wrote again and ran a command, while a file
+    // was made.
+    writeFileSync(join(dir, ".env.example"), "TOKEN=\nMORE=\nAFTER=\n");
+    writeFileSync(join(dir, "a.txt"), "one\ntwo\nthree, after\n");
+    writeFileSync(join(dir, "b.txt"), "made while a command ran\n");
+    const later = await snapshotTree(dir, { name: "c1/3-2", previous: String(s.commit) });
+    const went = [...rounds, { ...rounds[0], round: 2, before: String(s.commit), after: String(later.commit), own: ["a.txt"], command: true }];
+    const copied = b.left.map((l) => `${l.path} (${l.why})`);
+    const ran = "changed while its commands ran — by them or by someone else, Filament cannot tell: b.txt.)";
+    assert.ok((await changesView({ source: "turn", folder: dir, turn: 3, rounds: went })).text.includes(ran), "the folder's read names it");
+    for (const source of ["turn", "running"]) {
+      const v = await changesView({ source, folder: dir, turn: 3, rounds: went, snapshot });
+      assert.ok(!v.text.includes("AFTER=") && !v.text.includes("three, after") && !v.text.includes("b.txt"), v.text);
+      holds(v, copied);
+    }
+    const since = await changesView({ source: "since:v1", folder: dir, turn: 0, rounds: null, snapshot });
+    assert.ok(!since.text.includes("AFTER=") && !since.text.includes("three, after") && !since.text.includes("b.txt"), since.text);
+    holds(since, copied);
+  });
+
   // (fails before: yes — show_changes handed the lead a worker's whole diff, a secret's file it made among it)
   test("a worker's change its lead reads: what holds a secret is left out of its diff, named with why", async () => {
     const id = "sa_5ec2e701";
@@ -288,7 +322,7 @@ describe("what holds a secret is in no patch", () => {
 // The registry: what a launch and a follow-up carry, and what their marks say
 // ---------------------------------------------------------------------------------------------------
 
-/** A registry over a scripted host whose session's view answers a change with a fixed patch. */
+/** A registry over a scripted host whose session answers a change with a fixed patch. */
 function scripted() {
   /** @type {any[]} */
   const posts = [];
@@ -308,15 +342,14 @@ function scripted() {
       card: (tag) => cards.find(tag),
       settings: () => ({ subagents: { pool: [{ model: "m-sub", seats: 4 }], view: "none", worktree: false }, loop: { permissions: "edit" } }),
       session: () => ({ cwd: tmpdir(), model: "m", projectId: null }),
-      view: async (_chain, _strategy, o = {}) => {
-        asked.push(o.changes ?? null);
-        const source = String(o.changes || "");
-        if (!source) return null;
-        if (source === "since:v9") return { text: "", turns: 0, turn: 0, running: null, waiting: null, changes: { source: "since", ref: "v9", text: "", files: 0, shown: 0, turn: null, note: "git knows no commit, tag or branch `v9` in this repository", refused: true } };
+      view: async () => null,
+      changes: async (chain, source) => {
+        asked.push(source);
+        if (source === "since:v9") return { source: "since", ref: "v9", text: "", files: 0, shown: 0, turn: null, note: "git knows no commit, tag or branch `v9` in this repository", refused: true };
         // A session with nothing to show yet: whatever is named holds no patch, and says why.
-        if (_chain === "c-new") return { text: "", turns: 0, turn: 0, running: null, waiting: null, changes: { source, text: "", files: 0, shown: 0, turn: null, note: "the session has no finished turn yet" } };
+        if (chain === "c-new") return { source: /** @type {any} */ (source), text: "", files: 0, shown: 0, turn: null, note: "the session has no finished turn yet" };
         const since = source.startsWith("since:") ? source.slice(6) : null;
-        return { text: "", turns: 0, turn: 0, running: null, waiting: null, changes: { source: since ? "since" : source, ...(since ? { ref: since } : {}), text: `PATCH of ${source}`, files: 2, shown: 2, turn: source === "running" ? 4 : source === "turn" ? 3 : null, note: null } };
+        return { source: since ? "since" : /** @type {any} */ (source), ...(since ? { ref: since } : {}), text: `PATCH of ${source}`, files: 2, shown: 2, turn: source === "running" ? 4 : source === "turn" ? 3 : null, note: null };
       },
       brief: async () => null,
       modelProblem: () => null,

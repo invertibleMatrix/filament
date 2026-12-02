@@ -73,7 +73,7 @@ import { byCardProblem, byTeamProblem, poolName, poolNote, poolOf, poolProblem, 
 import { slotFree, slotOf, slotWords, slotsOf } from "../../core/slots.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
-import { changeSource, heldAtHead, snapshotChangesView } from "../sessions/changes-view.js";
+import { changeSource, heldAtHead } from "../sessions/changes-view.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
@@ -387,10 +387,15 @@ const sinceBlock = (v, r, w) =>
  *   from — "session", "project", "global" or "default" (services/session-settings.js `resolveSettings`' sources); left
  *   out, or null, not known
  * @property {(chainId: string) => { cwd: string, model: string, projectId: string | null, client?: string | null, kind?: string | null } | null} session
- * @property {(chainId: string, form: string | null, o?: { running?: boolean | { run: string | null, event: number } | null, changes?: string | null, after?: number }) => Promise<SessionView | null>} view
+ * @property {(chainId: string, form: string | null, o?: { running?: boolean | { run: string | null, event: number } | null, after?: number }) => Promise<SessionView | null>} view
  *   the session's completed turns composed in a form (a fold, or whole) and rendered as text, locally (no model call); beside
- *   them, where asked, the turn running now and a change as a patch, and for a later look only what came since
- *   (app/sessions/service.js `contextView`)
+ *   them, where asked, the turn running now, and for a later look only what came since (app/sessions/service.js
+ *   `contextView`); a change it hands is read apart (`changes`)
+ * @property {(chainId: string, source: string, o: { folder: string | null, snapshot?: import("../sessions/changes-view.js").Snapshot | null }) => Promise<import("../sessions/changes-view.js").ChangesView>} [changes]
+ *   the change a launch or a follow-up hands its sub-agent, as a patch — whether or not the session's record can be
+ *   read: what is uncommitted and a range need git alone, in the session's folder or else `folder`, the one it was
+ *   launched from; a copy's, as `snapshot`, the copy sent to another machine, holds it (app/sessions/service.js
+ *   `handedChanges`)
  * @property {(chainId: string, o: { messages: any[] | null, model: string | null }) => Promise<WindowView | null>} [windowView]
  *   the main agent's context window as it stands (the view `window`): from the loop's request where one is live
  *   (`messages`), else rebuilt from the archive and the run's log, fit to half the reader's window
@@ -2990,7 +2995,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       run: null,
       // One on another machine goes on in its chat there — from what of its conversation here that chat read, where
       // that is kept (`held`), and from its next message alone where it is not.
-      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
+      ...(t.remote?.machine?.id && typeof t.remote.cwd === "string" ? { remote: { machine: { id: String(t.remote.machine.id), name: String(t.remote.machine.name || t.remote.machine.id) }, cwd: t.remote.cwd, ...(t.remote.from ? { from: String(t.remote.from) } : {}), chat: t.remote.chat ? String(t.remote.chat) : null, model: t.remote.model ? String(t.remote.model) : null, effort: t.remote.effort ? String(t.remote.effort) : null, ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.fixed)) ? { fixed: t.remote.fixed } : {}), ...(PERMISSION_MODES.includes(/** @type {any} */ (t.remote.mode)) ? { mode: t.remote.mode } : {}), ...(t.remote.modeless === true ? { modeless: true } : {}), ...(t.remote.stopOwed === true ? { stopOwed: true } : {}), ...(t.remote.prefer ? { prefer: String(t.remote.prefer) } : {}), ...(t.remote.unnamed === true ? { unnamed: true } : {}), ...(t.remote.pick ? { pick: String(t.remote.pick) } : {}), ...(t.remote.copy?.id ? { copy: { id: String(t.remote.copy.id), project: String(t.remote.copy.project || ""), commit: String(t.remote.copy.commit || ""), ...(Number(t.remote.copy.keeps) > 0 ? { keeps: Number(t.remote.copy.keeps) } : {}) } } : {}), run: t.remote.run ? String(t.remote.run) : null, held: !convo ? 0 : Number.isInteger(t.remote.held) ? Number(t.remote.held) : t.remote.chat ? userBlocks(convo).length : 0 } } : {}),
     };
   };
   /** Sessions whose kept threads could not be read, by id: when — they are read again RECALL_AGAIN_MS after. @type {Map<string, number>} */
@@ -4895,12 +4900,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * What a sub-agent's first message opens with: the session's conversation under the chosen view, then memory's brief
    * for its task and the hands it may use (HarnessV3-Memory M7-1), marked as background, so the task below stays the
-   * instruction. `read`: the change its launch hands it, read already — a copy's on another machine, from the snapshot
-   * that went (`snapshotChangesView`) —, which the session's view does not read again.
+   * instruction, and the change its launch hands it (`changeOf`), read whether or not the session's view answers.
+   * `snapshot`: a copy on another machine's, the snapshot that went: that change is read as it holds it, of every
+   * source (changes-view.js `Snapshot`), not from the folder as it stands.
    * @param {Subagent} sa @param {string} prompt
-   * @param {{ view?: string, changes?: string | null, read?: import("../sessions/changes-view.js").ChangesView | null }} [o]
+   * @param {{ view?: string, changes?: string | null, snapshot?: import("../sessions/changes-view.js").Snapshot | null }} [o]
    */
-  const openingOf = async (sa, prompt, { view = sa.view, changes = sa.changes, read = null } = {}) => {
+  const openingOf = async (sa, prompt, { view = sa.view, changes = sa.changes, snapshot = null } = {}) => {
     /** @type {Opening[]} */
     const parts = [];
     const strategy = SUBAGENT_VIEWS[/** @type {keyof typeof SUBAGENT_VIEWS} */ (view)] || null;
@@ -4908,12 +4914,11 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const forked = view === "fork";
     // The context window holds the turn running now itself (the owner's words of 10-19).
     const windowed = view === WINDOW_VIEW && !!ctx?.windowView;
-    if ((strategy || forked || windowed || sa.running || changes) && ctx) {
+    if ((strategy || forked || windowed || sa.running) && ctx) {
       try {
         const after = sa.since === "message" && strategy ? Number(ctx.sinceMessage?.(sa.chainId)) || 0 : 0;
         const w = windowed && ctx.windowView ? await ctx.windowView(sa.chainId, { messages: liveMessages(sa.chainId, sa.run?.parent || null), model: sa.model }) : null;
-        const v = windowed && !changes ? null : await ctx.view(sa.chainId, strategy, { running: forked ? sa.fork?.from === "turn" : !windowed && sa.running, changes: read ? null : changes, ...(after ? { after } : {}) });
-        const handedView = read ?? v?.changes;
+        const v = windowed ? null : await ctx.view(sa.chainId, strategy, { running: forked ? sa.fork?.from === "turn" : sa.running, ...(after ? { after } : {}) });
         if (w?.text) parts.push({ kind: "view", count: w.turns, text: windowBlock(w) });
         if (strategy && v?.text) {
           const text = v.text.length > VIEW_CHARS ? `…[Filament: the older part of the conversation is left out]\n${v.text.slice(-VIEW_CHARS)}` : v.text;
@@ -4924,19 +4929,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         // the turn in flight, is told it waits.
         const waits = w ? w.waiting : v?.waiting;
         if (waits && (strategy || windowed || sa.running) && !forked) parts.push({ kind: "waiting", count: 1, text: waitingBlock(waits) });
-        if (handedView?.refused) throw new NoSuchRange(String(handedView.note));
-        if (handedView) parts.push({ kind: "changes", count: handedView.files, text: changesBlock(handedView) });
-        const ex = sa.exchanges.at(-1);
-        if (ex?.handed && changes) Object.assign(ex.handed, { files: handedView?.files ?? 0 }, handedView?.note ? { note: String(handedView.note) } : {});
         // What it has now seen of its session: a later message to it carries only what came after (BW-7). One shown
         // nothing of the session's turns keeps no mark, and is told nothing later.
         if (w) sa.seen = { turn: w.turn, run: w.mark.run, event: w.mark.event, waiting: w.waiting?.at ?? null };
-        else if (v && (strategy || forked || sa.running)) sa.seen = { turn: Number(v.turn) || 0, run: v.running?.run ?? null, event: Number(v.running?.event) || 0, waiting: v.waiting?.at ?? null };
+        else if (v) sa.seen = { turn: Number(v.turn) || 0, run: v.running?.run ?? null, event: Number(v.running?.event) || 0, waiting: v.waiting?.at ?? null };
       } catch (/** @type {any} */ e) {
-        if (e instanceof NoSuchRange) throw e;
         log("warn", `sub-agent ${sa.id}: no conversation view (${e.message})`);
       }
     }
+    const handedView = changes ? await changeOf(sa, changes, { snapshot }) : null;
+    if (handedView) parts.push({ kind: "changes", count: handedView.files, text: changesBlock(handedView) });
     // Another machine's agents' chat runs with memory off while it runs fenced (no Full control, as it stands), and so
     // does each sub-agent of it, restored after a restart too.
     if (sa.memory && ctx && ctx.agentsFenced?.(sa.chainId) !== true) {
@@ -7106,8 +7108,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * (`changes`), its task and what the main agent attached (`attached`). This machine's memory stays here. Its chat there runs in this chat's mode as each message
    * goes — the launching turn's own where it fixed one (`mode`), read-only for a kind that reads —, as far as that
    * machine's grants let it, and on this chat's model (`prefer`) where neither the launch nor that machine names one and
-   * it answers there (the owner's of 11-10).
-   * @param {{ chainId: string, prompt: string, description?: string, worker: string, place: import("./remote-agents.js").RemotePlace,
+   * it answers there (the owner's of 11-10). `folder`: the folder here it is launched from.
+   * @param {{ chainId: string, prompt: string, description?: string, worker: string, place: import("./remote-agents.js").RemotePlace, folder?: string | null,
    *   model?: string | null, effort?: string | null, mode?: string | null, prefer?: string | null, changes?: string | null, background: boolean, parent: LaunchParent | null,
    *   attached?: import("./attach.js").Attached | null }} spec
    * @returns {{ ok: true, id: string, done: Promise<Outcome>, tree: Promise<boolean> } | { ok: false, error: string }}
@@ -7190,7 +7192,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       attempt: null,
       run: null,
       // A kind that reads runs read-only there as here; else the launching turn's own mode, where it fixed one.
-      remote: { machine: { ...p.machine }, cwd: p.cwd, chat: null, model, effort, fixed: card.may === "read" ? "read-only" : spec.mode || null, prefer: spec.prefer ?? null },
+      remote: { machine: { ...p.machine }, cwd: p.cwd, ...(spec.folder ? { from: spec.folder } : {}), chat: null, model, effort, fixed: card.may === "read" ? "read-only" : spec.mode || null, prefer: spec.prefer ?? null },
     };
     subs.set(sa.id, sa);
     if (counts) counts.launched += 1;
@@ -7214,12 +7216,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           sa.work = { repo: placed.copy.repo, base: placed.copy.commit, head: null, wt: null, dest: null, files: [], applied: [], error: null, there: true };
         changed(sa);
       }
-      // The patch its launch asks for, read here as a local sub-agent's is: this chat's view of it (`openingOf`). What is
-      // uncommitted, in a copy of its own, is what its snapshot held (`snapshotChangesView`): what the folder became
-      // after — while the person's yes on its card was awaited, or its parts went — is in no copy, and in no patch.
-      const copied = placed.copy && handed.source === "uncommitted" ? placed.copy : null;
-      const read = copied ? await snapshotChangesView({ repo: copied.repo, head: copied.head, commit: copied.commit, left: copied.left }) : null;
-      sa.opening = handed.source ? await openingOf(sa, prompt, { read }) : [];
+      // The patch its launch asks for, read here as a local sub-agent's is: this chat's view of it (`openingOf`). In a
+      // copy of its own, each source is what its snapshot held: what the folder became after — while the person's yes on
+      // its card was awaited, or its parts went — is in no copy, and in no patch.
+      const k = placed.copy;
+      const snapshot = k ? { repo: k.repo, head: k.head, commit: k.commit, left: k.left } : null;
+      sa.opening = handed.source ? await openingOf(sa, prompt, { snapshot }) : [];
       const where = remote.whereWords(placed, { changes: sa.opening.some((b) => b.kind === "changes" && b.count > 0), back: !!sa.work?.there });
       unplaced.delete(sa.id);
       return [{ role: "user", content: [{ type: "text", text: where }, ...sa.opening.map((b) => ({ type: "text", text: b.text })), { type: "text", text: prompt }] }];
@@ -7259,22 +7261,31 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
 
   /**
-   * A change as a block for a follow-up's message, with its running exchange told how many files that was; null
-   * where the session's view could not be read.
-   * @param {Subagent} sa @param {string} source
+   * The change a launch or a follow-up hands a sub-agent, as a patch (`ctx.changes`), with its running exchange told
+   * how many files that was: read whether or not the session's view answers — what is uncommitted and a range need git
+   * alone, in the session's folder, else the folder here it was launched from —, a turn's saying so where the session's
+   * record cannot be read. `snapshot`: a copy on another machine's, the snapshot that went. A range from a point git
+   * does not know is thrown (`NoSuchRange`); null where it could not be read.
+   * @param {Subagent} sa @param {string} source @param {{ snapshot?: import("../sessions/changes-view.js").Snapshot | null }} [o]
    */
-  const handedOf = async (sa, source) => {
+  const changeOf = async (sa, source, { snapshot = null } = {}) => {
     try {
-      const c = (await ctx?.view(sa.chainId, null, { changes: source }))?.changes || null;
+      const folder = (sa.remote ? sa.remote.from : sa.cwd) || null;
+      const c = ctx?.changes ? await ctx.changes(sa.chainId, source, { folder, ...(snapshot ? { snapshot } : {}) }) : null;
       if (c?.refused) throw new NoSuchRange(String(c.note));
       const ex = sa.exchanges.at(-1);
       if (ex?.handed) Object.assign(ex.handed, { files: c?.files ?? 0 }, c?.note ? { note: String(c.note) } : {});
-      return c ? changesBlock(c) : null;
+      return c;
     } catch (/** @type {any} */ e) {
       if (e instanceof NoSuchRange) throw e;
-      log("warn", `sub-agent ${sa.id}: no change for its follow-up (${e.message})`);
+      log("warn", `sub-agent ${sa.id}: no change handed (${e.message})`);
       return null;
     }
+  };
+  /** A change as a block for a follow-up's message (`changeOf`); null where it could not be read. @param {Subagent} sa @param {string} source */
+  const handedOf = async (sa, source) => {
+    const c = await changeOf(sa, source);
+    return c ? changesBlock(c) : null;
   };
 
   /**
@@ -9730,7 +9741,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
                       ? await syncWork(followed, chainId, (note) => follow({ synced: note, moved: true }))
                       : follow()
                     : on
-                      ? launchRemote({ chainId, prompt: input?.prompt, description: input?.description, worker: String(workerFor(named, kind)), place: await remote.place(on, { cwd: String(input?.cwd ?? input?.folder ?? "").trim() || null, folder: cwd, copy: true }), model: input?.model ?? null, effort: input?.effort ?? null, mode, prefer: model || null, changes: handed || null, background: bg, parent: par, attached })
+                      ? launchRemote({ chainId, prompt: input?.prompt, description: input?.description, worker: String(workerFor(named, kind)), place: await remote.place(on, { cwd: String(input?.cwd ?? input?.folder ?? "").trim() || null, folder: cwd, copy: true }), folder: cwd, model: input?.model ?? null, effort: input?.effort ?? null, mode, prefer: model || null, changes: handed || null, background: bg, parent: par, attached })
                       : await launch(asked(bg, par));
                 } catch (e) {
                   if (helpKey) helping.delete(helpKey);

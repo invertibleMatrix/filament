@@ -136,8 +136,9 @@ export const ANSWERED_THERE = "answered-there";
 export const SEND_COPY = "send a copy";
 
 /**
- * The other machine's chat a sub-agent runs in, as its record keeps it: the machine, the folder there, the chat once
- * started (null before its first turn), the model and effort it was launched on there (null for that chat's own), the
+ * The other machine's chat a sub-agent runs in, as its record keeps it: the machine, the folder there, the folder here
+ * it was launched from (`from`, where the change it is handed is read), the chat once started (null before its first
+ * turn), the model and effort it was launched on there (null for that chat's own), the
  * mode its launch fixed (`fixed`: read-only for a kind that reads, or the launching turn's own; else each message goes
  * in the sending chat's mode as it stands), the mode the chat there took (`mode`, as far as that machine's grants let
  * it: their device's Without asking or Full control for Full access; `modeless` where that machine's Filament takes
@@ -148,7 +149,7 @@ export const SEND_COPY = "send a copy";
  * next one carries them — the brief and task, until one began. `copy`: the copy made there for it (cp-place), its id
  * there, its project, the commit it was checked out at and how long that machine keeps what is changed in it (`keeps`,
  * `CopyThere`); none where it works in a folder of the person's there.
- * @typedef {{ machine: { id: string, name: string }, cwd: string, chat: string | null, model: string | null, effort: string | null, fixed?: string | null, mode?: string | null, modeless?: boolean, prefer?: string | null, unnamed?: boolean, pick?: string | null, run?: string | null, held?: number, copy?: { id: string, project: string, commit: string, keeps?: number } | null, stopOwed?: boolean }} RemoteChat
+ * @typedef {{ machine: { id: string, name: string }, cwd: string, from?: string, chat: string | null, model: string | null, effort: string | null, fixed?: string | null, mode?: string | null, modeless?: boolean, prefer?: string | null, unnamed?: boolean, pick?: string | null, run?: string | null, held?: number, copy?: { id: string, project: string, commit: string, keeps?: number } | null, stopOwed?: boolean }} RemoteChat
  */
 /**
  * Where a launch on another machine runs, read before anything starts: the machine, its system (its /api/state's), the

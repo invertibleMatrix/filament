@@ -150,7 +150,8 @@ stay there whatever is switched on.
 
 - **The agent tool**: `list_machines: true` lists the machines with their system, load, memory, GPU and clones;
   `machine` runs a sub-agent there, `cwd` picks a folder there (with none: its own copy of this folder), `changes`
-  hands it a patch (`running`, `turn`, `uncommitted`, `since:<ref>`). A saved agent, a graph task, a provider and a
+  hands it a patch (`running`, `turn`, `uncommitted`, `since:<ref>`); in its own copy, of what the copy holds: an
+  edit made after the copy was taken is in neither. A saved agent, a graph task, a provider and a
   context other than none are refused with `machine`. A follow-up goes by `agent_id` alone, where its launch ran: one
   that names `machine` again is refused, and so are words sent while it works.
 - In its own copy there, the copy stays its chat's for half an hour after a turn; then a new launch may take it, and a

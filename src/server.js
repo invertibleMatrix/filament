@@ -2506,6 +2506,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     settingFrom: (chainId, path) => (memory.archive ? (resolveChainSettings(memory.archive, config.get(), chainId)?.sources?.[path] ?? null) : null),
     session: (chainId) => (memory?.archive ? sessions.launchInfo(chainId) : null),
     view: (chainId, strategy, o) => (memory?.archive?.hasChain(chainId) ? sessions.contextView(chainId, strategy, o) : Promise.resolve(null)),
+    // Asked whether the archive holds the chat or not: what is uncommitted and a range need git alone.
+    changes: (chainId, source, o) => sessions.handedChanges(chainId, source, o),
     windowView: (chainId, o) => (memory?.archive?.hasChain(chainId) ? sessions.windowView(chainId, o) : Promise.resolve(null)),
     sinceMessage: (chainId) => (memory?.archive?.hasChain(chainId) ? sessions.sinceMessage(chainId) : 0),
     asking: (chainId) => !!memory?.archive?.hasChain(chainId) && sessions.asking(chainId),

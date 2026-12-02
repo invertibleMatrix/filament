@@ -6768,9 +6768,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *
    * Beside them, where asked (HarnessV4_Tasks E13-1):
    * - `running`: the turn running now (`runningView`); given a mark, what it did since.
-   * - `changes`: a change as a patch (changes-view.js): what the turn running now has changed so far (`running`),
-   *   the last finished turn's (`turn`), everything uncommitted in the session's folder (`uncommitted`), or everything
-   *   since a commit, tag or branch (`since:<ref>`).
+   * - `changes`: a change as a patch (`patchOf`): what the turn running now has changed so far (`running`), the last
+   *   finished turn's (`turn`), everything uncommitted in the session's folder (`uncommitted`), or everything since a
+   *   commit, tag or branch (`since:<ref>`).
    * - `after`: only the turns finished after that turn (a later look). They are rendered from the archive as they
    *   are: a compaction that has covered them since is left aside.
    * `form` null renders no finished turn. `turn` is the newest finished turn's number — with `running.run` and
@@ -6803,33 +6803,67 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const messages = Array.isArray(c.body?.messages) ? c.body.messages : [];
       text = messagesTranscript(messages.at(-1)?.role === "user" ? messages.slice(0, -1) : messages, resultChars);
     }
-    /** The turn a turn's patch is read from: the last finished one, or the one running now (0 with none). */
-    const patched = () => {
-      if (changes !== "running") return changes === "turn" ? turn : 0;
-      const live = liveRunOf(chain);
-      const row = live ? archive().turnOfRequest(chain.id, live.id) : null;
-      return row == null ? 0 : Number(archive().getTurn(row)?.n) || 0;
-    };
-    /** What that turn's rounds recorded (HarnessV4_Git_Plan step 1). @param {number} n */
-    const roundsOf = (n) => {
-      try {
-        return n ? memory.roundsOf(chain.id, { turn: n }).rounds : null;
-      } catch {
-        return null;
-      }
-    };
-    const of = changes ? patched() : 0;
-    const ofTurn = changes ? roundsOf(of) : null;
-    /** The places only this session works in (HarnessV4_Git_Plan GW-D57). @param {any[] | null} rounds */
-    const aloneIn = (rounds) => (rounds?.length && memory.placesAlone ? memory.placesAlone(chain.id, rounds.map((x) => x.place)) : null);
     return {
       text,
       turns: shown.length,
       turn,
       running: running ? runningView(chain, running === true ? null : running) : null,
       waiting: waitingView(chain),
-      changes: changes ? await changesView({ source: changes, folder: cwdOf(chain) || null, turn: of, rounds: ofTurn, alone: aloneIn(ofTurn) }) : null,
+      changes: changes ? await patchOf(chain, changes, { newest: () => turn }) : null,
     };
+  }
+
+  /**
+   * A change as a patch (changes-view.js `changesView`): read from git in the session's folder (`cwdOf`), else in
+   * `folder`, the one a launch was made from — for a copy sent to another machine, from its `snapshot`. A turn's source
+   * reads the session's record beside it: the turn — the newest finished one (`newest`) for `turn`, the one running now
+   * for `running`; 0 with none —, what its rounds recorded (HarnessV4_Git_Plan step 1; null: none could be read), and
+   * the places only this session works in, where what its commands changed is its own (GW-D57). Where that cannot be
+   * read (`unread`: no session to read it of; or its read fails) it says so; the other sources need git alone.
+   * @param {any | null} chain @param {string} source
+   * @param {{ newest: (chain: any) => number, folder?: string | null, snapshot?: import("./changes-view.js").Snapshot | null, unread?: string | null }} o
+   * @returns {Promise<import("./changes-view.js").ChangesView>}
+   */
+  async function patchOf(chain, source, { newest, folder = null, snapshot = null, unread = null }) {
+    /** @type {{ turn: number, rounds: any[] | null, alone: Set<string> | null }} */
+    let record = { turn: 0, rounds: null, alone: null };
+    let why = unread;
+    if (chain && (source === "turn" || source === "running"))
+      try {
+        const live = source === "running" ? liveRunOf(chain) : null;
+        const row = live ? archive().turnOfRequest(chain.id, live.id) : null;
+        const n = source === "turn" ? newest(chain) : row == null ? 0 : Number(archive().getTurn(row)?.n) || 0;
+        /** @type {any[] | null} */
+        let rounds = null;
+        try {
+          rounds = n ? memory.roundsOf(chain.id, { turn: n }).rounds : null;
+        } catch {
+          rounds = null;
+        }
+        record = { turn: n, rounds, alone: rounds?.length && memory.placesAlone ? memory.placesAlone(chain.id, rounds.map((x) => x.place)) : null };
+      } catch (/** @type {any} */ e) {
+        why = String(e?.message || e);
+      }
+    return changesView({ source, folder: (chain && cwdOf(chain)) || folder || null, ...record, snapshot, unread: why });
+  }
+
+  /**
+   * The change a sub-agent's launch or follow-up hands it (app/agent/subagents.js), read as `contextView`'s `changes`
+   * — and where the session cannot be read (no archive, or none that holds it), all the same: what is uncommitted and a
+   * range need git alone, read in `folder`, the folder the launch was made from; a turn's says in words that it is not
+   * known (`patchOf`). `snapshot`: a copy of the folder sent to another machine, whose patch is what it holds.
+   * @param {string} id @param {string} source
+   * @param {{ folder?: string | null, snapshot?: import("./changes-view.js").Snapshot | null }} [o]
+   */
+  async function handedChanges(id, source, { folder = null, snapshot = null } = {}) {
+    let chain = null;
+    let unread = null;
+    try {
+      chain = chainOf(id);
+    } catch (/** @type {any} */ e) {
+      unread = String(e?.message || e);
+    }
+    return patchOf(chain, source, { newest: (c) => Number(modelTurns(c.id).at(-1)?.n) || 0, folder, snapshot, unread });
   }
 
   /**
@@ -7381,6 +7415,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     settingsHistory,
     preview,
     contextView,
+    handedChanges,
     windowView,
     recordFor,
     recordFacts,

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, anthropicStream, fakeUpstream } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { gate, removeDirs, until } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { CliError, clientAt } from "../src/services/machines/client.js";
@@ -28,6 +28,10 @@ const JSON_TYPE = { "content-type": "application/json" };
 const ORIGIN = "https://github.com/acme/widgets.git";
 /** Filament's own loop on the model, so the chat there runs a turn with its run's events. */
 const MODEL = "agent/m-1";
+/** What a turn of a chat here whose rounds a test scripts opens with. */
+const SCRIPTED = "SCRIPTED TURN";
+/** A call of a tool, as the model's reply holds one. @param {string} id @param {string} name @param {any} input */
+const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
 
 /** The words of a message, its blocks joined. @param {any} m */
 const wordsOf = (m) => (typeof m?.content === "string" ? m.content : (Array.isArray(m?.content) ? m.content : []).map((/** @type {any} */ b) => b?.text ?? "").join("\n"));
@@ -812,10 +816,21 @@ describe("a sub-agent on another machine", () => {
   let theirChat = "";
   let personChat = "";
   let n = 0;
+  /**
+   * The rounds of a turn of a chat here a test scripts, its first message opening with `SCRIPTED`: each round's reply's
+   * blocks, in order, or a promise of them the test lets go of. One past them ends the turn in words.
+   * @type {(() => any[] | Promise<any[]>)[]}
+   */
+  let scripted = [];
 
   /** The model there: `HOLD` waits until let go, `FOLLOW` and anything else are answered in words. @param {any} call */
   const brain = (call) => {
     if (call.kind !== "anthropic") return undefined;
+    const opened = wordsOf(call.body?.messages?.[0]);
+    if (opened.includes(SCRIPTED) && call.body?.tools?.length) {
+      const k = (call.body?.messages || []).filter((/** @type {any} */ m) => m?.role === "assistant").length;
+      return Promise.resolve(scripted[k]?.() ?? [{ type: "text", text: "TURN DONE" }]).then((blocks) => anthropicReply("", { model: "m-1", stop: blocks.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", blocks }));
+    }
     const said = wordsOf(call.body?.messages?.at(-1));
     const reply = (/** @type {string} */ text) => (call.body?.stream ? anthropicStream(text, { model: "m-1" }) : anthropicReply(text, { model: "m-1" }));
     if (/HOLD/.test(said)) return new Promise((resolve) => held.push(() => resolve(reply("LET GO"))));
@@ -903,7 +918,8 @@ describe("a sub-agent on another machine", () => {
       cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
       cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "edit", roots: [], readerModel: "" };
     };
-    two = await startTwoMachines({ here: { configure: models }, there: { configure: models } });
+    // Memory on here: a turn of a chat here keeps its rounds, which a patch of a turn is read from.
+    two = await startTwoMachines({ here: { configure: models, memory: true }, there: { configure: models } });
     registry = /** @type {any} */ (two.here.app).subagents;
     // The agents' device, minted by here's full device and switched on by there's own computer; kept here as the
     // desktop app keeps it, sealed in remotes.json.
@@ -1213,6 +1229,209 @@ describe("a sub-agent on another machine", () => {
     assert.match(first, /\+\+\+ b\/draft\.md[\s\S]*\+a draft/);
     assert.match(first, /The patch below shows the changes your task names: this copy holds them already\./);
     assert.ok(/** @type {any} */ (two.there.app).remoteCopies.release(sa.remote.copy.id), "its copy let go, for the launches after (MAX_COPIES)");
+  });
+
+  /** A project of its own here, `readme.md` and `notes.md` committed. @param {string} name */
+  const projectHere = (name) => {
+    const folder = join(base, "here", name);
+    mkdirSync(folder, { recursive: true });
+    gitIn(folder, "init", "-q", "-b", "main");
+    writeFileSync(join(folder, "readme.md"), `${name}\n`);
+    writeFileSync(join(folder, "notes.md"), "notes\n");
+    gitIn(folder, "add", ".");
+    gitIn(folder, "commit", "-q", "-m", "first");
+    return folder;
+  };
+  /** The copy's ask on the card of a sub-agent of the chat `chain`, where one asks. @param {string} chain */
+  const askingIn = (chain) => () => {
+    for (const row of registry.list(chain)) {
+      const a = registry.get(row.id)?.progress?.asking;
+      if (a?.tool === SEND_COPY) return { id: String(row.id), a };
+    }
+    return null;
+  };
+  /**
+   * A project of its own here (`projectHere`), with a chat of its own: its first copy to that machine asks on its card,
+   * which nothing presses (`pressing` presses this describe's chat's alone). `asking`: the copy's ask (`askingIn`).
+   * @param {string} name
+   */
+  const ownProject = async (name) => {
+    const folder = projectHere(name);
+    const made = await two.here.api("/api/sessions", { method: "POST", body: { cwd: folder, model: "m-1" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const chain = String((await made.json()).id);
+    return { folder, chain, asking: askingIn(chain) };
+  };
+  /** The first message there of the sub-agent whose task is `prompt`; "" before it went. @param {string} prompt */
+  const openingThere = (prompt) => wordsOf(briefed().find((c) => wordsOf(c.body?.messages?.[0]).endsWith(prompt))?.body?.messages?.[0]);
+  /** A file of a sub-agent's copy there. @param {any} sa @param {string} f */
+  const inCopy = (sa, f) => readFileSync(join(String(sa.remote.cwd), f), "utf8").replace(/\r\n/g, "\n");
+
+  // (fails before: yes — t-copy-changes-kinds: a range was read from this folder once the copy had gone, so an edit made
+  // after its snapshot, while the person's yes on its card was awaited, was handed to it as one its copy holds)
+  test("changes: since:<ref>, with a copy of its own there: the patch runs from that point to what its snapshot held — an edit made after it is in neither the copy nor the patch; a secret's file, in neither", async () => {
+    const p = await ownProject("sprockets");
+    const from = gitIn(p.folder, "rev-parse", "HEAD");
+    writeFileSync(join(p.folder, "readme.md"), "sprockets\ncommitted since\n");
+    gitIn(p.folder, "commit", "-q", "-am", "second");
+    writeFileSync(join(p.folder, "draft.md"), "a draft\n");
+    writeFileSync(join(p.folder, ".env"), "TOKEN=sprockets\n");
+    const prompt = "Look at the range.";
+    const going = call({ machine: "Workstation", description: "Read the range", prompt, model: MODEL, changes: `since:${from}`, run_in_background: false }, { cwd: p.folder, chain: p.chain });
+    await until(() => !!p.asking(), "the copy's ask on its card", { timeoutMs: THERE_MS });
+    // Its card asks once its snapshot is taken (adapters/git/send.js `bundleSnapshot`): the folder moves on under it.
+    writeFileSync(join(p.folder, "notes.md"), "notes\nedited after\n");
+    const q = /** @type {{ id: string, a: any }} */ (p.asking());
+    assert.equal(registry.answer(q.id, p.chain, "Allow", { allow: true, n: q.a.n }).ok, true);
+    const res = await going;
+    assert.equal(res.ok, true, res.text);
+    const sa = registry.get(q.id);
+    assert.deepEqual([inCopy(sa, "readme.md"), inCopy(sa, "notes.md"), existsSync(join(String(sa.remote.cwd), ".env"))], ["sprockets\ncommitted since\n", "notes\n", false], "the copy: the folder as its snapshot read it, less its secret");
+    const first = openingThere(prompt);
+    assert.doesNotMatch(first, /edited after/, "an edit made after the snapshot");
+    assert.doesNotMatch(first, /TOKEN=sprockets/, "a secret's file, held back");
+    assert.ok(first.includes(`<changes source="since" since="${from}" files="3">`), first);
+    assert.ok(first.includes("\n(Filament: 1 file held back for a secret it holds, none of its lines shown here: .env (a secret's file by its name).)\n</changes>"), first);
+    assert.match(first, /\+\+\+ b\/readme\.md[\s\S]*\+committed since/);
+    assert.match(first, /\+\+\+ b\/draft\.md[\s\S]*\+a draft/);
+    assert.ok(/** @type {any} */ (two.there.app).remoteCopies.release(sa.remote.copy.id), "its copy let go, for the launches after (MAX_COPIES)");
+  });
+
+  /**
+   * A turn of a project's own chat here (`ownProject`) whose first round writes `wheel.md` and a secret's file; then a
+   * launch there in a copy of its own, handed `kind`; once the copy's snapshot is taken, while the person's yes on its
+   * card is awaited, the turn's next round writes `late.md`. The person says yes once that round is kept: "running"
+   * while the turn still runs, "turn" once it has ended. → the sub-agent's first message there.
+   * @param {string} name @param {"running" | "turn"} kind
+   */
+  const writesAfterTheSnapshot = async (name, kind) => {
+    const p = await ownProject(name);
+    const after = gate();
+    const end = gate();
+    const prompt = `Look at the ${kind} patch.`;
+    scripted = [
+      () => [toolUse("toolu_k1", "write", { path: "wheel.md", content: "a wheel, written before\n" }), toolUse("toolu_k2", "write", { path: ".env", content: `TOKEN=${name}\n` })],
+      () => after.promise.then(() => [toolUse("toolu_k3", "write", { path: "late.md", content: "written after\n" })]),
+      () => end.promise.then(() => [{ type: "text", text: "TURN DONE" }]),
+    ];
+    const app = /** @type {any} */ (two.here.app);
+    /** @param {string} path */
+    const kept = (path) => app.memory.roundsOf(p.chain).rounds.some((/** @type {any} */ r) => r.own.includes(path));
+    const turn = two.here.api(`/api/sessions/${encodeURIComponent(p.chain)}/turns`, { method: "POST", body: { content: `${SCRIPTED}: write, then write again.`, stream: false } });
+    try {
+      await until(() => kept("wheel.md"), "its first round, kept", { timeoutMs: THERE_MS });
+      const going = call({ machine: "Workstation", description: `Read the ${kind} patch`, prompt, model: MODEL, changes: kind, run_in_background: false }, { cwd: p.folder, chain: p.chain });
+      await until(() => !!p.asking(), "the copy's ask on its card", { timeoutMs: THERE_MS });
+      after.open();
+      await until(() => kept("late.md"), "the round that wrote after the snapshot, kept", { timeoutMs: THERE_MS });
+      if (kind === "turn") {
+        end.open();
+        await turn;
+      }
+      const q = /** @type {{ id: string, a: any }} */ (p.asking());
+      assert.equal(registry.answer(q.id, p.chain, "Allow", { allow: true, n: q.a.n }).ok, true);
+      const res = await going;
+      assert.equal(res.ok, true, res.text);
+      end.open();
+      const t = await turn;
+      assert.equal(t.status, 200, await t.clone().text());
+      const sa = registry.get(q.id);
+      assert.deepEqual([inCopy(sa, "wheel.md"), existsSync(join(String(sa.remote.cwd), "late.md")), existsSync(join(String(sa.remote.cwd), ".env"))], ["a wheel, written before\n", false, false], "the copy: the folder as its snapshot read it, less its secret");
+      assert.ok(/** @type {any} */ (two.there.app).remoteCopies.release(sa.remote.copy.id), "its copy let go, for the launches after (MAX_COPIES)");
+      return openingThere(prompt);
+    } finally {
+      // A copy's send asked for and never answered would hold the next launch's to that machine.
+      const left = p.asking();
+      if (left) registry.answer(left.id, p.chain, "Deny", { allow: false, n: left.a.n });
+      after.open();
+      end.open();
+      scripted = [];
+    }
+  };
+
+  // (fails before: yes — t-copy-changes-kinds: the running turn's patch was read once the copy had gone, so what it wrote
+  // after the copy's snapshot, while the person's yes on its card was awaited, was handed to it as what its copy holds)
+  test("changes: running, with a copy of its own there: the patch is what its snapshot held of the turn's files — what the turn wrote after it is in neither the copy nor the patch; a secret's file it wrote, in neither", async () => {
+    const first = await writesAfterTheSnapshot("cogs", "running");
+    assert.doesNotMatch(first, /written after/, "a round that ended after the snapshot");
+    assert.doesNotMatch(first, /TOKEN=cogs/, "a secret's file, held back");
+    assert.ok(first.includes('<changes source="running" files="2">\nWhat turn 1 of the session, the turn running now, has changed up to its last finished round'), first);
+    assert.match(first, /\+\+\+ b\/wheel\.md[\s\S]*\+a wheel, written before/);
+    assert.ok(first.includes("\n(Filament: 1 file held back for a secret it holds, none of its lines shown here: .env (a secret's file by its name).)\n</changes>"), first);
+  });
+
+  // (fails before: yes — t-copy-changes-kinds: the last finished turn's patch was read once the copy had gone, so what a
+  // turn that ended after the copy's snapshot wrote after it was handed to it as what its copy holds)
+  test("changes: turn, with a copy of its own there: the patch is what its snapshot held of the turn's files — what the turn wrote after it is in neither the copy nor the patch; a secret's file it wrote, in neither", async () => {
+    const first = await writesAfterTheSnapshot("flanges", "turn");
+    assert.doesNotMatch(first, /written after/, "a round that ended after the snapshot");
+    assert.doesNotMatch(first, /TOKEN=flanges/, "a secret's file, held back");
+    assert.ok(first.includes('<changes source="turn" files="2">\nWhat turn 1 of the session, its last finished turn, changed'), first);
+    assert.match(first, /\+\+\+ b\/wheel\.md[\s\S]*\+a wheel, written before/);
+    assert.ok(first.includes("\n(Filament: 1 file held back for a secret it holds, none of its lines shown here: .env (a secret's file by its name).)\n</changes>"), first);
+  });
+
+  /** A chat this machine's archive holds no record of: its view answers nothing (server.js `view`), nor its session. */
+  const UNRECORDED = "c-unrecorded";
+  /** The patch's line for `.env`, held back for a secret. */
+  const HELD_ENV = "\n(Filament: 1 file held back for a secret it holds, none of its lines shown here: .env (a secret's file by its name).)\n</changes>";
+
+  // (fails before: yes — t-changes-unrecorded: a launch's patch was read through its session's view, which answers
+  // nothing for a chat the archive holds no record of: the sub-agent in its copy there was handed no patch at all)
+  test("changes: uncommitted and since:<ref>, with a copy of its own there, from a chat the archive holds no record of: each patch is handed all the same, a secret's file held back", async () => {
+    const folder = projectHere("ratchets");
+    const from = gitIn(folder, "rev-parse", "HEAD");
+    writeFileSync(join(folder, "readme.md"), "ratchets\nedited here\n");
+    writeFileSync(join(folder, ".env"), "TOKEN=ratchets\n");
+    assert.equal(/** @type {any} */ (two.here.app).memory.archive.hasChain(UNRECORDED), false, "no record of the chat");
+    const asking = askingIn(UNRECORDED);
+    for (const [changes, head] of [["uncommitted", '<changes source="uncommitted" files="2">'], [`since:${from}`, `<changes source="since" since="${from}" files="2">`]]) {
+      const prompt = `Look at the unrecorded ${changes} patch.`;
+      const going = call({ machine: "Workstation", description: "Read the patch", prompt, model: MODEL, changes, run_in_background: false }, { cwd: folder, chain: UNRECORDED });
+      // The project's first copy to that machine asks on its card; the next goes unasked.
+      if (changes === "uncommitted") {
+        await until(() => !!asking(), "the copy's ask on its card", { timeoutMs: THERE_MS });
+        const q = /** @type {{ id: string, a: any }} */ (asking());
+        assert.equal(registry.answer(q.id, UNRECORDED, "Allow", { allow: true, n: q.a.n }).ok, true);
+      }
+      const res = await going;
+      assert.equal(res.ok, true, res.text);
+      const first = openingThere(prompt);
+      assert.ok(first.includes(head), first);
+      assert.match(first, /\+\+\+ b\/readme\.md[\s\S]*\+edited here/);
+      assert.ok(first.includes(HELD_ENV), first);
+      assert.doesNotMatch(first, /TOKEN=ratchets/, "a secret's file, held back");
+      assert.match(first, /The patch below shows the changes your task names: this copy holds them already\./);
+      const sa = registry.get(String(/\b(sa_[0-9a-f]+)/.exec(res.text)?.[1]));
+      assert.ok(/** @type {any} */ (two.there.app).remoteCopies.release(sa.remote.copy.id), "its copy let go, for the launches after (MAX_COPIES)");
+    }
+  });
+
+  // (fails before: yes — t-changes-unrecorded: the session's view answered nothing for a chat the archive holds no
+  // record of, and the sub-agent here went with no patch of any kind, neither it nor the launcher told why)
+  test("changes: a launch here from a chat the archive holds no record of is handed what is uncommitted and a range all the same, a secret's file held back; the last turn's says in words that the record could not be read", async () => {
+    const folder = projectHere("pawls");
+    const from = gitIn(folder, "rev-parse", "HEAD");
+    writeFileSync(join(folder, "readme.md"), "pawls\nedited here\n");
+    writeFileSync(join(folder, ".env"), "TOKEN=pawls\n");
+    /** The first message of the sub-agent here whose task is `prompt`. @param {string} prompt */
+    const openingHere = (prompt) => wordsOf(up.received.find((c) => c.kind === "anthropic" && wordsOf(c.body?.messages?.[0]).endsWith(prompt))?.body?.messages?.[0]);
+    for (const [changes, head] of [["uncommitted", '<changes source="uncommitted" files="2">'], [`since:${from}`, `<changes source="since" since="${from}" files="2">`]]) {
+      const prompt = `Read the local ${changes} patch.`;
+      const res = await call({ description: "Read the patch here", prompt, subagent_type: "reviewer", model: "m-1", changes, run_in_background: false }, { cwd: folder, chain: UNRECORDED });
+      assert.equal(res.ok, true, res.text);
+      const first = openingHere(prompt);
+      assert.ok(first.includes(head), first);
+      assert.match(first, /\+\+\+ b\/readme\.md[\s\S]*\+edited here/);
+      assert.ok(first.includes(HELD_ENV), first);
+      assert.doesNotMatch(first, /TOKEN=pawls/, "a secret's file, held back");
+    }
+    const prompt = "Read the local turn patch.";
+    const res = await call({ description: "Read the turn here", prompt, subagent_type: "reviewer", model: "m-1", changes: "turn", run_in_background: false }, { cwd: folder, chain: UNRECORDED });
+    assert.equal(res.ok, true, res.text);
+    const unread = "the session's last finished turn is not known: the session's record could not be read (no such session)";
+    assert.ok(openingHere(prompt).startsWith(`<changes source="turn" files="0">\n${unread}: there is no patch to show.`), openingHere(prompt));
+    assert.ok(res.text.includes(`[Filament: no change was handed to it as a patch — ${unread}.`), res.text);
   });
 
   // (fails before: yes — no machine was listed, and list_models answered this machine's models whatever machine named)
