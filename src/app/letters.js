@@ -179,15 +179,16 @@ export function createLetters(deps) {
 
   /**
    * The chat on another machine whose agent started this one as its thread (`agentLead`, http/admin/sessions.js), with
-   * the name of the machine whose agents they are (`agentFrom`): kept on another machine's agents' chat alone, so null
-   * for any other, and where its meta cannot be read. Its id is that machine's, never read as a chat of this one's.
-   * @param {string} chainId @returns {{ chat: string, title: string, machine: string } | null}
+   * the name of the machine whose agents they are (`agentFrom`) and their device here (`device`): kept on another
+   * machine's agents' chat alone, so null for any other, and where its meta cannot be read. Its id is that machine's,
+   * never read as a chat of this one's.
+   * @param {string} chainId @returns {{ chat: string, title: string, machine: string, device: string } | null}
    */
   const leadThere = (chainId) => {
     try {
       const m = deps.archive()?.metaOf?.(chainId, ["agentDevice", "agentLead", "agentFrom"]);
       if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string") return null;
-      return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" && m.agentFrom ? m.agentFrom : "its machine" };
+      return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" && m.agentFrom ? m.agentFrom : "its machine", device: m.agentDevice };
     } catch {
       return null;
     }
@@ -678,7 +679,8 @@ export function createLetters(deps) {
         m.got = withNewest(m.got, id);
         if (asked) m.asked = m.asked.filter((a) => a.id !== answers);
       });
-      keep({ id, from: lead.chat, to: chainId, subject, body });
+      // Kept under its id and the device it came by: an id that machine gave never takes the place of one given here.
+      keep({ id: `${id}@${lead.device}`, from: lead.chat, to: chainId, subject, body });
       log("info", `letters: chat ${chainId} took letter ${id} from its lead on ${lead.machine}${asked ? `, the reply to its ${answers}` : reply ? ", asking for a reply" : ""} (${got.at})`);
       const at = got.at !== "turn" && !(Number(deps.archive()?.newestTurnN?.(chainId)) > 0) ? "unstarted" : /** @type {"turn" | "sealed" | "queue"} */ (got.at);
       return { ok: true, at };

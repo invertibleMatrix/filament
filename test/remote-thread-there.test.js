@@ -467,6 +467,16 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await refused(await two.ask(`${S(id)}/letters`, { method: "POST", headers: JSON_TYPE, body: JSON.stringify(letter) }), 403, /and nobody else$/);
   });
 
+  // (fails before: yes — kept by its id alone, a letter from there whose id one given here holds was kept for no card)
+  test("a letter from its lead is kept for the thread's cards beside one given here under the same id", async () => {
+    const id = await thread({ notify: false });
+    /** @type {any} */ (there.app).memory.archive.keepLetter({ id: "lt_5555eeee", from: "here0001", to: "here0002", subject: "Given here", text: "here" });
+    const r = await fromLead(id, { id: "lt_5555eeee", subject: "Given there", text: "THERE" });
+    assert.equal(r.status, 200, await r.clone().text());
+    const cards = await (await there.api(`${S(id)}/thread-cards`)).json();
+    assert.deepEqual(cards.letters.map((/** @type {any} */ l) => [l.way, l.subject, l.with.id]), [["in", "Given there", LEAD.chat]]);
+  });
+
   // (fails before: yes — a thread's copy was any copy: taken by a newer launch, let go for room or idle, its thread with it)
   // Last: it revokes their device.
   test("the copy a thread works in is held while it stands; archived, or their device revoked, it is a copy as any other", async () => {
