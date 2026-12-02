@@ -52,7 +52,7 @@ export async function reap(listed, endedAt) {
       .filter((e) => e.tag && gitBash)
       .map((e) =>
         stopRounds(GONE, {
-          scan: (round, until) => tagRound(/** @type {string} */ (e.tag), /** @type {string} */ (gitBash), round, until),
+          scan: (round, until, last) => tagRound(/** @type {string} */ (e.tag), /** @type {string} */ (gitBash), round, until, { at: e.at, last }),
           kill: endTreesOf,
           gone: async () => true,
         }),

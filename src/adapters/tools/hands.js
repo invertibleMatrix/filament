@@ -28,7 +28,7 @@ import { join, resolve, dirname, relative, sep, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { Worker } from "node:worker_threads";
 import { Script, createContext } from "node:vm";
-import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, withEnv } from "./shell.js";
+import { SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, SINCE_FILE_NAME, STOP_MS, startCommand, withEnv } from "./shell.js";
 import { endsCarriedOut } from "./kill-tree.js";
 import { SYSTEM_WAKE_CLOCK } from "./wake-clock.js";
 import { MediaResult, IMAGE_LABELS, IMAGE_MAX_BYTES, imageTypeOf, imageBlock, sizeWords } from "../../core/media.js";
@@ -1338,7 +1338,9 @@ const keepSpill = (path, ttlMs) => {
  * The spill files a Filament that never reached its stop left behind (a crash, a forced kill): each is past the 30
  * minutes its notice promised once it is that old, so the next start removes it (HarnessV3-CodebasePass decision 5).
  * A younger one may be another running Filament's, and stays. A PowerShell script's file (shell.js) is swept the same
- * way: its process removes it on exit, and no script runs past the ten-minute timeout. Answers how many were removed.
+ * way: its process removes it on exit, and no script runs past the ten-minute timeout. So is a stop's age file
+ * (shell.js `SINCE_FILE_NAME`), which its pass removes as it ends: its time is set back to its command's start, so its
+ * age is from the later of that and its making. Answers how many were removed.
  * @param {{ dir?: string, now?: number, olderThanMs?: number }} [o]
  */
 export const sweepSpills = ({ dir = tmpdir(), now = Date.now(), olderThanMs = SPILL_TTL_MS } = {}) => {
@@ -1350,10 +1352,12 @@ export const sweepSpills = ({ dir = tmpdir(), now = Date.now(), olderThanMs = SP
     return 0;
   }
   for (const name of names) {
-    if (!SPILL_NAME.test(name) && !PS_SCRIPT_NAME.test(name)) continue;
+    if (!SPILL_NAME.test(name) && !PS_SCRIPT_NAME.test(name) && !SINCE_FILE_NAME.test(name)) continue;
     const path = join(dir, name);
     try {
-      if (spills.has(path) || now - statSync(path).mtimeMs < olderThanMs) continue;
+      const st = statSync(path);
+      const at = SINCE_FILE_NAME.test(name) ? Math.max(st.mtimeMs, st.birthtimeMs) : st.mtimeMs;
+      if (spills.has(path) || now - at < olderThanMs) continue;
       rmSync(path, { force: true });
       n++;
     } catch {}

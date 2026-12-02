@@ -7,7 +7,7 @@
 // fallback on a machine without Git for Windows. The `powershell` tool runs PowerShell (pwsh when it is on the PATH,
 // else Windows PowerShell 5.1) for what is PowerShell's on Windows: processes, services, the registry, .NET.
 // Elsewhere `bash` is /bin/bash, or /bin/sh where there is none.
-import { readFileSync, statSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync, rmSync, utimesSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { win32, join } from "node:path";
@@ -599,7 +599,7 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
     // MSYS cannot read (a program PowerShell's Start-Process or cmd's start ran): its children made while it ran are
     // looked for in Windows' table. A Git Bash's are MSYS's, which its tag finds; a shell that runs takes its tree.
     const gone = platform === "win32" && shell.kind !== "git-bash" && exitedAt !== null && proc.pid ? { pid: proc.pid, at, ended: exitedAt } : null;
-    const left = await stopTree(proc, tag, platform, letGo, gone);
+    const left = await stopTree(proc, tag, at, platform, letGo, gone);
     letGo();
     if (!left) watched?.done();
     return left;
@@ -619,13 +619,22 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
  * an MSYS process with nothing open — is told by its maps, which hold msys-2.0.dll where it runs the runtime: MSYS takes
  * some 0.25 s to write a process's maps (it walks the process's heaps and threads; measured 12-02, the same with any
  * environment), against under a millisecond for its open files, so a pass through a loop that forks as fast as it can
- * would spend a second on each four forks it found, while the loop forked on. "." begins the look at each process, so
- * a pass that goes quiet is stuck on one process or on its own start, never one still walking a long table; "msys<id>"
- * stands for each killed, by its MSYS id; "end", its last line, says the pass looked through every process (one whose
- * bash never started prints nothing).
+ * would spend a second on each four forks it found, while the loop forked on.
+ *
+ * A process MSYS made before the time of the file `$2` is passed over unread: the command's start made the tag, so no
+ * process older than it carries it. MSYS reads another MSYS process's environment and open files by asking the process
+ * itself, and gives up on one that does not answer only after a second (msys2-runtime 3.4.10's `commune_request`, its
+ * 1000 ms `ReadPipeOverlapped`) — longer under load —, leaving one more of its threads waiting there: an MSYS `sh` wedged
+ * since 11-23, one thread spinning and every answer waiting on its process lock, took 1 s of each pass (1.15 s idle,
+ * 12-02) and held 64,033 such threads. The age is its /proc folder's time, the start MSYS gave it in whole seconds, which
+ * no question to the process reads. With no file at `$2`, none is passed over. The MSYS ids in `$3`, a pass cut while
+ * on each (`Scan`), are looked at last, in their order, so a process that never answers holds up none after it.
+ * ".<id>" begins the look at each process, by its MSYS id, so a pass that goes quiet is stuck on the one it named last
+ * or on its own start, never one still walking a long table; "msys<id>" stands for each killed; "end", its last line,
+ * says the pass looked through every process (one whose bash never started prints nothing).
  */
 const TAG_STOP =
-  'for d in /proc/[0-9]*; do echo .; while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; for f in "$d"/fd/[0-9]*; do [ "$f" != "$d/fd/[0-9]*" ] && rt=1; break; done; [ -n "$rt" ] || while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo "msys${d#/proc/}"; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; done; echo end';
+  'l() { echo ".${d#/proc/}"; [ "$d" -ot "$2" ] && return; while IFS= read -r -d "" v; do if [ "$v" = "$1=1" ]; then rt=; for f in "$d"/fd/[0-9]*; do [ "$f" != "$d/fd/[0-9]*" ] && rt=1; break; done; [ -n "$rt" ] || while read -r m; do case "$m" in *msys-2.0.dll*) rt=1; break;; esac; done 2>/dev/null < "$d/maps"; if [ -n "$rt" ]; then kill -9 "${d#/proc/}" 2>/dev/null; echo "msys${d#/proc/}"; else read -r w < "$d/winpid"; echo "$w"; fi; break; fi; done 2>/dev/null < "$d/environ"; }; for d in /proc/[0-9]*; do case " $3 " in *" ${d#/proc/} "*) ;; *) l "$@";; esac; done; for p in $3; do d=/proc/$p; [ -d "$d" ] && l "$@"; done; echo end';
 /**
  * How long the first pass of TAG_STOP may go quiet; each pass after it may go this much longer (a machine under load
  * starts Git Bash slowly). A pass says each process it begins to look at and each it kills — one through a loop that
@@ -633,10 +642,11 @@ const TAG_STOP =
  * at one process, and one silent this long is taken for hung, and the next round looks again. A pass still walking or
  * still killing goes on, however long the walk: under 128 CPU-bound processes on 32 cores (12-02) Git Bash took 1.6 to
  * 6.7 s to start and a pass 2.7 to 6 s to walk 40 processes, up to 4.5 s of it on one MSYS process that never answers
- * (a defunct one: 1 s idle); a pass that said nothing until it found the tag was cut there in three stops of five
- * before it reached the forks, which lived 7 to 17 s into the stop where they otherwise ended within 4 s. A cut ends
- * Git Bash's launcher alone: the bash under it scans on until its next line meets the pipe let go, so it may still kill
- * one more beside the next pass.
+ * (1 s idle; TAG_STOP passes over one older than the command, and looks last at one a pass was cut on, `stuck`); a
+ * pass that said nothing until it found the tag was cut there in three stops of five before it reached the forks,
+ * which lived 7 to 17 s into the stop where they otherwise ended within 4 s. A cut ends Git Bash's launcher alone:
+ * the bash under it scans on until its next line meets the pipe let go, so it may still kill one more beside the next
+ * pass.
  */
 const SCAN_QUIET_MS = 5_000;
 /** How long the stop waits, after its kill, to see the shell it spawned end. */
@@ -657,19 +667,45 @@ const STOP_ROUNDS = 5;
  * a program), the Windows programs among them — each by its Windows id and, where the look named it, the moment it
  * did (`notAfter`: a process under that id made later is another) —, and whether it can be believed (`sure`: its
  * "end" came through; false where the pass was cut — it went quiet, or ran into the passes' end —, or its bash could
- * not start or died before its end, so finding nothing says nothing of what still runs).
- * @typedef {{ seen: string[], programs: import("./proc-tree.js").Root[], sure: boolean }} Scan
+ * not start or died before its end, so finding nothing says nothing of what still runs), and, where it was cut while
+ * looking at one process, that process's MSYS id (`stuck`), for the passes after it to look at last.
+ * @typedef {{ seen: string[], programs: import("./proc-tree.js").Root[], sure: boolean, stuck?: string }} Scan
  */
+
+/** A file TAG_STOP's age test reads its time from: `filament-since-<8 hex>`, in the system's temp folder. */
+export const SINCE_FILE_NAME = /^filament-since-[0-9a-f]{8}$/;
+
+/**
+ * A file whose time is `since` (ms since the epoch) in the whole seconds MSYS gives a process's start, for TAG_STOP's
+ * age test while a pass runs: "" where there is no `since` or the file cannot be made — then no process is passed over.
+ * @param {number | undefined} since @returns {string}
+ */
+const sinceFile = (since) => {
+  if (!since || since <= 0) return "";
+  const file = join(tmpdir(), `filament-since-${randomBytes(4).toString("hex")}`);
+  try {
+    writeFileSync(file, "", { flag: "wx" });
+    const s = Math.floor(since / 1000);
+    utimesSync(file, s, s);
+    return file;
+  } catch {
+    try {
+      rmSync(file, { force: true });
+    } catch {}
+    return "";
+  }
+};
 
 /**
  * Run one pass of TAG_STOP for `tag`, cut where it goes quiet for `quietMs`, or at `until`, the passes' end (on
  * performance.now()'s clock, which no change of the system's time moves): what it found (`Scan`). `named` is handed
- * the Windows ids each piece of its output names, as it comes.
+ * the Windows ids each piece of its output names, as it comes. No process MSYS made before `since` (ms since the epoch)
+ * is looked at; those whose MSYS ids are in `last` are looked at after every other.
  * @param {string} tag @param {string} gitBash @param {number} until @param {number} [quietMs]
- * @param {(pids: string[]) => void} [named]
+ * @param {(pids: string[]) => void} [named] @param {{ since?: number, last?: string[] }} [o]
  * @returns {Promise<Scan>}
  */
-export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named) =>
+export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named, { since, last = [] } = {}) =>
   new Promise((done) => {
     let out = "";
     /** Where the output not yet handed to `named` starts: a line may come in two pieces. */
@@ -677,14 +713,21 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named) 
     let over = false;
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let timer;
+    const age = sinceFile(since);
     /** @param {boolean} closed  the pass ended by itself */
     const finish = (closed) => {
       if (over) return;
       over = true;
       clearTimeout(timer);
+      if (age)
+        try {
+          rmSync(age, { force: true });
+        } catch {}
       const lines = out.split(/\s+/).filter(Boolean);
-      const seen = lines.filter((w) => w !== "end" && w !== ".");
-      done({ seen, programs: seen.filter((w) => /^\d+$/.test(w)).map((w) => ({ pid: Number(w) })), sure: closed && lines.includes("end") });
+      const seen = lines.filter((w) => w !== "end" && !w.startsWith("."));
+      // Cut, it was stuck on the process it named last, where its last line names one.
+      const on = closed ? "" : lines.at(-1) || "";
+      done({ seen, programs: seen.filter((w) => /^\d+$/.test(w)).map((w) => ({ pid: Number(w) })), sure: closed && lines.includes("end"), ...(on.startsWith(".") ? { stuck: on.slice(1) } : {}) });
     };
     const cutPass = () => {
       try {
@@ -704,7 +747,7 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named) 
     let scan;
     try {
       // spawn, not execFile: execFile passes on neither argv0 nor the verbatim line's need for it.
-      scan = spawn(gitBash, ["-c", msysQuote(TAG_STOP), "_", tag], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: true, argv0: "bash" });
+      scan = spawn(gitBash, ["-c", msysQuote(TAG_STOP), "_", tag, msysQuote(age.replace(/\\/g, "/")), msysQuote(last.join(" "))], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: true, argv0: "bash" });
       scan.stdout?.on("data", (d) => {
         out += d;
         const whole = out.lastIndexOf("\n") + 1;
@@ -734,18 +777,26 @@ export const endTreesOf = (roots, waitMs = TASKKILL_MS) => endWindowsTrees(roots
 
 /** The least time a tree's end during a pass is begun with: one with less is left to the round's kill. */
 const PASS_END_MS = 1_000;
+/**
+ * How long before its command began a process may seem made, by the system's clock, and still carry its tag: the clock
+ * set back while the command runs (a sync after sleep, a hand) sets its forks' starts back with it.
+ */
+const CLOCK_SLACK_MS = 10 * 60_000;
 
 /**
  * A round's look for `tag` (`stopTagged`, given longer to go quiet each round), each Windows program it names
  * ended with its tree soon after it is named, as the moment it was named: one ended only at the pass's end — up to
  * PASSES_MS later — may have ended meanwhile, its id another process's by then. One tree's end runs at a time: those
  * named while it runs go to the next, together. Each is given no more than the passes have left (`until`, on
- * performance.now()'s clock): past it, the round's kill takes them, with the time kept for it. → the look, its
- * `programs` the ones whose end did not run through, for the round's kill to take again.
+ * performance.now()'s clock): past it, the round's kill takes them, with the time kept for it. `at`, when the command
+ * began (ms since the epoch): no process made a CLOCK_SLACK_MS or more before it is looked at; `last`, the MSYS ids
+ * looked at after every other. → the look, its `programs` the ones whose end did not run through, for the round's kill
+ * to take again.
  * @param {string} tag @param {string} gitBash @param {number} round @param {number} until
+ * @param {{ at?: number, last?: string[] }} [o]
  * @returns {Promise<Scan>}
  */
-export async function tagRound(tag, gitBash, round, until) {
+export async function tagRound(tag, gitBash, round, until, { at, last } = {}) {
   /** @type {import("./proc-tree.js").Root[]} */
   let named = [];
   /** @type {import("./proc-tree.js").Root[]} */
@@ -758,11 +809,18 @@ export async function tagRound(tag, gitBash, round, until) {
     const left = until - performance.now();
     if (left < PASS_END_MS || !(await endTreesOf(roots, Math.min(TASKKILL_MS, left))).through) missed.push(...roots);
   };
-  const look = await stopTagged(tag, gitBash, until, SCAN_QUIET_MS * (round + 1), (pids) => {
-    const at = Date.now();
-    named.push(...pids.map((p) => ({ pid: Number(p), notAfter: at })));
-    ending = ending.then(next);
-  });
+  const look = await stopTagged(
+    tag,
+    gitBash,
+    until,
+    SCAN_QUIET_MS * (round + 1),
+    (pids) => {
+      const now = Date.now();
+      named.push(...pids.map((p) => ({ pid: Number(p), notAfter: now })));
+      ending = ending.then(next);
+    },
+    { since: at ? at - CLOCK_SLACK_MS : undefined, last },
+  );
   await ending;
   return { ...look, programs: missed };
 }
@@ -791,7 +849,10 @@ const goneWithin = (proc, ms) =>
 
 /**
  * The Windows stop's rounds (TL-D3), each with what it is given: `scan` looks for the tagged processes, killing the
- * MSYS ones (TAG_STOP), handed its round and the passes' end; `kill` ends the tagged Windows programs and the shell
+ * MSYS ones (TAG_STOP), handed its round, the passes' end and the MSYS ids to look at last — each a look before it was
+ * cut on (`stuck`), the one cut on most lately last of all, so one that never answers holds up neither the processes
+ * after it nor another put last before it, and one merely slow is still looked at, given the round's longer quiet;
+ * `kill` ends the tagged Windows programs and the shell
  * while it lives, each with its tree (`endTreesOf`); `gone` waits to see the shell end. A round is made again:
  * - while its look still finds any (a fork that kill -9 waited out is the next pass's);
  * - while its look could not be believed (it was cut or ran out of time under load: finding nothing there said
@@ -811,7 +872,7 @@ const goneWithin = (proc, ms) =>
  * process's by then. `killed` is told once the first round's kill has run. → what it could not tell ended, in words
  * ("" for nothing).
  * @param {import("node:child_process").ChildProcess} proc
- * @param {{ scan: (round: number, until: number) => Promise<Scan>, kill: (roots: import("./proc-tree.js").Root[]) => Promise<Kill>, gone: (proc: import("node:child_process").ChildProcess) => Promise<boolean>, direct?: () => void, killed?: () => void, now?: () => number }} io
+ * @param {{ scan: (round: number, until: number, last: string[]) => Promise<Scan>, kill: (roots: import("./proc-tree.js").Root[]) => Promise<Kill>, gone: (proc: import("node:child_process").ChildProcess) => Promise<boolean>, direct?: () => void, killed?: () => void, now?: () => number }} io
  * @returns {Promise<string>}
  */
 export async function stopRounds(proc, io) {
@@ -823,11 +884,15 @@ export async function stopRounds(proc, io) {
   let kill = { through: true, why: "" };
   /** What the looks so far found. */
   const before = new Set();
+  /** The MSYS ids the next look takes last. @type {string[]} */
+  let last = [];
   /** Whether the shell still ran as the last look began. */
   let ranAtLook = false;
   for (let round = 0, stalled = 0; stalled < STOP_ROUNDS && now() < until; round++) {
     ranAtLook = !ended(proc);
-    look = await io.scan(round, until);
+    look = await io.scan(round, until, last);
+    const stuck = look.stuck;
+    if (stuck) last = [...last.filter((id) => id !== stuck), stuck];
     const fresh = look.seen.some((w) => !before.has(w));
     for (const w of look.seen) before.add(w);
     const live = !ended(proc);
@@ -862,13 +927,13 @@ export async function stopRounds(proc, io) {
  * programs and the shell itself, each with its tree (`endTreesOf`); beside them, where its shell outside MSYS had ended (`gone`), its children made while
  * it ran, with all under them (left-running.js `orphansOf`). Only the process Filament spawned — while Node still holds
  * it, so its id cannot have been reused —, processes carrying its random tag, and those Windows says that shell made
- * between its spawn and its end are ever stopped. `killed`: told once its first kill has run. → what it could not tell
- * ended ("" for nothing).
- * @param {import("node:child_process").ChildProcess} proc @param {string | null} tag @param {string} platform
- * @param {() => void} [killed] @param {{ pid: number, at: number, ended: number } | null} [gone]
+ * between its spawn and its end are ever stopped. `at`: when it was spawned (ms since the epoch). `killed`: told once
+ * its first kill has run. → what it could not tell ended ("" for nothing).
+ * @param {import("node:child_process").ChildProcess} proc @param {string | null} tag @param {number} at
+ * @param {string} platform @param {() => void} [killed] @param {{ pid: number, at: number, ended: number } | null} [gone]
  * @returns {Promise<string>}
  */
-async function stopTree(proc, tag, platform, killed, gone = null) {
+async function stopTree(proc, tag, at, platform, killed, gone = null) {
   if (platform !== "win32") {
     try {
       if (proc.pid != null) process.kill(-proc.pid, "SIGKILL");
@@ -876,7 +941,7 @@ async function stopTree(proc, tag, platform, killed, gone = null) {
     return "";
   }
   const rounds = stopRounds(proc, {
-    scan: (round, until) => (GIT_BASH && tag ? tagRound(tag, GIT_BASH, round, until) : Promise.resolve({ seen: [], programs: [], sure: true })),
+    scan: (round, until, last) => (GIT_BASH && tag ? tagRound(tag, GIT_BASH, round, until, { at, last }) : Promise.resolve({ seen: [], programs: [], sure: true })),
     kill: endTreesOf,
     gone: (p) => goneWithin(p, GONE_MS),
     killed,

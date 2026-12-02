@@ -9,7 +9,7 @@ import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, utimesSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -286,6 +286,23 @@ describe("a Windows stop's rounds (TL-D3)", () => {
     assert.deepEqual((await rounds([finds(1), again, again])).scans, 7, "one more where a look found a program besides");
   });
 
+  // (fails before: yes — no look was handed the processes earlier ones were cut on: each began its walk again and was
+  // cut on the same one, and a process that never answered held up every process after it at every pass)
+  test("a process a look was cut on is looked at last by each look after it, the one cut on most lately last of all", async () => {
+    const shell = /** @type {any} */ (new EventEmitter());
+    Object.assign(shell, { pid: 100, exitCode: null, signalCode: null, kill: () => true });
+    const cut = (/** @type {string} */ stuck) => ({ seen: [], programs: [], sure: false, stuck });
+    const looks = [cut("5"), cut("9"), cut("5"), none];
+    /** @type {string[][]} */
+    const handed = [];
+    await stopRounds(shell, {
+      scan: async (_round, _until, last) => (handed.push([...last]), looks[Math.min(handed.length - 1, looks.length - 1)]),
+      kill: async () => ((shell.exitCode = 1), { through: true, why: "" }),
+      gone: async (/** @type {any} */ p) => p.exitCode !== null,
+    });
+    assert.deepEqual(handed, [[], ["5"], ["5", "9"], ["9", "5"]]);
+  });
+
   test("five rounds at most, none begun once the passes' time is over: each pass is handed its end, and the last kill ends by STOP_MS", async () => {
     assert.deepEqual((await rounds([{ seen: ["msys1"], programs: [], sure: false }])).scans, 5);
     let t = 1000;
@@ -432,6 +449,20 @@ describe("a PowerShell script file a crash left behind is swept like a spill fil
     assert.deepEqual([existsSync(old), existsSync(young), existsSync(other)], [false, true, true]);
     return removeDirs(dir);
   });
+
+  // (fails before: yes — a stop's age file a crash left was never swept; and by its time alone, set back to its
+  // command's start, a running pass's would be)
+  test("a stop's age file goes 30 minutes after it was made, whatever time it was given", () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-sweep-since-"));
+    const age = join(dir, "filament-since-0a1b2c3d");
+    writeFileSync(age, "");
+    const now = Date.now();
+    utimesSync(age, new Date(now - 3 * 60 * 60_000), new Date(now - 3 * 60 * 60_000));
+    assert.equal(sweepSpills({ dir, now }), 0, "a running pass's, made just now");
+    assert.equal(sweepSpills({ dir, now: now + 40 * 60_000 }), 1, "one 40 minutes on");
+    assert.equal(existsSync(age), false);
+    return removeDirs(dir);
+  });
 });
 
 describe("a rule on bash speaks for powershell, and the gate asks for it (TL-D5)", () => {
@@ -567,6 +598,72 @@ describe("the Windows stop's passes (stopRounds)", () => {
       await endTreesOf([...rest.programs, ...(shell.exitCode === null && shell.signalCode === null && shell.pid ? [{ pid: shell.pid }] : [])]);
     }
     await until(async () => (await running(m)).length === 0, "nothing of the command to be left", { timeoutMs: 8000 });
+  });
+
+  /** Git Bash's line run: what it printed. @param {string} line @returns {Promise<string>} */
+  const bashOut = (line) =>
+    new Promise((done) => {
+      const b = spawn(SHELL.file, ["-c", msysQuote(line)], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, windowsVerbatimArguments: true, argv0: "bash" });
+      let out = "";
+      b.stdout?.on("data", (d) => (out += d));
+      b.on("close", () => done(out.trim()));
+      b.on("error", () => done(""));
+    });
+  /**
+   * A process of the test's own, suspended (ntdll's NtSuspendProcess, through PowerShell): an MSYS process so held
+   * answers no question MSYS asks it, as one wedged is. → PowerShell's exit code, 0 where it was.
+   * @param {number} pid @returns {Promise<number | null>}
+   */
+  const suspend = (pid) =>
+    new Promise((done) => {
+      const script = `Add-Type -Namespace FilamentTest -Name Hold -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr h); [DllImport("kernel32.dll")] public static extern System.IntPtr OpenProcess(uint access, bool inherit, uint pid); [DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr h);'; $h = [FilamentTest.Hold]::OpenProcess(0x800, $false, ${pid}); if ($h -eq [System.IntPtr]::Zero) { exit 2 }; $r = [FilamentTest.Hold]::NtSuspendProcess($h); [void][FilamentTest.Hold]::CloseHandle($h); exit $r`;
+      const p = spawn(/** @type {any} */ (POWERSHELL).file, ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { stdio: "ignore", windowsHide: true });
+      p.on("exit", (code) => done(code));
+      p.on("error", () => done(null));
+    });
+
+  // The wedged MSYS `sh` of 11-23 on the machine this was made on answered no read of its environment, each read given
+  // up after MSYS's 1 s: a suspended sleep is held the same way, which the test shows before the look.
+  // (fails before: yes — a look read every process MSYS knew, whenever made: the tagged sleep made before the age was
+  // killed, the suspended one took a second of each pass, and the one put last was looked at in its turn)
+  test("a real look passes over unread every process made before its age — one that answers nothing among them — and still kills those made after it, the one it is told to take last, last", { skip: (!GIT_BASH || !POWERSHELL) && "no Git Bash or PowerShell on this machine" }, async () => {
+    const m = marker();
+    const tag = `FILAMENT_SHELL_${randomBytes(8).toString("hex")}`;
+    const msysSleep = join(dirname(dirname(SHELL.file)), "usr", "bin", "sleep.exe");
+    /** @type {import("node:child_process").ChildProcess[]} */
+    const mine = [];
+    const sleep = (/** @type {boolean} */ tagged) => {
+      const p = spawn(msysSleep, [m], { env: tagged ? { ...safeEnv(), [tag]: "1" } : safeEnv(), stdio: "ignore", windowsHide: true });
+      mine.push(p);
+      return p;
+    };
+    const gone = (/** @type {import("node:child_process").ChildProcess} */ p) => p.exitCode !== null || p.signalCode !== null;
+    /** Its MSYS id, once MSYS knows it and it answers a read of its environment (it is up). @param {import("node:child_process").ChildProcess} p */
+    const idOf = async (p) => /** @type {string} */ (await until(() => bashOut(`for d in /proc/[0-9]*; do read -r w 2>/dev/null < "$d/winpid" && [ "$w" = ${p.pid} ] && IFS= read -r -d "" v 2>/dev/null < "$d/environ" && [ "$v" != "<defunct>" ] && echo "\${d#/proc/}"; done`), "MSYS to know the sleep, up", { timeoutMs: 15_000 }));
+    try {
+      const wedged = sleep(false);
+      const older = sleep(true);
+      const wedgedId = await idOf(wedged);
+      await idOf(older);
+      assert.equal(await suspend(Number(wedged.pid)), 0, "the sleep suspended");
+      assert.equal(await bashOut(`IFS= read -r -d "" v < /proc/${wedgedId}/environ; echo "$v"`), "<defunct>", "it answers no read of its environment");
+      // An age past the start MSYS gave both, in whole seconds; the two after it are made once it has passed.
+      const since = (Math.floor(Date.now() / 1000) + 1) * 1000;
+      await until(() => Date.now() >= since, "the age to pass");
+      const later = [sleep(true), sleep(true)];
+      const [first, second] = [await idOf(later[0]), await idOf(later[1])].sort();
+      const look = await stopTagged(tag, SHELL.file, performance.now() + 30_000, 30_000, undefined, { since, last: [first] });
+      assert.equal(look.sure, true);
+      assert.deepEqual(look.seen, [`msys${second}`, `msys${first}`], "both made after the age killed the MSYS way, the one put last after the other, though the walk comes to it first");
+      await until(() => later.every(gone), "both to be gone", { timeoutMs: 8000 });
+      assert.equal(gone(older), false, "the tagged sleep made before the age, never read, still runs");
+    } finally {
+      for (const p of mine)
+        try {
+          p.kill();
+        } catch {}
+      await until(() => mine.every(gone), "the test's sleeps to be gone", { timeoutMs: 8000 });
+    }
   });
 
   test("a shell nothing ends: five rounds, then words that say so and why", async () => {
