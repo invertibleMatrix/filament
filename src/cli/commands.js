@@ -392,7 +392,7 @@ export const COMMANDS = [
     more: [
       "filament agents               the coding agents on this computer, and who each is signed in as",
       "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
-      "                              out; and how many can run a turn now (Library › Accounts & limits)",
+      "                              out, not installed here; and how many can run a turn now (Library › Accounts & limits)",
       "filament agents detect        look again for the ones installed",
       "filament agents install <id>  install one (claude-code, codex, cursor, antigravity-acp…), in Filament's terminal",
       "filament agents connect <id>  let Filament run it; off <id> stops that",
@@ -439,7 +439,7 @@ export const COMMANDS = [
         const l = limitsOf((await client.get("/agent-accounts")).agents || []);
         if (json(r, l)) return;
         if (!l.accounts.length) return void r.out("No coding agent account is on: filament agents lists the agents, and agents connect <id> lets Filament run one.");
-        const now = { ready: "can run", near: "can run, near its limit", spent: "spent", out: "signed out", unknown: "" };
+        const now = { ready: "can run", near: "can run, near its limit", spent: "spent", out: "signed out", gone: "not installed here", unknown: "" };
         r.out(table([["ACCOUNT", "NOW", "PLAN"], ...l.accounts.map((x) => [x.name, now[x.state], x.words])]));
         if (l.on) r.out(`\n${l.ready} of ${l.on} account${l.on === 1 ? "" : "s"} can run a turn now.`);
         return;

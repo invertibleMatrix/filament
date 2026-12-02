@@ -147,8 +147,9 @@ export function knownFolders() {
 
 /**
  * Another machine the desktop app keeps, as the new chat's menu shows it: its projects as that machine lists them, or
- * null with why they could not be read (`words`); not read yet, none said (`projects` left out).
- * @typedef {{ id: string, name: string, projects?: { cwd: string, name: string }[] | null, words?: string | null }} OtherMachine
+ * null with why they could not be read (`words`); not read yet, none said (`projects` left out); `newFolder`: its page
+ * opens a Start with Open folder, a new project there (`#/new-folder`).
+ * @typedef {{ id: string, name: string, projects?: { cwd: string, name: string }[] | null, words?: string | null, newFolder?: boolean }} OtherMachine
  */
 
 /** What a new chat's page says on a view-only device's page, in place of the chooser and the Start. */
@@ -292,9 +293,15 @@ export function createEmptyState(cb) {
                   ? x.projects.map((p) => ({ key: `on:${x.id}:${keyOf(p.cwd)}`, label: p.name || leafOf(p.cwd), desc: p.cwd, icon: "folder", onClick: () => cb.openOn?.({ id: x.id, name: x.name }, p.cwd) }))
                   : [{ key: `on:${x.id}:none`, label: x.projects === undefined ? "Reading its projects…" : x.projects ? "No projects there yet" : "Its projects can't be read", desc: x.projects === null ? x.words || undefined : undefined, icon: "folder", disabled: true }]),
                 // A machine that answered takes a new project there (the owner's of 12-02): its own Start beside this
-                // list, its Open folder up, whose list is that machine's folders.
+                // list, its Open folder up, whose list is that machine's folders. A Filament there from before that
+                // address opens a plain Start at it: greyed, and why.
                 ...(Array.isArray(x.projects) && cb.openFolderOn
-                  ? [{ type: "separator" }, { key: `on:${x.id}:open`, label: "Open folder…", desc: `A folder on ${x.name}, as a new project there`, icon: "folderPlus", onClick: () => cb.openFolderOn?.({ id: x.id, name: x.name }) }]
+                  ? [
+                      { type: "separator" },
+                      x.newFolder
+                        ? { key: `on:${x.id}:open`, label: "Open folder…", desc: `A folder on ${x.name}, as a new project there`, icon: "folderPlus", onClick: () => cb.openFolderOn?.({ id: x.id, name: x.name }) }
+                        : { key: `on:${x.id}:open`, label: "Open folder…", desc: `Filament on ${x.name} makes no new project from here yet: update it there`, icon: "folderPlus", disabled: true },
+                    ]
                   : []),
               ],
             })),

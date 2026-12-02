@@ -835,7 +835,8 @@ test("the hash router: a new chat whose folder is picked with Open folder has an
 test("a new chat at an address asked while the page starts waits for its projects: the start applies the address it then finds", () => {
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   const heard = app.slice(app.indexOf('window.addEventListener("hashchange"'), app.indexOf("chatLinks(document);"));
-  assert.match(heard, /if \(!booted && route\.kind === "home" && route\.folder\) return;\n\s*applyRoute\(route\);/);
+  // Open folder's address too (the review of x108: it ran before the state said whether the page starts any chat).
+  assert.match(heard, /if \(!booted && route\.kind === "home" && \(route\.folder \|\| route\.openFolder\)\) return;\n\s*applyRoute\(route\);/);
   const boot = app.slice(app.indexOf("async function boot()"));
   const read = boot.indexOf("await Promise.all([sessionsReady, stateReady]);");
   const on = boot.indexOf("booted = true;");

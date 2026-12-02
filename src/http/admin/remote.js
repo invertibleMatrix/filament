@@ -570,9 +570,10 @@ export function agentFolderRefusal(cwd, { dataDir, home = homedir(), roots = [],
 /**
  * The addresses this Filament's page opens that another machine's app sends it to, by name (GET /remote/me `pages`):
  * `new`, `#/new/<folder>`, a new chat in a project of this machine's (the new-chat menu of the app's other machines,
- * pk-list).
+ * pk-list); `new-folder`, `#/new-folder`, a new chat whose folder is picked here with Open folder, a new project on this
+ * machine (that menu's Open folder…, the owner's of 12-02).
  */
-export const PAGES = Object.freeze(["new"]);
+export const PAGES = Object.freeze(["new", "new-folder"]);
 
 /**
  * What this Filament does for another machine's desk — the app that lists every machine's chats as one (the remote

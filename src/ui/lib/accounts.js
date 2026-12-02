@@ -336,8 +336,9 @@ export const LIMIT_BARS = 8;
  * the plan is spent, one stopped with no window too; null with nothing to read), its tone — red where the plan is spent
  * (the store's `spent`: a window extra usage doesn't cover, or the agent's word), amber where its fullest window warns,
  * extra usage covers it, or it is spent for some models alone (Antigravity's groups: the others have room) —, whether
- * nobody is signed in to it (`out`), and whether a turn can run on it now (`ready`: someone signed in, not spent).
- * @typedef {{ row: AgentRow, share: number | null, tone: "" | "warn" | "error", out: boolean, ready: boolean }} LimitBar
+ * nobody is signed in to it (`out`), whether its agent's program isn't on this computer (`gone`), and whether a turn
+ * can run on it now (`ready`: its program here, someone signed in, not spent).
+ * @typedef {{ row: AgentRow, share: number | null, tone: "" | "warn" | "error", out: boolean, gone: boolean, ready: boolean }} LimitBar
  */
 
 /**
@@ -347,9 +348,10 @@ export const LIMIT_BARS = 8;
  * one nothing is known of yet is left out — in the accounts' order (`bars`: at most `LIMIT_BARS`, those nearest their
  * limit kept past that); how many of them a turn can run on now out of how many (`ready`, `on`); the tone the row's
  * figure takes — red where none can run, amber where each that can is near its limit —; and the accounts that are
- * spent, each with when it is free again, and those nobody is signed in to.
+ * spent, each with when it is free again, those nobody is signed in to, and those whose agent's program isn't on this
+ * computer (no turn runs on them here, whatever their plan says).
  * @param {AgentRow[]} rows
- * @returns {{ bars: LimitBar[], ready: number, on: number, tone: "" | "warn" | "error", spent: { row: AgentRow, freeAt: number | null }[], out: AgentRow[] }}
+ * @returns {{ bars: LimitBar[], ready: number, on: number, tone: "" | "warn" | "error", spent: { row: AgentRow, freeAt: number | null }[], out: AgentRow[], gone: AgentRow[] }}
  */
 export function limitsGlance(rows) {
   /** @type {LimitBar[]} */
@@ -359,17 +361,21 @@ export function limitsGlance(rows) {
   for (const r of rows) {
     const a = r.account;
     if (r.off || !a || !(a.signedOut || a.identity || a.identitySource)) continue;
+    if (r.here === false) {
+      all.push({ row: r, share: null, tone: "", out: false, gone: true, ready: false });
+      continue;
+    }
     if (a.signedOut) {
-      all.push({ row: r, share: null, tone: "", out: true, ready: false });
+      all.push({ row: r, share: null, tone: "", out: true, gone: false, ready: false });
       continue;
     }
     if (a.spent) {
       spent.push({ row: r, freeAt: a.freeAt });
-      all.push({ row: r, share: 1, tone: "error", out: false, ready: false });
+      all.push({ row: r, share: 1, tone: "error", out: false, gone: false, ready: false });
       continue;
     }
     const tone = toneOf(readsAs(a, fullestOf(a)));
-    all.push({ row: r, share: gaugeOf(a), tone: tone === "error" ? "warn" : tone, out: false, ready: true });
+    all.push({ row: r, share: gaugeOf(a), tone: tone === "error" ? "warn" : tone, out: false, gone: false, ready: true });
   }
   const ready = all.filter((b) => b.ready);
   const tone = !all.length ? "" : !ready.length ? "error" : ready.every((b) => b.tone === "warn") ? "warn" : "";
@@ -377,7 +383,7 @@ export function limitsGlance(rows) {
   const near = (b) => (!b.ready ? 3 : b.tone === "warn" ? 2 : 1) + (b.share ?? 0) / 2;
   const kept = all.length <= LIMIT_BARS ? all : new Set([...all].sort((x, y) => near(y) - near(x)).slice(0, LIMIT_BARS));
   const bars = kept instanceof Set ? all.filter((b) => kept.has(b)) : kept;
-  return { bars, ready: ready.length, on: all.length, tone, spent, out: all.filter((b) => b.out).map((b) => b.row) };
+  return { bars, ready: ready.length, on: all.length, tone, spent, out: all.filter((b) => b.out).map((b) => b.row), gone: all.filter((b) => b.gone).map((b) => b.row) };
 }
 
 /**

@@ -223,6 +223,14 @@ test("Accounts & limits' glance: red where no account can run, amber where each 
   assert.deepEqual(said.out.map((r) => r.upstream), ["grok"]);
   assert.deepEqual([said.ready, said.on], [1, 3]);
 
+  // (fails before: yes — the review of x105: an account whose agent's program isn't on this computer counted as able to run)
+  const gone = { ...codex, here: false };
+  const away = limitsGlance(/** @type {any} */ ([def, gone]));
+  assert.deepEqual(away.bars.map((b) => [b.row.upstream, b.share, b.gone, b.ready]), [["claude-code", 0.81, false, true], ["codex", null, true, false]],
+    "its program gone: a bar of its own that cannot run, whatever its plan says");
+  assert.deepEqual([away.ready, away.on, away.gone.map((r) => r.upstream), away.out], [1, 2, ["codex"], []]);
+  assert.equal(limitsGlance(/** @type {any} */ ([gone])).tone, "error", "none can run here: red");
+
   const many = Array.from({ length: 10 }, (_, i) =>
     row({ upstream: `a${i}`, account: acct({ windows: [win({ usedPercent: i * 10, state: i === 7 ? "warning" : "ok" })], fullest: "five", ...(i === 2 ? { spent: true } : {}) }) }));
   const cut = limitsGlance(/** @type {any} */ (many));
@@ -459,6 +467,13 @@ test("the left bar's row draws a bar per account and how many can run now, in wo
     assert.equal(slot.textContent, "0/1");
     assert.equal(slot.classList.contains("is-error"), true);
     assert.match(String(row.getAttribute("aria-label")), /^Accounts & limits, 0 of 1 account can run now\. Claude Code · Work is spent/);
+
+    // Codex's program gone from this computer: an outline, not counted, and said by name.
+    list = [rows()[0], { ...rows()[2], here: false }];
+    for (const fn of heard) fn();
+    assert.equal(slot.textContent, "1/2");
+    assert.match(String(under(slot, "lib-bars")[0].innerHTML), /stroke:var\(--color-foreground-subtle\)/, "its bar an outline");
+    assert.match(String(row.getAttribute("aria-label")), /\. Codex's program isn't on this computer$/);
 
     // No account has said how it stands: no bars, no count.
     list = [rows()[4]];

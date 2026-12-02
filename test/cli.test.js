@@ -564,6 +564,8 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
       { upstream: "ag", agent: "antigravity-acp", name: "Antigravity", label: "Default", account: { identity: id("bo@g"), windows: [win({ id: "pro", label: "Gemini Pro", usedPercent: 100, state: "spent", models: ["gemini-3.1-pro"] })], fullest: "pro", spent: false } },
       { upstream: "grok", agent: "grok-build", name: "Grok Build", label: "Default", account: null },
       { upstream: "qoder", agent: "qoder", name: "Qoder", label: "Default", off: true, account: { identity: id("q@x"), windows: [], spent: true } },
+      // (fails before: yes — the review of x106: an account whose agent's program isn't on this computer could run, it said)
+      { upstream: "kiro", agent: "kiro", name: "Kiro", label: "Default", here: false, account: { identity: id("k@x"), windows: [win({ usedPercent: 10 })], fullest: "five", spent: false } },
     ];
     const f = await fakeFilament({ "GET /agent-accounts": () => ({ agents: rows }) });
     try {
@@ -578,12 +580,13 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
         "Cursor | can run | Cursor doesn't publish its plan's limits",
         "Antigravity | can run, near its limit | Gemini Pro spent for gemini-3.1-pro, the others have room, resets in 2 h 1 min",
         "Grok Build | nothing said yet: filament agents check grok-build reads it",
+        "Kiro | not installed here | its program isn't on this computer: filament agents install kiro",
         "",
-        "4 of 6 accounts can run a turn now.",
-      ], "Qoder, turned off, is no account on; Grok, not heard from, counts in none");
+        "4 of 7 accounts can run a turn now.",
+      ], "Qoder, turned off, is no account on; Grok, not heard from, counts in none; Kiro, its program gone, in the count and not among those that can run");
       const j = JSON.parse((await run(f.dir, ["agents", "limits", "--json"])).out.join("\n"));
-      assert.deepEqual([j.ready, j.on], [4, 6]);
-      assert.deepEqual(j.accounts.map((/** @type {any} */ x) => [x.upstream, x.state]), [["claude-code", "near"], ["claude-code-work", "spent"], ["claude-code-spare", "out"], ["codex", "ready"], ["cursor-sdk", "ready"], ["ag", "near"], ["grok", "unknown"]]);
+      assert.deepEqual([j.ready, j.on], [4, 7]);
+      assert.deepEqual(j.accounts.map((/** @type {any} */ x) => [x.upstream, x.state]), [["claude-code", "near"], ["claude-code-work", "spent"], ["claude-code-spare", "out"], ["codex", "ready"], ["cursor-sdk", "ready"], ["ag", "near"], ["grok", "unknown"], ["kiro", "gone"]]);
       assert.deepEqual(j.accounts[1].freeAt, now + 39 * 60_000);
       assert.deepEqual(j.accounts[3].window, { label: "5-hour", usedPercent: 22, resetsAt: now + 2 * 3_600_000 + 60_000 });
     } finally {

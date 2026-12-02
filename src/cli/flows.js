@@ -323,17 +323,19 @@ const aheadWords = (ms) => {
 /**
  * One account's plan as `filament agents limits` says it (GET /api/agent-accounts row): where it stands — `ready` (a
  * turn can run on it), `near` (it can, its fullest window near its limit or past it with extra usage paying), `spent`
- * (the plan stops its turns until `freeAt`), `out` (nobody signed in), `unknown` (nothing said yet: it counts in none) —,
- * its fullest window, and its words with the line that moves it on. The same reading as the Library's Accounts & limits
+ * (the plan stops its turns until `freeAt`), `out` (nobody signed in), `gone` (its agent's program isn't on this
+ * computer: no turn runs on it here, whatever its plan says), `unknown` (nothing said yet: it counts in none) —, its
+ * fullest window, and its words with the line that moves it on. The same reading as the Library's Accounts & limits
  * row (src/ui/lib/accounts.js `limitsGlance`: the page's code is no command line's to import).
  * @param {any} row @param {{ several: boolean, now: number }} o  `several`: its agent has more than one account on
- * @returns {{ state: "ready" | "near" | "spent" | "out" | "unknown", window: { label: string, usedPercent: number | null, resetsAt: number | null } | null, freeAt: number | null, words: string }}
+ * @returns {{ state: "ready" | "near" | "spent" | "out" | "gone" | "unknown", window: { label: string, usedPercent: number | null, resetsAt: number | null } | null, freeAt: number | null, words: string }}
  */
 export function limitOf(row, { several, now }) {
   const a = row?.account;
   const account = several ? ` --account ${accountWord(row)}` : "";
   if (!a || !(a.signedOut || a.identity || a.identitySource))
     return { state: "unknown", window: null, freeAt: null, words: `nothing said yet: filament agents check ${row.agent || row.upstream}${account} reads it` };
+  if (row.here === false) return { state: "gone", window: null, freeAt: null, words: `its program isn't on this computer: filament agents install ${row.agent || row.upstream}` };
   if (a.signedOut) return { state: "out", window: null, freeAt: null, words: `nobody is signed in: filament agents sign-in ${row.agent || row.upstream}${account}` };
   const w = (a.windows || []).find((/** @type {any} */ x) => x.id === a.fullest) || null;
   const window = w ? { label: String(w.label || w.id), usedPercent: typeof w.usedPercent === "number" ? w.usedPercent : null, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt : null } : null;

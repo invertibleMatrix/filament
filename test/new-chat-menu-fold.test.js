@@ -304,8 +304,9 @@ describe("the menu and the chip, in a stand-in page", () => {
   });
 
   // (fails before: yes — another machine's projects were all its row offered: no new project could be made there from
-  // this window, the owner's of 12-02)
-  test("a machine that answered offers Open folder… beside its projects, a new project there; one that cannot be read offers none", async () => {
+  // this window, the owner's of 12-02; and the review of x108: one whose Filament opens a plain Start at that address
+  // was offered it too)
+  test("a machine that answered offers Open folder… beside its projects, a new project there; one whose page has none greys it, to update; one that cannot be read offers none", async () => {
     state.sessions = [];
     state.projects = [];
     kept.set("filament.harness.folders", JSON.stringify([]));
@@ -317,8 +318,9 @@ describe("the menu and the chip, in a stand-in page", () => {
       spaceOf: () => null,
       otherMachines: async () => ({
         machines: [
-          { id: "mac-1", name: "Kai’s MacBook Pro", projects: [{ cwd: "/Users/kai/webshop", name: "webshop" }], words: null },
-          { id: "box-3", name: "Pi", projects: [], words: null },
+          { id: "mac-1", name: "Kai’s MacBook Pro", projects: [{ cwd: "/Users/kai/webshop", name: "webshop" }], words: null, newFolder: true },
+          { id: "box-3", name: "Pi", projects: [], words: null, newFolder: true },
+          { id: "box-4", name: "Old box", projects: [{ cwd: "/srv/site", name: "site" }], words: null, newFolder: false },
           { id: "box-2", name: "Studio", projects: null, words: "Studio does not answer: no way to it answers." },
         ],
       }),
@@ -340,6 +342,7 @@ describe("the menu and the chip, in a stand-in page", () => {
     };
     assert.deepEqual((await beside("Studio")).rows, [["Its projects can't be read", "Studio does not answer: no way to it answers.", true]], "a machine that does not answer takes none");
     assert.deepEqual((await beside("Pi")).rows, [["No projects there yet", null, true], ["Open folder…", "A folder on Pi, as a new project there", false]]);
+    assert.deepEqual((await beside("Old box")).rows, [["site", "/srv/site", false], ["Open folder…", "Filament on Old box makes no new project from here yet: update it there", true]]);
     const mac = await beside("Kai’s MacBook Pro");
     assert.deepEqual(mac.rows, [["webshop", "/Users/kai/webshop", false], ["Open folder…", "A folder on Kai’s MacBook Pro, as a new project there", false]]);
     assert.equal(mac.sub.querySelectorAll(".zc-menu-sep").length, 1, "set apart from its projects");

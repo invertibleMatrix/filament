@@ -1091,9 +1091,10 @@ export function createSidebar(host, cb, rail = null) {
   /**
    * Accounts & limits' row (ui-limits; the owner's of 12-02, where the fullest window alone read one spent account's
    * 100 % in red beside accounts with room): a bar per account, filled to its fullest window, red once spent, amber
-   * near its limit, an outline where nobody is signed in; and how many accounts a turn can run on now of those on
-   * ("3/4"), red where none can, amber where each that can is near its limit. Its tooltip says that count, whose plan
-   * is spent and until when, and who is signed out; blank where no account has said how it stands. Drawn on each read
+   * near its limit, an outline where nobody is signed in or its program isn't on this computer; and how many accounts
+   * a turn can run on now of those on ("3/4"), red where none can, amber where each that can is near its limit. Its
+   * tooltip says that count, whose plan is spent and until when, who is signed out, and whose program isn't here; blank
+   * where no account has said how it stands. Drawn on each read
    * of the accounts.
    */
   const paintLimits = () => {
@@ -1103,8 +1104,9 @@ export function createSidebar(host, cb, rail = null) {
       `${g.ready} of ${g.on} account${g.on === 1 ? "" : "s"} can run now`,
       ...g.spent.map((s) => `${accountName(s.row)} is spent${s.freeAt != null && s.freeAt > t ? ` until ${whenWords(s.freeAt, t)}` : ""}`),
       ...g.out.map((r) => `nobody is signed in to ${accountName(r)}`),
+      ...g.gone.map((r) => `${accountName(r)}'s program isn't on this computer`),
     ].join(". ");
-    const bars = g.bars.map((b) => ({ f: b.share, hollow: b.out, color: b.out ? "var(--color-foreground-subtle)" : b.tone === "error" ? "var(--color-sys-red)" : b.tone === "warn" ? "var(--color-sys-orange)" : "var(--color-foreground-subtle)" }));
+    const bars = g.bars.map((b) => ({ f: b.share, hollow: b.out || b.gone, color: b.out || b.gone ? "var(--color-foreground-subtle)" : b.tone === "error" ? "var(--color-sys-red)" : b.tone === "warn" ? "var(--color-sys-orange)" : "var(--color-foreground-subtle)" }));
     const figure = g.on ? `${g.ready}/${g.on}` : "";
     const key = JSON.stringify([bars, figure, g.tone, limitsSaid]);
     if (key === limitsShown) return;

@@ -9984,8 +9984,9 @@ window.addEventListener("hashchange", () => {
   closeOverlays();
   const route = parseRoute(location.hash);
   // A new chat in a folder, asked while the page starts (the desktop app sends its page there as it opens it), waits
-  // for the projects that say whether the folder is one: the start applies the address it then finds.
-  if (!booted && route.kind === "home" && route.folder) return;
+  // for the projects that say whether the folder is one; one whose folder is picked with Open folder, for the state
+  // that says whether this page starts any: the start applies the address it then finds.
+  if (!booted && route.kind === "home" && (route.folder || route.openFolder)) return;
   applyRoute(route);
 });
 // A tagged chat's link, wherever it shows — the box, a bubble, a reply — opens the chat, or says it is no longer kept.
