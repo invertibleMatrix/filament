@@ -131,3 +131,36 @@ test("a newText whose lines only partly look prefixed keeps them: it was not cop
   await edit("q.tsv", [{ oldText: "     1\ta", newText: "a\n     7\tseven" }]);
   assert.equal(content("q.tsv"), "a\n     7\tseven\nb\n");
 });
+
+// (fails before: no, on the exact path — a guard for a sub-agent's report of 12-02, whose edits ending in a space lost
+// it: that was Claude Code's own Edit, whose input normalizer strips the blanks at the end of every line of new_string,
+// its last too, in all but a markdown file. This hand writes the texts as sent.)
+test("an edit's blanks are written as sent: at the end of newText, at the end of oldText, and before a line's end", async () => {
+  put("sp.js", "const a = mockTimers(t.mock.timers,{ x: 1 });\nconst g =/** doc */ 1;\n");
+  await edit("sp.js", [{ old_string: "t.mock.timers,", new_string: "t.mock.timers, " }]);
+  await edit("sp.js", [{ oldText: "const g =", newText: "const g =  " }]);
+  assert.equal(content("sp.js"), "const a = mockTimers(t.mock.timers, { x: 1 });\nconst g =  /** doc */ 1;\n", "one blank and two, either spelling");
+  await edit("sp.js", [{ oldText: "const g =  ", newText: "let g = " }]);
+  assert.equal(content("sp.js"), "const a = mockTimers(t.mock.timers, { x: 1 });\nlet g = /** doc */ 1;\n", "an oldText's own blanks are replaced with it");
+  await edit("sp.js", [{ oldText: "let g = ", newText: "let g = \t\n  " }]);
+  assert.equal(content("sp.js"), "const a = mockTimers(t.mock.timers, { x: 1 });\nlet g = \t\n  /** doc */ 1;\n", "a line of newText keeps its blanks before its end");
+  put("sp-crlf.js", "f(a,{});\r\nend\r\n");
+  await edit("sp-crlf.js", [{ oldText: "f(a,", newText: "f(a, \n " }]);
+  assert.equal(content("sp-crlf.js"), "f(a, \r\n {});\r\nend\r\n", "in a CRLF file too");
+});
+
+// (fails before: yes — normalizing dropped the blank the oldText closed on, as it drops a line's, so the match ended
+// before the file's own blank, which stayed beside newText's: `t = 1;  {}`)
+test("a fuzzy edit places an oldText's closing blanks on the file's own, and writes newText's as sent", async () => {
+  put("sp-fz.js", "s = “q”;{}\nt = “r”; {}\n");
+  await edit("sp-fz.js", [{ oldText: 's = "q";', newText: 's = "q"; ' }]);
+  assert.equal(content("sp-fz.js"), 's = "q"; {}\nt = “r”; {}\n', "newText's blank");
+  await edit("sp-fz.js", [{ oldText: 't = "r"; ', newText: "t = 1; " }]);
+  assert.equal(content("sp-fz.js"), 's = "q"; {}\nt = 1; {}\n', "the blank the oldText closed on is replaced, not kept beside newText's");
+  put("sp-all.js", "a(“x”) a(“x”)\n");
+  await edit("sp-all.js", [{ oldText: 'a("x") ', newText: "b", replaceAll: true }]);
+  assert.equal(content("sp-all.js"), "bb\n", "each match of replaceAll takes the blank after it where the file has one");
+  put("sp-next.js", "x “q” “q”;\n");
+  await edit("sp-next.js", [{ oldText: ' "q" ', newText: " Q", replaceAll: true }]);
+  assert.equal(content("sp-next.js"), "x Q Q;\n", "a blank the next match starts with is that match's, and newText's own stays");
+});

@@ -452,6 +452,27 @@ test("Edit on Filament's hands is the loop's edit: a CRLF file with a BOM takes 
   assert.equal(readFileSync(twice, "utf8"), "B\nB\n");
 });
 
+// (fails before: no — a guard for a sub-agent's report of 12-02, whose edits ending in a blank lost it: that was Claude
+// Code's own Edit, whose input normalizer strips the blanks every line of new_string ends in, its last too, in all but
+// a markdown file. Filament's Edit hands the texts on as sent, to its own hands or to the client's edit.)
+test("Edit hands its texts on whole: the blanks old_string and new_string end in reach the file, or the client, as sent", async () => {
+  const srv = makeServer();
+  const at = join(dir, "blanks.js");
+  writeFileSync(at, "mockTimers(t.mock.timers,{});\nconst g =/** d */ 1;\n");
+  await srv.call("Edit", { file_path: at, old_string: "t.mock.timers,", new_string: "t.mock.timers, " }, ctx({}), {});
+  await srv.call("Edit", { file_path: at, old_string: "const g =", new_string: "const g =  " }, ctx({}), {});
+  assert.equal(readFileSync(at, "utf8"), "mockTimers(t.mock.timers, {});\nconst g =  /** d */ 1;\n", "on Filament's hands");
+  await srv.call("Edit", { file_path: at, old_string: "const g =  ", new_string: "let g = " }, ctx({}), {});
+  assert.equal(readFileSync(at, "utf8"), "mockTimers(t.mock.timers, {});\nlet g = /** d */ 1;\n", "an old_string's own blanks are replaced with it");
+  /** @type {any[]} */
+  const asked = [];
+  const viaClient = makeServer(async (turn, req) => (asked.push(req.call), req.parse("", false)));
+  const sink = {};
+  await viaClient.call("Edit", { file_path: at, old_string: "let g = ", new_string: "var g =  " }, ctx({}, clientTools(["edit"])), sink);
+  assert.equal(sink.via, "client");
+  assert.deepEqual(asked.map((c) => [c.input.old_string, c.input.new_string]), [["let g = ", "var g =  "]], "and to the client's edit");
+});
+
 // (fails before: yes — the agent's pattern ran on the proxy's thread: one that backtracks without end on one line held
 // every chat for seconds)
 test("Grep is the loop's search: a pattern that backtracks never holds the proxy's thread; paths whole, the files by default", async () => {

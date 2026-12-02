@@ -1047,6 +1047,11 @@ const opEdit = (input, root, opts = {}) => {
       const f2 = normalizeFuzzy(n2);
       const needle = normalizeFuzzy(e.oldText);
       if (!needle) throw new HandError(`an edit's ${words.old} is empty after normalization`);
+      // The blanks oldText closes on, which normalizing drops as it drops those a line ends in, though the end of oldText
+      // is no line's end. Left out of the match, they stayed in the file beside newText's: `t = "r"; ` sent for the
+      // file's `t = “r”; {}` with `t = 1; ` wrote `t = 1;  {}`. So the match takes as many of them as the file has there.
+      const last = String(e.oldText).normalize("NFKC").split("\n").at(-1) ?? "";
+      const closing = last.length - last.replace(/\s+$/, "").length;
       const hits = occurrences(f2, needle);
       if (hits.length === 0)
         throw new HandError(
@@ -1074,7 +1079,8 @@ const opEdit = (input, root, opts = {}) => {
       const body = (/** @type {number} */ i) => lines[i].replace(/\r$/, "");
       const keepsColumns = lines.map((_, i) => body(i).normalize("NFKC") === body(i));
       // Last first: a splice changes only its own lines and what follows its match, so the earlier matches still hold.
-      for (const at of hits.reverse()) {
+      for (let k = hits.length - 1; k >= 0; k--) {
+        const at = hits[k];
         const sl = lineOf(at);
         const el = lineOf(at + needle.length);
         const sc = at - lineAt[sl];
@@ -1084,8 +1090,11 @@ const opEdit = (input, root, opts = {}) => {
           throw new HandError(
             `${words.old} matches ${input.path} only once line ${sl + 1} is normalized, and normalizing changes that line's characters, so the match cannot be placed exactly. Copy the text exactly from read's output.`,
           );
+        // Its closing blanks where the file has them after it, never into the next match on its line (spliced already).
+        const room = k + 1 < hits.length && lineOf(hits[k + 1]) === el ? hits[k + 1] - at - needle.length : closing;
+        const took = placed ? Math.min(closing, room, /^\s*/.exec(body(el).slice(ec))?.[0].length ?? 0) : 0;
         const cr = /\r$/.test(lines[el]) ? "\r" : "";
-        const merged = `${placed ? body(sl).slice(0, sc) : ""}${fitEnds(e.newText)}${placed ? body(el).slice(ec) : ""}${cr}`;
+        const merged = `${placed ? body(sl).slice(0, sc) : ""}${fitEnds(e.newText)}${placed ? body(el).slice(ec + took) : ""}${cr}`;
         lines.splice(sl, el - sl + 1, ...merged.split("\n"));
         replaced++;
       }
