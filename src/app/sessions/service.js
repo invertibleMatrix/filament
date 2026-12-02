@@ -436,9 +436,11 @@ export function settingsChangeOfLine(line) {
 
 /**
  * One rule in force as the permission switch lists it (HarnessV3-AtHome AH-D7): `from` is the layer a written rule
- * comes from, `learned` for what Always allow remembered, or `chat` for a command the chat keeps always allowed
- * (d-allow, agent/chat-always.js): its `tool` the hand's family (bash, powershell), its `pattern` the command as kept.
- * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", from: "session" | "project" | "learned" | "chat" }} RuleInForce
+ * comes from, `learned` for what Always allow remembered, `chat` for a command the chat keeps always allowed
+ * (d-allow, agent/chat-always.js): its `tool` the hand's family (bash, powershell), its `pattern` the command as kept —
+ * or `lead` for one the chat on another machine whose agent started this one as its thread keeps it to
+ * (session-settings.js `keptTo`), which stays while the chat is that chat's thread.
+ * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", from: "session" | "project" | "learned" | "chat" | "lead" }} RuleInForce
  */
 
 /**
@@ -1735,7 +1737,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {RuleInForce[]} */
     const out = [
       ...kept.filter((k) => here?.(k.folder)).map((k) => ({ tool: k.hand, pattern: k.command, verdict: /** @type {const} */ ("allow"), from: /** @type {const} */ ("chat") })),
-      ...rulesFrom({ loop: resolved.effective.loop }).filter((r) => !r.shipped).map((r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.learned ? /** @type {const} */ ("learned") : layer })),
+      ...rulesFrom({ loop: resolved.effective.loop }).filter((r) => !r.shipped).map((r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.lead ? /** @type {const} */ ("lead") : r.learned ? /** @type {const} */ ("learned") : layer })),
     ];
     const listed = (/** @type {string} */ tool, /** @type {string} */ pattern) => out.some((r) => r.from === "learned" && r.tool === tool && r.pattern === pattern);
     const confirmed = chain.project_id ? archive().items.list({ projectId: chain.project_id, kind: "permission", status: "confirmed", limit: 500 }) : [];
@@ -1758,9 +1760,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   async function forgetRule(id, { tool, pattern, verdict = null, from = null }) {
     const chain = chainOf(id);
     if (verdict != null && !RULE_VERDICTS.includes(verdict)) throw refusal(400, `verdict is ${RULE_VERDICTS.join(", ")}, not "${verdict}"`);
-    if (from != null && !["session", "project", "learned", "chat"].includes(from)) throw refusal(400, `from is session, project or learned, or chat for a command the chat keeps always allowed, not "${from}"`);
+    if (from != null && !["session", "project", "learned", "chat", "lead"].includes(from)) throw refusal(400, `from is session, project or learned, chat for a command the chat keeps always allowed, or lead for a rule its lead keeps it to, not "${from}"`);
     const named = (/** @type {any} */ r) => r && r.tool === tool && r.pattern === pattern && (verdict == null || r.verdict === verdict);
-    const hits = settingsOf(chain.id).rulesInForce.filter((r) => named(r) && (from == null || r.from === from));
+    const listed = settingsOf(chain.id).rulesInForce.filter((r) => named(r) && (from == null || r.from === from));
+    // A rule the chat on another machine whose agent started this one keeps it to is that chat's (`keptTo`): it stays.
+    const hits = listed.filter((r) => r.from !== "lead");
+    if (!hits.length && listed.length) throw refusal(409, `the chat on another machine whose agent started this one as its thread keeps it to ${tool}(${pattern}): the rule stays while this chat is its thread`);
     if (!hits.length) throw refusal(404, `no rule ${tool}(${pattern})${verdict ? ` ${verdict}` : ""} is in force for this session`);
     const learned = hits.some((r) => r.from === "learned");
     if (learned && chain.project_id) await takeBackPermission(chain.project_id, { tool, pattern }, { chain: chain.id, from: "the permission switch" });
@@ -2345,10 +2350,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A chat made from another machine's agents' chat — a team's beside it, one it names its parent, a thread its agent
     // started — is theirs as that chat is (the remote-agents plan's f-fence2): their device kept on it, so the person's
     // folders never count its own (archive `chatFolders`), and memory's recall and tools off while it runs fenced, as
-    // their chat's (archive.js `fenced`).
+    // their chat's (archive.js `fenced`). What their chat's lead on their machine keeps it to holds on it too
+    // (session-settings.js `keptTo`): never that lead's thread itself, which takes no brief nor letters of it.
     const madeFrom = beside || parentId || thread || source;
-    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom"]) : null;
+    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom", "agentLead"]) : null;
     const device = theirs?.agentDevice;
+    const keeps = typeof device === "string" && theirs?.agentLead?.keeps && typeof theirs.agentLead.keeps === "object" ? { agentLead: { keeps: theirs.agentLead.keeps } } : {};
     // Made from the person's chat in the copy Run on placed for it: that copy is a folder it may work in too.
     const fromCopy = madeFrom && !agents && typeof device !== "string" && !ownCopy ? copyLease?.own?.(String(madeFrom)) || "" : "";
     const draft = draftOf({ cwd, model, settings, preset, theirs: agents || typeof device === "string", ownCopy: ownCopy || fromCopy });
@@ -2362,7 +2369,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (thread != null) a.link(chain.id, String(thread), THREAD_LINK, 1);
     if (title && String(title).trim()) a.setTitle(chain.id, String(title).trim().slice(0, 200));
     const named = !!(title && String(title).trim());
-    a.mergeMeta(chain.id, { native: true, cwd: real, ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}) } : {}) });
+    a.mergeMeta(chain.id, { native: true, cwd: real, ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}), ...keeps } : {}) });
     if (fromCopy) adoptCopy(String(madeFrom), chain.id);
     // The layer goes through the one writer (D7): validated, mirrored (memory.enabled, privacy, the model
     // column). It records only the session's creation (nothing else happened). The draft already passed the writer's
