@@ -47,8 +47,9 @@ each conversation: its archive is the transcript, and every request is built fro
 - A chat's right-click: Pin, Rename, Archive, Mark as unread, Detach from its lead (a thread's), Copy path, Copy
   session ID, Fork, Load into a new chat, Delete.
 - **The Library** at the foot: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**, **Artifacts**,
-  **Accounts & limits** (a small gauge with the fullest plan window's percent, amber from 80%, red once spent; a red
-  dot while any account is spent). Its head folds it as Now's does.
+  **Accounts & limits** (a small bar per coding agent account, filled to its fullest plan window, amber from 80%, red
+  once spent; and how many accounts can run now of those on, *3/4*, amber only when every one that can is near its
+  limit, red when none can). Its head folds it as Now's does.
 - Keys: **Ctrl+K** searches chats and actions and changes the open chat in words (`ask`, `max`, `sonnet`, `mem off`,
   `1m`); **Ctrl+F** finds in the chat; **Ctrl+O** opens a folder; **Ctrl+B** hides the bar.
 

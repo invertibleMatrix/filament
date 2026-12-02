@@ -94,6 +94,7 @@ name and stays: `agents off <id>` turns it off.
 - **Library › Accounts & limits**: every account's plan at once — each window's use, an even pace's mark, its reset
   — and the chats spending it, each marked lead, thread or agent. One read over ten minutes ago is checked as the
   page opens; **Check all** and a card's ↻ are the person's press. Settings › Coding agents' account meters link there.
+  Its row in the left bar draws a bar per account and how many can run now (*3/4*): red only when none can.
 
 ## Filament's tools in each agent
 

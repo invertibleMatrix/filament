@@ -8,10 +8,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cardName, evenPace, footOf, renderAccounts, resetLine, resetsAhead, spendersOf, spendWords, STALE_MS } from "../src/ui/harness/library/accounts.js";
-import { limitsGlance } from "../src/ui/lib/accounts.js";
+import { LIMIT_BARS, limitsGlance } from "../src/ui/lib/accounts.js";
+import { barsSvg } from "../src/ui/harness/widgets/kit.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { LIBRARY_PAGES, parseRoute, routeFor } from "../src/ui/harness/lib/router.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
+import { stubDocument } from "./helpers/dom-stub.js";
 import { every, one, settle } from "./helpers/agents-page.js";
 
 const T = Date.UTC(2026, 11, 1, 12, 0);
@@ -180,10 +182,67 @@ test("the pure readings: the even pace's place, a reset's words, the line under 
   assert.equal(cardName(list, def), "Claude Code · Default");
   assert.equal(cardName(list, codex), "Codex");
 
+  // The row's glance says every account, not the fullest window alone (the owner's of 12-02): Work's spent plan is one
+  // bar of four, and three can run.
   const g = limitsGlance(/** @type {any} */ (list));
-  assert.equal(g.share, 1, "the fullest is the spent one");
-  assert.equal(g.reads, "spent");
+  assert.deepEqual(g.bars.map((b) => [b.row.upstream, b.share, b.tone, b.ready]), [
+    ["claude-code", 0.81, "warn", true],
+    ["claude-code-work", 1, "error", false],
+    ["codex", 0.22, "", true],
+    ["cursor-sdk", null, "", true],
+  ], "in the accounts' order; Grok not heard from and Qoder off draw none");
+  assert.deepEqual([g.ready, g.on, g.tone], [3, 4, ""], "one spent beside accounts with room is no alarm");
   assert.deepEqual(g.spent.map((s) => [s.row.upstream, s.freeAt]), [["claude-code-work", T + 39 * MIN]]);
+  assert.deepEqual(g.out, []);
+});
+
+// (fails before: yes — the row read the fullest window alone: one spent account's 100 % in red whatever the others had)
+test("Accounts & limits' glance: red where no account can run, amber where each that can is near its limit, a signed-out account hollow, eight bars at most", () => {
+  const [def, work, codex, cursor] = rows();
+  const spentToo = row({ upstream: "codex", agentName: "Codex", account: acct({ spent: true, freeAt: null, reached: "rate_limit_reached" }) });
+  const none = limitsGlance(/** @type {any} */ ([work, spentToo]));
+  assert.deepEqual([none.ready, none.on, none.tone], [0, 2, "error"], "none can run: red");
+  assert.deepEqual(none.spent.map((s) => [s.row.upstream, s.freeAt]), [["claude-code-work", T + 39 * MIN], ["codex", null]], "a plan stopped with no window to show it is spent with no time it frees");
+  assert.deepEqual(none.bars.map((b) => b.share), [1, 1]);
+
+  const near = limitsGlance(/** @type {any} */ ([def, work]));
+  assert.deepEqual([near.ready, near.on, near.tone], [1, 2, "warn"], "the one that can run is near its limit: amber");
+  assert.equal(limitsGlance(/** @type {any} */ ([def, codex])).tone, "", "one with room is enough");
+
+  const covered = row({ upstream: "cc-extra", account: acct({ windows: [win({ usedPercent: 100, state: "spent" })], fullest: "five", extraCovers: true }) });
+  const group = row({ upstream: "ag", account: acct({ windows: [win({ id: "pro", usedPercent: 100, state: "spent", models: ["gemini-3.1-pro"] })], fullest: "pro" }) });
+  assert.deepEqual(limitsGlance(/** @type {any} */ ([covered, group])).bars.map((b) => [b.share, b.tone, b.ready]), [[1, "warn", true], [1, "warn", true]],
+    "extra usage that pays past a spent window, or a window spent for some models alone: amber, and it can run");
+
+  const out = row({ upstream: "grok", agentName: "Grok Build", account: acct({ identity: { kind: "none" }, signedOut: true }) });
+  const unnamed = row({ upstream: "qoder", agentName: "Qoder", account: acct({ identity: null, identitySource: "turn", windows: [win({ usedPercent: 100, state: "spent" })], fullest: "five", spent: true, freeAt: T + H }) });
+  const unknown = row({ upstream: "kiro", agentName: "Kiro", account: acct({ identity: null, identitySource: null }) });
+  const said = limitsGlance(/** @type {any} */ ([cursor, out, unnamed, unknown]));
+  assert.deepEqual(said.bars.map((b) => [b.row.upstream, b.out, b.ready, b.tone]), [["cursor-sdk", false, true, ""], ["grok", true, false, ""], ["qoder", false, false, "error"]],
+    "signed out: a bar of its own that cannot run; someone signed in unnamed reads as its plan does; nothing known of who is signed in: none");
+  assert.deepEqual(said.out.map((r) => r.upstream), ["grok"]);
+  assert.deepEqual([said.ready, said.on], [1, 3]);
+
+  const many = Array.from({ length: 10 }, (_, i) =>
+    row({ upstream: `a${i}`, account: acct({ windows: [win({ usedPercent: i * 10, state: i === 7 ? "warning" : "ok" })], fullest: "five", ...(i === 2 ? { spent: true } : {}) }) }));
+  const cut = limitsGlance(/** @type {any} */ (many));
+  assert.equal(cut.bars.length, LIMIT_BARS);
+  assert.deepEqual([cut.ready, cut.on], [9, 10], "the count says every account, past the bars drawn");
+  assert.deepEqual(cut.bars.map((b) => b.row.upstream), ["a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9"], "those nearest their limit kept, in the accounts' order");
+});
+
+test("the bars as drawn: a track each, filled from the bottom, a sliver at the least; an outline alone where nobody is signed in", () => {
+  const svg = barsSvg({ bars: [{ f: 0.5, color: "red" }, { f: 0.01, color: "grey" }, { f: null, color: "grey" }, { f: null, color: "grey", hollow: true }], bar: 3, height: 12, gap: 2, track: "silver" });
+  assert.match(svg, /^<svg viewBox="0 0 18 12" width="18" height="12" aria-hidden="true">/, "four bars 3 wide, 2 apart");
+  const rects = [...svg.matchAll(/<rect ([^>]*)\/>/g)].map((m) => m[1]);
+  assert.deepEqual(rects, [
+    'x="0" y="0" width="3" height="12" rx="1.5" style="fill:silver"',
+    'x="0" y="6" width="3" height="6" rx="1.5" style="fill:red"',
+    'x="5" y="0" width="3" height="12" rx="1.5" style="fill:silver"',
+    'x="5" y="10.5" width="3" height="1.5" rx="1.5" style="fill:grey"',
+    'x="10" y="0" width="3" height="12" rx="1.5" style="fill:silver"',
+    'x="15.5" y="0.5" width="2" height="11" rx="1.5" fill="none" stroke-width="1" style="stroke:grey"',
+  ]);
 });
 
 // (fails before: yes — a thread's chat read "lead" where its agent worked and no role where none did: Now's rows did not
@@ -358,8 +417,65 @@ test("nobody signed in: the agents whose plans report limits, each with what sig
   assert.deepEqual(calls, [["POST", "/coding-agents/codex/connect"]]);
 });
 
+// (fails before: yes — the row drew the fullest window's gauge and share, one spent account's red 100 %, and a red dot)
+test("the left bar's row draws a bar per account and how many can run now, in words for its name; red once none can", async () => {
+  const doc = stubDocument();
+  const g = /** @type {any} */ (globalThis);
+  const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
+  const d = /** @type {any} */ (document);
+  d.addEventListener = () => {};
+  d.removeEventListener = () => {};
+  g.EventSource = class { addEventListener() {} close() {} };
+  g.addEventListener = () => {};
+  g.removeEventListener = () => {};
+  g.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ sessions: [], projects: [], runs: [] }) });
+  // Work is free again an hour from now, as the page reads the clock.
+  let list = rows().map((r) => (r.upstream === "claude-code-work" ? { ...r, account: { ...r.account, freeAt: Date.now() + H } } : r));
+  /** @type {(() => void)[]} */
+  const heard = [];
+  try {
+    const { createSidebar } = await import("../src/ui/harness/sidebar.js");
+    const host = /** @type {any} */ (document.createElement("div"));
+    createSidebar(host, {
+      onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {},
+      limits: { rows: () => /** @type {any} */ (list), listen: (/** @type {() => void} */ fn) => (heard.push(fn), () => {}) },
+    });
+    /** Every element under `el` that wears the class, itself first. @param {any} el @param {string} cls @returns {any[]} */
+    const under = (el, cls) => [...(el.classList?.contains(cls) ? [el] : []), ...[...(el.children || [])].flatMap((k) => under(k, cls))];
+    const row = under(host, "lib-row").find((el) => /^Accounts & limits/.test(el.textContent));
+    const slot = under(row, "lib-limits")[0];
+    const bars = under(slot, "lib-bars")[0];
+    assert.equal(slot.textContent, "3/4", "three of the four accounts on can run now");
+    assert.deepEqual([slot.classList.contains("is-warn"), slot.classList.contains("is-error")], [false, false]);
+    assert.deepEqual([...String(bars.innerHTML).matchAll(/fill:(var\(--color-[\w-]+\))/g)].map((m) => m[1]), [
+      "var(--color-sys-orange)", "var(--color-sys-red)", "var(--color-foreground-subtle)",
+    ], "Default amber, Work red, Codex grey; Cursor's track alone, its plan says no share");
+    assert.match(String(row.getAttribute("aria-label")), /^Accounts & limits, 3 of 4 accounts can run now\. Claude Code · Work is spent until \S/);
+
+    // Every account spent: the count turns red, and the row says so in words.
+    list = [rows()[1]];
+    for (const fn of heard) fn();
+    assert.equal(slot.textContent, "0/1");
+    assert.equal(slot.classList.contains("is-error"), true);
+    assert.match(String(row.getAttribute("aria-label")), /^Accounts & limits, 0 of 1 account can run now\. Claude Code · Work is spent/);
+
+    // No account has said how it stands: no bars, no count.
+    list = [rows()[4]];
+    for (const fn of heard) fn();
+    assert.equal(slot.textContent, "");
+    assert.equal(row.getAttribute("aria-label"), "Accounts & limits");
+  } finally {
+    for (const [k, v] of Object.entries(had)) {
+      if (v === undefined) delete g[k];
+      else g[k] = v;
+    }
+    doc.restore();
+  }
+});
+
 // (fails before: yes — the Library had no such page, Settings no link to it, and its row no gauge)
-test("the page is the Library's, its row in the left bar shows the fullest window, and Settings › Coding agents links to it", () => {
+test("the page is the Library's, its row in the left bar shows every account, and Settings › Coding agents links to it", () => {
   assert.ok(LIBRARY_PAGES.includes("accounts"));
   assert.equal(routeFor("library", { page: "accounts" }), "#/library/accounts");
   assert.deepEqual({ kind: parseRoute("#/library/accounts").kind, page: /** @type {any} */ (parseRoute("#/library/accounts")).page }, { kind: "library", page: "accounts" });

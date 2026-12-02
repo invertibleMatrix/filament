@@ -5394,7 +5394,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
   },
   // Your Space (HarnessV4_Space_Plan S5b): its row at the bar's top, once a Space is extended.
   onYourSpace: () => { location.hash = routeFor("your-space"); },
-  // Accounts & limits' row: the fullest window among the coding agents' accounts (ui-limits).
+  // Accounts & limits' row: a bar per coding agent's account and how many can run now (ui-limits).
   limits: accountKeeper,
   // A project was deleted: the recents and the header chip stop pointing at its folder, so the next New task
   // cannot land on the ghost (the empty-state chooser revalidates what it lists on open, for deletions made elsewhere).

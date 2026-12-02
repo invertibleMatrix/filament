@@ -6,7 +6,7 @@
 // Projects (the archive's chats grouped by memory project, or by time) under a header with Add project and the
 // filter menu (Group by, Sort by, Now on top, Show archived, Rounds and agents, Expand or collapse all: V6) — and the
 // Library at the foot (Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, each with its count: V4; and
-// Accounts & limits, with the fullest plan window's gauge in place of a count: the owner's design of 12-01), which
+// Accounts & limits, with a bar per account and how many can run now in place of a count: the owner's of 12-02), which
 // folds as Now does (the owner's word of 10-26). One chat, one place (the Designer's of 10-27, on the owner's words:
 // "two same things showing at the same time is not a good design"): a chat Now has a row of its own for stands there and
 // not under its project or Pinned, and a pinned chat stands under Pinned alone — so it is selected in one place. It
@@ -38,8 +38,8 @@ import { createDeskWork } from "./desk-work.js";
 import { holdersWhileSent, teamLine } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
-import { accountName, cap, limitsGlance, toneOf, whenWords } from "../lib/accounts.js";
-import { gaugeSvg, stateColor } from "./widgets/kit.js";
+import { accountName, cap, limitsGlance, whenWords } from "../lib/accounts.js";
+import { barsSvg } from "./widgets/kit.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
 import { agentsCount } from "./lib/agent-cards.js";
@@ -166,7 +166,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
- *   accounts, whose fullest window Accounts & limits' row shows (the app's accounts keeper)
+ *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper)
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
  */
 export function createSidebar(host, cb, rail = null) {
@@ -835,7 +835,8 @@ export function createSidebar(host, cb, rail = null) {
   const libRow = {};
   /** @type {Record<string, HTMLElement>} */
   const libName = {};
-  /** Whose plan is spent and until when, as Accounts & limits' row says it in its tooltip (`paintLimits`). */
+  /** How many accounts can run now, whose plan is spent and until when, and who is signed out, as Accounts & limits' row
+   *  says it in its tooltip (`paintLimits`). */
   let limitsSaid = "";
   const libRows = LIBRARY.map((it) => {
     libCount[it.id] = h("span", { class: it.id === "accounts" ? "lib-count lib-limits" : "lib-count" });
@@ -1088,26 +1089,33 @@ export function createSidebar(host, cb, rail = null) {
   /** What Accounts & limits' row shows now: a read that changes nothing draws nothing. */
   let limitsShown = "";
   /**
-   * Accounts & limits' row (ui-limits): the fullest window among every account on — its gauge and share, amber from 80 %,
-   * red once spent — and a red dot where an account is spent, its tooltip saying whose and until when; blank where no
-   * account reads a window. Drawn on each read of the accounts.
+   * Accounts & limits' row (ui-limits; the owner's of 12-02, where the fullest window alone read one spent account's
+   * 100 % in red beside accounts with room): a bar per account, filled to its fullest window, red once spent, amber
+   * near its limit, an outline where nobody is signed in; and how many accounts a turn can run on now of those on
+   * ("3/4"), red where none can, amber where each that can is near its limit. Its tooltip says that count, whose plan
+   * is spent and until when, and who is signed out; blank where no account has said how it stands. Drawn on each read
+   * of the accounts.
    */
   const paintLimits = () => {
     const g = limitsGlance(cb.limits?.rows() || []);
     const t = Date.now();
-    limitsSaid = g.spent.map((s) => `${accountName(s.row)} is spent${s.freeAt != null && s.freeAt > t ? ` until ${whenWords(s.freeAt, t)}` : ""}`).join(". ");
-    const pct = g.share == null ? "" : `${Math.round(g.share * 100)}%`;
-    const key = JSON.stringify([pct, g.reads, limitsSaid]);
+    limitsSaid = !g.on ? "" : [
+      `${g.ready} of ${g.on} account${g.on === 1 ? "" : "s"} can run now`,
+      ...g.spent.map((s) => `${accountName(s.row)} is spent${s.freeAt != null && s.freeAt > t ? ` until ${whenWords(s.freeAt, t)}` : ""}`),
+      ...g.out.map((r) => `nobody is signed in to ${accountName(r)}`),
+    ].join(". ");
+    const bars = g.bars.map((b) => ({ f: b.share, hollow: b.out, color: b.out ? "var(--color-foreground-subtle)" : b.tone === "error" ? "var(--color-sys-red)" : b.tone === "warn" ? "var(--color-sys-orange)" : "var(--color-foreground-subtle)" }));
+    const figure = g.on ? `${g.ready}/${g.on}` : "";
+    const key = JSON.stringify([bars, figure, g.tone, limitsSaid]);
     if (key === limitsShown) return;
     limitsShown = key;
-    const tone = toneOf(g.reads);
     const slot = libCount.accounts;
-    slot.classList.toggle("is-warn", tone === "warn");
-    slot.classList.toggle("is-error", tone === "error");
-    slot.replaceChildren(
-      ...(g.share == null ? [] : [h("span", { class: "lib-gauge", html: gaugeSvg({ width: 16, stroke: 2.5, f: g.share, color: stateColor(g.reads, "var(--color-foreground-subtle)") }) }), pct]),
-      ...(g.spent.length ? [h("span", { class: "lib-spent", "aria-hidden": "true" })] : []));
-    railLib.accounts?.setAttribute("aria-label", ["Accounts & limits", pct ? `fullest window ${pct}` : "", limitsSaid].filter(Boolean).join(", "));
+    slot.classList.toggle("is-warn", g.tone === "warn");
+    slot.classList.toggle("is-error", g.tone === "error");
+    slot.replaceChildren(...(g.on ? [h("span", { class: "lib-bars", html: barsSvg({ bars, bar: 3, height: 12, gap: 2, track: "color-mix(in srgb, var(--color-foreground) 14%, transparent)" }) }), figure] : []));
+    // Read aloud in words, not as "3/4": the row's and the rail's names say the count as the tooltip does.
+    const named = ["Accounts & limits", limitsSaid].filter(Boolean).join(", ");
+    for (const el of [libRow.accounts, railLib.accounts]) el?.setAttribute("aria-label", named);
   };
   cb.limits?.listen(paintLimits);
   paintLimits();

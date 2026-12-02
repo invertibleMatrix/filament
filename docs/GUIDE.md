@@ -3444,8 +3444,12 @@ that started it went into that line.
 
 **The Library** sits at the foot of the bar: **Agents and teams**, **Skills**, **Memory**, **Plugins & Connectors**
 (one row, counting both) and **Artifacts**, each with its count, then **Accounts & limits**, which in place of a count
-shows a small gauge and the fullest plan window's percent — amber from 80% or while extra usage covers it, red once
-spent — and a red dot while any account is spent; pointing at it says which, and until when. Its head folds it as Now's does: press **Library** and only the
+shows a small bar for each coding agent account you have on, filled to its plan's fullest window (amber from 80% or
+while extra usage covers it, red once spent, an outline where nobody is signed in), and how many of them a turn can
+run on now out of how many (*3/4*). That figure turns amber only when every account that can run is near its limit,
+and red when none can: one spent account beside others with room is no alarm. Past eight accounts it draws the eight
+nearest their limit; the figure still counts them all. Pointing at it says how many can run, whose plan is spent and
+until when, and who is signed out. Its head folds it as Now's does: press **Library** and only the
 word stays, lit while one of its pages is open; it stays folded, across reloads, until you press it again. It holds
 what Filament keeps for you across chats, a page each, over the chat as Settings is; **Back to workspace** returns to
 the chat. **Agents and teams** is one page: every agent there is one card, and every chat
