@@ -162,6 +162,10 @@ describe("binary parts an agent's program would lose (s6 g-results)", () => {
       assert.match(String(clean.content[3].text), /--- page 1 ---\n\[redacted\]/);
       assert.doesNotMatch(String(clean.content[3].text), /PROBE-PDF-ONE/);
     } else assert.match(said[1], /no pdftotext/);
+    // (fails before: yes — the address of the part kept went in its words as the server wrote it, past the chat's redaction)
+    const hidden = await filedParts(answer, { limits: toolLimitsAt("codex", "0.163.0"), ...at, redact: (/** @type {string} */ s) => s.replaceAll("first.pdf", "[redacted]").replaceAll("blob.bin", "[redacted]") });
+    assert.match(String(hidden.content[3].text), /a PDF \(probe:\/\/\[redacted\]\)/);
+    assert.match(String(hidden.content[5].text), /a file's bytes \(probe:\/\/\[redacted\]\)/);
     assert.match(said[3], /a file's bytes \(probe:\/\/blob\.bin\), application\/octet-stream[^]*kept at .+\.bin\]$/);
     const wav = /kept at (.+\.wav)\]$/.exec(said[0])?.[1];
     assert.equal(readFileSync(String(wav)).toString(), "PROBE-BINARY-AUDIO", "its bytes, whole");

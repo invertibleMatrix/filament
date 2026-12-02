@@ -159,18 +159,24 @@ export function redactedValue(value, redact) {
   return changed ? out : null;
 }
 
+/** What of an MCP answer's part no model reads as words: its kind, a picture's, a sound's or a blob's bytes and their type, and its notes for the client. */
+const PART_UNREAD = new Set(["type", "data", "blob", "mimeType", "annotations"]);
+
 /**
- * An MCP tool's answer through a session's redaction (k15, TL-16), as the agent's model reads it: its words, a
- * resource's text and what it gives as structured content; a picture's bytes, and a blob's, as they are. The answer as
- * it was where `redact` is none. @param {any} result @param {((text: string) => string) | null} redact
+ * An MCP tool's answer through a session's redaction (k15, TL-16), as the agent's model reads it: every word of each
+ * part — its text, a resource's address and text, a link's address, name, title and description — and what it gives as
+ * structured content; a part's kind, a picture's, a sound's and a blob's bytes and their type as they are. The answer
+ * as it was where `redact` is none. @param {any} result @param {((text: string) => string) | null} redact
  */
 export function redactedResult(result, redact) {
   if (!redact || !result || typeof result !== "object") return result;
-  const content = (Array.isArray(result.content) ? result.content : []).map((/** @type {any} */ c) =>
-    c?.type === "text" && typeof c.text === "string" ? { ...c, text: redact(c.text) }
-      : c?.type === "resource" && typeof c.resource?.text === "string" ? { ...c, resource: { ...c.resource, text: redact(c.resource.text) } }
-        : c,
-  );
+  /** @param {unknown} v @returns {unknown} */
+  const walk = (v) =>
+    typeof v === "string" ? redact(v)
+      : Array.isArray(v) ? v.map(walk)
+        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PART_UNREAD.has(k) ? x : walk(x)]))
+          : v;
+  const content = (Array.isArray(result.content) ? result.content : []).map(walk);
   const structured = result.structuredContent == null ? null : redactedValue(result.structuredContent, redact);
   return { ...result, content, ...(structured != null ? { structuredContent: structured } : {}) };
 }

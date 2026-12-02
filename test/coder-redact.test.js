@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FAKE_ACP_AGENT, parseSse, startApp } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
-import { redactedValue, redactorOf } from "../src/core/redact.js";
+import { redactedResult, redactedValue, redactorOf } from "../src/core/redact.js";
 import { createAgentTools } from "../src/app/agent-tools.js";
 import { BACKGROUND_COMMAND, TAIL_CHARS, createBackgroundCommands, tailOf } from "../src/app/agent/commands.js";
 import { disposeBackgroundShells, disposeSpills } from "../src/adapters/tools/hands.js";
@@ -39,6 +39,33 @@ describe("Filament's side of a coding agent's results", () => {
     assert.deepEqual(redactedValue(result, redact), { type: "text", file: { filePath: "/w/a.env", content: "key=[redacted]\n", numLines: 2 }, list: ["[redacted]", 3, null, { k: "a [redacted]" }] });
     assert.equal(redactedValue({ a: "plain", n: 1 }, redact), null, "nothing to take out: no rewrite");
     assert.equal(redactedValue("plain", redact), null);
+  });
+
+  // (fails before: yes — a part's text alone went through it: a resource's address and a link's address, name, title and
+  // words reached the model as they were)
+  test("an MCP tool's answer through the chat's redaction: every word of each part, its addresses, names and titles among them; its bytes, their type and its kind as they are", () => {
+    const pic = Buffer.from(`${SECRET}-png`).toString("base64");
+    const answer = {
+      content: [
+        { type: "text", text: `t ${SECRET}` },
+        { type: "resource", resource: { uri: `https://h/x?token=${SECRET}`, mimeType: "text/plain", text: `r ${SECRET}` } },
+        { type: "resource", resource: { uri: `file:///w/${SECRET}.bin`, mimeType: "application/octet-stream", blob: pic } },
+        { type: "resource_link", uri: `https://h/${SECRET}`, name: `n-${SECRET}`, title: `T ${SECRET}`, description: `d ${SECRET}`, mimeType: "text/plain" },
+        { type: "image", data: pic, mimeType: "image/png", annotations: { audience: ["user"] } },
+      ],
+      structuredContent: { k: SECRET },
+    };
+    assert.deepEqual(redactedResult(answer, redact), {
+      content: [
+        { type: "text", text: "t [redacted]" },
+        { type: "resource", resource: { uri: "https://h/x?token=[redacted]", mimeType: "text/plain", text: "r [redacted]" } },
+        { type: "resource", resource: { uri: "file:///w/[redacted].bin", mimeType: "application/octet-stream", blob: pic } },
+        { type: "resource_link", uri: "https://h/[redacted]", name: "n-[redacted]", title: "T [redacted]", description: "d [redacted]", mimeType: "text/plain" },
+        { type: "image", data: pic, mimeType: "image/png", annotations: { audience: ["user"] } },
+      ],
+      structuredContent: { k: "[redacted]" },
+    });
+    assert.equal(redactedResult(answer, null), answer, "no redaction: as it was");
   });
 
   // (fails before: yes — the command's line, its output so far and its end reached the agent as they were)

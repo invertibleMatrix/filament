@@ -45,9 +45,9 @@ async function pdfWords(path, pdftotext) {
 
 /**
  * An answer whose binary parts its agent's program would leave out or hand its model as raw bytes (`limits.binary`:
- * "dropped", "text") each kept as a file of the conversation's, the words that name it in its place — a PDF's text
- * beside them, through the chat's `redact` as the answer's own words went. The answer as it was where none is, or
- * nothing keeps them.
+ * "dropped", "text") each kept as a file of the conversation's, the words that name it in its place — its address and
+ * a PDF's text beside them through the chat's `redact`, as the answer's own words went. The answer as it was where
+ * none is, or nothing keeps them.
  * @param {any} result
  * @param {{ limits: import("../core/tool-limits.js").ToolLimits | null, results: import("../core/ports.js").ResultStore | null, key: string | null, redact?: ((text: string) => string) | null, pdftotext?: string | null, log?: (level: string, msg: string) => void }} o
  */
@@ -70,7 +70,8 @@ export async function filedParts(result, { limits, results, key, redact = null, 
     }
     const resource = l.kind === "pdf" || l.kind === "blob";
     const mime = String((resource ? c.resource.mimeType : c.mimeType) || "");
-    const uri = resource && c.resource.uri ? String(c.resource.uri) : "";
+    const named = resource && c.resource.uri ? String(c.resource.uri) : "";
+    const uri = redact && named ? redact(named) : named;
     const bytes = Buffer.from(String(resource ? c.resource.blob : c.data), "base64");
     const what = `${NAMED[l.kind]}${uri ? ` (${uri})` : ""}, ${mime || "of no type it said"}, ${sizeWords(bytes.length)}`;
     const why = l.how === "dropped" ? "leaves out" : "would hand you as raw bytes";
