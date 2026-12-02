@@ -5,9 +5,9 @@
 // shell started inside another — and how a PowerShell script runs: UTF-8, plain-text errors with the script's own line
 // numbers, -Command's exit codes, no file left behind. The cmd.exe fallback runs for real through an injected shell.
 // What runs on this machine is skipped where its shell is not here; nothing here stops a process it did not start.
-import { test, describe, before, after } from "node:test";
+import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readdirSync, utimesSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, utimesSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -347,12 +347,23 @@ describe("the powershell hand (TL-D4)", { skip: !POWERSHELL && "no PowerShell on
     }
     return { code: 0, text: "" };
   };
-  const scripts = () => readdirSync(tmpdir()).filter((n) => PS_SCRIPT_NAME.test(n)).length;
-  /** @type {number} */
-  let before0 = 0;
-  before(() => {
-    before0 = scripts();
-  });
+  /**
+   * The script file in the temp folder that holds `command`, null while there is none. The test's command carries a
+   * mark no other run's has, so the file is its own: other Filaments and test runs on the machine write and remove
+   * theirs there meanwhile.
+   * @param {string} command
+   */
+  const scriptOf = (command) =>
+    readdirSync(tmpdir())
+      .filter((n) => PS_SCRIPT_NAME.test(n))
+      .map((n) => join(tmpdir(), n))
+      .find((p) => {
+        try {
+          return readFileSync(p, "utf8") === psScriptText(command);
+        } catch {
+          return false; // removed since the listing
+        }
+      }) ?? null;
 
   // (fails before: no such hand; probed — -EncodedCommand wrote errors as #< CLIXML, -Command - read stdin in the OEM code page)
   test("UTF-8 out, the task folder as its working folder, `using` allowed on the first line", async () => {
@@ -379,11 +390,17 @@ describe("the powershell hand (TL-D4)", { skip: !POWERSHELL && "no PowerShell on
     assert.doesNotMatch(e.text, /CLIXML|<Objs/);
   });
 
+  // Its own script file is found while it runs and must then be gone; no other run's file counts.
+  // (fails before: no — the removal at the shell's exit was there; the count of every script file in the temp folder
+  // this replaces also moved with other runs' files, and failed once on that. Without the removal its file stays.)
   test("a timeout stops it; no script file is left behind", async () => {
+    const command = `Start-Sleep -Seconds 30 # ${randomBytes(8).toString("hex")}`;
     const t0 = Date.now();
-    await assert.rejects(() => ps("Start-Sleep -Seconds 30", { timeout: 1 }), /timed out after 1 seconds?/);
+    const ended = assert.rejects(ps(command, { timeout: 1 }), /timed out after 1 seconds?/);
+    const own = /** @type {string} */ (await until(() => scriptOf(command), "its script file in the temp folder"));
+    await ended;
     assert.ok(Date.now() - t0 < 6000, "answered at the timeout");
-    await until(() => scripts() === before0, "the script files to be removed", { timeoutMs: 8000 });
+    await until(() => !existsSync(own), "its script file to be removed", { timeoutMs: 8000 });
   });
 });
 
