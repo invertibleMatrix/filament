@@ -3,7 +3,9 @@
 // the process apart it runs in (services/app-sql.js), ended at a statement's time while Filament's own goes on.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import childProcess from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { constants } from "node:sqlite";
@@ -15,8 +17,11 @@ import { artifactCall } from "../src/app/agent/artifacts.js";
 import { createArtifactsHandler } from "../src/http/artifacts.js";
 import { artifactNameOfHost } from "../src/core/artifacts.js";
 import { holdFiles } from "./helpers/hold.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const C = /** @type {any} */ (constants);
+/** Says each word an app's process sends, once written to the pipe (test/fixtures/app-sql-said.mjs). */
+const SAID = new URL("./fixtures/app-sql-said.mjs", import.meta.url).href;
 
 describe("an app's SQL, as its page sends it", () => {
   // (fails before: yes — an app had no database of its own)
@@ -58,7 +63,7 @@ describe("an app's database, in its process apart", () => {
   const world = (o = {}) => {
     const dataDir = mkdtempSync(join(tmpdir(), "filament-app-sql-"));
     const sql = createAppSql({ dataDir, ...o });
-    return { dataDir, sql, done: async () => (await sql.stop(), rmSync(dataDir, { recursive: true, force: true })) };
+    return { dataDir, sql, done: async () => (await sql.stop(), await removeDirs(dataDir)) };
   };
 
   // (fails before: yes — an app had no database of its own)
@@ -131,9 +136,12 @@ describe("an app's database, in its process apart", () => {
     const forever = "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM c) SELECT count(*) FROM c";
     const STOPPED = { ok: false, error: "Stopped: it ran past 1 s, an app's statement's time. A query over many rows wants an index, or a LIMIT." };
     try {
-      await w.sql.run("pipe-ab12", "CREATE TABLE t (x)");
-      await w.sql.run("pipe-ab12", "INSERT INTO t VALUES ('kept')");
-      for (const app of ["other-cd34", "gone-ef56"]) await w.sql.run(app, "CREATE TABLE t (x)");
+      // (fails before: yes beside 40 busy processes, no on a quiet machine — a statement's time counted from its process's
+      // start: a first statement was stopped as its process started, unchecked here, and only the other app's insert said
+      // so later, as "no such table: t")
+      assert.deepEqual(await w.sql.run("pipe-ab12", "CREATE TABLE t (x)"), { ok: true, rows: [], columns: [], changes: 0, lastId: null, more: false });
+      assert.deepEqual(await w.sql.run("pipe-ab12", "INSERT INTO t VALUES ('kept')"), { ok: true, rows: [], columns: [], changes: 1, lastId: 1, more: false });
+      for (const app of ["other-cd34", "gone-ef56"]) assert.deepEqual(await w.sql.run(app, "CREATE TABLE t (x)"), { ok: true, rows: [], columns: [], changes: 0, lastId: null, more: false }, app);
       let ticks = 0;
       const tick = setInterval(() => ticks++, 20);
       const t0 = Date.now();
@@ -151,7 +159,7 @@ describe("an app's database, in its process apart", () => {
       assert.deepEqual(stopped, STOPPED);
       assert.ok(Date.now() - t0 < 4000, `stopped at its time (${Date.now() - t0} ms)`);
       assert.ok(ticks >= 10, `Filament's own went on meanwhile (${ticks} ticks)`);
-      assert.deepEqual([other.ok, order[0]], [true, "other"], "another app's statement ran meanwhile");
+      assert.deepEqual([other.ok, order[0]], [true, "other"], `another app's statement ran meanwhile${other.ok ? "" : `: it got "${other.error}"`}`);
       assert.deepEqual(/** @type {any} */ (await w.sql.run("other-cd34", "SELECT count(*) AS n FROM t")).rows, [{ n: 1 }]);
       assert.deepEqual(goneStopped, STOPPED);
       assert.deepEqual(["", "-wal", "-shm"].map((end) => existsSync(`${w.sql.fileOf("gone-ef56")}${end}`)), [false, false, false], "a deleted app's files go once its statement stopped");
@@ -163,6 +171,93 @@ describe("an app's database, in its process apart", () => {
       await w.sql.stop();
       assert.deepEqual(await w.sql.run("pipe-ab12", "SELECT 1"), { ok: false, error: "Not run: Filament is stopping." });
     } finally {
+      await w.done();
+    }
+  });
+
+  // (fails before: yes — a statement's time counted from its process's start, which took 0.5-2 s beside 40 busy
+  // processes on 32 cores: the first statement on a new process was stopped as it started, having run nothing)
+  test("a statement's time counts from when its process is ready, not from the process's start", async () => {
+    const w = world({ timeoutMs: 1000 });
+    try {
+      const first = w.sql.run("pipe-ab12", "CREATE TABLE t (x)");
+      // Its process started, Filament's own thread is held past the statement's time: a slow start, as seen from here.
+      await new Promise((resolve) => setImmediate(resolve));
+      const until = Date.now() + 1500;
+      while (Date.now() < until);
+      assert.deepEqual(await first, { ok: true, rows: [], columns: [], changes: 0, lastId: null, more: false });
+      assert.deepEqual(await w.sql.run("pipe-ab12", "INSERT INTO t VALUES (1)"), { ok: true, rows: [], columns: [], changes: 1, lastId: 1, more: false });
+    } finally {
+      await w.done();
+    }
+  });
+
+  // (fails before: yes — a start had no bound of its own, the statement's time stood in for it)
+  test("a process that does not come ready in its start's bound is ended, its statement not run", async () => {
+    const w = world({ startMs: 1 });
+    try {
+      const r = await w.sql.run("pipe-ab12", "SELECT 1 AS one");
+      assert.equal(r.ok, false);
+      assert.match(/** @type {any} */ (r).error, /^Not run: the process that runs this app's SQL did not start in \d+ s\.$/);
+    } finally {
+      await w.done();
+    }
+  });
+
+  // (fails before: yes — a time come due was judged ahead of the reads that came meanwhile, Node's timers running before
+  // its poll: with Filament's own thread held past it, a process's word that it was ready, or a statement's answer,
+  // waiting in the pipe unread, counted for none — the process ended as never started, the statement as stopped)
+  test("a word its process wrote while Filament's own thread was held past its time is read before that time is judged", async () => {
+    const timeoutMs = 1000;
+    const startMs = 200;
+    const w = world({ timeoutMs, startMs });
+    const tmp = join(w.dataDir, "app-sql", "pipe-ab12.tmp");
+    /** @type {string[]} */
+    const unsaid = [];
+    /**
+     * Filament's own thread held, as a busy machine holds it, till its process has written `word` to the pipe (said by
+     * its file, test/fixtures/app-sql-said.mjs) and `ms` have passed: the time judged is past, the word waits unread.
+     * @param {string} word @param {number} ms
+     */
+    const hold = (word, ms) => {
+      const past = Date.now() + ms;
+      const giveUp = past + 30_000;
+      while ((!existsSync(join(tmp, word)) || Date.now() < past) && Date.now() < giveUp);
+      if (!existsSync(join(tmp, word))) unsaid.push(word);
+    };
+    let holdAnswer = false;
+    const cp = /** @type {any} */ (childProcess);
+    const fork = cp.fork;
+    cp.fork = function (/** @type {string} */ file, /** @type {string[]} */ args, /** @type {any} */ o) {
+      const c = fork.call(this, file, args, { ...o, execArgv: [...(o.execArgv || []), "--import", SAID] });
+      // Held once its start's bound is set: childOf goes on to it before this runs.
+      queueMicrotask(() => hold("ready", startMs + 300));
+      const send = c.send;
+      c.send = function (/** @type {any} */ m, /** @type {any[]} */ ...rest) {
+        const sent = send.call(this, m, ...rest);
+        if (holdAnswer) hold(`answered-${m.id}`, timeoutMs + 300);
+        return sent;
+      };
+      return c;
+    };
+    syncBuiltinESMExports();
+    try {
+      // Each sent from an immediate, where Node's next step is its timers: a hold that began in a read's step would see
+      // the word read in that step, the time never judged ahead of it.
+      await new Promise((resolve) => setImmediate(resolve));
+      const first = await w.sql.run("pipe-ab12", "CREATE TABLE t (x)");
+      cp.fork = fork;
+      syncBuiltinESMExports();
+      assert.deepEqual(unsaid, [], "its word that it was ready was written as Filament's own thread was held");
+      assert.deepEqual(first, { ok: true, rows: [], columns: [], changes: 0, lastId: null, more: false }, "its word that it was ready read before its start's bound was judged");
+      holdAnswer = true;
+      await new Promise((resolve) => setImmediate(resolve));
+      const next = await w.sql.run("pipe-ab12", "INSERT INTO t VALUES (1)");
+      assert.deepEqual(unsaid, [], "the answer was written as Filament's own thread was held");
+      assert.deepEqual(next, { ok: true, rows: [], columns: [], changes: 1, lastId: 1, more: false }, "the answer read before its time was judged");
+    } finally {
+      cp.fork = fork;
+      syncBuiltinESMExports();
       await w.done();
     }
   });
@@ -259,7 +354,7 @@ describe("an app's database at its own address", () => {
       srv.closeAllConnections();
       await new Promise((resolve) => srv.close(resolve));
       await sql.stop();
-      rmSync(dataDir, { recursive: true, force: true });
+      await removeDirs(dataDir);
     }
   });
 });

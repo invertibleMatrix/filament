@@ -12,6 +12,12 @@ export const SQL_PARAMS_MAX = 1000;
 export const SQL_ROWS_MAX = 5000;
 /** How long one statement may run before its process is ended, and the statement with it. */
 export const SQL_TIMEOUT_MS = 10_000;
+/**
+ * How long an app's process may take to start, ready for its statements, before it is ended and they are not run: a
+ * bound for one that never comes ready, not a budget. A start counts against no statement's time: 70 ms on a quiet
+ * machine, it took 0.5-2 s beside 40 busy processes on 32 cores (measured on Node 24).
+ */
+export const SQL_START_MS = 30_000;
 /** An app's database's cap, in MB: a write past it is refused. */
 export const SQL_DB_MAX_MB = 1024;
 /** An answer's most bytes, as near as its values say: one past it is refused, never carried through Filament's own process. */

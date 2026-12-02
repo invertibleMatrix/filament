@@ -1,7 +1,8 @@
 // @ts-check
 // One SQLite database per app (core/app-sql.js), each run in a process of its own apart from Filament's: started at
-// the app's first statement, given one statement at a time, ended at a statement's time (SQL_TIMEOUT_MS) — the
-// statement said stopped, the next one on a new process — and when the app asked nothing for a while. An app's process
+// the app's first statement, given one statement at a time once it says it is ready, ended at a statement's time
+// (SQL_TIMEOUT_MS, counted from then) — the statement said stopped, the next one on a new process — when it does not
+// come ready (SQL_START_MS), and when the app asked nothing for a while. An app's process
 // is its alone, so a slow app makes no other wait, and its stop rolls back nothing of another's. Each app's database
 // is `<dataDir>/app-sql/<name>.sqlite`, the temporary files SQLite makes for it (a temporary table, a big sort) in
 // `<name>.tmp/` beside it, both forgotten with the app. Its page asks through `filament.sql` on its own address
@@ -11,7 +12,7 @@ import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SQL_DB_MAX_MB, SQL_DIR, SQL_TIMEOUT_MS, SQL_WAITING_MAX, sqlRefusal } from "../core/app-sql.js";
+import { SQL_DB_MAX_MB, SQL_DIR, SQL_START_MS, SQL_TIMEOUT_MS, SQL_WAITING_MAX, sqlRefusal } from "../core/app-sql.js";
 import { isArtifactName } from "../core/artifacts.js";
 
 const CHILD = fileURLToPath(new URL("./app-sql-child.js", import.meta.url));
@@ -35,16 +36,18 @@ export const sqlEnvOf = (tmp) => {
  *   | { ok: false, error: string }} SqlAnswer
  * @typedef {{ run: (name: string, sql: unknown, params?: unknown, o?: { readOnly?: boolean }) => Promise<SqlAnswer>, drop: (name: string) => Promise<void>,
  *   fileOf: (name: string) => string, stop: () => Promise<void> }} AppSql
- * @typedef {{ name: string, child: import("node:child_process").ChildProcess | null, gone: Promise<void>, waiting: Map<number, (m: any) => void>,
- *   idle: NodeJS.Timeout | null, turn: Promise<void>, queued: number, dropping: boolean }} Lane  one app's process and its statements
+ * @typedef {{ name: string, child: import("node:child_process").ChildProcess | null, gone: Promise<void>, ready: Promise<void>,
+ *   waiting: Map<number, (m: any) => void>, idle: NodeJS.Timeout | null, turn: Promise<void>, queued: number, dropping: boolean }} Lane
+ *   one app's process and its statements
  */
 
 /**
- * @param {{ dataDir: string, timeoutMs?: number, maxMb?: number, idleMs?: number, log?: (line: string) => void }} o
- *   `timeoutMs`: one statement's time; `maxMb`: each database's cap; `idleMs`: how long an app's process waits for its next
+ * @param {{ dataDir: string, timeoutMs?: number, startMs?: number, maxMb?: number, idleMs?: number, log?: (line: string) => void }} o
+ *   `timeoutMs`: one statement's time; `startMs`: the longest an app's process may take to come ready; `maxMb`: each
+ *   database's cap; `idleMs`: how long an app's process waits for its next
  * @returns {AppSql}
  */
-export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, log = () => {} }) {
+export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQL_START_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, log = () => {} }) {
   const dir = join(dataDir, SQL_DIR);
   /** @type {Map<string, Lane>} */
   const lanes = new Map();
@@ -57,7 +60,7 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, maxMb = SQL_
   /** @param {string} name */
   const laneOf = (name) => {
     let l = lanes.get(name);
-    if (!l) lanes.set(name, (l = { name, child: null, gone: Promise.resolve(), waiting: new Map(), idle: null, turn: Promise.resolve(), queued: 0, dropping: false }));
+    if (!l) lanes.set(name, (l = { name, child: null, gone: Promise.resolve(), ready: Promise.resolve(), waiting: new Map(), idle: null, turn: Promise.resolve(), queued: 0, dropping: false }));
     return l;
   };
 
@@ -81,7 +84,28 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, maxMb = SQL_
     c.stderr?.on("data", (d) => (said = (said + d).slice(-2000)));
     // Its files are let go once it has ended: a drop waits for that.
     l.gone = new Promise((resolve) => c.once("exit", () => resolve()));
+    // Its statements are sent once it says it is ready; one that never is, is ended with them at the start's bound.
+    /** @type {() => void} */
+    let ready = () => {};
+    l.ready = new Promise((resolve) => (ready = resolve));
+    let isReady = false;
+    // Judged as a statement's time is (ask), once what it wrote before now is read: its word may wait in the pipe.
+    const startBy = setTimeout(
+      () =>
+        setImmediate(() => {
+          if (l.child !== c || isReady) return;
+          log(`app-sql: a process was not ready in ${startMs} ms; it is ended`);
+          end(l, `Not run: the process that runs this app's SQL did not start in ${Math.round(startMs / 1000)} s.`);
+        }),
+      startMs,
+    );
+    c.once("exit", () => clearTimeout(startBy));
     c.on("message", (/** @type {any} */ m) => {
+      if (m?.ready === true) {
+        isReady = true;
+        clearTimeout(startBy);
+        return ready();
+      }
       const answer = l.waiting.get(m?.id);
       l.waiting.delete(m?.id);
       answer?.(m);
@@ -92,7 +116,10 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, maxMb = SQL_
       log(`app-sql: a process ended (${code ?? "a signal"})${last ? `: ${last}` : ""}`);
       end(l, `Not run: the process that runs this app's SQL stopped${last ? ` (${last})` : ""}.`);
     });
-    c.on("error", (e) => l.child === c && end(l, `Not run: the process that runs this app's SQL failed (${e.message}).`));
+    c.on("error", (e) => {
+      clearTimeout(startBy);
+      if (l.child === c) end(l, `Not run: the process that runs this app's SQL failed (${e.message}).`);
+    });
     l.child = c;
     return c;
   };
@@ -112,20 +139,34 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, maxMb = SQL_
         return resolve({ ok: false, error: `Not run: its process did not start (${e?.message || e}).` });
       }
       const id = ++seq;
-      const timer = setTimeout(() => {
-        if (!l.waiting.has(id)) return;
-        log(`app-sql: a statement ran past ${timeoutMs} ms; its app's process is ended`);
-        l.waiting.delete(id);
-        resolve({ ok: false, error: `Stopped: it ran past ${Math.round(timeoutMs / 1000)} s, an app's statement's time. A query over many rows wants an index, or a LIMIT.` });
-        end(l, "Not run: the statement before it was stopped.");
-      }, timeoutMs);
+      /** @type {NodeJS.Timeout | undefined} */
+      let timer;
       l.waiting.set(id, (/** @type {any} */ a) => {
         clearTimeout(timer);
         const { id: _id, ...rest } = a || {};
         resolve(rest);
         if (!l.waiting.size && l.child === c) l.idle = setTimeout(() => l.child === c && end(l, "idle"), idleMs);
       });
-      c.send({ ...m, id });
+      // Its time counts from when its process is ready to run it, not from the process's start; until then an end of
+      // the process answers it.
+      l.ready.then(() => {
+        if (!l.waiting.has(id)) return;
+        // Judged once what its process wrote before now is read: Node runs a timer come due ahead of the reads that came
+        // meanwhile (its timers phase comes before its poll), so a hold-up of Filament's own thread — a busy machine's —
+        // would stop a statement whose answer waits in the pipe. The poll that runs ahead of the next immediate reads it.
+        timer = setTimeout(
+          () =>
+            setImmediate(() => {
+              if (!l.waiting.has(id)) return;
+              log(`app-sql: a statement ran past ${timeoutMs} ms; its app's process is ended`);
+              l.waiting.delete(id);
+              resolve({ ok: false, error: `Stopped: it ran past ${Math.round(timeoutMs / 1000)} s, an app's statement's time. A query over many rows wants an index, or a LIMIT.` });
+              end(l, "Not run: the statement before it was stopped.");
+            }),
+          timeoutMs,
+        );
+        c.send({ ...m, id });
+      });
     });
 
   /** @param {Lane} l @param {() => Promise<any>} fn */

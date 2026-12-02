@@ -109,3 +109,5 @@ process.on("message", (/** @type {any} */ m) => {
   process.send?.({ id: m.id, ...answer });
 });
 process.on("disconnect", () => process.exit(0));
+// SQLite loaded and its statements listened for: their time counts from here.
+process.send?.({ ready: true });
