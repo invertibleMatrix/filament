@@ -817,6 +817,10 @@ describe("a thread on another machine, from the machine of the chat that starts 
     assert.deepEqual(threadsOf(lead), []);
   });
 
+  /** The coding agent's chat that starts a thread on Workstation below, and that thread's stand-in. */
+  let coderLead = "";
+  let coderThread = "";
+
   // (fails before: yes — a coding agent's thread tool took no machine either)
   test("a coding agent's call starts one too: its tool takes machine, and its project's first copy to that machine is asked on its turn's card", async () => {
     const lead = await chat(gadgets, "coder/fake-a");
@@ -834,6 +838,39 @@ describe("a thread on another machine, from the machine of the chat that starts 
     const opened = opensIn(sentTo).at(-1);
     const listed = await toolsAt(String(opened?.mcpUrl));
     assert.equal(listed.thread?.inputSchema?.properties?.machine?.type, "string", "its session's thread tool takes machine");
+    coderLead = lead;
+    coderThread = standIn;
+  });
+
+  // (fails before: yes — the owner's of 12-02, every coding agent works with what is new: a coding agent's letters to its
+  // thread there stayed here)
+  test("a coding agent's lead writes its thread there with its envelope tool and is answered; it answers the thread's letter by its id here, which reaches it there", async () => {
+    assert.ok(coderThread, "the thread of the test before");
+    const here = /** @type {any} */ (two.here.app);
+    const there = /** @type {any} */ (two.there.app);
+    const chatThere = String(archiveHere().metaOf(coderThread, ["remoteThread"]).remoteThread.chat);
+    const settled = () => until(() => !here.sessions.live(coderLead) && !there.sessions.live(chatThere), "both chats at rest", { timeoutMs: 20_000 });
+    await settled();
+    const r = await send(coderLead, `~mcpcall envelope ${JSON.stringify({ to: coderThread, subject: "From the coder", text: "What is 3+3?", reply: true })}`);
+    assert.equal(r.status, 200, await r.clone().text());
+    const said = textOf(await r.json());
+    const id = String(/Sent: letter (lt_[0-9a-f]+) to the chat "Coder hello" \([\w-]+\) on Workstation\. It goes to Workstation now/.exec(said)?.[1] ?? "");
+    assert.ok(id, said);
+    await until(() => there.memory.archive.metaOf(chatThere, ["letters"])?.letters?.asks?.[id], "the thread there owes its reply", { timeoutMs: 20_000 });
+    await settled();
+    assert.ok(there.letters.send(chatThere, { answer: id, text: "6." }).ok);
+    await until(() => here.sessions.threadCards(coderLead).letters.some((/** @type {any} */ l) => l.way === "in" && l.subject === "Re: From the coder"), "its reply here", { timeoutMs: 20_000 });
+    await settled();
+    const asks = there.letters.send(chatThere, { to: "lead", subject: "Your call", text: "Go on?", reply: true });
+    assert.ok(asks.ok, asks.text);
+    const theirs = String(asks.sent.id);
+    const ours = await until(() => Object.entries(archiveHere().metaOf(coderThread, ["threadMail"])?.threadMail?.asks || {}).find(([, v]) => v === theirs)?.[0], "its letter here, owed a reply", { timeoutMs: 20_000 });
+    await settled();
+    const back = await send(coderLead, `~mcpcall envelope ${JSON.stringify({ answer: ours, text: "Go on." })}`);
+    assert.equal(back.status, 200, await back.clone().text());
+    assert.match(textOf(await back.json()), new RegExp(`Sent: your reply to letter ${ours}, to the chat "Coder hello"`));
+    await until(() => !(there.memory.archive.metaOf(chatThere, ["leadMail"])?.leadMail?.asked || []).some((/** @type {any} */ a) => a.id === theirs), "the reply reached its letter there", { timeoutMs: 20_000 });
+    await settled();
   });
 
   /** The thread the test below follows, and its lead: the device is revoked under it last. */

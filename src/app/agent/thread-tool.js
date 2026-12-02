@@ -53,7 +53,7 @@ export const THREAD_TOOL_THERE = Object.freeze({
   ...THREAD_TOOL,
   description:
     `${THREAD_TOOL.description} ` +
-    "machine starts it on another machine paired for Filament's agents (list_machines in the agent tool lists them): a chat of that machine's, on the model named or this chat's where it answers there, in this chat's mode as that machine lets this Filament's agents run, kept to this chat's rules that refuse or ask. It works in a copy of this chat's folder sent there (the person is asked before a project's first copy to a machine), or in folder there. You write each other letters as with any thread.",
+    "machine starts it on another machine (the agent tool's list_machines lists them), on the model named or this chat's where it answers there, in this chat's mode as far as that machine lets it, kept to this chat's rules that refuse or ask. It works in a copy of this folder sent there (the person is asked before a project's first copy to a machine), or in folder there. Letters go as with any thread.",
   input_schema: {
     ...THREAD_TOOL.input_schema,
     properties: {

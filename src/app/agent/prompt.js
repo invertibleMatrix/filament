@@ -713,6 +713,11 @@
 // a machine for its agents, the thread tool takes machine, its folder there, and one sentence on a thread there
 // (agent/thread-tool.js `THREAD_TOOL_THERE`), in the loop and in a coding agent's list alike. No byte moves where none
 // is kept, nor in the system prompt.
+//
+// Version 135 (the owner's of 12-02: every coding agent works with what is new): the thread tool's sentence on a thread
+// there is shorter, so its description, 1,994 characters, reaches Grok Build whole (it keeps 2,033, tool-limits-probed.js);
+// a coding agent's thread takes machine wherever its chat has the thread tool and this Filament keeps a machine, as the
+// loop's does, whether or not it is given the agent tool. No byte moves where none is kept, nor in the system prompt.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -722,7 +727,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 134;
+export const PROMPT_VERSION = 135;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";

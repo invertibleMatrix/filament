@@ -210,7 +210,7 @@ test("the team lead's agent tool takes attempts, 2 or 3, in both seats; the sess
   assert.deepEqual(teamAgentToolFor(/** @type {any} */ (asks), null).input_schema.properties.attempts, ATTEMPTS_FIELD);
   assert.equal("attempts" in AGENT_TOOL.input_schema.properties, false);
   assert.equal("attempts" in WORKER_TOOL.input_schema.properties, false);
-  assert.equal(PROMPT_VERSION, 134);
+  assert.equal(PROMPT_VERSION, 135);
 });
 
 // (fails before: yes — a stop from Filament read as the developer's: the D53 drive's dropped attempts said "the developer

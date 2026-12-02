@@ -59,7 +59,7 @@ const storeOf = (rows) => {
 };
 
 test("the version is 107", () => {
-  assert.equal(PROMPT_VERSION, 134);
+  assert.equal(PROMPT_VERSION, 135);
 });
 
 // (fails before: no — it guards that a Filament with no agents' machine sends the agent tool it always sent, byte for
@@ -177,6 +177,27 @@ describe("a machine kept for its agents: machine, list_machines and cwd", () => 
     const before = store.reads;
     tools.list(/** @type {any} */ ({ ...ctx, launch: false }));
     assert.equal(store.reads, before);
+  });
+
+  // (fails before: yes — a coding agent's thread took machine only beside the agent tool, where the loop's takes it
+  // wherever its chat has the thread tool)
+  test("a coding agent's thread takes machine wherever its chat has the thread tool and one is kept, the agent tool or none, the store read once a list", () => {
+    /** @type {any[]} */
+    let rows = [remote("Mac", "full"), remote("Mac", "agent")];
+    const store = { reads: 0, list: () => (store.reads++, rows.map(({ token: _t, ...m }) => m)) };
+    const thread = /** @type {any} */ ({ starts: () => true, on: () => true });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), membersOf: () => null, machines: /** @type {any} */ (store), thread });
+    const ctx = /** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: true, thread: true });
+    const threadOf = (/** @type {any} */ c) => /** @type {any} */ (tools.list(c).find((t) => t.name === "thread"));
+    for (const c of [ctx, { ...ctx, launch: false }]) {
+      const before = store.reads;
+      const t = threadOf(c);
+      assert.equal(store.reads, before + 1, "read once for the list");
+      assert.equal(t.description, THREAD_TOOL_THERE.description);
+      assert.deepEqual(t.inputSchema, THREAD_TOOL_THERE.input_schema);
+    }
+    rows = [remote("Mac", "full")];
+    assert.ok(!("machine" in threadOf(ctx).inputSchema.properties), "the person's device alone: no machine");
   });
 
   // (fails before: yes — a chat whose meta could not be read was read as the person's: machine was offered on it)

@@ -734,6 +734,6 @@ test("every tasks tool has check, its words say it, and the prompt is version 33
   // A coding agent's tool text names check in short (the owner's tool plan of 11-08); its field says one to five.
   assert.match(TOOL_TEXT.coderTasks, /check \(commands Filament runs itself in a copy of the folder once you mark the task done, so done means they passed\)/);
   assert.match(/** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.tasks).items.properties.check.description, /^One to five commands that prove it done; Filament runs them in a copy of the folder/);
-  assert.equal(PROMPT_VERSION, 134);
+  assert.equal(PROMPT_VERSION, 135);
   assert.ok(readFileSync(new URL("../src/core/task-graph.js", import.meta.url), "utf8").includes('"checking"'));
 });
