@@ -5,7 +5,8 @@ description: Filament on a machine with no one at it — a Linux server or cloud
 
 # Filament on a server, a Windows host or a Mac
 
-Pairing, the ways in, the desk and what one machine lets another do: the skill **filament-machines**.
+Pairing, the ways in and devices: the skill **filament-remote-access**. The desk and what one machine lets another
+do: the skill **filament-machines**.
 
 ## In six lines
 
@@ -84,7 +85,7 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
 - Programs on the server need the owner key: a script sends the contents of `owner.key` in the data folder (made anew
   at each start) as the `x-filament-owner` header; the `filament` command line sends it itself.
   `server.loopbackTrust legacy` lets every program and account on the server in, and `filament doctor` warns; with no
-  app running there, `filament settings set server.loopbackTrust token` sets it back. See **filament-machines**.
+  app running there, `filament settings set server.loopbackTrust token` sets it back. See **filament-remote-access**.
 - **Tailscale** (no firewall rule): `filament settings set server.tailscale.serve true` with HTTPS on in the tailnet;
   on Linux, as a user other than root, first `sudo tailscale set --operator=$USER`.
   `server.tailscale.trustOwnLogin true` lets the person's own tailnet logins in unpaired.

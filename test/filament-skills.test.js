@@ -301,3 +301,24 @@ test("filament-coding-agents names every agent Filament knows by its model names
   assert.match(setup, /skill \*\*filament-coding-agents\*\*/, "filament-setup points to it");
   assert.match(setup, /`filament desk \[list\]`, `desk hide\\\|show <machine>`/, "and has room for filament desk");
 });
+
+// (fails before: yes — x112: pairing, the ways in and devices filled filament-machines to its cap; they get a skill of
+// their own, held to the Remote access page's rows and to every form and flag of the commands that pair)
+test("filament-remote-access names each Remote access row but a machine's card and SSH setup, every pairing command's forms and flags, and the skills around it point to it", () => {
+  const body = skillOf("filament-remote-access").body;
+  const flat = body.replace(/\s+/g, " ");
+  const others = new Set(["Machines", "Set up a machine over SSH"]);
+  for (const r of PAGE_ROWS.remote) {
+    if (others.has(r.label)) continue;
+    if (r.path) assert.ok(body.includes(`\`${r.path}\``), `the skill names ${r.path}`);
+    else assert.ok(body.includes(`**${r.label}**`) || body.includes(`**${r.label}…**`), `the skill names the row ${r.label}`);
+  }
+  for (const name of ["pair", "connect", "disconnect", "devices", "open"]) {
+    const usage = String(COMMANDS.find((c) => c.name === name)?.usage);
+    for (const flag of usage.match(/--[a-z-]+/g) || []) assert.match(flat, new RegExp(`\`filament ${name} [^\`]*${flag}\\b`), `the skill says filament ${name} ${flag}`);
+    // Its forms: split where a bar stands outside the brackets.
+    for (const form of usage.split(/ \| (?![^[]*\])/)) assert.ok(flat.includes(`\`filament ${form.replace(/ \[--.*$/, "")}`), `the skill says \`filament ${form}\``);
+  }
+  for (const name of ["filament-machines", "filament-servers", "filament-settings", "filament-setup"])
+    assert.match(skillOf(name).body, /\*\*filament-remote-access\*\*/, `${name} points to it`);
+});

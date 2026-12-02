@@ -3552,11 +3552,11 @@ your message, and a skill that names others has the agent load those too where t
 nothing on, so the agent's instructions stay the same words from turn to turn and what the provider caches holds. A
 model that takes no tools can load none: there a tagged skill is sent whole on your message. A
 Space's **⋯** › **Skills…** opens the page with that place picked, and Settings › Instructions links
-here. Filament ships seventeen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
+here. Filament ships eighteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
 turns it on beneath your defaults, so its switch for all chats says *from Filament*, and turned off at all chats, a
 project or a chat it stays off there. It is the index of the rest: whenever something about Filament is unclear to
 an agent, you ask how a part of Filament works, or something in it needs setting up, the agent reads it and loads the
-skill it names for that part, written from Filament's own code, so it never guesses. The other sixteen are on nowhere
+skill it names for that part, written from Filament's own code, so it never guesses. The other seventeen are on nowhere
 until you turn them on, and the index loads them on demand: **filament-setup** (install, the command line and its
 exit codes, keys, settings by path, the desktop app; a key and a sign-in always yours to type),
 **filament-coding-agents** (Claude Code, Codex, Cursor, Grok Build, Qoder and Antigravity: installing, signing in,
@@ -3570,8 +3570,9 @@ Brief, what it runs on, its result, making and editing one), **filament-flows** 
 and changing a draft, boxes, gates and your reviews, Start beside your chat or In place, the flow's worktree, saved
 flows), **filament-tools** (the shell and its environment, background commands,
 come_back, connectors, plugins, skills, pictures, artifacts, the browser), **filament-spaces** (the board, apps,
-drafts, routines, watchers), **filament-machines** (pairing, the ways in, devices, the desk, Run on and Bring back,
-what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a
+drafts, routines, watchers), **filament-remote-access** (pairing a machine, phone or browser, the ways in, the
+certificate, devices, the owner key), **filament-machines** (the desk, Run on and Bring back, agents, commands and
+models on another machine, what one machine lets another do), **filament-servers** (install, service, update and set up over SSH on Linux, a
 Windows host or a Mac), **filament-proxy** (adding a provider step by step, connecting other tools, model names,
 routes, failover, what happens when a provider is busy or refuses, the console),
 **filament_regression** — how to work on a codebase: read before deciding, a plan with its reasons, a failing test

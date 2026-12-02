@@ -75,7 +75,7 @@ Your shell runs only these without asking, and only with `--json` or `--help` as
 other flag (`--machine`, `--data-dir`), asks the person first. Nothing these print holds a key: a key
 shows as `set`, its masked part only at the person's own terminal, and a header's value never.
 
-Another machine's Filament: `--machine <name>` after `filament connect` (skill **filament-machines**). A server's
+Another machine's Filament: `--machine <name>` after `filament connect` (skill **filament-remote-access**). A server's
 `service` and `update`: skill **filament-servers**.
 
 ## Settings by path

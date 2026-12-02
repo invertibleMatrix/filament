@@ -123,7 +123,9 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Calls without the owner key** | How many calls came without it (a count, nothing to set) |
 | **Reach this machine on my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Certificate**, **Certificate key**, **Windows Firewall** |
 | **Share on my tailnet**, **Trust my own tailnet login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
-| **Machines**, **Add a machine**, **Set up a machine over SSH**, **Browsers and command lines**, **New code** | Skill **filament-machines** |
+| **Machines** | A card for each machine with what each lets the other do: skill **filament-machines** |
+| **Add a machine**, **Browsers and command lines**, **New code** | Pairing and devices: skill **filament-remote-access** |
+| **Set up a machine over SSH** | Skill **filament-servers** |
 | **Machines** › a machine's **Left bar** | `ui.desk.hidden`: the machines whose chats this computer's left bar leaves out (all listed by default); `filament desk` |
 | Agent loop › **Roots** | `agentLoop.roots`: the folders it may work in |
 | **Reader model** | `agentLoop.readerModel`: who reads for `delegate_read` |

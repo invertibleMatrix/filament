@@ -1,18 +1,21 @@
 ---
 name: filament-machines
-description: Filament across the person's machines — pairing a machine, phone or browser, the ways in (network, Tailscale, SSH), devices and their expiry, the owner key, the desk (one chat list, chats in place, Needs you, Ctrl+K), Run on and Bring back, agents, commands and models on another machine, and what each machine lets the others do. Load it when the person asks to reach Filament from elsewhere, pair or connect, run a chat or an agent on another machine, or why a machine does not answer.
+description: Filament across the person's paired machines — the desk (one chat list, chats in place, Needs you, Ctrl+K), Run on and Bring back, agents, commands and models on another machine, what each machine lets the others do, and versions. Load it when the person asks to run a chat or an agent on another machine, see or answer another machine's chats, set what a machine may do here, or why a machine does not answer.
 ---
 
 # Filament across your machines
 
-A server, a cloud VM, a Windows host or a Mac with no one at it: set up, kept running and updated in the skill
-**filament-servers**. One check run on every machine at once: the skill **run-everywhere**.
+Pairing a machine, phone or browser, the ways in (network, Tailscale, an SSH tunnel), devices and the owner key: the
+skill **filament-remote-access**. A server, a cloud VM, a Windows host or a Mac with no one at it: set up, kept
+running and updated in the skill **filament-servers**. One check run on every machine at once: the skill
+**run-everywhere**.
 
 ## In seven lines
 
 1. One Filament per computer holds that computer's projects, keys, sign-ins and chats. Another machine's app, browser
    or command line only shows and drives it: a chat, its agents and its terminal stay where that Filament runs.
-2. Pairing makes a **device**: a code good for 5 minutes and one claim, made on the machine being reached.
+2. Pairing makes a **device**: a code good for 5 minutes and one claim, made on the machine being reached (skill
+   **filament-remote-access**).
 3. Grants are the person's: what another machine's agents may do here is switched on by their press. While the desktop
    app runs, Filament refuses pairing codes, grants and loosened settings from a shell (they need the app's own press).
    Say where the switch is; never try to work around the refusal.
@@ -32,68 +35,6 @@ A server, a cloud VM, a Windows host or a Mac with no one at it: set up, kept ru
   device** (another machine's agents, never paired by a code), and a browser on this computer paired by
   `filament open`.
 - **Grant pills**: the switches on a machine's card that say what one machine may do on the other.
-
-## Pairing
-
-- **On the machine being reached**: Settings › Remote access › **Pair with a code**, **Full** or **View-only**, then
-  **Make a code**. Or `filament pair [--view]`, run on that machine (never with `--machine`). While the Filament app
-  runs, `filament pair` is refused: the code is made in the app.
-- The code reads `XXXX-XXXX`. Five wrong guesses from one address, or 20 from anywhere, within 5 minutes lock pairing
-  for 5 minutes. **Codes open** lists codes made elsewhere, with **Close it**.
-- Each way in gets its own link with a QR code: the tailnet one (`https://<machine>.<tailnet>.ts.net/ui/pair.html#code=…`,
-  no warning on a phone) and the network one (`https://<ip>:20343/ui/pair.html#code=…&fp=…`, a certificate warning
-  first: compare its SHA-256 fingerprint with the one shown).
-- **On the other side**: open the link in a browser; or `filament connect <link>`, or
-  `filament connect <address> <code> [--fingerprint <SHA-256>] [--name <this device>]`; or in the desktop app,
-  Settings › Remote access › **Add a machine…** (paste the link, or the address and code, **Continue**, **Pair**). A
-  machine reached only over SSH is added as `ssh://host`, with no code.
-- `filament connect` keeps the token in `remotes.json` of this machine's data folder, never says it, and trusts only
-  the certificate the link names. An address with no scheme is https, except a loopback one (an SSH tunnel), which is
-  http. Plain http from another machine never carries a code or a token.
-- **This computer's own browser**: `filament open [console] [--no-open]` pairs it at `filament-<12 hex>.localhost`.
-  Safari cannot open that name: use Chrome, Firefox, Edge or the app. While the app runs, the tray's **Open in
-  browser** does it.
-
-## Ways in
-
-Filament listens on this computer alone at first (`127.0.0.1` and `[::1]`, port 20300). Model endpoints, MCP and hooks
-stay there whatever is switched on.
-
-| Way | Switch (Settings › Remote access) and setting path | What it needs |
-| --- | --- | --- |
-| Local network | **Reach this machine on my network** · `server.lan.enabled` (port `server.lan.port`, 20343) | Windows: the **Windows Firewall** row's **Allow** (an administrator prompt; a Public network made Private first). Mac: Allow at macOS's prompt. Linux: open the TCP port (ufw, firewalld). |
-| Tailscale | **Share on my tailnet** · `server.tailscale.serve`; **Trust my own tailnet login** · `server.tailscale.trustOwnLogin` | Tailscale installed and signed in, MagicDNS and HTTPS on in the tailnet's DNS page; on Linux maybe `sudo tailscale set --operator=$USER`. Trusted login lets the person's own tailnet login in unpaired; others still pair. |
-| SSH tunnel | nothing to switch | `ssh -L 20300:127.0.0.1:20300 you@machine`, then `http://127.0.0.1:20300` (pair with `filament open --no-open` there). Every program on the client can use the tunnel's port. |
-
-- The network certificate is self-signed, lasts 825 days and renews itself with the same key, so paired devices carry
-  on. **Certificate key › New key…** makes everyone paired over the network pair again.
-- The desk tries this computer, then the home network, then the tailnet, then an SSH tunnel, then an internet address,
-  and moves back to a better way after 30 s idle.
-- `filament settings get server.lan.enabled` reads a switch; `filament status --json` says `network` and `tailnet`.
-  Setting one from a shell is refused while the app runs: tell the person the switch's place.
-- A new machine with nothing installed: Settings › Remote access › **Set up over SSH…** (skill **filament-servers**).
-
-## Devices
-
-- Settings › Remote access lists **Machines** (a card each) and **Browsers and command lines**; each device line says
-  its kind, scope, when and where last seen, and its expiry.
-- `filament devices [list | revoke <device> | rename <device> <name>]` (by name or id; `--json` gives `expiresAt`).
-- A person's device expires after **90 days unused**; each use resets it. An agents' device never expires.
-- **Revoke** stops its token at once and closes its terminal and live view; on a machine's card it also signs out that
-  machine's app and agents. **This device › Sign out** signs a browser out; `filament disconnect <machine>` signs this
-  command line's own device out of a machine and forgets it (an agents' device goes by **Revoke** on that machine, or
-  **Forget** while it does not answer); `filament machines [--json]` lists those it is connected to and the agents'
-  devices the desktop app keeps.
-
-## The owner key, and Programs on this computer
-
-- Each start writes `owner.key` into the data folder (this account alone reads it) and removes it on stop. The
-  `filament` command line, the desktop app and Filament's own calls send it; app windows carry a session instead.
-- **Programs on this computer** (`server.loopbackTrust`): **Owner key** (`token`, the default) lets in only callers
-  that hold the key; **Any program** (`legacy`) lets every program and account on this computer in. **Calls without
-  the owner key** names the programs that called without it, and `filament doctor` warns on `legacy`. Only this
-  computer changes it, and while the app runs only its window.
-- Without the key a program gets 403 from the admin API, and the harness sends a browser to the pairing page.
 
 ## The desk
 
@@ -219,12 +160,8 @@ older machine opens its whole page instead of a chat alone.
 
 ## Common problems
 
-- **A certificate warning**: compare the SHA-256 fingerprint with Settings › Remote access › **Certificate** there; a
-  different one means something else answered.
-- **The network way fails on Windows**: the network is Public: make it Private, then **Allow**.
-- **Signed out after a while**: 90 days unused; pair again.
-- **Locked out of pairing**: five minutes after the wrong codes.
-- **A changed host key over SSH**: check it, then `ssh-keygen -R <host>`.
+- **A machine does not answer, a certificate warning, signed out, locked out of pairing**: the ways in, the certificate
+  and devices are in the skill **filament-remote-access**.
 - **"lets no chat of yours run there"**: Run on (or Agents) is off on that machine's card for this computer.
 - **A sub-agent or command finds no clone there**: give `cwd`, or let it work in its own copy; never clone unasked.
 - **An unpushed commit there**: push it, or hand `changes: "uncommitted"`.
@@ -234,14 +171,12 @@ older machine opens its whole page instead of a chat alone.
 
 | Command | Reads only? |
 | --- | --- |
-| `filament machines [--json]`, `filament devices [list] [--json]`, `filament status --machine <name>` | yes |
-| `filament pair [--view]` (on the machine reached; refused while its app runs) | no |
-| `filament connect <link>` · `filament connect <address> <code> [--fingerprint <SHA-256>] [--name <this device>]` | no |
-| `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
-| `filament open [console] [--no-open]` (pairs this computer's browser) | no |
+| `filament machines [--json]`, `filament desk [list]`, `filament status --machine <name>` | yes |
+| `filament desk hide\|show <machine>` (its chats in this computer's left bar) | no |
+| `filament pair`, `connect`, `disconnect`, `devices` and `open` (pairing and devices; skill **filament-remote-access**) | as there |
 | `filament threads start <chat> --brief <words> --on-machine <name> [--copy]` (a thread there; skill **filament-threads**) | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
 
 Reads only is not runs unasked: of these, your shell runs only `filament status` unasked, and only with `--json` or
-`--help` as flags. `machines`, `devices` and `--machine` ask the person first, as every command outside that list does
+`--help` as flags. `machines`, `desk` and `--machine` ask the person first, as every command outside that list does
 (skill **filament-setup**).
