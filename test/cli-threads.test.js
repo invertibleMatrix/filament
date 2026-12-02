@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
+import { runThreads } from "../src/cli/thread-tools.js";
 import { anthropicReply, startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -238,4 +239,10 @@ describe("filament threads, against a running Filament", () => {
     const bare = await run(["threads", "back"]);
     assert.equal(bare.code, EXIT.usage, bare.text);
   });
+});
+
+// (fails before: yes — rt5's second read: a bring back waited for past its time exited 1, not the 5 a script tries again on)
+test("filament threads back that waits past its time says so, as busy", async () => {
+  const client = { post: async () => Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError")) };
+  await assert.rejects(runThreads(client, { words: ["back", "st1"] }), (/** @type {any} */ e) => e.code === EXIT.busy && /^Thread st1's work is still coming back after 65 minutes, or waits behind a bring back under way: try again later\.$/.test(e.message));
 });

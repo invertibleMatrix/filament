@@ -1643,7 +1643,7 @@ export class Archive {
         muted: srcMeta.muted,
         agentDevice: theirs ? srcMeta.agentDevice : undefined,
         agentFrom: theirs && typeof srcMeta.agentFrom === "string" ? srcMeta.agentFrom : undefined,
-        agentLead: theirs && srcMeta.agentLead?.keeps && typeof srcMeta.agentLead.keeps === "object" ? { keeps: srcMeta.agentLead.keeps } : undefined,
+        leadKeeps: theirs && srcMeta.leadKeeps && typeof srcMeta.leadKeeps === "object" ? srcMeta.leadKeeps : undefined,
         noIndex: srcMeta.noIndex,
         noLearn: srcMeta.noLearn,
         namedApart: srcMeta.namedApart || firstApart || undefined,

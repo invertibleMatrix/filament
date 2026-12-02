@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { createNow } from "../src/ui/harness/now-list.js";
-import { nowKey, nowRows, stayRow, withThreads } from "../src/ui/harness/lib/now.js";
+import { nowKey, nowRows, stayRow, thereFact, withThreads } from "../src/ui/harness/lib/now.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -311,6 +311,8 @@ test("a thread on another machine stands as its state there says: at work, its l
   assert.deepEqual(lines(asks.needs[0]), [["h", "needs", "asks you on Mac", "asks"], ["r", "works", "working on Mac", ""]]);
   assert.deepEqual(groups({ h: "away" }), { needs: [], works: [], done: [] }, "its machine away: nothing says it moves now");
   assert.equal(stayRow("h", 0, { runs: [], chats: (c) => (c === "h" ? { ...facts(c), there: { ...mac, state: "away" } } : facts(c)) }).fact, "Mac does not answer now");
+  // (fails before: yes — rt5's second read: a thread archived there read "finished on Mac")
+  assert.deepEqual(["ended", "archived"].map((s) => thereFact({ ...mac, state: s })), ["out of reach on Mac", "archived on Mac"]);
 });
 
 // (fails before: yes — a row's signature held no thread's step nor its byline, so a thread moved a step out or in drew

@@ -110,11 +110,13 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 - **Archived here, archived there**: archiving the stand-in (alone, or with its lead's Archive all) archives its chat
   there, its running turn stopped; brought back here, it comes back there and is followed again, held letters going.
   Deleting the stand-in archives its chat there, which that machine keeps; its branch here stays. **Detach from its
-  lead** ends letters both ways and archives its chat there. While that machine does not answer, each waits and goes
-  as it answers, after a restart too.
+  lead** ends letters both ways and archives its chat there, as deleting the lead does for each of its threads on
+  another machine. While that machine does not answer, each waits and goes as it answers, after a restart too; one it
+  never will (it says its chat there is gone, or this machine was revoked or forgotten) is dropped and logged.
 - **On its own machine** it reads *Thread of <lead> on <machine>*: its row, its header's chip, its brief and its
-  letters name its lead there, never as a chat of that machine's; in the desktop app the lead's name opens it here.
-  A rule this chat keeps it to reads *Kept by its lead on <machine>* there, with no Forget.
+  letters name its lead there, never as a chat of that machine's; in the desktop app the person's press on the lead's
+  name opens it here. A rule this chat keeps it to reads *Kept by its lead on <machine>* there, with no Forget; a chat
+  holding a rule pattern past 1,000 characters starts no thread on another machine, saying so.
 
 ## Letters with the lead
 
@@ -152,11 +154,13 @@ that lets this machine's **Agents** in (skill **filament-machines**):
   it keeps its folder and branch.
 - **A thread on another machine** shows under its lead as any thread. Its Threads pane card says *On <machine>* (and
   why where it does not answer or is out of reach), its state there (Needs you, Working, Done, Away, Out of reach,
-  Archived), its branch here, **Bring back** where it rests with a branch (what came, or why not, on the card), and
-  **Open on <machine>** (the desktop app's); its questions are answered there. Its row in the left bar says *On
-  <machine>*; in Now, at work there it stands under Working with its lead, and asking there its chat on that machine
-  stays in Needs you with its answer cards. Its own page here takes no words: its bar says where it runs, with Open on
-  and Bring back.
+  Archived), its branch here, **Bring back** where it rests with a branch (what came, or why not, on the card until its
+  next turn there), **Open on <machine>** (the desktop app's, from any machine's page in it), and **Archive** where it
+  rests, is out of reach or is archived there with nothing come onto its branch, never while its machine is away; its
+  questions are answered there. Its row in the left bar says *On <machine>*, a wide bar's second line its branch and
+  its state there; in Now, at work there it stands under Working with its lead, and asking there its chat on that
+  machine stays in Needs you with its answer cards. Its own page here takes no words and Ctrl+K offers it no settings:
+  its bar says where it runs, with Open on and Bring back.
 
 ## From a terminal
 
@@ -180,6 +184,7 @@ a thread started so once, as Filament's word with its next turn (at its next ste
 runs and how to write it.
 `threads back` waits for that machine, an hour at most, and says what came onto the branch (conflict markers, files
 kept off it) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no
-branch here or its machine refuses until its next turn ends, 5 where it was cut short (asked again later).
+branch here or its machine refuses until its next turn ends, 5 where it was cut short (asked again later), still comes
+back past its wait or waits behind a bring back under way.
 Your shell runs `threads <chat>` without asking; `threads letters`, `threads back` and a start are judged as any
 command it runs. A letter is written by a chat's agent, with its envelope tool.

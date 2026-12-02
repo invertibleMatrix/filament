@@ -120,6 +120,8 @@ export async function runThreads(client, r) {
       if (b?.noThread) throw new CliError(`Chat ${chat} is no thread on another machine: what it changes is in its own folder here. filament threads <lead> marks one "on <machine>".`, EXIT.usage, b);
       if (b?.again === false) throw new CliError(`Thread ${chat}'s work did not come back: ${b.error}.`, EXIT.failed, b);
       if (b?.again === true) throw new CliError(`Thread ${chat}'s work did not come back now: ${b.error}. It is asked for again as its next turn there ends, or try again later.`, EXIT.busy, b);
+      // Waited past BACK_WAIT_MS, behind a bring back already under way: it goes on here all the same (rt5's second read).
+      if (e?.name === "TimeoutError") throw new CliError(`Thread ${chat}'s work is still coming back after ${Math.round(BACK_WAIT_MS / 60_000)} minutes, or waits behind a bring back under way: try again later.`, EXIT.busy);
       throw e;
     }
   }

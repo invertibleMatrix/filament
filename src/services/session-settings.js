@@ -1223,6 +1223,11 @@ export function spaceLayerOf(archive, projectId) {
 export const LEAD_KEEPS = Object.freeze(["loop.rules", "privacy.bashDeny", "loop.secondLook", "loop.tools", "privacy.learn", "privacy.index"]);
 /** The most rules, and commands refused, a lead keeps its thread to. */
 export const LEAD_KEEPS_MAX = 500;
+/**
+ * The longest pattern of a rule, or command refused, a lead keeps its thread to, in characters: the thread's machine
+ * keeps them on the chat and judges every call by them (rt5's second read).
+ */
+export const LEAD_PATTERN_MAX = 1000;
 
 /**
  * Why `keeps` is not what a thread's lead on another machine may keep it to (`LEAD_KEEPS`), in words; null where it is:
@@ -1237,6 +1242,8 @@ export function keepsProblem(keeps) {
     const wrong = valueProblems(path, v)[0];
     if (wrong) return `keeps: ${wrong}`;
     if ((path === "loop.rules" || path === "privacy.bashDeny") && v.length > LEAD_KEEPS_MAX) return `keeps: "${path}" holds ${LEAD_KEEPS_MAX} at most; this holds ${v.length}`;
+    const long = path === "loop.rules" || path === "privacy.bashDeny" ? v.findIndex((/** @type {any} */ x) => String(path === "loop.rules" ? x.pattern : x).length > LEAD_PATTERN_MAX) : -1;
+    if (long >= 0) return `keeps: "${path}[${long}]" is a pattern of ${LEAD_PATTERN_MAX} characters at most`;
     const allows = path === "loop.rules" ? v.findIndex((/** @type {any} */ r) => r.verdict === "allow") : -1;
     if (allows >= 0) return `keeps: "loop.rules[${allows}]" allows: an allow rule widens what a chat may do, and stays on its lead's machine`;
     const on = path === "loop.tools" ? Object.entries(v).find(([, x]) => x !== false) : null;
@@ -1254,7 +1261,7 @@ export function keepsProblem(keeps) {
  * effective settings: its rules that refuse, ask or ask with a second look, the commands it never runs, its second look
  * where on, its tools switched off, and memory's learn and index where off. What would widen it stays here, counted
  * for the start's answer (`stays`): its allow rules and the folders added to it. `over`: why it cannot be kept, in
- * words, where it holds more rules or refused commands than LEAD_KEEPS_MAX; null else.
+ * words, where it holds more rules or refused commands than LEAD_KEEPS_MAX, or a pattern past LEAD_PATTERN_MAX; null else.
  * @param {any} effective
  * @returns {{ keeps: Record<string, any> | null, stays: { allows: number, folders: number }, over: string | null }}
  */
@@ -1268,6 +1275,8 @@ export function threadKeepsOf(effective) {
   const stays = { allows: rules.length - narrow.length, folders: Array.isArray(loop.addedFolders) ? loop.addedFolders.length : 0 };
   const many = narrow.length > LEAD_KEEPS_MAX ? `${narrow.length} rules` : deny.length > LEAD_KEEPS_MAX ? `${deny.length} commands it never runs` : "";
   if (many) return { keeps: null, stays, over: `this chat holds ${many}, and a thread on another machine is kept to ${LEAD_KEEPS_MAX} at most` };
+  const long = [...narrow.map((/** @type {any} */ r) => String(r.pattern)), ...deny].find((p) => p.length > LEAD_PATTERN_MAX);
+  if (long) return { keeps: null, stays, over: `this chat holds a pattern of ${long.length} characters, and a thread on another machine is kept to patterns of ${LEAD_PATTERN_MAX} at most` };
   const keeps = {
     ...(narrow.length || off.length || loop.secondLook === true ? { loop: { ...(narrow.length ? { rules: narrow } : {}), ...(loop.secondLook === true ? { secondLook: true } : {}), ...(off.length ? { tools: Object.fromEntries(off.map((t) => [t, false])) } : {}) } } : {}),
     ...(deny.length || privacy.learn === false || privacy.index === false ? { privacy: { ...(deny.length ? { bashDeny: deny } : {}), ...(privacy.learn === false ? { learn: false } : {}), ...(privacy.index === false ? { index: false } : {}) } } : {}),
@@ -1489,7 +1498,7 @@ export function resolveChainSettings(archive, cfg, chainId) {
 }
 
 /**
- * What the chat on another machine whose agent started this one as its thread keeps it to (`agentLead.keeps`,
+ * What the chat on another machine whose agent started this one as its thread keeps it to (`leadKeeps`,
  * http/admin/sessions.js), flat: kept on another machine's agents' chat alone, so null for any other. A meta that
  * cannot be read keeps nothing here: that chat is taken for another machine's agents' all the same, and fenced
  * (`archive.fenced`, server.js `agentDeviceOf`).
@@ -1498,8 +1507,8 @@ export function resolveChainSettings(archive, cfg, chainId) {
  */
 function leadKeepsOf(archive, chainId) {
   try {
-    const m = archive.metaOf?.(chainId, ["agentDevice", "agentLead"]);
-    const keeps = typeof m?.agentDevice === "string" ? m?.agentLead?.keeps : null;
+    const m = archive.metaOf?.(chainId, ["agentDevice", "leadKeeps"]);
+    const keeps = typeof m?.agentDevice === "string" ? m?.leadKeeps : null;
     return keeps && typeof keeps === "object" && !Array.isArray(keeps) ? flatten(keeps) : null;
   } catch {
     return null;

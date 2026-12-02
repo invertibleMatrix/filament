@@ -67,11 +67,12 @@ export const pageLabelOf = (pageHost) => {
 
 /**
  * A name as kept: control characters and runs of spaces gone, and the invisible format characters — bidi controls that
- * turn the words around them, zero-width marks — taken out, cut to NAME_MAX. Its brackets are parentheses: another
- * machine's name is said inside Filament's notices, where one would open or close a notice (the swarm's review of 11-10).
- * @param {unknown} s
+ * turn the words around them, zero-width marks — taken out, cut to `max` (NAME_MAX). Its brackets are parentheses:
+ * another machine's name is said inside Filament's notices, where one would open or close a notice (the swarm's review
+ * of 11-10), as is the title of a thread's lead there (http/admin/sessions.js `agentLead`).
+ * @param {unknown} s @param {number} [max]
  */
-export const cleanName = (s) =>
+export const cleanName = (s, max = NAME_MAX) =>
   String(s ?? "")
     .replace(/\p{Cf}/gu, "")
     .replace(/\p{Cc}/gu, " ")
@@ -79,7 +80,7 @@ export const cleanName = (s) =>
     .replace(/[\]］]/g, ")")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, NAME_MAX)
+    .slice(0, max)
     .trim();
 
 /**

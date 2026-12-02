@@ -21,10 +21,11 @@ import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
 import { createRemoteAgents, SEND_COPY } from "../src/app/agent/remote-agents.js";
+import { CliError } from "../src/services/machines/client.js";
 import { createRemoteThreads, standInOf } from "../src/app/remote-threads.js";
 import { OUTBOX_MOST, createLetters } from "../src/app/letters.js";
 import { briefBlock } from "../src/core/threads.js";
-import { LEAD_KEEPS_MAX, keepsProblem, threadKeepsOf } from "../src/services/session-settings.js";
+import { LEAD_KEEPS_MAX, LEAD_PATTERN_MAX, keepsProblem, threadKeepsOf } from "../src/services/session-settings.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
 
@@ -97,6 +98,8 @@ test("what a chat keeps its thread on another machine to: its rules that refuse 
   assert.deepEqual(threadKeepsOf({}), { keeps: null, stays: { allows: 0, folders: 0 }, over: null });
   const many = Array.from({ length: LEAD_KEEPS_MAX + 1 }, (_, i) => ({ tool: "bash", pattern: `x${i} *`, verdict: "deny" }));
   assert.equal(threadKeepsOf({ loop: { rules: many } }).over, `this chat holds ${LEAD_KEEPS_MAX + 1} rules, and a thread on another machine is kept to ${LEAD_KEEPS_MAX} at most`);
+  // (fails before: yes — rt5's second read) A pattern too long for the thread's machine to keep: said here, not dropped.
+  assert.equal(threadKeepsOf({ privacy: { bashDeny: ["z".repeat(LEAD_PATTERN_MAX + 1)] } }).over, `this chat holds a pattern of ${LEAD_PATTERN_MAX + 1} characters, and a thread on another machine is kept to patterns of ${LEAD_PATTERN_MAX} at most`);
 });
 
 // (fails before: yes — rt2a: no machine was asked whether it takes threads)
@@ -108,6 +111,31 @@ test("a machine whose Filament takes no thread yet is refused in words, before a
   const remote = createRemoteAgents({ machines: /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => client }) });
   await assert.rejects(remote.threadAt("Box"), /^Error: Box takes no thread yet: update Filament on Box$/);
   assert.deepEqual(asked, []);
+});
+
+// (fails before: yes — rt5's second read: any refusal but a few ended the thread for good, so a machine whose chats were
+// unread a while ended every thread on it, and nothing brought them back)
+test("a thread's machine refusing a call ends the thread only where it says the chat is none of this Filament's there", async () => {
+  /** @type {any} */
+  let answer = null;
+  const client = { state: { takes: ["threads"] }, get: async () => Promise.reject(answer), post: async () => Promise.reject(answer) };
+  const m = { machine: { id: "m1" }, name: "Box", device: { scope: "agent" } };
+  const remote = createRemoteAgents({ machines: /** @type {any} */ ({ list: () => [m], find: () => m, clientOf: async () => client }) });
+  for (const [status, body, gone] of /** @type {const} */ ([
+    [404, { error: "no such session", gone: true }, true],
+    [403, { error: "this device was revoked as its read of the thread's letters waited", gone: true }, true],
+    [404, { error: "no such session" }, false],
+    [409, { error: "this chat is no thread of a chat on another machine" }, false],
+    [503, { error: "this Filament cannot read its chats now: ask again in a while" }, false],
+    [400, { error: "a JSON object is required" }, false],
+    [403, { error: "Agents is off", grant: "agents" }, false],
+  ])) {
+    answer = Object.assign(new CliError(body.error, 1, body), { status });
+    const read = await remote.threadMail("Box", "c1", { after: 0, wait: 0 }).then(() => null, (/** @type {any} */ e) => e);
+    assert.equal(read?.gone, gone, `${status} ${JSON.stringify(body)}: the read`);
+    const archived = await remote.threadArchive("Box", "c1", true);
+    assert.equal(archived.ok === false && archived.gone, gone, `${status} ${JSON.stringify(body)}: the archive`);
+  }
 });
 
 /**
@@ -231,10 +259,11 @@ function machineSide(o = {}) {
     },
     archive: () => archive,
     letters: {
-      send: (from, input) => (letters.push({ from, input }), { ok: true, text: "sent" }),
+      notice: (from, input) => (letters.push({ from, input }), { ok: true, text: "sent" }),
       fromThread: (standIn, l) => {
         took.push({ standIn, ...l });
         const d = delivered.shift();
+        if (d instanceof Error) throw d;
         return d === undefined ? { at: "sealed" } : d;
       },
       threadOut: (id) => ({ out: [...queueOf(id).out], heard: queueOf(id).heard }),
@@ -374,6 +403,19 @@ test("a brief that machine refuses at once takes the start back, its chat there 
   await assert.rejects(lost.runner.start(startOf({ folder: "/w" })), /no archive/);
   assert.deepEqual(lost.calls.at(-1), ["archive", "m1", "c9", true]);
   assert.ok(!lost.calls.some((c) => c[0] === "brief"), "no brief for a thread with no stand-in");
+});
+
+// (fails before: yes — rt5's second read: one throw here stopped the follower until Filament started again)
+test("a thread's follower that meets an error here reads again a while on, from its cursor, and goes on following", async () => {
+  const letter = (/** @type {number} */ n) => ({ n, id: `lt_0000000${n}`, subject: `Letter ${n}`, text: `words ${n}`, reply: false, at: 1 });
+  const said = [{ letters: [letter(1)], next: 2, state: stateSaid("b") }, { letters: [letter(1)], next: 2, state: stateSaid("b") }, Object.assign(new Error("Box no longer knows this device"), { gone: true })];
+  const m = machineSide({ mail: (_, k) => said[k], delivered: [new Error("the archive is busy")] });
+  const t = await m.runner.start(startOf({ folder: "/w" }));
+  await until(() => m.meta.get(t.id)?.remoteThread?.ended, "ended");
+  assert.deepEqual(m.took.map((l) => l.id), ["lt_00000001", "lt_00000001"], "the letter delivery threw on: read again, and delivered");
+  assert.deepEqual(m.reads.map((r) => r.after), [0, 0, 1], "its cursor went past no letter undelivered");
+  assert.deepEqual(m.pauses, [1000], "a while on");
+  assert.equal(m.meta.get(t.id).remoteThread.cursor, 1);
 });
 
 // (fails before: yes — the remote threads plan's rt2b: nothing read a thread's letters or its state from its machine)
@@ -569,6 +611,19 @@ test("a thread's letter from its machine reaches its lead as its stand-in's: tha
   assert.deepEqual(letters.fromThread("st1", { id: "lt_b0000004", subject: "Nobody", text: "nobody", reply: false, machine: "Box" }), { at: null });
   assert.equal(got.length, 3);
   assert.ok(meta.get("st1").threadMail.got.includes("lt_b0000004"));
+});
+
+// (fails before: yes — rt5's second read: Filament's own notices from a stand-in counted among its letters, so a long
+// run's 21st, "out of reach for good" among them, was refused)
+test("Filament's notice from a thread to its lead goes past the letters a chat sends alone, and counts as none of them; to any other chat it goes not", () => {
+  const { letters, meta, got } = lettersRig();
+  meta.set("st1", { ...meta.get("st1"), letters: { tagged: [], wrote: [], alone: 20, threads: 0, guides: 0, asks: {} } });
+  const said = letters.notice("st1", { to: "s1", subject: "Hello: out of reach", text: "The thread is out of reach." });
+  assert.equal(said.ok, true, said.text);
+  assert.equal(got.at(-1).to, "s1");
+  assert.match(got.at(-1).text, /^The thread is out of reach\.\n\n\[Filament: letter lt_a0000001, from the chat "Hello" \(st1\)\. It asks for no reply\.\]$/);
+  assert.equal(meta.get("st1").letters.alone, 20, "counted as none");
+  assert.deepEqual(letters.notice("st1", { to: "o1", subject: "x", text: "y" }).ok, false, "a chat that is not its lead");
 });
 
 // (fails before: yes — the remote threads plan's rt2c: a letter to a stand-in went to the stand-in here, which runs no turn)
@@ -1243,6 +1298,17 @@ describe("a thread on another machine, from the machine of the chat that starts 
     await until(() => !!there.metaOf(lonerThere, ["archived"])?.archived, "its chat there archived", { timeoutMs: 20_000 });
     assert.equal(archiveHere().metaOf(loner, ["remoteThread"])?.remoteThread?.ended?.why, "it was detached from its lead here");
     assert.deepEqual(threadsOf(lead), [], "no thread of its lead's now");
+    // (fails before: yes — rt5's second read: a lead deleted left its thread there followed for ever, its letters read
+    // and dropped, its chat there running) Its lead deleted: the thread stays here, detached, and its chat there archived.
+    const gone = await chat(widgets, "m-1");
+    next = { title: "Orphan", brief: "Say hello.", machine: "Workstation" };
+    const orphan = String(/^HEARD: Started the thread "Orphan" \(([\w-]+)\)/.exec(textOf(await turn(gone, "CALL THREAD")))?.[1]);
+    const orphanThere = String(archiveHere().metaOf(orphan, ["remoteThread"])?.remoteThread?.chat);
+    await firstThere(orphanThere);
+    await call(`/api/memory/sessions/${encodeURIComponent(gone)}/delete`, {});
+    await until(() => !!there.metaOf(orphanThere, ["archived"])?.archived, "its chat there archived", { timeoutMs: 20_000 });
+    assert.equal(archiveHere().metaOf(orphan, ["remoteThread"])?.remoteThread?.ended?.why, "its lead here was deleted");
+    assert.equal(/** @type {any} */ (two.here.app).remoteThreads.held(orphan), "unfollowed", "followed no more");
   });
 
   /** The thread the test below follows, and its lead: the device is revoked under it last. */

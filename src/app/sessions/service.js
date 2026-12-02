@@ -90,7 +90,7 @@ import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.
 import { createStretches, goesOn } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
-import { THREAD_LINK, briefFrom, isThreadBrief } from "../../core/threads.js";
+import { THREAD_LINK, briefFrom, isThreadBrief, leadKeyOf } from "../../core/threads.js";
 import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/watchers.js";
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
@@ -249,16 +249,17 @@ function briefSaidIn(t) {
 /**
  * The chat on another machine whose agent started this one as its thread (`agentLead`, http/admin/sessions.js): its id
  * there, its title, the name of the machine whose agents they are (`agentFrom`), and that machine's Filament's id where
- * it said it (`machineId`, "" where not), by which an app that keeps it opens that chat. Kept on another machine's
- * agents' chat alone, so null for any other chat, and where its meta cannot be read.
+ * it said it (`machineId`, "" where not), by which an app that keeps it opens that chat; `key`: how the letters kept
+ * with it name it (core/threads.js `leadKeyOf`). Kept on another machine's agents' chat alone, so null for any other
+ * chat, and where its meta cannot be read.
  * @param {any} a  memory's archive @param {string} chainId
- * @returns {{ chat: string, title: string, machine: string, machineId: string } | null}
+ * @returns {{ chat: string, title: string, machine: string, machineId: string, key: string } | null}
  */
 function agentLeadOf(a, chainId) {
   try {
     const m = a.metaOf(chainId, ["agentDevice", "agentLead", "agentFrom"]);
     if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string") return null;
-    return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" ? m.agentFrom : "", machineId: typeof m.agentLead.machine === "string" ? m.agentLead.machine : "" };
+    return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" ? m.agentFrom : "", machineId: typeof m.agentLead.machine === "string" ? m.agentLead.machine : "", key: leadKeyOf(m.agentLead.chat, m.agentDevice) };
   } catch {
     return null;
   }
@@ -2369,9 +2370,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // their chat's (archive.js `fenced`). What their chat's lead on their machine keeps it to holds on it too
     // (session-settings.js `keptTo`): never that lead's thread itself, which takes no brief nor letters of it.
     const madeFrom = beside || parentId || thread || source;
-    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom", "agentLead"]) : null;
+    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom", "leadKeeps"]) : null;
     const device = theirs?.agentDevice;
-    const keeps = typeof device === "string" && theirs?.agentLead?.keeps && typeof theirs.agentLead.keeps === "object" ? { agentLead: { keeps: theirs.agentLead.keeps } } : {};
+    const keeps = typeof device === "string" && theirs?.leadKeeps && typeof theirs.leadKeeps === "object" ? { leadKeeps: theirs.leadKeeps } : {};
     // Made from the person's chat in the copy Run on placed for it: that copy is a folder it may work in too.
     const fromCopy = madeFrom && !agents && typeof device !== "string" && !ownCopy ? copyLease?.own?.(String(madeFrom)) || "" : "";
     const draft = draftOf({ cwd, model, settings, preset, theirs: agents || typeof device === "string", ownCopy: ownCopy || fromCopy });
@@ -5118,14 +5119,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!kept.length) return [];
     const otherOf = (/** @type {{ from: string, to: string }} */ l) => (l.to === chainId ? l.from : l.to);
     const there = agentLeadOf(a, chainId);
-    const others = [...new Set(kept.map(otherOf))].filter((id) => id !== there?.chat);
+    const others = [...new Set(kept.map(otherOf))].filter((id) => id !== there?.key);
     const names = new Map(others.length ? a.listChains({ ids: others, archived: "all", limit: others.length }).map((/** @type {any} */ c) => [String(c.id), String(c.title || c.preview || "")]) : []);
     const lead = a.threadsOf?.(chainId)?.from ?? null;
     return kept.map((/** @type {any} */ l) => {
       const other = otherOf(l);
       return {
         type: "letter", id: l.id, at: l.at, afterTurn: turnBegunBy(all, l.at), way: l.to === chainId ? "in" : "out",
-        with: there && other === there.chat ? { id: other, title: there.title, lead: true, ...leadThere(there) } : { id: other, title: names.get(other) ?? "", lead: other === lead },
+        with: there && other === there.key ? { id: there.chat, title: there.title, lead: true, ...leadThere(there) } : { id: other, title: names.get(other) ?? "", lead: other === lead },
         subject: l.subject, text: l.text, chars: l.chars, words: l.words,
       };
     });

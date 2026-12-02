@@ -143,15 +143,25 @@ export function asItRuns(command, name, at) {
 
 /**
  * A glob over one line: `*` any run of characters (spaces included), `?` one character, everything else literal;
- * case-insensitive (Windows paths and shells do not care, and a rule should not hinge on it).
+ * case-insensitive (Windows paths and shells do not care, and a rule should not hinge on it). It matches in time
+ * linear in the subject for each of its parts, whatever its stars: each part between two stars is taken at its first
+ * place, once (a lookahead, which never gives back what it took, then a backreference over it), which matches wherever
+ * any place would — a star takes whatever the later parts leave —, and the last part is held to the end. Stars read as
+ * `.*` each would try every split of the subject among them: `*a*a*a*a*a*a*a*a*b` over a few dozen a's held the
+ * server's one thread for seconds, and a thread's lead on another machine keeps it to rules of its own (rt5).
  * @param {string} pattern
  */
 export function globToRegExp(pattern) {
-  const src = String(pattern)
+  const parts = String(pattern)
     .split("*")
-    .map((part) => part.split("?").map((s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("."))
-    .join(".*");
-  return new RegExp(`^${src}$`, "i");
+    .map((part) => part.split("?").map((s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("."));
+  if (parts.length === 1) return new RegExp(`^${parts[0]}$`, "i");
+  const middle = parts
+    .slice(1, -1)
+    .filter(Boolean)
+    .map((part, i) => `(?=(.*?${part}))\\${i + 1}`)
+    .join("");
+  return new RegExp(`^${parts[0]}${middle}.*${parts[parts.length - 1]}$`, "i");
 }
 
 /** bash's `$'…'` escapes that stand for one character. */

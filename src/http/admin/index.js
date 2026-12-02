@@ -218,23 +218,33 @@ export function createAdminHandler(a) {
      * What another machine's agents' device is refused of a chat or a run the row names (the remote-agents plan's
      * f-answer): every row under /sessions/:id and /runs/:id answers it for the chats it started alone (`agentDevice`,
      * kept on the chat by POST /sessions) — their sub-agents, runs and asks with them, a run by the chat it is of. Any
-     * other is answered as one that is not there, so it learns nothing of which ids are. Null where it may.
+     * other is answered as one that is not there, so it learns nothing of which ids are; `gone` says it is no chat of
+     * theirs here, which a thread's machine ends the thread on (app/agent/remote-agents.js `threadRefusal`). Where this
+     * Filament cannot read its chats now (`unread`), it says so, and a thread's machine asks again (rt5's second read).
+     * Null where it may.
      * @param {string} pattern @param {Record<string, string>} params @param {string} device
-     * @returns {string | null}
+     * @returns {{ status: 404, error: string, gone: true } | { status: 503, error: string } | null}
      */
     const notTheirs = (pattern, params, device) => {
-      const of = (/** @type {string} */ chat) => {
+      const unread = { status: /** @type {const} */ (503), error: "this Filament cannot read its chats now: ask again in a while" };
+      /** @param {string} chat @returns {boolean | null} */
+      const of = (chat) => {
+        if (!chat) return false;
+        if (!a.memory?.archive) return null;
         try {
-          return !!chat && a.memory?.archive?.metaOf(chat, ["agentDevice"])?.agentDevice === device;
+          return a.memory.archive.metaOf(chat, ["agentDevice"])?.agentDevice === device;
         } catch {
-          return false;
+          return null;
         }
       };
+      /** @param {boolean | null} theirs @param {string} error */
+      const said = (theirs, error) => (theirs === null ? unread : theirs ? null : { status: /** @type {const} */ (404), error, gone: /** @type {const} */ (true) });
       try {
-        if (pattern.startsWith("/sessions/:id")) return of(decodeURIComponent(params.id)) ? null : "no such session";
-        if (pattern.startsWith("/runs/:id")) return of(String(a.runs?.getRun(decodeURIComponent(params.id))?.meta?.chain ?? "")) ? null : "no such run";
+        if (pattern.startsWith("/sessions/:id")) return said(of(decodeURIComponent(params.id)), "no such session");
+        if (pattern.startsWith("/runs/:id")) return said(of(String(a.runs?.getRun(decodeURIComponent(params.id))?.meta?.chain ?? "")), "no such run");
       } catch {
-        return pattern.startsWith("/runs/") ? "no such run" : "no such session";
+        // An id no address could carry.
+        return said(false, pattern.startsWith("/runs/") ? "no such run" : "no such session");
       }
       return null;
     };
@@ -254,7 +264,7 @@ export function createAdminHandler(a) {
         if (header) return sendJson(res, 400, { error: header });
         // A chat, and its runs and asks, are the device's own chats' alone (`notTheirs`).
         const gone = m ? notTheirs(m.pattern, m.params, who.device.id) : null;
-        if (gone) return sendJson(res, 404, { error: gone });
+        if (gone) return sendJson(res, gone.status, { error: gone.error, ...("gone" in gone ? { gone: true } : {}) });
         const field = m && method !== "GET" ? agentBodyRefusal(`${method} ${m.pattern}`, await json()) : null;
         if (field) return sendJson(res, 400, { error: field });
         const read = String(url.searchParams.get("cwd") || "");

@@ -45,6 +45,8 @@ import { goalOf } from "../../services/memory/truth.js";
 import { listVersions } from "../../core/list-since.js";
 import { driverOf } from "./browser.js";
 import { fullControl, grantEnds, machineIdOf } from "../../services/devices.js";
+import { cleanName } from "../../services/machine.js";
+import { THREAD_LIMITS } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
 import { agentsPage } from "../../core/teams-on.js";
 
@@ -651,14 +653,19 @@ export function sessionRoutes(a) {
         // they named it (`agentLead`: its id there, its title, whether its agent hears of the first finished reply, their
         // Filament's id where they said it, by which an app that keeps their machine opens that chat), never
         // read as a chat of this machine's: its first message is that chat's agent's brief (sessions/service.js), and what
-        // that chat keeps it to (`keeps`, settings that only narrow) holds over every layer of its settings here
+        // that chat keeps it to (`leadKeeps`, settings that only narrow) holds over every layer of its settings here
         // (services/session-settings.js `keptTo`).
         if (agentsDevice(r.who)) {
           const from = r.who.device.from || (r.who.device.of ? a.devices?.get?.(r.who.device.of)?.name : null);
           const copy = a.remoteCopies?.copyAt(r.who.device.id, String(made.cwd || b.cwd || ""));
           const bound = copy && a.remoteCopies.bind(copy.id, String(made.id)) ? { copy: copy.id } : {};
           // `owes`: its first reply, owed to that chat where it asked for it, settled once it is in the outbox (app/threads.js).
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: String(b.lead.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(b.lead.keeps ? { keeps: b.lead.keeps } : {}), ...(machineIdOf(b.lead.machine) ? { machine: machineIdOf(b.lead.machine) } : {}) } } : {};
+          // Its title is kept as another machine's name is (`cleanName`): Filament's notices to the thread's agent say it.
+          // Their Filament's id is the one their app said as it paired (the device that minted theirs), else the lead's
+          // own word. What that chat keeps it to is kept apart (`leadKeeps`): a list reads `agentLead` for every row.
+          const paired = r.who.device.of ? machineIdOf(a.devices?.get?.(r.who.device.of)?.machine) : "";
+          const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
           memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
           // Two starts in one copy at once both passed the 409 above, and the other's chat ran a turn first: this one is
           // let go, as the 409 would have said (the swarm's review of 11-10). A chat never bound there would work in it unheld.
@@ -1898,7 +1905,7 @@ export function sessionRoutes(a) {
         if (cut) {
           const d = a.devices?.get?.(r.who.device.id);
           if (d && d.revokedAt == null) return sendJson(r.res, 403, { error: "this device's agents' grant was switched off as its read of the thread's letters waited", grant: "agents" });
-          return sendJson(r.res, 403, { error: "this device was revoked as its read of the thread's letters waited" });
+          return sendJson(r.res, 403, { error: "this device was revoked as its read of the thread's letters waited", gone: true });
         }
         if (gone.signal.aborted) return;
         return sendJson(r.res, 200, { ...got, state });

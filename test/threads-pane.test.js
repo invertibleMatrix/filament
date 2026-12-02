@@ -191,13 +191,14 @@ test("a thread on another machine's card: on its machine, its state there in its
   const works = card({ state: "works" });
   assert.deepEqual([works.state, works.stateWords, works.there?.bring, works.archivable], ["works", "Working", false, false]);
   assert.deepEqual(
-    [card({ state: "away", why: "connection refused" }), card({ state: "ended", why: "this device was revoked there" }), card({ state: "archived" })].map((c) => [c.state, c.stateWords, c.there?.line, c.there?.bring]),
+    [card({ state: "away", why: "connection refused" }), card({ state: "ended", why: "this device was revoked there" }), card({ state: "archived" })].map((c) => [c.state, c.stateWords, c.there?.line, c.there?.bring, c.archivable]),
     [
-      ["done", "Away", "On Mac · does not answer now (connection refused)", false],
-      ["done", "Out of reach", "On Mac · out of reach: this device was revoked there", false],
-      ["done", "Archived", "On Mac", false],
+      // (fails before: yes — rt5's second read: Archive stood on a thread whose machine was away, though it may still work there)
+      ["done", "Away", "On Mac · does not answer now (connection refused)", false, false],
+      ["done", "Out of reach", "On Mac · out of reach: this device was revoked there", false, true],
+      ["done", "Archived", "On Mac", false, true],
     ],
-    "no read says it moves now: among the done, its pill saying why");
+    "no read says it moves now: among the done, its pill saying why; Archive where it rests, is out of reach or archived there, not while its machine is away");
   assert.equal(card({ back: "the branch moved meanwhile" }).there?.line, "On Mac · its work did not come back: the branch moved meanwhile");
   assert.equal(card({ state: "ended", why: "gone", back: "the branch moved meanwhile" }).there?.line, "On Mac · out of reach: gone", "out of reach: nothing more comes, so no word on its last");
   // The left bar's line under its name: its machine, and whether that answers.
@@ -526,12 +527,21 @@ test("a thread on another machine on the pane: on its machine, Bring back saying
     // In the desktop app: Open on shows its chat there in place.
     /** @type {string[][]} */
     const shown = [];
-    w.ctx.openOn = (machine, chat) => void shown.push([machine.name, chat]);
+    w.ctx.openOn = (machine, chat, title) => void shown.push([machine.name, chat, String(title)]);
     refreshThreadsPane(w.body, w.ctx);
     assert.deepEqual([openOn().getAttribute("aria-disabled"), openOn().classList.contains("is-off")], [null, false]);
     w.press("t-mac", "open-on");
-    assert.deepEqual(shown, [["Mac", "c-there"]]);
+    assert.deepEqual(shown, [["Mac", "c-there", "Hello"]], "its chat there, named as the page that opens it says");
     assert.equal(w.toasts.length, 1);
+
+    // (fails before: yes — rt5's second read: what the last Bring back came to stood on the card for the pane's life)
+    // A new turn there: what the last Bring back came to is said no more.
+    w.world.set("t-mac", thereNow({ state: "works" }, { at: 50 }));
+    refreshThreadsPane(w.body, w.ctx);
+    assert.equal(w.card("t-mac").querySelector(".thp-said"), null, "its turn there moved on");
+    w.world.set("t-mac", thereNow({}, { at: 50 }));
+    refreshThreadsPane(w.body, w.ctx);
+    assert.equal(w.card("t-mac").querySelector(".thp-said"), null, "nor back once it rests again");
 
     // Its work came onto its branch: no Archive here, something to look at first.
     w.world.set("t-mac", thereNow({ came: true }, { at: 50 }));
@@ -550,7 +560,8 @@ test("a thread on another machine on the pane: on its machine, Bring back saying
     refreshThreadsPane(w.body, w.ctx);
     const pill = w.card("t-mac").querySelector(".thp-state");
     assert.deepEqual([pill.textContent, pill.classList.contains("is-off"), w.text("t-mac", ".thp-there")], ["Away", true, "On Mac · does not answer now (connection refused)"]);
-    assert.deepEqual(w.buttons("t-mac"), ["Archive", "Open on Mac", "Open"]);
+    // No Archive while its machine is away: it may still work there, and its chat there is not reached to archive it.
+    assert.deepEqual(w.buttons("t-mac"), ["Open on Mac", "Open"]);
   } finally {
     w.doc.restore();
   }
@@ -814,6 +825,14 @@ test("the page wires the pane and its button: a chat-shown pane, painted with th
   // (fails before: yes — rt3a) Open on <machine>: the desktop app's, none in a browser. A thread on another machine's move
   // there, as the feed says it: its stand-in's page and the pane drawn again.
   assert.match(app, /\n    openOn: chipActions\.openOnMachine,\n/);
+  // (fails before: yes — rt5's second read: it was the desktop app's main page's alone, greyed on another machine's page
+  // in the app, and a machine not paired with this one said a wrong toast) The page's own way to another machine's chat
+  // (lib/chat-open.js `openChatThere`), wherever the page has one.
+  assert.match(app, /\nconst thereWay = thereWayOf\(globalThis\);\nsetThereWay\(thereWay\);\n/);
+  assert.match(app, /\nchipActions\.openOnMachine = thereWay \? \(m, chat, title = "its chat"\) => void openChatThere\(m, chat, title\) : null;\n/);
+  // (fails before: yes — rt5's second read: each paint made its stand-in bar's buttons anew, a press or focus on them lost)
+  // Its bar drawn again only where what it says moved.
+  assert.match(app, /\n  const shown = JSON\.stringify\(\[chain, name, words, !!openOn, bringable && t\.branch, bringing\]\);\n  if \(shown === standInShown\) return;\n  standInShown = shown;\n/);
   assert.match(app, /if \(msg\?\.type === "there" && msg\.chainId\) thereHeard\(String\(msg\.chainId\), msg\.there \|\| null\);/);
   assert.match(app, /\n  if \(chat\) chat\.remote = there;\n  if \(chat && chat === chatOf\(state\.currentId\)\) paintThreadHead\(chat\);\n  threadsSoon\(\);\n/);
   assert.match(bar, /if \(msg\?\.type === "there" && msg\.chainId\) \{/, "the left bar's row holds it, which the pane reads");

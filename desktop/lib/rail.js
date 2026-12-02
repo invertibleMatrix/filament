@@ -369,7 +369,7 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
 /**
  * @typedef {{ view: any, at: string | null, page?: string, shown: string, opening: boolean, popups: Set<any>, wanted?: { hash: string, asked: number } | null,
  *   only?: string, chat?: string, moves?: number, update?: import("./machines.js").Update | null, updating?: boolean,
- *   typed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string }} RemoteView
+ *   typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string }} RemoteView
  *   `at`: the origin its page is Filament's at, null while it shows the app's own page; `page`: the harness's address
  *   it was sent to there, its hash left out; `shown`: the app's page shown, as last drawn; `popups`: the windows its
  *   pages opened, in its partition — closed with it; `wanted`: the address of its harness it opens at next, asked for
@@ -378,7 +378,7 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
  *   address last said; `moves`: the chats it was moved to so since its page was made; `update`: the machine answers on a
  *   wire this app does not speak, and which side is to update (`updatePage`); `updating`: its own page opened all the
  *   same, at the person's Open its page — kept until it speaks this app's wire; `typed`: when the person's hand was last
- *   on it; `carry`: what its page kept for this tab where it last loaded (`loadedAt`), read as it moved, handed to its
+ *   on it; `pressed`: when they last pressed in it — a key, a click, a touch (`openNamed`); `carry`: what its page kept for this tab where it last loaded (`loadedAt`), read as it moved, handed to its
  *   page at the next address it loads at (`carryFor`)
  */
 
@@ -392,6 +392,11 @@ export const WANTED_MS = 60_000;
  * better way only once they paused.
  */
 export const TYPED_MS = 30_000;
+/**
+ * How soon after a press in a machine's page a chat it names on a machine opens (`openNamed`): at the person's press
+ * alone, never at the page's own say — a page out of their hand moves no window, raises none and wakes no machine (rt5).
+ */
+export const PRESSED_MS = 5_000;
 /** The most of what a page kept for its tab that goes with it, in characters: the browser keeps about 5 MB an address. */
 export const CARRY_MAX = 6_000_000;
 /** The isolated world a page is read in as it moves: none of the page's own scripts reach it. */
@@ -438,6 +443,8 @@ export async function giveSignIn(ses, url, routes) {
 }
 /** The person's hand on a page — not a pointer passing over it. */
 const HAND = /^(mouseDown|mouseWheel|contextMenu|rawKeyDown|keyDown|char|touchStart|gestureScrollBegin|pointerDown)$/;
+/** A press of theirs on a page — a key, a click, a touch —, not a scroll. */
+const PRESS = /^(mouseDown|rawKeyDown|keyDown|touchStart|pointerDown)$/;
 
 /**
  * A page as read in `CARRY_WORLD`: whether it holds what a reload would lose (`held`), and what it kept for its tab —
@@ -1008,7 +1015,10 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     });
     view.webContents.on("before-input-event", keys);
     // The person's hand on it — a key, a press, a scroll —: its page left where it is a while (`calm`).
-    view.webContents.on("input-event", (/** @type {any} */ _e, /** @type {any} */ input) => void (HAND.test(String(input?.type)) && (v.typed = now())));
+    view.webContents.on("input-event", (/** @type {any} */ _e, /** @type {any} */ input) => {
+      if (HAND.test(String(input?.type))) v.typed = now();
+      if (PRESS.test(String(input?.type))) v.pressed = now();
+    });
     // Its chat shown alone moved — a chat of its own opened there, its history gone back —: This computer's list follows
     // it. Its page's own address alone, at its Filament.
     const moved = (/** @type {string} */ url) => {
@@ -1723,17 +1733,19 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
      * A chat another machine's page names on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a
      * thread's lead, on the machine whose agents started it there): `here` where the id is This computer's own Filament's
      * (`hereId`), which the app opens in its own page; `there` once the window's machine of that id shows at it
-     * (`openOn`); null where it opens nowhere — the page not the machine before the person (`showing`), an address that
-     * is no chat's (`CHAT_HASH`), an id the window keeps no machine of.
+     * (`openOn`); null where it opens nowhere — the page not the machine before the person (`showing`), no press of
+     * theirs in it just now (`PRESSED_MS`), an address that is no chat's (`CHAT_HASH`), an id the window keeps no
+     * machine of, or one the person disconnected, which a page never connects again.
      * @param {string | null} from  the page's machine (`hearsPage`) @param {string} id @param {string} hash @param {string} hereId
      * @returns {"here" | "there" | null}
      */
     openNamed: (from, id, hash, hereId) => {
       if (gone || !from || from === LOCAL_ID || showing() !== from || !CHAT_HASH.test(String(hash))) return null;
+      if (now() - (views.get(from)?.pressed || 0) >= PRESSED_MS) return null;
       const at = String(id || "").toLowerCase();
       if (!at) return null;
       if (at === String(hereId || "").toLowerCase()) return "here";
-      return openOn(at, hash) ? "there" : null;
+      return !machineOf(at)?.off && openOn(at, hash) ? "there" : null;
     },
     /**
      * A machine's update page pressed (`updatePage`, machine-preload.cjs `update`): this app's update taken up where this

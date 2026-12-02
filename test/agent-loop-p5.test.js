@@ -35,6 +35,17 @@ describe("loop.rules, pure (HarnessV2 §5.2)", () => {
     assert.ok(globToRegExp("a.b").test("a.b") && !globToRegExp("a.b").test("axb"), "a dot is a dot");
     assert.ok(globToRegExp("(x)").test("(x)"));
   });
+  // (fails before: yes — rt5's second read: each star tried every split of the subject among them, so `*a*a…*b` over a
+  // few dozen a's held the server's one thread for seconds, and a thread's lead on another machine keeps it to rules)
+  test("globs: many stars match in time linear in the subject, as each star read alone would", () => {
+    const re = globToRegExp("*a*a*a*a*a*a*a*a*a*a*a*a*b");
+    const t = performance.now();
+    assert.equal(re.test("a".repeat(5000)), false);
+    assert.equal(re.test(`${"a".repeat(5000)}b`), true);
+    assert.ok(performance.now() - t < 1000, `${Math.round(performance.now() - t)} ms`);
+    for (const [p, s, m] of /** @type {const} */ ([["*a?b*", "xxaZbyy", true], ["a*b*c", "abc", true], ["a*b*c", "acb", false], ["a*b*b", "abb", true], ["a*b*b", "ab", false], ["*.md", "a\nb.md", false], ["x*y", "X\ty", true], ["**x", "x", true], ["a*", "a\n", false], ["*1*1", "x11", true], ["*\\*", "a\\b\\", true]]))
+      assert.equal(globToRegExp(p).test(s), m, `${p} over ${JSON.stringify(s)}`);
+  });
   test("subjects: bash is the command and each of its segments (&&, ||, ;, |, a lone & and line breaks); the file hands their path; grep its pattern; web its URL or query", () => {
     assert.deepEqual(subjectsOf("bash", { command: "cd src && rm -rf build; echo done" }), ["cd src && rm -rf build; echo done", "cd src", "rm -rf build", "echo done"]);
     assert.deepEqual(subjectsOf("bash", { command: "echo hi\nrm -rf /" }), ["echo hi\nrm -rf /", "echo hi", "rm -rf /"]);

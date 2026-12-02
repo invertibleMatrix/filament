@@ -26,7 +26,7 @@ import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { atWork, deskHidden, onConfigMoved, setDeskHidden, state } from "./state.js";
-import { thereRowWords, thereState } from "./lib/threads-pane.js";
+import { thereLine, thereRowWords, thereState } from "./lib/threads-pane.js";
 import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
@@ -36,7 +36,7 @@ import { chipTone, createNow } from "./now-list.js";
 import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
-import { holdersWhileSent, teamLine } from "./lib/now.js";
+import { holdersWhileSent, teamLine, thereFact } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
 import { accountName, cap, limitsGlance, whenWords } from "../lib/accounts.js";
@@ -1923,13 +1923,16 @@ export function createSidebar(host, cb, rail = null) {
 
   /**
    * A row's second line on a wide bar (§3.2): where it works — the place when not its repository's main folder, else
-   * its branch — and what it does now, in the words Now uses; the two apart, so the place's mark stands beside it.
+   * its branch — and what it does now, in the words Now uses; the two apart, so the place's mark stands beside it. A thread
+   * on another machine's stand-in (`s.there`): the branch its work comes back onto here, and its state there naming that
+   * machine (lib/now.js `thereFact`), never its lead's folder, which its record keeps.
    * @param {any} s @param {{ busy: boolean, paused: boolean, failed: boolean, unread: boolean, again: string }} st @param {any} where
    *   `busy`: a turn runs, the open chat's among them; `again`: when Filament tries its failed woken turn again, in Now's
    *   words, read or not.
    * @returns {{ place: string, rest: string }}
    */
   function twoLine(s, st, where) {
+    if (s.there) return { place: s.there.branch || "", rest: thereFact(s.there) };
     const place = where ? where.text : s.cwd ? branchWords(whereOf(s.cwd)) : "";
     const doing = st.paused ? now.factOf(s.id) || "waits for you" : st.busy ? "working" : [st.failed ? "failed" : st.unread ? "finished · unread" : "idle", st.again].filter(Boolean).join(" · ");
     return { place, rest: doing };
@@ -2035,23 +2038,31 @@ export function createSidebar(host, cb, rail = null) {
     const upstream = on?.upstream ? String(on.upstream) : "";
     const account = upstream ? (cb.limits?.rows() || []).find((r) => r.upstream === upstream) || null : null;
     const runner = account?.agentName || (state.config?.upstreams || []).find((/** @type {any} */ u) => u.id === upstream)?.name || "";
-    const { where, apart } = placeMarks(s);
+    // A thread on another machine's stand-in (`s.there`): where it runs and what keeps it from being followed
+    // (lib/threads-pane.js `thereLine`), the branch its work comes back onto here, and its state there — none of its lead's
+    // folder, which its record keeps, nor a turn here, which it never runs.
+    const there = s.there || null;
+    const { where, apart } = there
+      ? { where: { text: `${thereLine(there)}${there.branch ? ` · its work comes back onto ${there.branch}` : ""}`, title: "" }, apart: null }
+      : placeMarks(s);
     const fact = paused ? now.factOf(s.id) || "" : "";
     const again = state.wakesAgain.get(String(s.id));
     // In its mark's words, as its tooltip said them ("asks: Which file?"), a sentence's start.
     /** @type {import("./lib/chat-card.js").CardState | null} */
-    const said = state0 || (paused
-      ? { words: fact ? cap(fact) : "Waits for you", tone: "needs" }
-      : busy || holder
-        ? { words: holder ? cap(workingWords(holder)) : "Working", tone: "run" }
-        : state.erroredChains?.has(s.id)
-          // And when Filament tries it again, where the run that failed was its own, and what a message of yours does to it.
-          ? { words: `The last run failed${again ? `. ${wakeAgainTitle(again)}` : ""}`, tone: "err" }
-          : state.unreadChains.has(s.id) || s.unread
-            ? { words: "Finished since you looked", tone: "unr" }
-            : KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]
-              ? { words: `A ${KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]}'s transcript, not one of your chats`, tone: "" }
-              : null);
+    const said = state0 || (there
+      ? { words: cap(thereFact(there)), tone: there.state === "asks" ? "needs" : there.state === "works" ? "run" : "" }
+      : paused
+        ? { words: fact ? cap(fact) : "Waits for you", tone: "needs" }
+        : busy || holder
+          ? { words: holder ? cap(workingWords(holder)) : "Working", tone: "run" }
+          : state.erroredChains?.has(s.id)
+            // And when Filament tries it again, where the run that failed was its own, and what a message of yours does to it.
+            ? { words: `The last run failed${again ? `. ${wakeAgainTitle(again)}` : ""}`, tone: "err" }
+            : state.unreadChains.has(s.id) || s.unread
+              ? { words: "Finished since you looked", tone: "unr" }
+              : KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]
+                ? { words: `A ${KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]}'s transcript, not one of your chats`, tone: "" }
+                : null);
     const facts = chatCardFacts({
       name: `${s.fork || s.kind === "fork" ? "⑂ " : ""}${labelOf(s, chat)}`,
       project: placeName(String(s.projectName || s.cwd || "")),
@@ -2135,7 +2146,8 @@ export function createSidebar(host, cb, rail = null) {
     return {
       id: String(s.id),
       current,
-      paused,
+      // Its second line in Now's orange: it waits for you, here or on its machine.
+      paused: paused || thereAsks,
       mark,
       pinned: !!s.pinned,
       // No Pin on a view-only device's page: it writes the chat's settings.
@@ -2157,7 +2169,7 @@ export function createSidebar(host, cb, rail = null) {
       there: there ? thereRowWords(there) : "",
       where,
       apart,
-      two: twoLine(s, { busy: busy || thereWorks, paused: paused || thereAsks, failed: !!failed, unread: !!unread, again }, where),
+      two: twoLine(s, { busy, paused, failed: !!failed, unread: !!unread, again }, where),
       timeline: !!o.timeline,
       proj: s.projectName || s.cwd || "",
       when: s.when ?? null,

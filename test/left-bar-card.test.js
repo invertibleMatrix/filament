@@ -16,8 +16,13 @@ const every = (el) => [el, ...[...(el.children || [])].flatMap(every)];
 /** A chat's row in the list. @param {any} host @param {string} chain */
 const rowOf = (host, chain) => all(host, "sess-row").find((r) => r.getAttribute("data-chain") === chain) || null;
 
-// (fails before: yes — a folded project's head wore one orange dot or a spinner, and each part of a row its own tooltip)
-test("a folded project's head shows the marks of its chats that wait, then work, three at most; a row's card says its chat", async () => {
+/**
+ * The left bar on a stubbed page, Now folded so every chat stays in its project, read from these chats and runs — a
+ * run's events from `events`, the Library's accounts from `limits` — and handed to `check`; the page as it was after.
+ * @param {{ sessions: any[], runs?: any[], events?: (url: string) => any[], limits?: any }} o
+ * @param {(host: any, sb: any) => Promise<void>} check
+ */
+async function onBar(o, check) {
   const doc = stubDocument();
   const g = /** @type {any} */ (globalThis);
   const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
@@ -35,8 +40,45 @@ test("a folded project's head shows the marks of its chats that wait, then work,
   };
   g.addEventListener = () => {};
   g.removeEventListener = () => {};
-  // Now folded: every chat stays in its project, whose head marks those that wait or work while it is folded.
   g.localStorage = { getItem: (/** @type {string} */ k) => (k === "harness.sidebar.nowOpen" ? "0" : null), setItem() {}, removeItem() {} };
+  g.fetch = async (/** @type {string} */ url) => {
+    const u = String(url);
+    if (/\/runs\/[^/]+\/events/.test(u)) return { ok: true, status: 200, json: async () => ({ events: o.events?.(u) || [] }) };
+    if (u.includes("/runs?")) return { ok: true, status: 200, json: async () => ({ runs: o.runs || [] }) };
+    return { ok: true, status: 200, json: async () => ({ sessions: o.sessions, projects: [{ id: "p1", name: "/x" }], runs: [], subagents: [] }) };
+  };
+  try {
+    const { createSidebar } = await import("../src/ui/harness/sidebar.js");
+    const host = document.createElement("div");
+    // On the page, as the bar is: a card shows only for a row that stands there.
+    document.body.append(host);
+    const sb = createSidebar(/** @type {any} */ (host), {
+      onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {},
+      limits: o.limits || { rows: () => [], listen: () => () => {} },
+    });
+    await sb.load();
+    await sb.loadRuns();
+    await check(host, sb);
+  } finally {
+    for (const [k, v] of Object.entries(had)) {
+      if (v === undefined) delete g[k];
+      else g[k] = v;
+    }
+    delete d.visibilityState;
+    doc.restore();
+  }
+}
+
+/** The pointer rests on a row: its card, once shown. @param {any} row @param {string} what */
+async function cardOver(row, what) {
+  const matches = row.matches.bind(row);
+  row.matches = (/** @type {string} */ sel) => (sel === ":hover" ? true : matches(sel));
+  row.dispatch("pointerover", { target: row.children[1], buttons: 0 });
+  return until(() => document.querySelector(".chat-card"), what);
+}
+
+// (fails before: yes — a folded project's head wore one orange dot or a spinner, and each part of a row its own tooltip)
+test("a folded project's head shows the marks of its chats that wait, then work, three at most; a row's card says its chat", async () => {
   const t = Date.now();
   const at = new Date(t - 5 * 60_000).toISOString();
   const chat = (/** @type {string} */ id, /** @type {any} */ over = {}) => ({ id, title: `Chat ${id}`, when: at, lastAt: t - 5 * 60_000, project: "p1", cwd: "/x", ...over });
@@ -57,14 +99,8 @@ test("a folded project's head shows the marks of its chats that wait, then work,
     run("r4", "c4", "running"),
     run("r5", "c5", "paused"),
   ];
-  g.fetch = async (/** @type {string} */ url) => {
-    const u = String(url);
-    // c2's turn asks you a question; the rest say nothing yet.
-    if (u.includes("/runs/r2/events")) return { ok: true, status: 200, json: async () => ({ events: [{ n: 1, type: "ask", kind: "question", id: "a1", question: "Which file?", ts: t }] }) };
-    if (/\/runs\/r\d\/events/.test(u)) return { ok: true, status: 200, json: async () => ({ events: [] }) };
-    if (u.includes("/runs?")) return { ok: true, status: 200, json: async () => ({ runs }) };
-    return { ok: true, status: 200, json: async () => ({ sessions, projects: [{ id: "p1", name: "/x" }], runs: [], subagents: [] }) };
-  };
+  // c2's turn asks you a question; the rest say nothing yet.
+  const events = (/** @type {string} */ u) => (u.includes("/runs/r2/events") ? [{ n: 1, type: "ask", kind: "question", id: "a1", question: "Which file?", ts: t }] : []);
   // The Library's accounts: the one c1's turn spends, on a plan with its 5-hour window the fullest.
   const account = {
     upstream: "cc-work", agentName: "Claude Code", label: "Work",
@@ -73,17 +109,7 @@ test("a folded project's head shows the marks of its chats that wait, then work,
       signedOut: false, windows: [{ id: "5h", kind: "session", label: "5-hour", usedPercent: 64, state: "ok" }], fullest: "5h", spent: false,
     },
   };
-  try {
-    const { createSidebar } = await import("../src/ui/harness/sidebar.js");
-    const host = document.createElement("div");
-    // On the page, as the bar is: a card shows only for a row that stands there.
-    document.body.append(host);
-    const sb = createSidebar(/** @type {any} */ (host), {
-      onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {},
-      limits: { rows: () => /** @type {any} */ ([account]), listen: () => () => {} },
-    });
-    await sb.load();
-    await sb.loadRuns();
+  await onBar({ sessions, runs, events, limits: { rows: () => /** @type {any} */ ([account]), listen: () => () => {} } }, async (host, sb) => {
     const head = all(host, "sess-group")[0]?.children[0];
     const stack = all(head, "proj-stack")[0];
     assert.ok(stack, "its head carries the stack");
@@ -101,10 +127,7 @@ test("a folded project's head shows the marks of its chats that wait, then work,
     assert.deepEqual(tipped.filter((c) => !/\brow-act\b/.test(c)), [], `only its buttons have a tooltip: ${tipped.join(", ")}`);
 
     // The pointer rests on it: its card beside the bar.
-    const matches = row.matches.bind(row);
-    row.matches = (/** @type {string} */ sel) => (sel === ":hover" ? true : matches(sel));
-    row.dispatch("pointerover", { target: row.children[1], buttons: 0 });
-    const card = await until(() => document.querySelector(".chat-card"), "its card shown once the pointer rested");
+    const card = await cardOver(row, "its card shown once the pointer rested");
     const text = (/** @type {string} */ cls) => all(card, cls).map((el) => String(el.textContent));
     assert.deepEqual(text("chc-name"), ["Chat c1"]);
     assert.match(text("chc-sub")[0], /^x · 5 min ago · 46 turns$/);
@@ -123,18 +146,38 @@ test("a folded project's head shows the marks of its chats that wait, then work,
       return /asks: Which file\?/.test(String(rowOf(host, "c2")?.textContent));
     }, "Now read what c2 waits on");
     const waits = rowOf(host, "c2");
-    const wm = waits.matches.bind(waits);
-    waits.matches = (/** @type {string} */ sel) => (sel === ":hover" ? true : wm(sel));
-    waits.dispatch("pointerover", { target: waits.children[1], buttons: 0 });
-    const other = await until(() => document.querySelector(".chat-card"), "the waiting chat's card");
+    const other = await cardOver(waits, "the waiting chat's card");
     assert.deepEqual(all(other, "chc-state").map((el) => [el.className, String(el.textContent)]), [["chc-state is-needs", "Asks: Which file?"]]);
     waits.dispatch("pointerleave");
-  } finally {
-    for (const [k, v] of Object.entries(had)) {
-      if (v === undefined) delete g[k];
-      else g[k] = v;
-    }
-    delete d.visibilityState;
-    doc.restore();
-  }
+  });
+});
+
+// (fails before: yes — rt5's second read: a thread on another machine's second line said its lead's folder and "idle",
+// and its card the lead's folder and nothing of its state there)
+test("a thread on another machine: its second line and card say the branch its work comes back onto and its state there, naming that machine", async () => {
+  const t = Date.now();
+  const at = new Date(t - 5 * 60_000).toISOString();
+  /** A stand-in on the Mac, in this state there. @param {string} id @param {string} state */
+  const standIn = (id, state) => ({
+    id, title: `Thread ${id}`, when: at, lastAt: t - 5 * 60_000, project: "p1", cwd: "/x",
+    there: { machine: { id: "m-mac", name: "Mac" }, chat: `c-${id}`, branch: `thread/${id}`, state, why: null, came: false, back: null },
+  });
+  await onBar({ sessions: [standIn("asking", "asks"), standIn("resting", "rests")] }, async (host) => {
+    /** A row's second line: its words, and whether it says so in Now's orange. @param {string} chain */
+    const two = (chain) => {
+      const el = all(rowOf(host, chain), "row-two")[0];
+      return [String(el?.textContent), !!el?.classList.contains("needs")];
+    };
+    assert.deepEqual(two("asking"), ["thread/asking · asks you on Mac", true], "a question of it waits for you there");
+    assert.deepEqual(two("resting"), ["thread/resting · finished on Mac", false]);
+    assert.deepEqual(all(rowOf(host, "asking"), "row-there").map((el) => String(el.textContent)), ["On Mac"], "the narrow bar's line under its name");
+
+    const row = rowOf(host, "asking");
+    const card = await cardOver(row, "the stand-in's card");
+    assert.deepEqual(all(card, "chc-row").map((r) => r.children.map((/** @type {any} */ k) => String(k.textContent))), [
+      ["Where", "On Mac · it asks you there · its work comes back onto thread/asking"],
+    ], "where it runs and the branch here, never its lead's folder");
+    assert.deepEqual(all(card, "chc-state").map((el) => [el.className, String(el.textContent)]), [["chc-state is-needs", "Asks you on Mac"]]);
+    row.dispatch("pointerleave");
+  });
 });

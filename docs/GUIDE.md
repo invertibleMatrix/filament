@@ -7901,28 +7901,36 @@ another machine of yours to run it on.
   brought back. Brought back here (**Unarchive**, or with your chat), its chat there comes back and is followed again:
   letters held meanwhile go, and a turn's end not yet brought comes onto its branch. Deleting the stand-in archives its
   chat there — that machine keeps it, to open or delete there — and its branch here stays yours. **Detach from its
-  lead** ends letters both ways and archives its chat there. While that machine does not answer, each of these waits
-  and goes as it answers, also after a restart; one it never will (its chat there gone, this machine revoked) is
-  dropped and logged. A letter to an archived thread is held until it is brought back.
+  lead** ends letters both ways and archives its chat there, as deleting your chat does for each thread it has on
+  another machine. While that machine does not answer, each of these waits and goes as it answers, also after a
+  restart; one it never will (that machine says its chat there is gone, or this machine was revoked or forgotten) is
+  dropped and logged, and any other refusal is asked again later. A letter to an archived thread is held until it is
+  brought back.
 - **Here, under your chat.** Its card in the Threads pane says *On Studio* — with *does not answer now*, *out of
   reach* or *it asks you there* and why —, its state there (*Needs you*, *Working*, *Done*, *Away*, *Out of reach*,
-  *Archived*), its branch here (never *merged*), **Bring back**, and **Open on Studio**, which opens its chat there in
-  place on the desk (the desktop app's: in a browser it is greyed, saying so). No question of it is answered here:
-  answer it on Studio. **Archive** shows where it rests and none of its work came onto its branch yet; once some came,
-  archive it from the left bar when you have looked at it. Its row in the left bar says *On Studio* under its name, its
-  mark its state there; in Now, at work there it stands under Working with your chat, and asking there, the row of its
-  chat on Studio stays under Needs you with its **Allow once** / **Deny** cards — where no such row shows, its own row
-  does, *asks you on Studio*. The desk does not list Studio's chat of it again. Its page here keeps the *Thread* tag
+  *Archived*), its branch here (never *merged*), **Bring back** (what it came to stays on the card until its next turn
+  there), and **Open on Studio**, which opens its chat there: in place on the desk, or through the app from another
+  machine's page (the desktop app's: in a browser it is greyed, saying so). No question of it is answered here: answer
+  it on Studio. **Archive** shows where it rests, is out of reach or is archived there, and none of its work came onto
+  its branch yet; not while Studio does not answer, as it may still work there. Once some came, archive it from the
+  left bar when you have looked at it. Its row in the left bar says *On Studio* under its name, its mark its state
+  there; on a wide bar its second line says its branch here and its state there (*thread/login · asks you on Studio*),
+  and its hover card where it runs, that branch and its state. In Now, at work there it stands under Working with your
+  chat, and asking there, the row of its chat on Studio stays under Needs you with its **Allow once** / **Deny** cards
+  — where no such row shows, its own row does, *asks you on Studio*. Ctrl+K offers no setting rows on its page: they
+  are its chat's on Studio. The desk does not list Studio's chat of it again. Its page here keeps the *Thread* tag
   but no model or account pill (they are Studio's), its brief's foot says *Runs on Studio* and its branch, and its
   box takes no words: its bar says *This thread runs on Studio. Write in it there; its lead's agent writes to it by
   letter.*, with Open on Studio and Bring back. Each move there reaches the page at once.
 - **On the machine it runs on** it is a thread of your chat there: its row, its card and its header's chip say
   *Thread of Build the login flow on Laptop*, its brief *Brief from Build the login flow on Laptop*, its letters *From
   the lead on Laptop* and *To the lead on Laptop*; inside it the *Thread* tag, that machine's own model and account,
-  and its box's thread words. The lead's name is never a link to a chat of that machine: in the desktop app it opens
-  your chat on its machine — This computer, where Studio's page shows in your app, or a machine its window keeps —,
-  a toast saying so where the window keeps no such machine; in a browser it is its name, its tooltip saying where it
-  is. Its permission switch lists a rule your chat keeps it to as *Kept by its lead on Laptop*, with no Forget.
+  and its box's thread words. The lead's name is never a link to a chat of that machine: in the desktop app your press
+  on it opens your chat on its machine — This computer, where Studio's page shows in your app, or a machine its window
+  keeps and you have not disconnected —, a toast saying so where the window keeps no such machine; in a browser it is
+  its name, its tooltip saying where it is. Its permission switch lists a rule your chat keeps it to as *Kept by its
+  lead on Laptop*, with no Forget; a chat holding a rule pattern past 1,000 characters starts no thread on another
+  machine, saying so.
 - **In the left bar** a thread stands a step under the chat that started it, folded into that chat's row until its
   chevron opens it, and a thread of a thread a second step in (never deeper); one listed apart from it (pinned, say)
   says *Thread of …* under its name, as does one whose starter you archived on its own, which stands under the nearest
@@ -8006,7 +8014,8 @@ another machine of yours to run it on.
   (the CLI table above), and the chat's agent is told of it once, as Filament's word with its next turn — at its next
   step where one runs —, so it can write the thread. A thread's stand-in for its chat on another machine starts none:
   its agent there does. `filament threads back <thread>` brings what a thread on another machine changed there onto
-  its branch now, as Bring back does.
+  its branch now, as Bring back does; past 65 minutes, or behind a bring back already under way, it exits 5 (busy),
+  saying to try again later.
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
   way, through Filament's tool, on another machine too. Deleting a thread takes its link with it.
 

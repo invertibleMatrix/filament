@@ -37,7 +37,7 @@ export function letterCard(l) {
       h("span", { class: "lt-ic", html: ICONS.mail }),
       h("span", { class: "lt-way" }, head.way),
       head.machine ? chatThereEl(head.name, l.with.id, head.machine, "lt-name") : chatLinkEl(head.name, l.with.id, { class: "ref-chip is-chat lt-name" }),
-      head.machine ? h("span", { class: "lt-way" }, `on ${head.machine.name}`) : null,
+      head.machine ? h("span", { class: "lt-way lt-on" }, `on ${head.machine.name}`) : null,
       agoEl(l.at, "lt-time")),
     ...(shown ? [text, more] : []),
     note ? h("div", { class: "lt-note" }, note) : null);

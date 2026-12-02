@@ -463,9 +463,10 @@ export function createRemoteAgents({ machines, wait = pause }) {
   };
   /**
    * A call for a thread on its machine that failed, in words that name the machine and what was asked (`what`):
-   * `gone` where that machine will never answer for the thread again — the call itself refused there, its agents'
-   * grant switched off and a refusal of one letter (`letter`) aside —, `grant` where that grant is off, else as a
-   * machine that did not answer.
+   * `gone` where that machine says the thread's chat is none of this Filament's there (http/admin/index.js
+   * `notTheirs`), which it will never answer for again; `grant` where its agents' grant is off; `letter` where it
+   * refused that letter alone. Any other refusal — its chats unread there a while, a field it lacks — is as a machine
+   * that did not answer, asked again: a refusal alone never ends a thread (rt5's second read).
    * @param {import("../../services/machines/remotes.js").Machine} m @param {any} e @param {string} what
    */
   const threadRefusal = (m, e, what) => {
@@ -474,7 +475,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
     const letter = e?.body?.letter === true;
     const refused = e instanceof CliError && status >= 400 && status < 500;
     const words = `${m.name} ${refused ? "refused" : "did not answer"} ${what}: ${refusedWords(m, e)}`;
-    return Object.assign(new Error(words), { grant, letter, gone: refused && status !== 408 && status !== 429 && !grant && !letter });
+    return Object.assign(new Error(words), { grant, letter, gone: refused && e?.body?.gone === true });
   };
 
   /**
@@ -1158,9 +1159,9 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * thread's state there (GET /sessions/:id/letters): waiting up to `wait` seconds for a letter, or for its state to
      * move from the one seen (`seen`, its `key`). → that machine's answer as it sent it, for the follower here to read
      * (app/remote-threads.js). Refused with `gone` where that machine will never answer for the thread again: the
-     * device revoked or its pairing run out there, the machine kept here for this Filament's agents no more, the call
-     * itself refused there (the chat no thread of this Filament's, or gone), its agents' grant aside; else in words, as a
-     * machine that does not answer, or whose agents' grant is off there (`grant`), is.
+     * device revoked or its pairing run out there, the machine kept here for this Filament's agents no more, the chat
+     * none of this Filament's there (`threadRefusal`); else in words, as a machine that does not answer, or whose agents'
+     * grant is off there (`grant`), is.
      * @param {string} which @param {string} chat
      * @param {{ after: number, wait: number, seen?: string | null, signal?: AbortSignal | null }} o
      * @returns {Promise<any>}

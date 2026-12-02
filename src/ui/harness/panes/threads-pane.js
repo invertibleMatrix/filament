@@ -23,12 +23,12 @@ import { AGAIN_MS, RETRY_MS, readAsks } from "../desk-inbox.js";
 /**
  * What the pane is handed beside the host's own: the admin API; what the page knows of a chat now (sidebar.js
  * `chatNow`); what names who runs a thread (lib/thread-letters.js `runnerWords`); Open, which shows a thread's chat;
- * Open on <machine>, which shows a thread on another machine's chat there in place — the desktop app's alone, null in a
- * browser (app.js `chipActions.openOnMachine`) —; what the page does once chats are archived here (its list read
+ * Open on <machine>, which shows a thread on another machine's chat there, named by its title where it does not open —
+ * the desktop app's alone, null in a browser (app.js `chipActions.openOnMachine`) —; what the page does once chats are archived here (its list read
  * again); and its toasts. `later`: the page's timer, a test's own.
  * @typedef {{ chat: any, setBadge?: (n: number) => void, api: (path: string, init?: any) => Promise<any>,
  *   now: (chain: string) => import("../lib/threads-pane.js").ChatNow, known: () => Parameters<typeof runnerWords>[1],
- *   open: (chain: string) => void, openOn?: ((machine: { id: string, name: string }, chat: string) => void) | null,
+ *   open: (chain: string) => void, openOn?: ((machine: { id: string, name: string }, chat: string, title?: string) => void) | null,
  *   archived: (chains: readonly string[]) => void, onToast?: (msg: string, kind?: string) => void,
  *   later?: (fn: () => void, ms: number) => unknown }} ThreadsCtx
  */
@@ -266,15 +266,16 @@ function createPane(body, first) {
   }
 
   /**
-   * Open on <machine>: its chat there shown in place, in the desktop app; in a browser greyed, saying why on hover and
-   * on a press, as the desktop app's own buttons are.
-   * @param {import("../lib/threads-pane.js").CardThere} there
+   * Open on <machine>: its chat there shown, in the desktop app (`ctx.openOn`, the page's way there); in a browser
+   * greyed, saying why on hover and on a press, as the desktop app's own buttons are.
+   * @param {import("../lib/threads-pane.js").CardThere} there @param {string} title
    */
-  function openOnEl(there) {
+  function openOnEl(there, title) {
     const name = there.machine.name;
+    const openOn = there.machine.id ? ctx.openOn : null;
     const off = `Open on ${name} ${OPEN_ON_NEEDS}`;
-    const b = button({ size: "sm", variant: "outline", label: `Open on ${name}`, key: "open-on", title: ctx.openOn ? `Open its chat on ${name}, where it runs` : off, class: ctx.openOn ? "" : "is-off", onClick: () => (ctx.openOn ? ctx.openOn(there.machine, there.chat) : ctx.onToast?.(off)) });
-    if (!ctx.openOn) b.setAttribute("aria-disabled", "true");
+    const b = button({ size: "sm", variant: "outline", label: `Open on ${name}`, key: "open-on", title: openOn ? `Open its chat on ${name}, where it runs` : off, class: openOn ? "" : "is-off", onClick: () => (openOn ? openOn(there.machine, there.chat, title) : ctx.onToast?.(off)) });
+    if (!openOn) b.setAttribute("aria-disabled", "true");
     return b;
   }
 
@@ -319,7 +320,7 @@ function createPane(body, first) {
       f.archivable
         ? button({ size: "sm", variant: "outline", label: archiving.has(f.id) ? "Archiving…" : "Archive", key: "archive", title: there ? `Archive this thread: it is done, with nothing come onto its branch; its chat on ${there.machine.name} is archived too` : "Archive this thread: it is done, with nothing left to merge", disabled: archiving.has(f.id), writes: true, onClick: () => archive(f.id, f.title) })
         : null,
-      there ? openOnEl(there) : null,
+      there ? openOnEl(there, f.title) : null,
       button({ size: "sm", variant: "outline", label: "Open", key: "open", title: there ? "Open its stand-in here: its letters and what came of it" : "Open this thread's chat", onClick: () => ctx.open(f.id) }));
     return h("section", { class: `thp-card is-${f.state}${f.step > 1 ? " is-under" : ""}`, "data-key": `thread:${f.id}`, "aria-label": `${f.title}: ${f.stateWords}` },
       head, body, acts,
@@ -331,6 +332,9 @@ function createPane(body, first) {
   function paint() {
     const leadId = String(chat?.chainId || "");
     for (const id of [...gone]) if (heldOut(id)) gone.delete(id);
+    // What the last Bring back came to stands until a turn of that thread runs there again: what comes of that turn is
+    // its card's own line (rt5's second read: both stood at once).
+    for (const id of [...brought.keys()]) if (["works", "asks"].includes(String(nowOf(id)?.there?.state))) brought.delete(id);
     const at = leadId ? threadsUnder(leadId, readOf(), nowOf) : [];
     for (const p of new Set(at.map((t) => t.parent))) readCards(p);
     const known = ctx.known();

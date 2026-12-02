@@ -770,11 +770,12 @@ const failedWords = (r) => {
 
 /**
  * A thread on another machine's state there in its row's words, naming that machine: "asks you on Mac", "working on
- * Mac", "finished on Mac"; its machine away or out of reach, so. @param {{ state: string, machine: { name: string } }} t
+ * Mac", "finished on Mac"; its machine away, out of reach or its chat archived there, so. The left bar's second line and
+ * hover card say it too (sidebar.js `twoLine`, `cardOf`). @param {{ state: string, machine: { name: string } }} t
  */
-const thereFact = (t) => {
+export const thereFact = (t) => {
   const on = t.machine.name;
-  return t.state === "asks" ? `asks you on ${on}` : t.state === "works" ? `working on ${on}` : t.state === "away" ? `${on} does not answer now` : t.state === "ended" ? `out of reach on ${on}` : `finished on ${on}`;
+  return t.state === "asks" ? `asks you on ${on}` : t.state === "works" ? `working on ${on}` : t.state === "away" ? `${on} does not answer now` : t.state === "ended" ? `out of reach on ${on}` : t.state === "archived" ? `archived on ${on}` : `finished on ${on}`;
 };
 
 /**

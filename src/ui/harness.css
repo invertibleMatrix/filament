@@ -1058,6 +1058,8 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .row-two.needs { color: color-mix(in oklab, var(--color-sys-orange-text) 82%, var(--color-foreground)); }
 .side-frame.wide .row-two { display: block; }
 .side-frame.wide .sess-row.where .row-where { display: none; }
+/* A thread on another machine: its second line names that machine with its state there, in place of the narrow bar's line. */
+.side-frame.wide .sess-row.has-two .row-there { display: none; }
 .side-frame.wide .sess-row.has-two { align-items: flex-start; padding-top: 5px; padding-bottom: 5px; }
 .side-frame.wide .sess-row.has-two > .row-lead, .side-frame.wide .sess-row.has-two > .sess-age { margin-top: 4px; }
 
@@ -3343,6 +3345,8 @@ textarea.zc-input { height: auto; padding: 8px; }
 .lt-ic, .tc-ic, .threads-wait-ic { flex: none; display: inline-flex; }
 .lt-ic svg, .tc-ic svg, .threads-wait-ic svg { width: 14px; height: 14px; }
 .lt-way { flex: none; }
+/* The other machine's name gives up its room as the chat's name does, at a phone's width. */
+.lt-way.lt-on { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-head > .ref-chip.lt-name, .tc-row > .ref-chip.tc-name { display: inline-block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; background: none; font-size: inherit; color: var(--color-foreground); }
 .lt-head > .ref-chip.lt-name { font-weight: 600; }
 .lt-name .ref-ic, .tc-name .ref-ic { display: none; }

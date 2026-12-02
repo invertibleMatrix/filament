@@ -106,7 +106,7 @@ import { createHeldSteers } from "./lib/held-steers.js";
 import { pictureUrl, SENT_TYPES } from "./lib/picture-view.js";
 import { createSpeedMeter, pausesWriting } from "./lib/speed.js";
 import { isScreen, libraryOf, newChatFolder, onScreen, parseRoute, routeFor } from "./lib/router.js";
-import { chatLinks, setThereWay } from "./lib/chat-open.js";
+import { chatLinks, openChatThere, setThereWay } from "./lib/chat-open.js";
 import { createCatalogueKeeper, CONSOLE_WINDOW } from "./lib/catalogue.js";
 import { renderSettings } from "./settings/page.js";
 import { renderLibrary } from "./library/page.js";
@@ -1353,9 +1353,6 @@ chipActions.openTeam = (id) => { void openBesideChat(id); };
 chipActions.openFlow = (id) => openFlowRow(id);
 // …and the chat that wrote a letter (app/letters.js).
 chipActions.openChat = (chain) => openChain(chain);
-// …and a sub-agent's chat on another machine, where the desktop app opens that machine's pages: in place beside the bar
-// where it can, else on that machine's whole page (s2e).
-chipActions.openOnMachine = typeof (/** @type {any} */ (globalThis).filamentApp?.openOn) === "function" ? (m, chat) => sidebar.openOnMachine(m, deskRoute({ chain: chat, thread: null })) : null;
 /**
  * How a chat on another machine named on this page opens — a thread's lead there (lib/chat-open.js `chatThereEl`): the
  * app's own page shows it as a row of that machine's would, where the window keeps that machine; another machine's page
@@ -1375,7 +1372,13 @@ function thereWayOf(g) {
   if (typeof g.filamentMachines?.openOn === "function") return (m, chat) => Promise.resolve(g.filamentMachines.openOn(m.id, route(chat))).then((ok) => ok === true);
   return null;
 }
-setThereWay(thereWayOf(globalThis));
+const thereWay = thereWayOf(globalThis);
+setThereWay(thereWay);
+// …and a chat on another machine named on this page — a sub-agent's there (s2e), a thread's there (rt3a) —, by the
+// page's way (`thereWayOf`): in place beside the bar where the app's own page can, else that machine's whole page, or
+// through the app from another machine's page; where it opens nowhere, a toast says so (lib/chat-open.js
+// `openChatThere`). None in a browser.
+chipActions.openOnMachine = thereWay ? (m, chat, title = "its chat") => void openChatThere(m, chat, title) : null;
 // …and whether that list was answered: only then is a sub-agent it has no row of one Filament holds no longer.
 chipActions.subagentsKnown = () => holdsShown(subagentStore) && subagentStore.known();
 // …and how such a one ended, as its own run's log says.
@@ -4965,8 +4968,9 @@ async function runSetting(row) {
 }
 
 const commandCenter = createCommandCenter({
-  // A view-only device's page changes no setting: Ctrl+K offers none (p4-view-ui).
-  settings: () => (viewOnlyPage() ? null : settingFacts()),
+  // A view-only device's page changes no setting: Ctrl+K offers none (p4-view-ui). Nor does a thread on another
+  // machine's stand-in: its settings are its chat's there, and its lead's card reads its mode here (rt5's second read).
+  settings: () => (viewOnlyPage() || sessionChat()?.remote ? null : settingFacts()),
   onSetting: (row) => { void runSetting(row); },
   // The other machines the left bar lists, searched through the app, a chat of theirs opened there (the remote desk).
   machines: () => sidebar.deskMachines(),
@@ -7601,26 +7605,39 @@ function paintThreadHead(chat) {
 /** Bring back on its way from a stand-in's own page, by its chat. @type {Set<string>} */
 const standInBringing = new Set();
 /**
+ * What a stand-in's bar last showed: a paint that would show the same leaves its presses as they are, the keyboard's
+ * place on them and a press under way with them (rt5's second read: rebuilt at every paint, both were lost).
+ */
+let standInShown = "";
+/**
  * A thread on another machine's stand-in's own page (the remote threads plan's rt3a): its box takes no words, and its
- * bar says where it runs and its state there (lib/thread-head.js `standInWords`), with Open on <machine> — the desktop
- * app's, greyed with why in a browser — and Bring back where it rests with a branch here. Whether or not it still has a
- * lead: a detached one runs there all the same. Nothing for any other chat.
+ * bar says where it runs and its state there (lib/thread-head.js `standInWords`), with Open on <machine> — by the page's
+ * way there (`chipActions.openOnMachine`), greyed with why in a browser — and Bring back where it rests with a branch
+ * here. Whether or not it still has a lead: a detached one runs there all the same. Nothing for any other chat.
  * @param {any} chat
  */
 function paintStandIn(chat) {
   const t = chat?.remote || null;
-  if (!t?.machine) return composer.setThere(null);
+  if (!t?.machine) {
+    standInShown = "";
+    return composer.setThere(null);
+  }
   const name = String(t.machine.name);
-  const openOn = chipActions.openOnMachine;
-  const off = `Open on ${name} ${OPEN_ON_NEEDS}`;
-  const open = button({ size: "sm", variant: "outline", label: `Open on ${name}`, title: openOn ? `Open its chat on ${name}, where it runs` : off, class: openOn ? "" : "is-off", onClick: () => (openOn ? openOn(t.machine, String(t.chat)) : toast(off)) });
-  if (!openOn) open.setAttribute("aria-disabled", "true");
+  const openOn = t.machine.id ? chipActions.openOnMachine : null;
   const chain = String(chat.chainId);
   const bringing = standInBringing.has(chain);
-  const bring = t.branch && (t.state === "rests" || bringing)
+  const bringable = !!t.branch && (t.state === "rests" || bringing);
+  const words = standInWords(t);
+  const shown = JSON.stringify([chain, name, words, !!openOn, bringable && t.branch, bringing]);
+  if (shown === standInShown) return;
+  standInShown = shown;
+  const off = `Open on ${name} ${OPEN_ON_NEEDS}`;
+  const open = button({ size: "sm", variant: "outline", label: `Open on ${name}`, title: openOn ? `Open its chat on ${name}, where it runs` : off, class: openOn ? "" : "is-off", onClick: () => (openOn ? openOn(t.machine, String(t.chat), String(chat.title || "its chat")) : toast(off)) });
+  if (!openOn) open.setAttribute("aria-disabled", "true");
+  const bring = bringable
     ? button({ size: "sm", variant: "outline", label: bringing ? "Bringing back…" : "Bring back", title: `Bring what it changed on ${name} onto ${t.branch} here now: never into its lead's folder`, disabled: bringing, writes: true, onClick: () => void bringStandIn(chain) })
     : null;
-  composer.setThere({ machine: name, words: standInWords(t), acts: bring ? [open, bring] : [open] });
+  composer.setThere({ machine: name, words, acts: bring ? [open, bring] : [open] });
 }
 /**
  * Bring back pressed on a stand-in's own page (POST /sessions/:id/bring-back): what came, or why not, in a toast — the

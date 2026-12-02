@@ -1736,9 +1736,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // `forgetChat`), and so do its forks' worktrees, what they held kept on a ref first — never one whose folder a chat at
   // work, a project or another chat uses (the owner's of 11-09); one that stays is tried again as Filament starts, and as
   // its chat's work ends where only that kept it. A thread on another machine deleted here has its chat there archived,
-  // and its holds on what came back let go (app/remote-threads.js `gone`).
-  memory.onSessionsDeleted = (/** @type {string[]} */ ids, /** @type {{ remoteThreads?: { id: string, thread: any }[] }} */ { remoteThreads: far = [] } = {}) => {
+  // and its holds on what came back let go (app/remote-threads.js `gone`); one whose lead was deleted, and which stays,
+  // is detached from it, as a detach does: nothing reads its letters now (`detached`, rt5's second read).
+  memory.onSessionsDeleted = (/** @type {string[]} */ ids, /** @type {{ remoteThreads?: { id: string, thread: any }[], orphaned?: string[] }} */ { remoteThreads: far = [], orphaned = [] } = {}) => {
     if (far.length) remoteThreads?.gone(far);
+    for (const id of orphaned) remoteThreads?.detached(id, "its lead here was deleted");
     for (const id of ids) {
       void changesKept.turns.purge(id);
       void subagents.forgetChat(id);

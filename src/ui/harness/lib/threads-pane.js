@@ -324,7 +324,9 @@ export function threadCardFacts(x) {
     letterNote: l ? (l.words ? "" : letterNote(l)) : "",
     agents: t.agents.map((on) => makerOf(on)),
     agentsWords: agentsWords(t.agents.length),
-    archivable: t.state === "done" && (there ? !there.came : merged || nothingToMerge(t, x.lead)),
+    // A thread on another machine whose machine is away may be at work there still: an archive would stop it once that
+    // machine answers (rt5's second read).
+    archivable: t.state === "done" && (there ? !there.came && there.state !== "away" : merged || nothingToMerge(t, x.lead)),
     there: there ? { machine: there.machine, chat: there.chat, state: there.state, line: thereLine(there), bring: !!there.branch && there.state === "rests" } : null,
   };
 }

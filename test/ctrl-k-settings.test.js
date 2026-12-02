@@ -188,8 +188,9 @@ describe("Ctrl+K reads a setting in what is typed", () => {
     // (fails before: yes — seen live) A chat with no turn yet drew its lifted greeting through the / panel.
     assert.match(readFileSync("src/ui/harness/aqua.css", "utf8"), /\.slash-panel \{[^}]*\n {2}z-index: 10;\n\}/);
     const app = readFileSync("src/ui/harness/app.js", "utf8");
-    // A view-only device's page reads none (remote-view-ui.test.js).
-    assert.match(app, /const commandCenter = createCommandCenter\(\{\n[^\n]*\n {2}settings: \(\) => \(viewOnlyPage\(\) \? null : settingFacts\(\)\),\n {2}onSetting: \(row\) => \{ void runSetting\(row\); \},/);
+    // A view-only device's page reads none (remote-view-ui.test.js), nor a thread on another machine's stand-in, whose
+    // settings are its chat's there (fails before: yes — rt5's second read: its rows wrote the stand-in's settings here).
+    assert.match(app, /const commandCenter = createCommandCenter\(\{\n[^\n]*\n[^\n]*\n {2}settings: \(\) => \(viewOnlyPage\(\) \|\| sessionChat\(\)\?\.remote \? null : settingFacts\(\)\),\n {2}onSetting: \(row\) => \{ void runSetting\(row\); \},/);
     assert.match(app, /if \("write" in c\) done = await writeSessionSettings\(chat, c\.write\);\n {2}else if \("tune" in c\) done = composer\.tune\(c\.tune, c\.value\);\n {2}else if \("family" in c\) done = composer\.pickFamilyById\(c\.family\);/);
     assert.match(app, /may: may \? \{ tags: \[\.\.\.may\.tags\], cards: may\.cards\.filter\(\(c\) => !c\.partOf\)/);
     const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");

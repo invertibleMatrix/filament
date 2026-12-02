@@ -11,7 +11,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { LOCAL_ID, colorOf, localMachine, partitionOf } from "../desktop/lib/machines.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { CARRY_MAX, GUEST_MOVES, LOOK_EVERY_MS, MAC_LEFT, TYPED_MS, UNDRAG_COLUMN_CSS, UNDRAG_CSS, UPDATE_LOOK_MS, WIN_RIGHT, certVerdict, createRail, harnessAt, lentFrame, pageKept, pageState, READ_PAGE, railRows, railState, remotePrefs, showAsk, switchLayout, unreachablePage, updatePage, zoomRows } from "../desktop/lib/rail.js";
+import { CARRY_MAX, GUEST_MOVES, LOOK_EVERY_MS, MAC_LEFT, PRESSED_MS, TYPED_MS, UNDRAG_COLUMN_CSS, UNDRAG_CSS, UPDATE_LOOK_MS, WIN_RIGHT, certVerdict, createRail, harnessAt, lentFrame, pageKept, pageState, READ_PAGE, railRows, railState, remotePrefs, showAsk, switchLayout, unreachablePage, updatePage, zoomRows } from "../desktop/lib/rail.js";
 import { BAR_H } from "../desktop/lib/frame.js";
 import { lanIdentity } from "../src/services/lan-tls.js";
 import { PEER_BYTES, PEER_MS, PEERS_MAX, cappedJson, tailnetFilaments } from "../desktop/lib/tailnet-peers.js";
@@ -554,24 +554,54 @@ describe("the rail, run", () => {
 
   // (fails before: yes — rt3b: a thread's lead, named on its machine's page by the id of the machine whose agents
   // started it, opened nowhere: that page knew no way to the app's machines)
-  test("a chat a machine's page names on a machine by its id: This computer's is the app's to open in its page, a kept machine's shows at it; from a page out of sight, at an address that is no chat's, or for an id the window keeps not, nowhere", async () => {
-    const t = rig({ answers: { "m-box": answered(BOX.routes[1]), "m-mac": answered(MAC.routes[0]) } });
+  // (fails before: yes — rt5's second read: a page opened a chat on a machine at its own say, with no press of the
+  // person's, and connected again a machine they disconnected)
+  test("a chat a machine's page names on a machine by its id: This computer's is the app's to open in its page, a kept machine's shows at it, at a press of the person's in that page just now; from a page out of sight, with no press or a press a while ago, at an address that is no chat's, for an id the window keeps not or a machine disconnected, nowhere", async () => {
+    let list = [localMachine(ORIGIN), BOX, MAC];
+    /** @type {string[]} */
+    const said = [];
+    /** @type {any} */
+    let t = null;
+    const off = (/** @type {string} */ id, /** @type {boolean} */ on) => {
+      said.push(`${id} ${on ? "off" : "on"}`);
+      list = list.map((m) => (m.id !== id ? m : on ? { ...m, off: true } : { ...m, off: undefined }));
+      t.setList(list);
+      return list.find((m) => m.id === id) ?? null;
+    };
+    t = rig({ answers: { "m-box": answered(BOX.routes[1]), "m-mac": answered(MAC.routes[0]) }, keep: { add: (m) => m, remove: () => false, off } });
     await t.settle();
     const here = "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c";
     t.r.select("m-box");
     await t.settle();
+    const box = t.viewOf("persist:machine-m-box").webContents;
+    assert.equal(t.r.openNamed("m-box", here, "#/task/lead0001", here), null, "no press of the person's in that page");
+    for (const type of ["mouseWheel", "mouseMove", "gestureScrollBegin"]) {
+      box.emit("input-event", {}, { type });
+      assert.equal(t.r.openNamed("m-box", here, "#/task/lead0001", here), null, `${type} is no press`);
+    }
+    box.emit("input-event", {}, { type: "mouseDown" });
+    t.later(PRESSED_MS);
+    assert.equal(t.r.openNamed("m-box", here, "#/task/lead0001", here), null, "a press a while ago");
+    box.emit("input-event", {}, { type: "keyDown" });
     assert.equal(t.r.openNamed("m-box", here.toUpperCase(), "#/task/lead0001", here), "here", "This computer's own Filament's id");
     assert.equal(t.r.active(), "m-box", "the app opens it in its own page: the rail moves nothing");
     assert.equal(t.r.openNamed("m-box", "M-MAC", "#/task/lead0001", here), "there");
     await t.settle();
     assert.equal(t.r.active(), "m-mac", "shown");
-    assert.equal(t.viewOf("persist:machine-m-mac").webContents.loads.at(-1), "https://mac.tail1234.ts.net/ui/harness.html#/task/lead0001", "at its chat");
+    const mac = t.viewOf("persist:machine-m-mac").webContents;
+    assert.equal(mac.loads.at(-1), "https://mac.tail1234.ts.net/ui/harness.html#/task/lead0001", "at its chat");
     assert.equal(t.r.openNamed("m-box", "m-mac", "#/task/lead0001", here), null, "the box's page, out of sight now");
+    mac.emit("input-event", {}, { type: "mouseDown" });
     assert.equal(t.r.openNamed(LOCAL_ID, "m-box", "#/task/c1", here), null, "This computer's page opens its own");
     assert.equal(t.r.openNamed(null, "m-box", "#/task/c1", here), null, "no machine's page");
     for (const bad of ["#/settings", "#/new/x", "#/task/a b", "#/task/c1/side", "#/task/", "javascript:alert(1)", ""]) assert.equal(t.r.openNamed("m-mac", "m-box", bad, here), null, bad);
     assert.equal(t.r.openNamed("m-mac", "m-none", "#/task/c1", here), null, "an id the window keeps no machine of");
     assert.equal(t.r.openNamed("m-mac", "", "#/task/c1", ""), null, "no id: This computer's neither");
+    off("m-box", true);
+    t.r.refresh();
+    await t.settle();
+    assert.equal(t.r.openNamed("m-mac", "m-box", "#/task/c1", here), null, "a machine the person disconnected");
+    assert.deepEqual(said, ["m-box off"], "never connected again by a page");
     assert.equal(t.r.active(), "m-mac", "none of them moved the window");
   });
 

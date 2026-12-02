@@ -204,7 +204,7 @@ const owedIn = (file) => {
  *   sent: ReturnType<typeof import("./agent/remote-agents.js").sendsKept>,
  *   sessions: { create: (args: any) => { id: string } },
  *   archive: () => any,
- *   letters: { send: (from: string, input: any) => { ok: boolean, text: string }, fromThread: (standIn: string, l: any) => { at: string | null } | null,
+ *   letters: { notice: (from: string, l: { to: string, subject: string, text: string }) => { ok: boolean, text: string }, fromThread: (standIn: string, l: any) => { at: string | null } | null,
  *     threadOut: (standIn: string) => { out: import("./letters.js").OutThere[], heard: number }, threadSent: (standIn: string, o: { id?: string | null, heard?: number }) => void },
  *   remove: (chainId: string) => Promise<unknown>,
  *   moved?: (standIn: string) => void,
@@ -275,6 +275,8 @@ export function createRemoteThreads(deps) {
     settling.set(key, s);
     void (async () => {
       let gap = AWAY_FIRST_MS;
+      // Said as it starts not answering, and as why moves: not at every ask (rt5's second read).
+      let said = "";
       try {
         while (!stopping.signal.aborted) {
           const o = owed.get(key);
@@ -290,7 +292,10 @@ export function createRemoteThreads(deps) {
             else log("warn", `threads: the thread's chat ${o.chat} on ${o.machine.name} is not ${what} there, and never will be by this Filament (${r.why}): ${o.why}`);
             return;
           }
-          if (!newer && !r.ok) log("info", `threads: ${o.machine.name} is owed the thread's chat ${o.chat} ${what} (${r.why}); asked again until it answers`);
+          if (!newer && !r.ok && r.why !== said) {
+            said = r.why;
+            log("info", `threads: ${o.machine.name} is owed the thread's chat ${o.chat} ${what} (${r.why}); asked again until it answers`);
+          }
           answered();
           s.tried = new Promise((res) => (answered = () => res(undefined)));
           if (newer) continue;
@@ -413,7 +418,7 @@ export function createRemoteThreads(deps) {
   const refusedLate = async (id, lead, title, machine, chat, why) => {
     if (lead) {
       const text = `The thread "${title}" (${id}) did not start on ${machine.name} after all: its first turn was refused there (${why}). Filament took it back. Start it again, on another model or machine if that was why.`;
-      const sent = deps.letters.send(id, { to: lead, subject: `${title}: it did not start`, text });
+      const sent = deps.letters.notice(id, { to: lead, subject: `${title}: it did not start`, text });
       if (!sent.ok) log("warn", `threads: ${id}'s lead was not told it did not start (${sent.text})`);
     }
     await takeBack(id, machine, chat, "its brief was refused");
@@ -431,7 +436,7 @@ export function createRemoteThreads(deps) {
     const { lead, title } = linkOf(id);
     if (lead) {
       const text = `The thread "${title}" (${id}) on ${rt.machine.name} is out of this Filament's reach for good: ${why}. Its chat there stays on ${rt.machine.name}, and nothing more of it comes here: no letter, and no word of whether it works. Tell the person here if its work still matters.`;
-      const sent = deps.letters.send(id, { to: lead, subject: `${title}: out of reach`, text });
+      const sent = deps.letters.notice(id, { to: lead, subject: `${title}: out of reach`, text });
       if (!sent.ok) log("warn", `threads: ${id}'s lead was not told it is out of reach (${sent.text})`);
     }
   };
@@ -444,7 +449,7 @@ export function createRemoteThreads(deps) {
     const { lead, title } = linkOf(id);
     if (!lead) return;
     const what = l.answers ? `Your reply ${l.id}` : `Your letter ${l.id} ("${l.subject}")`;
-    const sent = deps.letters.send(id, { to: lead, subject: `${title}: a letter not taken`, text: `${what} did not reach the thread "${title}" (${id}) on ${rt.machine.name}: ${why}. It goes no more.` });
+    const sent = deps.letters.notice(id, { to: lead, subject: `${title}: a letter not taken`, text: `${what} did not reach the thread "${title}" (${id}) on ${rt.machine.name}: ${why}. It goes no more.` });
     if (!sent.ok) log("warn", `threads: ${id}'s lead was not told its letter was refused (${sent.text})`);
   };
   /**
@@ -578,7 +583,7 @@ export function createRemoteThreads(deps) {
     /** @param {string} subject @param {string} text */
     const tell = (subject, text) => {
       if (!lead) return;
-      const sent = deps.letters.send(id, { to: lead, subject: `${title}: ${subject}`, text });
+      const sent = deps.letters.notice(id, { to: lead, subject: `${title}: ${subject}`, text });
       if (!sent.ok) log("warn", `threads: ${id}'s lead was not told of its work (${sent.text})`);
     };
     /**
@@ -686,63 +691,81 @@ export function createRemoteThreads(deps) {
     const f = { there: /** @type {ThreadThere | null} */ (null), away: /** @type {{ since: number, why: string } | null} */ (null), read: false, again, sending: false, sendAgain: false, backFailed: /** @type {BackFailed | null} */ (null), stop: new AbortController() };
     followers.set(id, f);
     const { signal } = f.stop;
+    let gap = AWAY_FIRST_MS;
+    /** One read of it there and what comes of it: false once it is followed no more. @returns {Promise<boolean>} */
+    const step = async () => {
+      const rt = threadOf(id);
+      if (!rt || rt.ended) return false;
+      /** @type {any} */
+      let got;
+      try {
+        got = await deps.remote.threadMail(rt.machine.id, rt.chat, { after: Number(rt.cursor) || 0, wait: f.read ? MAIL_WAIT_S : 0, seen: f.there?.key ?? null, signal });
+      } catch (/** @type {any} */ e) {
+        if (signal.aborted) return false;
+        const why = wordsThere(e?.message || e, WHY_CHARS);
+        if (e?.gone) {
+          end(id, rt, why);
+          return false;
+        }
+        if (!f.away) {
+          f.away = { since: now(), why };
+          log("info", `threads: thread ${id}'s machine ${rt.machine.name} does not answer (${why}); asked again until it does`);
+          movedThere(id);
+        } else f.away.why = why;
+        await pause(gap, signal);
+        gap = Math.min(FOLLOW_MAX_MS, gap * 2);
+        return true;
+      }
+      gap = AWAY_FIRST_MS;
+      const back = !!f.away;
+      if (back) log("info", `threads: thread ${id}'s machine ${rt.machine.name} answers again`);
+      f.away = null;
+      f.read = true;
+      // It answers: what waited on the stand-in for it goes now.
+      if (waiting(id)) void flush(id);
+      // Its letters in order, each delivered before the cursor goes past it; one that is no letter is read past.
+      let cursor = Number(rt.cursor) || 0;
+      let held = false;
+      const letters = /** @type {LetterThere[]} */ ((Array.isArray(got?.letters) ? got.letters : []).map(letterThere).filter((l) => l && l.n > cursor)).sort((a, b) => a.n - b.n);
+      for (const l of letters) {
+        if (l.bad) log("warn", `threads: letter ${l.n} of thread ${id} on ${rt.machine.name} is no letter, and is read past`);
+        else if (!deps.letters.fromThread(id, { id: l.id, subject: l.subject, text: l.text, reply: l.reply, answers: l.answers, machine: rt.machine.name })) {
+          held = true;
+          break;
+        }
+        cursor = l.n;
+      }
+      if (cursor !== (Number(rt.cursor) || 0)) change(id, { cursor });
+      const state = stateThere(got?.state);
+      const moved = back || (state?.key ?? null) !== (f.there?.key ?? null);
+      f.there = state;
+      if (moved) movedThere(id);
+      // A turn of it ended there since its work last came back: what it changed comes onto its branch here.
+      if (state && backDue(id, state, f)) {
+        const at = /** @type {number} */ (state.last);
+        void bringBack(id, at, signal).then((r) => {
+          const was = f.backFailed;
+          f.backFailed = !r.ok && r.again ? { last: at, at: now(), tries: was?.last === at ? was.tries + 1 : 1 } : null;
+        });
+      }
+      if (f.again && !rt.briefed) await settle(id, rt, f);
+      // Its lead takes no letter now (Filament stopping): read again, a moment on.
+      if (held) await pause(AWAY_FIRST_MS, signal);
+      return true;
+    };
+    // A read that failed here — its stand-in's record unread, a letter's delivery thrown — stops nothing: said, and read
+    // again a while on, as a machine that does not answer is; its cursor went past no letter that was not delivered
+    // (rt5's second read: one throw stopped the follower until Filament started again).
     const run = async () => {
-      let gap = AWAY_FIRST_MS;
       while (!signal.aborted) {
-        const rt = threadOf(id);
-        if (!rt || rt.ended) return;
-        /** @type {any} */
-        let got;
         try {
-          got = await deps.remote.threadMail(rt.machine.id, rt.chat, { after: Number(rt.cursor) || 0, wait: f.read ? MAIL_WAIT_S : 0, seen: f.there?.key ?? null, signal });
+          if (!(await step())) return;
         } catch (/** @type {any} */ e) {
           if (signal.aborted) return;
-          const why = wordsThere(e?.message || e, WHY_CHARS);
-          if (e?.gone) return end(id, rt, why);
-          if (!f.away) {
-            f.away = { since: now(), why };
-            log("info", `threads: thread ${id}'s machine ${rt.machine.name} does not answer (${why}); asked again until it does`);
-            movedThere(id);
-          } else f.away.why = why;
+          log("warn", `threads: thread ${id}'s follower met an error here (${e?.message || e}); it reads again in a while`);
           await pause(gap, signal);
           gap = Math.min(FOLLOW_MAX_MS, gap * 2);
-          continue;
         }
-        gap = AWAY_FIRST_MS;
-        const back = !!f.away;
-        if (back) log("info", `threads: thread ${id}'s machine ${rt.machine.name} answers again`);
-        f.away = null;
-        f.read = true;
-        // It answers: what waited on the stand-in for it goes now.
-        if (waiting(id)) void flush(id);
-        // Its letters in order, each delivered before the cursor goes past it; one that is no letter is read past.
-        let cursor = Number(rt.cursor) || 0;
-        let held = false;
-        const letters = /** @type {LetterThere[]} */ ((Array.isArray(got?.letters) ? got.letters : []).map(letterThere).filter((l) => l && l.n > cursor)).sort((a, b) => a.n - b.n);
-        for (const l of letters) {
-          if (l.bad) log("warn", `threads: letter ${l.n} of thread ${id} on ${rt.machine.name} is no letter, and is read past`);
-          else if (!deps.letters.fromThread(id, { id: l.id, subject: l.subject, text: l.text, reply: l.reply, answers: l.answers, machine: rt.machine.name })) {
-            held = true;
-            break;
-          }
-          cursor = l.n;
-        }
-        if (cursor !== (Number(rt.cursor) || 0)) change(id, { cursor });
-        const state = stateThere(got?.state);
-        const moved = back || (state?.key ?? null) !== (f.there?.key ?? null);
-        f.there = state;
-        if (moved) movedThere(id);
-        // A turn of it ended there since its work last came back: what it changed comes onto its branch here.
-        if (state && backDue(id, state, f)) {
-          const at = /** @type {number} */ (state.last);
-          void bringBack(id, at, signal).then((r) => {
-            const was = f.backFailed;
-            f.backFailed = !r.ok && r.again ? { last: at, at: now(), tries: was?.last === at ? was.tries + 1 : 1 } : null;
-          });
-        }
-        if (f.again && !rt.briefed) await settle(id, rt, f);
-        // Its lead takes no letter now (Filament stopping): read again, a moment on.
-        if (held) await pause(AWAY_FIRST_MS, signal);
       }
     };
     void run()
@@ -840,16 +863,16 @@ export function createRemoteThreads(deps) {
       deps.shown?.(key);
     },
     /**
-     * A thread detached from its lead here (app/thread-archive.js `detach`): letters between them end both ways — it is
-     * followed no more, why kept on its stand-in (`ended`) — and its chat there is archived, which stops a turn of it
-     * there; it stays that machine's, the person's to bring back there.
-     * @param {string} id
+     * A thread detached from its lead here (app/thread-archive.js `detach`), or whose lead here was deleted (server.js
+     * `onSessionsDeleted`): letters between them end both ways — it is followed no more, why kept on its stand-in
+     * (`ended`) — and its chat there is archived, which stops a turn of it there; it stays that machine's, the person's
+     * to bring back there.
+     * @param {string} id @param {string} [why]
      */
-    detached(id) {
+    detached(id, why = "it was detached from its lead here") {
       const key = String(id);
       const rt = threadOf(key);
       if (!rt || rt.ended) return;
-      const why = "it was detached from its lead here";
       change(key, { ended: { why, at: now() } });
       unfollow(key);
       log("info", `threads: thread ${key} on ${rt.machine.name} (its chat there ${rt.chat}) ${why}: followed no more, its chat there archived`);
@@ -867,9 +890,12 @@ export function createRemoteThreads(deps) {
         if (taking.has(id)) continue;
         unfollow(id);
         if (!thread.ended && typeof thread.chat === "string" && typeof thread.machine?.id === "string") void owe(thread.machine, thread.chat, true, "its stand-in here was deleted");
+        // After a bring back under way, whose capture it holds as it lands (rt5's second read: let go first, that hold
+        // stayed for good).
         const repo = thread.repo;
         if (repo)
-          void dropThreadHolds(repo, id)
+          void (backing.get(id) ?? Promise.resolve())
+            .then(() => dropThreadHolds(repo, id))
             .then((stays) => stays && log("warn", `threads: thread ${id}, deleted here: ${stays}`))
             .catch((/** @type {any} */ e) => log("warn", `threads: thread ${id}, deleted here: its holds in ${repo} stay (${e?.message || e})`));
       }
@@ -1013,6 +1039,10 @@ export function createRemoteThreads(deps) {
             return;
           }
           await refusedLate(standIn, o.starter.id, o.title, at.machine, chat, r.why);
+        }).catch((/** @type {any} */ e) => {
+          log("warn", `threads: ${standIn}'s late answer from ${name} was not settled here (${e?.message || e}); its follower settles it from what that machine says`);
+          const f = followers.get(standIn);
+          if (f) f.again = true;
         });
       }
       log("info", `threads: ${o.starter.id} started thread ${standIn} on ${name} (its chat there ${chat}) on ${model} in ${cwd}${copy ? " (a copy)" : ""}${branch ? `, its work coming back onto ${branch}` : ""}`);

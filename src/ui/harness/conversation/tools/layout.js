@@ -88,8 +88,9 @@ export function toolRow(o) {
  *  hid stays off the chat, its answer seen (`cardClosed`, HarnessV4_Tasks_Logs E37), and one whose answer reached the
  *  main agent leaves it by itself, once (`handedOn`); one whose agent runs again stands
  *  and says so at each paint, and once its row has left the document (`standing`). A sub-agent on another machine
- *  opens its chat there (`openOnMachine`: in place beside the left bar where the desktop app can, else on that
- *  machine's whole page; null where the page opens no other machine's). With nothing set
+ *  opens its chat there (`openOnMachine`, named `title` where it does not open: in place beside the left bar where the
+ *  desktop app can, else on that machine's whole page, or through the app from another machine's page; null where the
+ *  page opens no other machine's). With nothing set
  *  (a test page, a card rendered outside the harness) a file chip copies its path instead, an image card shows no
  *  picture and a sub-agent card offers no link. */
 /**
@@ -124,7 +125,7 @@ export function toolRow(o) {
  *   openTeam: ((id: string) => void) | null,
  *   openFlow: ((id: string) => void) | null,
  *   openChat: ((chain: string) => void) | null,
- *   openOnMachine: ((machine: { id: string, name: string }, chat: string) => void) | null }}
+ *   openOnMachine: ((machine: { id: string, name: string }, chat: string, title?: string) => void) | null }}
  */
 export const chipActions = {
   open: null, readFile: null, openSubagent: null, subagentDelivery: null, sendSubagent: null, watchSubagents: null, subagentWork: null, reviewSubagent: null,

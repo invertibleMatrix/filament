@@ -487,7 +487,7 @@ test("the page: /api/state's device makes it view-only — the box, the left bar
   assert.match(app, /const VIEW_ONLY_KEYS_OFF = new Set\(\["model", "mode", "effort", "fork", "subagent"\]\);/);
   // (After the chat alone hands the desk its list's keys: none of those is one.)
   assert.match(app, /e\?\.preventDefault\(\);\n(?:[^\n]*\n){4}  if \(viewOnlyPage\(\) && VIEW_ONLY_KEYS_OFF\.has\(id\)\) return;/, "Ctrl+M, Ctrl+Shift+M, Ctrl+T, Ctrl+Shift+F and Alt+A");
-  assert.match(app, /settings: \(\) => \(viewOnlyPage\(\) \? null : settingFacts\(\)\),/, "Ctrl+K's setting rows");
+  assert.match(app, /settings: \(\) => \(viewOnlyPage\(\) \|\| sessionChat\(\)\?\.remote \? null : settingFacts\(\)\),/, "Ctrl+K's setting rows");
   assert.match(app, /\{ id: "side-new", [^\n]*when: \(\) => !viewOnlyPage\(\) && /, "the palette's Ask on the side");
   assert.match(app, /\{ id: "catch-up", [^\n]*when: \(\) => !viewOnlyPage\(\) && /, "and its Catch me up…");
   assert.match(app, /async function writeSessionSettings\([^\n]*\n[^\n]*\n[^\n]*\n  if \(followsStill\(\) \|\| viewOnlyPage\(\)\) \{\n    toast\(viewOnlyPage\(\) \? VIEW_ONLY_WORDS : readOnlyWords\(\), "err"\);/, "a write said in the page's words");
