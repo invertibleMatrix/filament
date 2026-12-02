@@ -23,7 +23,7 @@ import { windowsTable } from "../tools/proc-tree.js";
  */
 /**
  * A process the stopped command started that still runs, its parent of then gone or older than the command: the top
- * of what is left. `under`: how many processes run under it now.
+ * of what is left. `under`: how many processes run under it now, its console hosts aside.
  * @typedef {{ pid: number, name: string, startedAt: number, under: number }} Left
  */
 
@@ -113,6 +113,19 @@ function listBy({ win, log, now, waitMs, exec }) {
 }
 
 /**
+ * Whether a process is a console host: Windows' (conhost.exe), or the same host as Windows Terminal and node-pty ship
+ * it (OpenConsole.exe). Windows makes one under a console program given a console of its own — a shell an agent starts
+ * with no window has one — and a program that opens a pseudo console makes one under itself. It hosts that console
+ * and ends with it, as the last process on it ends or its maker closes it: under a process of the tree it is that
+ * process's console, not a program the command ran, and none of what a stop reads, counts, names or ends. It outlives
+ * the shell an agent ends while the command left running is still on that console, and on a loaded machine a moment
+ * past its last process, past a stop's second look: named, it read as a program the agent left running. What runs
+ * under one (one run as a program) is the command's all the same.
+ * @param {Proc} p
+ */
+const consoleHost = (p) => /^(?:conhost|openconsole)\.exe$/i.test(p.name);
+
+/**
  * A table's processes by id, and what runs under each. A process older than its parent is no child of it — the
  * system gave a dead parent's id to another — and is under nothing.
  * @param {Proc[]} procs
@@ -126,21 +139,21 @@ function tree(procs) {
     if (!parent || p.pid === p.ppid || p.startedAt < parent.startedAt) continue;
     kids.set(p.ppid, [...(kids.get(p.ppid) || []), p]);
   }
-  /** Every process under `pid`. @param {number} pid @returns {Proc[]} */
-  const under = (pid) => (kids.get(pid) || []).flatMap((k) => [k, ...under(k.pid)]);
+  /** Every process under `pid`, its console hosts aside (`consoleHost`). @param {number} pid @returns {Proc[]} */
+  const under = (pid) => (kids.get(pid) || []).flatMap((k) => [...(consoleHost(k) ? [] : [k]), ...under(k.pid)]);
   return { by, kids, under };
 }
 
 /**
  * Everything `root` has started since `since`: each process born under it from then on whose parent was there
- * before, with all that runs under it.
+ * before, with all that runs under it — the console hosts made for them, or for `root`, aside (`consoleHost`).
  * @param {Proc[]} procs @param {number} root @param {number} since @returns {Proc[]}
  */
 export function startedUnder(procs, root, since) {
   const { by, kids, under } = tree(procs);
   /** What is new under `pid`: a process born since, with all under it, else what is new under an older one. @param {number} pid @returns {Proc[]} */
   const fresh = (pid) => (kids.get(pid) || []).flatMap((k) => (k.startedAt >= since ? [k, ...under(k.pid)] : fresh(k.pid)));
-  return by.has(root) ? fresh(root) : [];
+  return by.has(root) ? fresh(root).filter((p) => !consoleHost(p)) : [];
 }
 
 /**

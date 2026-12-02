@@ -177,6 +177,33 @@ describe("a stopped turn's command, left running", () => {
     );
   });
 
+  // (fails before: yes — t-left-conhost: the console host Windows makes under a shell given a console of its own was
+  // read at the stop as something the command started, and where it outlived the shell — the command still on its
+  // console, or a moment past its last process on a loaded machine — the stop named it beside the command and ended it,
+  // and with nothing else left, said the agent had left the command running)
+  test("a console host made for a process the command started is none of it: not named, nor counted, nor ended", async () => {
+    const host = { pid: 73, ppid: 70, startedAt: 517, name: "conhost.exe" };
+    // A pseudo console the agent opened for the command, its host the one node-pty ships.
+    const pty = { pid: 66, ppid: 60, startedAt: 505, name: "OpenConsole.exe" };
+    const was = startedUnder([...base, pty, shell, host, node], 60, 400);
+    const said = async (/** @type {any[]} */ table) => {
+      const l = await look({ was, list: tables([table]) });
+      return [leftRunningWords(l.found, "Cursor"), l.ended];
+    };
+    assert.deepEqual(
+      [await said([...base, pty, host, node]), await said([...base, pty, host]), await said([...base, pty, shell, host, node])],
+      [
+        ["Cursor left the stopped command running, so Filament ended it: node.exe (process 71).", [71]],
+        ["", []],
+        ["Cursor left the stopped command running, so Filament ended it: powershell.exe (process 70, 1 more under it).", [70]],
+      ],
+      "the shell gone and its console not yet, with the command or without it; and the shell still running",
+    );
+    assert.deepEqual(was.map((p) => p.pid), [70, 71]);
+    // What runs under a console host (one run as a program) is still the command's.
+    assert.deepEqual(startedUnder([...base, shell, host, { pid: 74, ppid: 73, startedAt: 600, name: "cmd.exe" }], 60, 400).map((p) => p.pid), [70, 74]);
+  });
+
   test("an agent that ends its own command leaves nothing: gone at the first look, or by the second, nothing is ended or said", async () => {
     const none = await look({ list: tables([base]) });
     assert.deepEqual([none.found, none.ended, none.paused], [null, [], []], "nothing there: no second look");
