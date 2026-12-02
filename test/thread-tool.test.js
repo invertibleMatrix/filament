@@ -91,11 +91,15 @@ function archiveOn(starter) {
  * cuts a call before it answered. `remote`: what starts a thread on another machine (app/remote-threads.js).
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
  *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
- *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any> } }} [o]
+ *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any> }, mainEffort?: { level: string, asked: boolean },
+ *   upstreamOf?: (model: string) => string | null }} [o]
+ *   `mainEffort`: the starter's effort, as the registry reads it (subagents.js `mainEffort`); `upstreamOf`: who serves a model.
  */
 function rig(o = {}) {
   /** @type {any[]} */
   const made = [];
+  /** The registry's choices asked, and its starter's effort read, each with its arguments. @type {{ chose: any[][], mains: any[][], efforts: any[][] }} */
+  const calls = { chose: [], mains: [], efforts: [] };
   /** @type {{ id: string, body: any }[]} */
   const posted = [];
   /** @type {{ from: string, input: any, ok: boolean, said: string }[]} */
@@ -134,12 +138,15 @@ function rig(o = {}) {
     },
     archive: () => archive,
     registry: () => ({
-      modelChoice: async (/** @type {string} */ name) => {
+      modelChoice: async (/** @type {string} */ name, /** @type {string | null} */ provider = null, /** @type {string | null} */ prefer = null) => {
+        calls.chose.push([name, provider, prefer]);
         if (o.slow) await new Promise((r) => setImmediate(r));
         return o.models && name in o.models ? (o.models[name] ? { model: o.models[name] } : { model: null, why: "its plan is used up" }) : { model: name };
       },
+      ...(o.mainEffort ? { mainEffort: (/** @type {string} */ id, /** @type {string | null} */ on) => (calls.mains.push([id, on]), o.mainEffort) } : {}),
     }),
-    chatEffortOf: (model, wanted) => ({ name: model, effort: wanted }),
+    chatEffortOf: (model, wanted, asked) => (calls.efforts.push([model, wanted, asked]), { name: model, effort: wanted }),
+    ...(o.upstreamOf ? { upstreamOf: o.upstreamOf } : {}),
     postTurn: (id, body) => (posted.push({ id, body }), o.turn ? o.turn() : new Promise(() => {})),
     letters: {
       threadsAlone: letters.threadsAlone,
@@ -172,7 +179,7 @@ function rig(o = {}) {
     if (!yes) throw new Error("the person declined it");
     return { asked: true };
   };
-  return { threads, letters, archive, made, posted, sent, handed, removed, asked, folder, starts: () => letters.threadsAlone(starter.id) };
+  return { threads, letters, archive, made, posted, sent, handed, removed, asked, folder, calls, starts: () => letters.threadsAlone(starter.id) };
 }
 /** What a runner's letters were, without how each went. @param {ReturnType<typeof rig>} r */
 const lettersOf = (r) => r.sent.map((x) => ({ from: x.from, input: x.input }));
@@ -193,6 +200,10 @@ describe("the thread tool", () => {
     assert.match(THREAD_TOOL.description, / Threads go 2 levels deep: a thread may start threads of its own, and a thread's thread starts none\. A thread the person has not written in counts its starts in its lead's 5; one they wrote in counts its own\.$/);
     assert.equal(THREAD_LIMITS.depth, 2);
     assert.match(THREAD_TOOL.description, /your brief \(brief\): say who leads, what it does, and what it sends back and when\./);
+    // (fails before: yes — version 136, the owner's of 12-02: the words said only that a model left out is this chat's)
+    assert.match(THREAD_TOOL.description, / model, provider and effort pick what it runs on, as you would say them; each left out is this chat's\. /);
+    assert.match(THREAD_TOOL.input_schema.properties.provider.description, /Left out: this chat's, where it serves the model\.$/);
+    assert.match(THREAD_TOOL.input_schema.properties.effort.description, /Left out: this chat's\.$/);
     assert.equal(THREAD_LIMITS.perMessage, 5);
     assert.doesNotMatch(THREAD_TOOL.description, /—|--/, "a tool's words keep to plain punctuation");
     // (fails before: yes — version 120: the words had a folder that is no project yet wait for the person in every mode,
@@ -236,6 +247,35 @@ describe("the thread tool", () => {
     assert.equal(r.starts(), 1, "counted until the person writes");
     const plain = await rig().threads.start("s1", { brief: "Own the API.\nMore lines." });
     assert.deepEqual([plain.model, plain.effort, plain.title], ["claude-code/sonnet", null, "Own the API."], "this chat's model; its title the brief's first line");
+  });
+
+  // (fails before: yes — the owner's of 12-02, "the thread tool should by default create a thread from same model and
+  // provider and same effort level unless asked": a start that named no effort ran at the person's defaults', and a model
+  // named alone at whichever of its providers came first)
+  test("a start that names none runs on its starter's model at its starter's effort, a model named alone at its starter's provider first; what is named wins", async () => {
+    const r = rig({ mainEffort: { level: "high", asked: true }, upstreamOf: (m) => (m === "claude-code/sonnet" ? "claude-code" : null) });
+    const same = await r.threads.start("s1", { brief: "Own the API." });
+    assert.deepEqual([same.model, same.effort], ["claude-code/sonnet", "high"]);
+    assert.deepEqual(r.made[0].settings.model, { effort: "high" });
+    assert.deepEqual([r.calls.mains, r.calls.efforts, r.calls.chose], [[["s1", "claude-code/sonnet"]], [["claude-code/sonnet", "high", true]], []], "its starter's effort on its own model, as asked; no model chosen");
+    const opus = await r.threads.start("s1", { brief: "x", model: "opus" });
+    assert.deepEqual([opus.effort, r.calls.chose.at(-1), r.calls.mains.at(-1)], ["high", ["opus", null, "claude-code"], ["s1", "opus"]], "named alone: its starter's provider first, at its starter's effort");
+    await r.threads.start("s1", { brief: "x", model: "opus", provider: "openrouter" });
+    assert.deepEqual(r.calls.chose.at(-1), ["opus", "openrouter", null], "a provider named is the one");
+    const low = await r.threads.start("s1", { brief: "x", effort: "low" });
+    assert.deepEqual([low.effort, r.calls.efforts.at(-1)], ["low", ["claude-code/sonnet", "low", true]], "an effort named is the one");
+    const own = await r.threads.start("s1", { brief: "x", effort: "model" });
+    assert.equal(own.effort, null, "model: its model's own");
+    const none = await rig({ mainEffort: { level: "model", asked: false } }).threads.start("s1", { brief: "x" });
+    assert.equal(none.effort, null, "a starter at its model's own effort: the thread too");
+    // On another machine: its starter's effort goes with it, where none is named.
+    /** @type {any[]} */
+    const seen = [];
+    const remote = { start: async (/** @type {any} */ x) => (seen.push(x), { id: "t9", title: x.title, model: "m", effort: x.effort, folder: "/f", branch: null, shares: null, made: false, asked: false, notify: false }) };
+    const far = rig({ mainEffort: { level: "high", asked: true }, remote });
+    await far.threads.start("s1", { brief: "x", machine: "Box" });
+    await far.threads.start("s1", { brief: "x", machine: "Box", effort: "low" });
+    assert.deepEqual(seen.map((x) => x.effort), ["high", "low"]);
   });
 
   // (fails before: yes — threads are new)

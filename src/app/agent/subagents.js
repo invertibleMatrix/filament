@@ -10438,11 +10438,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /**
      * A model as a person names it, read as a launch reads a name: its id, or why it cannot run now — what a team
      * beside's fire card says of each model its team names (team_v2_plan §9 Q10). `provider`: who serves it, where the
-     * main agent's team tool names one, as a launch's `provider`.
-     * @param {string} name @param {string | null} [provider] @returns {Promise<{ model: string | null, why: string }>}
+     * main agent's team tool names one, as a launch's `provider`. `prefer`: the provider first where several serve it
+     * and none is named — a thread's lead's (app/threads.js).
+     * @param {string} name @param {string | null} [provider] @param {string | null} [prefer] @returns {Promise<{ model: string | null, why: string }>}
      */
-    async modelChoice(name, provider = null) {
-      const c = /** @type {any} */ (await chooseModel(String(name || ""), provider || null));
+    async modelChoice(name, provider = null, prefer = null) {
+      const c = /** @type {any} */ (await chooseModel(String(name || ""), provider || null, provider ? null : prefer));
       if (!c.ok) return { model: null, why: String(c.error || "it cannot run now") };
       const problem = ctx?.modelProblem(c.model) || null;
       return problem ? { model: null, why: problem } : { model: c.model, why: "" };

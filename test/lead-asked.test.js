@@ -364,7 +364,7 @@ describe("the words (TG2-D57, D58)", () => {
   // 31 since TG2-D53, a lead's brief launched as attempts: attempts.test.js; 32 since E4, a model that takes no
   // tools: model-no-tools.test.js; 33 since V2-1, a task's check Filament runs itself: checked-done.test.js)
   test("prompt version 29, 30 since, 31, 32 and 33", () => {
-    assert.equal(PROMPT_VERSION, 135);
+    assert.equal(PROMPT_VERSION, 136);
   });
 
   // (fails before: yes — no lead was told to plan the whole work first, and only a lead that read along was told it

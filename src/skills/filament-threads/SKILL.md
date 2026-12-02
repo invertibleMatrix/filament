@@ -31,8 +31,8 @@ Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
 | --- | --- |
 | `brief` (required) | its first message, your words: its role, its task, who leads, what it sends back and when |
 | `title` | its name in the left bar; left out, the brief's first line |
-| `model`, `provider` | the model it runs on, as you would say it (left out: this chat's), and who serves it where several do; never a coding agent's mode in the name |
-| `effort` | `model` (its model's own), `low`, `medium`, `high`, `xhigh` or `max`: the highest its model takes at or below it |
+| `model`, `provider` | the model it runs on, as you would say it, and who serves it where several do; never a coding agent's mode in the name. Left out: this chat's model as it runs it, served as it is served; a model named alone runs at this chat's provider first, where that serves it |
+| `effort` | `model` (its model's own), `low`, `medium`, `high`, `xhigh` or `max`: the highest its model takes at or below it. Left out: this chat's effort, as a sub-agent inherits it |
 | `folder` | the whole path of the folder it works in (below) |
 | `notify` | `true`: its first finished reply comes back to you as a letter |
 | `machine` | another machine paired for Filament's agents, by its name or id: the thread runs there (below). Offered only where one is |

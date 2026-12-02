@@ -87,6 +87,7 @@ const tooDeep = (from) =>
  *   remove: (chainId: string) => Promise<unknown>,
  *   folderOk: (folder: string) => { ok: boolean, why: string | null },
  *   modeOf?: (model: string) => string | null,
+ *   upstreamOf?: (model: string) => string | null,
  *   places?: { own: (cwd: string, name: string) => Promise<({ ok: true } & ThreadTree) | { ok: false, outside: string } | { ok: false, error: string, cannot?: "roots" | "lacks" }>, takeBack: (made: { main: string, folder: string, branch: string }) => Promise<string | null>,
  *     template?: (chatId: string, made: ThreadTree) => unknown, untemplate?: (chatId: string, why: string) => unknown },
  *   remote?: { start: (o: import("./remote-threads.js").RemoteStart) => Promise<ThreadStarted> } | null,
@@ -96,9 +97,10 @@ const tooDeep = (from) =>
  *   `folderOk`: whether a folder is one chats may work in (agent/turn.js `folderVerdict`): `why` "missing" for one not
  *   there. `started`: a thread started, its brief's post taken — the pages showing its starter draw it on their card.
  *   `modeOf`: the mode a turn on a model sets its coding agent to, its route's own included (engine.js
- *   `agentModeOf`), null for none. `places`: a thread's own worktree made (`own`, as a team's flow box's: under the
- *   folders Filament may work in; `outside` where its folder is in no repository, or one with no commit yet; `cannot`,
- *   a refusal no git puts right), taken back, its project's template copied in and that copy ended; none (a test's), a
+ *   `agentModeOf`), null for none. `upstreamOf`: the provider or coding agent a model's turns go to (engine.js
+ *   `upstreamOfModel`), which a model named alone runs at first. `places`: a thread's own worktree made (`own`, as a
+ *   team's flow box's: under the folders Filament may work in; `outside` where its folder is in no repository, or one
+ *   with no commit yet; `cannot`, a refusal no git puts right), taken back, its project's template copied in and that copy ended; none (a test's), a
  *   thread shares its starter's folder. `remote`: a thread started on another machine (app/remote-threads.js), once
  *   this machine's checks passed and its slot is taken; none, and a start that names a machine is refused
  */
@@ -461,6 +463,17 @@ export function createThreads(deps) {
     const wanted = input.effort == null || String(input.effort).trim() === "" ? null : String(input.effort).trim().toLowerCase();
     if (wanted && !SUBAGENT_EFFORTS.includes(wanted)) throw refused(400, `effort is one of ${SUBAGENT_EFFORTS.join(", ")}`);
     const title = String(input.title ?? "").replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title) || brief.split("\n")[0].replace(/\s+/g, " ").slice(0, THREAD_LIMITS.title);
+    // Its effort where the start names none: its starter's, as a sub-agent inherits it (subagents.js `mainEffort`): the
+    // chat's setting, else the level its model's name spells; "model" for none (the owner's of 12-02: the same model,
+    // provider and effort as its starter's, unless the start names them).
+    /** @param {string | null} on  the model the thread runs on @returns {{ level: string, asked: boolean } | null} */
+    const inherited = (on) => {
+      try {
+        return deps.registry()?.mainEffort?.(starter.id, on) ?? null;
+      } catch {
+        return null;
+      }
+    };
     // On another machine (app/remote-threads.js): its model, mode and folder are that machine's to say, read as it
     // starts; nothing here is asked of this machine's models or folders.
     const machine = String(input.machine ?? "").trim();
@@ -468,12 +481,16 @@ export function createThreads(deps) {
       if (!deps.remote) throw refused(400, "this Filament starts no thread on another machine");
       if (provider) throw refused(400, `provider names who serves a model on this machine: a thread on ${machine} runs on a model named alone, as list_models with machine lists that machine's`);
       const models = [...new Set([info.full, info.model].filter(Boolean).map(String))];
-      const there = { machine, model: named || null, models, effort: wanted && wanted !== "model" ? wanted : null, folder: String(input.folder ?? "").trim(), cwd: String(info.cwd || "") };
+      const level = wanted ?? inherited(null)?.level ?? null;
+      const there = { machine, model: named || null, models, effort: level && level !== "model" ? level : null, folder: String(input.folder ?? "").trim(), cwd: String(info.cwd || "") };
       return { there, starter, brief, title, stands, lead: null, place: null };
     }
-    let model = String(info.full || info.model || "");
+    const own = String(info.full || info.model || "");
+    let model = own;
     if (named) {
-      const c = (await deps.registry()?.modelChoice?.(named, provider || null)) || { model: null, why: "Filament cannot read its models now" };
+      // A model named alone runs at its starter's provider first, where that serves it.
+      const prefer = provider || !own ? null : (deps.upstreamOf?.(own) ?? null);
+      const c = (await deps.registry()?.modelChoice?.(named, provider || null, prefer)) || { model: null, why: "Filament cannot read its models now" };
       if (!c.model) throw refused(400, `${named} cannot run now (${c.why}): name another model, or leave it out for this chat's`);
       model = String(c.model);
       // A name with no mode in it whose route sets one names it all the same (the second read of 11-12).
@@ -481,7 +498,8 @@ export function createThreads(deps) {
       if (routed) throw refused(400, `${named} sets its coding agent's mode (${routed}) by its route, and a thread asks as its starter does: name another model, or leave it out for this chat's`);
     }
     if (!model) throw refused(400, "this chat has no model to start a thread on: name one");
-    const lead = wanted && wanted !== "model" ? deps.chatEffortOf(model, wanted, true) : { name: model, effort: null };
+    const main = wanted ? null : inherited(model);
+    const lead = wanted ? (wanted !== "model" ? deps.chatEffortOf(model, wanted, true) : { name: model, effort: null }) : main && main.level !== "model" ? deps.chatEffortOf(model, main.level, main.asked) : { name: model, effort: null };
     const place = placeOf(info, input);
     return { there: null, starter, brief, lead, place, title, stands };
   };

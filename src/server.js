@@ -96,7 +96,7 @@ import { createGraphNotes, graphNoteSources } from "./app/agent/graph-notes.js";
 import { createTaskNotes } from "./services/task-notes.js";
 import { createGuests } from "./app/agent-guests.js";
 import { createAcpTurn } from "./app/acp-turn.js";
-import { agentModeOf, agentSessionOf, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
+import { agentModeOf, agentSessionOf, upstreamOfModel, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
 import { createMcpReach } from "./app/mcp-reach.js";
 import { createSecretAsks } from "./app/secret-asks.js";
@@ -3165,6 +3165,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     remove: (chainId) => memory.deleteSession(chainId),
     folderOk: (folder) => folderVerdict(config.get(), folder),
     modeOf: (model) => agentModeOf(config.get(), model),
+    upstreamOf: (model) => upstreamOfModel(config.get(), model),
     // A thread's own worktree (the owner's design of 11-30), made as a flow's team box's is, its project's template
     // copied in.
     places: {

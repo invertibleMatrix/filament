@@ -718,6 +718,11 @@
 // there is shorter, so its description, 1,994 characters, reaches Grok Build whole (it keeps 2,033, tool-limits-probed.js);
 // a coding agent's thread takes machine wherever its chat has the thread tool and this Filament keeps a machine, as the
 // loop's does, whether or not it is given the agent tool. No byte moves where none is kept, nor in the system prompt.
+//
+// Version 136 (the owner's of 12-02: "the thread tool should by default create a thread from same model and provider and
+// same effort level unless asked"): the thread tool says that each of model, provider and effort left out is this
+// chat's, and its provider and effort fields say so; a thread started with none named runs at its lead's effort, and a
+// model named alone at its lead's provider first (app/threads.js). The system prompt is unchanged.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -727,7 +732,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 135;
+export const PROMPT_VERSION = 136;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";

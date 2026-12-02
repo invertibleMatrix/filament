@@ -7782,7 +7782,9 @@ another machine of yours to run it on.
   `notify`, the thread's first finished reply comes back to your agent as a letter — once its first turn has ended,
   never a question it stops on for you; a reply longer than a letter holds comes as its beginning, saying that the rest
   is in the thread; and it is still owed after Filament restarts. Otherwise nothing comes back unless it writes.
-- **What it runs on and where.** Left out, your chat's model. In your chat's folder it works on a **branch of its
+- **What it runs on and where.** Left out, your chat's model as it runs it, served by the same provider, at your
+  chat's effort, as a sub-agent inherits it; a model your agent names alone runs at your chat's provider first, where
+  that serves it, and whatever it names wins. In your chat's folder it works on a **branch of its
   own**: a git worktree beside the folder, on `thread/<its title>` (the next free name where that one is taken), made
   from the folder's last commit, with the project's worktree template copied in — so two threads never edit the same
   files, and what you have not committed is not in it. Its branch stays when it is done, to merge. A thread that may
@@ -7793,11 +7795,12 @@ another machine of yours to run it on.
   Threads of one title get the next free name (`-2`, `-3`); a title with no letters a branch takes is named by when
   it starts (`thread/1201-0905`). It asks as your chat does: its permissions,
   rules, second look, folders and the commands you denied; a tool you switched off for your chat is off in it, and
-  memory learns, indexes and redacts in it as in yours. A folder no project holds yet is asked for whatever a write
-  there would do: your agent asks you first, in the thread's words, a yes making the project (and the folder, where
-  it is not there). Only in Full access does it go on unasked, and the tool's answer says which happened. Another
-  project's folder is asked for as a write there would be. *Read only* refuses both, and a folder outside where chats
-  may work is refused unasked. A start that would be refused whatever you answer — a model that cannot run, the limit
+  memory learns, indexes and redacts in it as in yours. Another folder is judged as a write there would be. One no
+  project holds yet is asked for even where that write would run unasked: your agent asks you first, in the thread's
+  words, a yes making the project (and the folder, where it is not there). Only in Full access does it go on unasked,
+  and the tool's answer says which happened. Another project's folder is asked for where that write would ask. Where
+  your chat's mode or rules refuse that write — *Read only*, a deny rule — the start is refused, and so is a folder
+  outside where chats may work. A start that would be refused whatever you answer — a model that cannot run, the limit
   reached — is refused before you are asked.
 - **Its limits.** At most five threads per message of yours: a chat's agent starts five while you say nothing in that
   chat, and counts from none when you write in it again. Threads go two levels deep: a thread may start threads of
