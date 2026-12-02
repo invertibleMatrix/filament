@@ -903,6 +903,8 @@ const actedBy = (sa, e) => {
  * @property {string} description
  * @property {string} cwd
  * @property {import("./prompt.js").PermissionMode | null} mode
+ * @property {import("./prompt.js").PermissionMode | null} [readsAs]  kept where it is not `mode` (`Subagent.readsAs`);
+ *   missing: `mode`
  * @property {string} view
  * @property {boolean} running
  * @property {string | null} changes
@@ -1090,6 +1092,9 @@ const actedBy = (sa, e) => {
  *   `subagents.workspace` (workspace-kind.js): Auto, a patch workspace, a worktree, or the session's folder
  * @property {import("./prompt.js").PermissionMode | null} [mode]  a mode its runs keep (the launching request named one);
  *   none: each call follows the session's mode as it stands (HarnessV3-AtHome AH-F1)
+ * @property {import("./prompt.js").PermissionMode | null} [readsAs]  the mode one that may only read reads under, where
+ *   its launching turn holds `mode` to reading for what it changes alone (a team that changes no file: the turn's named
+ *   mode, else null, the session's as it stands); missing: `mode`
  * @property {string} [parentModel]  the launching loop's model — a coding agent's too, whose launch takes its model as
  *   the loop's does: a card's "Same as the main agent" and the pool's nameless row are the agent's own model, on its own
  *   account (the owner's of 11-06, where AG-238 had kept a coding agent's helper to a named row)
@@ -1465,6 +1470,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {boolean} planReview  its lead reviews its plan before its launch's run changes anything (TG2-D50)
  * @property {import("./prompt.js").PermissionMode | null} mode  the mode its launch fixed, null when its calls follow the
  *   session's
+ * @property {import("./prompt.js").PermissionMode | null} readsAs  the mode it reads under where it may only read
+ *   (`LaunchSpec.readsAs`, `hostOf`): its launch's, else `mode`; null, the session's as it stands
  * @property {string} view
  * @property {boolean} running  its launch asked for the turn running then
  * @property {string | null} changes  the change its launch asked for as a patch (`LaunchSpec.changes`), or none
@@ -2773,6 +2780,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     description: sa.description,
     cwd: sa.cwd,
     mode: sa.mode,
+    ...(sa.readsAs !== sa.mode ? { readsAs: sa.readsAs } : {}),
     view: sa.view,
     running: sa.running,
     changes: sa.changes,
@@ -2937,6 +2945,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // Its launch's run is gone: its next message is a follow-up, which no plan's review holds.
       planReview: false,
       mode: t.mode || null,
+      // A thread kept before its reads were kept apart reads as its mode says, as it did.
+      readsAs: t.readsAs === undefined ? t.mode || null : t.readsAs || null,
       view: t.view,
       running: !!t.running,
       changes: t.changes || null,
@@ -6956,6 +6966,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       grants,
       planReview: !!team && spec.planReview === true,
       mode: spec.mode || null,
+      readsAs: spec.readsAs === undefined ? spec.mode || null : spec.readsAs,
       view,
       running: (spec.running ?? card.sees.running) === true,
       changes,
@@ -7115,6 +7126,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       grants: null,
       planReview: false,
       mode: null,
+      readsAs: null,
       view: "none",
       running: false,
       changes: handed.source,
@@ -9421,11 +9433,14 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * resume (`close`'s) — the background launches the turn made before it, the resumed turn's own as they were
      * (HarnessV3-Views V6-17), and its runs so far, whose launches this turn's inbox counts as its own (the bug
      * report's L10).
-     * @param {{ chainId: string, runId: string, cwd: string, mode: import("./prompt.js").PermissionMode | null, model: string, thinking: any,
+     * @param {{ chainId: string, runId: string, cwd: string, mode: import("./prompt.js").PermissionMode | null,
+     *   readsAs?: import("./prompt.js").PermissionMode | null, model: string, thinking: any,
      *   fork: LiveTurn["fork"], cache?: LiveTurn["cache"], emit?: LiveTurn["emit"], lead?: boolean,
      *   round?: LiveTurn["round"], owes?: (() => Promise<void> | null) | null, before?: TurnSoFar | null,
      *   looks?: { seconds: () => number, lean?: boolean, who?: import("./looks.js").Crewed, head: (sa: { progress: Progress }, at: number) => string[] } | null,
      *   opens?: (() => boolean | null) | null, attach?: (() => import("./attach.js").AttachFrom) | null }} t
+     *   `readsAs`: what each launch of the turn that may only read reads under (`LaunchSpec.readsAs`) — a team's that
+     *   changes no file; missing: `mode`.
      *   `attach`: where its agent's `attach` reads from, asked at each call — where its main agent may read and how
      *   its text is redacted, the person's pictures of this turn, its folders (attach.js); none where the turn takes none.
      *   `looks`: the turn's lead reads along with its workers (HarnessV3-TaskGraph-v2 §12) — the pace as the session
@@ -9437,7 +9452,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      *   turn's own background launches and its runs, which a pause hands to its resume; `paused`: it lets go on a pause,
      *   whose resume reads what its workers ask meanwhile (HarnessV3-TaskGraph-v2 TG2-D58)
      */
-    openTurn({ chainId, runId, cwd, mode, model, thinking, fork, cache = null, emit = null, lead = false, round = null, owes = null, before = null, looks: reading = null, opens = null, attach: attachFrom = null }) {
+    openTurn({ chainId, runId, cwd, mode, readsAs = undefined, model, thinking, fork, cache = null, emit = null, lead = false, round = null, owes = null, before = null, looks: reading = null, opens = null, attach: attachFrom = null }) {
       const c = chainState(chainId);
       /** @type {LiveTurn} */
       const live = { runId, runs: new Set([...(before?.runs || []), runId]), inbox: c.queue.splice(0), own: new Set(before?.own || []), fork, cache, emit, lead, launched: Number(before?.launched) || 0, round, closed: false, wake: new Set(), shown: new Set(), looks: null, watched: null, opens: opens || (() => true) };
@@ -9646,7 +9661,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
              * @param {boolean} bg @param {LaunchParent} par
              */
             /** What `launch` is asked, here or at the card's Accept. @param {boolean} bg @param {LaunchParent | null} par */
-            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, parentModel: model, thinking, parent: par, ...(batch != null ? { batch: `${runId}:${batch}` } : {}), ...(taskId ? { looksAt: taskId } : {}) });
+            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: model, thinking, parent: par, ...(batch != null ? { batch: `${runId}:${batch}` } : {}), ...(taskId ? { looksAt: taskId } : {}) });
             const startNow = async (bg, par) => {
               if (helpKey) helping.set(helpKey, null);
               const r = await (async () => {
@@ -11270,10 +11285,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             return w ? widenedWords(w, cli) : "";
           }
         : null;
-      // `readsAs`: the mode its launching turn fixed, which one that may only read reads under (turn.js `sessionMode`);
-      // null: the session's as it stands, as for a launch of the person's. `lineMost`: its compaction line's ceiling, as
-      // its launch read it — every exchange's run weighs its line under it, never the setting as it stands now.
-      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.mode || null, readOnly, team: sa.team, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, supervise: !!sa.run.look, askLead: !!sa.team, grants: workdir ? sa.grants : null, planHeld: !!sa.run.planHeld, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
+      // `readsAs`: the mode one that may only read reads under (turn.js `sessionMode`): the mode its launching turn fixed,
+      // or — a team's that changes no file, whose turn is held to reading for what it changes alone — that turn's reads
+      // (`LaunchSpec.readsAs`); null: the session's as it stands, as for a launch of the person's. `lineMost`: its
+      // compaction line's ceiling, as its launch read it — every exchange's run weighs its line under it, never the
+      // setting as it stands now.
+      return { id: sa.id, ...(fetchLfs ? { fetchLfs } : {}), ...(workspace ? { workspace } : {}), ...(widen ? { widen } : {}), ...(holds ? { holds } : {}), card: { tag: sa.card.tag, name: sa.card.name, thinks: sa.card.thinks, asked: sa.asked, ...(sa.card.toolsOff?.length ? { toolsOff: [...sa.card.toolsOff] } : {}) }, may: sa.may, readsAs: sa.readsAs, readOnly, team: sa.team, task: sa.task, fork, workdir, folder: sa.cwd, brief, asks, self, supervise: !!sa.run.look, askLead: !!sa.team, grants: workdir ? sa.grants : null, planHeld: !!sa.run.planHeld, held, notes: standingNotes(sa), lineMost: sa.lineMost, ...(rateMovesOn ? { rateMovesOn: true } : {}), ...(sa.second ? { second: true } : {}), ...(sa.weighs ? { weighs: sa.weighs } : {}) };
     },
     /**
      * The check a sub-agent that only reads may run (x20): the commands the graph task it looks at names now, for which

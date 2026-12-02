@@ -339,7 +339,7 @@ export function loopConfig(global, doc) {
  * of the agents' device that started it, `meta.agentDevice`) runs Auto as Edit unless that device's grant `unasked`,
  * or Full control, which holds it, is on in `devices` as it stands (services/devices.js `heldGrant`): a switch of it
  * reaches the next call too.
- * A run its launch holds to reading (`readsAs`: a sub-agent that may only read) runs
+ * A run its launch holds to reading (`readsAs`: a sub-agent that may only read, the lead of a team that changes no file) runs
  * read-only, and reads where the mode it reads under lets a read land (`readsNow`, the owner's of 11-26: a Reviewer the
  * person fired from the Agents tab could read nothing outside its folder): the launching turn's mode where it fixed one,
  * else the session's as it stands. Any other run reads under its own mode.
@@ -935,8 +935,11 @@ export function createAgentLoopTurn(deps) {
     // (`readOnly`: BugHunters) holds each turn it leads to reading, as its chat on the side is held: its lead's own
     // tools, and the workers and the graph its turn opens, whatever the chat's own mode says. A sub-agent that may only
     // read reads where the mode it reads under lets a read land (`readsNow`): its launching turn's, else the chat's.
-    // Fenced, it reads inside its folder alone.
-    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : undefined;
+    // So does such a team (`teamReads`): its lead's own reads, and those of each launch of its turn that may only read,
+    // under the mode the turn's request names, else the chat's — a Reviewer's reach, changing nothing more. Fenced, it
+    // reads inside its folder alone.
+    const teamReads = !fenced && leadTeam?.readOnly ? sessionMode({ config, archive: null, chain: null, sit: null, header: inboundHeaders["x-filament-permissions"] }).fixed : undefined;
+    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : teamReads;
     const { fixed: fixedMode, docNow, modeNow, readsNow, held: heldReads } = sessionMode({ config, archive: archiveOf, chain: sessionChain || chainRef || null, sit: memState?.sit, header: leadTeam?.readOnly ? "read-only" : inboundHeaders["x-filament-permissions"], devices: deps.devices ?? null, device: agentDevice, readsAs });
     /** The mode the turn begins under: what its record, its run and the ops line say. */
     const mode = modeNow();
@@ -2525,6 +2528,7 @@ export function createAgentLoopTurn(deps) {
             runId: rec.id,
             cwd: root,
             mode: fixedMode,
+            readsAs: teamReads,
             model,
             thinking,
             fork: () => (liveConvo ? { body: { ...forkBase, messages: structuredClone(liveConvo) }, headers: forkHeaders, tokens: liveWeigh?.() ?? null, names: mcpNames } : null),
@@ -2559,7 +2563,7 @@ export function createAgentLoopTurn(deps) {
       // Its check goes to each of its members that changes files (the plan's p6).
       const team = { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, models: leadTeam.models, check: leadTeam.check };
       /** @param {import("./subagents.js").ToolLaunch} o @returns {import("./team-tools.js").TeamCall} */
-      const teamCall = (o) => ({ chainId: String(saChain), lead: { runId: rec.id, callId: o.id }, cwd: root, mode: fixedMode, model, thinking, team, input: o.input, reads: superviseOn });
+      const teamCall = (o) => ({ chainId: String(saChain), lead: { runId: rec.id, callId: o.id }, cwd: root, mode: fixedMode, readsAs: teamReads, model, thinking, team, input: o.input, reads: superviseOn });
       launcher = {
         run: (o) => teamTools.agent(teamCall(o)),
         worker: (o) => teamTools.worker(teamCall(o)),
@@ -2584,7 +2588,7 @@ export function createAgentLoopTurn(deps) {
       const line = forkLineOf(sessionWindowFor(config(), model, (docNow() || memState?.sit?.settings)?.model?.window).tokens, sideLineMostNow(config()));
       return forkPays(snap ? { ...snap, tokens: forkWeight(snap.tokens + (Number(snap.reply) || 0), now), reply: 0 } : null, line, Date.now());
     };
-    graphTurn?.graphs.attach(graphTurn.chainId, { runId: rec.id, cwd: root, mode: fixedMode, model, thinking, team: leadTeam ? { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, check: leadTeam.check } : null, forkable: leadTeam ? null : forkable });
+    graphTurn?.graphs.attach(graphTurn.chainId, { runId: rec.id, cwd: root, mode: fixedMode, readsAs: teamReads, model, thinking, team: leadTeam ? { key: leadTeam.key, name: leadTeam.name, members: leadTeam.members, check: leadTeam.check } : null, forkable: leadTeam ? null : forkable });
     // The person's notes into this turn, weighed aside by a fork of it where the switch is on, or the person asked for
     // one (the owner's forked steer of 11-04; off unless turned on, 11-05): only where its newest request was read from
     // the cache or wrote to it, the conversation still starts with what it sent, and a fork of it pays — the turn's own

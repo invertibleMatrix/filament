@@ -607,8 +607,11 @@ export function createAcpTurn(deps) {
     // the chat's own mode says. Any other turn's mode is the one its request names, else the session's at each call.
     const modeAsked = leadTeam?.readOnly ? "read-only" : inboundHeaders["x-filament-permissions"];
     // A sub-agent that may only read reads where the mode it reads under lets a read land: its launching turn's, else
-    // the chat's (turn.js `sessionMode`'s `readsAs`). Fenced, it reads inside its folder alone.
-    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : undefined;
+    // the chat's (turn.js `sessionMode`'s `readsAs`). So does a team that changes no file (`teamReads`): its lead's own
+    // commands that only read, and each launch of its turn that may only read, under the mode the turn's request names,
+    // else the chat's — changing nothing more. Fenced, it reads inside its folder alone.
+    const teamReads = !fenced && leadTeam?.readOnly ? sessionMode({ config, archive: null, chain: null, sit: null, header: inboundHeaders["x-filament-permissions"] }).fixed : undefined;
+    const readsAs = fenced ? undefined : host?.may === "read" ? (host.readsAs ?? null) : teamReads;
     // What the session offers its agent of Filament's sub-agents (HarnessV4_Tasks E12 step 2, E15 step 3): the saved
     // agents its agent may ask. A harness chat's own turn (one the session composed) is given Filament's agent and wait
     // whatever its session names — a launch's model falls back to the agent's own (the owner's of 11-06) — while an outside
@@ -5063,9 +5066,10 @@ export function createAcpTurn(deps) {
       // (`openLaunch`; r-doors, 11-12: a turn the session held read its team alone here, and a worker its lead briefed
       // wrote as the chat's mode let — on what a watcher heard from outside, with nobody there).
       const mode = fixed === "read-only" ? /** @type {const} */ ("read-only") : null;
-      const door = sa.openTurn({ chainId, runId: rec.id, cwd, mode, model, thinking: null, fork: () => null, cache: null, emit, lead: true, round: at, owes: graph ? () => graph.owes(chainId) : null, before: null, looks, opens: opensNow, attach: attachOf(cwd) });
+      // Those of them that may only read read as its own commands do (`teamReads`), a team's that changes no file.
+      const door = sa.openTurn({ chainId, runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, fork: () => null, cache: null, emit, lead: true, round: at, owes: graph ? () => graph.owes(chainId) : null, before: null, looks, opens: opensNow, attach: attachOf(cwd) });
       turnInbox = door.inbox;
-      graph?.attach(chainId, { runId: rec.id, cwd, mode, model, thinking: null, team });
+      graph?.attach(chainId, { runId: rec.id, cwd, mode, readsAs: teamReads, model, thinking: null, team });
       if (graph) ledGraph = chainId;
       const lt = createLeadTurn({
         registry: sa,
@@ -5075,6 +5079,7 @@ export function createAcpTurn(deps) {
         cwd,
         model,
         mode,
+        readsAs: teamReads,
         team,
         emit,
         note: (text) => (rec.priorChanges ||= []).push(text),

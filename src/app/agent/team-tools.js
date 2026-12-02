@@ -27,6 +27,9 @@ import { MCP_PATIENCE_MS, heldFor } from "../agent-inbox.js";
  * @property {import("./subagents.js").LeadCall} lead  the lead's turn and the call
  * @property {string} cwd  the session's folder
  * @property {import("./prompt.js").PermissionMode | null} mode  a mode the lead's request fixed, else null
+ * @property {import("./prompt.js").PermissionMode | null} [readsAs]  what its launches that may only read read under, a
+ *   team's that changes no file: the mode the lead's request named, else null, the session's (subagents.js
+ *   `LaunchSpec.readsAs`); missing: `mode`
  * @property {string} model  the lead's model: its workers' too, where they take the row of the session's workers' list that
  *   names none
  * @property {any} thinking  the lead's thinking parameter
@@ -524,6 +527,7 @@ export function createTeamTools({ registry }) {
       background: true,
       cwd: call.cwd,
       mode: call.mode,
+      ...(call.readsAs !== undefined ? { readsAs: call.readsAs } : {}),
       parentModel: call.model,
       thinking: call.thinking,
       team: workerOf(call.team, role),
@@ -586,6 +590,7 @@ export function createTeamTools({ registry }) {
       background: true,
       cwd: call.cwd,
       mode: call.mode,
+      ...(call.readsAs !== undefined ? { readsAs: call.readsAs } : {}),
       parentModel: call.model,
       thinking: call.thinking,
       lead: call.lead,

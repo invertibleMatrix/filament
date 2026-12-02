@@ -5303,8 +5303,9 @@ launch says so — the Reviewer, one launched with *May* lowered to reading — 
 was held to a mode, that turn's): in a chat in Full access its read, grep and glob reach anywhere, and its commands
 that only read run wherever they read; in *edit* and *ask* such a command outside the folder asks you, on its card when
 you launched it, and one your agent launched says in its report what it would have run; in a chat in *read-only* it
-reads inside the folder. `bash` is different by nature: it runs a real shell with *your* user rights, starting in the
-folder, so a command can `cd ..` and reach anything you could reach. It does not inherit your environment whole (next
+reads inside the folder. A team that changes no file (BugHunters) in charge of a chat reads the same way: its lead and
+every worker it launches change nothing, and read where the chat's mode lets your agent read. `bash` is different by
+nature: it runs a real shell with *your* user rights, starting in the folder, so a command can `cd ..` and reach anything you could reach. It does not inherit your environment whole (next
 paragraph). A long output keeps its tail, where errors live, and the whole of it goes to a temp file that is deleted
 after 30 minutes; every cut says how to read on.
 

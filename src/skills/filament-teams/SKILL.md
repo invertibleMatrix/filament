@@ -73,7 +73,9 @@ will be before making it.
   divider where it took over, and the **Team** widget beside the context ring. Its lead runs on the chat's model.
 - The lead's orders go out at once: it launches workers, messages them and applies their changes (into the folder,
   committing nothing). A worker that edits works in its own git worktree, fenced there even in Full access.
-- A team that changes no file makes the chat read-only while it leads; the model chip reads *Read-only*.
+- A team that changes no file makes the chat read-only while it leads; the model chip reads *Read-only*. Its lead and
+  workers still read where the chat's mode lets the main agent read, as a Reviewer does: Full access, anywhere;
+  Read-only, inside the folder.
 - **Back to your agent** (on the band, the team's pane, the Team widget) asks on a sheet with what the cache costs
   again once; it waits while a turn runs, a question waits or workers are at work.
 

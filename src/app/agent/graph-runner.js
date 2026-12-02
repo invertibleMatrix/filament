@@ -73,6 +73,8 @@ import { repoOf } from "../../adapters/git/snapshot.js";
  * @property {string} cwd
  * @property {import("./prompt.js").PermissionMode | null} mode  a mode its request fixed, else none: each call follows
  *   the session's
+ * @property {import("./prompt.js").PermissionMode | null} [readsAs]  what its tasks' sub-agents that may only read read
+ *   under, a team's that changes no file (subagents.js `LaunchSpec.readsAs`); missing: `mode`
  * @property {string} model
  * @property {any} thinking
  * @property {{ key: string, name: string, members: readonly import("../../core/roster.js").Member[], check?: string | null } | null} team  the
@@ -292,6 +294,14 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
    * @param {string} chainId
    */
   const modeIn = (chainId) => (planTurns.has(chainId) ? null : (turns.get(chainId)?.mode ?? null));
+  /**
+   * What those of them that may only read read under (`GraphTurn.readsAs`), for a launch's spec: nothing — they read
+   * as their mode says — where its turn names none, and while it plans. @param {string} chainId
+   */
+  const readsIn = (chainId) => {
+    const reads = planTurns.has(chainId) ? undefined : turns.get(chainId)?.readsAs;
+    return reads === undefined ? {} : { readsAs: reads };
+  };
   /** The lanes the command tasks of every session hold now (V2-3). */
   let lanesHeld = 0;
   /** Filament is stopping (`shutdown`): nothing starts, and no turn waits on its graph. */
@@ -925,7 +935,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       // One of the developer's side run, sent back, runs as they chose it: on their model at their effort, in its own copy
       // or their folder — its model named, as `launchSide` names it, so a fork on the planner's is refused it (the review
       // of 5b35e53aa).
-      const spec = { origin: "agent", chainId, prompt: briefText(graph, job.id, crewNow), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), parentModel: t.side?.model || turn.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: turn.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
+      const spec = { origin: "agent", chainId, prompt: briefText(graph, job.id, crewNow), description: `${job.id}: ${t.name}`, ...who, background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: t.side?.model || turn.model, ...(t.side ? { model: t.side.model } : {}), ...(t.side?.effort ? { effort: /** @type {any} */ (t.side.effort) } : {}), thinking: turn.thinking, task: { id: job.id, review: false }, requestId: turn.runId, waits: true, ...(t.side ? sideWhere(t.side) : {}), ...(Array.isArray(t.writes) && t.writes.length ? { files: { writes: [...t.writes] } } : {}), ...(check.length ? { grants: { check: [...check], mayRun: [] } } : {}) };
       const r = launchTask(spec, !turn.team && !!turn.forkable?.());
       if (r.ok) {
         graph = waitsFor(chainId, /** @type {Graph} */ (launched(graph, job.id, r.id, now(), as, r.workspace)), job.id, r);
@@ -1156,7 +1166,7 @@ export function createGraphRunner({ archive, registry, events, crew, log, now = 
       else if (!t.reviews.length)
         // Under the session's agent its reader is the planner's model too, as a fork of it where that pays (10-26), else
         // from its brief — waiting for a slot where none is free (SUB-3), as its later rounds do.
-        r = launchTask({ origin: "agent", chainId, prompt: reviewBrief(graph, id, crewNow), description: `${id}: review of ${t.name}`, ...(turn.team && reader ? { team: workerOf(turn.team, reader.tag) } : { worker: "reviewer" }), background: true, cwd: turn.cwd, mode: modeIn(chainId), parentModel: turn.model, thinking: turn.thinking, task: { id, review: true }, review: { of: agent, files: c.files.length, diff: c.diff, inFolder }, requestId: turn.runId, waits: true }, !turn.team && !!turn.forkable?.());
+        r = launchTask({ origin: "agent", chainId, prompt: reviewBrief(graph, id, crewNow), description: `${id}: review of ${t.name}`, ...(turn.team && reader ? { team: workerOf(turn.team, reader.tag) } : { worker: "reviewer" }), background: true, cwd: turn.cwd, mode: modeIn(chainId), ...readsIn(chainId), parentModel: turn.model, thinking: turn.thinking, task: { id, review: true }, review: { of: agent, files: c.files.length, diff: c.diff, inFolder }, requestId: turn.runId, waits: true }, !turn.team && !!turn.forkable?.());
       else r = registry.resumeTask(/** @type {string} */ (t.reviewer), { chainId, prompt: reviewAgainText(graph, id, changeBlock({ of: agent, files: c.files.length, diff: c.diff }, inFolder ? folderNote(agent) : changeNote(agent)), crewNow), requestId: turn.runId, waits: true });
       const reading = r.ok ? reviewLaunched(graph, id, r.id) : null;
       const next = r.ok ? reading && waitsFor(chainId, reading, id, r) : reviewStepRefused(graph, id, r.error, now());
