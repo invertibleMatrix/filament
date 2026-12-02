@@ -22,6 +22,10 @@ function later() {
   return { p, land };
 }
 const tick = () => new Promise((r) => setImmediate(r));
+/** The timeline's `letGoOfRun` as these tests read it: the turn's log let go of once its alignment holds every event
+ *  of it (what else it does of an ended turn, calls-apart.test.js and turns-kept.test.js read).
+ *  @param {any} _c @param {any} t @param {any[]} events */
+const letGoOfRun = (_c, t, events) => !!t.alignCache && letGoOfLog(t.alignCache, events);
 
 /** The page's state, with one chat and the session list. @param {any[]} [sessions] */
 function pageState(sessions = []) {
@@ -315,9 +319,9 @@ function liveFollow() {
     views: { pulse: () => viewPulses++ },
     hydrate: async (/** @type {any} */ c) => void hydrated.push(c),
     createHeldSteers: () => ({ release: () => [] }),
-    // The transcript aligns the turn's log as the timeline's `applyEvents` does; the rest of it stands in.
-    transcript: new Proxy({ applyEvents: (/** @type {any} */ t, /** @type {any[]} */ events) => void (t.aligned = alignOnto((t.alignCache ||= {}), events)) }, { get: (o, k) => (k in o ? /** @type {any} */ (o)[k] : NOOP) }),
-    letGoOfLog,
+    // The transcript aligns the turn's log as the timeline's `applyEvents` does, and lets go of it as its `letGoOfRun`
+    // does; the rest of it stands in.
+    transcript: new Proxy({ applyEvents: (/** @type {any} */ t, /** @type {any[]} */ events) => void (t.aligned = alignOnto((t.alignCache ||= {}), events)), letGoOfRun }, { get: (o, k) => (k in o ? /** @type {any} */ (o)[k] : NOOP) }),
   });
   const turn = { n: 3, turnId: "t3", past: true, history: true, status: "open", runId: "r1", steers: [] };
   const chat = { id: "c1", chainId: "s1", turns: [turn], live: /** @type {any} */ (null) };
@@ -478,8 +482,8 @@ test("a send's turn lets go of its run's log once the send is done, the turn end
   const live = /** @type {any} */ ({ events: [] });
   chat.live = live;
   const scope = {
-    state: pageState(), chat, turn, live, letGoOfLog,
-    transcript: { applyEvents: (/** @type {any} */ t, /** @type {any[]} */ events) => void (t.aligned = alignOnto((t.alignCache ||= {}), events)) },
+    state: pageState(), chat, turn, live,
+    transcript: { applyEvents: (/** @type {any} */ t, /** @type {any[]} */ events) => void (t.aligned = alignOnto((t.alignCache ||= {}), events)), letGoOfRun },
   };
   const drawRun = new Function("room", `with (room) {\n${APP_SRC.slice(start, end + 4)}\n${sendDraw()}\nreturn drawRun;\n}`)(new Proxy(scope, {
     has: (t, k) => k in t || !(k in globalThis),

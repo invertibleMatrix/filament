@@ -95,7 +95,7 @@ import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
 import { threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
-import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, letGoOfLog, turnRecord } from "./lib/labels.js";
+import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
 import { stopReached, runToForce, forceOutcome } from "./lib/stops.js";
 import { watchLive, LIVE_QUIET_MS } from "./lib/live-watch.js";
@@ -6675,10 +6675,10 @@ function followLiveTurn(chat, liveInfo, mine = false) {
     runDraw.now(); // what landed last is drawn while the turn is live, as the rest was
     transcript.flushBlocks(live); // and the reply's last words, which its pace may hold back
     replay.end(); // and the words a replay still passing held back, drawn whole
-    // Its follow heard the run's end: its log is all here and aligned, and the turn keeps the alignment alone (labels.js
-    // `letGoOfLog`), which the reading below takes for the turn it makes anew (lib/turn-reads.js) rather than reading
-    // the log a third time.
-    if (live.whole && !live.holed && turn.alignCache) letGoOfLog(turn.alignCache, live.events);
+    // Its follow heard the run's end: its log is all here and aligned, and the turn keeps the alignment alone, its
+    // sub-agents' calls apart as a read of its run leaves them (timeline.js `letGoOfRun`), which the reading below takes
+    // for the turn it makes anew (lib/turn-reads.js) rather than reading the log a third time.
+    if (live.whole && !live.holed) transcript.letGoOfRun(chat, turn, live.events);
     chat.live = null;
     live.watch?.stop();
     nowIn(chat);
@@ -8327,12 +8327,12 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   nowIn(chat);
   if (chatOf(state.currentId) === chat) composer.setUsedAt(live.usedAt);
 
-  /** The send done, its turn ended and its run's end drawn: the turn keeps its log's alignment alone (labels.js
-   *  `letGoOfLog`), as an ended turn the transcript read does. A log whose newest event is no `run-end` may bring more,
-   *  and a paused turn has not ended: either keeps its log, as one with a hole does. */
+  /** The send done, its turn ended and its run's end drawn: the turn keeps its log's alignment alone, its sub-agents'
+   *  calls apart (timeline.js `letGoOfRun`), as an ended turn the transcript read does. A log whose newest event is no
+   *  `run-end` may bring more, and a paused turn has not ended: either keeps its log, as one with a hole does. */
   const letGoOfRun = () => {
     if (chat.live === live || live.holed || !turn.alignCache || live.events[live.events.length - 1]?.type !== "run-end") return;
-    if (turn.status === "done" || turn.status === "error" || turn.status === "stopped") letGoOfLog(turn.alignCache, live.events);
+    if (turn.status === "done" || turn.status === "error" || turn.status === "stopped") transcript.letGoOfRun(chat, turn, live.events);
   };
   /** A gap said in the log, by any of its reads: the turn keeps its log, and a later reading reads it again. */
   const holedLog = () => void (live.holed = true);

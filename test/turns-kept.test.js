@@ -399,3 +399,183 @@ test("what a part under a reply does acts on the element that stands, and a card
   assert.match(tl2, /if \(was\) \{\s+v\.shim = over\(was\.shim, v\.shim\);\s+v\.offer = over\(was\.offer, v\.offer\);\s+v\.memoryNote = over\(was\.memoryNote, v\.memoryNote\);\s+v\.unused = over\(was\.unused, v\.unused\);\s+v\.foot = over\(was\.foot, v\.foot\);\s+v\.tree = over\(was\.tree, v\.tree\);\s+\}\s+layout\(turn, v\);/);
   assert.match(tl2, /v\.foot = over\(v\.foot, footerEl\(turn, footActs\(chat, turn, replyTextOf\(turn\.blocks \|\| \[\]\)\)\)\);/, "a waiting message's footer said again in place");
 });
+
+// ── What a turn with no row lets go of ───────────────────────────────────────────────────────────────────────────────
+/** A run's events as a read answers them: a call, a fold of its older rounds, its checklist. @param {string} run */
+const runOf = (run) => [
+  { n: 1, type: "round-start", round: 1 },
+  { n: 2, type: "tool-start", round: 1, id: `${run}-c`, name: "read", args: "a.txt" },
+  { n: 3, type: "tool-end", round: 1, id: `${run}-c`, ok: true },
+  { n: 4, type: "compaction", round: 1, fromRound: 1, toRound: 1 },
+  { n: 5, type: "plan", round: 1, items: [{ text: `the plan of ${run}`, status: "doing" }] },
+];
+/**
+ * The page's reads answered as the server answers them, each run's read counted; a read of a run `held` names waits
+ * until `release` is said. @returns {{ asked: string[], held: Set<string>, release: () => void }}
+ */
+const reads = () => {
+  /** @type {string[]} */
+  const asked = [];
+  /** @type {(() => void)[]} */
+  const waiting = [];
+  /** @type {Set<string>} */
+  const held = new Set();
+  g.fetch = async (/** @type {string} */ url) => {
+    const m = /\/runs\/([^/]+)\/events\?since=(\d+)/.exec(url);
+    if (m) asked.push(m[1]);
+    if (m && held.has(m[1])) await new Promise((r) => waiting.push(() => r(undefined)));
+    return { ok: true, status: 200, json: async () => ({ events: m && Number(m[2]) === 0 ? runOf(m[1]) : [], totals: {} }) };
+  };
+  return { asked, held, release: () => waiting.splice(0).forEach((go) => go()) };
+};
+const landed = () => new Promise((r) => setTimeout(r, 30));
+/** A turn of a chat as the transcript lists it, with a run. @param {string} key @param {number} n */
+const ran = (key, n) => said(n, { turnId: `${key}-${n}`, requestIds: [`${key}-run-${n}`], run: true });
+/** A chat of `n` ended turns, each with a run, read as the page reads one. @param {string} key @param {number} n */
+const ranChat = (key, n) => ({ id: key, chainId: key, turns: history.transcriptTurns({ turns: Array.from({ length: n }, (_, i) => ran(key, i + 1)) }), live: null });
+/** What a turn holds of what it read: its alignment, its run's read, its answer's markdown. @param {any} t */
+const readOf = (t) => ({ aligned: !!t.aligned, cache: !!t.alignCache, read: !!t.runRead, markdown: t.blocks.some((/** @type {any} */ b) => !!b.mdCache) });
+const HOLDS = { aligned: true, cache: true, read: true, markdown: true };
+const LET_GO = { aligned: false, cache: false, read: false, markdown: false };
+const quiet = () => {
+  near = false;
+  g.fetch = async () => ({ ok: true, status: 200, json: async () => ({}) });
+};
+
+// (fails before: yes — a turn kept what it read, its run's whole alignment and its answer's markdown, for as long as the
+// page kept its chat, drawn or not: the owner's window, 56 MB to 287 MB in eight hours)
+test("a turn past the chat's page lets go of what it read, and reads it again when drawn again; what the Team view counts of it stays", async () => {
+  const { compactionCount } = await import("../src/ui/harness/lib/team.js");
+  const r = reads();
+  near = true;
+  try {
+    const raw = Array.from({ length: 62 }, (_, i) => ran("pg", i + 1));
+    const chat = { id: "pg", chainId: "pg", turns: history.transcriptTurns({ turns: raw }), live: null };
+    tl.render(chat);
+    await landed();
+    const [t1, t2, t3, t4] = chat.turns;
+    assert.deepEqual([readOf(t1).aligned, readOf(t2).aligned, readOf(t3), readOf(t4)], [false, false, HOLDS, HOLDS], "the newest 60 drawn and read");
+    assert.equal(compactionCount(chat.turns), 60);
+    chat.turns = history.transcriptTurns({ turns: [...raw, ran("pg", 63)] }, chat.turns);
+    tl.render(chat);
+    await landed();
+    assert.equal(chat.turns[2], t3, "the same turn, kept by the reading");
+    assert.deepEqual([readOf(t3), readOf(t4)], [LET_GO, HOLDS], "past the page: let go of");
+    assert.equal(compactionCount(chat.turns), 61, "its fold still counted");
+    r.asked.length = 0;
+    host.querySelector(".load-earlier").onclick();
+    await landed();
+    assert.deepEqual([r.asked.sort(), readOf(t3)], [["pg-run-1", "pg-run-2", "pg-run-3"], HOLDS], "drawn again: read again");
+    assert.equal(compactionCount(chat.turns), 63);
+  } finally {
+    quiet();
+  }
+});
+
+// (fails before: yes — a chat's drawing let go kept every turn's reads, and its archived work's boxes of cards)
+test("a chat whose drawing is let go lets go of its turns' reads but its newest that ran's, which the Plan view reads; drawn again, those read again", async () => {
+  const { planOf } = await import("../src/ui/harness/views/plan.js");
+  const r = reads();
+  near = true;
+  try {
+    const raw = [ran("ka", 1), ran("ka", 2), ran("ka", 3), said(4, { turnId: "ka-4", workCount: 1 })];
+    const a = { id: "ka", chainId: "ka", turns: history.transcriptTurns({ turns: raw }), live: null };
+    const [t1, t2, t3, t4] = a.turns;
+    assert.ok(history.takeWork(t4, { from: 0, total: 1, next: null, work: [{ role: "assistant", content: [{ type: "text", text: "Looking." }], tools: [{ id: "w1", name: "read", input: { path: "a.txt" }, result: "the words" }] }] }));
+    const boxOf = () => t4.held.parts.find((/** @type {any} */ p) => p.tools)?.el;
+    tl.render(a);
+    await landed();
+    const box = boxOf();
+    assert.ok(box, "the archived work's cards drawn");
+    assert.deepEqual(planOf(a, null).plan.map((/** @type {any} */ p) => p.text), ["the plan of ka-run-3"]);
+    tl.render(ranChat("kb", 1));
+    tl.render(ranChat("kc", 1));
+    await landed();
+    assert.deepEqual([readOf(t1), readOf(t2), readOf(t3).aligned], [LET_GO, LET_GO, true], "the newest that ran keeps its own");
+    assert.equal(boxOf(), undefined, "the archived cards' box let go of");
+    assert.deepEqual(planOf(a, null).plan.map((/** @type {any} */ p) => p.text), ["the plan of ka-run-3"], "the Plan's checklist as it was");
+    r.asked.length = 0;
+    tl.render(a);
+    await landed();
+    assert.deepEqual([r.asked.sort(), readOf(t1)], [["ka-run-1", "ka-run-2"], HOLDS], "drawn again: read again");
+    assert.ok(boxOf() && boxOf() !== box, "its cards drawn anew");
+  } finally {
+    quiet();
+  }
+});
+
+// (fails before: yes — a read on its way landed on a turn whose row was let go, which held it then for the page's life)
+test("a run's read on its way as its turn's row is let go lands nowhere; drawn again, the turn reads anew", async () => {
+  const r = reads();
+  near = true;
+  try {
+    const a = ranChat("wa", 2);
+    const [t1] = a.turns;
+    r.held.add("wa-run-1");
+    tl.render(a);
+    await landed();
+    assert.equal(readOf(t1).read, true, "on its way");
+    tl.render(ranChat("wb", 1));
+    tl.render(ranChat("wc", 1));
+    assert.equal(readOf(t1).read, false);
+    r.held.clear();
+    r.release();
+    await landed();
+    assert.deepEqual(readOf(t1), LET_GO, "it landed nowhere");
+    r.asked.length = 0;
+    tl.render(a);
+    await landed();
+    assert.deepEqual([r.asked, readOf(t1)], [["wa-run-1"], HOLDS]);
+  } finally {
+    quiet();
+  }
+});
+
+// (fails before: yes — `letGoOfRun` did not exist: a chat at work out of sight kept every turn its follow aligned)
+test("a turn followed to its end in a chat out of sight lets go of the reads of the chat's turns with no row; its own stays, the newest that ran", () => {
+  const chat = ranChat("out", 3);
+  const [t1, t2, t3] = chat.turns;
+  for (const t of chat.turns) tl.applyEvents(t, runOf(t.runId), false);
+  assert.equal(tl.letGoOfRun(chat, t3, runOf(t3.runId)), false, "a log it does not hold whole is kept");
+  const events = runOf(t3.runId);
+  tl.applyEvents(t3, events, false);
+  assert.equal(tl.letGoOfRun(chat, t3, events), true);
+  assert.deepEqual([!!t1.aligned, !!t2.aligned, !!t3.aligned, t3.alignCache.whole], [false, false, true, true]);
+  assert.deepEqual([t1.foldsRead, t2.foldsRead], [1, 1]);
+});
+
+/** A turn the page sent and followed (app.js `sendMessage`), ended, its run named. @param {number} n @param {string} runId */
+const sent = (n, runId) => ({ n, userText: `mine ${n}`, sendId: `send-${n}`, userContent: [{ type: "text", text: `mine ${n}` }], blocks: [{ type: "text", text: `Mine ${n} done.` }], steers: [], status: "done", segments: [], requestId: runId, runId, boundaries: [], boundariesAfter: [] });
+
+// (fails before: yes — kept, its alignment and its markdown stayed for the page's life; let go of and drawn again, a turn
+// of the page's own read nothing: only a turn read from its session read its run as it drew, and it showed no cards)
+test("a turn of the page's own its follow saw to its end lets go of what it read with its row, and reads its run when drawn again; one whose log is not whole keeps it", async () => {
+  const r = reads();
+  near = true;
+  try {
+    const chat = ranChat("po", 2);
+    const [mine, open, newest] = [sent(3, "po-run-3"), sent(4, "po-run-4"), sent(5, "po-run-5")];
+    chat.turns.push(mine, open, newest);
+    for (const t of [newest, mine]) {
+      const events = [...runOf(t.runId), { n: 6, type: "run-end" }];
+      tl.applyEvents(t, events, false);
+      assert.equal(tl.letGoOfRun(chat, t, events), true);
+    }
+    // Its follow saw no run-end: the log stays the turn's (app.js `letGoOfRun`).
+    tl.applyEvents(open, runOf(open.runId), false);
+    tl.render(chat);
+    await landed();
+    assert.deepEqual([r.asked.sort(), readOf(mine)], [["po-run-1", "po-run-2"], { ...HOLDS, read: false }], "its follow's alignment drawn: no read");
+    tl.render(ranChat("pb", 1));
+    tl.render(ranChat("pc", 1));
+    await landed();
+    assert.deepEqual([readOf(mine), !!open.aligned, !!open.alignCache.list, !!newest.aligned], [LET_GO, true, true, true]);
+    r.asked.length = 0;
+    tl.render(chat);
+    await landed();
+    assert.deepEqual([r.asked.sort(), readOf(mine), mine.alignCache?.whole], [["po-run-1", "po-run-2", "po-run-3"], HOLDS, true], "drawn again: read again");
+    assert.ok(mine.segments.some((/** @type {any} */ s) => s.kind === "cards"), "its cards drawn");
+  } finally {
+    quiet();
+  }
+});

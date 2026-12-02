@@ -607,7 +607,7 @@ function subagentRow(t, base, o) {
   if (naming) row.querySelector(".tool-secondary")?.setAttribute("data-call", naming.id);
   /** The card on the page, its calls placed. @param {HTMLElement} card */
   const placed = (card) => {
-    if (list) placeCalls(card, standing(list), s, { ...o, moveRun: s.run ? String(s.run) : null }, apart && o.runId ? { sub: told, runId: o.runId } : null);
+    if (list) placeCalls(card, standing(list), s, { ...o, moveRun: s.run ? String(s.run) : null }, told && o.runId ? { sub: told, runId: o.runId } : null);
     if (naming) nameWhenLong(card, naming);
     return card;
   };
@@ -659,7 +659,8 @@ const paintsBoth = (drew, made) => () => {
  * turn's 26,627 rows, in the lab, kept with every drawing of them (the owner's of 11-17). Held by the fold, never by a
  * handler made beside it: the fold's toggle reads it (`callsToggled`). `found`: the words Find built a closed card's
  * rows for (`revealCalls`), which keep them through the card's drawings until Find lets them go (`foldCalls`). `need`:
- * the alignment's own sub, where an ended turn's read left its calls apart, and the run they are read from (`readApart`).
+ * the alignment's own sub and the run its calls are read from where they are apart (`readApart`): an ended turn's read
+ * left them so, or its end set them so after the card was drawn (labels.js `leaveCallsApart`).
  * @typedef {{ s: any, o: any, box: HTMLElement, found?: string, need?: { sub: any, runId: string } | null }} CardCalls
  * @type {WeakMap<Element, CardCalls>}
  */
@@ -851,6 +852,17 @@ export function foldCalls(root) {
     if (!fold.open) shut.push(c);
   }
   letGoAll(shut);
+}
+/**
+ * The alignment's subs whose cards under `root` draw their calls now — open, or holding the rows Find built
+ * (`revealCalls`): a turn that ends leaves their calls where they are (labels.js `leaveCallsApart`).
+ * @param {Element | null} root @returns {Set<any>}
+ */
+export function subsShowing(root) {
+  /** @type {Set<any>} */
+  const out = new Set();
+  for (const [fold, c] of cardCalls(root)) if (c.need && (fold.open || c.found)) out.add(c.need.sub);
+  return out;
 }
 
 /**

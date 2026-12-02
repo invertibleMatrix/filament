@@ -11,14 +11,14 @@ import { mdChat } from "../lib/md-stream.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, toldWords, alignOnto, letGoOfLog, fillCalls, subsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
-import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd, revealCalls, foldCalls } from "./tools/render.js";
+import { alignEvents, toldWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
+import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd, revealCalls, foldCalls, subsShowing } from "./tools/render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { callsByLaunch, readCalls } from "../lib/run-calls.js";
 import { chipActions } from "./tools/layout.js";
 import { askCard, askFlag, askOf, errorBanner, limitCard, switchCard } from "./interaction.js";
 import { signedOutBanner } from "../../lib/accounts.js";
-import { engineDividers, loopWaitWords, orderRows, taskNote, waitWords, workerCalled } from "../lib/team.js";
+import { engineDividers, foldsOf, loopWaitWords, orderRows, taskNote, waitWords, workerCalled } from "../lib/team.js";
 import { listEndsKey } from "../lib/subagents.js";
 import { engineDivider, engineSig, orderRowsEl } from "./team-turns.js";
 import { api } from "../lib/api.js";
@@ -1817,7 +1817,8 @@ export function createTimeline(host, cb) {
   }
 
   /** The drawing of a chat no longer shown nor shelved let go (`dropView`): out of the document, what follows its rows
-   *  while they stand lets them go. @param {any} c @param {Map<any, any>} drawn */
+   *  while they stand lets them go, and its turns what their next drawing reads again (`letReadsGo`).
+   *  @param {any} c @param {Map<any, any>} drawn */
   function letDrawingGo(c, drawn) {
     for (const [t, v] of drawn) {
       v.root.remove();
@@ -1829,6 +1830,37 @@ export function createTimeline(host, cb) {
     }
     drawn.clear();
     for (const t of c?.turns || []) if (t.history && !LIVE.has(t.status)) t.segments = [];
+    letReadsGo(c, c?.turns || []);
+  }
+
+  /**
+   * What ended turns with no row hold that their next drawing reads again, let go: the run's alignment, read again
+   * through `historyCards` — its sub-agents' calls apart —, the markdown the blocks were read into, and the boxes the
+   * archived work's cards were drawn in. Kept, every turn's, they grew a page with every turn it had drawn or followed
+   * (the owner's window of 12-02: 56 MB to 287 MB in eight hours). Kept where something reads them with no row: a turn
+   * still at work, its follow aligning it, and the chat's newest that ran — the Plan view reads its checklist and the
+   * Team view its rounds while the transcript is hidden (views/host.js `unread`, which passes rewound turns over; lib/
+   * team.js `ownLast`), and a turn of the page's own whose log is not let go of whole: its follow aligns it still, keeps
+   * it for the chat's next reading (app.js `letGoOfRun`), or had none to align. A turn the chat no longer holds — a
+   * reading made it anew, its alignment and its blocks carried onto the new one (lib/turn-reads.js) — has nothing of its
+   * own to let go. What the Team view counts of its folds stays (`foldsRead`, lib/team.js `foldsOf`). Its `runRead`
+   * null, its next draw reads its run (`drawTurn`), a turn of the page's own as one read from its session.
+   * @param {any} c  the chat whose turns they are @param {Iterable<any>} gone
+   */
+  function letReadsGo(c, gone) {
+    const turns = c?.turns || [];
+    const mine = new Set(turns);
+    const read = [turns.findLast((/** @type {any} */ t) => t?.runId), turns.findLast((/** @type {any} */ t) => t?.runId && !t.rewound)];
+    for (const turn of gone) {
+      if (!mine.has(turn) || read.includes(turn) || !(turn.status === "done" || turn.status === "error" || turn.status === "stopped")) continue;
+      if (!turn.history && !turn.alignCache?.whole) continue;
+      if (turn.aligned) turn.foldsRead = foldsOf(turn);
+      turn.aligned = null;
+      turn.alignCache = undefined;
+      turn.runRead = null;
+      for (const b of turn.blocks || []) if (b?.mdCache) b.mdCache = null;
+      for (const p of turn.held?.parts || []) if (p.el) Object.assign(p, { el: undefined, drawn: undefined });
+    }
   }
 
   /** @param {number} i the visible turn index */
@@ -1900,7 +1932,8 @@ export function createTimeline(host, cb) {
    *  placing cards on any other would append a row for it. A running turn the page follows is read by its follower
    *  (app.js marks it read), and an ended turn's log the page aligned whole before — followed to its end, or read here —
    *  came with it from the reading before as its alignment (lib/turn-reads.js): neither is read again. An ended turn
-   *  keeps its log's alignment alone, the events let go of (labels.js `letGoOfLog`). */
+   *  keeps its log's alignment alone, the events let go of (labels.js `letGoOfLog`), until its row is let go
+   *  (`letReadsGo`): a read on its way then lands nowhere, and its next draw reads it again. */
   function historyCards(turn) {
     if (!turn.runId) return Promise.resolve();
     // A log read while its turn still ran is not the whole of it: let go of only once the turn has ended. Nor is one
@@ -1913,6 +1946,7 @@ export function createTimeline(host, cb) {
     };
     const reading = (turn.alignCache?.whole ? Promise.resolve(null) : runEventsOf(turn.runId))
       .then((read) => {
+        if (turn.runRead !== reading) return;
         api_.applyEvents(turn, read?.events ?? null, view.has(turn));
         if (ended && read && !read.holed) letGoOfLog(turn.alignCache, read.events);
         if (read?.holed) again();
@@ -1998,7 +2032,10 @@ export function createTimeline(host, cb) {
         }));
       if (!shown) {
         const had = view.get(turn);
-        if (had) dropView(turn, had);
+        if (had) {
+          dropView(turn, had);
+          letReadsGo(c, [turn]);
+        }
         return;
       }
     }
@@ -2020,7 +2057,9 @@ export function createTimeline(host, cb) {
     v.root.classList.toggle("is-rewound", !!(turn.history && turn.rewound));
     // A turn drawn again where it stands may be counted now (its work read whole).
     v.fold?.recount();
-    if (turn.history) whenNear(v.root, () => historyCards(turn));
+    // Its run's cards read as its row nears the screen: a turn read from its session, and one of the page's own whose
+    // reads its row let go (`letReadsGo`) — its follow, which drew them, is over.
+    if (turn.history || turn.runRead === null) whenNear(v.root, () => historyCards(turn));
     // The work's first stretch is read when the row nears the screen. A job that waited past a read's start, or
     // past its failure, does nothing: a failed read is tried again from its row alone.
     if (turn.history && unread(turn.held)) whenNear(v.root, () => (unread(turn.held) ? heldWork(c, turn) : undefined));
@@ -2424,6 +2463,23 @@ export function createTimeline(host, cb) {
       return turn.runRead || cardQueue.run(() => historyCards(turn));
     },
 
+    /** A turn the page followed to its end (app.js): its log let go of once its alignment holds every event of it
+     *  (labels.js `letGoOfLog`), and that alignment made what a read of its run gives an ended turn — its sub-agents'
+     *  calls apart (`leaveCallsApart`), whole while Find searches its row, as `runEventsOf` reads them — but for a card
+     *  that draws its calls now, open or found (render.js `subsShowing`): the person reads them, as a card whose calls
+     *  were read keeps them filled. The chat's other ended turns with no row let go of what they read (`letReadsGo`): a
+     *  chat at work out of sight draws none. → whether the log was let go of.
+     *  @param {any} c @param {any} turn @param {any[]} events */
+    letGoOfRun(c, turn, events) {
+      if (!turn.alignCache || !letGoOfLog(turn.alignCache, events)) return false;
+      if (!(findOpen && view.has(turn))) {
+        const showing = subsShowing(view.get(turn)?.root || shelved?.view.get(turn)?.root || null);
+        leaveCallsApart(turn.aligned, (s) => showing.has(s));
+      }
+      letReadsGo(c, (c?.turns || []).filter((/** @type {any} */ t) => t !== turn && !view.has(t) && !shelved?.view.has(t)));
+      return true;
+    },
+
     /** The work no drawn turn has read yet, its first stretch read now through the queue a row nearing the screen
      *  reads it through: Find searches what is drawn, and a turn far from the screen has not read its work. The file
      *  cards that hold their first rows alone read the rest once their first read is in, and a card made while Find is
@@ -2519,10 +2575,18 @@ export function createTimeline(host, cb) {
       rows.push(askedBox);
       const asked = paintAsked(c);
       const shown = turns.slice(hidden);
-      // A turn drawn live starts its drawing over from its run (`startLive`), as one no longer shown lets its rows go, and
-      // one that moved on what its row was made from is drawn anew (`rowMadeOf`).
+      // A turn drawn live starts its drawing over from its run (`startLive`), as one no longer shown lets its rows go,
+      // and what its next drawing reads again (`letReadsGo`); one that moved on what its row was made from is drawn
+      // anew (`rowMadeOf`).
       const stands = new Set(shown.filter((t) => !LIVE.has(t.status)));
-      for (const [t, v] of view) if (!stands.has(t) || !rowStands(v, t)) dropView(t, v);
+      /** @type {any[]} */
+      const gone = [];
+      for (const [t, v] of view) {
+        if (stands.has(t) && rowStands(v, t)) continue;
+        dropView(t, v);
+        if (!stands.has(t)) gone.push(t);
+      }
+      letReadsGo(c, gone);
       dividersNow = engineDividers(turns);
       try {
         for (const turn of shown) drawTurn(c, turn, rows);

@@ -12,10 +12,11 @@ const ended = (t) => t?.status === "done" || t?.status === "error" || t?.status 
 /**
  * A fresh reading's turns with what the page had read of each: its run's whole log aligned (`aligned`, and the cache
  * that holds it once the log was let go of, `alignCache` — labels.js `letGoOfLog` —, which the timeline draws the
- * turn's cards from instead of reading the log again) and its changes card (`tree`). A turn whose changes were asked for
- * and not yet answered asks again: its answer lands on the turn it was asked for. The lines the person opened under a
- * turn's capsule (`linesOpen`, turn.js `ownLine`) go onto its fresh copy whether it has ended or runs still: a coding
- * agent's own turn lists its tasks while it runs, and a reading then makes it anew too.
+ * turn's cards from instead of reading the log again), or where its row let that go the folds counted of it
+ * (`foldsRead`, timeline.js `letReadsGo`), and its changes card (`tree`). A turn whose changes were asked for and not
+ * yet answered asks again: its answer lands on the turn it was asked for. The lines the person opened under a turn's
+ * capsule (`linesOpen`, turn.js `ownLine`) go onto its fresh copy whether it has ended or runs still: a coding agent's
+ * own turn lists its tasks while it runs, and a reading then makes it anew too.
  * @param {any[]} turns  a fresh reading's turns @param {any[] | null | undefined} was  the chat's turns as drawn
  * @param {(from: any, to: any) => void} [also]  what else the page keeps of a turn (the meter's record), carried with it
  * @returns {any[]} `turns`
@@ -32,7 +33,7 @@ export function withReadRuns(turns, was, also) {
     if (t.runId && old.alignCache?.whole) {
       t.alignCache = { ...old.alignCache };
       t.aligned = old.aligned;
-    }
+    } else if (old.foldsRead) t.foldsRead = old.foldsRead;
     if (old.tree && t.tree === undefined) t.tree = old.tree;
     also?.(old, t);
   }

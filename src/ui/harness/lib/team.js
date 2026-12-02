@@ -623,9 +623,21 @@ export function compactionCount(turns) {
   let folds = 0;
   for (const t of turns || []) {
     for (const b of [...(t.boundaries || []), ...(t.boundariesAfter || [])]) if (b?.type === "compaction") rows.add(`${b.fromTurn}:${b.toTurn}`);
-    for (const c of t.aligned?.byRound?.values() || []) folds += (c.compactions || []).filter((/** @type {any} */ e) => e.fromRound != null || (e.own && !e.result)).length;
+    folds += foldsOf(t);
   }
   return rows.size + folds;
+}
+
+/**
+ * The folds of older rounds inside a turn's run, as the page read it: counted from its alignment, or as counted where
+ * its alignment was let go with its row (timeline.js `letReadsGo`, `foldsRead`).
+ * @param {any} t
+ */
+export function foldsOf(t) {
+  if (!t?.aligned) return Number(t?.foldsRead) || 0;
+  let folds = 0;
+  for (const c of t.aligned.byRound?.values() || []) folds += (c.compactions || []).filter((/** @type {any} */ e) => e.fromRound != null || (e.own && !e.result)).length;
+  return folds;
 }
 
 /**

@@ -594,6 +594,84 @@ test("Find on the timeline: its read waits for a run read on its way and fills e
   }
 });
 
+// ── A turn the page followed to its end ──────────────────────────────────────────────────────────────────────────────
+/** The run's whole log, as a follow hears it. */
+const followed = () => readAll(pageLog.runs, "run-page", {}, 5000);
+/** A turn the page followed, drawn in a chat on a timeline of its own, its whole log aligned onto it. */
+const followedTurn = () => {
+  pageGlobals();
+  const root = /** @type {any} */ (document.createElement("div"));
+  document.body.append(root);
+  const tl = createTimeline(root, /** @type {any} */ ({}));
+  const turn = /** @type {any} */ ({ n: 1, status: "done", past: false, runId: "run-page", blocks: [{ type: "text", text: "Done." }], steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: Date.UTC(2026, 11, 2) });
+  const chat = { chainId: "c-followed", turns: [turn], live: null };
+  tl.render(/** @type {any} */ (chat));
+  const events = followed();
+  tl.applyEvents(turn, events);
+  return { tl, root, turn, chat, events, card: (/** @type {string} */ agentId) => root.querySelector(`[data-agent="${agentId}:0"]`) };
+};
+/** Each card's count, round and launching call, as its sub holds them apart. @param {any} aligned */
+const apartOf = (aligned) => subsApart(aligned).map((s) => s.apart);
+
+// (fails before: yes — a followed turn's end let go of its log alone (app.js called labels.js `letGoOfLog`), its alignment
+// holding every call of every sub-agent for as long as the page kept the chat; `letGoOfRun` did not exist)
+test("a turn the page followed to its end keeps what a read of its run gives: its sub-agents' calls apart, each card counting them; filled, today's whole read", () => {
+  const { tl, turn, chat, events } = followedTurn();
+  assert.equal(tl.letGoOfRun(chat, turn, events), true);
+  assert.equal(turn.alignCache.list, null, "its log let go of");
+  assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(true)), "what the read holds: a picture's call, one with no end, a launch the log lacks");
+  assert.deepEqual(apartOf(turn.aligned), apartOf(alignedOf(true)), "each card's count, round and launching call");
+  for (const sub of subsApart(turn.aligned)) fillCalls(sub, ownCalls(sub.apart.round, sub.apart.parent));
+  assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(false)), "filled: today's whole read");
+  tl.letGoOfRun(chat, turn, events);
+  assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(false)), "a card filled stays filled");
+});
+
+// (fails before: yes — `letGoOfRun` did not exist; and a card drawn while its calls were whole held no read of its sub
+// (render.js `need` named it only where they were apart as it was drawn): opened after its turn's end, before the turn
+// was drawn again, it drew the one call left with it, and read none)
+test("a card open as its turn ends draws its calls on, with no read; one closed reads its own as it opens, today's rows, drawn again or not", async () => {
+  const whole = drawRound(alignedOf(false));
+  const [mine, want] = [await openedRows(cardOf(whole, "sa_1")), await openedRows(cardOf(whole, "sa_2"))];
+  const { tl, turn, chat, events, card } = followedTurn();
+  /** @type {any[]} */
+  const asked = [];
+  chipActions.readCalls = (runId, of) => {
+    asked.push([runId, of.round, of.parent]);
+    return Promise.resolve(ownCalls(of.round, of.parent));
+  };
+  const open = card("sa_1");
+  try {
+    press(open, true);
+    const rows = callRows(open);
+    assert.deepEqual(rows, mine);
+    tl.letGoOfRun(chat, turn, events);
+    assert.deepEqual(apartOf(turn.aligned).map((a) => a.parent), ["a2", "t1"], "the open card's calls stay");
+    assert.deepEqual(await openedRows(card("sa_2")), want, "the closed card drawn before the end, read as it opens");
+    assert.deepEqual(asked, [["run-page", 1, "a2"]]);
+    tl.applyEvents(turn, null);
+    await settle();
+    assert.deepEqual([callRows(card("sa_1")), asked.length], [rows, 1], "the open card drawn on, nothing more read");
+  } finally {
+    press(open, false);
+    chipActions.readCalls = null;
+  }
+});
+
+// (fails before: yes — `letGoOfRun` did not exist; and one that set the calls apart whatever Find did left Find's turn
+// a card of counted calls to search, none of them read)
+test("a turn that ends while Find searches its row keeps its calls whole, as a run read then comes whole", () => {
+  const { tl, turn, chat, events } = followedTurn();
+  void tl.readWork();
+  try {
+    tl.letGoOfRun(chat, turn, events);
+    assert.deepEqual(subsApart(turn.aligned), []);
+    assert.deepEqual(callsOf(turn.aligned), callsOf(alignedOf(false)));
+  } finally {
+    tl.foldWork();
+  }
+});
+
 test("the page reads an ended turn's calls apart, but whole while Find is open", () => {
   const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
   assert.match(timeline, /const calls = findOpen \? "" : "&calls=apart";\n\s*for \(let since = 0; ;\) \{\n\s*const page = await api\(`\/runs\/\$\{encodeURIComponent\(runId\)\}\/events\?since=\$\{since\}&limit=\$\{RUN_PAGE\}&graphs=last\$\{calls\}`\);/);

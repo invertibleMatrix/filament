@@ -359,6 +359,16 @@ let alignments = 0;
 let aligning = 0;
 /** @template {object} T @param {T} o @returns {T} */
 const born = (o) => (moved.set(o, { a: aligning, rev: 0 }), o);
+/**
+ * The calls whose end an alignment folded (`endTool`), and the subs whose launch it folded (`subagent-start`): what an
+ * ended turn leaves apart of its sub-agents' calls is told by them (`leaveCallsApart`). A call with no end ran on to its
+ * run's end, which marked it where it stood; a sub whose launch its log lacks comes whole from a read of its run, which
+ * has no launch to count its calls on. Kept beside the records, as `moved` is.
+ * @type {WeakSet<object>}
+ */
+const endHeard = new WeakSet();
+/** @type {WeakSet<object>} */
+const launchHeard = new WeakSet();
 
 /**
  * How long a sub-agent's call runs before its card's line names it (the owner's of 11-04: a reviewer's reads end in a
@@ -410,6 +420,7 @@ function endTool(tools, order, e) {
   if (Array.isArray(e.images) && e.images.length) t.images = e.images;
   if (e.imagesNotKept) t.imagesNotKept = e.imagesNotKept;
   if (e.lsp) t.lsp = e.lsp;
+  endHeard.add(t);
   bump(t);
   if (!tools.has(e.id)) {
     tools.set(e.id, t);
@@ -487,6 +498,41 @@ export function subsApart(aligned) {
   const out = [];
   for (const cell of aligned?.byRound?.values() || []) for (const t of cell.tools.values()) if (t.sub?.apart && !t.sub.apart.filled) out.push(t.sub);
   return out;
+}
+
+/**
+ * An ended turn's alignment, made from its whole log, given the shape a read of its run gives it (services/runs.js
+ * `calls: "apart"`, `ApartFacts`): its sub-agents' calls set apart, each card counting them (`apart.calls`) and reading
+ * them as it opens, or as Find does (`fillCalls`). A turn the page followed to its end kept every call of every
+ * sub-agent for as long as the page kept its chat, where one read from its run holds none until a card opens — they
+ * were 54 of one turn's 64 MB (the owner's of 11-17). Of each launching call, the calls whose end was folded go apart;
+ * one with pictures stays (its turn's strip draws them), and so does one with no end, as its run's end marked it. A sub
+ * whose launch the log lacks stays whole, as the read gives it; one apart already, filled or not, stays as it is, and so
+ * does one `keep` names: a card that draws its calls now.
+ * @param {any} aligned @param {(sub: any) => boolean} [keep] @returns {number} how many subs it set apart
+ */
+export function leaveCallsApart(aligned, keep = () => false) {
+  let set = 0;
+  for (const [round, cell] of aligned?.byRound || [])
+    for (const [parent, t] of cell.tools) {
+      const s = t.sub;
+      if (!s || s.apart || !launchHeard.has(s) || keep(s)) continue;
+      const stay = s.order.filter((/** @type {string} */ id) => {
+        const c = s.tools.get(id);
+        return !endHeard.has(c) || !!c.images || !!c.imagesNotKept;
+      });
+      if (stay.length === s.order.length) continue;
+      // Held as a read of its run holds it (`subagent-start`'s `callsApart`): on an object of its own, which every copy
+      // of the sub shares.
+      s.apart = { calls: s.order.length, filled: false, read: null, round, parent };
+      const stays = new Set(stay);
+      for (const id of s.order) if (!stays.has(id)) s.tools.delete(id);
+      s.order.length = 0;
+      for (const id of stay) s.order.push(id);
+      bump(s);
+      set++;
+    }
+  return set;
 }
 
 /**
@@ -763,6 +809,7 @@ function createAlignment() {
         // the rest read as it opens (`fillCalls`) — its launching call's, by its round and parent. Held on an object of its
         // own, which every copy of the sub shares.
         if (s && Number.isInteger(e.callsApart) && !s.apart) s.apart = { calls: e.callsApart, filled: false, read: null, round: r0, parent: e.parent };
+        if (s) launchHeard.add(s);
         if (e.agentId) launched.set(e.agentId, String(e.description || ""));
         break;
       }
