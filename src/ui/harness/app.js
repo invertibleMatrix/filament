@@ -6403,12 +6403,17 @@ const openWhere = () => (writing.where?.name && writing.where.key !== writingHer
 const readOnlyWords = () => `This chat is open ${openWhere()} — type or send here to take it over`;
 function paintWriting() {
   composer.setReadOnly(readOnlyNow(), `Open ${openWhere()} — type here to take it over`);
-  paintWakeAgain();
+  paintFollowsOnly();
 }
-/** The open chat's try again at its failed turn, where it waits: its Don't try again shows as this window may stop the chat. */
-function paintWakeAgain() {
+/**
+ * The open chat's status, where a press of its acts on the chat — Don't try again on Filament's try again at its failed
+ * turn, Cancel on its come-back —: drawn again as who writes the chat or the device's scope changes, so the press shows
+ * as this window may act (`followsOnly`).
+ */
+function paintFollowsOnly() {
   const chat = chatOf(state.currentId);
-  if (chat?.chainId && state.wakesAgain.has(String(chat.chainId))) paintStatus(chat);
+  const chainId = chat?.chainId ? String(chat.chainId) : "";
+  if (chainId && (state.wakesAgain.has(chainId) || state.comeBacks.has(chainId))) paintStatus(chat);
 }
 /** The events feed's first hello is the page's start; each after it, a reconnect (a sleep, Filament restarting). */
 let feedHeard = false;
@@ -9538,12 +9543,13 @@ function paintStatus(chat) {
     commands: chat?.chainId ? state.commands.get(String(chat.chainId)) || [] : [],
     cwd: chat?.cwd || "",
     nameOf: (agent) => subagentName(agent),
-    // The come-back its agent set, while it waits (the Designer's of 10-27).
+    // The come-back its agent set, while it waits (the Designer's of 10-27), its Cancel as Don't try again's below.
     comeBack: chat?.chainId ? state.comeBacks.get(String(chat.chainId)) || null : null,
     // Filament's check-in on its agent idle while its command runs (the owner's of 11-08).
     idleWake: chat?.chainId ? state.idleWakes.get(String(chat.chainId)) || null : null,
-    // Filament's try again at a turn of its own that failed (sessions/wake.js), as the rows say it — and Don't try again
-    // where this window may stop the chat: not a view-only device's page, nor one that follows the chat.
+    // Filament's try again at a turn of its own that failed (sessions/wake.js), as the rows say it — and Don't try again,
+    // and the come-back's Cancel, where this window may act on the chat: not a view-only device's page, nor one that
+    // follows the chat.
     wakeAgain: chat?.chainId ? state.wakesAgain.get(String(chat.chainId)) || null : null,
     followsOnly: viewOnlyPage() || readOnlyNow(),
   };
@@ -10017,7 +10023,7 @@ function paintViewOnly() {
   // The left bar's Add project and the Spaces' +, and its Open folder… and New Space… while it has no chat to list.
   sidebar.draw();
   transcript.refreshFolder();
-  paintWakeAgain();
+  paintFollowsOnly();
 }
 
 // ---------------------------------------------------------------------------------------------------

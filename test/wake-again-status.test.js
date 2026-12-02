@@ -4,12 +4,13 @@
 // again | 15:40, in the rows' words —, its popover's Tries again part has Don't try again where a come-back has Cancel,
 // and the floating panel says the same. Don't try again is the chat's Stop (`POST /sessions/:id/stop`), which drops the
 // wait; a window that may not stop the chat — a view-only device's page, one that follows the chat — says the words
-// without it. Drawn here on the stub document; the page's wiring read from its source.
+// without it, and a come-back's time without its Cancel, by the same rule (`followsOnly`). Drawn here on the stub
+// document; the page's wiring read from its source, and its paint run from there.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { capsuleWords, createStatusCapsule, createStatusPanel } from "../src/ui/harness/conversation/status-panel.js";
-import { DROP_AGAIN_TITLE, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../src/ui/harness/lib/come-back.js";
+import { DROP_AGAIN_TITLE, cancelTitle, comeBackClock, wakeAgainClock, wakeAgainFact, wakeAgainLeft, wakeAgainTitle, wakeAgainWhen } from "../src/ui/harness/lib/come-back.js";
 import { messageTimeLabel } from "../src/ui/harness/lib/labels.js";
 import { prefs } from "../src/ui/harness/prefs.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -124,6 +125,110 @@ describe("drawn", () => {
       prefs.set("statusPanel", "composer");
     }
   });
+
+  // (fails before: yes — the come-back's Cancel was drawn whatever the window, so a window that follows the chat offered
+  // a press its server always refuses)
+  test("a come-back's Cancel by the same rule: a window that follows says its time and note without it, one that writes has it — in the popover and the floating card", async () => {
+    /** @type {string[]} */
+    const did = [];
+    const io = { onOpenPlan: () => {}, onGoal: () => {}, onCancelComeBack: () => did.push("cancel"), onDropWakeAgain: () => did.push("drop") };
+    const back = { at: Date.now() + 18 * 60_000 + 20_000, note: "Check the deploy's status page" };
+    const clock = comeBackClock(back);
+    const ended = { turn: { phase: "ended", startedAt: null, round: 0, error: "" }, comeBack: back };
+    const c = createStatusCapsule(io);
+    const el = /** @type {any} */ (c.el);
+    c.set({ ...ended, followsOnly: true });
+    assert.deepEqual([el.classList.contains("hidden"), el.getAttribute("aria-label")], [false, `Comes back, ${clock}`], "the capsule says its time as before");
+    el.dispatch("click");
+    try {
+      const sec = await until(() => doc.document.body.querySelector(".sp-comeback"), "its Comes back part, on a window that follows");
+      assert.deepEqual([sec.querySelector(".sp-count").textContent, sec.querySelector(".sp-comeback-note").textContent, sec.querySelector(".sp-comeback-in").textContent], [`at ${clock}`, back.note, "in 18 min"]);
+      assert.equal(sec.querySelector("button"), null, "no Cancel where the window may not act on the chat");
+      // It takes the chat over: Cancel comes, in the part that stands.
+      c.set({ ...ended, followsOnly: false });
+      const cancel = doc.document.body.querySelector(".sp-comeback button");
+      assert.deepEqual([cancel?.textContent, cancel?.getAttribute("title")], ["Cancel", cancelTitle(back)]);
+      cancel.dispatch("click");
+      assert.deepEqual(did, ["cancel"]);
+      // Beside a try again, both presses go together, and come back together.
+      c.set({ ...ended, wakeAgain: { at: Date.now() + 60_000 }, followsOnly: true });
+      assert.deepEqual([doc.document.body.querySelector(".sp-wakeagain button"), doc.document.body.querySelector(".sp-comeback button")], [null, null]);
+      c.set({ ...ended, wakeAgain: { at: Date.now() + 60_000 }, followsOnly: false });
+      assert.deepEqual([doc.document.body.querySelector(".sp-wakeagain button")?.textContent, doc.document.body.querySelector(".sp-comeback button")?.textContent], ["Don't try again", "Cancel"]);
+    } finally {
+      el.dispatch("click");
+    }
+
+    prefs.set("statusPanel", "expanded");
+    try {
+      const p = createStatusPanel(io);
+      const card = /** @type {any} */ (p.el);
+      p.set({ comeBack: back, followsOnly: true });
+      assert.equal(card.querySelector(".sp-comeback .sp-count").textContent, `at ${clock}`);
+      assert.equal(card.querySelector(".sp-comeback button"), null, "the floating card: its time alone");
+      p.set({ comeBack: back, followsOnly: false });
+      assert.equal(card.querySelector(".sp-comeback button")?.textContent, "Cancel");
+    } finally {
+      prefs.set("statusPanel", "composer");
+    }
+  });
+
+  // (fails before: yes — the page's paint drew a view-only device's page and a following window with the come-back's
+  // Cancel, and drew the status again as who writes the chat changed only where a try again waited, so a window that
+  // took the chat over went on without it)
+  test("the page: a come-back's Cancel shows as the window may act — none on a view-only device's page nor a window that follows; it comes as this window writes the chat, and goes as another takes it", async () => {
+    const app = readFileSync("src/ui/harness/app.js", "utf8");
+    /** @param {string} head */
+    const fn = (head) => {
+      const start = app.indexOf(head);
+      assert.ok(start > 0, `found ${head}`);
+      return app.slice(start, app.indexOf("\n}\n", start) + 2);
+    };
+    const chat = { id: "c1", chainId: "s1", turns: [] };
+    const state = { currentId: chat.id, terminals: [], compacting: new Map(), commands: new Map(), comeBacks: new Map(), idleWakes: new Map(), wakesAgain: new Map(), threadWaits: new Map() };
+    /** What the page is: a view-only device's (`viewOnlyPage`), one that follows the open chat another writes (`readOnlyNow`). */
+    const page = { viewOnly: true, follows: false };
+    const c = createStatusCapsule({ onOpenPlan: () => {}, onGoal: () => {}, onCancelComeBack: () => {} });
+    const el = /** @type {any} */ (c.el);
+    let paints = 0;
+    const { paintStatus, paintFollowsOnly } = new Function(
+      "chatOf", "state", "planOf", "agentOf", "coderNameOf", "subagentStore", "turnNow", "statusPanel", "statusCapsule", "subagentName", "transcript", "waitingOn", "stopCommand", "unsent", "threadsWaiting", "viewOnlyPage", "readOnlyNow",
+      `${fn("function paintStatus(chat) {")}\n${fn("function paintFollowsOnly() {")}\nreturn { paintStatus, paintFollowsOnly };`,
+    )(
+      (/** @type {string | null} */ id) => (id === chat.id ? chat : null), state, () => ({ plan: [] }), () => null, () => "",
+      { rows: () => [], queued: () => 0 }, () => ({ phase: "ended", startedAt: null, round: 0, error: "" }), { set: () => void paints++ }, c, () => "",
+      { waitingOn: () => {}, threadsWaiting: () => {} }, () => null, () => {}, () => false, () => 0,
+      () => page.viewOnly, () => page.follows,
+    );
+    paintFollowsOnly();
+    assert.equal(paints, 0, "nothing waits that a press acts on: the status is not drawn again");
+    const back = { at: Date.now() + 18 * 60_000 + 20_000, note: "Check the deploy" };
+    state.comeBacks.set("s1", back);
+    paintStatus(chat);
+    el.dispatch("click");
+    try {
+      const sec = await until(() => doc.document.body.querySelector(".sp-comeback"), "its Comes back part");
+      assert.equal(sec.querySelector(".sp-count").textContent, `at ${comeBackClock(back)}`);
+      const cancel = () => doc.document.body.querySelector(".sp-comeback button");
+      assert.equal(cancel(), null, "a view-only device's page");
+      // The device's scope widened (paintViewOnly), but another window writes the chat: still none.
+      page.viewOnly = false;
+      page.follows = true;
+      paintFollowsOnly();
+      assert.equal(cancel(), null, "a window that follows the chat");
+      // This window takes the chat over (paintWriting): Cancel comes, with nothing else to draw it.
+      page.follows = false;
+      paintFollowsOnly();
+      assert.equal(cancel()?.textContent, "Cancel", "a window that writes the chat");
+      // Another takes it back: it goes.
+      page.follows = true;
+      paintFollowsOnly();
+      assert.equal(cancel(), null, "taken over elsewhere");
+      assert.equal(doc.document.body.querySelector(".sp-comeback .sp-count").textContent, `at ${comeBackClock(back)}`, "its time stays");
+    } finally {
+      el.dispatch("click");
+    }
+  });
 });
 
 // (fails before: yes — nothing on the page pressed the chat's stop for a try again; what the status is handed is run
@@ -134,9 +239,9 @@ test("the page: Don't try again is the chat's Stop, whose words leave the status
   const drop = app.slice(app.indexOf("async function dropWakeAgain()"), app.indexOf("\n}\n", app.indexOf("async function dropWakeAgain()")));
   assert.match(drop, /await api\(`\/sessions\/\$\{encodeURIComponent\(chainId\)\}\/stop`, \{ method: "POST" \}\);\n\s*sidebar\.wakeAgainSaid\(chainId, null\);/, "the stop, then the words off the status and the rows");
   assert.match(drop, /catch \(e\) \{\n\s*toast\(errText\(e\), "err"\);/, "a refusal said, the words kept");
-  // Who writes the chat, or the device's scope, heard: Don't try again follows.
+  // Who writes the chat, or the device's scope, heard: Don't try again follows, and a come-back's Cancel (run above).
   for (const fn of ["function paintWriting()", "function paintViewOnly()"]) {
     const body = app.slice(app.indexOf(fn), app.indexOf("\n}\n", app.indexOf(fn)));
-    assert.match(body, /paintWakeAgain\(\);/, fn);
+    assert.match(body, /paintFollowsOnly\(\);/, fn);
   }
 });

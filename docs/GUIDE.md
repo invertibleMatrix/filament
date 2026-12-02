@@ -5016,7 +5016,9 @@ then, Filament's own agent gets the note at its next step, Claude Code with Fila
 your Claude settings let its hooks in), and another coding agent in a turn of its own as that turn ends — or at once,
 in that turn, where it waits on its sub-agents or its team's workers, as a command's end and a watch's lines reach it
 there too. One per chat: a new one replaces the one set before. While it waits, the status capsule says **Comes back** at its
-time, with "tomorrow" after a time on the next day, and its popover has **Cancel**. The time is Filament's clock's: a
+time, with "tomorrow" after a time on the next day, and its popover has **Cancel** where the window may act on the
+chat: a view-only device's page, and a window that only follows the chat while another writes it, say the time
+without it, and a window that takes the chat over has it at once. The time is Filament's clock's: a
 computer that sleeps through it comes back to the chat within a minute of waking. Your Stop drops it, and a restart of
 Filament keeps it: one whose time came meanwhile comes as Filament starts, by the rules of *What a chat was owed comes
 after a restart*. The chat's own agent has it, Claude Code, Codex and Cursor in a harness chat too, while the chat's
@@ -5148,8 +5150,9 @@ box reads *Tries again | 15:40*, grey, the failure and what carries the try on h
 floating panel's card — has a **Tries again** part with **Don't try again** beside its words. That press is the chat's
 Stop: Filament won't send the failed turn again, nor start a turn there by itself, until your next message, which
 carries what the failed turn carried. A view-only device's page, and a window that only follows the chat while another
-writes it, say the words without the press. The words go as the try begins; as a message of yours carries what
-waited, and no try follows once its turn is answered; and when the chat is stopped — **Don't try again**, or
+writes it, say the words without the press, as they say a come-back's time without its **Cancel**. The words go as
+the try begins; as a message of yours carries what waited, and no try follows once its turn is answered; and when the
+chat is stopped — **Don't try again**, or
 `filament chats stop` —, from its status and its rows at once. A limit that lifts early — **Reset** on the Providers
 page, a call there that succeeds, the coding agent's plan with room again — brings the try to its own wait's end.
 

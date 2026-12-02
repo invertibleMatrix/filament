@@ -75,7 +75,7 @@ export const floats = (mode) => mode === "auto" || mode === "expanded" || mode =
  *   `idleWake`: Filament's check-in on its agent idle while its command runs (app/sessions/idle-wake.js, 11-08);
  *   `wakeAgain`: when Filament tries again a turn of its own in the chat that failed before its agent did anything
  *   (app/sessions/wake.js); `followsOnly`: this window only reads the chat — a view-only device's page, or one that
- *   follows it while another writes it —, so it says that try without Don't try again
+ *   follows it while another writes it —, so it says that try without Don't try again, and the come-back without Cancel
  */
 
 /** A span of time in a capsule's few words: "45s", "17m", "1h 05m". @param {number} ms */
@@ -326,17 +326,18 @@ function patchCommands(shown, fresh) {
 
 /**
  * The come-back the chat's agent set (the Designer's of 10-27): when, its note cut to the row's room — whole on hover —
- * with Cancel, one press and no question, its title saying what the press does; under it how long until it.
- * @param {StatusIO} cb @param {import("../lib/come-back.js").ComeBack} c
+ * with Cancel, one press and no question, its title saying what the press does, on a window that may act on the chat
+ * (`followsOnly`, as Don't try again); under it how long until it.
+ * @param {StatusIO} cb @param {import("../lib/come-back.js").ComeBack} c @param {boolean} followsOnly
  */
-function comeBackSection(cb, c) {
+function comeBackSection(cb, c, followsOnly) {
   const r = comeBackRow(c, Date.now());
   return h("section", { class: "sp-section sp-comeback", "data-key": "comeback" },
     h("div", { class: "sp-section-head" }, "Comes back", h("span", { class: "sp-count" }, r.at)),
     h("div", { class: "sp-task" },
       h("div", { class: "sp-agent" },
         h("span", { class: "sp-agent-name sp-comeback-note", title: r.title }, r.note),
-        cb.onCancelComeBack ? h("button", { class: "ghost sm", type: "button", title: cancelTitle(c), onclick: () => cb.onCancelComeBack?.() }, "Cancel") : null),
+        cb.onCancelComeBack && !followsOnly ? h("button", { class: "ghost sm", type: "button", title: cancelTitle(c), onclick: () => cb.onCancelComeBack?.() }, "Cancel") : null),
       h("div", { class: "sp-task-meta sp-comeback-in" }, r.left)));
 }
 
@@ -560,7 +561,7 @@ export function createStatusCapsule(cb) {
       m.idleWake ? idleWakeSection(m.idleWake) : null,
       open.length ? stillOpenSection(cb, open) : null,
       m.wakeAgain ? wakeAgainSection(cb, m.wakeAgain, !!m.followsOnly) : null,
-      m.comeBack ? comeBackSection(cb, m.comeBack) : null,
+      m.comeBack ? comeBackSection(cb, m.comeBack, !!m.followsOnly) : null,
       git.length ? gitSection(cb, git, "Changes") : null,
       m.terminals?.length ? terminalsSection(cb, m.terminals) : null,
     ].filter((x) => x != null);
@@ -730,7 +731,7 @@ export function createStatusPanel(cb) {
     if (model.idleWake) sections.push(idleWakeSection(model.idleWake));
     if (open.length) sections.push(stillOpenSection(cb, open));
     if (model.wakeAgain) sections.push(wakeAgainSection(cb, model.wakeAgain, !!model.followsOnly));
-    if (model.comeBack) sections.push(comeBackSection(cb, model.comeBack));
+    if (model.comeBack) sections.push(comeBackSection(cb, model.comeBack, !!model.followsOnly));
     if (git.length) sections.push(gitSection(cb, git));
     if (model.terminals?.length) sections.push(terminalsSection(cb, model.terminals));
 
