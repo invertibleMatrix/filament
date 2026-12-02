@@ -6094,7 +6094,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   come-back's words saying it comes late and by how much; one still to come waits for its time. The restart ended the
   commands a check-in watched, so it tells the agent that instead and asks where its work stands. A goal's round its
   chat's threads held is weighed again once those chats are woken: where no thread is at work any more — the restart
-  ended a thread's build, say — the round goes then; where one still is, it waits for that thread's end, as before.
+  ended a thread's build, say — the round goes then; where one still is, it waits for that thread's end, as it would
+  have without the restart.
   Three rules are the start's alone, and weigh only what it gave back. A chat you last wrote in over a day ago is
   given it all back but not woken — unless a come-back its agent set came due within the day. Only your own messages
   count, not Filament's turns (a routine's run, an app's ask, a team's opening, a thread's brief, a watcher's turn or
