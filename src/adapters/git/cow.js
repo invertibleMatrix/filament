@@ -16,6 +16,7 @@ import { release } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fewAtOnce } from "../../core/at-once.js";
 import { firstLine, git, plainIndex, snapshotTree } from "./snapshot.js";
+import { inRepoTurnUnless } from "./repo-turn.js";
 import { repoPath } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
 
@@ -33,7 +34,7 @@ const LEFT_OUT_DIRS = new Set(["Temp"]);
 const LOCK = /(?:^|[._-])lock$|lockfile$|\.lck$/i;
 /** Filament's git in a clone: git's minimal stat check, as a clone's inode and change time are its own. */
 const MINIMAL = Object.freeze(["-c", "core.checkStat=minimal", "-c", "core.trustctime=false"]);
-/** How long git may take to make a clone's worktree, or to put it back: a big repository's takes its time. */
+/** How long git may take to put a clone back, or clean it: a big repository's takes its time. */
 const GIT_MS = 5 * 60_000;
 /**
  * The build caches a clone keeps warm, by the names their tools give them: an engine's imported assets (Unity's
@@ -336,11 +337,12 @@ const recordOf = (dest) => {
 
 /**
  * A clone of the repository's folder at `dest`, at `commit`: git's worktree of it made with nothing checked out, hooks
- * off; the folder cloned into it (`cloneTree`), `skip` left out — the dependency folders a copy links, from the top with
- * "/" —; its index the snapshot's — `index`, a snapshot's kept index (`snapshotTree`'s `keepIndex`), else one taken now
- * — given the clone's stat (`restatIndex`); then put back to `commit`: every tracked file as `commit` has it — git
- * rewrites those whose stat moved, a file written while the clone ran among them — and what git neither tracks nor
- * ignores removed. What git ignores stays: the builder's caches. The snapshot's index goes, with its folder, either way.
+ * off, in the repository's turn (repo-turn.js); the folder cloned into it (`cloneTree`), `skip` left out — the
+ * dependency folders a copy links, from the top with "/" —; its index the snapshot's — `index`, a snapshot's kept
+ * index (`snapshotTree`'s `keepIndex`), else one taken now — given the clone's stat (`restatIndex`); then put back to
+ * `commit`: every tracked file as `commit` has it — git rewrites those whose stat moved, a file written while the clone
+ * ran among them — and what git neither tracks nor ignores removed. What git ignores stays: the builder's caches. The
+ * snapshot's index goes, with its folder, either way.
  * `checkout`: what the put-back runs with, as the copy holds the files Git LFS keeps (worktree.js `checkoutFor`) — a
  * builder's writes their pointers, never fetching —: its `-c` and its environment. Not made, why: what was made of it
  * is the caller's to remove (`forgetTaskWorktree`).
@@ -359,7 +361,12 @@ export async function makeClone(repo, dest, commit, { index = null, skip = new S
     }
     const before = Math.floor(statSync(kept).mtimeMs / 1000);
     const quiet = ["-c", `core.hooksPath=${join(dirname(dest), ".no-hooks")}`];
-    const wt = await git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: GIT_MS, signal });
+    // Git's record of its worktree is made in the repository's turn (repo-turn.js), keyed by the git folder its
+    // worktrees share; the clone and the put-back come after it.
+    const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: repo, signal });
+    if (common.code !== 0 || !common.out) return { ok: false, error: `git could not name the repository's git folder: ${firstLine(common.err || common.out || common.error)}` };
+    const wt = await inRepoTurnUnless(common.out.split(/\r?\n/)[0], signal, () => git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, signal }));
+    if (!wt) return { ok: false, error: "it was stopped while its clone was made" };
     if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
     const record = recordOf(dest);
     if (!record) return { ok: false, error: "git made the clone's worktree with no record of it" };

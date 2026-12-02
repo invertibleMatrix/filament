@@ -74,10 +74,15 @@ export function archivedWords(done, plan = null) {
 
 /**
  * What the page says once a chat is brought back with the threads its Archive all archived with it (the server's
- * `threadsBack`): "<name> and its 2 threads are back". Null where none came back with it.
+ * `threadsBack`): "<name> and its 2 threads are back"; and where git did not make a folder archiving put away again
+ * (the server's `foldersNotMade`), each by its name and branch with git's words — back all the same, a message there
+ * trying again. Null where no thread came back with it and every folder was made.
  * @param {string} name  the chat's, as the page names it @param {number} n  how many threads came back with it
+ * @param {{ folder: string, branch: string, error: string }[]} [notMade]
  */
-export function threadsBackWords(name, n) {
-  if (!(n > 0)) return null;
-  return `${name || "This chat"} and its ${n === 1 ? "thread" : `${n} threads`} are back`;
+export function threadsBackWords(name, n, notMade = []) {
+  const head = n > 0 ? `${name || "This chat"} and its ${n === 1 ? "thread" : `${n} threads`} are back` : `${name || "This chat"} is back`;
+  if (!notMade.length) return n > 0 ? head : null;
+  const which = notMade.map((f) => `${String(f.folder).split(/[\\/]/).pop()} on ${f.branch} (${f.error})`).join("; ");
+  return `${head}, but git did not make ${notMade.length === 1 ? "a folder" : `${notMade.length} folders`} again — ${which}: a message there tries again`;
 }

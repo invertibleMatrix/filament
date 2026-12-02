@@ -2286,10 +2286,11 @@ export function createSidebar(host, cb, rail = null) {
       { label: s.pinned ? "Unpin" : "Pin", icon: "pin", onClick: () => api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { pinned: !s.pinned } } } }).then(() => load(query)).catch((e) => cb.onToast?.(errOf(e), "err")) },
       { label: "Rename…", icon: "pencil", onClick: () => renameChat(s) },
       // Archive asks first where the chat has threads, whether they go with it (archive-chat.js); Unarchive brings back
-      // the threads its Archive all archived with it, and says so (`threadsBack`).
+      // the threads its Archive all archived with it, and says so (`threadsBack`), and each folder git did not make again
+      // (`foldersNotMade`).
       s.archived
         ? { label: "Unarchive", icon: "archive", onClick: () => api(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: false } } } }).then((/** @type {any} */ r) => {
-            const back = threadsBackWords(labelOf(s, chatFor(s)), Array.isArray(r?.threadsBack) ? r.threadsBack.length : 0);
+            const back = threadsBackWords(labelOf(s, chatFor(s)), Array.isArray(r?.threadsBack) ? r.threadsBack.length : 0, Array.isArray(r?.foldersNotMade) ? r.foldersNotMade : []);
             if (back) cb.onToast?.(back);
             load(query);
           }).catch((e) => cb.onToast?.(errOf(e), "err")) }

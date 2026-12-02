@@ -7869,7 +7869,8 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   is kept*), and so does the toast after. A thread that works in your chat's own folder has nothing put away. Brought
   back — **Unarchive**, or a message of yours in it — its folder is made again where it was, on its branch, its
   project's worktree template copied in, before it opens or takes a turn; where git cannot (the branch was deleted),
-  its turn is refused and says why.
+  it is back all the same: the left bar, Settings › Archived chats and `filament chats unarchive` say which folder git
+  did not make again, on which branch, with git's words, and its turn is refused and says why until git can.
 - **Detach from its lead**, in a thread's menu in the left bar, makes it a chat of its own: the link goes, letters
   between the two stop, *Thread of …* and the header's chip go, and its lead counts one thread fewer. It keeps its
   folder and its branch, and works there still.

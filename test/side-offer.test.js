@@ -24,10 +24,13 @@ import { placeBoundary } from "../src/ui/harness/conversation/history.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { gitFaultsHere } from "./helpers/git-fault.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
 
 const { SLOW_CHECKOUT_MS, acceptBody, sideFolderOf, slowCheckoutWords } = offerWords;
 const { sideActions, sideOfferRow } = offerCard;
+/** Git calls held in this process, armed before the pool starts its first thread. */
+const faults = gitFaultsHere();
 
 /** @type {string[]} */
 const made = [];
@@ -450,10 +453,13 @@ describe("the registry's word on a fork while no turn runs", () => {
 describe("copies of a repository, one checkout at a time", () => {
   /** @param {string} cwd @param {string[]} args */
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
+  /** A promise's answer, or "late" past `ms`. @template T @param {Promise<T>} p @param {number} ms @returns {Promise<T | "late">} */
+  const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms, "late").unref())]);
 
   /**
    * A repository with enough files that a checkout takes a while: two at once would overlap. → its folder, its HEAD,
-   * and whether a copy's checkout is under way (git's `locked` beside its record while `worktree add` runs).
+   * whether git has a copy's record, and whether a copy's checkout is under way (git's `locked` beside its record while
+   * the record is made, its `index.lock` there while its files are written).
    * @param {number} side  folders, and files in each
    */
   const bigRepo = (side) => {
@@ -468,7 +474,9 @@ describe("copies of a repository, one checkout at a time", () => {
     git(dir, "add", "-A");
     git(dir, "commit", "-qm", "init");
     const records = join(dir, ".git", "worktrees");
-    return { dir, head: git(dir, "rev-parse", "HEAD"), checkingOut: (/** @type {string} */ id) => existsSync(join(records, id, "locked")) };
+    const recorded = (/** @type {string} */ id) => existsSync(join(records, id));
+    const checkingOut = (/** @type {string} */ id) => existsSync(join(records, id, "locked")) || existsSync(join(records, id, "index.lock"));
+    return { dir, head: git(dir, "rev-parse", "HEAD"), recorded, checkingOut };
   };
   /** Whether two copies' checkouts ever ran at once, watched until `stop`. @param {() => boolean} both */
   const watchBoth = (both) => {
@@ -486,6 +494,7 @@ describe("copies of a repository, one checkout at a time", () => {
     const [a, b] = await Promise.all([takeTaskWorktree(r.dir, { id: "wa", commit: r.head, base: r.head }), takeTaskWorktree(r.dir, { id: "wb", commit: r.head, base: r.head })]);
     assert.equal(stop(), false, "never two checkouts at once");
     assert.ok(a.ok && b.ok, JSON.stringify([a, b]));
+    for (const c of [a, b]) assert.equal(c.ok && git(c.wt.dest, "status", "--porcelain"), "", "checked out whole");
     const took = await lastCheckout(r.dir);
     assert.ok(took && took.ms >= 0 && took.at > 0, JSON.stringify(took));
   });
@@ -496,23 +505,31 @@ describe("copies of a repository, one checkout at a time", () => {
   // machine: it failed there, and where it passed the third came too late to run beside the first, so it passed with
   // the queue let go too)
   test("a copy stopped while it waits for its turn leaves the next one waiting for the checkout under way", async () => {
-    const r = bigRepo(70);
-    const stops = { wa: new AbortController(), wb: new AbortController() };
-    const took = { wa: takeTaskWorktree(r.dir, { id: "wa", commit: r.head, base: r.head, signal: stops.wa.signal }), wb: takeTaskWorktree(r.dir, { id: "wb", commit: r.head, base: r.head, signal: stops.wb.signal }) };
-    const first = /** @type {"wa" | "wb"} */ (await until(() => (r.checkingOut("wa") ? "wa" : r.checkingOut("wb") ? "wb" : null), "a checkout under way", { timeoutMs: 60_000 }));
-    const waits = first === "wa" ? "wb" : "wa";
-    // The other is in the queue once it listens for its stop, which a taking does nowhere before its turn's wait: stopped
-    // there, as the first's checkout begins. No stretch of time is let pass: a checkout may be over in it, and the
-    // third must come while the first has its files still to write.
-    await until(() => getEventListeners(stops[waits].signal, "abort").length > 0, "the other to wait for its turn", { timeoutMs: 60_000 });
-    assert.ok(r.checkingOut(first) && !r.checkingOut(waits), "one checks out, the other waits");
-    stops[waits].abort();
-    assert.deepEqual(await took[waits], { ok: false, error: "it was stopped while its copy was made", kind: "failed" });
-    assert.ok(r.checkingOut(first), "the first still checks out as the third comes");
-    const stop = watchBoth(() => r.checkingOut(first) && r.checkingOut("wc"));
-    const third = await takeTaskWorktree(r.dir, { id: "wc", commit: r.head, base: r.head });
-    assert.equal(stop(), false, "the third waited for the first");
-    assert.ok(third.ok && (await took[first]).ok);
+    const r = bigRepo(5);
+    // The first's files are held where git has written them: its checkout is under way until the test lets it go,
+    // however long or short a checkout takes.
+    const files = faults.arm({ match: { has: ["reset", "--hard", "--no-recurse-submodules"] }, hold: true });
+    const first = takeTaskWorktree(r.dir, { id: "wa", commit: r.head, base: r.head });
+    assert.notEqual(await within(files.reached, 60_000), "late", "the first checks out");
+    try {
+      // A taking listens for its stop, while nothing holds the repository's turn, only where it waits for its turn to
+      // check out.
+      const stops = { wb: new AbortController(), wc: new AbortController() };
+      const stopped = takeTaskWorktree(r.dir, { id: "wb", commit: r.head, base: r.head, signal: stops.wb.signal });
+      await until(() => getEventListeners(stops.wb.signal, "abort").length > 0, "the second to wait for its turn", { timeoutMs: 60_000 });
+      stops.wb.abort();
+      assert.deepEqual(await stopped, { ok: false, error: "it was stopped while its copy was made", kind: "failed" });
+      assert.equal(r.recorded("wb"), false, "the stopped one made nothing");
+      const third = takeTaskWorktree(r.dir, { id: "wc", commit: r.head, base: r.head, signal: stops.wc.signal });
+      await until(() => getEventListeners(stops.wc.signal, "abort").length > 0, "the third to wait", { timeoutMs: 60_000 });
+      assert.equal(await within(third, scaledMs(200)), "late", "the third waits for the first");
+      assert.equal(r.recorded("wc"), false, "the third's checkout has not begun");
+      files.go();
+      const [a, c] = await Promise.all([first, third]);
+      assert.ok(a.ok && c.ok, JSON.stringify([a, c]));
+    } finally {
+      files.go();
+    }
   });
 });
 

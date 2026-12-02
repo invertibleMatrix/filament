@@ -17,7 +17,9 @@
 // of the folder follows a junction on Windows, and a template's link to the main folder's node_modules is one (GW-D35).
 // What git's remove without --force refuses — uncommitted or untracked files, a lock, submodules — is refused here first
 // (places.js `heldBack`); nothing is forced. Each chat's folder is worked on one step at a time (`inTurn`): an archive
-// and a bring-back that follow each other close run in their order.
+// and a bring-back that follow each other close run in their order. The steps of chats whose folders are worktrees of
+// one repository run side by side, and git's writes and reads of its worktrees' records one at a time, in the
+// repository's turn that places.js takes (repo-turn.js).
 import { existsSync } from "node:fs";
 import { normalizeCwd } from "../core/project-id.js";
 import { placeInfo } from "../adapters/git/inspect.js";
@@ -55,6 +57,11 @@ const refused = (status, message, extra) => Object.assign(new Error(message), { 
 /**
  * What archiving did to one chat's folder: put away, or kept and why.
  * @typedef {{ id: string, branch: string } & FolderFate} FolderDone
+ */
+/**
+ * A thread's folder that archiving put away and git did not make again as it came back: where, on which branch, and
+ * git's words. Its next turn tries again first, and is refused in git's words where git still does not (`ready`).
+ * @typedef {{ folder: string, branch: string, error: string }} FolderNotMade
  */
 
 /**
@@ -164,13 +171,17 @@ export function createThreadArchive(deps) {
   /**
    * What archiving a thread would do to its folder now: kept, and why, where git lists no worktree of its branch
    * there, `heldBack` holds it — what git's remove would refuse, a chat at work there —, or someone else's work is in it
-   * (`usersOf`); else put away.
-   * @param {string} id @param {KeptTree} tree @returns {Promise<FolderFate>}
+   * (`usersOf`); else put away. `lists`: the reads of each repository's worktrees, one per repository.
+   * @param {string} id @param {KeptTree} tree @param {Map<string, ReturnType<typeof worktreesOf>>} [lists]
+   * @returns {Promise<FolderFate>}
    */
-  const fateOf = async (id, tree) => {
+  const fateOf = async (id, tree, lists = new Map()) => {
     /** @param {string} why @param {boolean} [uncommitted] @returns {FolderFate} */
     const kept = (why, uncommitted = false) => ({ away: false, why, uncommitted });
-    const wt = await worktreesOf(tree.main);
+    const key = normalizeCwd(tree.main);
+    let listed = lists.get(key);
+    if (!listed) lists.set(key, (listed = worktreesOf(tree.main)));
+    const wt = await listed;
     if (!wt.ok) return kept(wt.error || "git could not read its repository");
     const w = wt.worktrees.find((x) => !x.main && normalizeCwd(x.path) === normalizeCwd(tree.folder));
     if (!w) return kept("git lists no worktree there");
@@ -233,24 +244,36 @@ export function createThreadArchive(deps) {
   };
 
   /**
+   * The threads whose folder archiving put away and git did not make again at the last try, by id: the folder, its
+   * branch and git's words (`notMade`). One is dropped once its folder is there again. @type {Map<string, FolderNotMade>}
+   */
+  const notMade = new Map();
+  /**
    * A thread's folder archiving put away, made again where it was on its branch (`git worktree add`), the branch it was
    * made from kept beside it again and its project's template copied in; one there already is only marked back. Why
-   * not, in words, where git refuses — its branch gone, something else at its folder.
+   * not, in words, where git refuses — its branch gone, something else at its folder —, kept till it is made
+   * (`notMade`).
    * @param {string} id @returns {Promise<{ ok: true } | { ok: false, error: string }>}
    */
   const makeAgain = async (id) => {
     const tree = treeOf(id);
-    if (!tree?.away) return { ok: true };
+    if (!tree?.away) {
+      notMade.delete(id);
+      return { ok: true };
+    }
     const back = { main: tree.main, folder: tree.folder, branch: tree.branch, ...(tree.place ? { place: tree.place } : {}) };
     if (existsSync(tree.folder)) {
       keepTree(id, back);
+      notMade.delete(id);
       return { ok: true };
     }
     const r = await putBack(tree.main, { path: tree.folder, branch: tree.branch, head: "", from: tree.from || null });
     if (!r.ok) {
       log("warn", `threads: ${id}'s folder ${tree.folder} was not made again on ${tree.branch}: ${r.error}`);
+      notMade.set(id, { folder: tree.folder, branch: tree.branch, error: r.error });
       return { ok: false, error: `its folder ${tree.folder} was put away as it was archived, and git did not make it again on ${tree.branch}: ${r.error}` };
     }
+    notMade.delete(id);
     keepTree(id, back);
     if (back.place)
       try {
@@ -295,11 +318,13 @@ export function createThreadArchive(deps) {
   };
 
   /**
-   * One chat as the dialog reads it (`PlanRow`). `places`: the reads of this plan, one per folder.
+   * One chat as the dialog reads it (`PlanRow`). `places`: the reads of this plan, one per folder; `lists`, of its
+   * repositories' worktrees, one per repository (`fateOf`).
    * @param {string} id @param {Map<string, Promise<import("../adapters/git/inspect.js").PlaceInfo | null>>} places
+   * @param {Map<string, ReturnType<typeof worktreesOf>>} lists
    * @returns {Promise<PlanRow>}
    */
-  const rowOf = async (id, places) => {
+  const rowOf = async (id, places, lists) => {
     /** @param {string | null} cwd */
     const read = (cwd) => {
       if (!cwd) return Promise.resolve(null);
@@ -312,7 +337,7 @@ export function createThreadArchive(deps) {
     // Its own branch: its place is not the one of the chat it is a thread of.
     const own = !!p?.ok && !!p.place && !!p.branch && !(l?.ok && l.place && normalizeCwd(l.place) === normalizeCwd(p.place));
     const tree = treeOf(id);
-    const folder = tree && !tree.away && existsSync(tree.folder) ? await fateOf(id, tree) : null;
+    const folder = tree && !tree.away && existsSync(tree.folder) ? await fateOf(id, tree, lists) : null;
     return { id, title: titleOf(id), branch: own ? p?.branch ?? null : null, base: own ? p?.base ?? null : null, ahead: own ? p?.ahead ?? null : null, folder };
   };
 
@@ -327,7 +352,8 @@ export function createThreadArchive(deps) {
       if (!deps.archive().getChain(chainId)) throw refused(404, "no such session");
       const under = threadsUnder(chainId).filter((t) => !archivedOf(t));
       const places = new Map();
-      const rows = await Promise.all([chainId, ...under].map((x) => rowOf(x, places)));
+      const lists = new Map();
+      const rows = await Promise.all([chainId, ...under].map((x) => rowOf(x, places, lists)));
       return { lead: rows[0], threads: rows.slice(1) };
     },
     /**
@@ -414,6 +440,18 @@ export function createThreadArchive(deps) {
      * @param {string} id @returns {string[]}
      */
     archivedWith: (id) => archivedWith(String(id || "")),
+    /**
+     * A chat's folder that archiving put away and that is not there again: where, on which branch, and why git did not
+     * make it (`FolderNotMade`) — for a chat brought back, once its steps have settled. Null where its folder is there,
+     * or Filament made none for it.
+     * @param {string} id @returns {FolderNotMade | null}
+     */
+    notMade: (id) => {
+      const chainId = String(id || "");
+      const tree = treeOf(chainId);
+      if (!tree?.away) return null;
+      return notMade.get(chainId) || { folder: tree.folder, branch: tree.branch, error: "its folder could not be made again: Filament's log says why" };
+    },
     /**
      * A thread's folder there before a turn of it runs: made again where archiving put it away (`makeAgain`), after
      * whatever step on it runs now. Answers at once for a chat Filament made no folder for.

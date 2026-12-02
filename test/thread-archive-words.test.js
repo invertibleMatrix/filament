@@ -80,5 +80,19 @@ test("a chat brought back with the threads Archive all archived with it: its nam
   assert.equal(threadsBackWords("Ship remote access v2", 0), null, "none came back with it: nothing more to say");
   // The left bar's Unarchive says them where any came back; Settings › Archived's toast (harness-archived.test.js).
   const bar = readFileSync(new URL("../src/ui/harness/sidebar.js", import.meta.url), "utf8");
-  assert.match(bar, /const back = threadsBackWords\(labelOf\(s, chatFor\(s\)\), Array\.isArray\(r\?\.threadsBack\) \? r\.threadsBack\.length : 0\);\s*if \(back\) cb\.onToast\?\.\(back\);/);
+  assert.match(bar, /const back = threadsBackWords\(labelOf\(s, chatFor\(s\)\), Array\.isArray\(r\?\.threadsBack\) \? r\.threadsBack\.length : 0, Array\.isArray\(r\?\.foldersNotMade\) \? r\.foldersNotMade : \[\]\);\s*if \(back\) cb\.onToast\?\.\(back\);/);
+});
+
+// (fails before: yes — a thread whose folder git did not make again came back said as every other: "Offline mode and its
+// 2 threads are back")
+test("a folder git did not make again as its chat came back: said by its name and branch, with git's words; the chat is back all the same", () => {
+  const sync = { folder: "C:\\work\\app-thread-sync", branch: "thread/sync", error: "fatal: invalid reference: thread/sync" };
+  const banner = { folder: "/work/app-thread-banner", branch: "thread/banner", error: "something is at /work/app-thread-banner again" };
+  assert.equal(threadsBackWords("Offline mode", 2, [sync]), "Offline mode and its 2 threads are back, but git did not make a folder again — app-thread-sync on thread/sync (fatal: invalid reference: thread/sync): a message there tries again");
+  assert.equal(
+    threadsBackWords("Offline mode", 2, [sync, banner]),
+    "Offline mode and its 2 threads are back, but git did not make 2 folders again — app-thread-sync on thread/sync (fatal: invalid reference: thread/sync); app-thread-banner on thread/banner (something is at /work/app-thread-banner again): a message there tries again",
+  );
+  assert.equal(threadsBackWords("Sync", 0, [sync]), "Sync is back, but git did not make a folder again — app-thread-sync on thread/sync (fatal: invalid reference: thread/sync): a message there tries again", "a thread brought back on its own");
+  assert.equal(threadsBackWords("Sync", 0, []), null);
 });

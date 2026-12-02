@@ -117,6 +117,26 @@ test("a chat brought back with the threads Archive all archived with it says so,
   assert.deepEqual(toasts, ["Fix the tray and its 2 threads are back — the sidebar lists them again"]);
 });
 
+// (fails before: yes — the answer's folders not made were never read: "chat unarchived — the sidebar lists it again")
+test("a chat brought back whose folder git did not make again says so, where and why", async () => {
+  const a = archive();
+  /** @type {string[]} */
+  const toasts = [];
+  const notMade = [{ id: "c1", folder: "C:\\work\\app-thread-tray", branch: "thread/tray", error: "fatal: invalid reference: thread/tray" }];
+  /** @param {string} path @param {any} [o] */
+  const api = async (path, o = {}) => {
+    const r = await a.api(path, o);
+    return o.method === "PATCH" ? { ...r, foldersNotMade: notMade } : r;
+  };
+  const body = /** @type {any} */ (doc.document.createElement("div"));
+  doc.document.body.append(body);
+  renderArchived(body, { onToast: (m) => toasts.push(m) }, { api });
+  await settle();
+  body.querySelectorAll(".arch-row")[0].querySelector("button").dispatch("click");
+  await settle();
+  assert.deepEqual(toasts, ["Fix the tray is back, but git did not make a folder again — app-thread-tray on thread/tray (fatal: invalid reference: thread/tray): a message there tries again — the sidebar lists it again"]);
+});
+
 // (fails before: yes — the bug hunt of 10-30, the archived list's Low: the page read the newest 200 archived chats alone, so every one past them was on no page)
 test("every archived chat is listed, past the first page of the list", async () => {
   const many = Array.from({ length: 450 }, (_, i) => ({ id: `a${i}`, title: `Chat ${i}`, projectName: "p", cwd: "H:\\p", when: "", archived: true }));

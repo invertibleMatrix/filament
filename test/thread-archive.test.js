@@ -11,13 +11,18 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { madeFrom, ownWorktree } from "../src/adapters/git/places.js";
 import { archiveAsk, threadsBackWords } from "../src/ui/harness/lib/thread-archive.js";
 import { threadOfWords, threadParent, threadsLinked, threadsNested } from "../src/ui/harness/lib/labels.js";
 import { threadsUnder } from "../src/ui/harness/lib/threads-pane.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
-import { removeDirs, until } from "./helpers/wait.js";
+import { gitFaultsHere } from "./helpers/git-fault.js";
+import { removeDirs, scaledMs, until } from "./helpers/wait.js";
+
+// A git call of the running Filament's held where it ends. Git starts on the spawn pool's threads, which this file arms
+// before any starts (`gitFaultsHere`).
+const faults = gitFaultsHere();
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
@@ -228,6 +233,77 @@ describe("a thread archived, brought back or detached", () => {
     assert.deepEqual([archivedOf(lead.id), archivedOf(sync.id), existsSync(sync.folder)], [false, false, true], "the thread archived with it came back with it");
     assert.deepEqual([archivedOf(queue.id), existsSync(queue.folder)], [true, false], "not the one archived again on its own");
     assert.equal(archivedOf(alone.id), true);
+  });
+
+  // (fails before: yes — the folders of one repository's threads were put away and made again side by side, each its own
+  // step: with the first's git held, the other's folder went meanwhile (0, not 1) and was made meanwhile (2, not 1);
+  // unheld, a `git worktree add` read the record the other was writing half written and stopped — "fatal: failed to read
+  // .git/worktrees/repo-thread-offline-sync/commondir", the test above in the covering run of 12-02 —, and the thread of
+  // a thread had no folder when Unarchive answered)
+  test("a lead's threads archived and brought back with it have their folders put away and made again one at a time in their repository", async () => {
+    const lead = chat("Sync engine");
+    const outer = await threadOn(lead, "Sync transport", "thread/sync-transport");
+    const inner = await threadOn({ id: outer.id }, "Sync retries", "thread/sync-retries");
+    const there = () => [outer.folder, inner.folder].filter((f) => existsSync(f)).length;
+    /**
+     * `go`'s call, the git call `held` names held where it ends: how many of the two folders are there a stretch after
+     * that git has ended, and the call's answer once its end is told.
+     * @param {{ reached: Promise<void>, go: () => void }} held @param {() => Promise<any>} go
+     */
+    const heldWhile = async (held, go) => {
+      const answer = go();
+      let during = -1;
+      try {
+        await held.reached;
+        await new Promise((r) => setTimeout(r, scaledMs(300)));
+        during = there();
+      } finally {
+        held.go();
+      }
+      return { during, answer: await answer };
+    };
+
+    const all = await heldWhile(faults.arm({ match: { has: ["worktree", "remove"] }, hold: true }), () => call(`${S(lead.id)}/archive`, { threads: true }));
+    assert.equal(all.during, 1, "the other's folder stays while the first's removal is under way");
+    assert.equal(all.answer.status, 200, all.answer.text);
+    assert.equal(there(), 0, "both put away by the time Archive all answers");
+
+    const back = await heldWhile(faults.arm({ match: { has: ["worktree", "add"] }, hold: true }), () => call(`${S(lead.id)}/settings`, { patch: { display: { archived: false } } }, "PATCH"));
+    assert.equal(back.during, 1, "the other's folder is made once the first's is");
+    assert.equal(back.answer.status, 200, back.answer.text);
+    assert.deepEqual(new Set(back.answer.json.threadsBack), new Set([outer.id, inner.id]));
+    assert.equal(there(), 2, "both made again by the time Unarchive answers");
+    assert.deepEqual([git(outer.folder, ["rev-parse", "--abbrev-ref", "HEAD"]), git(inner.folder, ["rev-parse", "--abbrev-ref", "HEAD"])], ["thread/sync-transport", "thread/sync-retries"]);
+  });
+
+  // (fails before: yes — the answer named the thread among those back and said nothing of its folder: `foldersNotMade`
+  // undefined, and the page said "Pairing and its thread are back")
+  test("a lead brought back with a thread whose folder git does not make again: the thread is back, and the answer says its folder was not made, where and why; its next message makes it", async () => {
+    const lead = chat("Pairing");
+    const t = await threadOn(lead, "Pairing: QR codes", "thread/pairing-qr");
+    const archived = await call(`${S(lead.id)}/archive`, { threads: true });
+    assert.equal(archived.status, 200, archived.text);
+    assert.equal(existsSync(t.folder), false, "put away");
+    // Its branch gone meanwhile: git does not make its folder again on it.
+    const at = git(repo, ["rev-parse", "thread/pairing-qr"]);
+    git(repo, ["branch", "-D", "thread/pairing-qr"]);
+    const back = await call(`${S(lead.id)}/settings`, { patch: { display: { archived: false } } }, "PATCH");
+    assert.equal(back.status, 200, back.text);
+    assert.deepEqual(back.json.threadsBack, [t.id], "it is back all the same");
+    const [f] = back.json.foldersNotMade || [];
+    assert.deepEqual([back.json.foldersNotMade?.length, f?.id, f?.folder, f?.branch], [1, t.id, t.folder, "thread/pairing-qr"], JSON.stringify(back.json));
+    assert.match(f.error, /thread\/pairing-qr/, "git's words");
+    assert.equal(archivedOf(t.id), false);
+    assert.equal(existsSync(t.folder), false);
+    assert.equal(
+      threadsBackWords("Pairing", back.json.threadsBack.length, back.json.foldersNotMade),
+      `Pairing and its thread are back, but git did not make a folder again — ${basename(t.folder)} on thread/pairing-qr (${f.error}): a message there tries again`,
+    );
+    // Its branch there again, the thread's next message makes its folder first.
+    git(repo, ["branch", "thread/pairing-qr", at]);
+    const sent = await call(`${S(t.id)}/turns`, { content: "Go on.", stream: false });
+    assert.equal(sent.status, 200, sent.text);
+    assert.equal(git(t.folder, ["rev-parse", "--abbrev-ref", "HEAD"]), "thread/pairing-qr");
   });
 
   // (fails before: no for the reloads — sessions/service.js `threadsNamed` reads the `archived` mark that th-archive's

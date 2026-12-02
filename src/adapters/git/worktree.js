@@ -7,7 +7,8 @@
 // commit, and the copy stays as a cache of it (HarnessV4_Worktrees_Plan W3): parked for the agent's next question,
 // which resets it in place, and taken — moved, reset, cleaned — by a later agent or check once the cap is reached; at
 // most `KEPT_COPIES` per repository that nothing uses, the least recently used going first. New copies are checked out
-// one at a time in a repository, and how long the newest took is kept there (`lastCheckout`). Applying brings
+// one at a time in a repository, and how long the newest took is kept there (`lastCheckout`); git's records of its
+// copies are written, moved and dropped in its turn (repo-turn.js). Applying brings
 // base→work into the developer's folder file by file — a three-way merge where both sides changed a file, the index
 // and HEAD untouched — and only when every file comes through cleanly. Ignored dependency folders (node_modules, a
 // virtualenv) are linked into the worktree so its checks can run. The refs `refs/filament/subagents/<id>/base` (what
@@ -28,6 +29,7 @@ import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, repoOf, repoPlac
 import { SPARSE_CONFIG, bigRepo, checkoutSparse, coneOf, coneTooWide, narrowest, readCone, repoPath, typesIn, widenCone, writeCone } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
+import { inRepoTurn, inRepoTurnUnless } from "./repo-turn.js";
 
 export const TASK_REF_PREFIX = "refs/filament/subagents/";
 /** The worktrees' home inside the repository's (common) git folder: the places list leaves them out (GWC-42). */
@@ -184,6 +186,13 @@ const dropRecord = (record) => {
   if (record) rmSync(record, { recursive: true, force: true });
 };
 /**
+ * Git's record of a copy goes (`dropRecord`) in its repository's turn (repo-turn.js), keyed by the git folder that holds
+ * the records (`worktrees`). @param {string | null} record
+ */
+const dropRecordInTurn = async (record) => {
+  if (record) await inRepoTurn(dirname(dirname(record)), async () => dropRecord(record));
+};
+/**
  * A copy git did not finish making — a stop, or a crash, cut its checkout — goes whole: its folder (its dependency
  * links are made only after the checkout) and git's record of it, whose `locked` mark git leaves while it makes one
  * would keep a prune from taking it.
@@ -194,7 +203,7 @@ export async function forgetTaskWorktree(repo, dest) {
   try {
     await rm(dest, { recursive: true, force: true });
   } catch {}
-  if (!existsSync(dest)) dropRecord(record);
+  if (!existsSync(dest)) await dropRecordInTurn(record);
 }
 /** @param {string} p */
 const isDir = (p) => {
@@ -255,10 +264,14 @@ export async function taskWorktreePath(repo, id, common = null) {
  * A new detached checkout of `commit` at `dest`, hooks off, as the fsmonitor is in every call of Filament's
  * (`OWN_CONFIG`): a scratch copy of Filament's, not the developer's checkout, for which nothing the repository
  * configures to run starts. One at a time in a repository's home (Phase 5): the next waits for the one before it to end,
- * and each checkout's own time, the wait left out, is kept there (`lastCheckout`). A record of git's left naming `dest`
- * goes first. `signal` stops the wait, or git; a copy it stopped goes (`forgetTaskWorktree`). `ms`: how long git took.
- * `cone`: a sparse copy that holds it alone (`checkoutSparse`), its time not kept — it says nothing of a whole one's —,
- * and gone where it was not made whole. `lfs`: how it holds the files Git LFS keeps (`checkoutFor`).
+ * and each checkout's own time, the waits left out, is kept there (`lastCheckout`). Git's record of it is made in the
+ * repository's turn (repo-turn.js), nothing checked out — a record of git's left naming `dest` goes first —, and its
+ * files are written after the turn, as git's own `worktree add` writes them (`git reset --hard` in it): a big checkout
+ * holds no other write of the repository's records. `signal` stops a wait, or git; a copy it stopped goes
+ * (`forgetTaskWorktree`), and so does one whose files git did not write, as git's own add takes back one whose checkout
+ * failed. `ms`: how long git took. `cone`: a sparse copy that holds it alone (`checkoutSparse`), its time not kept — it
+ * says nothing of a whole one's —, and gone where it was not made whole. `lfs`: how it holds the files Git LFS keeps
+ * (`checkoutFor`).
  * @param {string} repo @param {string} dest @param {string} commit @param {AbortSignal | null} [signal]
  * @param {readonly string[] | null} [cone] @param {LfsWay} [lfs]
  * @returns {Promise<{ ok: true, ms: number } | { ok: false, error: string }>}
@@ -283,35 +296,48 @@ async function checkout(repo, dest, commit, signal = null, cone = null, lfs = "w
   try {
     await untilStopped(before, signal);
     if (signal?.aborted) return { ok: false, error: STOPPED_MAKING };
-    dropRecord(await recordOf(repo, dest));
     const quiet = ["-c", `core.hooksPath=${join(home, ".no-hooks")}`];
     mkdirSync(home, { recursive: true });
-    const began = now();
-    const how = checkoutFor(lfs);
-    if (cone) {
-      const made = await checkoutSparse(repo, dest, commit, cone, { config: [...quiet, ...how.args], signal });
-      const ms = now() - began;
-      if (signal?.aborted || !made.ok) await forgetTaskWorktree(repo, dest);
-      if (signal?.aborted) return { ok: false, error: STOPPED_MAKING };
-      return made.ok ? { ok: true, ms } : made;
-    }
-    const wt = await git([...quiet, ...how.args, "worktree", "add", "--detach", dest, commit], {
-      cwd: repo,
-      env: how.env,
-      timeoutMs: CHECKOUT_MS,
-      signal,
+    let ms = 0;
+    // The repository's turn is taken here, inside the checkout's own, and nothing that holds the turn waits for a
+    // checkout (repo-turn.js): neither ever waits for the other. The home of copies is in the repository's git folder,
+    // whose records the turn is keyed by.
+    const wt = await inRepoTurnUnless(dirname(home), signal, async () => {
+      const began = now();
+      dropRecord(await recordOf(repo, dest));
+      const r = await git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, signal });
+      ms += now() - began;
+      return r;
     });
-    const ms = now() - began;
+    if (!wt) return { ok: false, error: STOPPED_MAKING };
     if (signal?.aborted) {
       await forgetTaskWorktree(repo, dest);
       return { ok: false, error: STOPPED_MAKING };
     }
     if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
-    keepCheckout(home, ms);
+    const began = now();
+    const how = checkoutFor(lfs);
+    const made = cone ? await checkoutSparse(dest, cone, { config: [...quiet, ...how.args], signal }) : await filesOf(dest, [...quiet, ...how.args], how.env, signal);
+    ms += now() - began;
+    if (signal?.aborted || !made.ok) await forgetTaskWorktree(repo, dest);
+    if (signal?.aborted) return { ok: false, error: STOPPED_MAKING };
+    if (!made.ok) return made;
+    if (!cone) keepCheckout(home, ms);
     return { ok: true, ms };
   } finally {
     done();
   }
+}
+/**
+ * The files of a copy git just recorded with nothing checked out, written as git's own `worktree add` writes them: `git
+ * reset --hard` in it, its submodules left as git leaves them. `config`: what the call is given first (hooks off, how it
+ * holds LFS's files); `env`, its environment over the clean one.
+ * @param {string} dest @param {string[]} config @param {Record<string, string>} env @param {AbortSignal | null} signal
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+async function filesOf(dest, config, env, signal) {
+  const r = await git([...config, "reset", "--hard", "--no-recurse-submodules", "--quiet"], { cwd: dest, env, timeoutMs: CHECKOUT_MS, signal });
+  return r.code === 0 ? { ok: true } : { ok: false, error: `git worktree add failed: ${firstLine(r.err || r.out || r.error)}` };
 }
 /** A copy whose making a stop cut. */
 const STOPPED_MAKING = "it was stopped while its copy was made";
@@ -403,7 +429,7 @@ async function mainCheckoutOf(repo) {
   } catch {
     return null;
   }
-  const list = await git(["worktree", "list", "--porcelain"], { cwd: repo });
+  const list = await inRepoTurn(await commonDirOf(repo), () => git(["worktree", "list", "--porcelain"], { cwd: repo }));
   const first = list.code === 0 ? String(list.out || "").split(/\r?\n\r?\n/)[0] : "";
   const path = /^worktree (.+)$/m.exec(first)?.[1];
   if (!path || /^bare$/m.test(first)) return null;
@@ -714,8 +740,8 @@ const copiesIn = (home) => {
 
 /**
  * A copy goes: the links Filament made in it unlinked, the folder removed (a link in it is never followed), git's record
- * of it with it. Where a program still stands in the folder it stays, and the answer says so: a later trim or taking
- * deals with it.
+ * of it with it, in its repository's turn. Where a program still stands in the folder it stays, and the answer says so:
+ * a later trim or taking deals with it.
  * @param {string} repo @param {string} dest @param {readonly string[]} links
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
@@ -728,7 +754,7 @@ async function dropCopy(repo, dest, links) {
   } catch (/** @type {any} */ e) {
     return { ok: false, error: `the worktree folder could not be removed (${firstLine(e?.message)})` };
   }
-  dropRecord(record);
+  await dropRecordInTurn(record);
   return { ok: true };
 }
 
@@ -836,11 +862,12 @@ function dropStaleRecords(home) {
  * (`keepOrphanWork`); where that fails a busy one stays busy, this Filament's, marked with why (`unsaved`), so nothing
  * takes, resets or trims it, and the next reconcile tries again (the owner's of 11-09). Then one not checked out whole
  * goes, and one with no record of Filament's — what links it holds is not known; every other one is kept, this
- * Filament's, parked for its agent. Records of copies that are gone go; past the cap the least recently used copies go.
- * How many went.
- * @param {string} repo @param {string} home @param {ReadonlySet<string>} keep
+ * Filament's, parked for its agent. Records of copies that are gone go, in the repository's turn (repo-turn.js); past
+ * the cap the least recently used copies go. How many went. `signal`: a taking's stop, which leaves the wait for the
+ * turn, and what was left to put right is the next reconcile's.
+ * @param {string} repo @param {string} home @param {ReadonlySet<string>} keep @param {AbortSignal | null} [signal]
  */
-async function reconcile(repo, home, keep) {
+async function reconcile(repo, home, keep, signal = null) {
   const now = Date.now();
   const others = anotherLives(home);
   const mine = copiesIn(home).filter(
@@ -852,10 +879,12 @@ async function reconcile(repo, home, keep) {
       !(others && !c.meta && changedLately(c.dest, now)),
   );
   for (const c of mine) claim(c.dest);
-  dropStaleRecords(home);
+  // The home of copies is in the repository's git folder, whose records the turn is keyed by.
+  await inRepoTurnUnless(dirname(home), signal, async () => dropStaleRecords(home));
   let gone = 0;
   for (const c of mine) {
     try {
+      if (signal?.aborted) continue;
       const kept = !c.meta || c.meta.state === "busy" ? await keepOrphanWork(repo, c.dest, c.name).catch((/** @type {any} */ e) => ({ ok: false, error: String(e?.message || e) })) : { ok: true, error: "" };
       if (c.meta && c.whole && c.meta.state === "busy" && !kept.ok) writeMeta(c.dest, { ...c.meta, owner: OWNER, unsaved: { error: kept.error, at: c.meta.unsaved?.at || now } });
       else if (!c.whole || !c.meta) {
@@ -865,6 +894,7 @@ async function reconcile(repo, home, keep) {
       unclaim(c.dest);
     }
   }
+  if (signal?.aborted) return gone;
   gone += await trim(repo, home, keep);
   // A patch workspace a crash left at work has what it holds kept on its agent's refs too, and is parked (patch.js).
   await keepOrphanPatches(repo, home, keep).catch(() => {});
@@ -915,7 +945,7 @@ export async function takeTaskWorktree(folder, { id, commit: asked, base, allowe
   mkdirSync(home, { recursive: true });
   holdHome(home);
   const others = new Set([...keep].filter((k) => k !== id));
-  await reconcile(repo, home, others);
+  await reconcile(repo, home, others, signal);
   // One taking of a place at a time: another's hold on it — a trim, a reconcile — is waited for, never raced; one in
   // use is not to be had until it is given back.
   for (let held = claims.get(keyOf(dest)); held; held = claims.get(keyOf(dest))) {
@@ -983,8 +1013,9 @@ export async function takeTaskWorktree(folder, { id, commit: asked, base, allowe
       claim(c.dest);
       // Its links named under the place it leaves: they go before it moves.
       unlinkAll(meta.links);
-      const mv = await git(["worktree", "move", c.dest, dest], { cwd: repo, timeoutMs: 5 * 60_000, signal }).finally(() => unclaim(c.dest));
-      if (mv.code !== 0) {
+      // `git worktree move` rewrites git's records of the copy: in the repository's turn.
+      const mv = await inRepoTurnUnless(common, signal, () => git(["worktree", "move", c.dest, dest], { cwd: repo, timeoutMs: 5 * 60_000, signal })).finally(() => unclaim(c.dest));
+      if (!mv || mv.code !== 0) {
         writeMeta(c.dest, { ...meta, links: [] });
         continue;
       }
@@ -1171,9 +1202,19 @@ export async function widenTaskWorktree(folder, folders, { signal = null } = {})
 
 /** The time now. */
 const now = () => Date.now();
-/** `p` settled, or `signal` stopped the wait. @param {Promise<void>} p @param {AbortSignal | null} signal */
-const untilStopped = (p, signal) =>
-  signal ? Promise.race([p, new Promise((r) => (signal.aborted ? r(undefined) : signal.addEventListener("abort", () => r(undefined), { once: true })))]) : p;
+/**
+ * `p` settled, or `signal` stopped the wait; it listens for the stop only while it waits: a signal may outlive many
+ * waits. @param {Promise<void>} p @param {AbortSignal | null} signal
+ */
+const untilStopped = (p, signal) => {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.resolve();
+  /** @type {() => void} */
+  let stopped = () => {};
+  const stop = new Promise((r) => (stopped = () => r(undefined)));
+  signal.addEventListener("abort", stopped, { once: true });
+  return Promise.race([p, stop]).finally(() => signal.removeEventListener("abort", stopped));
+};
 
 /** Repositories' homes whose new copy took `SPARE_AFTER_MS` or more to check out. @type {Set<string>} */
 const slowHomes = new Set();
@@ -1972,7 +2013,7 @@ export async function letGoCopy(repo, name, { keep = () => new Set(), at, homes 
       return { ok: false, error: HELD.has(e?.code) ? `a program is using it (${e.code})` : `its folder could not be moved aside: ${firstLine(e?.message)}` };
     }
     unlinkAll(meta.links.map((l) => join(aside, relative(dest, l))));
-    dropRecord(record);
+    await dropRecordInTurn(record);
     try {
       // The promise form: electron's Node, the desktop app's, stops at a read-only file in the sync one (HarnessV3-Native NA1).
       await rm(aside, { recursive: true, force: true });

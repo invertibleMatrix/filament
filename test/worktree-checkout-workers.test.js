@@ -82,17 +82,20 @@ test("a copy's checkout, its reset at a next question and a lane's reset run par
     assert.deepEqual(await resetLane(c.wt, o.wt.base), { ok: true });
     await releaseTaskWorktree(c.wt, "free");
   });
-  // Filament's own calls, each led by its fsmonitor off (OWN_CONFIG): git worktree add starts a git of its own, its
-  // `-c` given it through the environment.
+  // Filament's own calls, each led by its fsmonitor off (OWN_CONFIG). A new copy is git's record of it made with nothing
+  // checked out, in its repository's turn (repo-turn.js), then its files written as git's own add writes them: `git
+  // reset --hard --no-recurse-submodules` in it, which is its checkout.
   const own = argvs.filter((a) => a[0] === "-c" && a[1] === "core.fsmonitor=false");
-  const adds = own.filter((a) => holds(a, ["worktree", "add"]));
+  const adds = own.filter((a) => holds(a, ["worktree", "add", "--no-checkout"]));
+  const checkouts = own.filter((a) => holds(a, ["reset", "--hard", "--no-recurse-submodules"]));
   const resets = own.filter((a) => holds(a, ["checkout", "--force", "--detach"]));
-  const lanes = own.filter((a) => holds(a, ["reset", "--hard"]));
-  assert.equal(adds.length, 2, "the builder's copy and the check's were checked out");
+  const lanes = own.filter((a) => holds(a, ["reset", "--hard"]) && !holds(a, ["--no-recurse-submodules"]));
+  assert.equal(adds.length, 2, "the builder's copy and the check's were made");
+  assert.equal(checkouts.length, 2, "the builder's copy and the check's were checked out");
   assert.equal(resets.length, 1, "the builder's own copy was reset at its next question");
   assert.equal(lanes.length, 1, "the lane went back once");
-  for (const a of [...adds, ...resets, ...lanes]) assert.ok(holds(a, WORKERS), `parallel checkout: ${a.join(" ")}`);
-  const [builder, check] = adds;
+  for (const a of [...checkouts, ...resets, ...lanes]) assert.ok(holds(a, WORKERS), `parallel checkout: ${a.join(" ")}`);
+  const [builder, check] = checkouts;
   assert.ok(holds(builder, SKIP_LFS) && holds(resets[0], SKIP_LFS), "a builder's copy skips LFS's smudge");
   assert.ok(!holds(check, SKIP_LFS) && !holds(lanes[0], SKIP_LFS), "a check's copy and a lane smudge as the repository says");
 });

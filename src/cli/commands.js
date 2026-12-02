@@ -664,10 +664,15 @@ export const COMMANDS = [
       // does not hold up.
       /** @type {any} */
       const done = await client.patch(`${chat}/settings`, { patch: { display: { [key]: value } } });
-      // Brought back, a chat brings back the threads its Archive all archived with it, named in the answer.
+      // Brought back, a chat brings back the threads its Archive all archived with it, named in the answer, and each
+      // folder archiving put away that git did not make again, with where and why: back all the same.
       const back = Array.isArray(done?.threadsBack) ? done.threadsBack.map(String) : [];
-      const said = back.length ? `Chat ${id} and its ${back.length === 1 ? "thread" : `${back.length} threads`} archived with it are back in the list (${back.join(", ")}).` : words;
-      if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined, ...(back.length ? { threadsBack: back } : {}) })) r.out(said);
+      /** @type {{ id: string, folder: string, branch: string, error: string }[]} */
+      const notMade = Array.isArray(done?.foldersNotMade) ? done.foldersNotMade : [];
+      const brought = back.length ? `Chat ${id} and its ${back.length === 1 ? "thread" : `${back.length} threads`} archived with it are back in the list (${back.join(", ")}).` : words;
+      const folders = notMade.map((f) => `git did not make the folder of ${f.id} again (${f.folder} on ${f.branch}: ${f.error}); a message there tries again.`);
+      const said = [brought, ...folders].join("\n");
+      if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined, ...(back.length ? { threadsBack: back } : {}), ...(notMade.length ? { foldersNotMade: notMade } : {}) })) r.out(said);
     },
   },
   {

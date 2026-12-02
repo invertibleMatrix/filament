@@ -74,8 +74,7 @@ import { stripMemoryBlocks } from "../../services/memory/brain.js";
 import { createLearnedPermissions } from "../../services/memory/permissions.js";
 import { loopbackHost } from "../../services/config/store.js";
 import { createTurnTree } from "../turn-tree.js";
-import { git } from "../../adapters/git/snapshot.js";
-import { parseWorktrees } from "../../adapters/git/places.js";
+import { listWorktrees } from "../../adapters/git/places.js";
 import { folderHung, folderThere } from "../../adapters/git/folder-there.js";
 import { linkedIn, worktreeEnv } from "../agent-permits.js";
 import { PATCH_HANDS, instructionsOver, patchHand } from "../../adapters/tools/patch-hands.js";
@@ -627,11 +626,11 @@ export function fencedAdded(folders, refused, rec, key = /** @type {"changes" | 
 }
 
 /**
- * The top folders of the working folder's repository's other worktrees, as `git worktree list --porcelain` names them —
- * Filament's helper copies in its git folder among them, which places.js's `worktreesOf` leaves out — that pass as the
- * working folder does (`folderVerdict`), each as the filesystem resolves it, once: what a run that only reads reads
- * besides (the owner's of 11-09: a Reviewer was refused `git -C <worktree> status` and `du` on the repository's own
- * worktrees, so it could not size or status them). None where git cannot list them.
+ * The top folders of the working folder's repository's other worktrees, as `git worktree list --porcelain` names them
+ * (places.js `listWorktrees`) — Filament's helper copies in its git folder among them, which `worktreesOf` leaves out
+ * — that pass as the working folder does (`folderVerdict`), each as the filesystem resolves it, once: what a run that
+ * only reads reads besides (the owner's of 11-09: a Reviewer was refused `git -C <worktree> status` and `du` on the
+ * repository's own worktrees, so it could not size or status them). None where git cannot list them.
  * @param {any} cfg @param {string} root  the working folder, as `folderVerdict` resolved it
  * @param {{ person?: boolean }} [o]  as `folderVerdict` takes it
  * @returns {Promise<string[]>}
@@ -639,11 +638,11 @@ export function fencedAdded(folders, refused, rec, key = /** @type {"changes" | 
 export async function worktreeReadsOf(cfg, root, o = {}) {
   const key = (/** @type {string} */ p) => (process.platform === "win32" ? p.toLowerCase() : p);
   try {
-    const listed = await git(["worktree", "list", "--porcelain", "-z"], { cwd: root });
-    if (listed.code !== 0) return [];
+    const listed = await listWorktrees(root);
+    if (!listed.ok) return [];
     /** @type {string[]} */
     const folders = [];
-    for (const w of parseWorktrees(listed.out)) {
+    for (const w of listed.all) {
       if (w.bare || w.prunable !== null) continue;
       const v = folderVerdict(cfg, w.path, o);
       if (v.ok && key(v.root) !== key(root) && !folders.some((x) => key(x) === key(v.root))) folders.push(v.root);

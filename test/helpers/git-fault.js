@@ -16,13 +16,15 @@
 // names, on whichever thread starts it. The first git call it names after it is armed — that one alone — is held where
 // it ends, its process gone but its end not yet told, until the test lets it go or its stop comes; or another program
 // starts in its place; or it is asked with other words. The threads tell the test it was reached, and hear that it may
-// end, on a BroadcastChannel.
+// end, on a BroadcastChannel. A git call started on the process's own thread — one whose time runs past git()'s own, a
+// checkout, or that reads a stream (snapshot.js `execFileHere`) — is armed alike: its execFile is wrapped there.
 import cp, { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { BroadcastChannel, isMainThread, threadId } from "node:worker_threads";
 
 /**
@@ -58,6 +60,28 @@ const pairs = (args) => {
   while (args[i] === "-c") i += 2;
   return i;
 };
+let taken = 0;
+/**
+ * The call armed in `dir`, taken for this start where it names `words`: no other thread's start takes it after.
+ * @param {string} dir @param {string[]} words @returns {(Armed & { token: number }) | null}
+ */
+const takeArmed = (dir, words) => {
+  const armedFile = join(dir, "armed.json");
+  /** @type {(Armed & { token: number }) | null} */
+  let rule = null;
+  try {
+    rule = JSON.parse(readFileSync(armedFile, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!rule || !rule.match.has.every((w) => words.includes(w)) || (rule.match.lacks || []).some((w) => words.includes(w))) return null;
+  try {
+    renameSync(armedFile, join(dir, `taken-${threadId}-${++taken}.json`));
+  } catch {
+    return null;
+  }
+  return rule;
+};
 
 if (RULE) {
   const { ask, instead, input } = /** @type {Fault} */ (JSON.parse(RULE));
@@ -84,7 +108,6 @@ if (RULE) {
 }
 
 if (ARMED_IN && ARMED_BY === process.pid) {
-  const armedFile = join(ARMED_IN, "armed.json");
   /** @type {BroadcastChannel | null} */
   let heard = null;
   /** Held calls let go before their end came. @type {Set<number>} */
@@ -105,27 +128,9 @@ if (ARMED_IN && ARMED_BY === process.pid) {
     }
     return heard;
   };
-  let taken = 0;
-  /** The armed call, taken for this start where it names `words`: no other thread's start takes it after. @param {string[]} words */
-  const take = (words) => {
-    /** @type {(Armed & { token: number }) | null} */
-    let rule = null;
-    try {
-      rule = JSON.parse(readFileSync(armedFile, "utf8"));
-    } catch {
-      return null;
-    }
-    if (!rule || !rule.match.has.every((w) => words.includes(w)) || (rule.match.lacks || []).some((w) => words.includes(w))) return null;
-    try {
-      renameSync(armedFile, join(ARMED_IN, `taken-${threadId}-${++taken}.json`));
-    } catch {
-      return null;
-    }
-    return rule;
-  };
   const spawn = cp.spawn;
   /** @type {any} */ (cp).spawn = function (/** @type {any} */ file, /** @type {any} */ args, /** @type {any[]} */ ...rest) {
-    const rule = isGit(file) && Array.isArray(args) ? take(args.slice(pairs(args)).map(String)) : null;
+    const rule = isGit(file) && Array.isArray(args) ? takeArmed(ARMED_IN, args.slice(pairs(args)).map(String)) : null;
     if (!rule) return /** @type {any} */ (spawn).call(this, file, args, ...rest);
     const said = channel();
     if (rule.instead) {
@@ -196,10 +201,11 @@ export function withGitFault(fault, name, args) {
 /** @type {{ arm: (rule: Armed) => { reached: Promise<void>, go: () => void } } | null} */
 let here = null;
 /**
- * Git calls armed in this process, on whichever of the pool's threads starts them: called before the pool starts its
- * first thread — at the top of a test file —, since a thread reads NODE_OPTIONS as it starts. `arm(rule)` arms the
- * first git call `rule` names from now on (one at a time: a rule armed again stands in place of one no git took yet):
- * `reached` once it has — held, once git has ended; else once its program started —, and `go()` lets a held one end.
+ * Git calls armed in this process, on whichever thread starts them — one of the pool's, or its own, whose execFile is
+ * wrapped here —: called before the pool starts its first thread — at the top of a test file —, since a thread reads
+ * NODE_OPTIONS as it starts. `arm(rule)` arms the first git call `rule` names from now on (one at a time: a rule armed
+ * again stands in place of one no git took yet): `reached` once it has — held, once git has ended; else once its
+ * program started —, and `go()` lets a held one end.
  */
 export function gitFaultsHere() {
   if (here) return here;
@@ -215,6 +221,55 @@ export function gitFaultsHere() {
   /** Each armed call's word that it was reached. @type {Map<number, () => void>} */
   const reached = new Map();
   said.onmessage = (/** @type {any} */ m) => reached.get(m.data?.reached)?.();
+  /** Each call held on the process's own thread, its end told once it is let go. @type {Map<number, () => void>} */
+  const heldHere = new Map();
+  /** Calls of the process's own thread let go before their end came. @type {Set<number>} */
+  const goneHere = new Set();
+  const ownExecFile = cp.execFile;
+  /** @type {any} */ (cp).execFile = function (/** @type {any} */ file, /** @type {any[]} */ ...rest) {
+    const told = rest.at(-1);
+    const args = Array.isArray(rest[0]) ? rest[0].map(String) : [];
+    // A call with no callback has no end to hold: it is not taken.
+    const rule = isGit(file) && Array.isArray(rest[0]) && typeof told === "function" ? takeArmed(dir, args.slice(pairs(args))) : null;
+    if (!rule) return /** @type {any} */ (ownExecFile).call(this, file, ...rest);
+    if (rule.instead) {
+      const child = /** @type {any} */ (ownExecFile).call(this, rule.instead[0], rule.instead[1], ...rest.slice(1));
+      reached.get(rule.token)?.();
+      return child;
+    }
+    if (rule.args) rest[0] = [...args.slice(0, pairs(args)), ...rule.args];
+    if (!rule.hold) {
+      const child = /** @type {any} */ (ownExecFile).call(this, file, ...rest);
+      if (rule.args) reached.get(rule.token)?.();
+      return child;
+    }
+    // Held where it ends: its end kept from its caller until the test lets it go, or until its stop comes — told at
+    // once then, as a git its stop ended is.
+    const t = rule.token;
+    const options = rest.length > 2 && rest[1] && typeof rest[1] === "object" ? rest[1] : null;
+    /** @type {AbortSignal | null} */
+    const signal = options?.signal ?? null;
+    /** @type {any[] | null} */
+    let ended = null;
+    const tell = () => {
+      heldHere.delete(t);
+      signal?.removeEventListener("abort", tell);
+      const a = ended;
+      ended = null;
+      if (a) told(...a);
+    };
+    return /** @type {any} */ (ownExecFile).call(this, file, ...rest.slice(0, -1), (/** @type {any[]} */ ...a) => {
+      if (signal?.aborted || goneHere.has(t)) return told(...a);
+      ended = a;
+      heldHere.set(t, tell);
+      signal?.addEventListener("abort", tell, { once: true });
+      reached.get(t)?.();
+    });
+  };
+  // Its promise form stays Node's own, which answers with what the process said on both its outputs: a call with no
+  // callback is not taken.
+  Object.defineProperty(cp.execFile, promisify.custom, { value: /** @type {any} */ (ownExecFile)[promisify.custom] });
+  syncBuiltinESMExports();
   let token = 0;
   here = {
     arm(rule) {
@@ -227,7 +282,13 @@ export function gitFaultsHere() {
       // Written whole, then put in place: a thread reads the rule before it, or after it, never half of it.
       writeFileSync(`${file}.${t}`, JSON.stringify({ ...rule, token: t }));
       renameSync(`${file}.${t}`, file);
-      return { reached: at.then(() => void reached.delete(t)), go: () => said.postMessage({ go: t }) };
+      const go = () => {
+        said.postMessage({ go: t });
+        const held = heldHere.get(t);
+        if (held) held();
+        else goneHere.add(t);
+      };
+      return { reached: at.then(() => void reached.delete(t)), go };
     },
   };
   return here;

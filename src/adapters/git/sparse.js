@@ -246,17 +246,16 @@ export function writeCone(record, cone) {
 }
 
 /**
- * A new sparse copy of `commit` at `dest`: git's worktree made with no checkout — it counts as half made until the
- * read below writes its index (worktree.js `checkedOutWhole`) —, its cone written in git's record of it, and the
- * commit read into its index and onto its disk with the cone applied: only the cone's files are written. `config`:
- * what each git call is given first (hooks off). Not made, git's words; what was made of it is the caller's to drop.
- * @param {string} repo @param {string} dest @param {string} commit @param {readonly string[]} cone
+ * A new sparse copy's files, at `dest`: its worktree made by git with no checkout, at its commit (worktree.js, in its
+ * repository's turn) — it counts as half made until the read below writes its index (worktree.js `checkedOutWhole`) —,
+ * its cone written in git's record of it, and the commit read into its index and onto its disk with the cone applied:
+ * only the cone's files are written. `config`: what each git call is given first (hooks off). Not made, git's words;
+ * what was made of it is the caller's to drop.
+ * @param {string} dest @param {readonly string[]} cone
  * @param {{ config?: readonly string[], signal?: AbortSignal | null }} [o]
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
-export async function checkoutSparse(repo, dest, commit, cone, { config = [], signal = null } = {}) {
-  const wt = await git([...config, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: CHECKOUT_MS, signal });
-  if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
+export async function checkoutSparse(dest, cone, { config = [], signal = null } = {}) {
   const record = recordOf(dest);
   if (!record) return { ok: false, error: "git made no record of the copy" };
   try {

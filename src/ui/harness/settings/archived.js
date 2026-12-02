@@ -62,10 +62,12 @@ export function renderArchived(body, cb = {}, io = {}) {
         h("div", { class: "settings-row-desc" }, chatMeta(s))),
       h("div", { class: "shrink-0" }, button({
         label: "Unarchive", variant: "outline", size: "sm",
-        // A chat brought back brings back the threads its Archive all archived with it (`threadsBack`), said by name.
+        // A chat brought back brings back the threads its Archive all archived with it (`threadsBack`), said by name, and
+        // each folder git did not make again (`foldersNotMade`).
         onClick: () => bringBack(() => call(`/sessions/${encodeURIComponent(s.id)}/settings`, { method: "PATCH", body: { patch: { display: { archived: false } } } }), (r) => {
-          const back = threadsBackWords(s.title || s.preview || "untitled", Array.isArray(r?.threadsBack) ? r.threadsBack.length : 0);
-          return back ? `${back} — the sidebar lists them again` : "chat unarchived — the sidebar lists it again";
+          const n = Array.isArray(r?.threadsBack) ? r.threadsBack.length : 0;
+          const back = threadsBackWords(s.title || s.preview || "untitled", n, Array.isArray(r?.foldersNotMade) ? r.foldersNotMade : []);
+          return back ? `${back} — the sidebar lists ${n ? "them" : "it"} again` : "chat unarchived — the sidebar lists it again";
         }),
       })));
     const projectRow = (/** @type {any} */ p) => h("div", { class: "settings-row arch-row" },

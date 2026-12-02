@@ -18,6 +18,7 @@ import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { firstLine, git, repoOf, repoPlaceOf, snapshotTree } from "./snapshot.js";
+import { inRepoTurn } from "./repo-turn.js";
 import { inFileTurn } from "../tools/file-turn.js";
 import {
   PATCH_RECORDS, SKIP_LFS, TASK_HOME, TASK_REF_PREFIX, batchSnapshot, changedFiles, commonDirOf, copiesOwner, diffTaskWork, fetchLfsAt, forgetTaskWorktree, gitBytes, holdHome, noCopyOf, othersLive, outsideWords,
@@ -570,7 +571,7 @@ export async function patchPlace(dest) {
   const ws = { kind: "patch", repo: common, dest: resolve(dest), workdir: resolve(dest), base: rec.base, linked: [], readFrom: rec.readFrom, rel: "", gitDir: common };
   const t = await inOverlay(ws, () => treeOf(ws));
   const changed = t.ok ? await changedFiles(common, rec.readFrom, t.tree).catch(() => null) : null;
-  const listed = await git(["worktree", "list", "--porcelain"], { cwd: common });
+  const listed = await inRepoTurn(common, () => git(["worktree", "list", "--porcelain"], { cwd: common }));
   const main = /^worktree (.+)$/m.exec(listed.out || "")?.[1] || null;
   /** @type {import("../../core/changes-view.js").PlaceFile[]} */
   const files = (changed || []).map((f) => ({ path: f.path, oldPath: null, status: f.status === "A" ? "A" : f.status === "D" ? "D" : "M", added: f.binary ? null : f.added, removed: f.binary ? null : f.removed, binary: f.binary, untracked: false }));

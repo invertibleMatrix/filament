@@ -15,6 +15,7 @@ import { join, resolve, basename, dirname, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { withoutOwnSwitch } from "../tools/own-programs.js";
 import { execFileOffThread } from "./spawn-pool.js";
+import { inRepoTurn } from "./repo-turn.js";
 import { presentOf, skippedPaths, WHOLE_INDEX } from "./sparse.js";
 
 export const SNAPSHOT_REF_PREFIX = "refs/filament/snapshots/";
@@ -850,7 +851,9 @@ export async function gitWithoutHooks(args, opts) {
  * run, so LFS content checks out. A fork folder the developer deleted by hand leaves a stale registration behind; that
  * one is dropped first so the same name works again (`dropStaleRecordOf`) — never a blanket `git worktree prune`,
  * which takes every record whose folder is missing, the developer's own worktrees on a drive not mounted among them
- * (the owner's of 11-09).
+ * (the owner's of 11-09). Both are made in the repository's turn (repo-turn.js), nothing checked out; its files are
+ * written after it, as git's own `worktree add` writes them (`git reset --hard` in it), and where they are not, it goes
+ * again, as git's own add takes back one whose checkout failed.
  * @param {string} folder @param {{ ref: string, dest?: string | null, suffix?: string }} opts
  * @returns {Promise<{ ok: true, path: string, repo: string, commit: string } | { ok: false, error: string }>}
  */
@@ -862,10 +865,31 @@ export async function addWorktree(folder, { ref, dest = null, suffix = "" }) {
   if (rv.code !== 0 || !rv.out) return { ok: false, error: `the snapshot ${ref} is not in this repository (deleted, or the folder is another repository)` };
   const path = dest ? resolve(dest) : join(dirname(repo), `${basename(repo)}-fork-${refNameOf(suffix || rv.out.slice(0, 8)).replace(/\//g, "-")}`);
   if (existsSync(path)) return { ok: false, error: `the worktree folder exists already (${path})` };
-  await dropStaleRecordOf(repo, path);
-  const wt = await gitWithoutHooks(["worktree", "add", "--detach", path, rv.out], { cwd: repo, timeoutMs: 5 * 60_000 });
+  const dir = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: repo });
+  const common = dir.code === 0 && dir.out ? dir.out.split(/\r?\n/)[0] : null;
+  const wt = await inRepoTurn(common, async () => {
+    if (common) await dropStaleRecordOf(common, path);
+    return gitWithoutHooks(["worktree", "add", "--no-checkout", "--detach", path, rv.out], { cwd: repo });
+  });
   if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
+  const files = await gitWithoutHooks(["reset", "--hard", "--no-recurse-submodules", "--quiet"], { cwd: path, timeoutMs: 5 * 60_000 });
+  if (files.code !== 0) {
+    const record = gitDirAt(path);
+    await rm(path, { recursive: true, force: true }).catch(() => {});
+    if (record && !existsSync(path)) await inRepoTurn(common, () => rm(record, { recursive: true, force: true }).catch(() => {}));
+    return { ok: false, error: `git worktree add failed: ${firstLine(files.error || files.err || files.out)}` };
+  }
   return { ok: true, path, repo, commit: rv.out };
+}
+
+/** git's record of the worktree at `path`, as its `.git` file names it; null where it names none. @param {string} path */
+function gitDirAt(path) {
+  try {
+    const m = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(join(path, ".git"), "utf8"));
+    return m ? resolve(path, m[1]) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -873,13 +897,11 @@ export async function addWorktree(folder, { ref, dest = null, suffix = "" }) {
  * take it, and only where git keeps no lock on it (a worktree on a drive not mounted, locked by its owner, stays).
  * Nothing else of the repository's records is read for more than its name. A record's `gitdir` is read against the
  * record's own folder: git writes it relative where `worktree.useRelativePaths` is on.
- * @param {string} repo @param {string} path
+ * @param {string} common  the repository's git folder its worktrees share @param {string} path
  */
-async function dropStaleRecordOf(repo, path) {
+async function dropStaleRecordOf(common, path) {
   if (existsSync(path)) return;
-  const r = await git(["rev-parse", "--git-common-dir"], { cwd: repo });
-  if (r.code !== 0 || !r.out) return;
-  const records = join(resolve(repo, r.out.split(/\r?\n/)[0]), "worktrees");
+  const records = join(common, "worktrees");
   const want = resolve(path, ".git");
   const same = (/** @type {string} */ a) => (process.platform === "win32" ? a.toLowerCase() === want.toLowerCase() : a === want);
   /** @type {string[]} */

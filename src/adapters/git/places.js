@@ -6,7 +6,8 @@
 // folder following a link inside it — on Windows a junction to the main folder's node_modules emptied that —, so the
 // folder is moved aside, git's record of it dropped, and the folder deleted here, a link taken as a link (GW-D35).
 // Every call goes through snapshot.js's `git()`: the fsmonitor off; Put back and a new worktree run no hook (GW-D11).
-// No git, no repository: answered in words, never thrown.
+// Each one that writes or reads git's records of the repository's worktrees runs in the repository's turn
+// (repo-turn.js), a new worktree's files written after it. No git, no repository: answered in words, never thrown.
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { lstat, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -14,6 +15,7 @@ import { normalizeCwd } from "../../core/project-id.js";
 import { firstLine, git, gitAbove, gitWithoutHooks, refNameOf, refusedWords, snapshotTree } from "./snapshot.js";
 import { NO_LOCKS, noPlace, parsePorcelainV2, placeInfo } from "./inspect.js";
 import { blobsNow } from "./carry.js";
+import { inRepoTurn } from "./repo-turn.js";
 import { TASK_HOME } from "./worktree.js";
 
 /** What the sheet names of what git ignores in a place, at most; the rest are counted. */
@@ -89,24 +91,36 @@ export function parseWorktrees(z) {
 }
 
 /**
- * The worktrees of the repository a folder belongs to (GWC-42): the main folder first, as git names it, the others by
- * their folders (git lists them in its records' order, which differs between filesystems); the bare repository's own
- * entry (GWC-90) and Filament's helper copies, inside its git folder (`TASK_HOME`), left out. `common`: the
- * repository's git folder, which names it whichever worktree asks.
+ * Every worktree git lists for the repository a folder belongs to, as it lists them — the bare repository's own entry
+ * and Filament's helper copies among them —, read in the repository's turn (repo-turn.js): a record half written is
+ * never read. `common`: the repository's git folder, which names it whichever worktree asks.
  * @param {string} folder
- * @returns {Promise<{ ok: boolean, main: string | null, common: string | null, worktrees: Worktree[], error: string | null }>}
+ * @returns {Promise<{ ok: boolean, common: string | null, all: Worktree[], error: string | null }>}
  */
-export async function worktreesOf(folder) {
+export async function listWorktrees(folder) {
   /** @param {string} error */
-  const none = (error) => ({ ok: false, main: null, common: null, worktrees: [], error });
+  const none = (error) => ({ ok: false, common: null, all: [], error });
   if (!folder || !existsSync(folder)) return none("the folder is gone");
   const dir = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder });
   if (dir.error) return none(dir.error);
   if (dir.code !== 0 || !dir.out) return none(gitAbove(folder) ? refusedWords(dir) : "not in a git repository");
   const common = dir.out.split(/\r?\n/)[0];
-  const list = await git(["worktree", "list", "--porcelain", "-z"], { cwd: folder });
+  const list = await inRepoTurn(common, () => git(["worktree", "list", "--porcelain", "-z"], { cwd: folder }));
   if (list.code !== 0) return none(firstLine(list.err || list.error || `git worktree list exited ${list.code}`));
-  const all = parseWorktrees(list.out);
+  return { ok: true, common, all: parseWorktrees(list.out), error: null };
+}
+
+/**
+ * The worktrees of the repository a folder belongs to (GWC-42): the main folder first, as git names it, the others by
+ * their folders (git lists them in its records' order, which differs between filesystems); the bare repository's own
+ * entry (GWC-90) and Filament's helper copies, inside its git folder (`TASK_HOME`), left out (`listWorktrees`).
+ * `common`: the repository's git folder, which names it whichever worktree asks.
+ * @param {string} folder
+ * @returns {Promise<{ ok: boolean, main: string | null, common: string | null, worktrees: Worktree[], error: string | null }>}
+ */
+export async function worktreesOf(folder) {
+  const { ok, common, all, error } = await listWorktrees(folder);
+  if (!ok || !common) return { ok: false, main: null, common: null, worktrees: [], error };
   const main = all[0] && !all[0].bare ? all[0].path : null;
   const copies = `${normalizeCwd(join(common, TASK_HOME))}/`;
   const worktrees = all
@@ -277,24 +291,38 @@ export async function goesWith(place) {
 }
 
 /**
+ * The git folder a repository's worktrees share, as git names it from `at`, a folder of the repository's: what its turn
+ * is keyed by (repo-turn.js). Null where git names none: the call runs with no turn to take.
+ * @param {string} at
+ */
+async function commonOf(at) {
+  const dir = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: at });
+  return dir.code === 0 && dir.out ? dir.out.split(/\r?\n/)[0] : null;
+}
+
+/**
  * Remove a worktree (GW-D35): its folder moved aside first — a program holding a file in it makes that fail with
  * nothing changed (GWC-80) —, git's record of that one worktree dropped (`git worktree remove` on a folder that is no
  * longer there deletes no file), then the folder deleted here, a link removed as a link, never followed (GWC-78). The
- * caller checked it may go (`heldBack`, GW-D40). `left`: the moved folder, where its deletion stopped part way.
+ * move and the record are one step of the repository's turn (repo-turn.js): a make of the folder's name meanwhile finds
+ * both, or neither. The caller checked it may go (`heldBack`, GW-D40). `left`: the moved folder, where its deletion
+ * stopped part way.
  * @param {string} at  a folder of the repository's other than this worktree: its main folder, or its git folder
  * @param {string} path  the worktree's top folder, as git lists it
  * @returns {Promise<{ ok: true, left: string | null } | { ok: false, error: string }>}
  */
 export async function removeWorktree(at, path) {
   const aside = join(dirname(path), `.${basename(path)}.filament-removing-${Date.now().toString(36)}`);
-  try {
-    renameSync(path, aside);
-  } catch (/** @type {any} */ e) {
-    if (HELD.has(e.code)) return { ok: false, error: `a program is using it (${e.code}): close what works there, then remove it again` };
-    return { ok: false, error: `its folder could not be moved aside: ${firstLine(e.message)}` };
-  }
-  const r = await git(["worktree", "remove", path], { cwd: at });
-  if (r.code !== 0) {
+  /** @type {{ ok: true } | { ok: false, error: string }} */
+  const dropped = await inRepoTurn(await commonOf(at), async () => {
+    try {
+      renameSync(path, aside);
+    } catch (/** @type {any} */ e) {
+      if (HELD.has(e.code)) return { ok: false, error: `a program is using it (${e.code}): close what works there, then remove it again` };
+      return { ok: false, error: `its folder could not be moved aside: ${firstLine(e.message)}` };
+    }
+    const r = await git(["worktree", "remove", path], { cwd: at });
+    if (r.code === 0) return { ok: true };
     let stays = "";
     try {
       renameSync(aside, path);
@@ -302,7 +330,8 @@ export async function removeWorktree(at, path) {
       stays = `; its folder is at ${aside}`;
     }
     return { ok: false, error: `git kept its record of the worktree: ${firstLine(r.err || r.out || r.error)}${stays}` };
-  }
+  });
+  if (!dropped.ok) return dropped;
   try {
     // Its files are the project's — a package's or a nested repository's read-only ones among them: the promise form, as
     // electron's Node, the desktop app's, stops at a read-only file where the promise form does not (HarnessV3-Native NA1).
@@ -319,7 +348,8 @@ export async function removeWorktree(at, path) {
  * out elsewhere — in words, nothing half made (GWC-84). `make`: its branch went with it (Remove worktree and branch,
  * the owner's of 11-09), and is made again at `head`; one of that name made since is git's refusal. `from`: the branch
  * it was made from (`madeFrom`, read before it was removed), kept beside git's new record of it as `makeWorktree` keeps
- * it, so the places compare its branch with that one again.
+ * it, so the places compare its branch with that one again. git's record of it is made in the repository's turn
+ * (repo-turn.js), its files written after it (`filesOf`).
  * @param {string} at  a folder of the repository's (its main folder, or its git folder)
  * @param {{ path: string, branch: string | null, head: string, make?: boolean, from?: string | null }} w
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
@@ -327,8 +357,10 @@ export async function removeWorktree(at, path) {
 export async function putBack(at, { path, branch, head, make = false, from = null }) {
   if (existsSync(path)) return { ok: false, error: `something is at ${path} again` };
   const where = branch ? (make ? ["-b", branch, path, head] : [path, branch]) : ["--detach", path, head];
-  const r = await gitWithoutHooks(["worktree", "add", ...where], { cwd: at, timeoutMs: CHECKOUT_MS });
+  const r = await inRepoTurn(await commonOf(at), () => gitWithoutHooks(["worktree", "add", "--no-checkout", ...where], { cwd: at }));
   if (r.code !== 0) return { ok: false, error: firstLine(r.err || r.out || r.error || `git worktree add exited ${r.code}`) };
+  const files = await filesOf(at, path);
+  if (!files.ok) return files;
   if (from) {
     const record = recordAt(path);
     try {
@@ -336,6 +368,25 @@ export async function putBack(at, { path, branch, head, make = false, from = nul
     } catch {}
   }
   return { ok: true };
+}
+
+/**
+ * The files of a worktree git just recorded with nothing checked out (`worktree add --no-checkout`, in the repository's
+ * turn), written as git's own `worktree add` writes them — `git reset --hard` in it, its submodules left as git leaves
+ * them —, without the repository's hooks (GW-D11), after the turn: a big checkout holds no other write of the
+ * repository's records. Where git does not write them, the worktree goes again (`removeWorktree`), as git's own add
+ * takes back one whose checkout failed, and git's words say why.
+ * @param {string} at  a folder of the repository's other than the worktree @param {string} path  the worktree's top folder
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+async function filesOf(at, path) {
+  const r = await gitWithoutHooks(["reset", "--hard", "--no-recurse-submodules", "--quiet"], { cwd: path, timeoutMs: CHECKOUT_MS });
+  if (r.code === 0) return { ok: true };
+  // Its time ran out or it was stopped: that, before what git had said up to then.
+  const said = firstLine(r.error || r.err || r.out || `git reset exited ${r.code}`);
+  const gone = await removeWorktree(at, path);
+  if (!gone.ok) return { ok: false, error: `${said}; the worktree stays: ${gone.error}` };
+  return { ok: false, error: gone.left ? `${said}; what it wrote is left at ${gone.left}` : said };
 }
 
 /**
@@ -379,37 +430,6 @@ export const worktreeFolder = (main, name) => join(dirname(main), `${basename(ma
 async function branchesOf(folder) {
   const refs = await git(["for-each-ref", "--format=%(refname:short)", "refs/heads/"], { cwd: folder });
   return new Set(refs.code === 0 ? refs.out.split(/\r?\n/).filter(Boolean).map((b) => b.toLowerCase()) : []);
-}
-
-/**
- * The makes of new worktrees in each repository, by its common git folder, as the newest one's turn: the next waits for
- * the one before it to end. @type {Map<string, Promise<void>>}
- */
-const making = new Map();
-/**
- * `fn` in the turn of the repository whose common git folder is `common`: the makes of new worktrees in one repository
- * go one at a time (GWC-112), each from its name's check through its branch and its folder.
- * @template T @param {string} common @param {() => Promise<T>} fn @returns {Promise<T>}
- */
-async function inTurn(common, fn) {
-  const key = normalizeCwd(common);
-  const before = making.get(key) || Promise.resolve();
-  /** @type {() => void} */
-  let done = () => {};
-  /** @type {Promise<void>} */
-  const mine = new Promise((r) => (done = () => r()));
-  const turn = before.then(() => mine);
-  making.set(key, turn);
-  // The entry goes once every make before it and this one are over.
-  void turn.then(() => {
-    if (making.get(key) === turn) making.delete(key);
-  });
-  try {
-    await before;
-    return await fn();
-  } finally {
-    done();
-  }
 }
 
 /** Why a chat cannot work in the subfolder `lacks` of a new worktree, in words (GW-D50). @param {string} lacks */
@@ -534,43 +554,31 @@ async function plainFilesAmong(root, paths) {
  * @returns {Promise<WorktreePlan>}
  */
 export async function planWorktree(folder, name, { refuse = () => null } = {}) {
-  return planIn(await worktreesOf(folder), folder, name, refuse);
+  const wt = await worktreesOf(folder);
+  // The branches read beside the rest, as the plan is shown.
+  const [facts, read] = await Promise.all([factsIn(wt, folder), wt.ok ? branchesOf(folder) : null]);
+  return facts.ok ? namedIn(facts, name, refuse, read) : facts;
 }
 
 /**
- * `planWorktree` over the worktrees of `folder`'s repository as `worktreesOf` read them.
- * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder @param {string} name
- * @param {(folder: string) => string | null} refuse
- * @returns {Promise<WorktreePlan>}
+ * @typedef {{ ok: true, folder: string, main: string, place: string, from: { branch: string | null, head: string | null },
+ *   commit: string, uncommitted: number | null, below: string, lacks: string | null }} StartFacts  what a new worktree
+ *   made from `folder` starts from, whatever its name: `below`, where `folder` is in its own place, which the chat works
+ *   at in the new one
  */
-async function planIn(wt, folder, name, refuse) {
+
+/**
+ * What a new worktree made from `folder` starts from, whatever its name (`planWorktree`), over the worktrees of its
+ * repository as `worktreesOf` read them: read ahead of a make's turn, as nothing of it is the name's.
+ * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder
+ * @returns {Promise<StartFacts | { ok: false, error: string }>}
+ */
+async function factsIn(wt, folder) {
   if (!wt.ok) return { ok: false, error: wt.error || "not in a git repository" };
   if (!wt.main) return { ok: false, error: "a bare repository has no main folder to put a worktree beside" };
-  const main = wt.main;
-  const [at, commit, read, left] = await Promise.all([
-    placeInfo(folder),
-    git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], { cwd: folder }),
-    branchesOf(folder),
-    leftBehind(folder),
-  ]);
-  const uncommitted = left.ok ? left.count : null;
+  const [at, commit, left] = await Promise.all([placeInfo(folder), git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], { cwd: folder }), leftBehind(folder)]);
   if (!at.ok || !at.place) return { ok: false, error: at.error || "not in a git repository" };
   if (commit.code !== 0 || !commit.out) return { ok: false, error: "its branch has no commit yet: a worktree starts at a commit" };
-  let branches = read;
-  /** @param {string} n @returns {"branch" | "folder" | null} */
-  const takenBy = (n) => (branches.has(n.toLowerCase()) ? "branch" : existsSync(worktreeFolder(main, n)) ? "folder" : null);
-  const bad = badName(name);
-  let taken = bad ? null : takenBy(name);
-  // Another program making a worktree of the name meanwhile — the person's git, another Filament: this one's makes take
-  // turns — writes its branch, then its folder, so one begun since the branches were read shows its folder alone. The
-  // branches read again after the folder say which holds the name, as they would had this read come after it.
-  if (taken === "folder") {
-    branches = await branchesOf(folder);
-    taken = takenBy(name);
-  }
-  let free = null;
-  for (let i = 2; taken && !free && i <= FREE_MAX; i++) if (!badName(`${name}-${i}`) && !takenBy(`${name}-${i}`)) free = `${name}-${i}`;
-  const made = bad ? null : worktreeFolder(main, name);
   const id = commit.out.split(/\r?\n/)[0];
   // The folder as the filesystem spells it: the commit's paths are compared with their case.
   let real = resolve(folder);
@@ -581,24 +589,51 @@ async function planIn(wt, folder, name, refuse) {
   const sub = below.replace(/\\/g, "/");
   const kind = sub ? await git(["cat-file", "-t", `${id}:${sub}`], { cwd: folder }) : null;
   const lacks = kind && !(kind.code === 0 && kind.out.trim() === "tree") ? sub : null;
+  return { ok: true, folder, main: wt.main, place: at.place, from: { branch: at.branch, head: at.head }, commit: id, uncommitted: left.ok ? left.count : null, below, lacks };
+}
+
+/**
+ * The plan of the worktree named `name` over what it starts from (`factsIn`): its branch and its folder, and whether
+ * either is taken, read now — in a make's turn. `read`: the branches, where they were read already.
+ * @param {StartFacts} facts @param {string} name @param {(folder: string) => string | null} refuse
+ * @param {Set<string> | null} [read]
+ * @returns {Promise<WorktreePlan>}
+ */
+async function namedIn(facts, name, refuse, read = null) {
+  const { main } = facts;
+  let branches = read || (await branchesOf(facts.folder));
+  /** @param {string} n @returns {"branch" | "folder" | null} */
+  const takenBy = (n) => (branches.has(n.toLowerCase()) ? "branch" : existsSync(worktreeFolder(main, n)) ? "folder" : null);
+  const bad = badName(name);
+  let taken = bad ? null : takenBy(name);
+  // Another program making a worktree of the name meanwhile — the person's git, another Filament: this one's makes take
+  // turns — writes its branch, then its folder, so one begun since the branches were read shows its folder alone. The
+  // branches read again after the folder say which holds the name, as they would had this read come after it.
+  if (taken === "folder") {
+    branches = await branchesOf(facts.folder);
+    taken = takenBy(name);
+  }
+  let free = null;
+  for (let i = 2; taken && !free && i <= FREE_MAX; i++) if (!badName(`${name}-${i}`) && !takenBy(`${name}-${i}`)) free = `${name}-${i}`;
+  const made = bad ? null : worktreeFolder(main, name);
   return {
     ok: true,
     name,
     main,
     repo: basename(main),
-    here: basename(at.place),
-    place: at.place,
+    here: basename(facts.place),
+    place: facts.place,
     branch: bad ? null : name,
     folder: made,
-    cwd: made && below ? join(made, below) : made,
-    from: { branch: at.branch, head: at.head },
-    commit: id,
-    uncommitted,
+    cwd: made && facts.below ? join(made, facts.below) : made,
+    from: facts.from,
+    commit: facts.commit,
+    uncommitted: facts.uncommitted,
     bad,
     taken,
     free,
     refused: made ? refuse(made) : null,
-    lacks,
+    lacks: facts.lacks,
   };
 }
 
@@ -611,11 +646,14 @@ async function planIn(wt, folder, name, refuse) {
 
 /**
  * Make the worktree a chat's first send asked for (GW-D45): checked again as `planWorktree` reads it, then its branch
- * made at the commit `folder` is at, then the worktree checked out on it, without the repository's hooks (GW-D11). The
- * makes in one repository take turns, each from its check through its branch and its folder (GWC-112): a second send
- * of one name checks what the first made. The branch comes first so that a program other than this Filament cannot
- * have it too: the make git refuses it goes on as one that came after that program's, and only a branch this call made
- * is ever deleted. When the checkout fails, that branch is deleted; git takes back the folder it began. `orFree`: the
+ * made at the commit `folder` is at, then the worktree made on it, without the repository's hooks (GW-D11). The makes
+ * in one repository take its turn (repo-turn.js), each from its name's check through its branch and git's record of the
+ * worktree (GWC-112): a second send of one name checks what the first made. What it starts from, which is no name's, is
+ * read ahead of the turn, and its files are written after it, as git's own `worktree add` writes them: a big checkout
+ * holds no other write of the repository's records. The branch comes first so that a program other than this Filament
+ * cannot have it too: the make git refuses it goes on as one that came after that program's, and only a branch this
+ * call made is ever deleted. When git does not make the worktree, that branch is deleted; when it does not write its
+ * files, the worktree goes with it (`takeBack`), as git's own add takes back one whose checkout failed. `orFree`: the
  * name is Filament's own, made from the message, so a taken one gives way to the first free one (GW-D44). Refusals in
  * words, with a free name where the name is taken.
  * @param {string} folder @param {string} name
@@ -624,20 +662,27 @@ async function planIn(wt, folder, name, refuse) {
  */
 export async function makeWorktree(folder, name, { refuse = () => null, orFree = false } = {}) {
   const wt = await worktreesOf(folder);
-  // No repository to take a turn in: refused as its check refuses it.
-  if (!wt.common) return makeIn(wt, folder, name, refuse, orFree);
-  return inTurn(wt.common, () => makeIn(wt, folder, name, refuse, orFree));
+  const facts = await factsIn(wt, folder);
+  if (!facts.ok) return facts;
+  const made = await inRepoTurn(wt.common, () => makeIn(facts, name, refuse, orFree));
+  if (!made.ok) return made;
+  const files = await gitWithoutHooks(["reset", "--hard", "--no-recurse-submodules", "--quiet"], { cwd: made.folder, timeoutMs: CHECKOUT_MS });
+  if (files.code === 0) return made;
+  // Its time ran out or it was stopped: that, before what git had said up to then.
+  const said = firstLine(files.error || files.err || files.out || `git reset exited ${files.code}`);
+  const stays = await takeBack(made);
+  return { ok: false, error: `git did not make the worktree: ${said}${stays ? `; ${stays}` : ""}` };
 }
 
 /**
- * `makeWorktree` in its repository's turn, over the worktrees of `folder`'s repository as `worktreesOf` read them.
- * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder @param {string} name
- * @param {(folder: string) => string | null} refuse @param {boolean} orFree
+ * `makeWorktree` in its repository's turn, over what the worktree starts from (`factsIn`): its name checked, its branch
+ * made, git's record of the worktree made with nothing checked out.
+ * @param {StartFacts} facts @param {string} name @param {(folder: string) => string | null} refuse @param {boolean} orFree
  * @returns {Promise<MadeWorktree>}
  */
-async function makeIn(wt, folder, name, refuse, orFree) {
-  let plan = await planIn(wt, folder, name, refuse);
-  if (plan.ok && plan.taken && orFree && plan.free) plan = await planIn(wt, folder, (name = plan.free), refuse);
+async function makeIn(facts, name, refuse, orFree) {
+  let plan = await namedIn(facts, name, refuse);
+  if (plan.ok && plan.taken && orFree && plan.free) plan = await namedIn(facts, (name = plan.free), refuse);
   if (!plan.ok) return plan;
   if (plan.bad) return { ok: false, error: `“${name}” is no branch name: ${plan.bad}` };
   if (plan.taken || !plan.folder || !plan.cwd) {
@@ -650,10 +695,10 @@ async function makeIn(wt, folder, name, refuse, orFree) {
   if (branch.code !== 0) {
     // Another program made the branch since the check: this make goes on as one that came after it does, refused in
     // the same words, or Filament's own name gives way to a free one.
-    if ((await branchesOf(plan.main)).has(name.toLowerCase())) return makeIn(wt, folder, name, refuse, orFree);
+    if ((await branchesOf(plan.main)).has(name.toLowerCase())) return makeIn(facts, name, refuse, orFree);
     return { ok: false, error: `git did not make the branch ${name}: ${firstLine(branch.err || branch.out || branch.error)}` };
   }
-  const add = await gitWithoutHooks(["worktree", "add", plan.folder, name], { cwd: plan.main, timeoutMs: CHECKOUT_MS });
+  const add = await gitWithoutHooks(["worktree", "add", "--no-checkout", plan.folder, name], { cwd: plan.main });
   if (add.code !== 0) {
     // Its time ran out or it was stopped: that, before what git had said up to then.
     const said = firstLine(add.error || add.err || add.out || `git worktree add exited ${add.code}`);
@@ -700,16 +745,17 @@ export async function ownWorktree(folder, name, { refuse = () => null } = {}) {
 }
 
 /**
- * Take back a worktree `makeWorktree` made for a session that was then not made (GW-D45), or for a chat's move that
- * failed or went back (HarnessV4_Git_Plan GW-D71, GW-D79): removed as Remove removes one (GW-D35), then its branch
- * deleted. Both are Filament's own. → what stays, in words, or null.
+ * Take back a worktree `makeWorktree` made for a session that was then not made (GW-D45), for a chat's move that
+ * failed or went back (HarnessV4_Git_Plan GW-D71, GW-D79), or whose files git did not write: removed as Remove removes
+ * one (GW-D35), then its branch deleted, in the repository's turn — `branch -D` reads every worktree's record. Both are
+ * Filament's own. → what stays, in words, or null.
  * @param {{ main: string, folder: string, branch: string }} made
  * @returns {Promise<string | null>}
  */
 export async function takeBack(made) {
   const gone = await removeWorktree(made.main, made.folder);
   if (!gone.ok) return `the worktree ${made.folder} stays: ${gone.error}`;
-  const dropped = await gitWithoutHooks(["branch", "-D", made.branch], { cwd: made.main });
+  const dropped = await inRepoTurn(await commonOf(made.main), () => gitWithoutHooks(["branch", "-D", made.branch], { cwd: made.main }));
   return dropped.code === 0 ? null : `the branch ${made.branch} stays: ${firstLine(dropped.err || dropped.error)}`;
 }
 
@@ -825,7 +871,7 @@ export async function removeFork(at, f, { using = () => null } = {}) {
     const kept = f.head && f.head !== f.commit ? ref : null;
     const failed = kept && f.head ? await keepCommits(f.head) : null;
     if (failed) return { ok: false, error: failed };
-    const r = await git(["worktree", "remove", f.path], { cwd: at });
+    const r = await inRepoTurn(await commonOf(at), () => git(["worktree", "remove", f.path], { cwd: at }));
     return r.code === 0 ? { ok: true, kept, left: null, ignored: null } : { ok: false, error: `git kept its record of the worktree: ${firstLine(r.err || r.out || r.error)}` };
   }
   const snap = await snapshotTree(f.path, { name: `fork-${f.chain}-kept`, ref, message: `Filament: fork ${f.chain}'s folder, kept as its chat was deleted` });

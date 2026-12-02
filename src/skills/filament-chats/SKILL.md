@@ -144,9 +144,11 @@ each conversation: its archive is the transcript, and every request is built fro
   untracked files, which the dialog names —, and made again on its branch when the thread comes back.
 - Brought back, however, a chat brings back the threads **Archive all** archived with it, their folders made again,
   and the page says how many ("Ship remote access v2 and its 2 threads are back"). A thread archived on its own, before
-  or after, stays archived.
+  or after, stays archived. A folder git does not make again (its branch deleted) is said with its branch and git's
+  words; the thread is back all the same, and its next message tries again.
 - From a terminal: `filament chats archive <id>` is Only this chat and says how many threads stay, `--threads` Archive
-  all; `filament chats unarchive <id>` names the threads back, `filament chats detach <id>` detaches a thread.
+  all; `filament chats unarchive <id>` names the threads back and each folder git did not make again
+  (`foldersNotMade` in `--json`), `filament chats detach <id>` detaches a thread.
 
 ## The composer and its commands
 

@@ -183,6 +183,30 @@ describe("filament chats, against a running Filament", () => {
     assert.deepEqual([again.archived, again.threadsBack], [false, undefined], "a thread brought back on its own brings none");
   });
 
+  // (fails before: yes — the route's answer said nothing of a folder not made again, so unarchive said "Chat … is back in
+  // the list." alone)
+  test("unarchive of a thread whose folder git does not make again says it is back, and the folder, its branch and git's words", async () => {
+    const lead = chat("Pairing qr");
+    const t = await threadOn(lead, "Pairing qr codes", "thread/pairing-qr-codes");
+    const away = await run(["chats", "archive", t.id]);
+    assert.equal(away.code, EXIT.ok, away.text);
+    assert.equal(existsSync(t.folder), false, "its folder put away");
+    git(repo, ["branch", "-D", "thread/pairing-qr-codes"]);
+    const back = await run(["chats", "unarchive", t.id]);
+    assert.equal(back.code, EXIT.ok, back.text);
+    const [said, folder, ...more] = back.out.join("\n").split("\n");
+    assert.deepEqual([said, more], [`Chat ${t.id} is back in the list.`, []]);
+    assert.ok(folder.startsWith(`git did not make the folder of ${t.id} again (${t.folder} on thread/pairing-qr-codes: `), folder);
+    assert.match(folder, /thread\/pairing-qr-codes.*\); a message there tries again\.$/);
+    assert.equal(archivedOf(t.id), false, "back all the same");
+
+    git(repo, ["branch", "thread/pairing-qr-codes", "main"]);
+    assert.equal((await run(["chats", "archive", t.id])).code, EXIT.ok);
+    git(repo, ["branch", "-D", "thread/pairing-qr-codes"]);
+    const json = JSON.parse((await run(["chats", "unarchive", t.id, "--json"])).out.join("\n"));
+    assert.deepEqual(json.foldersNotMade.map((/** @type {any} */ f) => [f.id, f.folder, f.branch]), [[t.id, t.folder, "thread/pairing-qr-codes"]], "--json: the route's answer");
+  });
+
   // (fails before: yes — no command detached a thread, and the route's refusal of a chat that is no thread came as a busy
   // chat's 409, which a command line ends on with exit 5)
   test("detach makes a thread a chat of its own and says its folder and branch stay; a chat that is no thread is refused in words, exit 2; help names it all", async () => {

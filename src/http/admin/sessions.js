@@ -1544,7 +1544,14 @@ export function sessionRoutes(a) {
         await a.threadArchive?.settled(r.params.id);
         const still = new Set(a.threadArchive?.archivedWith(r.params.id) || []);
         const back = withIt.filter((t) => !still.has(t));
-        return sendJson(r.res, 200, back.length ? { ...done, threadsBack: back } : done);
+        // Each chat this brought back whose folder git did not make again is back all the same, said with where and why
+        // (`foldersNotMade`): its next turn tries again first, refused in git's words where git still does not.
+        const brought = [...(change.patch?.display?.archived === false ? [r.params.id] : []), ...back];
+        const notMade = brought.flatMap((id) => {
+          const f = a.threadArchive?.notMade(id);
+          return f ? [{ id, ...f }] : [];
+        });
+        return sendJson(r.res, 200, back.length || notMade.length ? { ...done, ...(back.length ? { threadsBack: back } : {}), ...(notMade.length ? { foldersNotMade: notMade } : {}) } : done);
       })),
     ],
     [
