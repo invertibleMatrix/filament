@@ -87,11 +87,12 @@ describe("telemetry: kinds from fixed lists", () => {
     assert.equal(agentKind({ id: "cursor-sdk", type: "cursor-sdk" }), "cursor-sdk", "Cursor's SDK apart from its CLI");
     assert.equal(agentKind({ id: "cursor", type: "acp", acp: { command: "agent" } }), "cursor");
     assert.equal(agentKind({ id: "qoder-cn", type: "acp", acp: { command: "qodercli" } }), "qoder-cn");
+    assert.equal(agentKind({ id: "grok-2", type: "acp", acp: { command: "/home/x/.grok/bin/grok", args: ["agent", "--no-leader", "stdio"] } }), "grok-build", "a second login of Grok Build");
     assert.equal(agentKind({ id: "mine", type: "acp", acp: { command: "/opt/tools/my-own-agent" } }), "other-agent");
     assert.equal(agentKind({ id: "mine", type: "acp" }), "cursor", "no command runs `agent`, Cursor's CLI, as agentKey reads it");
     assert.equal(agentKind({ id: "openai", type: "openai" }), null);
     assert.equal(agentKind(null), null);
-    assert.deepEqual([...AGENT_KINDS].sort(), ["antigravity-acp", "claude-code", "codex", "cursor", "cursor-sdk", "other-agent", "qoder", "qoder-cn"]);
+    assert.deepEqual([...AGENT_KINDS].sort(), ["antigravity-acp", "claude-code", "codex", "cursor", "cursor-sdk", "grok-build", "other-agent", "qoder", "qoder-cn"]);
   });
   test("a model is a built-in price-table key by the longest prefix, else custom", () => {
     assert.equal(modelKey("claude-opus-4-8"), "claude-opus-4-8");
