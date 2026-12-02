@@ -6,6 +6,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import childProcess, { spawn } from "node:child_process";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { EventEmitter } from "node:events";
 import { syncBuiltinESMExports } from "node:module";
 import { copyFileSync, mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
@@ -20,6 +21,8 @@ import { gate, permissionQuestion, argSummary, isLoopTool } from "../src/app/age
 import { PROMPT } from "../src/app/agent/prompt.js";
 import { POWERSHELL } from "../src/adapters/tools/shell.js";
 import { useTaskkill } from "../src/adapters/tools/kill-tree.js";
+import { git } from "../src/adapters/git/snapshot.js";
+import { SPAWN_CHANNEL, SPAWN_MARGIN_MS } from "../src/adapters/git/spawn-pool.js";
 
 /** The powershell hand rides only where there is a PowerShell (Windows): the tool list below holds its place. */
 const PS = POWERSHELL ? ["powershell"] : [];
@@ -37,15 +40,30 @@ const toolUse = (id, name, input) => ({ type: "tool_use", id, name, input });
 const reply = (blocks, stop = "end_turn", model = "brain-model") => anthropicReply("", { model, stop, blocks, usage: { input_tokens: 30, output_tokens: 7 } });
 const readLog = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
+/** Node's own timer, made on the real clock: no mock makes one (`closedAtItsEnd`). */
+const RealTimeout = /** @type {new (...a: any[]) => NodeJS.Timeout} */ (
+  (() => {
+    const probe = setTimeout(() => {}, 0);
+    clearTimeout(probe);
+    return probe.constructor;
+  })()
+);
+
 /**
  * A close, its caps held: no timer fires while it runs, so it settles on what it waits for — taskkill's end and the
  * server's — however long a busy machine's taskkill takes (0.6 s idle, 3.7–10.8 s beside 64 busy processes, where the
  * close's 3 s cap settled it with the server still running). A close that waits for nothing settles at once all the
- * same, the server still there.
+ * same, the server still there. The caps held are the timers made while it runs: one made before it — a Filament's own,
+ * the spawn pool's clock on a git call under way as Filament stops — is cleared on the real clock, as the code that made
+ * it clears it when it is done. The mock's clear knows only its own timers, and one of those it was handed stayed armed
+ * and held the file's process past its tests (the stall of 12-02).
  * @param {import("node:test").TestContext} t @param {() => Promise<unknown>} close
  */
 async function closedAtItsEnd(t, close) {
+  const clearReal = globalThis.clearTimeout;
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  const clearMocked = globalThis.clearTimeout;
+  globalThis.clearTimeout = (/** @type {any} */ timer) => (timer instanceof RealTimeout ? clearReal(timer) : clearMocked(timer));
   try {
     await close();
   } finally {
@@ -1071,6 +1089,36 @@ describe("MCP tools through the loop", () => {
 });
 
 describe("Filament's stop takes the sessions' MCP servers with it", () => {
+  // (fails before: yes — the stall of 12-02: Filament's stop, held at its end, ran while a git call of its folder's reads
+  // was under way; the call landed in it, its clear of the spawn pool's clock on it went to the mock, and that clock
+  // held the file's process 70 s past its tests, failed at the stall's minute under the covering run's load)
+  test("a close held at its end leaves no clock of a git call that lands in it: the spawn pool's clock goes with the call", async (t) => {
+    const made = t.mock.method(globalThis, "setTimeout");
+    /** @type {(m: any) => void} */
+    let heard = () => {};
+    // Its own start: a process's first git call is led by the look for the git to start (`gitProgram`).
+    const started = new Promise((r) => (heard = (/** @type {any} */ m) => m?.event === "start" && m.args?.includes("--version") && r(undefined)));
+    subscribe(SPAWN_CHANNEL, heard);
+    t.after(() => unsubscribe(SPAWN_CHANNEL, heard));
+    const call = git(["--version"], { cwd: tmpdir(), timeoutMs: 5_000 });
+    // Under way: the pool armed its clock on the real timers as it asked the call, before the close's caps are held.
+    await started;
+    made.mock.restore();
+    const clock = made.mock.calls.find((c) => c.arguments[1] === 5_000 + SPAWN_MARGIN_MS)?.result;
+    assert.ok(clock, "the spawn pool keeps a clock on the call");
+    t.after(() => clearTimeout(clock));
+    const clear = globalThis.clearTimeout;
+    /** @type {Awaited<typeof call> | null} */
+    let ran = null;
+    await closedAtItsEnd(t, async () => {
+      ran = await call;
+    });
+    assert.equal(/** @type {any} */ (ran)?.code, 0, "the call ended while the close held its caps");
+    // Cleared, or fired: Node's own mark (test/helpers/stall.js `over`), as `hasRef` stays true on a cleared timer.
+    assert.equal(/** @type {any} */ (clock)._destroyed, true, "its clock went with it: nothing of the call holds the process");
+    assert.equal(globalThis.clearTimeout, clear, "and the clock's own clear is back once the close is over");
+  });
+
   // (fails before: yes — HarnessV3-Readiness RD1 d: the stop fired the pool's closes without waiting, and the server
   // left on its stdin's end before taskkill walked its tree, so what it started outlived Filament in the folder)
   test("when stop resolves, a session's server and the process it started are gone, and their folder can be removed", async (t) => {
