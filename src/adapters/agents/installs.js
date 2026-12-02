@@ -304,6 +304,8 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
           say(progress());
         }
       }
+      // On the disk before it is checked and named: a crash never leaves a program cut short at its command (x92).
+      await out.sync();
     } finally {
       await out.close();
     }
@@ -446,7 +448,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     if (!isAgentId(id) || (r && r.id !== id)) throw new Error(`no receipt of ${id} can be written`);
     const file = receiptFile(id);
     if (!r) return rmSync(file, { force: true });
-    writeFileSync(`${file}.tmp`, JSON.stringify(r, null, 2));
+    writeFileSync(`${file}.tmp`, JSON.stringify(r, null, 2), { flush: true });
     renameSync(`${file}.tmp`, file);
   }
 

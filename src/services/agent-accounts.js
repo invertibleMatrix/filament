@@ -104,7 +104,7 @@ export function createAgentAccounts({ file = null, log = () => {}, now = () => D
     try {
       // Written beside the file, then put in its place: a write cut short leaves every account it held, never torn.
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, accounts: Object.fromEntries(byUpstream) }, null, 1));
+      writeFileSync(tmp, JSON.stringify({ version: 1, accounts: Object.fromEntries(byUpstream) }, null, 1), { flush: true });
       renameSync(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `[accounts] could not keep the agents' accounts: ${e.message}`);

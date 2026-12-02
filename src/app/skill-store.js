@@ -270,7 +270,7 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
   const writeAll = (list) => {
     mkdirSync(ownDir, { recursive: true });
     const tmp = `${listFile}.${randomBytes(4).toString("hex")}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ version: 1, skills: list }, null, 2));
+    writeFileSync(tmp, JSON.stringify({ version: 1, skills: list }, null, 2), { flush: true });
     renameSync(tmp, listFile);
     listsKept.forget(listFile);
   };
@@ -506,7 +506,10 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       const dir = join(madeRoot, n);
       if (existsSync(dir)) throw refused(409, `Filament's folder holds a skill folder named ${n} already: ${dir}`);
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "SKILL.md"), `---\nname: ${n}\ndescription: ${words}\n---\n\n# ${n}\n`);
+      // Whole once it has its name (x92): a crash leaves no skill whose file was cut short.
+      const tmp = join(dir, "SKILL.md.tmp");
+      writeFileSync(tmp, `---\nname: ${n}\ndescription: ${words}\n---\n\n# ${n}\n`, { flush: true });
+      renameSync(tmp, join(dir, "SKILL.md"));
       const r = addFolders([dir], () => ({ kind: "made", from: "made" }));
       return r.added[0];
     },
@@ -623,7 +626,7 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
       if (device) throw refused(400, `${device} is a name Windows keeps for a device: name the file otherwise`);
       mkdirSync(resolve(abs, ".."), { recursive: true });
       const tmp = `${abs}.${randomBytes(4).toString("hex")}.tmp`;
-      writeFileSync(tmp, String(text ?? ""));
+      writeFileSync(tmp, String(text ?? ""), { flush: true });
       renameSync(tmp, abs);
       return { path: relative(r.path, abs).split(sep).join("/") };
     },

@@ -105,7 +105,7 @@ function saveNow() {
   // removed (a stopped instance's) must fail, never bring the dir back (HarnessV3-FixRound F1 item 1).
   try {
     const tmp = file + ".tmp";
-    writeFileSync(tmp, JSON.stringify({ ...data, ...names, ...starts }, null, 2) + "\n");
+    writeFileSync(tmp, JSON.stringify({ ...data, ...names, ...starts }, null, 2) + "\n", { flush: true });
     renameSync(tmp, file);
   } catch {} // calibration is an enhancement; a failed save never takes a request down
 }

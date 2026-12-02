@@ -116,7 +116,7 @@ export function createTelemetry({ dataDir = null, armed = false, onByDefault = f
     if (!file) return;
     try {
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify(state, null, 1));
+      writeFileSync(tmp, JSON.stringify(state, null, 1), { flush: true });
       renameSync(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `[telemetry] could not keep ${file}: ${e?.message || e}`);

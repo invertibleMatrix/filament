@@ -209,6 +209,15 @@ did not type.
 | `config.json.broken-<time>` | Appears only if `config.json` was found unreadable: a copy is set aside and Filament refuses to start until you fix or delete the original. |
 | `<file>.v<version>.<when>` (`teams.json.v3.20261112T093005Z`) | Appears only where Filament found a file that another build of Filament saved at a version it does not read — your teams (`teams.json`), your agents (`agents.json`), a Space (in `spaces/`), the usage files, telemetry's: the file is set aside whole under this name before anything is saved over it, and that store starts with none. The build that saved it takes it back when it runs again, what the other build saved meanwhile is kept the same way, and nothing is merged; the log says each once. One whose name ends in `.kept` was set aside before the file in place was saved again: Filament reads the one in place, and the other is yours to keep or delete. |
 
+**A crash or a power cut leaves each file whole.** Every file Filament keeps here — `config.json`, `secret.key`,
+`devices.json`, `remotes.json`, the usage files, your teams, agents, Spaces, skills, books and artifacts, the desktop
+app's machines and settings, a memory backup and a restore's databases, the service that starts Filament at login — is
+written beside itself, flushed to the disk, and only then put in its place. So a crash, a power cut or a forced
+shutdown leaves either the file as it was or the new one, never a file cut short or full of zeros: at worst the last
+change before the crash is not there. What Filament reads again from elsewhere (the model lists, the agents' registry)
+and the logs, which only grow, are written as they come; a coding agent's program that npm, tar or unzip installs is
+that installer's to write: if a crash came during its install, install it again.
+
 ### Stop it
 
 Quit the desktop app (its tray's menu → Quit; on a Mac, also **Filament › Quit Filament**, ⌘Q) where it started Filament, or stop the process. `Ctrl+C` in a terminal also works. On stop Filament

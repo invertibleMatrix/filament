@@ -670,7 +670,7 @@ export class CursorSdkBridge extends TurnBridge {
         };
       // Written beside the map, then put in its place: a write cut short leaves the map as it was, never torn.
       const tmp = `${this.stateFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, conversations }, null, 1));
+      writeFileSync(tmp, JSON.stringify({ version: 1, conversations }, null, 1), { flush: true });
       renameSync(tmp, this.stateFile);
     } catch (e) {
       this.log("warn", `[sdk] could not save session map: ${e.message}`);

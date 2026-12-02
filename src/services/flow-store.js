@@ -47,7 +47,7 @@ export function createFlowStore({ dir, log = () => {} }) {
       const file = join(dir, fileName(chainId));
       if (!flows.length) return rmSync(file, { force: true });
       // Whole or not at all: a stop mid-write leaves the last good file.
-      writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, flows }));
+      writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, flows }), { flush: true });
       renameSync(`${file}.tmp`, file);
     } catch (/** @type {any} */ e) {
       log("warn", `flows: ${chainId}'s flows could not be written (${e?.message || e})`);

@@ -135,7 +135,7 @@ export function createConnectorCatalogue({ dataDir, sources, plugins, places, en
     if (keys.length > LOOKS_KEPT) for (const k of keys.sort((a, b) => kept[a].at - kept[b].at).slice(0, keys.length - LOOKS_KEPT)) delete kept[k];
     try {
       mkdirSync(join(dataDir, "plugins"), { recursive: true });
-      writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, looks: kept }));
+      writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, looks: kept }), { flush: true });
       renameSync(`${file}.tmp`, file);
     } catch (e) {
       log("warn", `connectors: the looks at plugins were not kept (${said(e).slice(0, 160)})`);

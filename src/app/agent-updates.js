@@ -226,7 +226,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   function save() {
     try {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(`${file}.tmp`, JSON.stringify({ agents: states }, null, 2));
+      writeFileSync(`${file}.tmp`, JSON.stringify({ agents: states }, null, 2), { flush: true });
       renameSync(`${file}.tmp`, file);
     } catch (err) {
       log("warn", `agent updates: ${file} could not be written (${words(err)})`);

@@ -238,7 +238,7 @@ export function writeCone(record, cone) {
   mkdirSync(join(record, "info"), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, conePatterns(cone));
+    writeFileSync(tmp, conePatterns(cone), { flush: true });
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });

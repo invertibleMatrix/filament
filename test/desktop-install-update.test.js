@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import { DEB_INSTALL, installDeb, readySquirrel, relaunchOf, replaceAppImage } from "../desktop/lib/install-update.js";
 import { updateNote, updateOutNote } from "../desktop/lib/notes.js";
 
@@ -74,7 +74,11 @@ test("an AppImage is replaced in one rename, runnable, its path kept; one that c
       next = join(dir, "updates-Filament-0.9.1-linux-x86_64.AppImage");
     writeFileSync(old, "the old image");
     writeFileSync(next, "the new image");
-    assert.deepEqual(replaceAppImage(next, old), { ok: true });
+    // (fails before: yes — the review of x92: the copy was renamed into place unflushed, a crash could leave it torn)
+    /** @type {string[]} */
+    const steps = [];
+    assert.deepEqual(replaceAppImage(next, old, { sync: (p) => void steps.push(`sync ${basename(p)}`), rename: (a, b) => (steps.push(`rename ${basename(String(a))}`), renameSync(a, b)) }), { ok: true });
+    assert.deepEqual(steps, ["sync Filament-0.9.0-linux-x86_64.AppImage.new", "rename Filament-0.9.0-linux-x86_64.AppImage.new"], "on the disk before it takes its name");
     assert.equal(readFileSync(old, "utf8"), "the new image");
     if (process.platform !== "win32") assert.equal(statSync(old).mode & 0o777, 0o755);
     assert.ok(!existsSync(`${old}.new`));

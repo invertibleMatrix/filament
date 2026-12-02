@@ -140,7 +140,7 @@ function writeRecord(home, id, rec) {
   mkdirSync(join(home, PATCH_RECORDS), { recursive: true });
   const file = recordFile(home, id);
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ ...rec, ...copiesOwner() }));
+  writeFileSync(tmp, JSON.stringify({ ...rec, ...copiesOwner() }), { flush: true });
   renameSync(tmp, file);
 }
 /** @param {string} home @param {string} id */
@@ -789,7 +789,7 @@ export function noteMove(home, card, calls, id = null) {
   try {
     mkdirSync(join(home, PATCH_RECORDS), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(all));
+    writeFileSync(tmp, JSON.stringify(all), { flush: true });
     renameSync(tmp, file);
   } catch {}
 }

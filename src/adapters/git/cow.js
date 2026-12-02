@@ -370,7 +370,7 @@ export async function makeClone(repo, dest, commit, { index = null, skip = new S
     // A SHA-1 repository's plain index alone is read; any other stays as the snapshot wrote it, and git reads its files again.
     const restat = commit.length === 40 && plainIndex(b) ? await restatIndex(b, dest, before) : 0;
     const tmp = join(record, `index.filament-${process.pid}.tmp`);
-    await writeFile(tmp, b);
+    await writeFile(tmp, b, { flush: true });
     await rename(tmp, join(record, "index"));
     const back = await git([...quiet, ...MINIMAL, ...checkout.args, "reset", "--hard", "--quiet", commit], { cwd: dest, env: checkout.env, timeoutMs: GIT_MS, signal });
     if (back.code !== 0) return { ok: false, error: `git reset failed: ${firstLine(back.err || back.out || back.error)}` };

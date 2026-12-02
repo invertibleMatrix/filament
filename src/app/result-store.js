@@ -132,7 +132,7 @@ export function createResultStore({ dir, perKey = RESULTS_PER_KEY_BYTES, total =
       }
       const temp = join(folder, `.${name}.${process.pid}.${++temps}.part`);
       try {
-        await writeFile(temp, bytes, { mode: 0o600 });
+        await writeFile(temp, bytes, { mode: 0o600, flush: true });
         await rename(temp, path);
       } catch (e) {
         await rm(temp, { force: true });

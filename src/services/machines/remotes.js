@@ -220,7 +220,7 @@ function writeRemotes(dataDir, remotes, was) {
   const rows = key ? remotes.map((r) => ({ ...r, token: seal(r.token, key) })) : remotes;
   const file = join(dataDir, REMOTES_FILE);
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ remotes: rows }, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(tmp, `${JSON.stringify({ remotes: rows }, null, 2)}\n`, { mode: 0o600, flush: true });
   if (was !== undefined) {
     let now = null;
     try {

@@ -396,7 +396,7 @@ export function sendsKept(file) {
       if (!file) return;
       try {
         mkdirSync(dirname(file), { recursive: true });
-        writeFileSync(`${file}.tmp`, JSON.stringify(kept, null, 1), { mode: 0o600 });
+        writeFileSync(`${file}.tmp`, JSON.stringify(kept, null, 1), { mode: 0o600, flush: true });
         renameSync(`${file}.tmp`, file);
       } catch {}
     },

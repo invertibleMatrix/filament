@@ -3,7 +3,7 @@
 // It owns the memory folder (archive.db, mnemosyne/, memory.json), runs the Mnemosyne engine as a child process,
 // runs the brain on every request, and serves the dashboard's /api/memory/* endpoints. The chat commands (`@mem`
 // and the rest) and the tool-loop glue live in the app layer (app/commands/*, app/memory-tools.js).
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { randomBytes } from "node:crypto";
@@ -965,7 +965,10 @@ export class MemoryService {
   }
   #writeManifest(folder, m) {
     try {
-      writeFileSync(join(folder, "memory.json"), JSON.stringify({ ...m, version: 1 }, null, 2));
+      // Put in its place once on the disk: a crash leaves the manifest as it was, never torn (x92).
+      const tmp = join(folder, "memory.json.tmp");
+      writeFileSync(tmp, JSON.stringify({ ...m, version: 1 }, null, 2), { flush: true });
+      renameSync(tmp, join(folder, "memory.json"));
     } catch (e) {
       this.log(
         "warn",

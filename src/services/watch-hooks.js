@@ -145,7 +145,7 @@ export function createWatchHooks({ dataDir, encrypt = () => true, now = Date.now
     };
     const tmp = `${file}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600, flush: true });
       renameSync(tmp, file);
     } catch (e) {
       rmSync(tmp, { force: true });
@@ -262,7 +262,7 @@ export function createWatchHooks({ dataDir, encrypt = () => true, now = Date.now
         const to = join(dir, `${post}.json`);
         const tmp = `${to}.${process.pid}.tmp`;
         try {
-          writeFileSync(tmp, JSON.stringify(kept), { mode: 0o600 });
+          writeFileSync(tmp, JSON.stringify(kept), { mode: 0o600, flush: true });
           renameSync(tmp, to);
         } catch (e) {
           rmSync(tmp, { force: true });

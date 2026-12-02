@@ -265,7 +265,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     if (unread) return log("warn", `[copies] the copies' list was not kept: ${file} could not be read (${unread}), and is not written over`);
     try {
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, machines, copies, kept: keptStates, leftovers }, null, 1), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ version: 1, machines, copies, kept: keptStates, leftovers }, null, 1), { mode: 0o600, flush: true });
       renameSync(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `[copies] could not keep the copies' list: ${e?.message || e}`);

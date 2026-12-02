@@ -54,7 +54,7 @@ export function createAppHooks({ dataDir, now = Date.now, log = () => {} }) {
     const body = { version: 1, apps: Object.fromEntries([...apps].map(([app, m]) => [app, Object.fromEntries(m)])) };
     const tmp = `${file}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600, flush: true });
       renameSync(tmp, file);
     } catch (e) {
       rmSync(tmp, { force: true });

@@ -574,7 +574,7 @@ function writeMeta(dest, meta) {
   const file = join(record, COPY_FILE);
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, JSON.stringify(HOME ? { ...meta, home: HOME } : meta));
+    writeFileSync(tmp, JSON.stringify(HOME ? { ...meta, home: HOME } : meta), { flush: true });
     renameSync(tmp, file);
     return true;
   } catch {

@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, copyFileSync, createReadStream, renameSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename } from "node:path";
+import { toDisk } from "../../src/services/on-disk.js";
 
 /** How long Squirrel.Mac may take to ready an update before it is given up (it unpacks and checks the whole app). */
 export const SQUIRREL_MS = 10 * 60_000;
@@ -70,17 +71,19 @@ export async function readySquirrel({ autoUpdater, zip, log = () => {}, timeoutM
 }
 
 /**
- * The AppImage at `to` replaced by the one at `from`: copied beside it, made runnable, then put in its place — one
- * rename, so a failure leaves the old one whole. The running app reads the old file's copy, which it keeps until it ends.
+ * The AppImage at `to` replaced by the one at `from`: copied beside it, made runnable, flushed to the disk, then put in
+ * its place — one rename, so a failure or a crash leaves the old one whole (x92). The running app reads the old file's
+ * copy, which it keeps until it ends.
  * @param {string} from @param {string} to
- * @param {{ copy?: typeof copyFileSync, chmod?: typeof chmodSync, rename?: typeof renameSync, remove?: (p: string) => void }} [fs]
+ * @param {{ copy?: typeof copyFileSync, chmod?: typeof chmodSync, sync?: (p: string) => void, rename?: typeof renameSync, remove?: (p: string) => void }} [fs]
  * @returns {{ ok: true } | { ok: false, why: string }}
  */
-export function replaceAppImage(from, to, { copy = copyFileSync, chmod = chmodSync, rename = renameSync, remove = (p) => rmSync(p, { force: true }) } = {}) {
+export function replaceAppImage(from, to, { copy = copyFileSync, chmod = chmodSync, sync = toDisk, rename = renameSync, remove = (p) => rmSync(p, { force: true }) } = {}) {
   const next = `${to}.new`;
   try {
     copy(from, next);
     chmod(next, 0o755);
+    sync(next);
     rename(next, to);
     return { ok: true };
   } catch (/** @type {any} */ e) {

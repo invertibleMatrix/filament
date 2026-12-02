@@ -167,7 +167,7 @@ export function createArtifactData({ store, log = () => {}, onChange = () => {},
     const file = join(dir, `${c}.json`);
     const tmp = `${file}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, text);
+      writeFileSync(tmp, text, { flush: true });
       renameSync(tmp, file);
     } catch (e) {
       rmSync(tmp, { force: true });

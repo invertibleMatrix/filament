@@ -160,9 +160,10 @@ export function createWebPins({ dir, fetch = (url, init) => globalThis.fetch(url
     const type = String(res.headers.get("content-type") || "");
     try {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, `${key}.bin.tmp`), data);
+      writeFileSync(join(dir, `${key}.bin.tmp`), data, { flush: true });
       renameSync(join(dir, `${key}.bin.tmp`), join(dir, `${key}.bin`));
-      writeFileSync(join(dir, `${key}.json`), JSON.stringify({ address: href, final: final.href, type, at: Date.now() }));
+      writeFileSync(join(dir, `${key}.json.tmp`), JSON.stringify({ address: href, final: final.href, type, at: Date.now() }), { flush: true });
+      renameSync(join(dir, `${key}.json.tmp`), join(dir, `${key}.json`));
     } catch (/** @type {any} */ e) {
       log("warn", `web pins: ${href} was fetched but could not be kept for later (${e?.message || e})`);
     }

@@ -20,6 +20,7 @@ import { join, basename, dirname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGzip, createGunzip } from "node:zlib";
 import * as sqlite from "node:sqlite";
+import { toDisk } from "../on-disk.js";
 
 /** A backup's folder name, before its time. */
 const BACKUP_PREFIX = "filament-memory-";
@@ -47,12 +48,14 @@ const gzip = async (src, dst) => {
         yield chunk;
       }
     },
-    createWriteStream(dst),
+    // On the disk before it closes: a backup is whole once its manifest, written last, is (x92).
+    createWriteStream(dst, { flush: true }),
   );
   return { bytes: statSync(dst).size, sha256: hash.digest("hex") };
 };
 const gunzip = async (src, dst) => {
-  await pipeline(createReadStream(src), createGunzip(), createWriteStream(dst));
+  // On the disk before it closes: a restore renames it over the live database (x92).
+  await pipeline(createReadStream(src), createGunzip(), createWriteStream(dst, { flush: true }));
 };
 /** A name and nothing more: no folder of its own, no way up out of the one it is in. @param {string} name */
 const plainName = (name) => !!name && name === basename(name) && name !== "." && name !== "..";
@@ -225,12 +228,14 @@ export class BackupManager {
         const man = join(src, "memory.json");
         if (existsSync(man)) {
           copyFileSync(man, join(dir, "memory.json"));
+          toDisk(join(dir, "memory.json"));
           // The copy's bytes are hashed — the file's as it was copied, whatever writes it while the hash reads.
           files["memory.json"] = { bytes: statSync(man).size, sha256: await fileSha256(join(dir, "memory.json")) };
         }
         const cfgFile = join(src, "mnemosyne", "config.yaml");
         if (existsSync(cfgFile)) {
           copyFileSync(cfgFile, join(dir, "config.yaml"));
+          toDisk(join(dir, "config.yaml"));
           files["config.yaml"] = { bytes: statSync(cfgFile).size, sha256: await fileSha256(join(dir, "config.yaml")) };
         }
         manifest = {
@@ -242,7 +247,9 @@ export class BackupManager {
           files,
           counts: this.service.archive?.counts?.() || null,
         };
-        writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
+        // The backup is whole once its manifest is: put in its place on the disk, never torn (x92).
+        writeFileSync(join(dir, "manifest.json.tmp"), JSON.stringify(manifest, null, 2), { flush: true });
+        renameSync(join(dir, "manifest.json.tmp"), join(dir, "manifest.json"));
       } catch (e) {
         if (fresh)
           try {
@@ -357,13 +364,15 @@ export class BackupManager {
         const cur = JSON.parse(readFileSync(join(memoryFolder, "memory.json"), "utf8"));
         const old = JSON.parse(readFileSync(join(dir, "memory.json"), "utf8"));
         writeFileSync(
-          join(memoryFolder, "memory.json"),
+          join(memoryFolder, "memory.json.tmp"),
           JSON.stringify(
             { ...old, ...cur, restoredFrom: dir, restoredAt: new Date(this.now()).toISOString() },
             null,
             2,
           ),
+          { flush: true },
         );
+        renameSync(join(memoryFolder, "memory.json.tmp"), join(memoryFolder, "memory.json"));
       } catch {}
     }
     return { restored, from: dir };

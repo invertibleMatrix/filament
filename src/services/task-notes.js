@@ -8,6 +8,7 @@
 // holds, its notes in `notes/`, its files in `files/`. Every write is whole or not at all.
 import { constants, copyFileSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { toDisk } from "./on-disk.js";
 
 /** How much may be kept (TN cases 13): refused past each, in words. */
 export const NOTES_LIMITS = Object.freeze({ title: 120, text: 200_000, notes: 50, files: 20, fileBytes: 10 * 1024 * 1024, chainBytes: 200 * 1024 * 1024 });
@@ -143,7 +144,7 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
   const put = (path, data) => {
     const tmp = `${path}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, data);
+      writeFileSync(tmp, data, { flush: true });
       renameSync(tmp, path);
     } catch (e) {
       rmSync(tmp, { force: true });
@@ -341,6 +342,7 @@ export function createTaskNotes({ dir, now = Date.now, log = () => {} }) {
           if (e.isDirectory()) walk(join(a, e.name), join(b, e.name));
           else if (e.isFile()) {
             copyFileSync(join(a, e.name), join(b, e.name), constants.COPYFILE_FICLONE);
+            toDisk(join(b, e.name));
             n++;
           }
         }

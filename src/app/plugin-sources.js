@@ -348,7 +348,7 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
   function addedWrite(list) {
     mkdirSync(ownDir, { recursive: true });
     const tmp = `${addedFile}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ version: 1, marketplaces: list }, null, 2));
+    writeFileSync(tmp, JSON.stringify({ version: 1, marketplaces: list }, null, 2), { flush: true });
     renameSync(tmp, addedFile);
   }
   /** Where an added marketplace's list is read: its clone, or its folder where it was given one. @param {AddedRecord} r */

@@ -6,7 +6,7 @@
 // They live as long as run files do (`retentionDays`, by their last use: a picture kept again is used now), and past
 // `imagesMaxMB` the oldest go first. They are conversation, as the run files are.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { IMAGE_LABELS, imageTypeOf } from "../core/media.js";
@@ -168,7 +168,10 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
           utimesSync(file, t, t);
           changed(file);
         } else {
-          writeFileSync(file, bytes);
+          // Whole once it has its name (x92): a picture a crash cut short is never taken for one kept, whose size
+          // alone is looked at above.
+          writeFileSync(`${file}.tmp`, bytes, { flush: true });
+          renameSync(`${file}.tmp`, file);
           // The folder is read on first need, this picture with it; after, the index takes it.
           if (index) changed(file);
           else {

@@ -262,7 +262,7 @@ function keep(file, list, { now = Date.now(), log = () => {} } = {}, here) {
   const { machines: _list, here: wasHere, ...beside } = top || { machines: [] };
   const h = here === undefined ? wasHere : here;
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify({ ...beside, machines, ...(h && typeof h === "object" && Object.keys(h).length ? { here: h } : {}) }, null, 2));
+  writeFileSync(`${file}.tmp`, JSON.stringify({ ...beside, machines, ...(h && typeof h === "object" && Object.keys(h).length ? { here: h } : {}) }, null, 2), { flush: true });
   renameSync(`${file}.tmp`, file);
 }
 

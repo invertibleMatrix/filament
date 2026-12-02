@@ -2,7 +2,7 @@
 // key kept in `secret.key` next to the config. Copying config.json alone to another machine leaves the secrets
 // unreadable, which is the point; copy secret.key along with it to move an installation.
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
-import { writeFileSync, mkdirSync, chmodSync } from "node:fs";
+import { writeFileSync, mkdirSync, chmodSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { keptReads } from "../kept-reads.js";
 import { SECRET_HEADER_RE, keyShapesMasked } from "../../core/redact.js";
@@ -433,10 +433,20 @@ export function loadKey(dataDir, { create = true } = {}) {
   if (!create) return null;
   mkdirSync(dataDir, { recursive: true });
   const key = randomBytes(32);
-  writeFileSync(file, key.toString("base64") + "\n");
+  // Whole or not at all: on the disk beside its name, then named. A key a crash cut short would open none of the
+  // secrets sealed with it, and is never replaced (x92).
+  const tmp = `${file}.${process.pid}.tmp`;
   try {
-    chmodSync(file, 0o600);
-  } catch {}
+    writeFileSync(tmp, key.toString("base64") + "\n", { mode: 0o600, flush: true });
+    try {
+      chmodSync(tmp, 0o600);
+    } catch {}
+    renameSync(tmp, file);
+  } catch (e) {
+    // No key left lying beside it.
+    rmSync(tmp, { force: true });
+    throw e;
+  }
   return key;
 }
 export const isSealed = (v) => typeof v === "string" && v.startsWith(PREFIX);

@@ -153,7 +153,7 @@ export function createMachine({ dataDir = null, host = computerName, log = () =>
       // Written beside the file, then put in its place: a write cut short leaves the id as it was, never torn.
       const tmp = `${file}.tmp`;
       // This account's alone: it keeps the page name (`PAGE_LABEL`).
-      writeFileSync(tmp, JSON.stringify({ version: 1, id: kept.id, name: kept.name, ...(named ? { named: true } : {}), page }, null, 1), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ version: 1, id: kept.id, name: kept.name, ...(named ? { named: true } : {}), page }, null, 1), { mode: 0o600, flush: true });
       // Its mode is given only to a file the write makes: one a write cut short left behind keeps its own (the hunt on x39).
       ownOnly(tmp);
       renameSync(tmp, file);

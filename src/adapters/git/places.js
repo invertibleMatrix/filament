@@ -123,6 +123,16 @@ const FROM_FILE = "filament-from.json";
 const FORK_FILE = "filament-fork.json";
 
 /**
+ * One of Filament's records beside git's, put in its place once on the disk: a crash leaves it as it was, never torn
+ * (x92). Throws where it cannot be written. @param {string} record @param {string} name @param {unknown} value
+ */
+const keepRecord = (record, name, value) => {
+  const file = join(record, name);
+  writeFileSync(`${file}.tmp`, JSON.stringify(value), { flush: true });
+  renameSync(`${file}.tmp`, file);
+};
+
+/**
  * git's record of the worktree at `path`: as its `.git` file names it, else — its folder gone — the record in the
  * repository's git folder `common` whose `gitdir` names it. Each path read against the folder its file is in: git
  * writes them relative where `worktree.useRelativePaths` is on. Null where none does.
@@ -345,7 +355,7 @@ export async function putBack(at, { path, branch, head, make = false, from = nul
   if (from) {
     const record = recordAt(path);
     try {
-      if (record) writeFileSync(join(record, FROM_FILE), JSON.stringify({ branch: from }));
+      if (record) keepRecord(record, FROM_FILE, { branch: from });
     } catch {}
   }
   return { ok: true };
@@ -609,7 +619,7 @@ export async function makeWorktree(folder, name, { refuse = () => null, orFree =
   if (plan.from.branch) {
     const record = recordAt(plan.folder);
     try {
-      if (record) writeFileSync(join(record, FROM_FILE), JSON.stringify({ branch: plan.from.branch }));
+      if (record) keepRecord(record, FROM_FILE, { branch: plan.from.branch });
     } catch {}
   }
   return { ok: true, name, branch: name, folder: plan.folder, cwd: plan.cwd, main: plan.main, commit: plan.commit, place: plan.place };
@@ -671,7 +681,7 @@ export function markFork(path, { chain, commit }) {
   const record = recordAt(path);
   if (!record) return false;
   try {
-    writeFileSync(join(record, FORK_FILE), JSON.stringify({ chain, commit, at: Date.now() }));
+    keepRecord(record, FORK_FILE, { chain, commit, at: Date.now() });
     return true;
   } catch {
     return false;

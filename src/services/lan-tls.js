@@ -140,7 +140,7 @@ export function lanIdentity(dataDir, { name = hostname(), now = Date.now(), nets
   const keep = (file, text) => {
     mkdirSync(dir, { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, text, { mode: 0o600 });
+    writeFileSync(tmp, text, { mode: 0o600, flush: true });
     renameSync(tmp, file);
     try {
       chmodSync(file, 0o600);

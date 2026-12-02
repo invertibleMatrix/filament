@@ -16,6 +16,7 @@ import { DatabaseSync } from "node:sqlite";
 import { PDFTOTEXT, pdfPages } from "../adapters/tools/pdf.js";
 import { resolveInside } from "../adapters/tools/fs-fence.js";
 import { ftsExpression } from "../services/memory/archive.js";
+import { toDisk } from "../services/on-disk.js";
 import { cut } from "../core/text.js";
 
 /** The kinds of file a book is. */
@@ -180,7 +181,7 @@ export const hasLibrary = (dir) => booksIn(dir).length > 0;
 const writeAtomic = (path, text) => {
   mkdirSync(resolve(path, ".."), { recursive: true });
   const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tmp, text);
+  writeFileSync(tmp, text, { flush: true });
   renameSync(tmp, path);
 };
 
@@ -752,12 +753,16 @@ export function createSkillLibrary({ pdftotext = PDFTOTEXT, now = Date.now, log 
     for (let n = 2; existsSync(join(sources, source)); n++) source = given.kind === "file" ? `${id}-${n}${ext}` : `${id}-${n}`;
     const kept = under(dir, "sources", join("sources", source));
     if (!kept) return { why: linkedOut(name) };
-    if (given.kind === "file") copyFileSync(given.file, kept);
-    else
+    // Each on the disk before the book's manifest, written last, names it (x92).
+    if (given.kind === "file") {
+      copyFileSync(given.file, kept);
+      toDisk(kept);
+    } else
       for (const f of given.files) {
         const to = join(kept, relative(given.dir, f));
         mkdirSync(resolve(to, ".."), { recursive: true });
         copyFileSync(f, to);
+        toDisk(to);
       }
     removeTree(folder);
     mkdirSync(folder, { recursive: true });
@@ -766,7 +771,7 @@ export function createSkillLibrary({ pdftotext = PDFTOTEXT, now = Date.now, log 
     const written = parts.map((p, k) => {
       const fileName = `${String(k + 1).padStart(width, "0")}-${slugOf(p.title, 48)}.md`;
       const head = `# ${p.title}\n\nFrom ${title} (sources/${source})${p.pages ? ` · ${pagesWords(p.pages)}` : ""}\n\n`;
-      writeFileSync(join(folder, fileName), `${head}${p.body}\n`);
+      writeFileSync(join(folder, fileName), `${head}${p.body}\n`, { flush: true });
       return { file: relOf(dir, join(folder, fileName)), title: p.title, pages: p.pages, chars: p.body.length };
     });
     log("info", `skills: ${name}'s books took ${given.name}: ${written.length} part${written.length === 1 ? "" : "s"}, ${split}`);

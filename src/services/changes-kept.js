@@ -114,7 +114,7 @@ export function createChangesKept({ dir, most = CHANGES_KEPT_MOST, maxAgeDays = 
       return track((async () => {
         try {
           await mkdir(at, { recursive: true });
-          await writeFile(part, JSON.stringify({ format: FORMAT, owner, key, basis, query, answer }));
+          await writeFile(part, JSON.stringify({ format: FORMAT, owner, key, basis, query, answer }), { flush: true });
           await rename(part, file);
         } catch (e) {
           log("warn", `changes kept: ${file} could not be written (${said(e)})`);

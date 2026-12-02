@@ -546,7 +546,7 @@ export class CodexBridge extends TurnBridge {
     try {
       // Written beside the map, then put in its place: a write cut short leaves the map as it was, never torn.
       const tmp = `${this.stateFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, conversations: Object.fromEntries([...this.convs].map(([k, c]) => [k, keptThread(c)])) }, null, 1));
+      writeFileSync(tmp, JSON.stringify({ version: 1, conversations: Object.fromEntries([...this.convs].map(([k, c]) => [k, keptThread(c)])) }, null, 1), { flush: true });
       renameSync(tmp, this.stateFile);
     } catch (/** @type {any} */ e) {
       this.log("warn", `[codex] could not save the thread map: ${e.message}`);
