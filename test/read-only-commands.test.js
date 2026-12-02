@@ -578,7 +578,7 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
 
   // (fails before: yes — Filament's command line was no program known to only read: an agent's `filament status` asked)
   test("Filament's own command line: the forms that only ask the Filament that runs — never one that changes it, prints its key or names another folder", () => {
-    for (const c of ["filament status", "filament status --json", "filament models", "filament chats --json", "filament agents", "filament agents list", "filament keys", "filament keys list --json", "filament keys show anthropic", "filament keys show openrouter --json", "filament routes", "filament routes list", "filament routes show claude-opus-5-5", "filament memory", "filament settings get agentLoop.permissions", "filament help", "filament help keys", "filament keys --help", "filament --version", "filament -v"]) yes(c);
+    for (const c of ["filament status", "filament status --json", "filament models", "filament chats --json", "filament agents", "filament agents list", "filament keys", "filament keys list --json", "filament keys show anthropic", "filament keys show openrouter --json", "filament routes", "filament routes list", "filament routes show claude-opus-5-5", "filament threads f23ad0l2", "filament threads list f23ad0l2 --json", "filament threads letters f23ad0l2", "filament memory", "filament settings get agentLoop.permissions", "filament help", "filament help keys", "filament keys --help", "filament --version", "filament -v"]) yes(c);
     for (const [c, why] of /** @type {[string, RegExp][]} */ ([
       ["filament", /^filament with no command starts Filament$/],
       ["filament --json", /^filament with no command starts Filament$/],
@@ -592,6 +592,9 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["filament routes backups claude-opus-5-5 spare=x", /^filament routes backups claude-opus-5-5 spare=x is not one of its forms/],
       ["filament agents sign-in codex", /^filament agents sign-in codex is not one/],
       ["filament chat hello", /^filament chat hello is not one/],
+      ["filament threads start f23ad0l2 --brief hi", /^filament --brief: of its flags, only --json and --help/],
+      ["filament threads start f23ad0l2", /^filament threads start f23ad0l2 is not one of its forms/],
+      ["filament threads", /^filament threads is not one of its forms/],
       ["filament settings set agentLoop.permissions auto", /^filament settings set/],
       ["filament stop", /^filament stop is not one/],
       ["filament doctor", /^filament doctor is not one/],

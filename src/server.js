@@ -3830,6 +3830,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     besides,
     letters,
     threadArchive,
+    // A chat's threads as `filament threads` reads and starts them (http/admin/sessions.js): the thread tool's own way
+    // in, and what each follower knows of a thread on another machine.
+    threadTool: thread,
+    remoteThreads,
     // A chat's Stop: what it waits on of its threads said again, its work stretch weighed again.
     waitsMoved: (/** @type {string} */ chainId) => waitsMoved(chainId),
     stillOpen,

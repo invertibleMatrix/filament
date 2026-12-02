@@ -16,6 +16,7 @@ import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
 import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
 import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
 import { SPACE_USAGE, runSpace } from "./space-tools.js";
+import { THREADS_USAGE, runThreads } from "./thread-tools.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -668,6 +669,30 @@ export const COMMANDS = [
       const back = Array.isArray(done?.threadsBack) ? done.threadsBack.map(String) : [];
       const said = back.length ? `Chat ${id} and its ${back.length === 1 ? "thread" : `${back.length} threads`} archived with it are back in the list (${back.join(", ")}).` : words;
       if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined, ...(back.length ? { threadsBack: back } : {}) })) r.out(said);
+    },
+  },
+  {
+    name: "threads",
+    usage: THREADS_USAGE,
+    summary: "A chat's threads and its lead, what each does now and where it runs; one started as its agent's thread tool starts one; their letters",
+    more: [
+      "filament threads <chat>                     its lead, and each thread its agent started: id, title, waits on you, at work or rests,",
+      "                                            its machine where it runs on another (and whether that answers), its branch, archived",
+      "filament threads start <chat> --brief <w>   a thread of that chat, as its agent's thread tool starts one: --title, --model,",
+      "                                            --provider, --effort, --folder, --on-machine <name> (another machine kept for its agents),",
+      "                                            --notify (its first finished reply comes to the chat as a letter)",
+      "  --yes                                     the person's yes for a folder that is not the chat's own",
+      "  --copy                                    the person's yes for a project's first copy to that machine: their press while the",
+      "                                            desktop app runs, as Run on's send is",
+      "filament threads letters <chat>             the chat's letters with its threads and its lead",
+      "A start is held to the tool's own checks: the chat's switch for the thread tool, the starts each message of the",
+      "person's allows, how deep threads go. A letter is written by a chat's agent, with its envelope tool; filament chat",
+      "--chat <id> writes in a thread here, and one on another machine is written in on that machine.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runThreads(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },
   {

@@ -2685,7 +2685,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A thread's stand-in for its chat on another machine (app/remote-threads.js) runs no turn here: its turns are that
     // chat's, there.
     const standsFor = chain.meta?.remoteThread;
-    if (standsFor) throw refusal(409, `this thread runs on ${String(standsFor.machine?.name || "another machine")}: write in it there, or send it a letter with the envelope tool`);
+    if (standsFor) throw refusal(409, `this thread runs on ${String(standsFor.machine?.name || "another machine")}: write in it there, or send it a letter with the envelope tool`, { there: true });
     // Who begins the turn (core/turn-by.js): the input's `by`, or the boolean an older caller names its kind by — read
     // once, here; every rule after asks it by a trait, and each kind's own gate below is that kind's.
     const begun = turnBy(input);
@@ -5184,6 +5184,43 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * A chat's threads as `filament threads` lists them (GET /sessions/:id/threads): the chat whose agent started it, here
+   * or on another machine (`agentLead`), and each thread its agent started, oldest first — its title, what it does now
+   * (`state`: waits on the person, works, or rests), the branch of its own worktree, whether it is archived, and for one
+   * on another machine its stand-in's record (`remote`: the machine, its chat there, why it is out of reach where it is).
+   * @param {string} id
+   */
+  function threadList(id) {
+    const a = archive();
+    const chain = chainOf(id);
+    const link = a.threadsOf?.(chain.id) || { from: null, started: [] };
+    const there = a.metaOf(chain.id, ["agentLead", "agentFrom"]) || {};
+    const lead = link.from
+      ? { id: String(link.from), title: String(a.chainHead(String(link.from))?.title || "") }
+      : typeof there.agentLead?.chat === "string"
+        ? { id: there.agentLead.chat, title: String(there.agentLead.title || ""), machine: String(there.agentFrom || "") }
+        : null;
+    const threads = (link.started || []).flatMap((/** @type {string} */ t) => {
+      const head = a.chainHead(String(t));
+      if (!head) return [];
+      const meta = a.metaOf(head.id, ["paused", "archived", "threadTree", "remoteThread"]) || {};
+      const at = { ...head, meta };
+      const rt = meta.remoteThread;
+      return [
+        {
+          id: String(head.id),
+          title: String(head.title || ""),
+          state: waitingNow(at) ? "asks" : liveOf(at) ? "works" : "rests",
+          branch: typeof meta.threadTree?.branch === "string" ? meta.threadTree.branch : null,
+          archived: !!meta.archived,
+          ...(rt ? { remote: { machine: String(rt.machine?.name || ""), chat: String(rt.chat || ""), ended: rt.ended ? String(rt.ended.why || "it is followed no more") : null } } : {}),
+        },
+      ];
+    });
+    return { id: chain.id, title: String(a.chainHead(chain.id)?.title || ""), lead, threads };
+  }
+
+  /**
    * The transcript for rendering: turns with their messages, the settings in force, the boundaries (a settings hash
    * that changed between two turns; a compaction; the developer's sub-agent sent off or back between turns), the live
    * turn when one runs, the parked question when one waits.
@@ -7411,6 +7448,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     ownTurn,
     transcript,
     threadCards,
+    threadList,
     threadsWaited,
     turnWork,
     callChange,

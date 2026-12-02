@@ -13,6 +13,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough, Readable } from "node:stream";
+import { EXIT } from "../src/cli/client.js";
+import { runCli } from "../src/cli/main.js";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { FAKE_ACP_AGENT, anthropicReply, fakeUpstream } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
@@ -871,6 +874,40 @@ describe("a thread on another machine, from the machine of the chat that starts 
     assert.match(textOf(await back.json()), new RegExp(`Sent: your reply to letter ${ours}, to the chat "Coder hello"`));
     await until(() => !(there.memory.archive.metaOf(chatThere, ["leadMail"])?.leadMail?.asked || []).some((/** @type {any} */ a) => a.id === theirs), "the reply reached its letter there", { timeoutMs: 20_000 });
     await settled();
+  });
+
+  // (fails before: yes — the owner's of 12-02, everything new reached from the CLI too: no command started a thread)
+  test("filament threads start --on-machine starts one there: a project's first copy waits on --copy, nothing made meanwhile; the lead's list says where it runs", async () => {
+    const tools = join(base, "here", "tools");
+    mkdirSync(tools, { recursive: true });
+    gitIn(tools, "init", "-q", "-b", "main");
+    writeFileSync(join(tools, "readme.md"), "tools\n");
+    gitIn(tools, "add", ".");
+    gitIn(tools, "commit", "-q", "-m", "first");
+    gitIn(tools, "remote", "add", "origin", "https://github.com/acme/tools.git");
+    const lead = await chat(tools, "m-1");
+    const chats = await theirChats();
+    /** A command as an agent runs it: no terminal. @param {string[]} argv */
+    const cli = async (argv) => {
+      /** @type {string[]} */
+      const said = [];
+      const term = /** @type {any} */ ({ input: Readable.from([]), output: new PassThrough(), tty: false });
+      const code = await runCli(argv, { dataDir: two.here.dataDir, term, out: (s) => said.push(s), err: (s) => said.push(s), write: () => {} });
+      return { code, text: said.join("\n") };
+    };
+    const start = ["threads", "start", lead, "--brief", "Say hello to your lead.", "--title", "CLI hello", "--on-machine", "Workstation"];
+    const asked = await cli(start);
+    assert.equal(asked.code, EXIT.usage, asked.text);
+    assert.match(asked.text, /^filament threads: A copy of tools goes to Workstation for the thread to work in: \d+ files?, under 0\.1 MB as a bundle\. Run it again with --copy to send it \(asked once for this project and machine\)\./);
+    assert.deepEqual([threadsOf(lead), await theirChats()], [[], chats], "nothing started, here or there");
+    const said = await cli([...start, "--copy"]);
+    assert.equal(said.code, 0, said.text);
+    const [standIn] = threadsOf(lead);
+    assert.ok(standIn, said.text);
+    assert.match(said.text, new RegExp(`^Started the thread "CLI hello" \\(${standIn}\\) on \\S*m-1 on Workstation, in edit mode there, in a copy of this chat's folder there \\(.+\\), which the person allowed: it reads its brief now\\.`));
+    assert.equal(textOf((await firstThere(String(archiveHere().metaOf(standIn, ["remoteThread"]).remoteThread.chat))).final), "HELLO FROM THE THREAD");
+    const listed = await cli(["threads", lead]);
+    assert.match(listed.text, new RegExp(`^- ${standIn}  CLI hello  (rests|at work) · on Workstation$`, "m"));
   });
 
   /** The thread the test below follows, and its lead: the device is revoked under it last. */

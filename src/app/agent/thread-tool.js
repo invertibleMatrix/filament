@@ -237,6 +237,12 @@ const thereWords = (t, m) => {
 };
 
 /**
+ * A thread started, as the tool's answer and `filament threads start` say it: its title and chat, the model it runs on
+ * and how hard it thinks, and where it works. @param {import("../threads.js").ThreadStarted} t
+ */
+export const startedWords = (t) => `Started the thread "${t.title}" (${t.id}) on ${t.model}${t.effort ? ` at ${t.effort} effort` : ""}${t.machine ? thereWords(t, t.machine) : whereWords(t)}`;
+
+/**
  * One call of the tool, its answer in words, or its refusal; the runner's refusals in their own words.
  * @param {any} input @param {ThreadAt} at @param {import("../threads.js").ThreadCtx} [ctx]
  * @returns {Promise<{ ok: true, text: string, started: import("../threads.js").ThreadStarted } | { ok: false, error: string }>}
@@ -249,10 +255,9 @@ export async function threadCall(input, at, ctx = {}) {
       ctx,
     );
     const back = t.notify ? "Its first finished reply comes back to you as a letter." : "Nothing comes back by itself: it writes you when its brief says to.";
-    const where = t.machine ? thereWords(t, t.machine) : whereWords(t);
     return {
       ok: true,
-      text: `Started the thread "${t.title}" (${t.id}) on ${t.model}${t.effort ? ` at ${t.effort} effort` : ""}${where}: it reads your brief now. Write it with Filament's envelope tool, to: "${t.id}". ${back} Go on with your work.`,
+      text: `${startedWords(t)}: it reads your brief now. Write it with Filament's envelope tool, to: "${t.id}". ${back} Go on with your work.`,
       started: t,
     };
   } catch (/** @type {any} */ e) {

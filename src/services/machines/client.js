@@ -224,11 +224,12 @@ export function refusalWords(j, status) {
 
 /**
  * Whether a refusal says Filament is busy (exit 5): a turn holds the chat, work runs that a stop would cut, an account
- * is in use — any 409 but those that say a name is taken (`free`), routes still name what goes (`routes`), or a chat
- * asks a question before the message goes (`resumeQuestion`, `switchQuestion`).
+ * is in use — any 409 but those that say a name is taken (`free`), routes still name what goes (`routes`), a chat asks
+ * a question before the message goes (`resumeQuestion`, `switchQuestion`), a thread runs on another machine (`there`),
+ * or a start waits on the person's yes (`yes`).
  * @param {any} j @param {number} status
  */
-export const busyOf = (j, status) => status === 409 && !(j?.free || j?.routes || j?.resumeQuestion || j?.switchQuestion);
+export const busyOf = (j, status) => status === 409 && !(j?.free || j?.routes || j?.resumeQuestion || j?.switchQuestion || j?.there || j?.yes);
 
 /** A body's chunks as they come, `touch` called at each. @param {AsyncIterable<Uint8Array>} body @param {() => void} touch */
 async function* touched(body, touch) {
