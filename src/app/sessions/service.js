@@ -247,15 +247,17 @@ function briefSaidIn(t) {
 }
 
 /**
- * The chat on another machine whose agent started this one as its thread, by its id there (`agentLead`,
- * http/admin/sessions.js): kept on another machine's agents' chat alone, so null for any other chat, and where its meta
- * cannot be read. @param {any} a  memory's archive @param {string} chainId
- * @returns {string | null}
+ * The chat on another machine whose agent started this one as its thread (`agentLead`, http/admin/sessions.js): its id
+ * there, its title, and the name of the machine whose agents they are (`agentFrom`). Kept on another machine's agents'
+ * chat alone, so null for any other chat, and where its meta cannot be read.
+ * @param {any} a  memory's archive @param {string} chainId
+ * @returns {{ chat: string, title: string, machine: string } | null}
  */
 function agentLeadOf(a, chainId) {
   try {
-    const m = a.metaOf(chainId, ["agentDevice", "agentLead"]);
-    return typeof m?.agentDevice === "string" && typeof m?.agentLead?.chat === "string" ? m.agentLead.chat : null;
+    const m = a.metaOf(chainId, ["agentDevice", "agentLead", "agentFrom"]);
+    if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string") return null;
+    return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" ? m.agentFrom : "" };
   } catch {
     return null;
   }
@@ -2775,7 +2777,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const threading = by === "thread";
     if (threading && !isThreadBrief({ content: input?.content })) throw refusal(400, "a thread's brief turn carries a thread's brief");
     if (threading) {
-      const from = archive().threadsOf(chain.id).from ?? agentLeadOf(archive(), chain.id);
+      const from = archive().threadsOf(chain.id).from ?? agentLeadOf(archive(), chain.id)?.chat ?? null;
       if (!from) throw refusal(409, "a thread's brief goes to a chat started as a thread, and this is none");
       if (briefFrom({ content: input?.content }) !== from) throw refusal(400, "a thread's brief names the chat whose agent started it");
       if (personTextAt({ messages: [{ role: "user", content: contentBlocks(input?.content) }] }, 0).trim())
@@ -5065,7 +5067,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * transcript's row of it (the owner's design of 11-30, screens 6 and 7): after the turn begun last before it went
    * (`turnBegunBy`); `way` "in" for one to this chat, "out" for one it wrote; the other chat by its id and its name as
    * the sessions list names it, `lead` where it is the one whose agent started this chat; its subject and text as kept
-   * — "" where its kept words could not be opened here (`words` false) — and the text's whole length (`chars`).
+   * — "" where its kept words could not be opened here (`words` false) — and the text's whole length (`chars`). A
+   * thread of a chat on another machine names that chat as its machine does, and that machine (`machine`): its id is
+   * that machine's, never a chat here.
    * @param {string} chainId @param {readonly { n: number, startedAt: number }[]} all  its turns in outline
    */
   function letterRows(chainId, all) {
@@ -5073,14 +5077,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const kept = a.lettersOf?.(chainId) || [];
     if (!kept.length) return [];
     const otherOf = (/** @type {{ from: string, to: string }} */ l) => (l.to === chainId ? l.from : l.to);
-    const others = [...new Set(kept.map(otherOf))];
-    const names = new Map(a.listChains({ ids: others, archived: "all", limit: others.length }).map((/** @type {any} */ c) => [String(c.id), String(c.title || c.preview || "")]));
+    const there = agentLeadOf(a, chainId);
+    const others = [...new Set(kept.map(otherOf))].filter((id) => id !== there?.chat);
+    const names = new Map(others.length ? a.listChains({ ids: others, archived: "all", limit: others.length }).map((/** @type {any} */ c) => [String(c.id), String(c.title || c.preview || "")]) : []);
     const lead = a.threadsOf?.(chainId)?.from ?? null;
     return kept.map((/** @type {any} */ l) => {
       const other = otherOf(l);
       return {
         type: "letter", id: l.id, at: l.at, afterTurn: turnBegunBy(all, l.at), way: l.to === chainId ? "in" : "out",
-        with: { id: other, title: names.get(other) ?? "", lead: other === lead },
+        with: there && other === there.chat ? { id: other, title: there.title, lead: true, machine: there.machine } : { id: other, title: names.get(other) ?? "", lead: other === lead },
         subject: l.subject, text: l.text, chars: l.chars, words: l.words,
       };
     });

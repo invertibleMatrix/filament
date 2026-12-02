@@ -411,6 +411,8 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/compose", READS],
   ["POST /sessions/:id/turns", body((b, h) => turnPresses(b, h) || asksLess({ patch: b?.settingsPatch }))],
   ["POST /sessions/:id/own-turns", PROOF],
+  ["POST /sessions/:id/letters", AGENT],
+  ["GET /sessions/:id/letters", AGENT],
   ["PUT /tabs/open", CHAT],
   ["POST /sessions/:id/compact", CHAT],
   ["POST /sessions/:id/compact/stop", NARROWS],

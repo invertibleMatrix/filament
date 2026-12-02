@@ -144,6 +144,7 @@ function rig(o = {}) {
       threadsAlone: letters.threadsAlone,
       threadStarted: letters.threadStarted,
       threadDropped: letters.threadDropped,
+      firstReply: letters.firstReply,
       send: (from, input) => {
         const out = letters.send(from, input);
         sent.push({ from, input, ok: out.ok, said: out.text });

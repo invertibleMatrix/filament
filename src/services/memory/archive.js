@@ -2904,6 +2904,15 @@ export class Archive {
       .map((r) => ({ id: String(r.id), start: JSON.parse(String(r.start)) }))
       .filter((r) => r.start && typeof r.start === "object");
   }
+  /**
+   * The threads of chats on other machines that owe them their first reply (`agentLead.owes`, app/threads.js), by id:
+   * what Filament sends as it starts again where their turn has ended. @returns {string[]}
+   */
+  leadsOwed() {
+    return this.#q("SELECT id FROM chains WHERE (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.agentLead.owes') END) = 1")
+      .all()
+      .map((r) => String(r.id));
+  }
   // The chains Filament may owe a wake as it starts again (sessions/owed-wakes.js, the nudge map of 11-10): what waited
   // for their agent and their timers (`owedWakes`), a driving goal's round (`goalOwed`) or one its threads held
   // (`goalHeld`), or a report or letter in their queue that wakes them (`subagentQueue`'s `wakes`).

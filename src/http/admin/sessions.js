@@ -37,6 +37,7 @@ import { rangeBlock } from "../../core/hunt-range.js";
 import { yourFilesCheck } from "../../app/agent/instructions.js";
 import { spaceable } from "../../core/space.js";
 import { allCommands, commandsOf, stopByPerson } from "../../app/agent/commands.js";
+import { OUTBOX_WAIT_MOST } from "../../app/letters.js";
 import { cancelComeBack, comeBacksNow, stopChatShells } from "../../adapters/tools/hands.js";
 import { cancelByPerson } from "../../app/agent/come-back.js";
 import { goalOf } from "../../services/memory/truth.js";
@@ -621,7 +622,8 @@ export function sessionRoutes(a) {
           const from = r.who.device.from || (r.who.device.of ? a.devices?.get?.(r.who.device.of)?.name : null);
           const copy = a.remoteCopies?.copyAt(r.who.device.id, String(made.cwd || b.cwd || ""));
           const bound = copy && a.remoteCopies.bind(copy.id, String(made.id)) ? { copy: copy.id } : {};
-          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: String(b.lead.title), notify: b.lead.notify === true, ...(b.lead.keeps ? { keeps: b.lead.keeps } : {}) } } : {};
+          // `owes`: its first reply, owed to that chat where it asked for it, settled once it is in the outbox (app/threads.js).
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: String(b.lead.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(b.lead.keeps ? { keeps: b.lead.keeps } : {}) } } : {};
           memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
           // Two starts in one copy at once both passed the 409 above, and the other's chat ran a turn first: this one is
           // let go, as the 409 would have said (the swarm's review of 11-10). A chat never bound there would work in it unheld.
@@ -1719,6 +1721,49 @@ export function sessionRoutes(a) {
         // The reply itself goes to the socket in `/v1/messages` shape; nothing is sent here after the pipeline ran.
         await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !agents, unpressed });
       })),
+    ],
+    [
+      // A thread of a chat on another machine (the remote threads plan's D3): that chat's letters come in from that
+      // machine's agents, `{ id, subject, text, reply?, answers? }`, each once (app/letters.js `fromLead`), the thread
+      // woken for one as for any letter; `{ heard: true }`, the person wrote in that chat: the thread's letters count from
+      // none again (`leadHeard`). The gate holds the device to its own chats (index.js `notTheirs`).
+      "POST",
+      "/sessions/:id/letters",
+      guard(writes(async (r) => {
+        if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "a thread's letters from the chat that started it come from that chat's machine's agents, and nobody else" });
+        if (!a.letters) return sendJson(r.res, 503, { error: "letters are not wired in this Filament" });
+        const b = await r.json();
+        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { id, subject, text, reply?, answers? } or { heard: true }" });
+        if (b.heard != null) {
+          if (b.heard !== true || Object.keys(b).length > 1) return sendJson(r.res, 400, { error: "{ heard: true } says the person wrote in the chat that started this thread, and nothing else" });
+          return a.letters.leadHeard(r.params.id) ? sendJson(r.res, 200, { ok: true }) : sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
+        }
+        const got = a.letters.fromLead(r.params.id, b);
+        if (!got.ok) return sendJson(r.res, got.status, { error: got.error });
+        return sendJson(r.res, 200, { ok: true, at: got.at, ...(got.again ? { again: true } : {}) });
+      })),
+    ],
+    [
+      // What a thread of a chat on another machine wrote that chat, past `after` — what that machine took, which leaves
+      // the outbox (app/letters.js `outbox`) —, waiting up to `wait` seconds (OUTBOX_WAIT_MOST) for one where none is there.
+      "GET",
+      "/sessions/:id/letters",
+      guard(async (r) => {
+        if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "a thread's letters to the chat that started it go to that chat's machine's agents, and nobody else" });
+        if (!a.letters) return sendJson(r.res, 503, { error: "letters are not wired in this Filament" });
+        const q = r.url.searchParams;
+        const after = Number(q.get("after") ?? 0);
+        if (!Number.isInteger(after) || after < 0) return sendJson(r.res, 400, { error: "after is the number of the last letter taken: a whole number, 0 for none" });
+        const wait = Number(q.get("wait") ?? 0);
+        if (!Number.isFinite(wait) || wait < 0) return sendJson(r.res, 400, { error: `wait is how many seconds to wait for a letter, ${OUTBOX_WAIT_MOST} at most` });
+        const id = r.params.id;
+        if (!a.letters.outbox(id, after)) return sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
+        const gone = new AbortController();
+        r.res.once("close", () => gone.abort());
+        await a.letters.outboxWait(id, after, Math.min(wait, OUTBOX_WAIT_MOST) * 1000, gone.signal);
+        if (gone.signal.aborted) return;
+        return sendJson(r.res, 200, a.letters.outbox(id, after));
+      }),
     ],
     [
       // A turn a coding agent began by itself (HarnessV3-ACP AC3-9): Filament asks for it when Claude goes on by itself

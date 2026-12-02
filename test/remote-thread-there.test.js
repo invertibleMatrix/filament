@@ -3,16 +3,18 @@
 // machine's agents, started over their device as the thread of a chat on their machine (POST /sessions `lead`), which
 // keeps that chat as they named it (`agentLead`) and takes its first message as that chat's agent's brief (`by:
 // "thread"`). What their machine reads first: that this one takes threads (GET /state `takes`), and how a chat of theirs
-// runs here in each mode (GET /remote/me `modes`). Two real Filaments (helpers/two-machines.js): `here`'s full device
-// mints the agents' device on `there`, whose own computer switches its grants on.
+// runs here in each mode (GET /remote/me `modes`). What its lead keeps it to (rt1b), and its letters (rt1c): that chat's
+// come in (POST /sessions/:id/letters), and the thread's to it, its replies and its first reply wait in its outbox until
+// that machine reads past them (GET /sessions/:id/letters). Two real Filaments (helpers/two-machines.js): `here`'s full
+// device mints the agents' device on `there`, whose own computer switches its grants on.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
-import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { removeDirs } from "./helpers/wait.js";
+import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { pinnedFetch } from "../src/services/machines/pinned.js";
 import { AGENT_TAKES, agentBodyRefusal, leadRefusal, modesRun } from "../src/http/admin/remote.js";
 import { briefBlock } from "../src/core/threads.js";
@@ -184,6 +186,24 @@ describe("a thread from another machine, on the machine it runs on", () => {
   };
   /** The chat's meta there. @param {string} id @param {string[]} keys */
   const metaOf = (id, keys) => /** @type {any} */ (there.app).memory.archive.metaOf(id, keys);
+  /** A thread started with its lead and given its brief: its id. @param {Record<string, unknown>} [lead] */
+  const thread = async (lead = {}) => {
+    const id = await start({ lead: { ...LEAD, ...lead } });
+    const brief = await agents(`${S(id)}/turns`, { method: "POST", body: { content: briefFrom(LEAD.chat, "Say hello."), by: "thread", stream: false } });
+    assert.equal(brief.status, 200, await brief.clone().text());
+    return id;
+  };
+  /** The thread's letters to its lead past `after`, as their machine reads them. @param {string} id @param {number} [after] @param {number} [wait] */
+  const outbox = async (id, after = 0, wait = 0) => {
+    const r = await agents(`${S(id)}/letters?after=${after}&wait=${wait}`);
+    const j = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(j));
+    return j;
+  };
+  /** A letter from the lead, or its person's word, as their machine sends it. @param {string} id @param {unknown} body */
+  const fromLead = (id, body) => agents(`${S(id)}/letters`, { method: "POST", body });
+  /** The thread's agent writes, as its envelope tool does. @param {string} id @param {Record<string, unknown>} input */
+  const writes = (id, input) => /** @type {any} */ (there.app).letters.send(id, input);
   before(async () => {
     mkdirSync(project, { recursive: true });
     // The model behind their chats: a message that says RUN RM has it remove a folder; anything else is answered in words.
@@ -235,7 +255,7 @@ describe("a thread from another machine, on the machine it runs on", () => {
   // (fails before: yes — `lead` was refused them as more than a chat's start takes, and `by` as more than a turn's)
   test("a thread chat keeps its lead as their machine named it, and its first message is that chat's agent's brief", async () => {
     const id = await start({ lead: LEAD });
-    assert.deepEqual(metaOf(id, ["agentDevice", "agentLead"]), { agentDevice: deviceId, agentLead: LEAD });
+    assert.deepEqual(metaOf(id, ["agentDevice", "agentLead"]), { agentDevice: deviceId, agentLead: { ...LEAD, owes: true } }, "its first reply owed, as its lead asked");
     assert.equal(/** @type {any} */ (there.app).memory.archive.threadsOf(id).from, null, "its lead is no chat of this machine's");
     // A brief naming another chat than its lead, words beside the brief's block, and words that are no brief: refused.
     await refused(await agents(`${S(id)}/turns`, { method: "POST", body: { content: briefFrom("other001", "Say hello."), by: "thread", stream: false } }), 400, /names the chat whose agent started it/);
@@ -321,4 +341,167 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await refused(await there.api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL, lead: LEAD } }), 400, /that machine's agents send it, and nobody else$/);
     await refused(await two.ask("/api/sessions", { method: "POST", headers: JSON_TYPE, body: JSON.stringify({ cwd: project, model: MODEL, lead: LEAD }) }), 400, /that machine's agents send it, and nobody else$/);
   });
+
+  // (fails before: yes — a thread's first reply had nowhere to go but a chat of this machine's)
+  test("its first reply, where its lead asked for it, waits in its outbox for that machine", async () => {
+    const id = await thread();
+    await until(() => metaOf(id, ["agentLead"]).agentLead?.owes !== true, "its first reply sent");
+    const { letters, next } = await outbox(id);
+    assert.deepEqual(letters.map((/** @type {any} */ l) => [l.n, l.first, l.reply, l.subject]), [[1, true, false, "Thread: its first reply"]]);
+    assert.match(letters[0].text, /HELLO FROM THE THREAD/);
+    assert.equal(next, 2);
+    // A thread whose lead asked for none owes none.
+    const quiet = await thread({ notify: false });
+    assert.equal(metaOf(quiet, ["agentLead"]).agentLead.owes, undefined);
+    assert.deepEqual((await outbox(quiet)).letters, []);
+  });
+
+  // (fails before: yes — no letter came in from another machine, and none of a thread's went to one)
+  test("a letter from its lead wakes the thread where it rests, goes once, and the thread's reply waits in its outbox", async () => {
+    const id = await thread({ notify: false });
+    const seen = up.received.length;
+    const letter = { id: "lt_0a1b2c3d", subject: "Ping from the lead", text: "LEAD SAYS PING", reply: true };
+    const r = await fromLead(id, letter);
+    const j = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(j));
+    assert.ok(j.ok && ["sealed", "queue"].includes(j.at), JSON.stringify(j));
+    await until(() => up.received.slice(seen).some((c) => c.kind === "anthropic" && /Ping from the lead|LEAD SAYS PING/.test(JSON.stringify(c.body.messages))), "the thread woken for the letter");
+    assert.deepEqual(await (await fromLead(id, letter)).json(), { ok: true, at: null, again: true }, "sent again, taken once");
+    assert.equal(metaOf(id, ["letters"]).letters.asks[letter.id]?.from, LEAD.chat, "it waits for the thread's reply");
+    // The thread's reply: its own words alone, naming the letter it answers, once.
+    const ans = writes(id, { answer: letter.id, text: "THREAD SAYS PONG" });
+    assert.equal(ans.ok, true, ans.text);
+    assert.match(ans.text, /^Sent: your reply to letter lt_0a1b2c3d, to .*Lead chat.* on \S.*\. It goes to /);
+    assert.equal(writes(id, { answer: letter.id, text: "again" }).ok, false);
+    const out = (await outbox(id)).letters;
+    assert.deepEqual(out.map((/** @type {any} */ l) => [l.answers, l.subject, l.text, l.reply]), [[letter.id, "Re: Ping from the lead", "THREAD SAYS PONG", false]]);
+    // Both kept for its cards, its lead named as its machine names it: never a chat of this machine's.
+    const cards = await (await there.api(`${S(id)}/thread-cards`)).json();
+    const lead = { id: LEAD.chat, title: LEAD.title, lead: true, machine: "Laptop" };
+    assert.deepEqual(
+      cards.letters.map((/** @type {any} */ l) => [l.way, l.subject, l.text, l.with]).sort(),
+      [
+        ["in", "Ping from the lead", "LEAD SAYS PING", lead],
+        ["out", "Re: Ping from the lead", "THREAD SAYS PONG", lead],
+      ],
+    );
+  });
+
+  // (fails before: yes — a thread's "lead" was a sub-agent's word alone, and its lead's id no chat here)
+  test(`the thread writes its lead by "lead" or by that chat's id: its letters wait until that machine reads past them, and the replies come back`, async () => {
+    const id = await thread({ notify: false });
+    const one = writes(id, { to: "lead", subject: "First", text: "ONE", reply: true });
+    assert.equal(one.ok, true, one.text);
+    assert.match(one.text, /^Sent: letter lt_[0-9a-f]+ to .*Lead chat.* on \S.*\. It goes to .+You asked for a reply/);
+    const two = writes(id, { to: LEAD.chat, subject: "Second", text: "TWO" });
+    const three = writes(id, { to: `[Lead chat](chat:${LEAD.chat})`, subject: "Third", text: "THREE" });
+    assert.ok(two.ok && three.ok, `${two.text} ${three.text}`);
+    const got = await outbox(id);
+    assert.deepEqual(got.letters.map((/** @type {any} */ l) => [l.n, l.id, l.subject, l.text, l.reply]), [[1, one.sent.id, "First", "ONE", true], [2, two.sent.id, "Second", "TWO", false], [3, three.sent.id, "Third", "THREE", false]]);
+    assert.equal(got.next, 4);
+    // What that machine took leaves the outbox: a read past 2 finds the third alone, and so does any read after.
+    assert.deepEqual((await outbox(id, 2)).letters.map((/** @type {any} */ l) => l.n), [3]);
+    assert.deepEqual((await outbox(id, 0)).letters.map((/** @type {any} */ l) => l.n), [3]);
+    // The lead's reply to the first reaches the thread; a second reply to it, and one to a letter that asked none, are refused.
+    const back = await fromLead(id, { id: "lt_1111aaaa", subject: "Re: First", text: "LEAD ANSWERS", answers: one.sent.id });
+    assert.equal(back.status, 200, await back.clone().text());
+    await refused(await fromLead(id, { id: "lt_2222bbbb", subject: "Re: First", text: "again", answers: one.sent.id }), 409, new RegExp(`^no letter ${one.sent.id} of this thread's waits for a reply$`));
+    await refused(await fromLead(id, { id: "lt_3333cccc", subject: "Re: Second", text: "no", answers: two.sent.id }), 409, /waits for a reply$/);
+    // A read that waits ends as a letter lands, or once its wait is out, with none.
+    const letters = /** @type {any} */ (there.app).letters;
+    const woke = letters.outboxWait(id, 3, 20_000);
+    const t0 = Date.now();
+    const four = writes(id, { to: "lead", subject: "Fourth", text: "FOUR" });
+    await woke;
+    assert.ok(Date.now() - t0 < 5_000, "woken by the letter, not the clock");
+    assert.deepEqual((await outbox(id, 3, 5)).letters.map((/** @type {any} */ l) => l.id), [four.sent.id]);
+    const t1 = Date.now();
+    assert.deepEqual((await outbox(id, 4, 0.3)).letters, []);
+    assert.ok(Date.now() - t1 >= 250, "it waited");
+    // Its letters count as a chat's do until a person speaks: their word in the lead's chat there starts them from none.
+    assert.equal(metaOf(id, ["letters"]).letters.alone, 4);
+    const heard = await fromLead(id, { heard: true });
+    assert.equal(heard.status, 200, await heard.clone().text());
+    assert.equal(metaOf(id, ["letters"]).letters.alone, 0);
+    // So does the person's word here, in the thread itself, once the turn the lead's reply woke has ended.
+    assert.equal(writes(id, { to: "lead", subject: "Fifth", text: "FIVE" }).ok, true);
+    assert.equal(metaOf(id, ["letters"]).letters.alone, 1);
+    await until(() => !(/** @type {any} */ (there.app).sessions.besideFacts(id).busy), "the thread at rest");
+    const said = await there.api(`${S(id)}/turns`, { method: "POST", body: { content: "carry on", stream: false } });
+    assert.equal(said.status, 200, await said.clone().text());
+    assert.equal(metaOf(id, ["letters"]).letters.alone, 0);
+  });
+
+  // (fails before: yes — the rows did not exist)
+  test("letters to a chat that is no thread of a chat there, to a chat not theirs, in words the gate refuses, or from anyone but their agents, are refused in words", async () => {
+    const letter = { id: "lt_0000aaaa", subject: "Hi", text: "words" };
+    const plain = await start();
+    await refused(await fromLead(plain, letter), 409, /^this chat is no thread of a chat on another machine/);
+    await refused(await fromLead(plain, { heard: true }), 409, /^this chat is no thread of a chat on another machine$/);
+    await refused(await agents(`${S(plain)}/letters?after=0`), 409, /^this chat is no thread of a chat on another machine$/);
+    const made = await there.api("/api/sessions", { method: "POST", body: { cwd: project, model: MODEL } });
+    const mine = String((await made.json()).id);
+    await refused(await fromLead(mine, letter), 404, /\S/);
+    await refused(await agents(`${S(mine)}/letters?after=0`), 404, /\S/);
+    const id = await start({ lead: { ...LEAD, notify: false } });
+    for (const [body, status, words] of /** @type {const} */ ([
+      [{ ...letter, id: "x" }, 400, /^id is the letter's id/],
+      [{ ...letter, subject: "" }, 400, /^subject is the letter's subject/],
+      [{ ...letter, subject: "two\nlines" }, 400, /^subject is the letter's subject/],
+      [{ ...letter, text: " " }, 400, /^text is the letter's words/],
+      [{ ...letter, reply: "yes" }, 400, /^reply is whether the letter asks for one/],
+      [{ ...letter, answers: "lt_ffffffff" }, 409, /^no letter lt_ffffffff of this thread's waits for a reply$/],
+      [{ ...letter, cwd: "/" }, 400, /cwd is more than/],
+      [{ heard: true, id: "lt_0000aaaa" }, 400, /^\{ heard: true \} says the person wrote/],
+      [{ heard: false }, 400, /^\{ heard: true \} says the person wrote/],
+    ]))
+      await refused(await fromLead(id, body), status, words);
+    await refused(await agents(`${S(id)}/letters?after=-1`), 400, /^after is the number of the last letter taken/);
+    await refused(await agents(`${S(id)}/letters?after=0&wait=x`), 400, /^wait is how many seconds/);
+    // A letter to a thread before its brief waits for its first turn, which finds it.
+    const early = await (await fromLead(id, letter)).json();
+    assert.deepEqual(early, { ok: true, at: "unstarted" });
+    // This computer and the person's own device: no lead's letters are theirs to send or read.
+    await refused(await there.api(`${S(id)}/letters`, { method: "POST", body: letter }), 403, /come from that chat's machine's agents, and nobody else$/);
+    await refused(await there.api(`${S(id)}/letters?after=0`), 403, /go to that chat's machine's agents, and nobody else$/);
+    await refused(await two.ask(`${S(id)}/letters`, { method: "POST", headers: JSON_TYPE, body: JSON.stringify(letter) }), 403, /and nobody else$/);
+  });
+});
+
+// (fails before: yes — nothing kept the debt, so a restart lost it)
+test("a thread's first reply owed to a chat on another machine as its machine stopped goes to its outbox as it starts again", async () => {
+  const base = mkdtempSync(join(tmpdir(), "filament-thread-there-again-"));
+  const up = await fakeUpstream((call) => (call.kind === "anthropic" ? anthropicReply("FIRST WORDS", { model: "m-1" }) : undefined));
+  /** @param {any} cfg */
+  const configure = (cfg) => {
+    cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
+    cfg.routes = [{ match: "m-*", upstream: "m", upstreamModel: "{model}", enabled: true }];
+    cfg.agentLoop = { ...cfg.agentLoop, enabled: true, permissions: "edit", roots: [base], readerModel: "" };
+  };
+  const first = await startApp({ keep: true, configure });
+  /** @type {Awaited<ReturnType<typeof startApp>> | null} */
+  let again = null;
+  try {
+    const made = await (await first.api("/api/sessions", { method: "POST", body: { cwd: base, model: MODEL, title: "Thread" } })).json();
+    const id = String(made.id);
+    const turn = await first.api(`/api/sessions/${id}/turns`, { method: "POST", body: { content: "hello", stream: false } });
+    assert.equal(turn.status, 200, await turn.clone().text());
+    // What a stop between its turn's end and its chat let go leaves: the debt kept, nothing in the outbox.
+    const archive = /** @type {any} */ (first.app).memory.archive;
+    archive.mergeMeta(id, { agentDevice: "dev-1", agentFrom: "Laptop", agentLead: { ...LEAD, owes: true } });
+    assert.deepEqual(/** @type {any} */ (first.app).letters.outbox(id, 0), { letters: [], next: 1 });
+    await first.stop();
+    again = await startApp({ dataDir: first.dataDir, configure });
+    const letters = /** @type {any} */ (again.app).letters;
+    await until(() => letters.outbox(id, 0)?.letters.length > 0, "the first reply in the outbox");
+    const out = letters.outbox(id, 0).letters;
+    assert.deepEqual(out.map((/** @type {any} */ l) => [l.n, l.first, l.subject]), [[1, true, "Thread: its first reply"]]);
+    assert.match(out[0].text, /FIRST WORDS/);
+    assert.equal(/** @type {any} */ (again.app).memory.archive.metaOf(id, ["agentLead"]).agentLead.owes, undefined, "the debt settled");
+  } finally {
+    if (again) await again.stop();
+    else await first.stop().catch(() => {});
+    await removeDirs(first.dataDir, base);
+    await up.close();
+  }
 });

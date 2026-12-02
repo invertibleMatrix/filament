@@ -74,7 +74,7 @@ const tooDeep = (from) =>
  *   registry: () => any,
  *   chatEffortOf: (model: string, wanted: string, asked: boolean) => { name: string, effort: string | null },
  *   postTurn: (chainId: string, body: any) => Promise<{ status: number, body: any }>,
- *   letters: { threadsAlone: (chainId: string) => number, threadStarted: (chainId: string, most: number) => boolean, threadDropped: (chainId: string) => void, send: (from: string, input: any) => { ok: boolean, text: string } },
+ *   letters: { threadsAlone: (chainId: string) => number, threadStarted: (chainId: string, most: number) => boolean, threadDropped: (chainId: string) => void, send: (from: string, input: any) => { ok: boolean, text: string }, firstReply: (chainId: string, l: { subject: string, text: string }) => boolean },
  *   started?: (starterId: string, threadId: string) => void,
  *   remove: (chainId: string) => Promise<unknown>,
  *   folderOk: (folder: string) => { ok: boolean, why: string | null },
@@ -315,6 +315,51 @@ export function createThreads(deps) {
   };
 
   /**
+   * A thread of a chat on another machine that owes that chat its first reply (`agentLead.owes`, kept as it started:
+   * http/admin/sessions.js): read as a local thread's is (`sendOwed`) as a turn of it lets go of its chat, and put in
+   * its outbox for that machine (letters.js `firstReply`, which puts it there once). The debt is kept on the chat, so a
+   * restart owes it still (`reconcile`). → whether it owes it still.
+   * @param {string} id
+   */
+  const sendOwedThere = (id) => {
+    let m;
+    try {
+      m = deps.archive().metaOf(id, ["agentDevice", "agentLead"]);
+    } catch {
+      return false;
+    }
+    if (typeof m?.agentDevice !== "string" || m?.agentLead?.owes !== true) return false;
+    let f;
+    try {
+      f = deps.sessions.besideFacts(id);
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: ${id}'s first reply could not be read (${e?.message || e})`);
+      return true;
+    }
+    if (f.busy || f.asking || !f.last) return true;
+    const l = f.last;
+    if (!l.text && !l.failed && !l.stopped && !l.endedAt) return true;
+    const title = String(deps.archive().getChain?.(id)?.title || "") || "untitled";
+    const text = l.text ? replyLetter(id, l.text) : noReply(l.why || (l.stopped ? "it was stopped" : ""));
+    if (!deps.letters.firstReply(id, { subject: `${title}: its first reply`, text })) {
+      log("warn", `threads: ${id}'s first reply waits: its outbox for its lead's machine is full`);
+      return true;
+    }
+    try {
+      deps.archive().updateMeta(
+        id,
+        (/** @type {any} */ meta) => {
+          if (meta.agentLead && typeof meta.agentLead === "object") delete meta.agentLead.owes;
+        },
+        ["agentLead"],
+      );
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: ${id}'s first reply went, and its debt could not be settled (${e?.message || e})`);
+    }
+    return false;
+  };
+
+  /**
    * Where a start works: the folder it names (`named`), else its starter's; whether chats may work there now (`there`,
    * "missing" for one to be made); whether a project holds it, and whether it is its starter's own — or the refusal, in
    * words.
@@ -454,6 +499,7 @@ export function createThreads(deps) {
      */
     released(chainId) {
       sendOwed(String(chainId || ""));
+      sendOwedThere(String(chainId || ""));
     },
     /**
      * As Filament starts: the starts a stop left unsettled (`threadStart` on each thread's chat). One whose brief never
@@ -484,7 +530,9 @@ export function createThreads(deps) {
           sendOwed(id);
         } else keepStart(id, undefined);
       }
-      return { back, owes: owed.size };
+      // A thread of a chat on another machine whose first reply a stop left owed: sent now where its turn has ended.
+      const there = (a.leadsOwed?.() || []).filter((id) => sendOwedThere(id)).length;
+      return { back, owes: owed.size + there };
     },
     /**
      * A thread started by a chat's agent, or refused in words: what refuses it whatever the person answers first

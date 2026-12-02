@@ -97,6 +97,8 @@ export const AGENT_ROUTES = Object.freeze([
   "GET /sessions/:id/asks", "POST /runs/:id/answer", "POST /sessions/:id/asks/:ask/answer", "POST /sessions/:id/subagents/:sid/answer",
   // Its sub-agents, followed.
   "GET /sessions/:id/subagents", "GET /sessions/:id/subagents/:sid",
+  // A thread of a chat on their machine: that chat's letters in, the thread's to it read (app/letters.js `fromLead`, `outbox`).
+  "POST /sessions/:id/letters", "GET /sessions/:id/letters",
   // A file of its folder, as read.
   "GET /files/read",
   // A command run in a folder a chat of theirs may start in, followed, stopped, its ask answered.
@@ -156,6 +158,8 @@ export const AGENT_BODIES = Object.freeze({
   "POST /sessions": ["cwd", "model", "title", "autoTitle", "preset", "settings", "lead"],
   // `by`: their thread's brief alone (`by: "thread"`), its chat's first message; every other turn is their chat's own.
   "POST /sessions/:id/turns": ["content", "stream", "runEvents", "sendAsIs", "sendId", "settingsPatch", "by"],
+  // A letter from the chat that started their thread, or that chat's person's word (http/admin/sessions.js).
+  "POST /sessions/:id/letters": ["id", "subject", "text", "reply", "answers", "heard"],
   // Its Stop, never the Force stop.
   "POST /sessions/:id/stop": [],
   "POST /runs/:id/answer": ["ask", "outcome", "answers", "reason"],

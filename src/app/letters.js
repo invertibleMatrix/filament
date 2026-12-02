@@ -20,6 +20,11 @@
 // other chat and no other sub-agent, and the chat's letters count against its LETTERS_ALONE whoever writes them. A
 // sub-agent may wait in its letter's call for the reply (`wait`, at most LETTER_WAIT_MOST seconds): the reply is the
 // call's result, and reaches it no other way.
+// A thread of a chat on another machine (the remote threads plan's D3: another machine's agents' chat started with
+// `agentLead`) writes that chat by its id there, or "lead": its letters, its replies and its first reply go to an
+// outbox on its chat (`leadMail`), which that machine reads and acknowledges by number (`outbox`), and that chat's
+// letters come in from that machine (`fromLead`), each once; both ways are kept for its cards as a thread's here are.
+// That chat's id is that machine's: never read as a chat here.
 import { randomBytes } from "node:crypto";
 import { CHAT_LINK, codeBlanked } from "../services/agent-cards.js";
 import { SUBJECT_CHARS, chatNamed } from "./agent/envelopes.js";
@@ -32,6 +37,15 @@ export const LETTER_CHARS = 20_000;
 export const LETTER_WAIT_MOST = 600;
 /** The most chats each list of a chat's record keeps, and the most letters waiting for its reply: the newest. */
 const KEPT = 100;
+/**
+ * The most letters a thread of a chat on another machine keeps for that machine to take (`outbox`): past them, its
+ * agent's next letter is refused in words until that machine takes some.
+ */
+export const OUTBOX_MOST = 100;
+/** The longest another machine's read of a thread's letters waits for one, in seconds (GET /sessions/:id/letters). */
+export const OUTBOX_WAIT_MOST = 25;
+/** A letter's id, as Filament gives it here and on another machine (`newId`). */
+const LETTER_ID = /^lt_[0-9a-f]{8,32}$/;
 
 /**
  * A chat's record, as its meta keeps it. A letter that waits for a reply (`asks`) names the chat that wrote it; one
@@ -58,6 +72,24 @@ const KEPT = 100;
  * where the reply was taken already.
  * @typedef {{ id: string, seconds: number, reply: Promise<string>, cancel: () => boolean }} ReplyWait
  */
+
+/**
+ * What a thread of a chat on another machine keeps of its letters with that chat (meta `leadMail`; the remote threads
+ * plan's D3): the letters it wrote there, each numbered, until that machine reads past them (`out`, `next` the number of
+ * the next one); the ids of the letters from there it took, so one sent again goes once (`got`); and its letters there
+ * that wait for a reply (`asked`), which a letter from there may answer; and whether its first reply went (`first`).
+ * @typedef {{ n: number, id: string, subject: string, text: string, reply: boolean, at: number, answers?: string, first?: boolean }} OutLetter
+ *   `answers`: the letter from there it answers; `first`: the thread's first reply, owed to that chat (app/threads.js)
+ * @typedef {{ next: number, out: OutLetter[], got: string[], asked: { id: string, subject: string }[], first: boolean }} LeadMail
+ */
+/** @param {any} v @returns {LeadMail} */
+const mailOf = (v) => ({
+  first: v?.first === true,
+  next: Number.isInteger(v?.next) && v.next > 0 ? v.next : 1,
+  out: Array.isArray(v?.out) ? v.out.filter((/** @type {any} */ l) => l && Number.isInteger(l.n) && typeof l.id === "string") : [],
+  got: Array.isArray(v?.got) ? v.got.map(String) : [],
+  asked: Array.isArray(v?.asked) ? v.asked.filter((/** @type {any} */ a) => a && typeof a.id === "string").map((/** @type {any} */ a) => ({ id: a.id, subject: String(a.subject ?? "") })) : [],
+});
 
 /** @param {any} v @returns {LetterRecord} */
 const recordOf = (v) => ({
@@ -146,13 +178,98 @@ export function createLetters(deps) {
   };
 
   /**
+   * The chat on another machine whose agent started this one as its thread (`agentLead`, http/admin/sessions.js), with
+   * the name of the machine whose agents they are (`agentFrom`): kept on another machine's agents' chat alone, so null
+   * for any other, and where its meta cannot be read. Its id is that machine's, never read as a chat of this one's.
+   * @param {string} chainId @returns {{ chat: string, title: string, machine: string } | null}
+   */
+  const leadThere = (chainId) => {
+    try {
+      const m = deps.archive()?.metaOf?.(chainId, ["agentDevice", "agentLead", "agentFrom"]);
+      if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string") return null;
+      return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" && m.agentFrom ? m.agentFrom : "its machine" };
+    } catch {
+      return null;
+    }
+  };
+  /** That chat in a letter's words. @param {{ chat: string, title: string, machine: string }} lead */
+  const leadThereWords = (lead) => `${chatWords(lead.chat, lead.title)} on ${lead.machine}`;
+  /** @param {string} chainId @returns {LeadMail} */
+  const readMail = (chainId) => mailOf(deps.archive()?.metaOf?.(chainId, ["leadMail"])?.leadMail);
+  /** @param {string} chainId @param {(m: LeadMail) => void} fn */
+  const updateMail = (chainId, fn) =>
+    deps.archive()?.updateMeta?.(
+      chainId,
+      (/** @type {any} */ meta) => {
+        const m = mailOf(meta.leadMail);
+        fn(m);
+        meta.leadMail = m;
+      },
+      ["leadMail"],
+    );
+  /** The reads of a thread's outbox that wait for a letter, by the thread's chat: each woken as one lands. @type {Map<string, Set<() => void>>} */
+  const outWaits = new Map();
+  /**
+   * A letter of a thread's into its outbox, numbered, for the machine of the chat whose agent started it to take; one
+   * that asks for a reply waits for it there (`asked`), and the reads that wait are woken. → its number; 0 where the
+   * outbox holds OUTBOX_MOST already, or could not be written; -1 for a first reply that went already (`first`).
+   * @param {string} chainId @param {Omit<OutLetter, "n">} l
+   */
+  const toOutbox = (chainId, l) => {
+    let n = 0;
+    updateMail(chainId, (m) => {
+      if (l.first && m.first) n = -1;
+      if (n || m.out.length >= OUTBOX_MOST) return;
+      n = m.next++;
+      m.out.push({ n, ...l });
+      if (l.reply) m.asked = [...m.asked.filter((a) => a.id !== l.id), { id: l.id, subject: l.subject }].slice(-KEPT);
+      if (l.first) m.first = true;
+    });
+    if (n < 0) return n;
+    if (n) for (const wake of outWaits.get(chainId) || []) wake();
+    return n;
+  };
+  /** Why a letter to the lead there waits for room, in the writer's words. @param {{ chat: string, title: string, machine: string }} lead */
+  const outboxFull = (lead) => `Not sent: ${OUTBOX_MOST} letters to ${leadThereWords(lead)} wait for ${lead.machine} to take them, the most this chat keeps. Wait for it to come back, or tell the developer here.`;
+  /** How a letter to the lead there goes, in the writer's words. @param {{ machine: string }} lead */
+  const goesThere = (lead) => `It goes to ${lead.machine}, which takes it at once while it is connected, or as it comes back.`;
+  /**
+   * The thread's agent writes the chat on another machine whose agent started it: the letter goes to its outbox, which
+   * that machine reads (`outbox`), and it counts as any letter of the chat's does.
+   * @param {string} from @param {{ chat: string, title: string, machine: string }} lead @param {LetterInput} input
+   */
+  const toLeadThere = (from, lead, input) => {
+    const w = lettered(input);
+    if (w.error !== undefined) return { ok: false, text: w.error };
+    const many = alone(from, "Tell the developer what you would write, and wait for their word.");
+    if (many) return { ok: false, text: many };
+    const id = newId();
+    const reply = replyOf(input);
+    if (!toOutbox(from, { id, subject: w.subject, text: w.body, reply, at: now() })) return { ok: false, text: outboxFull(lead) };
+    update(from, (r) => {
+      r.alone += 1;
+    });
+    keep({ id, from, to: lead.chat, subject: w.subject, body: w.body });
+    log("info", `letters: chat ${from} wrote its lead on ${lead.machine} letter ${id}${reply ? ", asking for a reply" : ""} (outbox)`);
+    const waits = reply ? " You asked for a reply: it comes to you as a letter, sealed like an envelope, and may take a while. Carry on meanwhile; with nothing else to do, end your turn — Filament wakes you with it." : "";
+    return { ok: true, text: `Sent: letter ${id} to ${leadThereWords(lead)}. ${goesThere(lead)}${waits}`, sent: { id, to: lead.chat, title: lead.title, subject: w.subject, reply } };
+  };
+
+  /**
    * A letter between a thread and the chat whose agent started it (core/threads.js), kept for both chats' cards
    * (archive.js `keepLetter`): its writer's words, without Filament's line under them, and `kept` told. Bookkeeping: the
    * letter went whatever becomes of it, and a failure is logged.
    * @param {{ id: string, from: string, to: string, subject: string, body: string }} l
    */
   const keepOnLink = (l) => {
-    if (!linked(l.from, l.to)) return;
+    if (linked(l.from, l.to)) keep(l);
+  };
+  /**
+   * A letter kept for the cards of the chats it went between (`keepOnLink`): between a thread and its lead here, or a
+   * thread of a chat on another machine and that chat, whose id is that machine's.
+   * @param {{ id: string, from: string, to: string, subject: string, body: string }} l
+   */
+  const keep = (l) => {
     try {
       const k = deps.archive()?.keepLetter?.({ id: l.id, from: l.from, to: l.to, at: now(), subject: l.subject, text: l.body });
       if (k?.kept) deps.kept?.({ id: l.id, from: l.from, to: l.to });
@@ -327,14 +444,20 @@ export function createLetters(deps) {
     const named = String(input.to ?? "").trim();
     const writer = agent ? agentOf(from, agent) : null;
     if (agent && !writer) return { ok: false, text: `Not sent: ${agent} is no sub-agent of this chat's now.` };
-    if (named.toLowerCase() === "lead")
-      return writer ? toLead(from, writer, input, canWait) : { ok: false, text: 'Not sent: "lead" is the agent that launched a sub-agent, and you are this chat\'s own agent. Write a sub-agent of yours by its id, or another chat by its id.' };
+    // A thread of a chat on another machine: "lead", or that chat's id, is that chat, whose letters go to the outbox.
+    const there = writer ? null : leadThere(from);
+    if (named.toLowerCase() === "lead") {
+      if (writer) return toLead(from, writer, input, canWait);
+      if (there) return toLeadThere(from, there, input);
+      return { ok: false, text: 'Not sent: "lead" is the agent that launched a sub-agent, and you are this chat\'s own agent. Write a sub-agent of yours by its id, or another chat by its id.' };
+    }
     if (writer) return { ok: false, text: `Not sent: as ${agentWords(writer)} you write only to the agent that launched you — to: "lead".` };
     const sa = agentOf(from, named);
     if (sa) return toAgent(from, sa, input);
     if (/^sa_[0-9a-f]+$/i.test(named)) return { ok: false, text: `Not sent: this chat has no sub-agent ${named}.` };
     const to = chatNamed(input.to);
     if (!to) return { ok: false, text: "Not sent: `to` names no chat. Give the chat's id, as its tag [title](chat:<id>) carries it." };
+    if (there && to === there.chat) return toLeadThere(from, there, input);
     if (to === from) return { ok: false, text: "Not sent: that is this chat." };
     const target = chainOf(to);
     if (!target) return { ok: false, text: `Not sent: there is no chat ${to}.` };
@@ -407,6 +530,17 @@ export function createLetters(deps) {
       answered();
       log("info", `letters: chat ${from}'s agent answered letter ${id} from its sub-agent ${sa.id}`);
       return { ok: true, text: `Sent: your reply to letter ${id}, to ${agentWords(sa)}: ${readsWhen(m, "your reply")}.`, sent: { id, to: sa.id, title: sa.description || sa.id, subject, reply: false } };
+    }
+    // A letter from the chat on another machine whose agent started this thread: the reply goes to the outbox, its
+    // writer's words alone — that machine signs it.
+    const there = agent ? null : leadThere(from);
+    if (there && asked.from === there.chat) {
+      const back = newId();
+      if (!toOutbox(from, { id: back, subject, text: body, reply: false, at: now(), answers: id })) return { ok: false, text: outboxFull(there) };
+      answered();
+      keep({ id: back, from, to: there.chat, subject, body });
+      log("info", `letters: chat ${from} answered letter ${id} from its lead on ${there.machine} (outbox)`);
+      return { ok: true, text: `Sent: your reply to letter ${id}, to ${leadThereWords(there)}. ${goesThere(there)}`, sent: { id, to: there.chat, title: there.title, subject, reply: false } };
     }
     const target = chainOf(asked.from);
     if (!target) return { ok: false, text: `Not sent: the chat that wrote letter ${id} is gone.` };
@@ -499,6 +633,125 @@ export function createLetters(deps) {
     send(from, input, { agent = null, waits = false } = {}) {
       const by = agent ? String(agent) : null;
       return input.answer != null && String(input.answer).trim() ? answer(from, input, by) : letter(from, input, by, waits === true);
+    },
+
+    /**
+     * A letter from the chat on another machine whose agent started this thread (POST /sessions/:id/letters, from that
+     * machine's agents): delivered as another chat's letter is, waking the thread where it rests, and signed here — its
+     * id and whose it is, and whether it asks for a reply, which then goes back through the outbox (`answer`). `answers`:
+     * the thread's letter there it replies to, one that asked for a reply. A letter of an id taken already goes no
+     * second time (`again`).
+     * @param {string} chainId
+     * @param {{ id?: unknown, subject?: unknown, text?: unknown, reply?: unknown, answers?: unknown }} l
+     * @returns {{ ok: true, at: "turn" | "sealed" | "queue" | "unstarted" | null, again?: true } | { ok: false, status: number, error: string }}
+     */
+    fromLead(chainId, l) {
+      const lead = leadThere(chainId);
+      if (!lead) return { ok: false, status: 409, error: "this chat is no thread of a chat on another machine: it takes no letter from one" };
+      const id = String(l.id ?? "");
+      if (!LETTER_ID.test(id)) return { ok: false, status: 400, error: "id is the letter's id: lt_ and its hex" };
+      const subject = typeof l.subject === "string" ? l.subject.trim() : "";
+      if (!subject || subject.includes("\n") || subject.length > SUBJECT_CHARS) return { ok: false, status: 400, error: `subject is the letter's subject, on one line, ${SUBJECT_CHARS} characters at most` };
+      const body = typeof l.text === "string" ? l.text.trim() : "";
+      if (!body) return { ok: false, status: 400, error: "text is the letter's words: it has none" };
+      const long = tooLong(body, "the letter");
+      if (long) return { ok: false, status: 400, error: long };
+      if (l.reply != null && typeof l.reply !== "boolean") return { ok: false, status: 400, error: "reply is whether the letter asks for one: true or false" };
+      const mail = readMail(chainId);
+      if (mail.got.includes(id)) return { ok: true, at: null, again: true };
+      const answers = l.answers == null ? null : String(l.answers);
+      const asked = answers ? mail.asked.find((a) => a.id === answers) : null;
+      if (answers && !asked) return { ok: false, status: 409, error: `no letter ${answers} of this thread's waits for a reply` };
+      const reply = l.reply === true && !asked;
+      const footer = asked
+        ? `[Filament: the reply to your letter ${answers} ("${asked.subject}"), from ${leadThereWords(lead)}.]`
+        : reply
+          ? `[Filament: letter ${id}, from ${leadThereWords(lead)}, whose agent started this thread. It asks for a reply: once you have one, send it with Filament's envelope tool — answer: "${id}", text: your reply. Your reply goes back to that chat as a letter.]`
+          : `[Filament: letter ${id}, from ${leadThereWords(lead)}, whose agent started this thread. It asks for no reply.]`;
+      const got = deps.registry()?.letter?.(chainId, { text: `${body}\n\n${footer}`, from: lead.chat, description: lead.title || "a chat", sender: leadThereWords(lead), subject });
+      if (!got?.ok) return { ok: false, status: 503, error: "Filament is stopping: send the letter again once it is back" };
+      if (reply)
+        update(chainId, (r) => {
+          keepAsk(r, id, { from: lead.chat, subject, at: now() });
+        });
+      updateMail(chainId, (m) => {
+        m.got = withNewest(m.got, id);
+        if (asked) m.asked = m.asked.filter((a) => a.id !== answers);
+      });
+      keep({ id, from: lead.chat, to: chainId, subject, body });
+      log("info", `letters: chat ${chainId} took letter ${id} from its lead on ${lead.machine}${asked ? `, the reply to its ${answers}` : reply ? ", asking for a reply" : ""} (${got.at})`);
+      const at = got.at !== "turn" && !(Number(deps.archive()?.newestTurnN?.(chainId)) > 0) ? "unstarted" : /** @type {"turn" | "sealed" | "queue"} */ (got.at);
+      return { ok: true, at };
+    },
+    /**
+     * The person wrote in the chat on another machine whose agent started this thread: the thread's letters count from
+     * none again, as a local thread's do when its starter's person writes (`heard`). False for a chat that is no such
+     * thread. @param {string} chainId
+     */
+    leadHeard(chainId) {
+      if (!leadThere(chainId)) return false;
+      if (read(chainId).alone > 0)
+        update(chainId, (x) => {
+          x.alone = 0;
+        });
+      return true;
+    },
+    /**
+     * The thread's first reply, owed to the chat on another machine whose agent started it (app/threads.js): into the
+     * outbox once, as a letter of the thread's counted as none of its letters. True where it is there, now or before;
+     * false where it is no such thread or the outbox is full. @param {string} chainId @param {{ subject: string, text: string }} l
+     */
+    firstReply(chainId, { subject, text }) {
+      const lead = leadThere(chainId);
+      if (!lead) return false;
+      const id = newId();
+      const cut = subject.slice(0, SUBJECT_CHARS);
+      const n = toOutbox(chainId, { id, subject: cut, text, reply: false, at: now(), first: true });
+      if (n > 0) {
+        keep({ id, from: chainId, to: lead.chat, subject: cut, body: text });
+        log("info", `letters: chat ${chainId}'s first reply went to its lead on ${lead.machine} (outbox)`);
+      }
+      return n !== 0;
+    },
+    /**
+     * A thread's letters to the chat on another machine whose agent started it, past `after`, as that machine reads
+     * them (GET /sessions/:id/letters): `after` is what it took, and those leave the outbox. Null for a chat that is no
+     * such thread. `next`: the number the next letter takes.
+     * @param {string} chainId @param {number} after
+     * @returns {{ letters: OutLetter[], next: number } | null}
+     */
+    outbox(chainId, after) {
+      if (!leadThere(chainId)) return null;
+      const m = readMail(chainId);
+      if (m.out.some((l) => l.n <= after))
+        updateMail(chainId, (x) => {
+          x.out = x.out.filter((l) => l.n > after);
+        });
+      return { letters: m.out.filter((l) => l.n > after), next: m.next };
+    },
+    /**
+     * Wait until a letter past `after` is in the thread's outbox, `ms` pass, or `signal` aborts — what a read of
+     * another machine's waits on, up to OUTBOX_WAIT_MOST seconds.
+     * @param {string} chainId @param {number} after @param {number} ms @param {AbortSignal | null} [signal]
+     * @returns {Promise<void>}
+     */
+    outboxWait(chainId, after, ms, signal = null) {
+      if (readMail(chainId).out.some((l) => l.n > after) || signal?.aborted || ms <= 0) return Promise.resolve();
+      return new Promise((resolve) => {
+        const waits = outWaits.get(chainId) || new Set();
+        outWaits.set(chainId, waits);
+        const done = () => {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", done);
+          waits.delete(done);
+          if (!waits.size) outWaits.delete(chainId);
+          resolve();
+        };
+        const timer = setTimeout(done, Math.min(ms, OUTBOX_WAIT_MOST * 1000));
+        timer.unref?.();
+        signal?.addEventListener("abort", done, { once: true });
+        waits.add(done);
+      });
     },
   };
 }

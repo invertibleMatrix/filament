@@ -178,6 +178,7 @@ GET /api/sessions/*/graph/kept
 GET /api/sessions/*/graph/side-run
 GET /api/sessions/*/held-launches
 GET /api/sessions/*/instructions
+GET /api/sessions/*/letters
 GET /api/sessions/*/live-state
 GET /api/sessions/*/move
 GET /api/sessions/*/requests
@@ -421,6 +422,7 @@ POST /api/sessions/*/graph/side-offer/ignore
 POST /api/sessions/*/graph/side-run
 POST /api/sessions/*/graph/tasks/*/start
 POST /api/sessions/*/held-launches/*
+POST /api/sessions/*/letters
 POST /api/sessions/*/lines/*/fork
 POST /api/sessions/*/move
 POST /api/sessions/*/move/back
