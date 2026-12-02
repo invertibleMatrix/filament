@@ -76,6 +76,7 @@ function archiveOn(starter) {
     threadsOf: (/** @type {string} */ id) => ({ from: links.get(id) ?? null, started: [...links].filter(([, s]) => s === id).map(([t]) => t) }),
     newestTurnN: (/** @type {string} */ id) => turns.get(id) || 0,
     threadStarts: () => [...meta].filter(([, m]) => m.threadStart).map(([id, m]) => ({ id, start: structuredClone(m.threadStart) })),
+    chainsForProject: (/** @type {string} */ project, { limit = 10 } = {}) => [...chains.values()].filter((c) => c.project === project).slice(0, limit),
   };
   return a;
 }
@@ -92,8 +93,10 @@ function archiveOn(starter) {
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
  *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
  *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any> }, mainEffort?: { level: string, asked: boolean },
- *   upstreamOf?: (model: string) => string | null }} [o]
+ *   upstreamOf?: (model: string) => string | null, projects?: boolean }} [o]
  *   `mainEffort`: the starter's effort, as the registry reads it (subagents.js `mainEffort`); `upstreamOf`: who serves a model.
+ *   `projects`: a chat made in a folder makes its project, as Filament's sessions do (each folder's own, `p:<folder>`),
+ *   and a project dropped (`dropProject`) is noted in `dropped`.
  */
 function rig(o = {}) {
   /** @type {any[]} */
@@ -108,7 +111,11 @@ function rig(o = {}) {
   const handed = [];
   /** @type {string[]} */
   const removed = [];
+  /** The projects dropped (`projects`). @type {string[]} */
+  const dropped = [];
   const known = new Set(o.known ?? [here]);
+  /** A folder's project, as the sessions service names it. @param {string} cwd */
+  const projectOf = (cwd) => (o.projects ? `p:${cwd}` : "p");
   const starter = o.starter ?? { id: "s1", kind: "interactive", title: "Worker" };
   const archive = o.archive ?? archiveOn(starter);
   if (starter.device || o.meta) archive.meta.set(starter.id, { ...(starter.device ? { agentDevice: starter.device } : {}), ...(o.meta || {}) });
@@ -127,13 +134,14 @@ function rig(o = {}) {
       create: (args) => {
         made.push(args);
         const id = `t${archive.chains.size}`;
-        archive.chains.set(id, { id, kind: "interactive", title: args.title });
+        archive.chains.set(id, { id, kind: "interactive", title: args.title, project: projectOf(args.cwd) });
         if (args.thread) archive.links.set(id, args.thread);
+        if (o.projects) known.add(args.cwd);
         return { id };
       },
       launchInfo: () => ({ cwd: o.cwd ?? here, model: "sonnet", full: "claude-code/sonnet" }),
       settingsOf: () => ({ effective: o.effective ?? { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }], secondLook: true }, privacy: { bashDeny: ["rm -rf"] }, model: { name: "x" } } }),
-      folderProject: (cwd) => ({ home: cwd, projectId: "p", known: known.has(cwd) }),
+      folderProject: (cwd) => ({ home: cwd, projectId: projectOf(cwd), known: known.has(cwd) }),
       besideFacts: (id) => o.facts?.get(id) ?? { busy: false, last: null },
     },
     archive: () => archive,
@@ -166,6 +174,14 @@ function rig(o = {}) {
       archive.links.delete(id);
     },
     folderOk: (f) => (existsSync(f) ? { ok: true, why: null } : { ok: false, why: f.startsWith(root) ? "missing" : "outside" }),
+    ...(o.projects
+      ? {
+        dropProject: async (/** @type {string} */ id) => {
+          dropped.push(id);
+          for (const f of known) if (projectOf(f) === id) known.delete(f);
+        },
+      }
+      : {}),
     ...(o.modeOf ? { modeOf: o.modeOf } : {}),
     ...(o.places ? { places: o.places } : {}),
     ...(o.remote ? { remote: o.remote } : {}),
@@ -179,7 +195,7 @@ function rig(o = {}) {
     if (!yes) throw new Error("the person declined it");
     return { asked: true };
   };
-  return { threads, letters, archive, made, posted, sent, handed, removed, asked, folder, calls, starts: () => letters.threadsAlone(starter.id) };
+  return { threads, letters, archive, made, posted, sent, handed, removed, dropped, asked, folder, calls, starts: () => letters.threadsAlone(starter.id) };
 }
 /** What a runner's letters were, without how each went. @param {ReturnType<typeof rig>} r */
 const lettersOf = (r) => r.sent.map((x) => ({ from: x.from, input: x.input }));
@@ -501,6 +517,59 @@ describe("the thread tool", () => {
     assert.deepEqual(bad.removed, ["t1"]);
     bad.threads.released("t1");
     assert.deepEqual(bad.sent, [], "and owes no reply");
+  });
+
+  // (fails before: yes — x95d's second read: a thread taken back left behind the folder its start made, and the project
+  // made for it)
+  test("a thread taken back takes back what its start made: the folders it created while empty, and the project no chat is in; what was there before stays", async () => {
+    const refusal = async () => ({ status: 400, body: { error: "no such model" } });
+    // Refused at once: every folder it created goes, deepest first, with the project made for it.
+    const deep = join(root, "made", "deep", "site");
+    const once = rig({ projects: true, turn: refusal });
+    await assert.rejects(once.threads.start("s1", { title: "Made", brief: "x", folder: deep }, { folder: once.folder(true) }), /the thread could not start: no such model/);
+    assert.deepEqual([once.removed, once.dropped], [["t1"], [`p:${deep}`]]);
+    assert.equal(existsSync(join(root, "made")), false, "each folder it created, gone");
+    assert.equal(existsSync(root), true, "the folder it was made in stays");
+    // A folder that was there, no project yet: its project goes, the folder stays.
+    const there = rig({ projects: true, turn: refusal });
+    await assert.rejects(there.threads.start("s1", { title: "There", brief: "x", folder: elsewhere }, { folder: there.folder(true) }), /no such model/);
+    assert.deepEqual(there.dropped, [`p:${elsewhere}`]);
+    assert.equal(existsSync(elsewhere), true);
+    /** A start whose brief is refused once its call answered, as `answer` says when. */
+    const lateRig = () => {
+      /** @type {(r: { status: number, body: any }) => void} */
+      let answer = () => {};
+      const r = rig({ projects: true, turn: () => new Promise((res) => (answer = res)) });
+      return { r, refuse: () => answer({ status: 400, body: { error: "no such model" } }) };
+    };
+    // Refused later, something written in its folder meanwhile: the project goes, the folder and those above it stay.
+    const written = join(root, "written", "site");
+    const late = lateRig();
+    const t = await late.r.threads.start("s1", { title: "Written", brief: "x", folder: written }, { folder: late.r.folder(true) });
+    writeFileSync(join(written, "notes.md"), "mine\n");
+    late.refuse();
+    await until(() => (late.r.dropped.length ? true : null), "its project taken back");
+    assert.deepEqual([late.r.removed, late.r.dropped], [[t.id], [`p:${written}`]]);
+    assert.equal(existsSync(join(written, "notes.md")), true, "what is in it stays, and its folders");
+    // Refused later, another chat in its project meanwhile: the project stays, and the folder it works in.
+    const shared = join(root, "shared", "site");
+    const held = lateRig();
+    const h = await held.r.threads.start("s1", { title: "Shared", brief: "x", folder: shared }, { folder: held.r.folder(true) });
+    held.r.archive.chains.set("c9", { id: "c9", kind: "interactive", title: "Another", project: `p:${shared}` });
+    held.refuse();
+    await until(() => (held.r.removed.includes(h.id) ? true : null), "its chat taken back");
+    await new Promise((res) => setImmediate(res));
+    assert.deepEqual(held.r.dropped, [], "a chat is in its project");
+    assert.equal(existsSync(shared), true, "the folder that chat works in stays");
+    // A stop before its call answered: the restart takes its chat back, and what its start made, read from its start.
+    const cutFolder = join(root, "cut", "site");
+    const cut = rig({ projects: true, hold: true });
+    void cut.threads.start("s1", { title: "Cut", brief: "x", folder: cutFolder }, { folder: cut.folder(true) });
+    await until(() => (cut.archive.meta.get("t1")?.threadStart?.made ? true : null), "its start kept with what it made");
+    const up = rig({ projects: true, archive: cut.archive });
+    assert.deepEqual(up.threads.reconcile(), { back: 1, owes: 0 });
+    await until(() => (existsSync(join(root, "cut")) ? null : true), "what the cut start made, taken back");
+    assert.deepEqual(up.dropped, [`p:${cutFolder}`]);
   });
 
   // (fails before: yes — the trial of 11-11 on a real Filament: the server's post answers at its head, as the turn begins,

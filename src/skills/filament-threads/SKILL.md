@@ -72,7 +72,8 @@ Refused in words before the person is asked, where no answer of theirs would let
 - A model that cannot run now, one named with its coding agent's mode or whose route sets one, a `provider` with no
   `model`, an `effort` the list lacks.
 - A thread whose model fails at once is taken back, its worktree and branch with it. One whose brief is refused after
-  the tool answered is taken back too, and you get a letter saying why.
+  the tool answered is taken back too, and you get a letter saying why. Either takes back what its start made: the
+  project made for its folder, where no other chat is in it, and the folders it created, while empty.
 
 ## A thread on another machine
 

@@ -7827,7 +7827,8 @@ another machine of yours to run it on.
   thread whose model fails at once is taken back — its worktree and branch with it —, as is one a restart caught
   before the tool answered. One your agent was told started gets its brief again after a restart that came before its
   first turn began (its worktree's template still copying in, say); one whose brief is refused after the tool answered
-  is taken back, and your agent gets a letter saying why. The
+  is taken back, and your agent gets a letter saying why. A thread taken back takes back what its start made too: the
+  project made for its folder, where no other chat is in it, and the folders it created, while they are empty. The
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
 - **On another machine.** Where a machine of yours is paired for Filament's agents and lets this one's **Agents** in
   (Remote access), the tool also takes `machine`, and your agent can start the thread there: a chat of its own on that

@@ -3163,6 +3163,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // turn started among them (the owner's design of 11-30, screen 6).
     started: (starterId) => events.publish("turns", { type: "thread-cards", chainIds: [starterId] }),
     remove: (chainId) => memory.deleteSession(chainId),
+    // A project a start made, taken back with a thread that did not start once no chat is in it: as Delete project
+    // takes one, its Space let go.
+    dropProject: async (projectId) => {
+      await memory.deleteProject(projectId);
+      if (spaceStore.drop(projectId)) routines?.arm();
+    },
     folderOk: (folder) => folderVerdict(config.get(), folder),
     modeOf: (model) => agentModeOf(config.get(), model),
     upstreamOf: (model) => upstreamOfModel(config.get(), model),
