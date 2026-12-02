@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { SHELL_STOP_MS } from "../../core/stop-limits.js";
-import { TASKKILL_MS, endWindowsTrees, keepEnding } from "./kill-tree.js";
+import { TASKKILL_MS, endWindowsTrees, keepEnding, killTree } from "./kill-tree.js";
 import { listProcesses, orphansOf } from "../agents/left-running.js";
 
 /**
@@ -644,9 +644,8 @@ const TAG_STOP =
  * 6.7 s to start and a pass 2.7 to 6 s to walk 40 processes, up to 4.5 s of it on one MSYS process that never answers
  * (1 s idle; TAG_STOP passes over one older than the command, and looks last at one a pass was cut on, `stuck`); a
  * pass that said nothing until it found the tag was cut there in three stops of five before it reached the forks,
- * which lived 7 to 17 s into the stop where they otherwise ended within 4 s. A cut ends Git Bash's launcher alone:
- * the bash under it scans on until its next line meets the pipe let go, so it may still kill one more beside the next
- * pass.
+ * which lived 7 to 17 s into the stop where they otherwise ended within 4 s. A cut ends the pass's tree, Git Bash's
+ * launcher with the bash under it (`stopTagged`), beside the next pass.
  */
 const SCAN_QUIET_MS = 5_000;
 /** How long the stop waits, after its kill, to see the shell it spawned end. */
@@ -700,7 +699,8 @@ const sinceFile = (since) => {
  * Run one pass of TAG_STOP for `tag`, cut where it goes quiet for `quietMs`, or at `until`, the passes' end (on
  * performance.now()'s clock, which no change of the system's time moves): what it found (`Scan`). `named` is handed
  * the Windows ids each piece of its output names, as it comes. No process MSYS made before `since` (ms since the epoch)
- * is looked at; those whose MSYS ids are in `last` are looked at after every other.
+ * is looked at; those whose MSYS ids are in `last` are looked at after every other. A cut pass answers at once, its
+ * tree — Git Bash's launcher and the bash under it — ended beside what comes next, kept among the ends under way.
  * @param {string} tag @param {string} gitBash @param {number} until @param {number} [quietMs]
  * @param {(pids: string[]) => void} [named] @param {{ since?: number, last?: string[] }} [o]
  * @returns {Promise<Scan>}
@@ -730,11 +730,13 @@ export const stopTagged = (tag, gitBash, until, quietMs = SCAN_QUIET_MS, named, 
       done({ seen, programs: seen.filter((w) => /^\d+$/.test(w)).map((w) => ({ pid: Number(w) })), sure: closed && lines.includes("end"), ...(on.startsWith(".") ? { stuck: on.slice(1) } : {}) });
     };
     const cutPass = () => {
-      try {
-        scan?.kill();
-      } catch {}
-      // Its output pipe is let go with it: the kill ends Git Bash's launcher alone, and the bash that launcher started,
-      // still scanning, held the pipe — and the process of Filament, or of a test, with it — until it ended (11-11).
+      // Its tree is ended, not the launcher alone, which leaves the bash it started running: one blocked on its question
+      // to an MSYS process that never answers stays as long as that process, a thread of MSYS's waiting there for each.
+      // The end goes on beside the round, kept among the ends under way (kill-tree.js `killTree`, KILL_MS at most): one
+      // begun at the passes' end is over by STOP_MS.
+      if (scan) void killTree(scan);
+      // Its output pipe is let go at once: the bash held it, and the process of Filament, or of a test, with it, while it
+      // scanned on (11-11) — until its end, or, where its end could not run, until its next line met the pipe let go.
       scan?.stdout?.destroy();
       finish(false);
     };

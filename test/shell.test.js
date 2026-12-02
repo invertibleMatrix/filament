@@ -26,6 +26,7 @@ import { gate, argSummary } from "../src/app/agent/tools.js";
 import { permissionShape } from "../src/services/memory/permissions.js";
 import { removeDirs, until } from "./helpers/wait.js";
 import { runningWith } from "./helpers/processes.js";
+import { windowsTable } from "../src/adapters/tools/proc-tree.js";
 
 /** hands.js is untyped JS: its options are real, the inferred signature just does not know them. @type {(name: string, input: any, o: any) => Promise<string>} */
 const runHand = /** @type {any} */ (runHandRaw);
@@ -322,6 +323,7 @@ describe("a Windows stop's rounds (TL-D3)", () => {
     assert.equal(ends.length, 1);
     assert.deepEqual(kills, [["100"]]);
     assert.ok(ends[0] > 0 && ends[0] + TASKKILL_MS + 2 * 2000 <= STOP_MS, "the passes leave the last kill and its waits their time within STOP_MS");
+    assert.ok(ends[0] + KILL_MS <= STOP_MS, "the end of a pass cut at their end is over by STOP_MS too");
   });
 
   // (fails before: yes — the desktop app ended Filament 25 s into its stop, the drain's 20 s and a little: a stop of its
@@ -663,6 +665,65 @@ describe("the Windows stop's passes (stopRounds)", () => {
           p.kill();
         } catch {}
       await until(() => mine.every(gone), "the test's sleeps to be gone", { timeoutMs: 8000 });
+    }
+  });
+
+  // (fails before: yes — a cut killed Git Bash's launcher alone: the bash it started, blocked in its read, lived on,
+  // as one blocked on its question to a wedged MSYS process lives as long as that process)
+  test("a pass cut while its bash is blocked ends its tree: neither Git Bash's launcher nor the bash it started is left once the ends under way are carried out", { skip: !GIT_BASH && "no Git Bash on this machine" }, async () => {
+    const dir = mkdtempSync(join(root, "cut-"));
+    const [fifo, up, go, env] = ["block", "up", "go", "env.sh"].map((n) => join(dir, n).replace(/\\/g, "/"));
+    assert.equal(await bashOut(`mkfifo '${fifo}' && echo made`), "made");
+    // What the pass's bash runs before its line (bash reads the file BASH_ENV names first): it writes its Windows id,
+    // keeps the pass from going quiet while the test finds it in Windows' table, and once told (`go`) reads the FIFO it
+    // holds open, which nobody writes to — a read that never returns, as a question to a wedged MSYS process does not.
+    writeFileSync(env, `exec 3<>'${fifo}'; read -r w < /proc/$$/winpid; echo "$w" > '${up}'; while [ ! -e '${go}' ]; do echo; read -t 0.2 -u 3; done; read -u 3\n`);
+    const was = process.env.BASH_ENV;
+    process.env.BASH_ENV = env;
+    /** @type {Promise<import("../src/adapters/tools/shell.js").Scan>} */
+    let pass;
+    try {
+      // The pass spawns its Git Bash within the call: the variable reaches that bash alone. Its quiet, 10 s, holds
+      // Git Bash's start under load (1.6 to 6.7 s beside 128 CPU-bound processes, 12-02).
+      pass = stopTagged(`FILAMENT_SHELL_${randomBytes(8).toString("hex")}`, SHELL.file, performance.now() + 30_000, 10_000);
+    } finally {
+      if (was === undefined) delete process.env.BASH_ENV;
+      else process.env.BASH_ENV = was;
+    }
+    /** The pass's launcher and its bash, as Windows' table held them. @type {import("../src/adapters/tools/proc-tree.js").Proc[]} */
+    let tree = [];
+    /** Those of `tree` in a read of the table: each the same process, never another given its id since. */
+    const leftOf = async () => {
+      const t = await windowsTable({ waitMs: 30_000 });
+      if (!t.procs) throw new Error(`Windows' process table could not be read (${t.why})`);
+      return t.procs.filter((p) => tree.some((q) => q.pid === p.pid && q.startedAt === p.startedAt)).map((p) => p.pid);
+    };
+    try {
+      const id = Number(
+        await until(() => {
+          try {
+            const said = readFileSync(up, "utf8");
+            return /^\d+\n$/.test(said) && said;
+          } catch {
+            return false;
+          }
+        }, "the pass's bash to say its Windows id", { timeoutMs: 15_000 }),
+      );
+      const t = await windowsTable({ waitMs: 30_000 });
+      const bash = t.procs?.find((p) => p.pid === id);
+      const launcher = t.procs?.find((p) => p.pid === bash?.ppid);
+      assert.ok(bash && launcher, "the bash and its launcher in Windows' table");
+      assert.equal(launcher.ppid, process.pid, "its launcher, the process the pass spawned");
+      tree = [launcher, bash];
+      writeFileSync(go, "");
+      assert.equal((await pass).sure, false, "the pass, cut");
+      await endsCarriedOut(KILL_MS);
+      assert.deepEqual(await leftOf(), [], "neither the launcher nor the bash it started is left");
+    } finally {
+      // What a failure above left: a pass not cut yet is at its end (`until`); the processes as the table held them.
+      await pass;
+      await endsCarriedOut(KILL_MS);
+      if (tree.length && (await leftOf()).length) await endTreesOf(tree.map((p) => ({ pid: p.pid, notAfter: p.startedAt })));
     }
   });
 

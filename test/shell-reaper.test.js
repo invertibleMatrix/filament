@@ -7,15 +7,19 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { POWERSHELL, reapedWords, SHELL } from "../src/adapters/tools/shell.js";
+import { POWERSHELL, reapedWords, SHELL, endTreesOf } from "../src/adapters/tools/shell.js";
+import { KILL_MS } from "../src/adapters/tools/kill-tree.js";
+import { windowsTable } from "../src/adapters/tools/proc-tree.js";
 import { scratchDir } from "./helpers/scratch.js";
 import { until } from "./helpers/wait.js";
 import { processesNow, runningWith } from "./helpers/processes.js";
 
 const SHELL_URL = new URL("../src/adapters/tools/shell.js", import.meta.url).href;
+const REAPER_URL = new URL("../src/adapters/tools/shell-reaper.js", import.meta.url).href;
+const KILL_TREE_URL = new URL("../src/adapters/tools/kill-tree.js", import.meta.url).href;
 
 describe("what the watcher stopped, said at the next start (shell.js reapedWords)", () => {
   // (fails before: yes — nothing said what the watcher stopped, nor whether it could)
@@ -160,6 +164,105 @@ process.exit(0);`;
     assert.equal(existsSync(report), false, existsSync(report) ? readFileSync(report, "utf8") : "");
   });
 
+  // (fails before the cut ended its pass's tree: yes — the watcher's first pass, cut while its bash was blocked, had
+  // Git Bash's launcher alone killed, and that bash ran on past the watcher's exit. Fails with the watcher's wait for
+  // its ends taken out: no, not reliably — the cut's end takes the bash in its first round, about 0.1 s, while the
+  // watcher's own table read and report come after it; "the watcher's exit" below shows the wait itself.)
+  test("a pass of its stop cut while its bash is blocked: once the watcher has exited, neither that pass's launcher nor its bash is left", async () => {
+    const m = String(90 + Math.random()).slice(0, 12);
+    const dir = scratchDir("filament-reaper-cut-");
+    const report = join(dir, "shells-reaped.json");
+    const [fifos, taken, up, go, blocked, bashEnv] = ["fifo", "taken", "up", "go", "blocked", "env.sh"].map((n) => join(dir, n).replace(/\\/g, "/"));
+    for (const d of [fifos, taken, up, go, blocked]) mkdirSync(d);
+    /** The FIFOs, one for each bash that may block: no pass before one blocked, each cut 5 s on at least, reaches 8. */
+    const FIFOS = 8;
+    execFileSync(join(dirname(dirname(SHELL.file)), "usr", "bin", "mkfifo.exe"), Array.from({ length: FIFOS }, (_, i) => `${fifos}/${i}`), { windowsHide: true });
+    // What each pass's bash runs before its line (bash reads the file BASH_ENV names first). Until one blocks, each takes
+    // a FIFO of its own, says itself — a file in `up` named by its Windows id — and keeps its pass from going quiet, until
+    // the test, having found it in Windows' table, tells it to block (a file in `go` by its id) or another has blocked.
+    // Told, it says so (a file in `blocked` by its id) and reads its FIFO, which it holds open and nobody writes to — a
+    // read that never returns, as a question to a wedged MSYS process does not. Each file is made whole, its name its
+    // word; a FIFO is taken by making its file in `taken`, which noclobber makes fail where it is there. A pass cut before
+    // its bash blocked — on Git Bash's slow start under load, before or after it said itself — leaves the block to the
+    // bash of a pass after it; the passes after one blocked go on to their line. No two bashes share a FIFO: one MSYS
+    // reader of a FIFO killed while another holds it leaves the other's reads and close hung (probed 12-02, 5 of 8).
+    writeFileSync(
+      bashEnv,
+      `read -r w < /proc/$$/winpid; blocks() { for b in '${blocked}'/*; do [ -e "$b" ]; return; done; }; if ! blocks; then f=; set -C; for i in ${Array.from({ length: FIFOS }, (_, i) => i).join(" ")}; do { : > '${taken}'/$i; } 2>/dev/null && { f='${fifos}'/$i; break; }; done; set +C; if [ -n "$f" ]; then exec 3<>"$f"; : > '${up}'/"$w"; until [ -e '${go}'/"$w" ] || blocks; do echo; read -t 0.2 -u 3; done; if [ -e '${go}'/"$w" ]; then : > '${blocked}'/"$w"; read -u 3; fi; exec 3<&-; fi; fi\n`,
+    );
+    // A process that starts a command as Filament does, its watcher with it: the watcher takes BASH_ENV, and so each
+    // pass it makes; the command is given the environment without it.
+    const code = `
+const { startCommand, SHELL, watcherReports } = await import(${JSON.stringify(SHELL_URL)});
+watcherReports({ file: ${JSON.stringify(report)} });
+const env = { ...process.env };
+delete env.BASH_ENV;
+startCommand(SHELL, "sleep ${m}", { cwd: ${JSON.stringify(dir)}, env });
+console.log("started");
+setInterval(() => {}, 1000);`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true, env: { ...process.env, BASH_ENV: bashEnv } });
+    /** Rows of Windows' table now. */
+    const rows = async () => {
+      const t = await windowsTable({ waitMs: 30_000 });
+      if (!t.procs) throw new Error(`Windows' process table could not be read (${t.why})`);
+      return t.procs;
+    };
+    /** Each process as the table held it: never another given its id since. @param {{ pid: number, startedAt: number }[]} ps */
+    const leftOf = async (ps) => (await rows()).filter((p) => ps.some((q) => q.pid === p.pid && q.startedAt === p.startedAt)).map((p) => p.pid);
+    /**
+     * Each pass's launcher and bash the test told to block, as Windows' table held them, by the bash's Windows id.
+     * @type {Map<string, import("../src/adapters/tools/proc-tree.js").Proc[]>}
+     */
+    const told = new Map();
+    /** The ids of bashes that said themselves once their pass was cut: none to tell. */
+    const passed = new Set();
+    try {
+      await new Promise((done, fail) => {
+        createInterface({ input: /** @type {any} */ (child.stdout) }).once("line", done);
+        child.once("exit", (c) => fail(new Error(`it ended (${c}) before it started its command`)));
+      });
+      await until(async () => (await running(m)).some((p) => p.pid !== child.pid && p.name.toLowerCase() === "sleep.exe"), "its command's sleep to run", { timeoutMs: 20_000 });
+      const reaper = (await processesNow()).find((p) => p.ppid === child.pid && p.commandLine?.includes("shell-reaper.js"));
+      assert.ok(reaper, "its watcher in Windows' table");
+      child.kill();
+      await ended(child);
+      // Each bash that says itself, found in the table with its launcher, is told to block; one gone, or whose launcher
+      // is gone, was on a pass cut meanwhile. Its pass's room: a pass that keeps from going quiet runs to the passes' end.
+      const block = /** @type {string[]} */ (
+        await until(async () => {
+          const done = readdirSync(blocked);
+          if (done.length) return done;
+          const fresh = readdirSync(up).filter((n) => !told.has(n) && !passed.has(n));
+          if (!fresh.length) return null;
+          const now = await rows();
+          for (const n of fresh) {
+            const bash = now.find((p) => p.pid === Number(n));
+            const launcher = now.find((p) => p.pid === bash?.ppid);
+            if (!bash || !launcher) {
+              passed.add(n);
+              continue;
+            }
+            assert.equal(launcher.ppid, reaper.pid, "its launcher, the process the watcher's pass spawned");
+            told.set(n, [launcher, bash]);
+            writeFileSync(join(go, n), "");
+          }
+          return null;
+        }, "a pass's bash to block", { timeoutMs: 60_000 })
+      );
+      assert.ok(block.every((n) => told.has(n)), "only a bash told blocked");
+      await until(async () => (await leftOf([reaper])).length === 0, "the watcher to exit", { timeoutMs: 90_000 });
+      assert.deepEqual(await leftOf([...told.values()].flat()), [], "neither the launcher nor the bash it started is left");
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      // What a failure above left: the passes' processes as the table held them, and its command's, by its marker.
+      const tree = [...told.values()].flat();
+      if (tree.length && (await leftOf(tree)).length) await endTreesOf(tree.map((p) => ({ pid: p.pid, notAfter: p.startedAt })));
+      const read = Date.now();
+      const rest = (await running(m)).filter((p) => p.pid !== child.pid);
+      if (rest.length) await endTreesOf(rest.map((p) => ({ pid: p.pid, notAfter: read })));
+    }
+  });
+
   // (fails before: yes — its shell's end let it go, and the stop begun after it went unwatched: the sleep ran on)
   test("ended while a stop begun after its command's shell ended is under way: what the shell left is ended", async () => {
     const m = String(90 + Math.random()).slice(0, 12);
@@ -169,5 +272,42 @@ process.exit(0);`;
     await ended(child);
     await until(async () => (await running(m)).length === 0, "what its command left to be ended", { timeoutMs: 60_000 });
     assert.equal((await reportOf(report)).commands, 1);
+  });
+});
+
+describe("the watcher's exit", () => {
+  // (fails before: yes — the watcher exited straight after its reap, the ends it had begun still under way: a pass's
+  // tree's end cut that way left the pass's bash running where the exit came first)
+  test("it exits once the ends it began are carried out, KILL_MS at most", async () => {
+    const dir = scratchDir("filament-reaper-ends-");
+    const done = join(dir, "carried-out");
+    // The watcher's own program, run as its own main, its stdin a pipe whose end it waits for, as Filament starts it;
+    // with ends under way as that stdin ends — one that settles in 3 s, and one that never does.
+    const code = `
+const { keepEnding } = await import(${JSON.stringify(KILL_TREE_URL)});
+const { writeFileSync } = await import("node:fs");
+const { fileURLToPath } = await import("node:url");
+process.argv[1] = fileURLToPath(${JSON.stringify(REAPER_URL)});
+await import(${JSON.stringify(REAPER_URL)});
+keepEnding(new Promise((r) => setTimeout(r, 3000)).then(() => writeFileSync(${JSON.stringify(done)}, "")));
+keepEnding(new Promise(() => {}));
+console.log("watching");`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    try {
+      await new Promise((ready, fail) => {
+        createInterface({ input: /** @type {any} */ (child.stdout) }).once("line", ready);
+        child.once("exit", (c) => fail(new Error(`it ended (${c}) before it watched`)));
+      });
+      const t0 = Date.now();
+      child.stdin?.end();
+      const exited = await Promise.race([ended(child).then(() => true), new Promise((r) => (timer = setTimeout(r, KILL_MS + 20_000, false)))]);
+      assert.ok(exited, "it exited by KILL_MS, with room for a loaded machine");
+      assert.equal(existsSync(done), true, `the end that settled was carried out before it exited (${Date.now() - t0} ms)`);
+    } finally {
+      clearTimeout(timer);
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    }
   });
 });

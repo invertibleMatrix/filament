@@ -10,14 +10,17 @@
 // its id since is never one), with everything under them (left-running.js `orphansOf`). Elsewhere, each command's
 // process group. Filament's own stop
 // ends its commands first, so at its end nothing is listed, and this ends at once. What it stopped it writes where
-// Filament said (`report`), for the next start's log. Node's own modules, shell.js and left-running.js alone: it runs on
-// the app's own program as Node (ELECTRON_RUN_AS_NODE).
+// Filament said (`report`), for the next start's log. It exits once the ends it began are carried out (kill-tree.js
+// `endsCarriedOut`), as Filament's own stop does: a pass cut while its bash was blocked has its tree ended beside the
+// rounds (shell.js `stopTagged`), and Node's job object would not end that bash at the exit. Node's own modules,
+// shell.js, kill-tree.js and left-running.js alone: it runs on the app's own program as Node (ELECTRON_RUN_AS_NODE).
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { listProcesses, orphansOf } from "../agents/left-running.js";
 import { SHELL, endTreesOf, stopRounds, tagRound } from "./shell.js";
+import { KILL_MS, endsCarriedOut } from "./kill-tree.js";
 
 /**
  * A command as Filament listed it: its key, its tag on Windows, its shell's id, when Filament started it and, where its
@@ -118,6 +121,8 @@ function main() {
         if (all.length && report) writeFileSync(report, JSON.stringify({ at: endedAt, commands: all.length, ...r }));
       })
       .catch(() => {})
+      // Each end it began is a tree's end (kill-tree.js `killTree`), begun before its reap was over: KILL_MS holds them.
+      .then(() => endsCarriedOut(KILL_MS))
       .finally(() => process.exit(0));
   });
 }
