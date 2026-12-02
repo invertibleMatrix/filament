@@ -854,9 +854,9 @@ describe("a sub-agent on another machine", () => {
   const briefed = () => up.received.filter((c) => c.kind === "anthropic" && /Where you run: on Workstation/.test(wordsOf(c.body?.messages?.[0])));
   /** Whether the model there was called with `prompt` closing its newest message: the call a launch's own task makes there. @param {string} prompt */
   const calledWith = (prompt) => up.received.some((c) => c.kind === "anthropic" && wordsOf(c.body?.messages?.at(-1)).endsWith(prompt));
-  /** The agent tool's call, as a turn's loop makes it, from this machine's chat. @param {any} input @param {{ cwd?: string, mode?: string }} [o] */
-  const call = async (input, { cwd = hereRepo, mode = "edit" } = {}) => {
-    const door = registry.openTurn({ chainId, runId: `turn-${++n}`, cwd, mode, model: MODEL, thinking: null, fork: null });
+  /** The agent tool's call, as a turn's loop makes it, from this machine's chat, or `chain`. @param {any} input @param {{ cwd?: string, mode?: string, chain?: string }} [o] */
+  const call = async (input, { cwd = hereRepo, mode = "edit", chain = chainId } = {}) => {
+    const door = registry.openTurn({ chainId: chain, runId: `turn-${++n}`, cwd, mode, model: MODEL, thinking: null, fork: null });
     try {
       return await door.subagents.run({ id: `toolu_${n}`, input, emit: () => {}, signal: null });
     } finally {
@@ -1164,6 +1164,53 @@ describe("a sub-agent on another machine", () => {
       rmSync(join(hereRepo, "made-there.md"), { force: true });
       rmSync(join(hereRepo, ".env"), { force: true });
     }
+  });
+
+  // (fails before: yes — t-copy-patch-snap: the patch was read from this folder once the copy had gone, so an edit made
+  // after its snapshot, while the person's yes on its card was awaited, was handed to it as one its copy holds; and a
+  // secret's file its copy holds back went in the patch, its words whole)
+  test("changes: uncommitted, with a copy of its own there: the patch is what its snapshot held — an edit made after it, while the person's yes on its card is awaited, is in neither the copy nor the patch; a file git does not track yet is in both; a secret's file, in neither", async () => {
+    // A project of its own, with its own chat, so its first copy to that machine asks on its card, which nothing presses.
+    const gizmos = join(base, "here", "gizmos");
+    mkdirSync(gizmos, { recursive: true });
+    gitIn(gizmos, "init", "-q", "-b", "main");
+    writeFileSync(join(gizmos, "readme.md"), "gizmos\n");
+    writeFileSync(join(gizmos, "notes.md"), "notes\n");
+    gitIn(gizmos, "add", ".");
+    gitIn(gizmos, "commit", "-q", "-m", "first");
+    // What its snapshot holds: a tracked file's edit and a file git does not track yet; and a secret's file, which stays here.
+    writeFileSync(join(gizmos, "readme.md"), "gizmos\nedited before\n");
+    writeFileSync(join(gizmos, "draft.md"), "a draft\n");
+    writeFileSync(join(gizmos, ".env"), "TOKEN=gizmos\n");
+    const made = await two.here.api("/api/sessions", { method: "POST", body: { cwd: gizmos, model: "m-1" } });
+    assert.equal(made.status, 200, await made.clone().text());
+    const chain = String((await made.json()).id);
+    const asking = () => {
+      for (const row of registry.list(chain)) {
+        const a = registry.get(row.id)?.progress?.asking;
+        if (a?.tool === SEND_COPY) return { id: String(row.id), a };
+      }
+      return null;
+    };
+    const going = call({ machine: "Workstation", description: "Read the patch", prompt: "Look at the patch.", model: MODEL, changes: "uncommitted", run_in_background: false }, { cwd: gizmos, chain });
+    await until(() => !!asking(), "the copy's ask on its card", { timeoutMs: THERE_MS });
+    // Its card asks once its snapshot is taken (adapters/git/send.js `bundleSnapshot`): the folder moves on under it.
+    writeFileSync(join(gizmos, "notes.md"), "notes\nedited after\n");
+    const q = /** @type {{ id: string, a: any }} */ (asking());
+    assert.equal(registry.answer(q.id, chain, "Allow", { allow: true, n: q.a.n }).ok, true);
+    const res = await going;
+    assert.equal(res.ok, true, res.text);
+    const sa = registry.get(q.id);
+    const there = (/** @type {string} */ f) => readFileSync(join(String(sa.remote.cwd), f), "utf8").replace(/\r\n/g, "\n");
+    assert.deepEqual([there("readme.md"), there("notes.md"), there("draft.md"), existsSync(join(String(sa.remote.cwd), ".env"))], ["gizmos\nedited before\n", "notes\n", "a draft\n", false], "the copy: the folder as its snapshot read it, less its secret");
+    const first = wordsOf(briefed().find((c) => wordsOf(c.body?.messages?.[0]).endsWith("Look at the patch."))?.body?.messages?.[0]);
+    assert.doesNotMatch(first, /edited after/, "an edit made after the snapshot");
+    assert.doesNotMatch(first, /TOKEN=gizmos/, "a secret's file, held back");
+    assert.match(first, /<changes source="uncommitted" files="2">/);
+    assert.match(first, /\+\+\+ b\/readme\.md[\s\S]*\+edited before/);
+    assert.match(first, /\+\+\+ b\/draft\.md[\s\S]*\+a draft/);
+    assert.match(first, /The patch below shows the changes your task names: this copy holds them already\./);
+    assert.ok(/** @type {any} */ (two.there.app).remoteCopies.release(sa.remote.copy.id), "its copy let go, for the launches after (MAX_COPIES)");
   });
 
   // (fails before: yes — no machine was listed, and list_models answered this machine's models whatever machine named)

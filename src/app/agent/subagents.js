@@ -73,7 +73,7 @@ import { byCardProblem, byTeamProblem, poolName, poolNote, poolOf, poolProblem, 
 import { slotFree, slotOf, slotWords, slotsOf } from "../../core/slots.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
-import { changeSource } from "../sessions/changes-view.js";
+import { changeSource, snapshotChangesView } from "../sessions/changes-view.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
@@ -4887,10 +4887,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   /**
    * What a sub-agent's first message opens with: the session's conversation under the chosen view, then memory's brief
    * for its task and the hands it may use (HarnessV3-Memory M7-1), marked as background, so the task below stays the
-   * instruction.
+   * instruction. `read`: the change its launch hands it, read already — a copy's on another machine, from the snapshot
+   * that went (`snapshotChangesView`) —, which the session's view does not read again.
    * @param {Subagent} sa @param {string} prompt
+   * @param {{ view?: string, changes?: string | null, read?: import("../sessions/changes-view.js").ChangesView | null }} [o]
    */
-  const openingOf = async (sa, prompt, { view = sa.view, changes = sa.changes } = {}) => {
+  const openingOf = async (sa, prompt, { view = sa.view, changes = sa.changes, read = null } = {}) => {
     /** @type {Opening[]} */
     const parts = [];
     const strategy = SUBAGENT_VIEWS[/** @type {keyof typeof SUBAGENT_VIEWS} */ (view)] || null;
@@ -4902,7 +4904,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       try {
         const after = sa.since === "message" && strategy ? Number(ctx.sinceMessage?.(sa.chainId)) || 0 : 0;
         const w = windowed && ctx.windowView ? await ctx.windowView(sa.chainId, { messages: liveMessages(sa.chainId, sa.run?.parent || null), model: sa.model }) : null;
-        const v = windowed && !changes ? null : await ctx.view(sa.chainId, strategy, { running: forked ? sa.fork?.from === "turn" : !windowed && sa.running, changes, ...(after ? { after } : {}) });
+        const v = windowed && !changes ? null : await ctx.view(sa.chainId, strategy, { running: forked ? sa.fork?.from === "turn" : !windowed && sa.running, changes: read ? null : changes, ...(after ? { after } : {}) });
+        const handedView = read ?? v?.changes;
         if (w?.text) parts.push({ kind: "view", count: w.turns, text: windowBlock(w) });
         if (strategy && v?.text) {
           const text = v.text.length > VIEW_CHARS ? `…[Filament: the older part of the conversation is left out]\n${v.text.slice(-VIEW_CHARS)}` : v.text;
@@ -4913,10 +4916,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         // the turn in flight, is told it waits.
         const waits = w ? w.waiting : v?.waiting;
         if (waits && (strategy || windowed || sa.running) && !forked) parts.push({ kind: "waiting", count: 1, text: waitingBlock(waits) });
-        if (v?.changes?.refused) throw new NoSuchRange(String(v.changes.note));
-        if (v?.changes) parts.push({ kind: "changes", count: v.changes.files, text: changesBlock(v.changes) });
+        if (handedView?.refused) throw new NoSuchRange(String(handedView.note));
+        if (handedView) parts.push({ kind: "changes", count: handedView.files, text: changesBlock(handedView) });
         const ex = sa.exchanges.at(-1);
-        if (ex?.handed && changes) Object.assign(ex.handed, { files: v?.changes?.files ?? 0 }, v?.changes?.note ? { note: String(v.changes.note) } : {});
+        if (ex?.handed && changes) Object.assign(ex.handed, { files: handedView?.files ?? 0 }, handedView?.note ? { note: String(handedView.note) } : {});
         // What it has now seen of its session: a later message to it carries only what came after (BW-7). One shown
         // nothing of the session's turns keeps no mark, and is told nothing later.
         if (w) sa.seen = { turn: w.turn, run: w.mark.run, event: w.mark.event, waiting: w.waiting?.at ?? null };
@@ -7183,8 +7186,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           sa.work = { repo: placed.copy.repo, base: placed.copy.commit, head: null, wt: null, dest: null, files: [], applied: [], error: null, there: true };
         changed(sa);
       }
-      // The patch its launch asks for, read here as a local sub-agent's is: this chat's view of it (`openingOf`).
-      sa.opening = handed.source ? await openingOf(sa, prompt) : [];
+      // The patch its launch asks for, read here as a local sub-agent's is: this chat's view of it (`openingOf`). What is
+      // uncommitted, in a copy of its own, is what its snapshot held (`snapshotChangesView`): what the folder became
+      // after — while the person's yes on its card was awaited, or its parts went — is in no copy, and in no patch.
+      const copied = placed.copy && handed.source === "uncommitted" ? placed.copy : null;
+      const read = copied ? await snapshotChangesView({ repo: copied.repo, head: copied.head, commit: copied.commit }) : null;
+      sa.opening = handed.source ? await openingOf(sa, prompt, { read }) : [];
       const where = remote.whereWords(placed, { changes: sa.opening.some((b) => b.kind === "changes" && b.count > 0), back: !!sa.work?.there });
       unplaced.delete(sa.id);
       return [{ role: "user", content: [{ type: "text", text: where }, ...sa.opening.map((b) => ({ type: "text", text: b.text })), { type: "text", text: prompt }] }];

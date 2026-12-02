@@ -290,11 +290,12 @@ async function leaveOut({ pre, cwd, env, at, keepSent = false, signal = null }) 
  * the person's yes. `ask`: that yes, asked before the bundle is built — its bytes what git keeps of the objects that go,
  * near the bundle's — so a no or a question answered later builds none; a git that cannot measure them (before 2.31)
  * asks once it is built. What it throws ends the send. `repo`: the top folder of `folder`'s repository, where the
- * caller found it a moment before (`repoOf`), so it is not asked of git again.
+ * caller found it a moment before (`repoOf`), so it is not asked of git again. `head`: the commit HEAD was at as the
+ * snapshot was taken, the one its tree was read against; null before the first commit.
  * @param {string} folder
  * @param {{ machine: string, project: string, haves?: readonly string[], signal?: AbortSignal | null,
  *   ask?: ((o: { files: number, bytes: number, untracked: string[], left: { path: string, why: string }[] }) => Promise<unknown>) | null, repo?: string | null }} o
- * @returns {Promise<{ ok: true, repo: string, sub: string, commit: string, basis: string | null, files: number, left: { path: string, why: string }[], untracked: string[], unchanged: boolean, dir: string | null, file: string | null, bytes: number, sha256: string }
+ * @returns {Promise<{ ok: true, repo: string, sub: string, commit: string, basis: string | null, head: string | null, files: number, left: { path: string, why: string }[], untracked: string[], unchanged: boolean, dir: string | null, file: string | null, bytes: number, sha256: string }
  *   | { ok: false, error: string }>}
  */
 export async function bundleSnapshot(folder, { machine, project, haves = [], signal = null, ask = null, repo: given = null }) {
@@ -355,7 +356,7 @@ export async function bundleSnapshot(folder, { machine, project, haves = [], sig
       } catch {}
     }
     sub ??= "";
-    const base = { ok: /** @type {const} */ (true), repo, sub, commit, basis, files: shaped.files, left, untracked: shaped.fresh };
+    const base = { ok: /** @type {const} */ (true), repo, sub, commit, basis, head: snap.parent ?? null, files: shaped.files, left, untracked: shaped.fresh };
     const asked = { files: base.files, untracked: base.untracked, left: base.left };
     // Asked before the bundle, measured from this commit; the ref every send of the project to that machine shares moves
     // after the yes, just before the bundle reads it: another send while the person answers is never bundled on this yes.

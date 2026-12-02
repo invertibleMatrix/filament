@@ -7,7 +7,7 @@
 // (ui/harness/panes/changes.js). The fourth is a range,
 // `since:<ref>`: everything from a commit, tag or branch to the folder as it stands. Read only: nothing is staged,
 // written or fetched.
-import { changesSince, isRev, ownChangesOf } from "../../adapters/git/changes.js";
+import { MAX_PATCH_LINES, changesSince, diffFiles, isRev, ownChangesOf, withPatches } from "../../adapters/git/changes.js";
 import { diffsOf, statusOf } from "../../adapters/git/inspect.js";
 import { placeOf } from "../../adapters/git/snapshot.js";
 
@@ -151,4 +151,24 @@ export async function changesView({ source, folder, turn, rounds, alone = null }
   for (const f of loose.slice(FILES_READ)) patches.push({ path: f.path, patch: "" });
   const out = fitted(patches);
   return { source: src, text: out.text, files: loose.length, shown: out.shown, turn: null, note: null };
+}
+
+/**
+ * Everything uncommitted in the session's folder as a snapshot of it holds it: the files that differ from `head`, the
+ * commit HEAD was at as the snapshot was taken (null: none yet), to `commit`, the snapshot's — a copy sent to another
+ * machine (adapters/git/send.js `bundleSnapshot`), what stays here left out of it, the files git did not track yet in it
+ * as additions. The folder is not read: what changed in it since is in no copy, and in no patch of one.
+ * @param {{ repo: string, head: string | null, commit: string }} o
+ * @returns {Promise<ChangesView>}
+ */
+export async function snapshotChangesView({ repo, head, commit }) {
+  /** @param {string} note @returns {ChangesView} */
+  const none = (note) => ({ source: "uncommitted", text: "", files: 0, shown: 0, turn: null, note });
+  const d = await diffFiles(repo, head, commit);
+  if (!d.ok) return none(String(d.error || "git could not read the copy's change"));
+  if (!d.files.length) return none("nothing is uncommitted in the session's folder");
+  const read = await withPatches(repo, head, commit, d.files.slice(0, FILES_READ), MAX_PATCH_LINES);
+  const patches = [...read.map(patchOf), ...d.files.slice(FILES_READ).map((f) => ({ path: f.path, patch: "" }))];
+  const out = fitted(patches);
+  return { source: "uncommitted", text: out.text, files: d.files.length, shown: out.shown, turn: null, note: null };
 }
