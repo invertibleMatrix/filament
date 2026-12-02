@@ -1300,25 +1300,16 @@ describe("through the app", () => {
   let logs;
   /** @type {(call: any) => any} */
   let brain = () => undefined;
-  /** The key this file's Filament calls its upstream with: a call without it is no call of this Filament's. */
-  const UP_KEY = "s-artifacts";
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-artifacts-app-"));
     logs = mkdtempSync(join(tmpdir(), "filament-artifacts-logs-"));
-    up = await fakeUpstream(async (call) => {
-      // Only this Filament asking a model reaches the brain, each test's count of rounds with it. Under a parallel run
-      // another file's Filament, stopped, still sends to its own port, which Windows may since have handed this upstream
-      // (as agent-loop.test.js found): such a send was a round of the test running.
-      if (call.path.split("?")[0] !== "/v1/messages" || call.headers["x-api-key"] !== UP_KEY)
-        return { status: 404, json: { type: "error", error: { type: "not_found_error", message: "not a call of this test's Filament" } } };
-      return brain(call);
-    });
+    up = await fakeUpstream(async (call) => brain(call));
     shim = await startApp({
       memory: true,
       keep: true,
       configure: (cfg, { dataDir }) => {
         const cli = { id: "cli", name: "cli", type: "acp", enabled: true, acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(logs, "calls.jsonl"), FAKE_ACP_LOG: join(logs, "prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_MCP_CAPS: "http" }, cwdDefault: dataDir, permissions: "allow-all", clientBridge: "full" } };
-        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: UP_KEY, enabled: true }, cli];
+        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }, cli];
         cfg.routes = [
           { match: "brain-*", upstream: "m", upstreamModel: "{model}", enabled: true },
           { match: "coder-*", upstream: "cli", upstreamModel: "{model}", enabled: true },
@@ -1464,9 +1455,10 @@ describe("through the app", () => {
     round = 0;
     brain = (call) => (++round === 1 ? reply([toolUse("p2", "artifact", { action: "publish", id: name, html: "<p>v2</p>" })], "tool_use") : reply([{ type: "text", text: "Changed." }]));
     // A call another file's Filament sends to its old port, which Windows has since handed this upstream in a parallel
-    // run, is no round of this chat's. (fails before: yes — it took the brain's first round: the turn said "Changed."
-    // without publishing, and the page served v1)
-    await (await fetch(`${up.url}/v1/messages?beta=true`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": "s" }, body: JSON.stringify({ model: "brain-model", max_tokens: 100, messages: [{ role: "user", content: "another chat's wake" }] }) })).text();
+    // run, is no round of this chat's: the upstream answers only under its own address (helpers/app.js `fakeUpstream`).
+    // (fails before: yes — it took the brain's first round: the turn said "Changed." without publishing, and the page
+    // served v1)
+    await (await fetch(`http://127.0.0.1:${up.port}/v1/messages?beta=true`, { method: "POST", headers: { "content-type": "application/json", "x-api-key": "s" }, body: JSON.stringify({ model: "brain-model", max_tokens: 100, messages: [{ role: "user", content: "another chat's wake" }] }) })).text();
     assert.equal((await turn(id, "change it")).text, "Changed.");
     assert.equal((await raw("/", { host: at(name) })).body, servedPage("<p>v2</p>", "Spend"));
     assert.equal((await raw("/app.js", { host: at(name) })).status, 404, "v2 has no app.js");

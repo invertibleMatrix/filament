@@ -5,6 +5,7 @@
 // The app runs in the test's process: what a coding agent's terminal set there is taken out first (`clean-env.js`).
 import "./clean-env.js";
 import http from "node:http";
+import { randomBytes } from "node:crypto";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,10 +40,10 @@ export function copyFakeAcp(dir) {
 }
 
 /**
- * @typedef {object} UpstreamCall  What the fake upstream received: one entry per HTTP request.
+ * @typedef {object} UpstreamCall  What the fake upstream received: one entry per HTTP request under its address.
  * @property {number} n           1-based call number since the last reset()
  * @property {string} method
- * @property {string} path
+ * @property {string} path        under the upstream's address, its base path left out (`/v1/messages?beta=true`)
  * @property {Record<string, string>} headers
  * @property {any} body           parsed JSON, or the raw text when it is not JSON
  * @property {"anthropic"|"openai"|"responses"|"count"|"embeddings"|"models"|"other"} kind  inferred from the path
@@ -76,18 +77,27 @@ const kindOf = (path) =>
 
 /**
  * A fake provider. `script(call)` returns an UpstreamReply, or nothing for the default answer in the call's format.
+ * It answers under a base path of its own (`url`, a config's `baseUrl`): test files run side by side, and another
+ * file's Filament, its upstream closed, still sends to that upstream's port (a wake, memory's work, a retry), which the
+ * system may since have handed this one. Such a call is refused (`strayReply`): it never reaches the script, `received`
+ * or the count of calls.
  * @param {(call: UpstreamCall) => UpstreamReply | undefined | Promise<UpstreamReply | undefined>} [script]
  */
 export async function fakeUpstream(script = () => undefined) {
   /** @type {UpstreamCall[]} */
   const received = [];
   let n = 0;
+  const base = `/u-${randomBytes(6).toString("hex")}`;
   const server = http.createServer((req, res) => {
+    const asked = req.url || "/";
+    const rest = asked.startsWith(base) && /^(?:[/?]|$)/.test(asked.slice(base.length)) ? asked.slice(base.length) : null;
     let raw = "";
     // One decoder for the whole body: a character whose bytes two chunks split is read whole.
     req.setEncoding("utf8");
     req.on("data", (d) => (raw += d));
     req.on("end", async () => {
+      if (rest === null) return writeReply(res, strayReply(req.method || "GET", asked));
+      const path = rest.startsWith("/") ? rest : `/${rest}`;
       let body = raw;
       try {
         body = raw ? JSON.parse(raw) : null;
@@ -95,10 +105,10 @@ export async function fakeUpstream(script = () => undefined) {
       const call = {
         n: ++n,
         method: req.method || "GET",
-        path: req.url || "/",
+        path,
         headers: /** @type {Record<string, string>} */ (req.headers),
         body,
-        kind: kindOf((req.url || "").split("?")[0]),
+        kind: kindOf(path.split("?")[0]),
       };
       received.push(call);
       let reply;
@@ -118,7 +128,8 @@ export async function fakeUpstream(script = () => undefined) {
   await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
   const port = /** @type {import("node:net").AddressInfo} */ (server.address()).port;
   return {
-    url: `http://127.0.0.1:${port}`,
+    url: `http://127.0.0.1:${port}${base}`,
+    /** The port alone reaches no script: a call outside `url` is refused. */
     port,
     received,
     reset() {
@@ -128,6 +139,15 @@ export async function fakeUpstream(script = () => undefined) {
     close: () => new Promise((r) => server.close(() => r(undefined))),
   };
 }
+
+/**
+ * The answer to a call outside a fake upstream's address: a 404 an Anthropic and an OpenAI client both read as an error.
+ * @param {string} method @param {string} asked  the path as sent
+ */
+const strayReply = (method, asked) => ({
+  status: 404,
+  json: { type: "error", error: { type: "not_found_error", message: `fake upstream: ${method} ${asked} is not under this upstream's address` } },
+});
 
 function writeReply(res, reply) {
   const status = reply.status || 200;
