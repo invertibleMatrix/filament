@@ -47,6 +47,7 @@ its server tells you as it connects; `filament` stands for that line here.
 | Ask | Command | Changes nothing? |
 | --- | --- | --- |
 | The agents, each account and who it is signed in as | `filament agents [list]` (`--json`) | yes |
+| Each account's plan: its fullest window, spent until when, signed out; how many can run a turn now | `filament agents limits` (`--json`) | yes |
 | Look again for the ones installed | `filament agents detect` | no |
 | Install one, in Filament's terminal | `filament agents install <id>` (`claude-code`, `codex`, `cursor`, `antigravity-acp`…) | no |
 | Let Filament run it, or stop that | `filament agents connect <id>`, `agents off <id>` | no |
@@ -54,7 +55,7 @@ its server tells you as it connects; `filament` stands for that line here.
 | An account added beside its Default, renamed, turned off or on, removed | `filament agents account add <id> <name>`, `agents account rename\|on\|off\|remove <id> --account <name>` | no |
 | Every agent checked, one real word each (costs a little) | `filament doctor --turn`, or `--agent <id>` for one | yes |
 
-Your shell runs `filament agents` and `agents list` without asking, with `--json` or `--help` alone; every other
+Your shell runs `filament agents`, `agents list` and `agents limits` without asking, with `--json` or `--help` alone; every other
 command here asks the person first. `--account <name>` picks one of an agent's accounts for `sign-in`, `check` and
 `sign-out`; `check` alone reads each that is on. `account remove` asks (`--yes` asks nothing); the Default keeps its
 name and stays: `agents off <id>` turns it off.
@@ -95,6 +96,7 @@ name and stays: `agents off <id>` turns it off.
   — and the chats spending it, each marked lead, thread or agent. One read over ten minutes ago is checked as the
   page opens; **Check all** and a card's ↻ are the person's press. Settings › Coding agents' account meters link there.
   Its row in the left bar draws a bar per account and how many can run now (*3/4*): red only when none can.
+  `filament agents limits` says the same in words: pick an account that can run before a long job.
 
 ## Filament's tools in each agent
 

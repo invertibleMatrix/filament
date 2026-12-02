@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
-import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
+import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, limitsOf, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
@@ -387,10 +387,12 @@ export const COMMANDS = [
   },
   {
     name: "agents",
-    usage: "agents [list | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove <id>]",
+    usage: "agents [list | limits | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove <id>]",
     summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
       "filament agents               the coding agents on this computer, and who each is signed in as",
+      "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
+      "                              out; and how many can run a turn now (Library › Accounts & limits)",
       "filament agents detect        look again for the ones installed",
       "filament agents install <id>  install one (claude-code, codex, cursor, antigravity-acp…), in Filament's terminal",
       "filament agents connect <id>  let Filament run it; off <id> stops that",
@@ -431,6 +433,15 @@ export const COMMANDS = [
         for (const x of here.filter((y) => y.state === "connected" && y.accounts.length > 1))
           r.out(`\n${x.name}'s accounts — --account <name> picks one for sign-in, check and sign-out:\n${table(x.accounts.map((a) => [`  ${a.label}`, a.off ? "off — Filament does not use it" : a.signedIn || "not signed in"]))}`);
         if (missing.length) r.out(`\nNot installed here: ${missing.join(", ")} — filament agents install <id>.`);
+        return;
+      }
+      if (sub === "limits") {
+        const l = limitsOf((await client.get("/agent-accounts")).agents || []);
+        if (json(r, l)) return;
+        if (!l.accounts.length) return void r.out("No coding agent account is on: filament agents lists the agents, and agents connect <id> lets Filament run one.");
+        const now = { ready: "can run", near: "can run, near its limit", spent: "spent", out: "signed out", unknown: "" };
+        r.out(table([["ACCOUNT", "NOW", "PLAN"], ...l.accounts.map((x) => [x.name, now[x.state], x.words])]));
+        if (l.on) r.out(`\n${l.ready} of ${l.on} account${l.on === 1 ? "" : "s"} can run a turn now.`);
         return;
       }
       if (sub === "detect") {
