@@ -2362,6 +2362,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   );
   // A chat deleted lets go of the copy it was bound to: the person's (Run on) is no one's own then.
   remoteCopies.setChatThere((chat) => memory.archive?.hasChain?.(chat) !== false);
+  // A thread of a chat on another machine holds the copy it works in while it stands: not archived, the agents' device
+  // that started it not revoked (http/admin/sessions.js `agentLead`).
+  remoteCopies.setThreadStands((chat) => {
+    const m = memory.archive?.metaOf?.(chat, ["agentDevice", "agentLead", "archived"]);
+    if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string" || m.archived) return false;
+    const d = devices.get(m.agentDevice);
+    return !!d && d.revokedAt == null;
+  });
   // The threads a chat waits on (the owner's design of 11-30, screen 6), said on the `turns` topic as a turn of it or of
   // one of its threads takes or lets go of its chat: for the chat whose agent started it, and for it where its own agent
   // started any. The line after its last turn follows them.

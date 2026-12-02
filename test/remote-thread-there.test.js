@@ -466,6 +466,33 @@ describe("a thread from another machine, on the machine it runs on", () => {
     await refused(await there.api(`${S(id)}/letters?after=0`), 403, /go to that chat's machine's agents, and nobody else$/);
     await refused(await two.ask(`${S(id)}/letters`, { method: "POST", headers: JSON_TYPE, body: JSON.stringify(letter) }), 403, /and nobody else$/);
   });
+
+  // (fails before: yes — a thread's copy was any copy: taken by a newer launch, let go for room or idle, its thread with it)
+  // Last: it revokes their device.
+  test("the copy a thread works in is held while it stands; archived, or their device revoked, it is a copy as any other", async () => {
+    const copies = /** @type {any} */ (there.app).remoteCopies;
+    /** A copy of theirs bound to `chat`, idle past its while. @param {string} chat */
+    const copyFor = (chat) => {
+      const c = copies.take(deviceId, `widgets-${chat}`, { leaseMs: 0 });
+      assert.ok(c.ok, c.why);
+      assert.equal(copies.bind(c.copy.id, chat), true);
+      return c.copy;
+    };
+    const archived = await start({ lead: { ...LEAD, notify: false } });
+    const revoked = await start({ lead: { ...LEAD, notify: false } });
+    const plain = await start();
+    const [a, r, p] = [copyFor(archived), copyFor(revoked), copyFor(plain)];
+    /** The idle copy a newer launch of its project would take. @param {any} c */
+    const idle = (c) => copies.idle(deviceId, c.project)?.id ?? null;
+    assert.deepEqual([idle(a), idle(r), idle(p)], [null, null, p.id], "the threads' held; a chat of theirs that is no thread holds nothing");
+    const done = await there.api(`${S(archived)}/archive`, { method: "POST", body: {} });
+    assert.equal(done.status, 200, await done.clone().text());
+    assert.equal(idle(a), a.id, "archived: a copy as any other");
+    assert.equal(idle(r), null);
+    const gone = await there.api(`/api/remote/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" });
+    assert.ok(gone.status < 300, await gone.clone().text());
+    assert.equal(idle(r), r.id, "their device revoked: a copy as any other");
+  });
 });
 
 // (fails before: yes — nothing kept the debt, so a restart lost it)
