@@ -482,8 +482,13 @@ describe("a sub-agent's own plan (HarnessV3-ACP AC3-4)", () => {
       doc = stubDocument();
     });
     after(() => doc.restore());
-    /** The sub-agent's card as the page draws the run's events. @param {any[]} events */
-    const card = (events) => roundRows(alignEvents(events).byRound.get(1))[0];
+    /** The sub-agent's card as the page draws the run's events, opened: its body is drawn as it opens. @param {any[]} events */
+    const card = (events) => {
+      const row = /** @type {any} */ (roundRows(alignEvents(events).byRound.get(1))[0]);
+      row.open = true;
+      row.dispatch("toggle");
+      return row;
+    };
 
     test("its card says how far it is while it runs, and opened, its plan under the prompt", () => {
       const t = launched();

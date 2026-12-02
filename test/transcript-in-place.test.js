@@ -125,12 +125,12 @@ test("a helper's card drawn again at each of its calls is the card that stood, i
     ];
     const [first] = rows(evs, { drawn, live: true });
     const row = first.querySelector("details");
-    const open = first.querySelector(".subagent-open");
-    // Closed, it builds no rows of its calls (render.js `placeCalls`); opened by the person, it does.
-    assert.equal(first.querySelector(".tool-children")?.children.length, 0, "closed, no rows of its calls");
+    // Closed, it builds no body, nor rows of its calls (render.js `placeBody`, `placeCalls`); opened by the person, it does.
+    assert.equal(first.querySelector(".tool-children"), null, "closed, no list of its calls");
     row.querySelector("summary").dispatch("click");
     row.open = true;
     row.dispatch("toggle");
+    const open = first.querySelector(".subagent-open");
     const r1 = first.querySelector(".tool-children")?.children[0];
     assert.ok(row && open && r1, "the card, its Open conversation, its first call's row");
     // Its next call, running: a row of its own beside the first.

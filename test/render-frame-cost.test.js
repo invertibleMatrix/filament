@@ -76,6 +76,11 @@ test("a sub-agent's card is kept while nothing it shows moved, and drawn again w
     /** The card's row: the helper's card stands with the lines of what it drew under it. @param {any[]} rows */
     const cardRow = (rows) => card(rows).children[0];
     const first = rowsOf();
+    // Opened by the person: its body is drawn as it opens, and at each drawing of it after (render.js `placeBody`).
+    const fold = cardRow(first);
+    fold.querySelector("summary").dispatch("click");
+    fold.open = true;
+    fold.dispatch("toggle");
     mark(cardRow(first));
     // Another event of the turn, none of the sub-agent's: its card stays as it was drawn.
     const second = rowsOf([{ type: "tool-end", round: 1, id: "r1", name: "read", ok: true, ms: 1, preview: "y" }]);

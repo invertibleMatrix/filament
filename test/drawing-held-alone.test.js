@@ -47,6 +47,11 @@ test("a sub-agent's card drawn again keeps nothing of the card it built to draw 
   /** @param {any[]} evs */
   const draw = (evs) => roundRows(alignEvents(evs).byRound.get(1), { drawn, live: true });
   const [card] = draw(EVENTS);
+  // Opened by the person: its body is drawn as it opens (render.js `placeBody`), and drawn again into the one that stands.
+  const fold = /** @type {any} */ (card.children[0]);
+  fold.querySelector("summary").dispatch("click");
+  fold.open = true;
+  fold.dispatch("toggle");
   assert.ok(card.querySelector(".subagent-open"), "the card has its Open conversation press");
   /** @type {WeakRef<object>[]} */
   const made = [];

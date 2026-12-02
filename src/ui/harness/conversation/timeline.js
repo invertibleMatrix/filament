@@ -2504,8 +2504,8 @@ export function createTimeline(host, cb) {
       ]).then(([n, m, k]) => n + m + k);
     },
 
-    /** Find's words in a closed sub-agent card's calls, or a closed file card's rows: that card's rows drawn, which it
-     *  draws only while open (render.js `revealCalls`, `revealFiles`). @param {string} needle  lower case */
+    /** Find's words in a closed sub-agent card's body or calls, or a closed file card's rows: what that card draws only
+     *  while open, drawn (render.js `revealCalls`, `revealFiles`). @param {string} needle  lower case */
     revealWork(needle) {
       revealCalls(inner, needle);
       revealFiles(inner, needle);

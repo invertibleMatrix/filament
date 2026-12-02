@@ -42,15 +42,22 @@ test("the start event's attachments reach its sub: the launch's card says them b
   const s = subOf({ ...START, attached: ATTACHED });
   assert.deepEqual(s.attached, { files: ["notes.md", "src/a.js"], pictures: ["picture 1"] });
   assert.equal(subOf(START).attached, undefined);
-  const row = /** @type {any} */ (roundRows(alignEvents([{ type: "round-start", round: 0 }, { type: "tool-start", round: 0, id: "a1", name: "agent", args: "Look at both" }, { ...START, attached: ATTACHED }]).byRound.get(0), { runId: "run-1" })[0]);
-  row.querySelector(".tool-head")?.dispatch?.("click");
+  /** A card opened: its body is drawn as it opens (render.js `placeBody`). @param {any} card */
+  const opened = (card) => {
+    const fold = card.classList.contains("sub-drew") ? card.children[0] : card;
+    fold.open = true;
+    fold.dispatch("toggle");
+    return card;
+  };
+  const row = opened(roundRows(alignEvents([{ type: "round-start", round: 0 }, { type: "tool-start", round: 0, id: "a1", name: "agent", args: "Look at both" }, { ...START, attached: ATTACHED }]).byRound.get(0), { runId: "run-1" })[0]);
   const meta = row.querySelector(".sub-meta");
   const span = row.querySelector(".sub-attached");
   assert.ok(span, "its words drawn");
   assert.equal(span.textContent, " · with 2 files and a picture");
   assert.equal(span.getAttribute("title"), "notes.md, src/a.js, picture 1");
   assert.ok(String(meta.textContent).startsWith("reviewer · m-1"), meta.textContent);
-  const bare = /** @type {any} */ (roundRows(alignEvents([{ type: "round-start", round: 0 }, { type: "tool-start", round: 0, id: "a1", name: "agent", args: "Look at both" }, START]).byRound.get(0), { runId: "run-1" })[0]);
+  const bare = opened(roundRows(alignEvents([{ type: "round-start", round: 0 }, { type: "tool-start", round: 0, id: "a1", name: "agent", args: "Look at both" }, START]).byRound.get(0), { runId: "run-1" })[0]);
+  assert.ok(bare.querySelector(".sub-meta"), "its facts drawn");
   assert.equal(bare.querySelector(".sub-attached"), null, "nothing attached, nothing said");
 });
 

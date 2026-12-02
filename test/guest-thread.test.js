@@ -413,12 +413,19 @@ describe("its thread, drawn", () => {
         { type: "subagent-start", round: 1, parent: "call_9", agentId: "sa_1a2b3c4d", description: "Review", prompt: "Review it", card: { tag: "reviewer", name: "Reviewer" } },
       ];
       const cell = alignEvents(events).byRound.get(1);
-      const [own, filaments] = roundRows(cell, { runId: "req_9" }).map((row) => /** @type {any} */ (row).querySelector(".subagent-open"));
+      /** A card opened, its Open conversation with its body: drawn as it opens (render.js `placeBody`). @param {any} row */
+      const openOf = (row) => {
+        const fold = row.classList.contains("sub-drew") ? row.children[0] : row;
+        fold.open = true;
+        fold.dispatch("toggle");
+        return row.querySelector(".subagent-open");
+      };
+      const [own, filaments] = roundRows(cell, { runId: "req_9" }).map(openOf);
       assert.deepEqual([own.textContent, own.getAttribute("title")], ["Open conversation", "Its thread in the Agents tab: what it was told, its calls and its words"]);
       own.dispatch("click", { stopPropagation() {} });
       filaments.dispatch("click", { stopPropagation() {} });
       assert.deepEqual(opened, ["req_9~sa:task_1", "sa_1a2b3c4d"]);
-      assert.equal(/** @type {any} */ (roundRows(cell)[0]).querySelector(".subagent-open"), null, "a card drawn with no run to read it from offers none");
+      assert.equal(openOf(roundRows(cell)[0]), null, "a card drawn with no run to read it from offers none");
     } finally {
       chipActions.openSubagent = had;
     }

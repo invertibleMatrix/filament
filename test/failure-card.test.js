@@ -182,13 +182,20 @@ describe("the card on its surfaces", () => {
       ];
       const al = alignEvents(events);
       assert.deepEqual(al.byRound.get(1)?.tools.get("a1").sub.failure, { head: HEAD, more: MORE });
+      /** A card opened: its body is drawn as it opens (render.js `placeBody`). @param {any} row */
+      const opened = (row) => {
+        const fold = row.classList.contains("sub-drew") ? row.children[0] : row;
+        fold.open = true;
+        fold.dispatch("toggle");
+        return row;
+      };
       /** @type {any} */
-      const el = roundRows(al.byRound.get(1))[0];
+      const el = opened(roundRows(al.byRound.get(1))[0]);
       const card = el.querySelector(".sub-card .ix-error");
       assert.deepEqual([card.className, card.querySelector(".ix-error-msg").textContent, card.querySelector(".ix-error-more").textContent, card.querySelectorAll("button").length], ["ix-error is-inset", HEAD, MORE, 0]);
       assert.equal(el.querySelectorAll(".sub-label").some((/** @type {any} */ l) => l.textContent === "Error"), false, "the card is its own label");
       /** @type {any} */
-      const plain = roundRows(alignEvents(events.map((e) => (e.type === "subagent-end" ? { ...e, failure: undefined } : e))).byRound.get(1))[0];
+      const plain = opened(roundRows(alignEvents(events.map((e) => (e.type === "subagent-end" ? { ...e, failure: undefined } : e))).byRound.get(1))[0]);
       assert.deepEqual([plain.querySelector(".ix-error-msg").textContent, plain.querySelector(".ix-error-more")], [`${HEAD} ${MORE}`, null], "an end with no parts: its line whole, as the cause");
     } finally {
       doc.restore();

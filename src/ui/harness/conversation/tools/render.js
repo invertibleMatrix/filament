@@ -13,6 +13,8 @@ import { failureCard, failureWords } from "../../lib/failure.js";
 import { inlineEditDiff, changeKnown, readWhenShown } from "../../lib/diff-render.js";
 import { fmt } from "../../../lib/format.js";
 import { mdChat } from "../../lib/md-stream.js";
+import { paintFences } from "../../lib/highlighter.js";
+import { renderDiagrams } from "../../lib/diagrams.js";
 import { callNamedIn, callRev, fillCalls, planBody } from "../../lib/labels.js";
 import { attachedNames, attachedWords, handedWords } from "../../lib/agent-cards.js";
 import { inlineMarks } from "../../widgets/kit.js";
@@ -458,13 +460,15 @@ const NAME_KIND = {
  */
 const planIcon = (word, live) => h("span", { class: `plan-ic ${word}${word === "doing" && live ? " is-live" : ""}`, html: word === "done" ? ICONS.circleCheck : word === "doing" ? ICONS.loader : ICONS.circle });
 
+/** A plan item's words, as its row says them. @param {any} it */
+const planText = (it) => String(it?.text ?? it?.content ?? "");
 /** A plan's items with their status icons, as a to-do card and a proposed plan's card draw them. `live`: its turn runs. @param {any[]} items @param {boolean} [live] */
 function planItems(items, live = false) {
   const word = (/** @type {any} */ s) => (s === "done" || s === "completed" ? "done" : s === "doing" || s === "in_progress" ? "doing" : "pending");
   return h("div", { class: "plan-card-body" },
     ...items.map((it) => h("div", { class: `plan-item ${word(it?.status)}` },
       planIcon(word(it?.status), live),
-      h("span", {}, String(it?.text ?? it?.content ?? "")))));
+      h("span", {}, planText(it)))));
 }
 
 /**
@@ -555,39 +559,17 @@ function subagentRow(t, base, o) {
     ? runningWords(!namedIn)
     : [uses, s?.tokens ? `${fmt.n(s.tokens)} tokens` : "", ms != null && ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : ""].filter(Boolean).join(" · ");
   const ended = s && s.state === "failed" ? SUBAGENT_ENDED[s.status] || "Failed" : null;
-  const section = (/** @type {string} */ label, /** @type {any} */ content) => [h("div", { class: "sub-label" }, label), content];
-  // The report is the sub-agent's reply, written in markdown: it reads as one. The prompt stays verbatim.
-  const reportEl = (/** @type {string} */ text) => { const el = h("div", { class: "sub-prompt sub-report a-md" }); setHtml(el, mdChat(text, null).out); return el; };
   // Filament's sub-agent is named by its card, in the row's kind; a coding agent's own helper has none, and keeps the
   // kind its agent gives it (Cursor's "explore").
   const meta = s ? [s.card ? "" : s.agent, s.model, handedWords(s.handed), s.followUp ? "follow-up" : "", s.background ? "background" : "", s.rounds ? `${s.rounds} round${s.rounds === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ") : "";
-  // What the main agent attached to its message (`attach`), each by name in its tooltip.
-  const attachedSaid = attachedWords(s?.attached);
-  const attachedEl = attachedSaid ? h("span", { class: "sub-attached", title: attachedNames(s?.attached) }, `${meta ? " · " : ""}${attachedSaid}`) : null;
   // Filament's own agent opens the conversation Filament holds; a coding agent's own has none there, and opens its
   // thread as this turn's run tells it (HarnessV4_Tasks E15 step 5, AG-153).
   const ownOf = s && !s.agentId && o.runId ? guestId(o.runId, String(t.id)) : null;
   const openIt = !chipActions.openSubagent ? null : s?.agentId && !s.gone ? String(s.agentId) : ownOf;
-  // Its calls' rows are kept rows of their own (`DrawnRows`), placed in the list that stands once the card is drawn: a
-  // drawing's own list would take them off the page, and a card drawn again moved every one into the new one (the
-  // performance Hunter's find of 10-25). Built only while the card stands open (`placeCalls`).
-  const list = count ? h("div", { class: "tool-children", "data-key": "calls", "data-placed": "" }) : null;
-  const body = h("div", { class: "sub-card" },
-    meta || attachedEl || openIt
-      ? h("div", { class: "sub-meta" },
-          meta,
-          attachedEl,
-          openIt ? h("button", { class: "subagent-open", type: "button", title: ownOf ? "Its thread in the Agents tab: what it was told, its calls and its words" : "Its whole conversation: the prompt, every round and its report", onclick: opensConversation(openIt) }, "Open conversation") : null)
-      : null,
-    ...(s?.prompt ? section("Prompt", h("div", { class: "sub-prompt" }, s.prompt)) : task ? section("Task", h("div", { class: "sub-prompt" }, task)) : []),
-    ...(plan.length ? section(`Plan · ${steps}`, planItems(plan)) : []),
-    // Its commands go to the background through its own run (HarnessV4_Four_Plan FO-D20), once that run is named.
-    ...(list ? section("Tool calls", list) : []),
-    // Its lead answered a call it asked you about (HarnessV3-TaskGraph-v2 TG2-D41), its question (TG2-D49) or its plan
-    // (TG2-D50): each answer, in the lead's words.
-    ...(s?.answers?.length ? section("Its lead answered", h("div", { class: "sub-prompt sub-answers" }, ...s.answers.map((/** @type {{ allowed?: boolean, question?: boolean, plan?: boolean, words: string }} */ a) => h("div", { class: "sub-answer" }, a.plan ? `To its plan: ${a.words}` : a.question ? `To its question: ${a.words}` : a.allowed ? "Yes to its call" : /^no\b/i.test(a.words) ? a.words : `No: ${a.words}`)))) : []),
-    ...(s?.report ? section("Report", reportEl(s.report)) : []),
-    ...(s?.error ? [failureCard(h, failureWords({ error: s.error, failure: s.failure }), { inset: true })] : []));
+  /** @type {BodyParts} */
+  const parts = { meta, attached: s?.attached, open: openIt ? { id: openIt, own: !!ownOf } : null, prompt: s?.prompt || "", task, plan, steps, answers: s?.answers || [], report: s?.report || "", error: s?.error ? { error: s.error, failure: s.failure } : null };
+  // Its body is drawn into the one on the page while the card stands open, or Find holds it (`placeBody`).
+  const body = h("div", { class: "sub-card", "data-placed": "" });
   const row = toolRow({
     ...base,
     running,
@@ -605,9 +587,9 @@ function subagentRow(t, base, o) {
   // A call not named yet: its line marks the call it waits for, and names it when the wait is out.
   const naming = running && now && namedIn ? { id: String(now.id), words: runningWords(true), ms: namedIn } : null;
   if (naming) row.querySelector(".tool-secondary")?.setAttribute("data-call", naming.id);
-  /** The card on the page, its calls placed. @param {HTMLElement} card */
+  /** The card on the page, its body placed. @param {HTMLElement} card */
   const placed = (card) => {
-    if (list) placeCalls(card, standing(list), s, { ...o, moveRun: s.run ? String(s.run) : null }, told && o.runId ? { sub: told, runId: o.runId } : null);
+    placeBody(card, standing(body), parts, count ? { s, o: { ...o, moveRun: s.run ? String(s.run) : null }, need: told && o.runId ? { sub: told, runId: o.runId } : null } : null);
     if (naming) nameWhenLong(card, naming);
     return card;
   };
@@ -657,7 +639,7 @@ const paintsBoth = (drew, made) => () => {
  * list on the page they go in. A card builds its rows only while it stands open, and lets them go as it closes
  * (`placeCalls`): a long turn's cards drew every call of every sub-agent into cards nobody opened — 25,649 of a 22-hour
  * turn's 26,627 rows, in the lab, kept with every drawing of them (the owner's of 11-17). Held by the fold, never by a
- * handler made beside it: the fold's toggle reads it (`callsToggled`). `found`: the words Find built a closed card's
+ * handler made beside it: the fold's toggle reads it (`bodyToggled`). `found`: the words Find built a closed card's
  * rows for (`revealCalls`), which keep them through the card's drawings until Find lets them go (`foldCalls`). `need`:
  * the alignment's own sub and the run its calls are read from where they are apart (`readApart`): an ended turn's read
  * left them so, or its end set them so after the card was drawn (labels.js `leaveCallsApart`).
@@ -668,6 +650,101 @@ const callsOf = new WeakMap();
 
 /** The fold of a sub-agent's card: its row, or the row over the lines of what it drew. @param {Element} card */
 const foldOf = (card) => /** @type {HTMLDetailsElement} */ (card.classList.contains("sub-drew") ? card.children[0] : card);
+
+/**
+ * What a sub-agent card's body draws (`subagentRow`), as plain values its card keeps while it stands closed: its facts,
+ * the conversation its press opens (`own`: a coding agent's thread, shown in the Agents tab), the prompt it was given,
+ * else its task, its plan and how far it is, its lead's answers, its report and how it failed.
+ * @typedef {{ meta: string, attached: any, open: { id: string, own: boolean } | null, prompt: string, task: string, plan: any[], steps: string,
+ *   answers: { allowed?: boolean, question?: boolean, plan?: boolean, words: string }[], report: string, error: { error: any, failure: any } | null }} BodyParts
+ */
+/**
+ * A sub-agent card's body, by its fold on the page: what it is drawn from as its newest drawing had it, and the body on
+ * the page it goes in. A card builds its body only while it stands open, and lets it go as it closes (`placeBody`): its
+ * report alone draws its markdown into hundreds of elements, and a lead's closed cards were most of what a chat on the
+ * shelf held, though nobody opened them. Held by the fold, as its calls are (`callsOf`): the fold's toggle reads it
+ * (`bodyToggled`). `found`: the words Find built a closed card's body for (`revealCalls`), which keep it through the
+ * card's drawings until Find lets it go (`foldCalls`). `calls`: what its calls' rows are drawn from, where it made any.
+ * @typedef {{ parts: BodyParts, body: HTMLElement, calls: { s: any, o: any, need: CardCalls["need"] } | null, found?: string }} CardBody
+ * @type {WeakMap<Element, CardBody>}
+ */
+const bodyOf = new WeakMap();
+
+/** A lead's answer to its sub-agent, as its card says it. @param {{ allowed?: boolean, question?: boolean, plan?: boolean, words: string }} a */
+const answerWords = (a) => (a.plan ? `To its plan: ${a.words}` : a.question ? `To its question: ${a.words}` : a.allowed ? "Yes to its call" : /^no\b/i.test(a.words) ? a.words : `No: ${a.words}`);
+
+/**
+ * A sub-agent card's body drawn from its parts; `list`, the list its calls' rows go in (`placeCalls`), where it made any.
+ * @param {BodyParts} b @param {HTMLElement | null} list
+ */
+function bodyNodes(b, list) {
+  const section = (/** @type {string} */ label, /** @type {any} */ content) => [h("div", { class: "sub-label" }, label), content];
+  // What the main agent attached to its message (`attach`), each by name in its tooltip.
+  const attachedSaid = attachedWords(b.attached);
+  const attachedEl = attachedSaid ? h("span", { class: "sub-attached", title: attachedNames(b.attached) }, `${b.meta ? " · " : ""}${attachedSaid}`) : null;
+  // The report is the sub-agent's reply, written in markdown: it reads as one. The prompt stays verbatim.
+  const report = b.report ? h("div", { class: "sub-prompt sub-report a-md" }) : null;
+  if (report) setHtml(report, mdChat(b.report, null).out);
+  return [
+    b.meta || attachedEl || b.open
+      ? h("div", { class: "sub-meta" },
+          b.meta,
+          attachedEl,
+          b.open ? h("button", { class: "subagent-open", type: "button", title: b.open.own ? "Its thread in the Agents tab: what it was told, its calls and its words" : "Its whole conversation: the prompt, every round and its report", onclick: opensConversation(b.open.id) }, "Open conversation") : null)
+      : null,
+    ...(b.prompt ? section("Prompt", h("div", { class: "sub-prompt" }, b.prompt)) : b.task ? section("Task", h("div", { class: "sub-prompt" }, b.task)) : []),
+    ...(b.plan.length ? section(`Plan · ${b.steps}`, planItems(b.plan)) : []),
+    // Its commands go to the background through its own run (HarnessV4_Four_Plan FO-D20), once that run is named.
+    ...(list ? section("Tool calls", list) : []),
+    // Its lead answered a call it asked you about (HarnessV3-TaskGraph-v2 TG2-D41), its question (TG2-D49) or its plan
+    // (TG2-D50): each answer, in the lead's words.
+    ...(b.answers.length ? section("Its lead answered", h("div", { class: "sub-prompt sub-answers" }, ...b.answers.map((a) => h("div", { class: "sub-answer" }, answerWords(a))))) : []),
+    ...(report ? section("Report", report) : []),
+    ...(b.error ? [failureCard(h, failureWords(b.error), { inset: true })] : []),
+  ];
+}
+/** The words a sub-agent card's body draws, but its labels' and its calls' (`callsHold`): what Find reads of a closed
+ *  card's (`revealCalls`). @param {BodyParts} b */
+const bodyWords = (b) => [b.meta, attachedWords(b.attached), b.prompt || b.task, ...b.plan.map(planText), ...b.answers.map(answerWords), b.report, ...(b.error ? Object.values(failureWords(b.error)) : [])];
+
+/**
+ * A sub-agent card's body drawn into the one on the page while the card stands open, or while Find holds it in a closed
+ * one, else let go (`bodyOf`).
+ * @param {HTMLElement} card @param {HTMLElement} body  the body on the page @param {BodyParts} parts @param {CardBody["calls"]} calls
+ */
+function placeBody(card, body, parts, calls) {
+  const fold = foldOf(card);
+  const was = bodyOf.get(fold);
+  /** @type {CardBody} */
+  const b = { parts, body, calls, found: was?.body === body ? was.found : undefined };
+  bodyOf.set(fold, b);
+  if (fold.open || b.found) buildBody(fold, b);
+  else letGoBodies([[fold, b]]);
+}
+/**
+ * A card's body drawn into the one on the page, what stands of it kept, its calls' rows placed in its list.
+ * @param {HTMLDetailsElement} fold @param {CardBody} b
+ */
+function buildBody(fold, b) {
+  // Its calls' rows are kept rows of their own (`DrawnRows`), placed in the list that stands once the body is drawn: a
+  // drawing's own list would take them off the page, and a card drawn again moved every one into the new one (the
+  // performance Hunter's find of 10-25). Built only while the card stands open (`placeCalls`).
+  const list = b.calls ? h("div", { class: "tool-children", "data-key": "calls", "data-placed": "" }) : null;
+  morphChildren(b.body, bodyNodes(b.parts, list));
+  if (list && b.calls) placeCalls(fold, standing(list), b.calls.s, b.calls.o, b.calls.need);
+  // Its report's fences and diagrams, painted as the transcript's are (timeline.js `enrich`), which ran before it was built.
+  paintFences(b.body).catch(() => {});
+  renderDiagrams(b.body).catch(() => {});
+}
+/**
+ * Closed cards' bodies let go, their calls' rows out of the rows their turns keep first: one pass over each turn's kept
+ * rows, however many cards (`letGoAll`). @param {[Element, CardBody][]} cards
+ */
+function letGoBodies(cards) {
+  const full = cards.filter(([, b]) => b.body.firstChild);
+  letGoAll(full.flatMap(([fold, b]) => (b.calls && callsOf.get(fold)) || []));
+  for (const [, b] of full) b.body.replaceChildren();
+}
 
 /**
  * A sub-agent card's call rows placed in its list on the page while the card stands open, or while Find holds them in a
@@ -758,18 +835,37 @@ function letGoAll(cs) {
 /** @param {CardCalls} c */
 const letGoCalls = (c) => letGoAll([c]);
 /**
- * A sub-agent's card opened or closed, by a press or not (Find opens the one its match is in): its calls' rows built
- * where they are not, their outputs at their end; closed, let go, unless Find holds them.
+ * A sub-agent's card opened or closed, by a press or not (Find opens the one its match is in): its body built where it
+ * is not, and its calls' rows, their outputs at their end; closed, let go, unless Find holds them — its calls' rows
+ * unless Find found its words in them.
  * @param {HTMLDetailsElement} fold
  */
-function callsToggled(fold) {
-  const c = callsOf.get(fold);
-  if (!c) return;
-  if (!fold.open) return void (c.found || letGoCalls(c));
-  if (!c.box.firstChild) buildCalls(c);
-  for (const p of Array.from(c.box.querySelectorAll("pre.term-out[data-end]"))) outputToEnd(/** @type {HTMLElement} */ (p));
+function bodyToggled(fold) {
+  const b = bodyOf.get(fold);
+  if (!b) return;
+  if (!fold.open) {
+    const c = b.calls ? callsOf.get(fold) : undefined;
+    if (!b.found) letGoBodies([[fold, b]]);
+    else if (c && !c.found) letGoCalls(c);
+    return;
+  }
+  if (!b.body.firstChild) buildBody(fold, b);
+  const c = b.calls ? callsOf.get(fold) : undefined;
+  if (c && !c.box.firstChild) buildCalls(c);
+  for (const p of Array.from(b.body.querySelectorAll("pre.term-out[data-end]"))) outputToEnd(/** @type {HTMLElement} */ (p));
 }
 
+/** The bodies of the sub-agents' cards under `root`, each with what it is drawn from. @param {Element | null} root */
+function cardBodies(root) {
+  /** @type {[HTMLDetailsElement, CardBody][]} */
+  const out = [];
+  for (const body of Array.from(root?.querySelectorAll?.(".sub-card") || [])) {
+    const fold = /** @type {HTMLDetailsElement | null} */ (body.closest("details"));
+    const b = fold ? bodyOf.get(fold) : undefined;
+    if (fold && b?.body === body) out.push([fold, b]);
+  }
+  return out;
+}
 /** The lists of the sub-agents' cards under `root`, each with what its card's calls are drawn from. @param {Element | null} root */
 function cardCalls(root) {
   /** @type {[HTMLDetailsElement, CardCalls][]} */
@@ -815,43 +911,63 @@ function callsHold(s, needle) {
     return !!t && (wordsHold(t, needle) || (!!t.sub?.tools && callsHold(t.sub, needle)));
   });
 }
-/** The fewest characters Find's words have before closed cards build their rows for it: two built nearly every card. */
+/** The fewest characters Find's words have before closed cards build their bodies for it: two built nearly every card. */
 export const REVEAL_FROM = 3;
 /**
- * Find covers what is drawn: each closed sub-agent card under `root` whose calls' records hold `needle` (lower case)
- * builds its rows, closed still — Find opens the one its match is in — and keeps them for it; one Find built rows for
- * that the words no longer match lets them go. Words shorter than `REVEAL_FROM` build none. → how many cards built them.
+ * Find covers what is drawn: each closed sub-agent card under `root` whose body's words (`bodyWords`) or calls' records
+ * hold `needle` (lower case) builds its body, closed still — Find opens the one its match is in —, and its calls' rows
+ * where those hold it, and keeps them for it; one Find built for that the words no longer match lets them go. Words
+ * shorter than `REVEAL_FROM` build none. → how many cards built anything.
  * @param {Element | null} root @param {string} needle
  */
 export function revealCalls(root, needle) {
   let built = 0;
-  /** @type {CardCalls[]} */
+  /** @type {[Element, CardBody][]} */
   const left = [];
-  for (const [fold, c] of cardCalls(root)) {
+  /** @type {CardCalls[]} */
+  const unfound = [];
+  for (const [fold, b] of cardBodies(root)) {
     if (fold.open) continue;
-    if (needle.length < REVEAL_FROM || !callsHold(c.s, needle)) {
-      if (c.found) left.push(c);
-      c.found = undefined;
+    const far = needle.length >= REVEAL_FROM;
+    const inCalls = far && !!b.calls && callsHold(b.calls.s, needle);
+    if (!inCalls && !(far && bodyWords(b.parts).some((w) => String(w || "").toLowerCase().includes(needle)))) {
+      if (b.found) left.push([fold, b]);
+      b.found = undefined;
       continue;
     }
-    c.found = needle;
-    // Built for earlier words: its own cards are among those found here.
-    if (c.box.firstChild) continue;
-    buildCalls(c);
-    built += 1 + revealCalls(c.box, needle);
+    b.found = needle;
+    // Built for earlier words, what stands is kept: its own cards are among those found here.
+    let drew = !b.body.firstChild;
+    if (drew) buildBody(fold, b);
+    const c = b.calls ? callsOf.get(fold) : undefined;
+    if (c && inCalls) {
+      c.found = needle;
+      if (!c.box.firstChild) {
+        buildCalls(c);
+        drew = true;
+        built += revealCalls(c.box, needle);
+      }
+    } else if (c?.found) {
+      unfound.push(c);
+      c.found = undefined;
+    }
+    if (drew) built++;
   }
-  letGoAll(left);
+  letGoAll(unfound);
+  letGoBodies(left);
   return built;
 }
-/** Find closed: the cards it built rows for that stand closed let them go (`revealCalls`). @param {Element | null} root */
+/** Find closed: the cards it built bodies and rows for that stand closed let them go (`revealCalls`). @param {Element | null} root */
 export function foldCalls(root) {
-  /** @type {CardCalls[]} */
+  /** @type {[Element, CardBody][]} */
   const shut = [];
-  for (const [fold, c] of cardCalls(root)) {
-    c.found = undefined;
-    if (!fold.open) shut.push(c);
+  for (const [fold, b] of cardBodies(root)) {
+    const c = b.calls ? callsOf.get(fold) : undefined;
+    b.found = undefined;
+    if (c) c.found = undefined;
+    if (!fold.open) shut.push([fold, b]);
   }
-  letGoAll(shut);
+  letGoBodies(shut);
 }
 /**
  * The alignment's subs whose cards under `root` draw their calls now — open, or holding the rows Find built
@@ -1519,7 +1635,7 @@ function openStub(t, o) {
       if (pressed) openState.set(t.id, opened.open);
       pressed = false;
       if (cut) wholeResult(opened, t, o, cut);
-      callsToggled(opened);
+      bodyToggled(opened);
     });
   }
   return row;

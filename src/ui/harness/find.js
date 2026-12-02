@@ -14,7 +14,7 @@ const MAX_MARKS = 200;
  * @param {{ root: () => HTMLElement | null, prepare?: () => Promise<number>, reveal?: (needle: string) => void, letGo?: () => void }} cb
  *   `prepare` brings onto the page what it had not drawn of the transcript (the work of turns far from the screen) and
  *   says how much it brought; `reveal` draws, before each search, what is drawn only as it opens and holds the words
- *   (lower case) — a closed sub-agent card's calls —, and `letGo` lets that go again as the bar closes
+ *   (lower case) — a closed sub-agent card's body and calls —, and `letGo` lets that go again as the bar closes
  * @returns {{ open: () => void, close: () => void }}
  */
 export function createFind(frame, cb) {
