@@ -316,6 +316,73 @@ export async function setNewChatModelPref(m) {
   }
 }
 /**
+ * Other machines whose chats stay out of this computer's left bar (`ui.desk.hidden`, the data folder's,
+ * src/core/desk-hidden.js): the left bar's Machines, a machine's ⋯ in the machines menu, its card in Settings › Remote
+ * access and `filament desk` move it. Their ids, in lower case. @param {any} [config] @returns {Set<string>}
+ */
+export const deskHidden = (config = state.config) =>
+  new Set((Array.isArray(config?.ui?.desk?.hidden) ? config.ui.desk.hidden : []).filter((/** @type {unknown} */ x) => typeof x === "string" && !!x.trim()).map((/** @type {string} */ x) => x.trim().toLowerCase()));
+/** What hears the page's copy of the configuration move (`onConfigMoved`). @type {Set<() => void>} */
+const configHearers = new Set();
+/**
+ * Hear the page's copy of the configuration move: read again from /api/state (app.js) or moved by a write of the page's
+ * own (`setDeskHidden`). Each hearer compares what it drew with what stands now. Returns the unsubscribe.
+ * @param {() => void} fn
+ */
+export function onConfigMoved(fn) {
+  configHearers.add(fn);
+  return () => void configHearers.delete(fn);
+}
+/** The page's copy of the configuration moved: told to each that hears it, one's failure keeping none of the others from it. */
+export function configMoved() {
+  for (const fn of [...configHearers])
+    try {
+      fn();
+    } catch (e) {
+      console.error(e);
+    }
+}
+/** The page's copy of the configuration with the machines left out as kept, told to what hears it. @param {string[]} ids */
+const keptDeskHidden = (ids) => {
+  state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), desk: { ...(state.config?.ui?.desk || {}), hidden: ids } } };
+  configMoved();
+};
+/** How many times a move of the machines left out is tried where another write moved them between its read and its write. */
+const DESK_TRIES = 3;
+/**
+ * Machines' chats put in the left bar or left out (`moves`: each machine's id, true to leave its chats out), the page's
+ * copy at once and the data folder's against the configuration as it stands: read first, and again where another write
+ * moved it meanwhile (409 `stale`), as src/core/desk-hidden.js `moveDeskHidden` moves it for the app and the command
+ * line. It never throws: what the server refused comes back, the page's copy as the configuration last said it.
+ * @param {Record<string, boolean>} moves
+ * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+export async function setDeskHidden(moves) {
+  /** @param {string[]} list */
+  const after = (list) => {
+    const out = list.filter((id) => moves[id] !== false);
+    for (const [id, hide] of Object.entries(moves)) if (hide && !out.includes(id)) out.push(id);
+    return out;
+  };
+  let read = [...deskHidden()];
+  keptDeskHidden(after(read));
+  for (let tries = 1; ; tries++) {
+    try {
+      const st = await api("/state");
+      read = [...deskHidden(st?.config)];
+      const next = after(read);
+      keptDeskHidden(next);
+      if (next.length === read.length && next.every((id, i) => id === read[i])) return { ok: true };
+      await api("/config/fields", { method: "PATCH", body: { set: { "ui.desk.hidden": next }, base: Number(st?.configVersion) } });
+      return { ok: true };
+    } catch (/** @type {any} */ e) {
+      if (tries < DESK_TRIES && e?.status === 409 && e?.body?.stale === true) continue;
+      keptDeskHidden(read);
+      return { ok: false, error: String(e?.message || e) };
+    }
+  }
+}
+/**
  * A browser's own "New chats start on", kept before the data folder held one, let go once the page has read a
  * configuration that names a model: the data folder's wins. While it names none, this browser's own still counts here,
  * and nowhere else; a pick in Settings › General writes the data folder's and lets it go (`setNewChatModelPref`).

@@ -27,6 +27,7 @@ import { onThisMachine } from "../../src/cli/remotes.js";
 import { bodyText } from "../../src/services/machines/client.js";
 import { gapWords, protocolGap } from "../../src/services/machine.js";
 import { printOf } from "../../src/core/x509.js";
+import { deskMachineId, deskMachineName } from "../../src/core/desk-hidden.js";
 import { aliasOf, localOf } from "./ssh-route.js";
 
 /** The file in the app's own folder (`<dataDir>\desktop`) the machines are kept in. */
@@ -83,14 +84,10 @@ export const colorOf = (m) => {
 export const iconOf = (m) => oneOf(m.icon, MACHINE_ICONS) || "monitor";
 
 /**
- * A Filament's id as kept: /.well-known/filament's (services/machine.js, a UUID), in lower case — a partition's folder on
- * disk is one whatever the case, so two ids that differ in case alone would share a cookie (the review of p3-machines).
- * "" where it is none. @param {unknown} id
+ * A Filament's id as kept: /.well-known/filament's (services/machine.js, a UUID), in lower case, never `LOCAL_ID`; ""
+ * where it is none (src/core/desk-hidden.js `deskMachineId`, which `filament desk` reads the file by too).
  */
-export const idOf = (id) => {
-  const s = typeof id === "string" ? id.toLowerCase() : "";
-  return /^[a-z0-9_-]{1,64}$/.test(s) && s !== LOCAL_ID ? s : "";
-};
+export const idOf = deskMachineId;
 /**
  * The partition a machine's view keeps its cookie in: its own, kept across starts. `gen`: a partition anew, which a
  * machine paired again with a certificate it was never paired with moves to — Chromium keeps each certificate's verdict
@@ -156,7 +153,7 @@ function keptOf(m) {
   const id = m && typeof m === "object" ? idOf(m.id) : "";
   if (!id) return null;
   const routes = (Array.isArray(m.routes) ? m.routes : []).map(routeOf).filter((r) => r !== null);
-  const name = String(m.name ?? "").trim().slice(0, 64) || id;
+  const name = deskMachineName(m.name, id);
   const color = oneOf(m.color, MACHINE_COLORS);
   const icon = oneOf(m.icon, MACHINE_ICONS);
   return { id, name, routes: /** @type {Route[]} */ (routes), partition: keptPartition(id, m.partition), addedAt: Number.isFinite(m.addedAt) ? Number(m.addedAt) : null, ...(m.off === true ? { off: /** @type {const} */ (true) } : {}), ...(m.browser === true ? { browser: /** @type {const} */ (true) } : {}), ...(color ? { color } : {}), ...(icon ? { icon } : {}) };

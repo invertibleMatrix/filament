@@ -17,7 +17,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
+import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork, configMoved } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -10085,6 +10085,7 @@ async function boot() {
     state.platform = String(st.platform || "");
     heardDevice(st);
     teamsSwitched();
+    configMoved();
     // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model the
     // page's own pick since, starts on it once the configuration says it; a browser's own choice from before is let go
     // where the data folder names one.
@@ -10121,7 +10122,7 @@ async function boot() {
   const catalogue = createCatalogueKeeper({
     read: () => api("/models?all=1"),
     // The picker's tab labels follow the upstreams' names, which the same save may have changed.
-    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); teamsSwitched(); }),
+    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); teamsSwitched(); configMoved(); }),
     paint: (models) => {
       state.models = models.models || models.data || [];
       nameModels();

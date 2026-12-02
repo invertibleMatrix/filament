@@ -1930,6 +1930,11 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         itemType: "string",
       }),
     }),
+    desk: group("Other machines' chats in this computer's left bar (the desk: the app's machines menu, Settings › Remote access).", {
+      hidden: p("array", [], "The machines whose chats stay out of the left bar, by their Filament ids.", "Empty: the left bar lists every machine's chats and what needs you there beside this computer's, each machine the app keeps. A machine named here: its chats, its rows in Now and Needs you, and its results in Ctrl+K stay out of the left bar; the machines menu still lists it with what waits on you there, pressing it opens its page with all its chats, and it is still watched and still notifies. The left bar's Machines filter, its ⋯ in the machines menu (Show chats in the left bar), its card in Settings › Remote access (Left bar), and `filament desk show|hide <machine>` write it.", {
+        itemType: "string",
+      }),
+    }),
     star: group("The ask for a star on GitHub, at the sidebar's foot (src/http/admin/star.js).", {
       asked: p(
         "boolean",

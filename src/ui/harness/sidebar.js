@@ -25,7 +25,7 @@ import { h, morph, morphChildren, placeChildren, same, setHtml, standing } from 
 import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
-import { atWork, state } from "./state.js";
+import { atWork, deskHidden, onConfigMoved, setDeskHidden, state } from "./state.js";
 import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
@@ -62,8 +62,6 @@ const SORT_KEY = "harness.sidebar.sort";
 const NOW_TOP_KEY = "harness.sidebar.nowTop";
 /** Whose chats the bar lists in the desktop app (the remote desk of 11-22): "here", This computer's alone; else every machine's. */
 const MACHINES_KEY = "harness.sidebar.machines";
-/** The machines it leaves out, by id (a JSON list). */
-const MACHINES_HIDDEN_KEY = "harness.sidebar.machinesHidden";
 /** Whether the Library at the foot is open: "0" folded (the owner's word of 10-26), anything else open. */
 const LIB_OPEN_KEY = "harness.sidebar.libraryOpen";
 /**
@@ -525,15 +523,39 @@ export function createSidebar(host, cb, rail = null) {
   // browser, and on another machine's page, there is none, and the bar is as it was.
   /** The desk as the app last told it; null until it does. @type {import("./lib/desk.js").Desk | null} */
   let desk = null;
-  /** Every machine's chats, or This computer's alone (the filter menu's Machines), and the machines left out. */
+  /** Every machine's chats, or This computer's alone (the filter menu's Machines). */
   let allMachines = true;
-  /** @type {Set<string>} */
-  let hiddenMachines = new Set();
   try {
     allMachines = localStorage.getItem(MACHINES_KEY) !== "here";
-    const hidden = JSON.parse(localStorage.getItem(MACHINES_HIDDEN_KEY) || "[]");
-    hiddenMachines = new Set(Array.isArray(hidden) ? hidden.map(String) : []);
   } catch {}
+  /**
+   * The machines whose chats the bar leaves out: the data folder's (state.js `deskHidden`), which the filter menu's
+   * Machines, a machine's ⋯ in the app's machines menu, its card in Settings › Remote access and `filament desk` move.
+   */
+  const hiddenMachines = () => deskHidden();
+  /** The machines left out as the bar last drew them: drawn again where the configuration moved them since. */
+  let hiddenDrawn = "";
+  /** The inbox, Now and the list drawn with the machines left out as they stand now. */
+  function hiddenMoved() {
+    hiddenDrawn = [...hiddenMachines()].sort().join(" ");
+    syncInbox();
+    now.refresh();
+    draw();
+  }
+  // The page's copy of the configuration moved (state.js): read again as another window, the app's machines menu,
+  // Settings › Remote access or `filament desk` moved them, or moved by the page's own write, this bar's among them.
+  onConfigMoved(() => {
+    if ([...hiddenMachines()].sort().join(" ") !== hiddenDrawn) hiddenMoved();
+  });
+  /**
+   * A machine's chats left out of the bar or listed: the bar drawn at once as the page's copy moves (`onConfigMoved`),
+   * kept for the data folder, and said where it was not kept — the bar then as the configuration has it.
+   * @param {{ id: string, name: string }} m @param {boolean} hide
+   */
+  async function hideMachine(m, hide) {
+    const got = await setDeskHidden({ [m.id]: hide });
+    if (!got.ok) toast(`${m.name}'s chats ${hide ? "stay in" : "stay out of"} the left bar: ${got.error}`, "err");
+  }
   /**
    * Another machine's Done rows cleared or opened here, each at the moment it stood at: gone at once, where its machine's
    * list says it next a moment later. @type {Map<string, number>}
@@ -553,7 +575,7 @@ export function createSidebar(host, cb, rail = null) {
     // Cleared ones let go once their machine's list says them no more, a machine left out too (the review of s1b).
     const every = deskGroups(desk).done;
     for (const [key, at] of clearedThere) if (!every.some((r) => r.key === key && r.at === at)) clearedThere.delete(key);
-    const g = deskGroups(desk, hiddenMachines);
+    const g = deskGroups(desk, hiddenMachines());
     return { ...g, done: g.done.filter((r) => !clearedThere.has(r.key)) };
   }
   /**
@@ -754,17 +776,10 @@ export function createSidebar(host, cb, rail = null) {
       { type: "radio", label: desk.here.name, checked: !allMachines, onClick: scope(false) },
       { type: "radio", label: "All machines", checked: allMachines, onClick: scope(true) },
       ...(allMachines
-        ? desk.machines.map((m) => ({
-          type: "check", label: m.name, inset: true, checked: !hiddenMachines.has(m.id),
-          onClick: () => {
-            if (hiddenMachines.has(m.id)) hiddenMachines.delete(m.id);
-            else hiddenMachines.add(m.id);
-            keep(MACHINES_HIDDEN_KEY, JSON.stringify([...hiddenMachines]));
-            syncInbox();
-            now.refresh();
-            draw();
-          },
-        }))
+        ? desk.machines.map((m) => {
+          const hidden = hiddenMachines().has(m.id);
+          return { type: "check", label: m.name, inset: true, checked: !hidden, onClick: () => void hideMachine(m, !hidden) };
+        })
         : []),
     ];
   };
@@ -2784,8 +2799,9 @@ export function createSidebar(host, cb, rail = null) {
     for (const g of groups) nodes.push(groupEl(g, groups.indexOf(g) < 2));
     if (theirs && !byMachine) nodes.push(...theirs.apart.map((dg) => deskGroupEl(dg)));
     if (byMachine && desk) {
+      const hidden = hiddenMachines();
       for (const m of desk.machines) {
-        if (hiddenMachines.has(m.id)) continue;
+        if (hidden.has(m.id)) continue;
         nodes.push(machineLabel(m, awayWords(m)));
         const own = deskChatsHome(m.id);
         nodes.push(...own.apart.map((dg) => deskGroupEl(dg)));
@@ -2808,7 +2824,7 @@ export function createSidebar(host, cb, rail = null) {
    * @param {string} [only] @returns {ReturnType<typeof deskProjects>}
    */
   function deskChatsHome(only) {
-    const hidden = only ? new Set((desk?.machines || []).map((m) => m.id).filter((id) => id !== only)) : hiddenMachines;
+    const hidden = only ? new Set((desk?.machines || []).map((m) => m.id).filter((id) => id !== only)) : hiddenMachines();
     return deskProjects(desk, only ? new Map() : ownKeysOf(state.projects || []), hidden, { merge: !only, inNow: now.theirsShown() });
   }
 
@@ -3164,7 +3180,10 @@ export function createSidebar(host, cb, rail = null) {
     /** A row of Now opened, as the bar opens it: its chat, or its thread. @param {import("./lib/now.js").NowRow} r */
     openNow: (r) => openRow(r),
     /** The other machines whose chats the bar lists now (the remote desk): Ctrl+K searches them too. */
-    deskMachines: () => (desk && deskOn() ? desk.machines.filter((m) => !hiddenMachines.has(m.id)) : []),
+    deskMachines: () => {
+      const hidden = hiddenMachines();
+      return desk && deskOn() ? desk.machines.filter((m) => !hidden.has(m.id)) : [];
+    },
     /**
      * Another machine's chat shown in place beside the bar, or none (lib/desk-guest.js): its row marked, this computer's
      * open chat's not. @param {{ machine: string, chain: string | null } | null} g

@@ -296,10 +296,12 @@ function fakeContents() {
  * @param {{ kept?: any[], answers?: Record<string, any>, zoom?: number, inserts?: string[], check?: any, keep?: any, claim?: () => Promise<any>,
  *   menu?: (rows: any[]) => void, confirm?: (q: any) => Promise<boolean>, ownId?: () => string | null, peers?: () => Promise<any>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, platform?: string, browserOf?: (id: string) => any, onGuest?: (g: any) => void, updateHere?: () => void,
- *   appVersion?: string, updateThere?: any, sshPair?: (alias: string, machine: any) => Promise<any> }} [o]
- *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself
+ *   appVersion?: string, updateThere?: any, sshPair?: (alias: string, machine: any) => Promise<any>,
+ *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } }} [o]
+ *   `sshPair`: a code made over SSH — none given, a test's ssh asks fail, never running ssh itself; `leftBar`: This
+ *   computer's left bar, read as a machine's menu opens and moved by it
  */
-function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, appVersion, updateThere, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); } } = {}) {
+function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ ({}), zoom = 1, inserts = /** @type {string[]} */ ([]), check, keep, claim, menu, confirm, ownId, peers, waiting, busy, platform = "win32", browserOf, onGuest, updateHere, appVersion, updateThere, sshPair = async () => { throw new Error("ssh asked in a test that gives none"); }, leftBar } = {}) {
   let list = [localMachine(ORIGIN), ...kept];
   /** @type {any[]} */
   const views = [];
@@ -428,6 +430,7 @@ function rig({ kept = [BOX, MAC], answers = /** @type {Record<string, any>} */ (
     ...(updateHere ? { updateHere } : {}),
     ...(appVersion ? { appVersion } : {}),
     ...(updateThere ? { updateThere } : {}),
+    ...(leftBar ? { leftBar } : {}),
     sshPair,
   });
   const settle = async () => {
@@ -2093,6 +2096,58 @@ describe("adding a machine", () => {
     assert.match(main, /off: \(id, off\) => \{\n\s+const got = setMachineOff\(machinesFile, id, off, [^\n]+\n\s+machineBrowsers\.sync\(\);\n\s+return got;/);
     assert.match(main, /const kept = readKept\(machinesFile\);\n\s+tunnels\.only\(kept\.filter\(\(m\) => !m\.off\)/);
     assert.match(main, /if \(k\.off\) return \[\{ id: k\.id, name: k\.name, status: \/\*\* @type \{const\} \*\/ \("disconnected"\), refused: false, needs: 0, color: colorOf\(k\) \}\];/);
+  });
+
+  // (fails before: yes — the owner's of 12-02: another machine's chats were left out of the left bar from the bar alone)
+  test("a machine's menu: Show chats in the left bar, ticked unless left out, read as the menu opens; a click moves it through This computer's Filament; unread, said and moving nothing; This computer's has none", async () => {
+    /** @type {any[]} */
+    let rows = [];
+    /** @type {(() => Promise<ReadonlySet<string> | null>)} */
+    let hidden = async () => new Set(["m-mac"]);
+    /** @type {[string, boolean][]} */
+    const moves = [];
+    const t = rig({ menu: (r) => void (rows = r), leftBar: { hidden: () => hidden(), move: async (id, hide) => (moves.push([id, hide]), null) } });
+    await t.settle();
+    t.r.machineMenu("local");
+    assert.deepEqual(rows.map((r) => r.label ?? "-"), ["Colour", "Icon"], "This computer's: its Colour and Icon alone");
+    t.r.machineMenu("m-box");
+    await t.settle();
+    assert.deepEqual(rows.map((r) => r.label ?? "-"), ["Colour", "Icon", "Show chats in the left bar", "-", "Disconnect Workstation", "-", "Remove Workstation from this window…"]);
+    assert.deepEqual([rows[2].type, rows[2].checked, rows[2].enabled ?? true], ["checkbox", true, true], "listed by default");
+    rows[2].click();
+    await t.settle();
+    assert.deepEqual(moves, [["m-box", true]]);
+    t.r.machineMenu("m-mac");
+    await t.settle();
+    assert.equal(rows[2].checked, false, "left out: unticked");
+    rows[2].click();
+    await t.settle();
+    assert.deepEqual(moves.at(-1), ["m-mac", false]);
+    // This computer's Filament does not answer: said, and nothing moves.
+    hidden = async () => null;
+    t.r.machineMenu("m-box");
+    await t.settle();
+    assert.deepEqual([rows[2].label, rows[2].checked, rows[2].enabled, rows[2].click], ["Show chats in the left bar (Filament here does not answer)", false, false, undefined]);
+    // A machine removed while its menu reads the left bar: no menu drawn for it.
+    /** @type {(v: ReadonlySet<string>) => void} */
+    let answer = () => {};
+    hidden = () => new Promise((r) => void (answer = r));
+    rows = [];
+    t.r.machineMenu("m-box");
+    t.setList([localMachine(ORIGIN), MAC]);
+    await t.tick();
+    answer(new Set());
+    await t.settle();
+    assert.deepEqual(rows, []);
+    // Its More says it holds the row.
+    t.r.openPop(LOCAL_ID, { x: 10, y: 10, width: 100, height: 28 });
+    assert.match(String(t.railView().webContents.sent.at(-1)[1].list), /data-more="m-mac" title="Mac mini: Colour, Icon, Show chats in the left bar, Disconnect, Remove…"/);
+    // The app's side: read from This computer's Filament and moved there, as the person's press, against the setting's version.
+    const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
+    assert.match(main, /return x\.ok \? new Set\(deskHiddenOf\(\(await x\.json\(\)\)\?\.config\)\) : null;/);
+    assert.match(main, /await moveDeskHidden\(\n\s+\{\n\s+read: async \(\) => \{/);
+    assert.match(main, /const x = await ask\("\/api\/config\/fields", \{ method: "PATCH", body: JSON\.stringify\(\{ set: \{ \[DESK_HIDDEN\]: list \}, base \}\), headers: \{ "x-filament-press": pressKey \} \}\);/);
+    assert.match(main, /if \(j\?\.stale\) return \{ stale: true \};/);
   });
 
   // (fails before: yes — the remote desk of 11-22: every machine looked the same but for its name)

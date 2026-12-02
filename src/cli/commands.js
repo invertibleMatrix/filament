@@ -17,6 +17,7 @@ import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnecto
 import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
 import { SPACE_USAGE, runSpace } from "./space-tools.js";
 import { THREADS_USAGE, runThreads } from "./thread-tools.js";
+import { DESK_USAGE, runDesk } from "./desk-tools.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -692,6 +693,27 @@ export const COMMANDS = [
     async run(r) {
       const { client } = await ready(r);
       const done = await runThreads(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
+    name: "desk",
+    usage: DESK_USAGE,
+    summary: "Other machines' chats in this computer's left bar: each machine's listed, or left out",
+    more: [
+      "filament desk                    the other machines this computer's desktop app drives, each with whether its",
+      "                                 chats and threads are listed in the app's left bar (all are, by default)",
+      "filament desk hide <machine>     its chats left out of the left bar and its search: the machines menu at the top",
+      "                                 of the app opens that machine, whose chip still counts what needs you there",
+      "filament desk show <machine>     its chats listed in the left bar again",
+      "A machine is named by its name or its id. The machines are the desktop app's own; the switch is the data folder's",
+      "ui.desk.hidden, which the left bar's Machines, a machine's ⋯ in the machines menu and its card in Settings › Remote",
+      "access move too. It is this computer's: --machine names none.",
+    ].join("\n"),
+    async run(r) {
+      if (machineOf(r.flags)) throw new CliError("it lists and moves this computer's own left bar: run it on the computer whose desktop app it is, without --machine or FILAMENT_MACHINE", EXIT.usage);
+      const { client } = await ready(r);
+      const done = await runDesk(client, r);
       if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },

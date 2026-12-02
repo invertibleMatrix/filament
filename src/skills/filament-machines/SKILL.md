@@ -99,11 +99,15 @@ stay there whatever is switched on.
 
 - Once another machine is kept, the top bar shows the **machines chip** (state dot, icon, colour, name, how many of
   its chats wait). Its menu lists each machine with **Ctrl+1…9** (⌘ on a Mac) and **Add a machine…** and
-  **Update all machines…**; a machine's **⋯** holds **Colour**, **Icon**, `Update Filament on <name> to <version>…`,
-  `Disconnect <name>` / `Connect <name>` and `Remove <name> from this window…`.
+  **Update all machines…**; a machine's **⋯** holds **Colour**, **Icon**, **Show chats in the left bar**,
+  `Update Filament on <name> to <version>…`, `Disconnect <name>` / `Connect <name>` and `Remove <name> from this window…`.
 - **One chat list**: Now's **Needs you / Working / Done** hold every machine's rows, each with its machine's name;
-  under **Projects** a machine's chat stands with the local project of the same git remote. The filter's **Machines**
-  picks which machines show; **Group by › Machine** groups them. A machine that does not answer keeps its rows, greyed.
+  under **Projects** a machine's chat stands with the local project of the same git remote. **Group by › Machine**
+  groups them. A machine that does not answer keeps its rows, greyed.
+- **Left bar**: every machine's chats are listed by default. The filter's **Machines**, a machine's **⋯ › Show chats
+  in the left bar**, its **Left bar** pill in Settings › Remote access and `filament desk hide|show <machine>` leave one
+  out or list it again (`ui.desk.hidden`, one setting for all four). Left out, its chats leave the list, Now and Ctrl+K;
+  its chip still counts what waits, and picking it opens that machine. `filament desk` lists each.
 - **In place**: pressing another machine's chat shows that machine's own page of it beside this computer's left bar;
   what is sent there runs there. **Open full page** shows that machine whole.
 - **Needs you**: each waiting ask of another machine (its question, a permission, its sub-agents' asks) has a card with

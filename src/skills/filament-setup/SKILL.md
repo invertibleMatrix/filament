@@ -69,9 +69,9 @@ server tells you as it connects; `filament` stands for that line here.
 no folder yet is a new Filament's: run them there only when the person wants one.
 
 Your shell runs only these without asking, and only with `--json` or `--help` as flags: `status`, `models`, `chats`,
-`threads [list] <chat>`, `agents [list]`, `keys [list]`, `keys show <id>`, `routes [list]`,
+`threads [list] <chat>`, `desk [list]`, `agents [list]`, `keys [list]`, `keys show <id>`, `routes [list]`,
 `routes show <model>`, `memory [show]`, `settings get <path>`, `help`, `--version`. Every other command, and any
-other flag (`--machine`, `--data-dir`), asks the person first, and should. Nothing these print holds a key: a key
+other flag (`--machine`, `--data-dir`), asks the person first. Nothing these print holds a key: a key
 shows as `set`, its masked part only at the person's own terminal, and a header's value never.
 
 Another machine's Filament: `--machine <name>` after `filament connect` (skill **filament-machines**). A server's

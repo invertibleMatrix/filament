@@ -304,7 +304,7 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+inbox = createDeskInbox\(\{\n\s+bridge,\n\s+onChange: \(\) => now\.refresh\(\),[\s\S]{0,400}?\}\);\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+syncInbox\(\);\n\s+now\.refresh\(\);/);
     // Its inbox told which of their chats need you as the desk moves, and as Machines moves (desk-inbox.js).
     assert.match(bar, /const syncInbox = \(\) => inbox\?\.sync\(deskNow\(\)\?\.needs \|\| \[\], /);
-    assert.equal(bar.match(/syncInbox\(\);\n\s+now\.refresh\(\);/g)?.length, 3, "at the desk's word, All machines or one machine's, and a machine ticked in or out");
+    assert.equal(bar.match(/syncInbox\(\);\n\s+now\.refresh\(\);/g)?.length, 3, "at the desk's word, All machines or one machine's, and the machines left out moved");
     // The list drawn again where what it shows of theirs moved alone, Now at every word (the review of s1b).
     assert.match(bar, /if \(deskDrawn !== deskListNow\(\)\) draw\(\);\n\s+\}\);/);
     assert.match(bar, /const deskListNow = \(\) => \(deskListed\(\) \? deskListKey\(desk, now\.theirsShown\(\), deskMarks\(deskNow\(\)\)\) : ""\);/);
@@ -316,10 +316,19 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     // answer, nor a lead's finished line, which is no chat.
     assert.ok(bar.includes('const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away):not(.row-done)")];'));
     assert.match(bar, /const deskOn = \(\) => !!desk\?\.machines\.length && allMachines;/);
-    assert.match(bar, /const g = deskGroups\(desk, hiddenMachines\);/);
+    assert.match(bar, /const g = deskGroups\(desk, hiddenMachines\(\)\);/);
     assert.match(bar, /allMachines = localStorage\.getItem\(MACHINES_KEY\) !== "here";/, "every machine's by default");
     assert.match(bar, /\{ type: "radio", label: "All machines", checked: allMachines, onClick: scope\(true\) \},/);
-    assert.match(bar, /type: "check", label: m\.name, inset: true, checked: !hiddenMachines\.has\(m\.id\),/);
+    // (fails before: yes — the owner's of 12-02: the machines left out were this page's own, which the app's menu,
+    // Settings and the command line could not move) The data folder's, moved there; the bar drawn again as it moves.
+    assert.match(bar, /const hiddenMachines = \(\) => deskHidden\(\);/);
+    assert.match(bar, /const hidden = hiddenMachines\(\)\.has\(m\.id\);\n\s+return \{ type: "check", label: m\.name, inset: true, checked: !hidden, onClick: \(\) => void hideMachine\(m, !hidden\) \};/);
+    assert.match(bar, /const got = await setDeskHidden\(\{ \[m\.id\]: hide \}\);/);
+    // Drawn again as the page's copy moves: its own write, Settings' or a read of /api/state (state.js `onConfigMoved`).
+    assert.match(bar, /onConfigMoved\(\(\) => \{\n\s+if \(\[\.\.\.hiddenMachines\(\)\]\.sort\(\)\.join\(" "\) !== hiddenDrawn\) hiddenMoved\(\);/);
+    assert.doesNotMatch(bar, /machinesHidden/, "no list of its own");
+    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    assert.equal(app.match(/teamsSwitched\(\);\s*configMoved\(\);/g)?.length, 2, "each read of /api/state tells what hears the configuration");
     assert.match(bar, /\.\.\.\(deskOn\(\) \? \[\{ type: "radio", label: "Machine", checked: organizeBy === "machine",/, "Group by Machine where there is another");
   });
 

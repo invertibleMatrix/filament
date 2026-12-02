@@ -26,6 +26,7 @@ import { confirmDialog, dialog } from "../lib/ui.js";
 import { maskEmail } from "../../lib/accounts.js";
 import { PAIR_PAGE } from "../../lib/standing.js";
 import { openSshSetup } from "../ssh-setup.js";
+import { deskHidden, onConfigMoved, setDeskHidden } from "../state.js";
 
 /** Settings search's words for this page (search.js, HS-D68): each row it draws, checked against its code by a test. */
 export const SEARCH_ROWS = Object.freeze([
@@ -40,7 +41,7 @@ export const SEARCH_ROWS = Object.freeze([
   { label: "Windows Firewall", words: "firewall allow network lan port blocked" },
   { path: "server.tailscale.serve", label: "Share on my tailnet", words: "tailscale tailnet ts.net serve https vpn remote access", also: ["Tailnet address", "Turn it on", "Tailscale"] },
   { path: "server.tailscale.trustOwnLogin", label: "Trust my own tailnet login", words: "tailscale login sign in trust without pairing" },
-  { label: "Machines", words: "other machines computers paired connected status revoke another machine's agents grant let in sub-agents commands models use its models picker use this app's browser remote ask full access auto without asking coding agents claude code codex cursor mcp full control yolo act as you forget copies clear copies folder" },
+  { label: "Machines", words: "other machines computers paired connected status revoke another machine's agents grant let in sub-agents commands models use its models picker use this app's browser remote ask full access auto without asking coding agents claude code codex cursor mcp full control yolo act as you forget copies clear copies folder left bar ui.desk.hidden sidebar show hide chats threads listed declutter" },
   { label: "Add a machine", words: "other machines drive another computer workstation laptop machines menu desktop app window pair connect" },
   { label: "Set up a machine over SSH", words: "ssh server cloud vm linux install service systemd setup headless remote machine user@host" },
   { label: "Browsers and command lines", words: "paired devices phone laptop tablet browser command line terminal filament connect revoke forget view-only" },
@@ -336,11 +337,14 @@ const accountWords = (a) => {
  *   app?: { addMachine?: () => void, agentMachines?: () => Promise<any>, agentsOn?: (id: string, on: boolean) => Promise<any>, agentsModels?: (id: string, on: boolean) => Promise<any>, agentsFull?: (id: string, on: boolean) => Promise<any>, agentsForget?: (id: string) => Promise<any>,
  *     browserOn?: (id: string, on: boolean) => Promise<any>, onBrowserLink?: (fn: (row: any) => void) => () => void, sshSetup?: (input: any) => Promise<any>,
  *     openOn?: (id: string, route: string) => Promise<boolean>, copyKeys?: (id: string, ids: string[]) => Promise<any> } | null,
- *   sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null> }} [io]
+ *   sshSetup?: (o: { alias?: string }) => unknown, pickKeys?: (o: { name: string, providers: any[] }) => Promise<string[] | null>,
+ *   desk?: { hidden: () => ReadonlySet<string>, move: (moves: Record<string, boolean>) => Promise<{ ok: boolean, error?: string }>, onMoved?: (fn: () => void) => () => void } }} [io]
  *   `every`: a timer that runs `fn` each `ms` until stopped (the countdown, the look for a claim); `go`: where a device
  *   that signed itself out goes (the pairing page); `qr`: the QR encoder loaded (`QR_MODULE`); `app`: the desktop app's
  *   bridge (harness-preload.cjs `filamentApp`); `sshSetup`: the setup sheet opened (ssh-setup.js `openSshSetup`);
- *   `pickKeys`: the providers whose keys go to a machine, as the person ticks them (`keysSheet`)
+ *   `pickKeys`: the providers whose keys go to a machine, as the person ticks them (`keysSheet`); `desk`: the machines
+ *   whose chats this computer's left bar leaves out, their move, and what hears them move (state.js `deskHidden`,
+ *   `setDeskHidden`, `onConfigMoved`)
  */
 export function renderRemote(body, cb = {}, io = {}) {
   const m = io.h || h;
@@ -357,6 +361,9 @@ export function renderRemote(body, cb = {}, io = {}) {
   const toast = cb.onToast || (() => {});
   /** @param {any} e */
   const said = (e) => String(e?.body?.error || e?.message || e);
+  const desk = io.desk || { hidden: () => deskHidden(), move: setDeskHidden, onMoved: onConfigMoved };
+  /** The machines whose Left bar pill moves now. @type {Set<string>} */
+  const deskMoving = new Set();
 
   /** The scope the next code is for. */
   let scope = "full";
@@ -758,6 +765,17 @@ export function renderRemote(body, cb = {}, io = {}) {
       tookThere({ id: row.id, browser: row.browser === true, browserLink: row.browserLink, browserWords: row.browserWords ?? null });
       redraw();
     });
+  // The machines this computer's left bar leaves out, moved elsewhere (the left bar's Machines, the machines menu,
+  // another window, `filament desk`): the Left bar pills drawn again as they stand. A page left stops hearing it.
+  const deskKey = () => [...desk.hidden()].sort().join(" ");
+  let deskSeen = deskKey();
+  /** @type {(() => void) | null} */
+  const unheardDesk = desk.onMoved?.(() => {
+    if (/** @type {any} */ (body).isConnected === false) return void unheardDesk?.();
+    if (deskKey() === deskSeen) return;
+    deskSeen = deskKey();
+    redraw();
+  }) || null;
   /** This Filament's upstream of a machine's models, or null. @param {any} x  an app's machine row */
   const upOf = (x) => (machineUps || []).find((u) => String(u.machine || "").toLowerCase() === String(x.id).toLowerCase()) || null;
   /**
@@ -853,6 +871,22 @@ export function renderRemote(body, cb = {}, io = {}) {
       toast(`Not changed: ${said(e)}`, "err");
     }
     thereBusy.delete(x.id);
+    redraw();
+  };
+  /**
+   * A machine's chats listed in this computer's left bar, or left out (the owner's of 12-02): moved in the page at once,
+   * then kept in the data folder's `ui.desk.hidden`, as the left bar's Machines and the machines menu move it; a move
+   * refused is said, the pill as the setting last read. @param {any} x @param {boolean} show
+   */
+  const leftBar = async (x, show) => {
+    const id = String(x.id).toLowerCase();
+    if (deskMoving.has(id)) return;
+    deskMoving.add(id);
+    const going = desk.move({ [id]: !show });
+    redraw();
+    const got = await going;
+    deskMoving.delete(id);
+    if (!got.ok) toast(`Not changed: ${got.error}`, "err");
     redraw();
   };
   /**
@@ -1387,8 +1421,8 @@ export function renderRemote(body, cb = {}, io = {}) {
    * Agents has made this Filament's device there; where the grant cannot be read (the machine does not answer, no device
    * is kept there), on while the upstream is here, and a press removes it. Full control on top of Agents. Browser, where
    * the app hosts it (b-remote): switched on where this app is a full device there, off at any time, its link's state its
-   * dot. Forget where this Filament keeps its agents' device's token and the machine cannot be reached by it. Not in this
-   * window: Add a machine.
+   * dot. Forget where this Filament keeps its agents' device's token and the machine cannot be reached by it. Left bar,
+   * whether it answers or not: its chats listed in this computer's left bar, or left out. Not in this window: Add a machine.
    * @param {{ key: string, name: string, row: any }} c @param {boolean} adds
    */
   function outWay(c, adds) {
@@ -1458,6 +1492,19 @@ export function renderRemote(body, cb = {}, io = {}) {
     const copies = x.ready && typeof app?.copyKeys === "function"
       ? m("button", { class: "ghost sm", type: "button", "data-act": "copy-keys", title: `Copy chosen providers' keys from this machine to ${x.name}`, disabled: busy ? "" : null, onclick: () => void copyKeysThere(x) }, "Copy keys…")
       : null;
-    return wayOf(title, lines, [pills, signIn, copies, forgets], x.ready ? "" : " is-away", { "data-machine": x.id });
+    // How this computer's left bar shows it, whether it answers or not: a group of its own, no permission there.
+    const id = String(x.id).toLowerCase();
+    const listed = !desk.hidden().has(id);
+    const bar = m("span", { class: "rset-pills", role: "group", "aria-label": `How this computer's left bar shows ${x.name}` },
+      pill("Left bar", listed, {
+        aria: `List ${x.name}'s chats in this computer's left bar`,
+        title: listed
+          ? `${x.name}'s chats and threads are listed in this computer's left bar beside its own. Press to leave them out.`
+          : `${x.name}'s chats stay out of this computer's left bar and its search: open them by going to ${x.name} in the machines menu, whose chip still counts what needs you there. Press to list them again.`,
+        disabled: deskMoving.has(id),
+        data: { "data-desk": id },
+        onclick: () => void leftBar(x, !listed),
+      }));
+    return wayOf(title, lines, [pills, bar, signIn, copies, forgets], x.ready ? "" : " is-away", { "data-machine": x.id });
   }
 }
