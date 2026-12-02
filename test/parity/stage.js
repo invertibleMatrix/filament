@@ -3,7 +3,9 @@
 // that logs what its program was handed — Claude Code's adapter (fake-acp-agent.mjs under FAKE_ACP_CLAUDE), Codex's
 // app server, Cursor's CLI, Antigravity's agy and GLM Agent (the same fake behind a program of their name), an ACP agent
 // Filament knows nothing of, and Filament's own loop on a scripted model — and what each was handed read back as the harness's
-// observations (src/core/parity/harness.js): each at the boundary it crossed, in the session it went to.
+// observations (src/core/parity/harness.js): each at the boundary it crossed, in the session it went to. It keeps a
+// machine for its agents, a second Filament paired as the person's desktop app pairs one, so every chat's agent tool,
+// background command and thread tool take machine, as the person's would.
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,8 +21,11 @@ import { traitsOf } from "./records.js";
 import { projectIdOf } from "../../src/core/project-id.js";
 import { EVIDENCE_HEAD } from "../../src/services/memory/brain.js";
 import { newGoal } from "../../src/services/memory/goal.js";
+import { createMachines } from "../../src/services/machines/index.js";
+import { keepsAgentsMachine } from "../../src/app/agent/tools.js";
 import { FAKE_ACP_AGENT, FIXTURES, TEST_CLOCK, anthropicReply, fakeUpstream, startApp, copyFakeAcp } from "../helpers/app.js";
 import { scratchDir } from "../helpers/scratch.js";
+import { keptForAgents } from "../helpers/two-machines.js";
 import { removeDirs, until } from "../helpers/wait.js";
 
 /** @typedef {import("../../src/core/parity/harness.js").Observation} Observation */
@@ -63,6 +68,20 @@ const nativeModel = (tools) =>
     const m = /^mcp__(.+?)__(.+)$/.exec(String(t?.name || ""));
     return m ? [{ server: m[1], tool: m[2], reach: /** @type {const} */ ("declared"), name: t.name, own: t.name, renamed: false, description: String(t.description ?? ""), schema: t.input_schema ?? null, cut: [], why: "" }] : [];
   });
+/**
+ * A tool's fields as a coding agent's fake logs them (fixtures/fake-acp-agent.mjs `paramsOf`): each one's path, a nested
+ * one's by its dots and a list's items' by `[]`, to its description.
+ * @param {any} schema @param {string} [at] @param {Record<string, string>} [out] @returns {Record<string, string>}
+ */
+const paramsOf = (schema, at = "", out = {}) => {
+  for (const [k, v] of Object.entries(schema?.properties || {})) {
+    const p = at ? `${at}.${k}` : k;
+    if (typeof v?.description === "string") out[p] = v.description;
+    paramsOf(v, p, out);
+    if (v?.items) paramsOf(v.items, `${p}[]`, out);
+  }
+  return out;
+};
 /** JSON lines of a file, oldest first. @param {string} file @returns {any[]} */
 const lines = (file) => (existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 /**
@@ -349,6 +368,13 @@ export async function openStage() {
   await posted("/api/skills", { paths: [join(root, "skills"), join(projDir, ".claude", "skills")] });
   await posted("/api/plugins/install", { from: "claude/acme", name: "nudge" });
   await posted("/api/memory/remember", { text: PLANTED.memory, kind: "rule", project: projectIdOf(projDir) });
+  // The machine it keeps for its agents: read by Filament at each turn, as the person's remotes.json is. A stage that
+  // kept none would hold every agent to tools that take no machine, the loop's among them, and see nothing amiss.
+  const agentsMachine = await keptForAgents({ dataDir: shim.dataDir }, { name: "Parity stage" });
+  if (!keepsAgentsMachine(createMachines({ dataDir: shim.dataDir }))) {
+    await agentsMachine.stop();
+    throw new Error("the stage keeps no machine for its agents: its tools would take no machine");
+  }
   /** Where each turn the stage sent began among the native model's calls. @type {number[]} */
   const turnStarts = [];
   /** Where each turn the stage sent began in each coding agent's log. @type {Record<string, number[]>} */
@@ -600,7 +626,7 @@ export async function openStage() {
           const session = how.kindOf?.(sys) ?? (sys.includes(SUB_LOOP) ? how.others || "subagent" : "main");
           add({ step, boundary: "system", text: sys, session });
           add({ step, boundary: "model-tools", session, facts: { model: nativeModel(c.body.tools || []), door: (c.body.tools || []).some((/** @type {any} */ t) => t.name === MCP_DOOR) } });
-          add({ step, boundary: "options", session, facts: { offered: (c.body.tools || []).map((/** @type {any} */ t) => t.name), upfront: (c.body.tools || []).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, String(t.description || "")])) } });
+          add({ step, boundary: "options", session, facts: { offered: (c.body.tools || []).map((/** @type {any} */ t) => t.name), upfront: (c.body.tools || []).map((/** @type {any} */ t) => t.name), descriptions: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, String(t.description || "")])), params: Object.fromEntries((c.body.tools || []).map((/** @type {any} */ t) => [t.name, paramsOf(t.input_schema)])) } });
           // Each conversation: the chat's, and each sub-agent's by the task it was opened with.
           const conversation = session === "main" ? "main" : `${session}|${JSON.stringify(messages[0]?.content ?? "").slice(0, 400)}`;
           // What this request adds: past what the conversation's last one held, or all of it where a compaction rewrote
@@ -688,8 +714,17 @@ export async function openStage() {
     },
     async stop() {
       try {
-        await shim.stop();
-        await up.close();
+        // Each stopped in turn, whichever stop before it threw: none is left running beside the next agent's stage.
+        /** @type {unknown} */
+        let failed = null;
+        for (const stop of [() => shim.stop(), () => agentsMachine.stop(), () => up.close()]) {
+          try {
+            await stop();
+          } catch (e) {
+            failed ??= e;
+          }
+        }
+        if (failed) throw failed;
       } finally {
         for (const [k, v] of Object.entries(was)) if (v === undefined) delete process.env[k];
         else process.env[k] = v;

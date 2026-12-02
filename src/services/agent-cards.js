@@ -726,7 +726,7 @@ export function createAgentCardStore({ dataDir, log = () => {}, now = () => Date
         ...[...next.values()].map(({ tag, shipped: _s, set: _set, partOf: _p, toolsOff, efforts, ...c }) => [tag, { ...c, ...(efforts && Object.keys(efforts).length ? { efforts } : {}), ...(toolsOff?.length ? { toolsOff } : {}) }]),
       ]);
       try {
-        writeFileSync(tmp, JSON.stringify({ version: 1, agents, ...(sets.size ? { shipped: Object.fromEntries(sets) } : {}) }, null, 2));
+        writeFileSync(tmp, JSON.stringify({ version: 1, agents, ...(sets.size ? { shipped: Object.fromEntries(sets) } : {}) }, null, 2), { flush: true });
         renameSync(tmp, file);
       } catch (e) {
         rmSync(tmp, { force: true });

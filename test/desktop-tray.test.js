@@ -1174,7 +1174,10 @@ describe("every machine, watched", () => {
     assert.match(main, /\{ id: LOCAL_ID, name: LOCAL_NAME, local: true, status: localWatched\(\)\.status, needs: up \? needsCount : 0, color: colorNow\(LOCAL_ID\) \},/);
     // (fails before: yes — the review of s1a: This computer was purple in every window of its own) Its colour until one is
     // chosen is the one its own Filament's id picks, as every other window that keeps it gives it.
-    assert.match(main, /id = String\(JSON\.parse\(readFileSync\(join\(dataDir, "machine\.json"\), "utf8"\)\)\?\.id \|\| ""\)\.toLowerCase\(\);[^]{0,40}return \{ color: h\.color \|\| colorOf\(\{ id: id \|\| LOCAL_ID \}\), icon: iconOf\(h\) \};/);
+    // Its own Filament's id is read in one place (`hereId`), which a chat named by its Filament's id is opened by too
+    // (rail.js `openNamed`, rt3b).
+    assert.match(main, /const id = hereId\(\);\n\s+return \{ color: h\.color \|\| colorOf\(\{ id: id \|\| LOCAL_ID \}\), icon: iconOf\(h\) \};/);
+    assert.match(main, /const hereId = \(\) => \{\n\s+try \{\n\s+return String\(JSON\.parse\(readFileSync\(join\(dataDir, "machine\.json"\), "utf8"\)\)\?\.id \|\| ""\)\.toLowerCase\(\);/);
     assert.match(main, /machines: \(\) => readMachines\(machinesFile, origin\)\.map\(\(m\) => \(m\.local \? \{ \.\.\.m, \.\.\.hereLook\(\) \} : m\)\),/);
     assert.match(main, /here: \{ id: LOCAL_ID, name: LOCAL_NAME, \.\.\.hereLook\(\) \},/);
     assert.match(main, /const colorNow = \(id\) => \(id === LOCAL_ID \? hereLook\(\)\.color :/);

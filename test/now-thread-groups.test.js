@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { createNow } from "../src/ui/harness/now-list.js";
-import { nowKey, stayRow, withThreads } from "../src/ui/harness/lib/now.js";
+import { nowKey, nowRows, stayRow, thereFact, withThreads } from "../src/ui/harness/lib/now.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -287,6 +287,32 @@ test("a parent finished and seen stays a line while a thread of its own has not;
   // second step in under it there.
   const quiet = groupedOf(chats, [stayRow("L", T - 1_000, { runs: [], chats })]);
   assert.deepEqual(drawnOf(quiet.done[0]), [["p", 1, "", true], ["k", 2, "", true], ["q", 2, "", true], ["s", 1, "", true]]);
+});
+
+// (fails before: yes — the remote threads plan's rt3a: a thread on another machine runs no turn here, so its lead's
+// group never said it worked or asked there)
+test("a thread on another machine stands as its state there says: at work, its lead's group under Working; asking there, under Needs you; at rest, a line naming its machine", () => {
+  const facts = chatsOf({ L: { threads: ["r", "h"] }, r: { of: "L" }, h: { of: "L" } });
+  const mac = { machine: { name: "Mac" } };
+  /** Now's groups with r and h on the Mac in these states, as the left bar hands them (sidebar.js `standInsNow`). @param {Record<string, string>} states */
+  const groups = (states) => {
+    /** @param {string} c */
+    const chats = (c) => (facts(c) && states[c] ? { ...facts(c), there: { ...mac, state: states[c] } } : facts(c));
+    const there = new Map(Object.entries(states).filter(([, s]) => s === "works" || s === "asks").map(([c, s]) => [c, { ...mac, state: s }]));
+    return withThreads(nowRows({ runs: [], folds: new Map(), threads: new Map(), chats, unread: new Set(), holders: new Map(), now: T, there }), { chats, made: (c) => stayRow(c, 0, { runs: [], chats }) });
+  };
+  /** @param {any} lead */
+  const lines = (lead) => lead.threads.map((/** @type {any} */ t) => [t.chain, t.group, t.fact, t.tone]);
+  const works = groups({ r: "works", h: "rests" });
+  assert.deepEqual([works.needs, works.works.map((g) => g.chain)], [[], ["L"]]);
+  assert.deepEqual(lines(works.works[0]), [["r", "works", "working on Mac", ""], ["h", "done", "finished on Mac", ""]]);
+  const asks = groups({ r: "works", h: "asks" });
+  assert.deepEqual(asks.needs.map((g) => g.chain), ["L"], "a question of it waits there: the group under Needs you");
+  assert.deepEqual(lines(asks.needs[0]), [["h", "needs", "asks you on Mac", "asks"], ["r", "works", "working on Mac", ""]]);
+  assert.deepEqual(groups({ h: "away" }), { needs: [], works: [], done: [] }, "its machine away: nothing says it moves now");
+  assert.equal(stayRow("h", 0, { runs: [], chats: (c) => (c === "h" ? { ...facts(c), there: { ...mac, state: "away" } } : facts(c)) }).fact, "Mac does not answer now");
+  // (fails before: yes — rt5's second read: a thread archived there read "finished on Mac")
+  assert.deepEqual(["ended", "archived"].map((s) => thereFact({ ...mac, state: s })), ["out of reach on Mac", "archived on Mac"]);
 });
 
 // (fails before: yes — a row's signature held no thread's step nor its byline, so a thread moved a step out or in drew

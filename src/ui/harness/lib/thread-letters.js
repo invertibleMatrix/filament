@@ -11,10 +11,11 @@ import { modeWord } from "./thread-head.js";
 
 /**
  * A letter as the transcript's row of it (sessions/service.js `letterRows`): which way it went ("in" to the chat shown),
- * the other chat (`lead`: the one whose agent started the chat shown), its subject and text as kept — "" where its
- * kept words could not be opened (`words` false) — and its text's whole length (`chars`).
+ * the other chat (`lead`: the one whose agent started the chat shown; `machine`, `machineId`: a lead on another machine,
+ * its machine's name and its Filament's id where known), its subject and text as kept — "" where its kept words could
+ * not be opened (`words` false) — and its text's whole length (`chars`).
  * @typedef {{ type: "letter", id: string, at: number, afterTurn: number, way: "in" | "out",
- *   with: { id: string, title: string, lead: boolean }, subject: string, text: string, chars: number, words: boolean }} LetterRow
+ *   with: { id: string, title: string, lead: boolean, machine?: string, machineId?: string }, subject: string, text: string, chars: number, words: boolean }} LetterRow
  */
 /**
  * The threads one turn started, as the transcript's row of them (sessions/service.js `threadsStartedRows`): `mode` the
@@ -39,11 +40,15 @@ export const exactWords = (at) => new Date(at).toLocaleString("en-US", { month: 
 
 /**
  * A letter's card's head: which way it went ("From", "To"), the other chat by its name, and its subject, for the head's
- * hover ("" where its words could not be read). When it went is said at its end (`agoWords`).
+ * hover ("" where its words could not be read). When it went is said at its end (`agoWords`). A lead on another
+ * machine says that machine (`machine`, labels.js `ThereMachine`) after its name, which opens it there; null for any
+ * other chat.
  * @param {LetterRow} l
+ * @returns {{ way: string, name: string, subject: string, machine: import("./labels.js").ThereMachine | null }}
  */
 export function letterHead(l) {
-  return { way: l.way === "out" ? "To" : "From", name: letterNamed(l), subject: l.words ? l.subject : "" };
+  const far = l.with?.lead && typeof l.with.machine === "string" ? { id: String(l.with.machineId || "").toLowerCase(), name: l.with.machine || "another machine" } : null;
+  return { way: l.way === "out" ? "To" : "From", name: letterNamed(l), subject: l.words ? l.subject : "", machine: far };
 }
 
 /**

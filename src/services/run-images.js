@@ -12,7 +12,7 @@
 // that names no picture. One that could not be written is no longer kept, as one past the cap, and the log says why.
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { IMAGE_LABELS, imageTypeOf } from "../core/media.js";
 
@@ -126,6 +126,7 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
    * @param {string} file @param {Buffer} bytes
    */
   const land = async (file, bytes) => {
+    const tmp = `${file}.tmp`;
     let wrote = false;
     try {
       await mkdir(dir, { recursive: true });
@@ -142,15 +143,18 @@ export function createRunImages({ dir, knobs, log = () => {}, now = Date.now }) 
         const t = now() / 1000;
         await utimes(file, t, t);
       } else {
+        // Whole once it has its name (x92): a picture a crash cut short is never taken for one kept, whose size alone is
+        // looked at above.
         wrote = true;
-        await writeFile(file, bytes);
+        await writeFile(tmp, bytes, { flush: true });
+        await rename(tmp, file);
       }
       await changed(file);
       if (total > capBytes()) await trim(file);
       return true;
     } catch (/** @type {any} */ e) {
       log("warn", `run log: a picture could not be kept (${e.message}); what names it finds it no longer kept`);
-      if (wrote) await rm(file, { force: true }).catch(() => {});
+      if (wrote) for (const f of [tmp, file]) await rm(f, { force: true }).catch(() => {});
       await changed(file);
       return false;
     }

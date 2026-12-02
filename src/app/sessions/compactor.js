@@ -39,8 +39,13 @@ import { leadingTeams } from "../../core/teams-on.js";
 
 /** The window assumed for a writer whose window nobody states — most models' floor. */
 export const ASSUMED_WINDOW = 128_000;
-/** Which row kind a compaction writes, by what asked for it (the stored vocabulary every reader knows). */
-const KIND_BY_TRIGGER = Object.freeze({ line: "plain", manual: "manual" });
+/**
+ * Which row kind a compaction writes, by what asked for it (the stored vocabulary every reader knows): `resume`, the
+ * fold Filament makes by itself as it goes on with a turn a restart cut off, is no press of the person's.
+ */
+const KIND_BY_TRIGGER = Object.freeze({ line: "plain", manual: "manual", resume: "plain" });
+/** What asked for a compaction, as its note says it. @param {"line" | "manual" | "resume"} trigger */
+const triggerWords = (trigger) => (trigger === "line" ? "at the compaction line" : trigger === "resume" ? "for the fresh session a restart's resume opens" : "on request");
 /**
  * The least room a fork's reply may have: a short summary of 2,048 tokens and the notes written before it; with less,
  * the summary is written from the transcript instead.
@@ -694,7 +699,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
    * (the filament-agent plan's D6). `job` and `onStep` go to the summary's writer: its calls carry the job's id, and
    * it says its steps (HarnessV3-FailurePoints §5.1 item 3).
    * @param {{ chain: any, doc: any, turns: any[], compactions: any[], sessionModel: string, window: number | null, measure: MeasureFn, held?: number | null, orFold?: boolean,
-   *   trigger: "line" | "manual", method?: string | null, signal?: AbortSignal | null, fallback?: boolean, skip?: AbortSignal | null,
+   *   trigger: "line" | "manual" | "resume", method?: string | null, signal?: AbortSignal | null, fallback?: boolean, skip?: AbortSignal | null,
    *   guard?: (() => string | null) | null, root?: string | null, self?: SelfWriter | null, job?: string | null, onStep?: StepSink | null }} o
    * @returns {Promise<{ ok: true, method: Method, kind: string, id: number, fromTurn: number, toTurn: number, chars: number, before: number, after: number, model: string | null, how: string, note: string, learning: Learning | null }
    *   | { ok: false, method: Method | null, status: number, error: string }>}
@@ -725,7 +730,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
     // The method asked by its name, with its number, as the page says it (HarnessV4_Tasks U3, UX-4).
     const asks = methodName(asked, { keepWhole: p.keepWhole });
     const why = folds ? ` (${asks}: no model to write with, and folding calls none)` : "";
-    const words = trigger === "line" ? "at the compaction line" : "on request";
+    const words = triggerWords(trigger);
 
     /** Fold, written here: no model is asked. `lwhy` ends the note's clause. @param {any} lest @param {string} lwhy */
     const landFold = async (lest, lwhy) => {

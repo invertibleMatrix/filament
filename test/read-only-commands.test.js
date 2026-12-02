@@ -17,7 +17,7 @@ import { runAgentTurn } from "../src/app/agent/loop.js";
 
 const WIN = process.platform === "win32";
 /** The programs a fake Git (Windows) or the fake PATH folder (elsewhere) holds; rg, node and python sit in their own. */
-const PROGRAMS = ["ls", "cat", "head", "tail", "wc", "du", "grep", "sed", "find", "git", "cut", "sort", "uniq", "tr"];
+const PROGRAMS = ["ls", "cat", "head", "tail", "wc", "du", "grep", "sed", "find", "git", "cut", "sort", "uniq", "tr", "uname", "sw_vers", "arch", "hostname", "date", "nproc", "whoami", "id"];
 const exe = (/** @type {string} */ name) => (WIN ? `${name}.exe` : name);
 /** A program file the lookup can find. @param {string} dir @param {string} name */
 const tool = (dir, name) => {
@@ -576,9 +576,48 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       no(c, why);
   });
 
+  // (fails before: yes — x93: a read-only sub-agent on a Mac was refused `uname -sm` and `sw_vers -productVersion`)
+  test("what the machine is: uname, sw_vers, arch, hostname, date, nproc, whoami and id in their reading forms alone; a form that sets or runs something asks", () => {
+    for (const c of [
+      "uname", "uname -a", "uname -sm", "uname -s -m -r", "uname --kernel-name --machine",
+      "sw_vers", "sw_vers -productVersion", "sw_vers --buildVersion",
+      "arch",
+      "hostname", "hostname -s", "hostname -f", "hostname --fqdn",
+      "date", "date -u", "date +%Y-%m-%d", "date -u '+%H:%M %Z'", "date -R", "date -I", "date -Iseconds", "date --iso-8601", "date --iso-8601=seconds", "date --rfc-3339=ns",
+      "nproc", "nproc --all", "nproc --ignore=2",
+      "whoami",
+      "id", "id -u", "id -un", "id --groups",
+      "uname -sm && sw_vers -productVersion", "cd src && uname -a", "uname -s | tr A-Z a-z",
+    ]) yes(c);
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      // A name sets the machine's; -F sets it from a file, -b at boot.
+      ["hostname box", /^hostname box: a name sets the machine's: only `hostname` alone, or with its flags that print, only reads$/],
+      ["hostname -F /etc/hostname", /^hostname -F is not one of its flags known to only print$/],
+      ["hostname -b", /^hostname -b is not one of its flags known to only print$/],
+      // A time sets the clock, as -s does; -f and -r read a file; BSD's -d sets the clock's summer time.
+      ["date 120112002026", /^date 120112002026: a time sets the clock: only `date` alone, with a \+FORMAT or its flags that print, only reads$/],
+      ["date -s 12:00", /^date -s is not one of its flags known to only print$/],
+      ["date -f dates.txt", /^date -f is not one of its flags known to only print$/],
+      ["date -r a.txt", /^date -r is not one of its flags known to only print$/],
+      ["date -d tomorrow", /^date -d is not one of its flags known to only print$/],
+      ["date --iso-8601date", /^date --iso-8601date is not one of its flags known to only print$/],
+      ["date +%Y +%m", /^date \+%m: date takes one \+FORMAT$/],
+      // macOS's arch runs the program after it.
+      ["arch -arm64 node -v", /^arch -arm64: arch with anything after it runs a program \(macOS's `arch -arm64 <program>`\): only `arch` alone only reads$/],
+      ["uname box", /^uname box: uname takes its flags alone$/],
+      ["uname -x", /^uname -x is not one of its flags known to only print$/],
+      ["uname -s*", /^uname -s\*: an unquoted glob — quote it$/],
+      ["sw_vers productVersion", /^sw_vers productVersion: sw_vers takes its keys alone: -productName, -productVersion, -productVersionExtra, -buildVersion$/],
+      ["whoami /all", /^whoami \/all: whoami takes nothing here$/],
+      ["id root", /^id root: id takes its flags alone here, saying who it runs as$/],
+      ["nproc --ignore=x", /^nproc --ignore=x is not one of its flags known to only print$/],
+    ]))
+      no(c, why);
+  });
+
   // (fails before: yes — Filament's command line was no program known to only read: an agent's `filament status` asked)
   test("Filament's own command line: the forms that only ask the Filament that runs — never one that changes it, prints its key or names another folder", () => {
-    for (const c of ["filament status", "filament status --json", "filament models", "filament chats --json", "filament agents", "filament agents list", "filament keys", "filament keys list --json", "filament keys show anthropic", "filament keys show openrouter --json", "filament routes", "filament routes list", "filament routes show claude-opus-5-5", "filament memory", "filament settings get agentLoop.permissions", "filament help", "filament help keys", "filament keys --help", "filament --version", "filament -v"]) yes(c);
+    for (const c of ["filament status", "filament status --json", "filament models", "filament chats --json", "filament agents", "filament agents list", "filament agents limits", "filament agents limits --json", "filament keys", "filament keys list --json", "filament keys show anthropic", "filament keys show openrouter --json", "filament routes", "filament routes list", "filament routes show claude-opus-5-5", "filament threads f23ad0l2", "filament threads list f23ad0l2 --json", "filament desk", "filament desk list --json", "filament memory", "filament settings get agentLoop.permissions", "filament help", "filament help keys", "filament keys --help", "filament --version", "filament -v"]) yes(c);
     for (const [c, why] of /** @type {[string, RegExp][]} */ ([
       ["filament", /^filament with no command starts Filament$/],
       ["filament --json", /^filament with no command starts Filament$/],
@@ -592,6 +631,16 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["filament routes backups claude-opus-5-5 spare=x", /^filament routes backups claude-opus-5-5 spare=x is not one of its forms/],
       ["filament agents sign-in codex", /^filament agents sign-in codex is not one/],
       ["filament chat hello", /^filament chat hello is not one/],
+      ["filament threads start f23ad0l2 --brief hi", /^filament --brief: of its flags, only --json and --help/],
+      ["filament threads start f23ad0l2", /^filament threads start f23ad0l2 is not one of its forms/],
+      ["filament threads", /^filament threads is not one of its forms/],
+      // A chat's letters are its words, as its transcript is: read on the person's yes.
+      ["filament threads letters f23ad0l2", /^filament threads letters f23ad0l2 is not one of its forms that only read: status, models, chats, threads <chat>, desk, agents/],
+      // A thread on another machine's work brought onto its branch here writes that branch: judged as any command.
+      ["filament threads back f23ad0l2", /^filament threads back f23ad0l2 is not one of its forms that only read/],
+      // The left bar's machines listed unasked; one moved is the person's setting, judged as any command.
+      ["filament desk hide m-mac", /^filament desk hide m-mac is not one of its forms/],
+      ["filament desk show m-mac", /^filament desk show m-mac is not one of its forms/],
       ["filament settings set agentLoop.permissions auto", /^filament settings set/],
       ["filament stop", /^filament stop is not one/],
       ["filament doctor", /^filament doctor is not one/],

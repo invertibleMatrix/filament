@@ -12,6 +12,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { openCheckTree, openTaskWorktree, releaseTaskWorktree, resetLane, reviveTaskWorktree } from "../src/adapters/git/worktree.js";
 import { git as gitRun } from "../src/adapters/git/snapshot.js";
+import { CHECKOUT_RESET } from "../src/adapters/git/worktree-records.js";
 
 /** @type {string[]} */
 const made = [];
@@ -82,16 +83,16 @@ test("a copy's checkout, its reset at a next question and a lane's reset run par
     assert.deepEqual(await resetLane(c.wt, o.wt.base), { ok: true });
     await releaseTaskWorktree(c.wt, "free");
   });
-  // Filament's own calls, each led by its fsmonitor off (OWN_CONFIG). A new copy is git's record of it made with nothing
-  // checked out, in its repository's turn (repo-turn.js), then its files written as git's own add writes them: `git
-  // reset --hard --no-recurse-submodules` in it, which is its checkout.
+  // Filament's own calls, each led by its fsmonitor off (OWN_CONFIG). A copy is made in two steps (worktree.js
+  // `checkout`, x94): git's add with no checkout, alone in the line of the repository's worktree records, then its
+  // checkout outside it, a `reset --hard` in its folder that holds the checkout's config.
   const own = argvs.filter((a) => a[0] === "-c" && a[1] === "core.fsmonitor=false");
   const adds = own.filter((a) => holds(a, ["worktree", "add", "--no-checkout"]));
-  const checkouts = own.filter((a) => holds(a, ["reset", "--hard", "--no-recurse-submodules"]));
+  const checkouts = own.filter((a) => holds(a, [...CHECKOUT_RESET]));
   const resets = own.filter((a) => holds(a, ["checkout", "--force", "--detach"]));
-  const lanes = own.filter((a) => holds(a, ["reset", "--hard"]) && !holds(a, ["--no-recurse-submodules"]));
+  const lanes = own.filter((a) => holds(a, ["reset", "--hard", "--quiet"]));
   assert.equal(adds.length, 2, "the builder's copy and the check's were made");
-  assert.equal(checkouts.length, 2, "the builder's copy and the check's were checked out");
+  assert.equal(checkouts.length, 2, "and each was checked out");
   assert.equal(resets.length, 1, "the builder's own copy was reset at its next question");
   assert.equal(lanes.length, 1, "the lane went back once");
   for (const a of [...checkouts, ...resets, ...lanes]) assert.ok(holds(a, WORKERS), `parallel checkout: ${a.join(" ")}`);

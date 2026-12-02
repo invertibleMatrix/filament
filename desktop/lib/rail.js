@@ -42,6 +42,11 @@ export const UNDRAG_COLUMN_CSS = ".content-col, .content-col *, .content-col *::
 export const GUEST_MOVES = 24;
 /** An address of a machine's harness: `#/`, one part after the mark, no space. */
 const HARNESS_HASH = /^#\/[^\s#]*$/;
+/**
+ * A chat's address in a harness (src/ui/harness/lib/desk.js `deskRoute`), its own page and nothing else: `#/task/<its
+ * id>`, an id as a chat on another machine is named (http/admin/remote.js `LEAD_CHAT`).
+ */
+export const CHAT_HASH = /^#\/task\/[A-Za-z0-9_-]{1,64}$/;
 
 /**
  * What This computer's page asks to show in place (harness-preload.cjs `showChat`), read as the app takes it: the
@@ -124,7 +129,7 @@ export const zoomRows = ({ page, zoomed }) => {
 
 /**
  * @typedef {{ id: string, name: string, status: import("./machines.js").MachineStatus, why: string | null, active: boolean, slot: number | null, local: boolean, waiting: number, color: string, icon: string, note?: string }} RailRow
- * @typedef {{ label: string, click?: () => void, type?: "radio", checked?: boolean, swatch?: string, submenu?: MenuRow[] } | { type: "separator" }} MenuRow
+ * @typedef {{ label: string, click?: () => void, type?: "radio" | "checkbox", checked?: boolean, enabled?: boolean, swatch?: string, submenu?: MenuRow[] } | { type: "separator" }} MenuRow
  *   a row of a machine's own menu, as Electron's menu takes it; `swatch`: a colour's dot beside it (#rrggbb), which the app draws
  */
 
@@ -167,12 +172,13 @@ export const countWords = (n) => (n > 99 ? "99+" : String(n));
  * the Add sheet is open. A row's note — an update of its Filament under way, or failed — is its line, after its state where it is not connected. Everything a machine names is escaped: a name is the person's, a why may hold what a network
  * answered.
  * @param {readonly RailRow[]} rows
- * @param {{ dark: boolean, colors?: { color: string, symbolColor: string } | null, mod?: string, bar?: number, adding?: boolean, at?: Rect | null, update?: { count: number, to: string } | null }} o
+ * @param {{ dark: boolean, colors?: { color: string, symbolColor: string } | null, mod?: string, bar?: number, adding?: boolean, at?: Rect | null, update?: { count: number, to: string } | null, leftBar?: boolean }} o
  *   `colors`: the title bar's, as This computer's page said them; `update`: how many machines run an older Filament than
- *   this app's `to`, whose Update all machines the popover holds above Add a machine
+ *   this app's `to`, whose Update all machines the popover holds above Add a machine; `leftBar`: another machine's More
+ *   holds Show chats in the left bar (createRail's `leftBar`)
  * @returns {{ list: string, at: Rect | null, dark: boolean, bg: string, fg: string, bar: number, adding: boolean }}
  */
-export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, adding = false, at = null, update = null }) {
+export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, adding = false, at = null, update = null, leftBar = false }) {
   const list =
     rows
       .map((r) => {
@@ -188,7 +194,7 @@ export function railState(rows, { dark, colors = null, mod = "Ctrl+", bar = 0, a
           `<i class="dot"></i><span class="mi c-${esc(r.color)}">${glyphOf(r.icon)}</span><span class="nm"><b>${esc(r.name)}</b>${why ? `<small>${esc(why)}</small>` : ""}</span>` +
           (r.waiting ? `<span class="ct">${countWords(r.waiting)}</span>` : "") +
           `<span class="tick">${r.active ? TICK_SVG : ""}</span>${r.slot ? `<kbd>${esc(`${mod}${r.slot}`)}</kbd>` : "<kbd></kbd>"}</button>` +
-          `<button type="button" class="more" data-more="${esc(r.id)}" title="${esc(`${r.name}: Colour, Icon${r.local ? "" : `, ${off ? "Connect" : "Disconnect"}, Remove…`}`)}" aria-label="${esc(`More for ${r.name}`)}">${MORE_SVG}</button>` +
+          `<button type="button" class="more" data-more="${esc(r.id)}" title="${esc(`${r.name}: Colour, Icon${r.local ? "" : `${leftBar ? ", Show chats in the left bar" : ""}, ${off ? "Connect" : "Disconnect"}, Remove…`}`)}" aria-label="${esc(`More for ${r.name}`)}">${MORE_SVG}</button>` +
           `</div>`
         );
       })
@@ -363,7 +369,7 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
 /**
  * @typedef {{ view: any, at: string | null, page?: string, shown: string, opening: boolean, popups: Set<any>, wanted?: { hash: string, asked: number } | null,
  *   only?: string, chat?: string, moves?: number, update?: import("./machines.js").Update | null, updating?: boolean,
- *   typed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string }} RemoteView
+ *   typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string }} RemoteView
  *   `at`: the origin its page is Filament's at, null while it shows the app's own page; `page`: the harness's address
  *   it was sent to there, its hash left out; `shown`: the app's page shown, as last drawn; `popups`: the windows its
  *   pages opened, in its partition — closed with it; `wanted`: the address of its harness it opens at next, asked for
@@ -372,7 +378,7 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
  *   address last said; `moves`: the chats it was moved to so since its page was made; `update`: the machine answers on a
  *   wire this app does not speak, and which side is to update (`updatePage`); `updating`: its own page opened all the
  *   same, at the person's Open its page — kept until it speaks this app's wire; `typed`: when the person's hand was last
- *   on it; `carry`: what its page kept for this tab where it last loaded (`loadedAt`), read as it moved, handed to its
+ *   on it; `pressed`: when they last pressed in it — a key, a click, a touch (`openNamed`); `carry`: what its page kept for this tab where it last loaded (`loadedAt`), read as it moved, handed to its
  *   page at the next address it loads at (`carryFor`)
  */
 
@@ -386,6 +392,11 @@ export const WANTED_MS = 60_000;
  * better way only once they paused.
  */
 export const TYPED_MS = 30_000;
+/**
+ * How soon after a press in a machine's page a chat it names on a machine opens (`openNamed`): at the person's press
+ * alone, never at the page's own say — a page out of their hand moves no window, raises none and wakes no machine (rt5).
+ */
+export const PRESSED_MS = 5_000;
 /** The most of what a page kept for its tab that goes with it, in characters: the browser keeps about 5 MB an address. */
 export const CARRY_MAX = 6_000_000;
 /** The isolated world a page is read in as it moves: none of the page's own scripts reach it. */
@@ -432,6 +443,8 @@ export async function giveSignIn(ses, url, routes) {
 }
 /** The person's hand on a page — not a pointer passing over it. */
 const HAND = /^(mouseDown|mouseWheel|contextMenu|rawKeyDown|keyDown|char|touchStart|gestureScrollBegin|pointerDown)$/;
+/** A press of theirs on a page — a key, a click, a touch —, not a scroll. */
+const PRESS = /^(mouseDown|rawKeyDown|keyDown|touchStart|pointerDown)$/;
 
 /**
  * A page as read in `CARRY_WORLD`: whether it holds what a reload would lose (`held`), and what it kept for its tab —
@@ -478,7 +491,8 @@ export function pageKept(said) {
  *   ownId?: () => string | null | Promise<string | null>, peers?: () => Promise<import("./tailnet-peers.js").TailnetLook>,
  *   waiting?: (id: string) => number, busy?: (id: string) => boolean, tint?: (colors: { color: string, symbolColor: string } | null) => void,
  *   browserOf?: (id: string) => { lift: (win: any) => void, parkAll: (win: any) => void } | null, onGuest?: (g: { id: string, hash: string | null }) => void,
- *   updateHere?: () => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh }} o
+ *   updateHere?: () => void, appVersion?: string, updateThere?: ReturnType<typeof import("./update-there.js").createUpdateThere> | null, sshPair?: typeof pairOverSsh,
+ *   leftBar?: { hidden: () => Promise<ReadonlySet<string> | null>, move: (id: string, hide: boolean) => Promise<string | null> } | null, menuWaitMs?: number }} o
  *   `keep`: the machines kept, added, removed, disconnected and connected again, and their colour and icon chosen
  *   (lib/machines.js over the app's file); `menu`: a machine's own menu, at the pointer; `confirm`: the app's question before a machine goes; `ownId`: this computer's own Filament's id, which
  *   is never added as another machine; `peers`: the tailnet's machines that answer as a Filament; `waiting`: each
@@ -491,9 +505,11 @@ export function pageKept(said) {
  *   page (`updatePage`); `appVersion`: this app's version, `updateThere`: another machine's Filament updated to it
  *   (lib/update-there.js) — its ⋯ menu's Update Filament, the popover's Update all machines, its update page's —, followed
  *   until it answers on it (`followUpdate`); `sshPair`: a code made on a machine added by `ssh://`, over SSH (add-machine.js
- *   `pairOverSsh`), claimed through its tunnel
+ *   `pairOverSsh`), claimed through its tunnel; `leftBar`: the machines whose chats This computer's left bar leaves out
+ *   (the data folder's `ui.desk.hidden`, src/core/desk-hidden.js), read as a machine's menu opens — null where they could
+ *   not be read, or not within `menuWaitMs` — and moved by its Show chats in the left bar, → why not where it was not moved
  */
-export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh }) {
+export function createRail({ win, View, sessionOf, railPage, railPreload, machinePreload = "", machines, localWatched, look, guard, grants, pick = pickRoute, log = () => {}, now = Date.now, every = setInterval, stopEvery = clearInterval, platform = process.platform, keep = { add: () => { throw new Error("no machines file"); }, remove: () => false, off: () => null }, check = checkMachine, deviceName = deviceNameHere, claimMs = 20_000, menu = () => {}, confirm = async () => false, ownId = () => null, peers = () => tailnetFilaments(), waiting = () => 0, busy = () => false, tint = () => {}, browserOf = () => null, onGuest = () => {}, updateHere = () => {}, appVersion = "", updateThere = null, sshPair = pairOverSsh, leftBar = null, menuWaitMs = 1500 }) {
   const wc = win.webContents;
   /** @type {Machine[]} */
   let list = [];
@@ -617,7 +633,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const z = zoomOf(rail.webContents);
     const at = popping ? { x: popping.at.x / z, y: popping.at.y / z, width: popping.at.width / z, height: popping.at.height / z } : null;
     const n = behind().length;
-    rail.webContents.send("filament:rail-state", railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, at, update: n ? { count: n, to: appVersion } : null }));
+    rail.webContents.send("filament:rail-state", railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, at, update: n ? { count: n, to: appVersion } : null, leftBar: !!leftBar }));
   };
 
   /** A key that names a slot, from any page of the window: that machine shown. @param {any} e @param {any} input */
@@ -999,7 +1015,10 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     });
     view.webContents.on("before-input-event", keys);
     // The person's hand on it — a key, a press, a scroll —: its page left where it is a while (`calm`).
-    view.webContents.on("input-event", (/** @type {any} */ _e, /** @type {any} */ input) => void (HAND.test(String(input?.type)) && (v.typed = now())));
+    view.webContents.on("input-event", (/** @type {any} */ _e, /** @type {any} */ input) => {
+      if (HAND.test(String(input?.type))) v.typed = now();
+      if (PRESS.test(String(input?.type))) v.pressed = now();
+    });
     // Its chat shown alone moved — a chat of its own opened there, its history gone back —: This computer's list follows
     // it. Its page's own address alone, at its Filament.
     const moved = (/** @type {string} */ url) => {
@@ -1537,10 +1556,34 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     if (was) focus();
   };
 
+  /** The machines' menus asked for: a read of the left bar draws its menu only where it is still the newest asked. */
+  let menusAsked = 0;
+  /**
+   * Another machine's row of its menu for This computer's left bar (the owner's of 12-02): Show chats in the left bar,
+   * ticked unless the bar leaves its chats out (`hidden`), moved through This computer's Filament; one that could not
+   * be read (`hidden` null) is said, and moves nothing. @param {Machine} m @param {ReadonlySet<string> | null} hidden
+   * @returns {MenuRow}
+   */
+  const leftBarRow = (m, hidden) => {
+    if (!hidden || !leftBar) return { label: "Show chats in the left bar (Filament here does not answer)", type: "checkbox", checked: false, enabled: false };
+    const shown = !hidden.has(m.id);
+    return {
+      label: "Show chats in the left bar",
+      type: "checkbox",
+      checked: shown,
+      click: () =>
+        void leftBar.move(m.id, shown).then(
+          (why) => log(why ? `rail: machine ${m.id}'s chats not moved ${shown ? "out of" : "into"} the left bar: ${why}` : `rail: machine ${m.id}'s chats ${shown ? "out of" : "in"} the left bar`),
+          (e) => log(`rail: machine ${m.id}'s chats not moved: ${e?.message || e}`),
+        ),
+    };
+  };
+
   /**
    * A machine's own menu (its ⋯ in the popover, or a right-click on it): its Colour and its Icon, This computer's too
-   * (the remote desk of 11-22); another machine's Disconnect — or Connect, where it is — and Remove from this window —
-   * asked first —, its view and the windows its pages opened closed, and its partition's cookie and storage cleared, so
+   * (the remote desk of 11-22); another machine's Show chats in the left bar, where the app reads the left bar
+   * (`leftBar`, read as the menu opens); its Disconnect — or Connect, where it is — and Remove from this window — asked
+   * first —, its view and the windows its pages opened closed, and its partition's cookie and storage cleared, so
    * pairing it again starts anew.
    * @param {string} id
    */
@@ -1558,12 +1601,39 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       { label: "Colour", submenu: MACHINE_COLORS.map((c) => ({ label: `${c[0].toUpperCase()}${c.slice(1)}`, type: /** @type {const} */ ("radio"), checked: colorOf(m) === c, swatch: COLOR_HEX[/** @type {keyof typeof COLOR_HEX} */ (c)], click: () => dress({ color: c }) })) },
       { label: "Icon", submenu: MACHINE_ICONS.map((i) => ({ label: ICON_WORDS[/** @type {keyof typeof ICON_WORDS} */ (i)], type: /** @type {const} */ ("radio"), checked: iconOf(m) === i, click: () => dress({ icon: i }) })) },
     ];
+    const asked = ++menusAsked;
     if (m.local) return menu(looks);
+    if (!leftBar) return othersMenu(m, looks, []);
+    /**
+     * The menu drawn once the left bar is read, for the machine as it stands then — none where another menu was asked
+     * for since. @param {ReadonlySet<string> | null} hidden
+     */
+    const drawn = (hidden) => {
+      const still = list.find((x) => x.id === id);
+      if (asked === menusAsked && still && !gone) othersMenu(still, looks, [leftBarRow(still, hidden)]);
+    };
+    // Read no longer than `menuWaitMs`: past it the row says This computer's Filament does not answer.
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const late = new Promise((r) => void (timer = setTimeout(() => r(null), menuWaitMs)));
+    void Promise.race([leftBar.hidden(), late])
+      .then(drawn, () => drawn(null))
+      .finally(() => clearTimeout(timer));
+  }
+
+  /**
+   * Another machine's menu, drawn: its Colour and Icon, how This computer's left bar shows it (`bar`), its update where
+   * its Filament is older, Disconnect or Connect, and Remove from this window.
+   * @param {Machine} m @param {MenuRow[]} looks @param {MenuRow[]} bar
+   */
+  function othersMenu(m, looks, bar) {
+    const id = m.id;
     // Its Filament older than this app, as it last answered: updated from here, asked first (`updateSome`).
     /** @type {MenuRow[]} */
     const update = updateThere && older(m) && !updatingNow(id) ? [{ label: `Update Filament on ${m.name} to ${appVersion}…`, click: () => void updateSome([m]) }, { type: "separator" }] : [];
     menu([
       ...looks,
+      ...bar,
       { type: "separator" },
       ...update,
       m.off ? { label: `Connect ${m.name}`, click: () => void select(id) } : { label: `Disconnect ${m.name}`, click: () => disconnect(id) },
@@ -1611,6 +1681,32 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     rail = null;
   }
 
+  /**
+   * A machine shown at an address of its harness (pk-list: a project there picked in this computer's new-chat menu,
+   * `#/new/<folder>`): its page sent there where it was sent to Filament's — loaded or still loading, the newest
+   * address wins (the review of pk-list) —, else opened at it once that machine answers, within `WANTED_MS`. False for
+   * This computer, a machine the window does not keep, or an address that is none of a harness's own (`#/…`, one part
+   * after the mark, no space).
+   * @param {string} id @param {string} hash
+   */
+  function openOn(id, hash) {
+    if (gone || !HARNESS_HASH.test(String(hash))) return false;
+    const m = machineOf(id);
+    if (!m || m.local) return false;
+    const v = viewOf(m);
+    // Its chat shown in place goes from there: its whole page shows, at the address asked.
+    if (guest?.id === id) unguest();
+    if (v.at !== null && v.page && alive(v.view)) {
+      v.wanted = null;
+      if (!whole(v, hash)) void Promise.resolve(v.view.webContents.loadURL(`${v.page}${hash}`)).catch(() => {});
+    } else {
+      v.only = "";
+      v.chat = "";
+      v.wanted = { hash, asked: now() };
+    }
+    return select(id);
+  }
+
   refresh();
   return {
     refresh,
@@ -1632,30 +1728,24 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       closePop();
       return select(id);
     },
+    openOn,
     /**
-     * A machine shown at an address of its harness (pk-list: a project there picked in this computer's new-chat menu,
-     * `#/new/<folder>`): its page sent there where it was sent to Filament's — loaded or still loading, the newest
-     * address wins (the review of pk-list) —, else opened at it once that machine answers, within `WANTED_MS`. False for
-     * This computer, a machine the window does not keep, or an address that is none of a harness's own (`#/…`, one part
-     * after the mark, no space).
-     * @param {string} id @param {string} hash
+     * A chat another machine's page names on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a
+     * thread's lead, on the machine whose agents started it there): `here` where the id is This computer's own Filament's
+     * (`hereId`), which the app opens in its own page; `there` once the window's machine of that id shows at it
+     * (`openOn`); null where it opens nowhere — the page not the machine before the person (`showing`), no press of
+     * theirs in it just now (`PRESSED_MS`), an address that is no chat's (`CHAT_HASH`), an id the window keeps no
+     * machine of, or one the person disconnected, which a page never connects again.
+     * @param {string | null} from  the page's machine (`hearsPage`) @param {string} id @param {string} hash @param {string} hereId
+     * @returns {"here" | "there" | null}
      */
-    openOn: (id, hash) => {
-      if (gone || !HARNESS_HASH.test(String(hash))) return false;
-      const m = machineOf(id);
-      if (!m || m.local) return false;
-      const v = viewOf(m);
-      // Its chat shown in place goes from there: its whole page shows, at the address asked.
-      if (guest?.id === id) unguest();
-      if (v.at !== null && v.page && alive(v.view)) {
-        v.wanted = null;
-        if (!whole(v, hash)) void Promise.resolve(v.view.webContents.loadURL(`${v.page}${hash}`)).catch(() => {});
-      } else {
-        v.only = "";
-        v.chat = "";
-        v.wanted = { hash, asked: now() };
-      }
-      return select(id);
+    openNamed: (from, id, hash, hereId) => {
+      if (gone || !from || from === LOCAL_ID || showing() !== from || !CHAT_HASH.test(String(hash))) return null;
+      if (now() - (views.get(from)?.pressed || 0) >= PRESSED_MS) return null;
+      const at = String(id || "").toLowerCase();
+      if (!at) return null;
+      if (at === String(hereId || "").toLowerCase()) return "here";
+      return !machineOf(at)?.off && openOn(at, hash) ? "there" : null;
     },
     /**
      * A machine's update page pressed (`updatePage`, machine-preload.cjs `update`): this app's update taken up where this

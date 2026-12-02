@@ -19,11 +19,12 @@ import { networkShare, outsideRootsWords, realFolder, underRoots } from "../../a
 import { MODEL_MARKS } from "../../app/acp-turn.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { PERMISSION_MODES } from "../../app/agent/prompt.js";
-import { GRANTS } from "../../services/devices.js";
+import { GRANTS, heldGrant, machineIdOf } from "../../services/devices.js";
+import { THREAD_LIMITS } from "../../core/threads.js";
 import { copiesRootOf } from "../../services/copies.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf } from "../../core/secret-files.js";
 import { keptFromAgents, keptRefusal } from "../../adapters/tools/fs-fence.js";
-import { PROTO_KEYS, flatten } from "../../services/session-settings.js";
+import { PROTO_KEYS, flatten, keepsProblem } from "../../services/session-settings.js";
 import { CONVERSATION_HEADERS } from "../../core/conversation.js";
 
 /**
@@ -96,6 +97,10 @@ export const AGENT_ROUTES = Object.freeze([
   "GET /sessions/:id/asks", "POST /runs/:id/answer", "POST /sessions/:id/asks/:ask/answer", "POST /sessions/:id/subagents/:sid/answer",
   // Its sub-agents, followed.
   "GET /sessions/:id/subagents", "GET /sessions/:id/subagents/:sid",
+  // A thread of a chat on their machine: that chat's letters in, the thread's to it read (app/letters.js `fromLead`,
+  // `outbox`); archived as that chat's thread ends there, or brought back (http/admin/sessions.js `agentArchive`); what
+  // a start whose answer they never heard made, archived by its key (`startArchive`).
+  "POST /sessions/:id/letters", "GET /sessions/:id/letters", "POST /sessions/:id/archive", "POST /thread-starts/:key/archive",
   // A file of its folder, as read.
   "GET /files/read",
   // A command run in a folder a chat of theirs may start in, followed, stopped, its ask answered.
@@ -151,8 +156,16 @@ export function agentRefusal(method, path, pattern, device) {
  * @type {Readonly<Record<string, readonly string[]>>}
  */
 export const AGENT_BODIES = Object.freeze({
-  "POST /sessions": ["cwd", "model", "title", "autoTitle", "preset", "settings"],
-  "POST /sessions/:id/turns": ["content", "stream", "runEvents", "sendAsIs", "sendId", "settingsPatch"],
+  // `lead`: the chat on their machine whose agent starts this one as its thread (`leadRefusal`).
+  "POST /sessions": ["cwd", "model", "title", "autoTitle", "preset", "settings", "lead"],
+  // `by`: their thread's brief alone (`by: "thread"`), its chat's first message; every other turn is their chat's own.
+  "POST /sessions/:id/turns": ["content", "stream", "runEvents", "sendAsIs", "sendId", "settingsPatch", "by"],
+  // A letter from the chat that started their thread, or that chat's person's word (http/admin/sessions.js).
+  "POST /sessions/:id/letters": ["id", "subject", "text", "reply", "answers", "heard"],
+  // Their thread archived, or brought back: never the threads under a chat, which theirs start none of.
+  "POST /sessions/:id/archive": ["archived"],
+  // What a start of their thread made, archived by the key it carried (`lead.start`).
+  "POST /thread-starts/:key/archive": [],
   // Its Stop, never the Force stop.
   "POST /sessions/:id/stop": [],
   "POST /runs/:id/answer": ["ask", "outcome", "answers", "reason"],
@@ -182,9 +195,49 @@ const AGENT_SETTINGS = Object.freeze(["model.name", "model.effort", "loop.permis
  * back (POST /transfers/back); `repo`: what tells their project's repository from another of its folder's name, which
  * its store and copies here are found by (`repo` beside `project` in the transfers' rows); `person-copy`: a copy placed
  * for the person's own chat (POST /transfers/place `for: "person"`), which their machine's app starts there as its full
- * device and reads back as a launch's, under their grant Agents or Copies (`COPY_ROUTES`).
+ * device and reads back as a launch's, under their grant Agents or Copies (`COPY_ROUTES`); `threads`: their chat started
+ * as the thread of a chat on their machine (POST /sessions `lead`), its first message that chat's agent's brief (POST
+ * /sessions/:id/turns `by: "thread"`); `thread-starts`: a key that start carries (`lead.start`), by which what it made
+ * is archived where their machine never heard its answer (POST /thread-starts/:key/archive).
  */
-export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy"]);
+export const AGENT_TAKES = Object.freeze(["mode", "exec-mode", "transfer", "copy", "back", "repo", "person-copy", "threads", "thread-starts"]);
+/**
+ * How a chat on their machine is named to this one: by its id there, kept as words — never read as a chat of this
+ * machine's, whose ids the same shape may take.
+ */
+const LEAD_CHAT = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * Why `lead` cannot start their chat as a thread, in words; null where it can: `{ chat, title, notify, keeps?, machine?,
+ * start? }` and nothing else — the chat on their machine whose agent starts it (`LEAD_CHAT`), that chat's title
+ * (THREAD_LIMITS.title characters at most, on one line), whether that agent hears of the thread's first finished reply,
+ * what that chat keeps its thread to: settings that only narrow what a chat may do (session-settings.js `keepsProblem`),
+ * kept over every layer here (`keptTo`), their Filament's id (services/machine.js), by which a desktop app that keeps
+ * their machine opens that chat from the thread's pages here, and the start's key (`LEAD_CHAT`'s shape), by which their
+ * machine archives what it made where it never heard its answer; nothing is let in or granted by it.
+ * @param {unknown} lead
+ * @returns {string | null}
+ */
+export function leadRefusal(lead) {
+  if (!lead || typeof lead !== "object" || Array.isArray(lead)) return "lead is the chat on your machine whose agent starts this one as its thread: { chat, title, notify, keeps?, machine?, start? }";
+  const l = /** @type {Record<string, unknown>} */ (lead);
+  const more = Object.keys(l).find((k) => !["chat", "title", "notify", "keeps", "machine", "start"].includes(k));
+  if (more) return `lead holds chat, title, notify, keeps, machine and start alone; ${more} is more than that`;
+  if (typeof l.chat !== "string" || !LEAD_CHAT.test(l.chat)) return "lead's chat is that chat's id on your machine: letters, digits, - and _, 64 at most";
+  if (Object.hasOwn(l, "start") && (typeof l.start !== "string" || !LEAD_CHAT.test(l.start))) return "lead's start is the key of this start, kept on your machine: letters, digits, - and _, 64 at most";
+  if (typeof l.title !== "string" || l.title.length > THREAD_LIMITS.title || /[\r\n]/.test(l.title)) return `lead's title is that chat's title, on one line, ${THREAD_LIMITS.title} characters at most`;
+  if (typeof l.notify !== "boolean") return "lead's notify is whether that chat's agent hears of this one's first finished reply: true or false";
+  if (Object.hasOwn(l, "machine") && !machineIdOf(l.machine)) return "lead's machine is your Filament's id, as /.well-known/filament says it";
+  const keeps = Object.hasOwn(l, "keeps") ? keepsProblem(l.keeps) : null;
+  return keeps ? `lead's ${keeps}` : null;
+}
+/**
+ * The mode a chat of another machine's agents runs in here for each mode it is set to, as their device's grants stand
+ * now (turn.js `sessionMode`, exec.js): Full access runs as Edit unless the device holds Without asking, or Full
+ * control, which holds it; every other mode as it is. Their machine reads it (GET /remote/me) to say how a thread it
+ * starts here will run before it starts it.
+ * @param {Parameters<typeof heldGrant>[0]} device
+ */
+export const modesRun = (device) => Object.fromEntries(PERMISSION_MODES.map((m) => [m, m === "auto" && !heldGrant(device, "unasked") ? "edit" : m]));
 /**
  * A message's block their turn takes: words, and a picture or a document carried whole — never one named by a URL, which
  * a coding agent is handed to open (acp/bridge.js), nor a tool's call or result. @param {any} b
@@ -229,7 +282,8 @@ export function agentModelRefusal(where, name) {
  * may: no key that opens a prototype at any depth (`protoKeyIn`; the security review of f-fence: `__proto__` in
  * `settingsPatch` carried an MCP server past every check), each field one AGENT_BODIES names for it, `settings` and
  * `settingsPatch` holding AGENT_SETTINGS alone, the model they name a name alone (`agentModelRefusal`), a message's
- * blocks plain (`plainBlock`). A body that is no object is the row's to refuse.
+ * blocks plain (`plainBlock`), a thread's lead as `leadRefusal` takes it, and no turn begun by Filament but their
+ * thread's brief. A body that is no object is the row's to refuse.
  * @param {string} row @param {unknown} body
  * @returns {string | null}
  */
@@ -256,6 +310,9 @@ export function agentBodyRefusal(row, body) {
   const model = Object.hasOwn(b, "model") ? agentModelRefusal("model", b.model) : null;
   if (model) return model;
   if (Array.isArray(b.content) && !b.content.every(plainBlock)) return "another machine's agents send words, and pictures or documents carried whole (base64): content holds more than that";
+  const lead = Object.hasOwn(b, "lead") ? leadRefusal(b.lead) : null;
+  if (lead) return lead;
+  if (Object.hasOwn(b, "by") && b.by !== "thread") return `another machine's agents begin a turn as their chat's own message, or as their thread's brief (by: "thread"); by is ${JSON.stringify(b.by)}`;
   return null;
 }
 
@@ -521,9 +578,10 @@ export function agentFolderRefusal(cwd, { dataDir, home = homedir(), roots = [],
 /**
  * The addresses this Filament's page opens that another machine's app sends it to, by name (GET /remote/me `pages`):
  * `new`, `#/new/<folder>`, a new chat in a project of this machine's (the new-chat menu of the app's other machines,
- * pk-list).
+ * pk-list); `new-folder`, `#/new-folder`, a new chat whose folder is picked here with Open folder, a new project on this
+ * machine (that menu's Open folder…, the owner's of 12-02).
  */
-export const PAGES = Object.freeze(["new"]);
+export const PAGES = Object.freeze(["new", "new-folder"]);
 
 /**
  * What this Filament does for another machine's desk — the app that lists every machine's chats as one (the remote
@@ -826,7 +884,8 @@ export function remoteRoutes(a) {
     // device, its scope and its grants — what another machine's agents read to say why they are refused. `pages`: the
     // addresses this Filament's page opens that another machine's app sends it to (`PAGES`): an app that reads none
     // sends it nowhere a page from before would not open. `desk`: what it does for another machine's desk (`DESK`).
-    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
+    // `modes`, to another machine's agents: for each mode a chat of theirs is set to, the one it runs in here (`modesRun`).
+    ["GET", "/remote/me", (r) => sendJson(r.res, 200, { who: r.who?.kind ?? null, ...(r.who?.kind === "device" ? { device: r.who.device } : {}), ...(r.who?.kind === "device" && r.who.scope === "agent" ? { modes: modesRun(r.who.device) } : {}), ...(r.who?.kind === "tailnet" ? { login: r.who.login } : {}), machine: machine(), pages: PAGES, desk: DESK })],
     [
       // A device signs itself out: its token stops working at once, and its cookie goes. One that lapsed unused too
       // (guards.js `lapsedDevice`): pairing again signs the one it replaces out.

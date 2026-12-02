@@ -112,7 +112,7 @@ export function createSavedFlows({ dataDir, log = () => {}, now = Date.now }) {
   const write = () => {
     if (!file) return;
     const flows = Object.fromEntries([...own.values()].map((f) => [f.key, { name: f.name, steps: f.steps, at: f.at }]));
-    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, flows }));
+    writeFileSync(`${file}.tmp`, JSON.stringify({ version: 1, flows }), { flush: true });
     renameSync(`${file}.tmp`, file);
   };
   /** @returns {SavedFlow[]} */

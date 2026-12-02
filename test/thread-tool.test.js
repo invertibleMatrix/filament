@@ -16,7 +16,8 @@ import { createThreads } from "../src/app/threads.js";
 import { ownWorktree, takeBack } from "../src/adapters/git/places.js";
 import { until } from "./helpers/wait.js";
 import { LETTER_CHARS, createLetters } from "../src/app/letters.js";
-import { THREAD_SWITCHED_OFF, THREAD_TOOL, folderAskOf, folderVerdict, threadAskWords, threadAtOf, threadCall, threadCtxOf } from "../src/app/agent/thread-tool.js";
+import { THREAD_SWITCHED_OFF, THREAD_TOOL, THREAD_TOOL_THERE, folderAskOf, folderVerdict, threadAskWords, threadAtOf, threadCall, threadCtxOf } from "../src/app/agent/thread-tool.js";
+import { SEND_COPY } from "../src/app/agent/remote-agents.js";
 import { BRIEF_END, BRIEF_HEAD, THREAD_LIMITS, threadBranch } from "../src/core/threads.js";
 import { agentModeOf } from "../src/app/engine.js";
 import { normalizeConfig } from "../src/services/config/store.js";
@@ -75,6 +76,7 @@ function archiveOn(starter) {
     threadsOf: (/** @type {string} */ id) => ({ from: links.get(id) ?? null, started: [...links].filter(([, s]) => s === id).map(([t]) => t) }),
     newestTurnN: (/** @type {string} */ id) => turns.get(id) || 0,
     threadStarts: () => [...meta].filter(([, m]) => m.threadStart).map(([id, m]) => ({ id, start: structuredClone(m.threadStart) })),
+    chainsForProject: (/** @type {string} */ project, { limit = 10 } = {}) => [...chains.values()].filter((c) => c.project === project).slice(0, limit),
   };
   return a;
 }
@@ -87,14 +89,20 @@ function archiveOn(starter) {
  * `effective`: its settings; `archive`: one kept from an earlier runner, as a restart finds it.
  * `modeOf`: the mode a turn on a model sets its coding agent to (engine.js `agentModeOf`). `cwd`: the starter's folder;
  * `places`: what makes a thread's own worktree, as the server wires it; `hold`: the start's wait never ends, as a stop
- * cuts a call before it answered.
+ * cuts a call before it answered. `remote`: what starts a thread on another machine (app/remote-threads.js).
  * @param {{ starter?: any, known?: string[], turn?: () => Promise<{ status: number, body: any }>, models?: Record<string, string | null>, facts?: Map<string, any>,
  *   meta?: any, threadOf?: string, effective?: any, archive?: ReturnType<typeof archiveOn>, slow?: boolean, modeOf?: (model: string) => string | null,
- *   cwd?: string, places?: any, hold?: boolean }} [o]
+ *   cwd?: string, places?: any, hold?: boolean, remote?: { start: (o: any) => Promise<any> }, mainEffort?: { level: string, asked: boolean },
+ *   upstreamOf?: (model: string) => string | null, projects?: boolean }} [o]
+ *   `mainEffort`: the starter's effort, as the registry reads it (subagents.js `mainEffort`); `upstreamOf`: who serves a model.
+ *   `projects`: a chat made in a folder makes its project, as Filament's sessions do (each folder's own, `p:<folder>`),
+ *   and a project dropped (`dropProject`) is noted in `dropped`.
  */
 function rig(o = {}) {
   /** @type {any[]} */
   const made = [];
+  /** The registry's choices asked, and its starter's effort read, each with its arguments. @type {{ chose: any[][], mains: any[][], efforts: any[][] }} */
+  const calls = { chose: [], mains: [], efforts: [] };
   /** @type {{ id: string, body: any }[]} */
   const posted = [];
   /** @type {{ from: string, input: any, ok: boolean, said: string }[]} */
@@ -103,7 +111,11 @@ function rig(o = {}) {
   const handed = [];
   /** @type {string[]} */
   const removed = [];
+  /** The projects dropped (`projects`). @type {string[]} */
+  const dropped = [];
   const known = new Set(o.known ?? [here]);
+  /** A folder's project, as the sessions service names it. @param {string} cwd */
+  const projectOf = (cwd) => (o.projects ? `p:${cwd}` : "p");
   const starter = o.starter ?? { id: "s1", kind: "interactive", title: "Worker" };
   const archive = o.archive ?? archiveOn(starter);
   if (starter.device || o.meta) archive.meta.set(starter.id, { ...(starter.device ? { agentDevice: starter.device } : {}), ...(o.meta || {}) });
@@ -122,28 +134,33 @@ function rig(o = {}) {
       create: (args) => {
         made.push(args);
         const id = `t${archive.chains.size}`;
-        archive.chains.set(id, { id, kind: "interactive", title: args.title });
+        archive.chains.set(id, { id, kind: "interactive", title: args.title, project: projectOf(args.cwd) });
         if (args.thread) archive.links.set(id, args.thread);
+        if (o.projects) known.add(args.cwd);
         return { id };
       },
       launchInfo: () => ({ cwd: o.cwd ?? here, model: "sonnet", full: "claude-code/sonnet" }),
       settingsOf: () => ({ effective: o.effective ?? { loop: { permissions: "read-only", rules: [{ tool: "bash", verdict: "deny" }], secondLook: true }, privacy: { bashDeny: ["rm -rf"] }, model: { name: "x" } } }),
-      folderProject: (cwd) => ({ home: cwd, projectId: "p", known: known.has(cwd) }),
+      folderProject: (cwd) => ({ home: cwd, projectId: projectOf(cwd), known: known.has(cwd) }),
       besideFacts: (id) => o.facts?.get(id) ?? { busy: false, last: null },
     },
     archive: () => archive,
     registry: () => ({
-      modelChoice: async (/** @type {string} */ name) => {
+      modelChoice: async (/** @type {string} */ name, /** @type {string | null} */ provider = null, /** @type {string | null} */ prefer = null) => {
+        calls.chose.push([name, provider, prefer]);
         if (o.slow) await new Promise((r) => setImmediate(r));
         return o.models && name in o.models ? (o.models[name] ? { model: o.models[name] } : { model: null, why: "its plan is used up" }) : { model: name };
       },
+      ...(o.mainEffort ? { mainEffort: (/** @type {string} */ id, /** @type {string | null} */ on) => (calls.mains.push([id, on]), o.mainEffort) } : {}),
     }),
-    chatEffortOf: (model, wanted) => ({ name: model, effort: wanted }),
+    chatEffortOf: (model, wanted, asked) => (calls.efforts.push([model, wanted, asked]), { name: model, effort: wanted }),
+    ...(o.upstreamOf ? { upstreamOf: o.upstreamOf } : {}),
     postTurn: (id, body) => (posted.push({ id, body }), o.turn ? o.turn() : new Promise(() => {})),
     letters: {
       threadsAlone: letters.threadsAlone,
       threadStarted: letters.threadStarted,
       threadDropped: letters.threadDropped,
+      firstReply: letters.firstReply,
       send: (from, input) => {
         const out = letters.send(from, input);
         sent.push({ from, input, ok: out.ok, said: out.text });
@@ -157,8 +174,17 @@ function rig(o = {}) {
       archive.links.delete(id);
     },
     folderOk: (f) => (existsSync(f) ? { ok: true, why: null } : { ok: false, why: f.startsWith(root) ? "missing" : "outside" }),
+    ...(o.projects
+      ? {
+        dropProject: async (/** @type {string} */ id) => {
+          dropped.push(id);
+          for (const f of known) if (projectOf(f) === id) known.delete(f);
+        },
+      }
+      : {}),
     ...(o.modeOf ? { modeOf: o.modeOf } : {}),
     ...(o.places ? { places: o.places } : {}),
+    ...(o.remote ? { remote: o.remote } : {}),
     wait: o.hold ? () => new Promise(() => {}) : () => Promise.resolve(),
   });
   /** @type {any[]} */
@@ -169,7 +195,7 @@ function rig(o = {}) {
     if (!yes) throw new Error("the person declined it");
     return { asked: true };
   };
-  return { threads, letters, archive, made, posted, sent, handed, removed, asked, folder, starts: () => letters.threadsAlone(starter.id) };
+  return { threads, letters, archive, made, posted, sent, handed, removed, dropped, asked, folder, calls, starts: () => letters.threadsAlone(starter.id) };
 }
 /** What a runner's letters were, without how each went. @param {ReturnType<typeof rig>} r */
 const lettersOf = (r) => r.sent.map((x) => ({ from: x.from, input: x.input }));
@@ -190,6 +216,10 @@ describe("the thread tool", () => {
     assert.match(THREAD_TOOL.description, / Threads go 2 levels deep: a thread may start threads of its own, and a thread's thread starts none\. A thread the person has not written in counts its starts in its lead's 5; one they wrote in counts its own\.$/);
     assert.equal(THREAD_LIMITS.depth, 2);
     assert.match(THREAD_TOOL.description, /your brief \(brief\): say who leads, what it does, and what it sends back and when\./);
+    // (fails before: yes — version 136, the owner's of 12-02: the words said only that a model left out is this chat's)
+    assert.match(THREAD_TOOL.description, / model, provider and effort pick what it runs on, as you would say them; each left out is this chat's\. /);
+    assert.match(THREAD_TOOL.input_schema.properties.provider.description, /Left out: this chat's, where it serves the model\.$/);
+    assert.match(THREAD_TOOL.input_schema.properties.effort.description, /Left out: this chat's\.$/);
     assert.equal(THREAD_LIMITS.perMessage, 5);
     assert.doesNotMatch(THREAD_TOOL.description, /—|--/, "a tool's words keep to plain punctuation");
     // (fails before: yes — version 120: the words had a folder that is no project yet wait for the person in every mode,
@@ -233,6 +263,35 @@ describe("the thread tool", () => {
     assert.equal(r.starts(), 1, "counted until the person writes");
     const plain = await rig().threads.start("s1", { brief: "Own the API.\nMore lines." });
     assert.deepEqual([plain.model, plain.effort, plain.title], ["claude-code/sonnet", null, "Own the API."], "this chat's model; its title the brief's first line");
+  });
+
+  // (fails before: yes — the owner's of 12-02, "the thread tool should by default create a thread from same model and
+  // provider and same effort level unless asked": a start that named no effort ran at the person's defaults', and a model
+  // named alone at whichever of its providers came first)
+  test("a start that names none runs on its starter's model at its starter's effort, a model named alone at its starter's provider first; what is named wins", async () => {
+    const r = rig({ mainEffort: { level: "high", asked: true }, upstreamOf: (m) => (m === "claude-code/sonnet" ? "claude-code" : null) });
+    const same = await r.threads.start("s1", { brief: "Own the API." });
+    assert.deepEqual([same.model, same.effort], ["claude-code/sonnet", "high"]);
+    assert.deepEqual(r.made[0].settings.model, { effort: "high" });
+    assert.deepEqual([r.calls.mains, r.calls.efforts, r.calls.chose], [[["s1", "claude-code/sonnet"]], [["claude-code/sonnet", "high", true]], []], "its starter's effort on its own model, as asked; no model chosen");
+    const opus = await r.threads.start("s1", { brief: "x", model: "opus" });
+    assert.deepEqual([opus.effort, r.calls.chose.at(-1), r.calls.mains.at(-1)], ["high", ["opus", null, "claude-code"], ["s1", "opus"]], "named alone: its starter's provider first, at its starter's effort");
+    await r.threads.start("s1", { brief: "x", model: "opus", provider: "openrouter" });
+    assert.deepEqual(r.calls.chose.at(-1), ["opus", "openrouter", null], "a provider named is the one");
+    const low = await r.threads.start("s1", { brief: "x", effort: "low" });
+    assert.deepEqual([low.effort, r.calls.efforts.at(-1)], ["low", ["claude-code/sonnet", "low", true]], "an effort named is the one");
+    const own = await r.threads.start("s1", { brief: "x", effort: "model" });
+    assert.equal(own.effort, null, "model: its model's own");
+    const none = await rig({ mainEffort: { level: "model", asked: false } }).threads.start("s1", { brief: "x" });
+    assert.equal(none.effort, null, "a starter at its model's own effort: the thread too");
+    // On another machine: its starter's effort goes with it, where none is named.
+    /** @type {any[]} */
+    const seen = [];
+    const remote = { start: async (/** @type {any} */ x) => (seen.push(x), { id: "t9", title: x.title, model: "m", effort: x.effort, folder: "/f", branch: null, shares: null, made: false, asked: false, notify: false }) };
+    const far = rig({ mainEffort: { level: "high", asked: true }, remote });
+    await far.threads.start("s1", { brief: "x", machine: "Box" });
+    await far.threads.start("s1", { brief: "x", machine: "Box", effort: "low" });
+    assert.deepEqual(seen.map((x) => x.effort), ["high", "low"]);
   });
 
   // (fails before: yes — threads are new)
@@ -332,8 +391,8 @@ describe("the thread tool", () => {
     const auto = rig({ known: [here, elsewhere] });
     const u = await auto.threads.start("s1", { brief: "Own the API.", folder: elsewhere }, { folder: async () => ({ asked: false }) });
     assert.deepEqual([u.made, u.asked], [false, false]);
-    await assert.rejects(rig().threads.start("s1", { brief: "x", folder: elsewhere }), { status: 409, message: "a new project folder needs the person's yes, and no turn of this chat runs now to ask it" });
-    await assert.rejects(rig({ known: [here, elsewhere] }).threads.start("s1", { brief: "x", folder: elsewhere }), { status: 409, message: "another folder than this chat's own needs the person's yes, and no turn of this chat runs now to ask it" });
+    await assert.rejects(rig().threads.start("s1", { brief: "x", folder: elsewhere }), { status: 403, message: "a new project folder needs the person's yes, and no turn of this chat runs now to ask it" });
+    await assert.rejects(rig({ known: [here, elsewhere] }).threads.start("s1", { brief: "x", folder: elsewhere }), { status: 403, message: "another folder than this chat's own needs the person's yes, and no turn of this chat runs now to ask it" });
     const outside = process.platform === "win32" ? "Z:\\nowhere\\x" : "/nowhere/x";
     const out = rig();
     await assert.rejects(out.threads.start("s1", { brief: "x", folder: outside }, { folder: out.folder(true) }), { status: 403, message: /under no folder listed in agentLoop\.roots/ });
@@ -458,6 +517,59 @@ describe("the thread tool", () => {
     assert.deepEqual(bad.removed, ["t1"]);
     bad.threads.released("t1");
     assert.deepEqual(bad.sent, [], "and owes no reply");
+  });
+
+  // (fails before: yes — x95d's second read: a thread taken back left behind the folder its start made, and the project
+  // made for it)
+  test("a thread taken back takes back what its start made: the folders it created while empty, and the project no chat is in; what was there before stays", async () => {
+    const refusal = async () => ({ status: 400, body: { error: "no such model" } });
+    // Refused at once: every folder it created goes, deepest first, with the project made for it.
+    const deep = join(root, "made", "deep", "site");
+    const once = rig({ projects: true, turn: refusal });
+    await assert.rejects(once.threads.start("s1", { title: "Made", brief: "x", folder: deep }, { folder: once.folder(true) }), /the thread could not start: no such model/);
+    assert.deepEqual([once.removed, once.dropped], [["t1"], [`p:${deep}`]]);
+    assert.equal(existsSync(join(root, "made")), false, "each folder it created, gone");
+    assert.equal(existsSync(root), true, "the folder it was made in stays");
+    // A folder that was there, no project yet: its project goes, the folder stays.
+    const there = rig({ projects: true, turn: refusal });
+    await assert.rejects(there.threads.start("s1", { title: "There", brief: "x", folder: elsewhere }, { folder: there.folder(true) }), /no such model/);
+    assert.deepEqual(there.dropped, [`p:${elsewhere}`]);
+    assert.equal(existsSync(elsewhere), true);
+    /** A start whose brief is refused once its call answered, as `answer` says when. */
+    const lateRig = () => {
+      /** @type {(r: { status: number, body: any }) => void} */
+      let answer = () => {};
+      const r = rig({ projects: true, turn: () => new Promise((res) => (answer = res)) });
+      return { r, refuse: () => answer({ status: 400, body: { error: "no such model" } }) };
+    };
+    // Refused later, something written in its folder meanwhile: the project goes, the folder and those above it stay.
+    const written = join(root, "written", "site");
+    const late = lateRig();
+    const t = await late.r.threads.start("s1", { title: "Written", brief: "x", folder: written }, { folder: late.r.folder(true) });
+    writeFileSync(join(written, "notes.md"), "mine\n");
+    late.refuse();
+    await until(() => (late.r.dropped.length ? true : null), "its project taken back");
+    assert.deepEqual([late.r.removed, late.r.dropped], [[t.id], [`p:${written}`]]);
+    assert.equal(existsSync(join(written, "notes.md")), true, "what is in it stays, and its folders");
+    // Refused later, another chat in its project meanwhile: the project stays, and the folder it works in.
+    const shared = join(root, "shared", "site");
+    const held = lateRig();
+    const h = await held.r.threads.start("s1", { title: "Shared", brief: "x", folder: shared }, { folder: held.r.folder(true) });
+    held.r.archive.chains.set("c9", { id: "c9", kind: "interactive", title: "Another", project: `p:${shared}` });
+    held.refuse();
+    await until(() => (held.r.removed.includes(h.id) ? true : null), "its chat taken back");
+    await new Promise((res) => setImmediate(res));
+    assert.deepEqual(held.r.dropped, [], "a chat is in its project");
+    assert.equal(existsSync(shared), true, "the folder that chat works in stays");
+    // A stop before its call answered: the restart takes its chat back, and what its start made, read from its start.
+    const cutFolder = join(root, "cut", "site");
+    const cut = rig({ projects: true, hold: true });
+    void cut.threads.start("s1", { title: "Cut", brief: "x", folder: cutFolder }, { folder: cut.folder(true) });
+    await until(() => (cut.archive.meta.get("t1")?.threadStart?.made ? true : null), "its start kept with what it made");
+    const up = rig({ projects: true, archive: cut.archive });
+    assert.deepEqual(up.threads.reconcile(), { back: 1, owes: 0 });
+    await until(() => (existsSync(join(root, "cut")) ? null : true), "what the cut start made, taken back");
+    assert.deepEqual(up.dropped, [`p:${cutFolder}`]);
   });
 
   // (fails before: yes — the trial of 11-11 on a real Filament: the server's post answers at its head, as the turn begins,
@@ -669,6 +781,92 @@ describe("the thread tool", () => {
     const shut = await threadCall({ brief: "x", folder: join(root, "shut-app") }, /** @type {any} */ (at), { folder: async () => Promise.reject(new Error("read-only mode refused it")) });
     assert.match(String(!shut.ok && shut.error), /^Not started: the thread did not start in .*shut-app: read-only mode refused it\.$/);
   });
+
+  // (fails before: yes — the remote threads plan's rt2a: a start took no machine, and ran here in this chat's folder)
+  test("a start that names a machine goes to its runner once this machine's checks passed: its slot taken, no folder asked, the chat's models, mode and settings handed on; refused with no runner, with a provider, from another machine's agents' chat", async () => {
+    /** @type {any[]} */
+    const got = [];
+    const started = { id: "st1", title: "Hello", model: "m-1", effort: null, folder: "/c/widgets", branch: null, shares: null, made: false, asked: true, notify: false, machine: { name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } } };
+    const r = rig({ remote: { start: async (o) => (got.push(o), started) } });
+    assert.equal(r.threads.asks("s1", { brief: "x", machine: "Box", folder: elsewhere }), null, "a folder there is that machine's to judge");
+    const ctx = { mode: () => "edit" };
+    assert.equal(await r.threads.start("s1", { title: "Hello", brief: "Say hello.", machine: " Box ", folder: "/w", effort: "high" }, ctx), started);
+    const [o] = got;
+    assert.deepEqual(
+      { ...o, ctx: null, effective: null },
+      { starter: { id: "s1", title: "Worker" }, brief: "Say hello.", title: "Hello", machine: "Box", model: null, models: ["claude-code/sonnet", "sonnet"], effort: "high", folder: "/w", cwd: here, notify: false, mode: "edit", effective: null, ctx: null },
+    );
+    assert.equal(o.ctx, ctx, "what the turn gives a start: its card and its stop");
+    assert.deepEqual(o.effective.privacy, { bashDeny: ["rm -rf"] }, "the chat's settings, which its runner narrows the thread by");
+    assert.deepEqual([r.made, r.posted, r.starts()], [[], [], 1], "nothing made or posted here; its slot taken");
+    // No turn's mode: the chat's own; a model named goes as named, that machine's to answer.
+    await r.threads.start("s1", { brief: "Say hello.", machine: "Box", model: "m-1" });
+    assert.deepEqual([got[1].mode, got[1].model, got[1].title], ["read-only", "m-1", "Say hello."]);
+    // Refused by its runner: its slot given back.
+    const failing = rig({ remote: { start: async () => Promise.reject(Object.assign(new Error("m-9 does not answer on Box"), { status: 400 })) } });
+    await assert.rejects(failing.threads.start("s1", { brief: "x", machine: "Box" }), /m-9 does not answer on Box/);
+    assert.equal(failing.starts(), 0);
+    await assert.rejects(rig().threads.start("s1", { brief: "x", machine: "Box" }), /this Filament starts no thread on another machine/);
+    await assert.rejects(r.threads.start("s1", { brief: "x", machine: "Box", model: "m-1", provider: "m" }), /provider names who serves a model on this machine: a thread on Box runs on a model named alone/);
+    const theirs = rig({ starter: { id: "s1", kind: "interactive", title: "Worker", device: "d1" }, remote: { start: async () => started } });
+    await assert.rejects(theirs.threads.start("s1", { brief: "x", machine: "Box" }), /a chat of another machine's agents starts no thread on this machine/);
+    assert.equal(await theirs.threads.refusal("s1", { brief: "x", machine: "Box" }), "a chat of another machine's agents starts no thread on this machine");
+  });
+
+  // (fails before: yes — rt2a: the answer had no words for a thread on another machine; rt2d: nor for where its work goes)
+  test("the call's answer for a thread on another machine names that machine, the mode it runs in there and why, its folder there and the branch here its work comes back onto, and what of this chat's settings stays here", async () => {
+    /** @param {any} machine @param {Record<string, unknown>} [more] */
+    const answer = async (machine, more = {}) => {
+      const r = await threadCall({ title: "Hello", brief: "Say hello.", machine: "Box" }, {
+        chain: "s1",
+        start: async (input) => {
+          assert.equal(input.machine, "Box");
+          return /** @type {any} */ ({ id: "st1", title: "Hello", model: "m-1", effort: null, folder: "/c/widgets", branch: null, shares: null, made: false, asked: false, notify: false, machine, ...more });
+        },
+      });
+      assert.equal(r.ok, true);
+      return r.ok ? r.text : "";
+    };
+    assert.equal(
+      await answer({ name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } }, { asked: true, branch: "thread/hello" }),
+      `Started the thread "Hello" (st1) on m-1 on Box, in edit mode there, in a copy of this chat's folder there (/c/widgets), which the person allowed, its work coming back onto the branch thread/hello here as each of its turns there ends: it reads your brief now. Write it with Filament's envelope tool, to: "st1". Nothing comes back by itself: it writes you when its brief says to. Go on with your work.`,
+    );
+    assert.match(await answer({ name: "Box", chat: "c9", mode: "edit", sent: "edit", copy: true, stays: { allows: 0, folders: 0 } }), /in a copy of this chat's folder there \(\/c\/widgets\), what it changes staying there: it reads your brief now\./, "a machine that sends nothing back");
+    assert.match(
+      await answer({ name: "Box", chat: "c9", mode: "edit", sent: "auto", copy: false, stays: { allows: 2, folders: 1 } }),
+      /on m-1 on Box, in edit mode there \(it lets this Filament's agents run no further than that, where this chat runs in auto\), in \/c\/widgets there; this chat's 2 allow rules and 1 added folder stay here, as that machine judges its own: it reads your brief now\./,
+    );
+    assert.match(await answer({ name: "Box", chat: "c9", mode: null, sent: null, copy: false, stays: { allows: 1, folders: 0 } }), /on m-1 on Box, in the mode that machine sets its chats, in \/c\/widgets there; this chat's 1 allow rule stays here/);
+  });
+
+  // (fails before: yes — rt2a: nothing asked the person before a thread's copy went to another machine)
+  test("a coding agent's turn asks for a project's first copy to another machine on its card, in the thread's words: its Allow alone sends it", async () => {
+    /** @type {any[]} */
+    const forms = [];
+    /** A turn whose card the person answers so. @param {any} answer */
+    const turnWith = (answer) => /** @type {any} */ ({ askPerson: async (/** @type {any} */ form) => (forms.push(form), answer) });
+    const o = { machine: "Box", project: "widgets", files: 12, bytes: 3 * 1024 * 1024, untracked: ["notes.md"], left: [{ path: ".env", why: "a secret's file" }] };
+    const yes = threadCtxOf(turnWith({ outcome: "answered", answers: { permission: { chosen: ["allow"] } } }), { title: "Hello" });
+    assert.equal(await yes.send?.(o), true);
+    assert.equal(forms[0].judged.tool, SEND_COPY);
+    assert.equal(
+      forms[0].title,
+      "Send a copy of widgets to Box for the thread “Hello” to work in? 12 files, 3.0 MB as a bundle. 1 of them is in no commit here: notes.md. What stays here: .env (a secret's file). Asked once for this project and machine: later starts send what changed. Answer /allow to send it, or say what to do instead.",
+    );
+    for (const answer of [{ outcome: "answered", answers: { permission: { chosen: ["deny"] } } }, { outcome: "answered", answers: { permission: { chosen: [], words: "not now" } } }, null])
+      assert.equal(await threadCtxOf(turnWith(answer), {}).send?.(o), false, JSON.stringify(answer));
+    assert.equal(threadCtxOf(/** @type {any} */ ({}), {}).send, null, "no turn to ask in, no card");
+  });
+
+  // (fails before: yes — rt2a: the tool took no machine)
+  test("where this Filament keeps a machine for its agents the tool takes machine, and a folder there, in words with no dash an agent reads as one", () => {
+    assert.equal(THREAD_TOOL_THERE.name, THREAD_TOOL.name);
+    assert.equal(/** @type {any} */ (THREAD_TOOL_THERE.input_schema.properties).machine?.type, "string");
+    assert.equal(/** @type {any} */ (THREAD_TOOL.input_schema.properties).machine, undefined, "the tool it always was elsewhere");
+    assert.match(THREAD_TOOL_THERE.input_schema.properties.folder.description, /With machine: a folder there, as that machine names it\.$/);
+    assert.ok(THREAD_TOOL_THERE.description.startsWith(THREAD_TOOL.description));
+    assert.doesNotMatch(THREAD_TOOL_THERE.description + JSON.stringify(THREAD_TOOL_THERE.input_schema), /—|--/);
+  });
 });
 
 // Threads two levels deep (the owner's decision of 12-02): a thread starts threads as it starts sub-agents, a thread of
@@ -853,10 +1051,11 @@ describe("a thread's own branch", () => {
     assert.deepEqual(up.threads.reconcile(), { back: 1, owes: 0 });
     await until(() => (branched("thread/never-briefed") === "" ? true : null), "the never-briefed thread's branch deleted");
     assert.doesNotMatch(git(repo, ["worktree", "list"]), /never-briefed/);
-    // git refusing for any other reason refuses the start: a thread meant to keep apart never shares quietly.
+    // git refusing for any other reason refuses the start: a thread meant to keep apart never shares quietly. A failure
+    // of this machine's, never a busy chat's 409, which a command line waits on and tries again.
     const broken = rig({ cwd: repo, known: [repo], effective: EDIT, places: { ...p.places, own: async () => ({ ok: false, error: "git did not make the branch thread/x: boom" }) } });
     await assert.rejects(broken.threads.start("s1", { title: "X", brief: "x" }), (/** @type {any} */ e) => {
-      assert.equal(e.status, 409);
+      assert.equal(e.status, 500);
       assert.equal(e.message, `its worktree could not be made (git did not make the branch thread/x: boom): put right what git says, or name this chat's folder (folder: "${repo}") for it to work on this chat's files`);
       return true;
     });

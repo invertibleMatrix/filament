@@ -203,6 +203,62 @@ describe("a coding agent's session", () => {
     assert.equal(archive().getChain(id).meta.letters?.alone, 0, "the person's own message: from none again");
   });
 
+  /**
+   * A chat whose newest turn a restart cut off, after Filament updated under its session: its row still running from
+   * before this Filament started, the print its session kept no longer the build's. `first`: the messages before it.
+   * @param {string[]} first
+   */
+  const cutAfterUpdate = async (first) => {
+    const created = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: "ag/fake-a", preset: "plain" } });
+    const id = String((await created.json()).id);
+    for (const m of first) assert.equal((await send(id, m)).status, 200);
+    const kept = archive().getChain(id).meta.agentPrintSent;
+    archive().mergeMeta(id, { agentPrintSent: { ...kept, build: "0000000000000000" } });
+    const cut = archive().beginTurn(id, { requestId: `cut-${id}`, model: "ag/fake-a", upstream: "ag", client: "harness", window: "harness", running: true, userMessage: { role: "user", content: [{ type: "text", text: "the cut one" }] } });
+    archive().mergeTurnMeta(cut.turnId, { running: 1 });
+    return { id, kept };
+  };
+  /** The session methods the agent was sent that open one: new, load, resume. */
+  const opened = () =>
+    readFileSync(join(root, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((c) => String(c.method || c.kind || "")).filter((m) => /^session\/(new|load|resume)$/.test(m));
+  /** The turn Filament sends to go on with the cut one: what its composition said. @param {string} id */
+  const resume = async (id) => {
+    const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { by: "resume", stream: false } });
+    assert.equal(r.status, 200, await r.clone().text());
+    const rec = await shim.record(String(r.headers.get("x-filament-request-id")));
+    return (rec.changes || []).filter((/** @type {string} */ x) => x.startsWith("compose: ")).join("\n");
+  };
+
+  // (fails before: yes — the turn Filament sent after a restart went on in the agent's session as it was, its print
+  // not kept, and the person's next message stopped on the update's card: the owner's of 12-02)
+  test("a turn a restart cut off, gone on with after an update: the earlier turns fold as Instant fold does, a fresh session reads it all anew, and the person's next message asks nothing", async () => {
+    // A readme the agent reads whole, and a session that says it holds 60,000 tokens: its turns' calls weigh what a
+    // fold frees.
+    writeFileSync(join(projDir, "README.md"), "a line of the readme\n".repeat(2000));
+    const { id, kept } = await cutAfterUpdate(["one ~work", "two ~work", "three ~holds 60000"]);
+    const before = opened().length;
+    const notes = await resume(id);
+    const folds = archive().getCompactions(id);
+    assert.deepEqual(folds.map((/** @type {any} */ k) => [k.method, k.kind]), [["fold", "plain"]], notes);
+    assert.deepEqual(opened().slice(before), ["session/new"], "the turn started a fresh session from the fold");
+    assert.match(notes, /folded for the fresh session a restart's resume opens/);
+    assert.match(notes, /what ag is given ahead changed \(Filament was updated.+\), so going on with the turn a restart cut off, Filament folded the earlier turns as Instant fold does/);
+    assert.equal(archive().getChain(id).meta.agentPrintSent.build, kept.build, "the print its fresh session read is kept");
+    assert.equal((await send(id, "four")).status, 200, "the person's next message asks nothing");
+  });
+
+  // (fails before: yes — as above, with nothing to fold: the next message asked)
+  test("with nothing to fold, it goes on in its session as Send as it is does, and keeps the print", async () => {
+    const { id, kept } = await cutAfterUpdate(["one ~holds 5000", "two"]);
+    const before = opened().length;
+    const notes = await resume(id);
+    assert.deepEqual(archive().getCompactions(id), [], "nothing folded");
+    assert.ok(!opened().slice(before).includes("session/new"), `it went on in its session: ${JSON.stringify(opened().slice(before))}`);
+    assert.match(notes, /and the fold that would answer it could not run \(.+\): going on with the turn a restart cut off, it goes on in its session as it is, as Send as it is does/);
+    assert.equal(archive().getChain(id).meta.agentPrintSent.build, kept.build);
+    assert.equal((await send(id, "four")).status, 200, "the person's next message asks nothing");
+  });
+
   // (fails before: yes — k19: the browser switched on opened the agent's session again with Filament's browser tools,
   // its prompt cache written anew, and nobody was asked)
   test("the browser switched on asks before the next message; Send as it is opens the session again with it, and the message after goes unasked", async () => {

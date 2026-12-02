@@ -28,10 +28,11 @@ const WARN_PERCENT = 80;
  */
 
 /**
- * An upstream's account as kept, and when the agent last said anything of it.
+ * An upstream's account as kept, and when the agent last said anything of it; `everyModel`, as its last reading that
+ * knew said it (AccountReport).
  * @typedef {{ identity: Identity | null, identityAt: number | null, identitySource: string | null,
  *   windows: KeptWindow[], extra: ExtraUsage | null, credits: Credits | null, resetCredits: ResetCredits | null,
- *   reached: string | null, noWindows: string | null, at: number }} KeptAccount
+ *   reached: string | null, noWindows: string | null, at: number, everyModel?: boolean }} KeptAccount
  */
 
 /**
@@ -132,7 +133,10 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
     const was = byUpstream.get(upstreamId);
     const a = was ? structuredClone(was) : blank(t);
     if (r.identity) {
-      if (a.identity && !sameIdentity(a.identity, r.identity)) Object.assign(a, { windows: [], extra: null, credits: null, resetCredits: null, reached: null });
+      if (a.identity && !sameIdentity(a.identity, r.identity)) {
+        Object.assign(a, { windows: [], extra: null, credits: null, resetCredits: null, reached: null });
+        delete a.everyModel;
+      }
       a.identity = r.identity;
       a.identityAt = t;
       a.identitySource = r.source;
@@ -157,6 +161,7 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
     if (r.credits) a.credits = r.credits;
     if (r.resetCredits) a.resetCredits = r.resetCredits;
     if (r.reached !== undefined) a.reached = r.reached;
+    if (r.everyModel !== undefined) a.everyModel = r.everyModel;
     a.at = t;
     // A report that repeats what is kept (Codex's come beside every token tick) only says it still holds: the ages move
     // on here, and nothing is written or told.
@@ -205,7 +210,9 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
    * or the agent's word) and when it is free again (every spent window reset; null where one has no reset, or the agent
    * said it stopped without a window to show it), whether extra usage covers its spent windows, the extra usage, the
    * credits, why there are no windows, and the ages. A window that bounds only some models (`models`, Antigravity's
-   * groups) spends none of the account: it shows spent, and the others' models still have room.
+   * groups) spends none of the account: it shows spent, and the others' models still have room — unless each is spent
+   * where they bound every model its agent runs between them (`everyModel`): then the account has none, and is free
+   * again as the first of them resets.
    * @param {string} upstreamId
    */
   const view = (upstreamId) => {
@@ -220,7 +227,13 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
       .filter((w) => w.state !== "reset")
       .sort((x, y) => RANK[y.state] - RANK[x.state] || (y.usedPercent ?? 0) - (x.usedPercent ?? 0))[0];
     const spent = windows.filter((w) => w.state === "spent" && !w.models?.length);
-    const freeAt = spent.length && spent.every((w) => w.resetsAt != null) ? Math.max(...spent.map((w) => /** @type {number} */ (w.resetsAt))) : null;
+    const groups = windows.filter((w) => w.models?.length);
+    const groupsSpent = !!a.everyModel && groups.length > 0 && groups.every((w) => w.state === "spent");
+    // The whole account's spent windows each free it as the last resets; its groups, as the first does.
+    const wideFree = spent.length && spent.every((w) => w.resetsAt != null) ? Math.max(...spent.map((w) => /** @type {number} */ (w.resetsAt))) : null;
+    const groupResets = groups.flatMap((w) => (w.resetsAt != null ? [w.resetsAt] : []));
+    const groupFree = groupsSpent && groupResets.length ? Math.min(...groupResets) : null;
+    const freeAt = !groupsSpent ? wideFree : !spent.length ? groupFree : wideFree != null && groupFree != null ? Math.max(wideFree, groupFree) : null;
     // Codex's word that a rate limit was reached speaks of the period it was heard in: once a window that was running
     // then has reset, the windows say the rest. A workspace out of credits or at its spend limit stays until Codex says
     // otherwise.
@@ -234,7 +247,7 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
       identitySource: a.identitySource,
       windows,
       fullest: fullest?.id ?? null,
-      spent: (spent.length > 0 && !covers) || !!reached,
+      spent: (spent.length > 0 && !covers) || !!reached || groupsSpent,
       extraCovers: covers,
       freeAt,
       extra: a.extra,

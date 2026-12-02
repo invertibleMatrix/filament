@@ -8,7 +8,7 @@ import { CONTRACT } from "../src/core/parity/contract.js";
 import { AGENTS, BOUNDARIES, judge, judgeAll, readingOf, scriptOf } from "../src/core/parity/harness.js";
 import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
 import { traitsOf } from "./parity/records.js";
-import { TOOL_PROBES, probes as toolProbes } from "./parity/tools.js";
+import { THERE_FIELDS, TOOL_PROBES, probes as toolProbes } from "./parity/tools.js";
 import { BIG_ANSWER_TEXT, DOTTED, LONG_WORDS_TEXT, PLANTED_TOOLS } from "./fixtures/mcp-bulk-server.mjs";
 import { resultRef } from "../src/app/sessions/shapes.js";
 import { fitAnswer, partOf } from "../src/core/result-fit.js";
@@ -263,6 +263,19 @@ test("TL-02 and TL-03 hold Filament's tools to what Filament holds of them, by w
   assert.deepEqual(TOOL_PROBES["TL-01"].test?.([opts(["tasks", "mcp"]), atDoorWords], { agent: "antigravity", record: agy, all: nativeAt }), { met: true, why: "all 2 of the native loop's Filament tools, 1 at Filament's door" });
   assert.deepEqual(TOOL_PROBES["TL-01"].test?.([opts(["tasks", "mcp"])], { agent: "antigravity", record: agy, all: nativeAt }), { met: false, why: "not offered: browser" });
   assert.deepEqual(TOOL_PROBES["TL-01"].test?.([opts(["tasks"]), atDoorWords], { agent: "antigravity", record: agy, all: nativeAt }), { met: false, why: "not offered: browser" });
+  // (fails before: yes — x97: TL-01 held names alone, so a coding agent offered the thread tool and the agent tool with no
+  // machine, where the loop's took it, met it)
+  // Where the loop's takes where its work runs (the stage keeps a machine for its agents), the agent's takes it too.
+  const placed = { thread: { brief: "b", machine: "m" }, agent: { prompt: "p", machine: "m", cwd: "c", list_machines: "l" }, bash_background: { command: "c", machine: "m", cwd: "c" }, tasks: { action: "a" } };
+  const nativeThere = { native: [{ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: Object.keys(placed), params: placed } }] };
+  const theirs = (/** @type {Record<string, Record<string, string>>} */ params) => ({ step: "open", boundary: /** @type {const} */ ("options"), facts: { offered: ["thread", "agent", "background_command", "tasks"], params } });
+  const whole = { thread: placed.thread, agent: { ...placed.agent, task: "t" }, background_command: { command: "c", description: "d", machine: "m", cwd: "c" }, tasks: placed.tasks };
+  assert.deepEqual(TOOL_PROBES["TL-01"].test?.([theirs(whole)], { agent: "codex", record: codex, all: nativeThere }), { met: true, why: "all 4 of the native loop's Filament tools, 3 of them taking machine as the loop's do" });
+  const short = { ...whole, thread: { brief: "b" }, agent: { prompt: "p", machine: "m" } };
+  assert.deepEqual(TOOL_PROBES["TL-01"].test?.([theirs(short)], { agent: "codex", record: codex, all: nativeThere }), { met: false, why: "not taking where its work runs as the loop's does: thread without machine; agent without cwd, list_machines" });
+  assert.deepEqual(TOOL_PROBES["TL-01"].test?.([], { agent: "native", record: null, all: nativeThere }), { met: true, why: "its own set, thread, agent, bash_background taking machine" });
+  // The fields are those Filament's tools take for a machine: the agent tool's, a background command's, the thread tool's.
+  assert.deepEqual([...THERE_FIELDS].toSorted(), ["cwd", "list_machines", "machine"]);
   // Where its budget cannot hold Filament's whole set beside the rest, its core set is declared whole, and one left to
   // Filament's door is described whole there: named in the session's words and heavier than what its budget had left.
   // One that would have fitted, one its words do not name, and one with no door to reach it by are not.

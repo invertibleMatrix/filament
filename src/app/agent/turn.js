@@ -1176,12 +1176,13 @@ export function createAgentLoopTurn(deps) {
     const carriesReport = graphOn && !host && !leadTeam;
     // Where this Filament keeps a machine for its agents (the remote-agents plan's s-tools), the session's own agent tool
     // takes machine: the store is read once for the turn, as its tools are built — a Filament with none sends the tool
-    // it always sent. bash_background takes machine there too (c-tools), on its own switch.
+    // it always sent. bash_background takes machine there too (c-tools), on its own switch, and so does thread (rt2a).
     // Another machine's agents' chat takes none: what this Filament keeps there is for the person's agents.
-    const keepsMachine = !wordsOnly && !host && !leadTeam && !agentsChat && (!off.includes("agent") || !off.includes("bash_background")) && keepsAgentsMachine(deps.machines);
+    const keepsMachine = !wordsOnly && !host && !leadTeam && !agentsChat && (!off.includes("agent") || !off.includes("bash_background") || !off.includes(THREAD)) && keepsAgentsMachine(deps.machines);
     if (keepsMachine && !off.includes("agent")) (rec.changes ||= []).push("agent: this Filament keeps a machine for its agents: the agent tool takes machine, list_machines and cwd");
     const commandsThere = keepsMachine && !off.includes("bash_background") ? createRemoteCommands({ machines: deps.machines ?? null }) : null;
     if (commandsThere) (rec.changes ||= []).push("agent: this Filament keeps a machine for its agents: bash_background takes machine and cwd, and runs its command there");
+    if (keepsMachine && !off.includes(THREAD)) (rec.changes ||= []).push("agent: this Filament keeps a machine for its agents: thread takes machine, and starts its thread there");
     const own = wordsOnly ? Object.freeze([]) : loopToolArgs({ delegateRead: !!readerModel, disabled: off, web, lead: !!leadTeam, members: leadTeam?.members ?? null, graph: graphOn, report: !!host?.task, askLead: !!host?.askLead, asks, places, supervise: superviseOn, browser: browserOn, craft: !!craftHere, comeBack: comeBackOffered, runCheck: runCheckOffered, machines: keepsMachine });
     // A fork (subagents.js, view `fork`) runs on the main agent's request furniture as it was sent — its system
     // prompt, tools, thinking and output ceiling — and on the messages the registry composed: every round then sends

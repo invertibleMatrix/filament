@@ -314,6 +314,60 @@ export function signedInWords(row) {
   return [id.label || id.email || (id.kind === "api-key" ? "an API key" : id.kind), id.plan].filter(Boolean).join(" · ");
 }
 
+/** A time ahead in a few words: "39 min", "2 h 14 min", "3 days". @param {number} ms */
+const aheadWords = (ms) => {
+  const m = Math.max(1, Math.round(ms / 60_000));
+  return m < 60 ? `${m} min` : m < 24 * 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${Math.round(m / (24 * 60))} day${Math.round(m / (24 * 60)) === 1 ? "" : "s"}`;
+};
+
+/**
+ * One account's plan as `filament agents limits` says it (GET /api/agent-accounts row): where it stands — `ready` (a
+ * turn can run on it), `near` (it can, its fullest window near its limit or past it with extra usage paying), `spent`
+ * (the plan stops its turns until `freeAt`), `out` (nobody signed in), `gone` (its agent's program isn't on this
+ * computer: no turn runs on it here, whatever its plan says), `unknown` (nothing said yet: it counts in none) —, its
+ * fullest window, and its words with the line that moves it on. The same reading as the Library's Accounts & limits
+ * row (src/ui/lib/accounts.js `limitsGlance`: the page's code is no command line's to import).
+ * @param {any} row @param {{ several: boolean, now: number }} o  `several`: its agent has more than one account on
+ * @returns {{ state: "ready" | "near" | "spent" | "out" | "gone" | "unknown", window: { label: string, usedPercent: number | null, resetsAt: number | null } | null, freeAt: number | null, words: string }}
+ */
+export function limitOf(row, { several, now }) {
+  const a = row?.account;
+  const account = several ? ` --account ${accountWord(row)}` : "";
+  if (!a || !(a.signedOut || a.identity || a.identitySource))
+    return { state: "unknown", window: null, freeAt: null, words: `nothing said yet: filament agents check ${row.agent || row.upstream}${account} reads it` };
+  if (row.here === false) return { state: "gone", window: null, freeAt: null, words: `its program isn't on this computer: filament agents install ${row.agent || row.upstream}` };
+  if (a.signedOut) return { state: "out", window: null, freeAt: null, words: `nobody is signed in: filament agents sign-in ${row.agent || row.upstream}${account}` };
+  const w = (a.windows || []).find((/** @type {any} */ x) => x.id === a.fullest) || null;
+  const window = w ? { label: String(w.label || w.id), usedPercent: typeof w.usedPercent === "number" ? w.usedPercent : null, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt : null } : null;
+  const resets = window?.resetsAt != null && window.resetsAt > now ? `, resets in ${aheadWords(window.resetsAt - now)}` : "";
+  if (a.spent) {
+    const free = typeof a.freeAt === "number" && a.freeAt > now ? a.freeAt : null;
+    // Antigravity's groups each spent, where they bound every model it runs: no one window says it.
+    const groups = (a.windows || []).filter((/** @type {any} */ x) => x.models?.length);
+    const everyGroup = groups.length > 1 && groups.every((/** @type {any} */ x) => x.state === "spent") && !(a.windows || []).some((/** @type {any} */ x) => x.state === "spent" && !x.models?.length);
+    const what = everyGroup ? "every model group spent" : window && w?.state === "spent" ? `${window.label} spent` : "the plan stopped its turns";
+    return { state: "spent", window, freeAt: free, words: `${what}${free ? `: ${everyGroup ? "one has room again" : "free again"} in ${aheadWords(free - now)}` : ""}` };
+  }
+  if (!window) return { state: "ready", window: null, freeAt: null, words: a.noWindows ? String(a.noWindows) : "no plan window read yet: its agent reports them with its turns" };
+  const share = window.usedPercent == null ? "" : ` ${Math.round(window.usedPercent)}%`;
+  if (w.state === "spent")
+    return { state: "near", window, freeAt: null, words: a.extraCovers ? `${window.label} spent, extra usage pays past it${resets}` : `${window.label} spent for ${(w.models || []).join(", ") || "some models"}, the others have room${resets}` };
+  return { state: w.state === "warning" ? "near" : "ready", window, freeAt: null, words: `${window.label}${share}${w.state === "warning" ? ", near its limit" : ""}${resets}` };
+}
+
+/**
+ * Every account on, as `filament agents limits` lists them: each with `limitOf`, and how many a turn can run on now of
+ * those that said how they stand. @param {any[]} rows  GET /api/agent-accounts `agents` @param {number} [now]
+ */
+export function limitsOf(rows, now = Date.now()) {
+  const on = rows.filter((r) => r && r.off !== true);
+  /** @param {any} r */
+  const agentOf = (r) => String(r.agent || r.upstream);
+  const accounts = on.map((r) => ({ upstream: String(r.upstream), name: String(r.name || r.upstream), agent: agentOf(r), label: accountLabel(r), ...limitOf(r, { several: on.filter((x) => agentOf(x) === agentOf(r)).length > 1, now }) }));
+  const said = accounts.filter((x) => x.state !== "unknown");
+  return { accounts, ready: said.filter((x) => x.state === "ready" || x.state === "near").length, on: said.length };
+}
+
 /**
  * The key a key's way signs in with (the review of 11-10: Codex's OpenAI API key, a key an ACP agent reads from a
  * variable): typed as stars, or piped in (`--key-stdin`) — never given on the command line.

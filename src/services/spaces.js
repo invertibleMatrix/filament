@@ -955,7 +955,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
       const file = fileOf(project);
       const tmp = `${file}.${process.pid}.tmp`;
       try {
-        writeFileSync(tmp, JSON.stringify(next));
+        writeFileSync(tmp, JSON.stringify(next), { flush: true });
         renameSync(tmp, file);
       } catch (e) {
         rmSync(tmp, { force: true });
@@ -3110,7 +3110,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
         if (next) {
           const tmp = `${pauseFile()}.${process.pid}.tmp`;
           try {
-            writeFileSync(tmp, JSON.stringify({ since: next, ...(who ? { by: who } : {}) }));
+            writeFileSync(tmp, JSON.stringify({ since: next, ...(who ? { by: who } : {}) }), { flush: true });
             renameSync(tmp, pauseFile());
           } catch (e) {
             rmSync(tmp, { force: true });
@@ -3144,7 +3144,7 @@ export function createSpaceStore({ dir, events = null, log = () => {}, now = Dat
         const file = join(dir, DEFAULTS_FILE);
         const tmp = `${file}.${process.pid}.tmp`;
         try {
-          writeFileSync(tmp, JSON.stringify(got.settings));
+          writeFileSync(tmp, JSON.stringify(got.settings), { flush: true });
           renameSync(tmp, file);
         } catch (e) {
           rmSync(tmp, { force: true });

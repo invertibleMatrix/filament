@@ -178,6 +178,7 @@ GET /api/sessions/*/graph/kept
 GET /api/sessions/*/graph/side-run
 GET /api/sessions/*/held-launches
 GET /api/sessions/*/instructions
+GET /api/sessions/*/letters
 GET /api/sessions/*/live-state
 GET /api/sessions/*/move
 GET /api/sessions/*/requests
@@ -194,6 +195,7 @@ GET /api/sessions/*/subagents/*/changes
 GET /api/sessions/*/subagents/*/end
 GET /api/sessions/*/subagents/views
 GET /api/sessions/*/thread-cards
+GET /api/sessions/*/threads
 GET /api/sessions/*/transcript
 GET /api/sessions/*/turns/*/calls/*/change
 GET /api/sessions/*/turns/*/calls/*/result
@@ -400,6 +402,7 @@ POST /api/sessions/*/beside
 POST /api/sessions/*/beside/*/notify
 POST /api/sessions/*/beside/*/sent
 POST /api/sessions/*/beside/*/stop
+POST /api/sessions/*/bring-back
 POST /api/sessions/*/browser
 POST /api/sessions/*/come-back/cancel
 POST /api/sessions/*/commands/*/stop
@@ -421,6 +424,7 @@ POST /api/sessions/*/graph/side-offer/ignore
 POST /api/sessions/*/graph/side-run
 POST /api/sessions/*/graph/tasks/*/start
 POST /api/sessions/*/held-launches/*
+POST /api/sessions/*/letters
 POST /api/sessions/*/lines/*/fork
 POST /api/sessions/*/move
 POST /api/sessions/*/move/back
@@ -446,6 +450,7 @@ POST /api/sessions/*/subagents/*/rebase
 POST /api/sessions/*/subagents/*/send
 POST /api/sessions/*/subagents/*/stop
 POST /api/sessions/*/subagents/enhance
+POST /api/sessions/*/threads
 POST /api/sessions/*/turns
 POST /api/sessions/*/wait/skip
 POST /api/sessions/draft-start
@@ -503,6 +508,7 @@ POST /api/terminal/*/input
 POST /api/terminal/*/kill
 POST /api/terminal/*/resize
 POST /api/terminal/*/ticket
+POST /api/thread-starts/*/archive
 POST /api/transfers
 POST /api/transfers/*/commit
 POST /api/transfers/*/part

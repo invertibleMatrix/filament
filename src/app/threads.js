@@ -11,7 +11,7 @@
 // of the person's allows THREAD_LIMITS.perMessage starts, counted on the chat it was written in: a thread they never
 // wrote in starts on its lead's; a routine's run, a chat of another machine's agents, a team's, and a sub-agent start
 // none.
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, rmdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { normalizeCwd } from "../core/project-id.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
@@ -34,21 +34,32 @@ const tooDeep = (from) =>
   `a thread of a thread starts none of its own, as threads go ${THREAD_LIMITS.depth} levels deep: say in your reply which thread you would start and why, or ask your lead for it in a letter (Filament's envelope tool, to: "${from}")`;
 
 /**
- * What a start asks for: its title, model and who serves it, effort, folder, brief, and whether its first reply comes
- * back as a letter.
- * @typedef {{ title?: unknown, model?: unknown, provider?: unknown, effort?: unknown, folder?: unknown, brief?: unknown, notify?: unknown }} ThreadStart
+ * What a start asks for: its title, model and who serves it, effort, folder, brief, whether its first reply comes
+ * back as a letter, and the machine it runs on (`machine`: another machine kept for this Filament's agents, where its
+ * folder is a path there; none for this one).
+ * @typedef {{ title?: unknown, model?: unknown, provider?: unknown, effort?: unknown, folder?: unknown, brief?: unknown, notify?: unknown, machine?: unknown }} ThreadStart
  */
 /**
  * A thread started: its chat, title, the model it runs on, its folder, whether that folder became a project now
  * (`made`), and whether the person was asked for the folder and said yes (`asked`). `branch`: the branch of the worktree
  * of its own it works in, null for none. `shares`: why it works in its starter's own folder, on its files as they are —
  * "named" (the start named that folder), "reads" (it may only read), or why git could make it no worktree there —; null
- * where it does not.
- * @typedef {{ id: string, title: string, model: string, effort: string | null, folder: string, branch: string | null, shares: string | null, made: boolean, asked: boolean, notify: boolean }} ThreadStarted
+ * where it does not. `machine`: one started on another machine (app/remote-threads.js), `id` its stand-in here: that
+ * machine's name, its chat there, the mode it runs in there (`mode`, as that machine's grants let the lead's, `sent`;
+ * null where it says none), whether it works in a copy of the lead's folder sent there, and what of the lead's
+ * settings stays here (its allow rules and added folders); `asked` there is the person's yes for that copy.
+ * @typedef {{ id: string, title: string, model: string, effort: string | null, folder: string, branch: string | null, shares: string | null, made: boolean, asked: boolean, notify: boolean,
+ *   machine?: { name: string, chat: string, mode: string | null, sent: string | null, copy: boolean, stays: { allows: number, folders: number } } }} ThreadStarted
  */
 /**
  * A worktree made for a thread, as places.js `ownWorktree` makes one: what takes it back, and where the chat works in it.
  * @typedef {{ main: string, folder: string, branch: string, cwd: string, place: string }} ThreadTree
+ */
+/**
+ * What a start made for its thread beside its chat, which goes back with a thread that did not start: the folders it
+ * created for a folder that was not there, deepest first (`dirs`), and the project made for a folder no project held
+ * (`project`, its id).
+ * @typedef {{ dirs: string[], project: string | null }} ThreadMade
  */
 /**
  * The folder a start asks the person for: one no project holds yet, or that is not there (`fresh`), else a project's
@@ -62,8 +73,11 @@ const tooDeep = (from) =>
  * `admit`); a coding agent's call asks on its turn's card (agent/thread-tool.js `folderAskOf`). None where no turn runs.
  * `mode`: the permission mode that turn runs in now. A turn Filament holds to reading — a plan's, a watcher's wake —
  * runs so whatever its chat's own mode says, and a thread it starts reads only too: a chat of its own would else do
- * what the turn that started it may not.
- * @typedef {{ folder?: ((at: ThreadFolder) => Promise<{ asked: boolean }>) | null, mode?: (() => string | null) | null }} ThreadCtx
+ * what the turn that started it may not. `send`: the person's yes for a project's first copy to another machine, for a
+ * thread there, asked on the turn's card (agent/thread-tool.js `sendAskOf`): their Allow alone sends it. `signal`: the
+ * turn's stop, which stops a copy on its way.
+ * @typedef {{ folder?: ((at: ThreadFolder) => Promise<{ asked: boolean }>) | null, mode?: (() => string | null) | null,
+ *   send?: ((o: import("./agent/remote-agents.js").SendAsk) => Promise<boolean>) | null, signal?: AbortSignal | null }} ThreadCtx
  */
 
 /**
@@ -74,23 +88,30 @@ const tooDeep = (from) =>
  *   registry: () => any,
  *   chatEffortOf: (model: string, wanted: string, asked: boolean) => { name: string, effort: string | null },
  *   postTurn: (chainId: string, body: any) => Promise<{ status: number, body: any }>,
- *   letters: { threadsAlone: (chainId: string) => number, threadStarted: (chainId: string, most: number) => boolean, threadDropped: (chainId: string) => void, send: (from: string, input: any) => { ok: boolean, text: string } },
+ *   letters: { threadsAlone: (chainId: string) => number, threadStarted: (chainId: string, most: number) => boolean, threadDropped: (chainId: string) => void, send: (from: string, input: any) => { ok: boolean, text: string }, firstReply: (chainId: string, l: { subject: string, text: string }) => boolean },
  *   started?: (starterId: string, threadId: string) => void,
  *   remove: (chainId: string) => Promise<unknown>,
+ *   dropProject?: (projectId: string) => Promise<unknown>,
  *   folderOk: (folder: string) => { ok: boolean, why: string | null },
  *   modeOf?: (model: string) => string | null,
+ *   upstreamOf?: (model: string) => string | null,
  *   places?: { own: (cwd: string, name: string) => Promise<({ ok: true } & ThreadTree) | { ok: false, outside: string } | { ok: false, error: string, cannot?: "roots" | "lacks" }>, takeBack: (made: { main: string, folder: string, branch: string }) => Promise<string | null>,
  *     template?: (chatId: string, made: ThreadTree) => unknown, untemplate?: (chatId: string, why: string) => unknown },
+ *   remote?: { start: (o: import("./remote-threads.js").RemoteStart) => Promise<ThreadStarted> } | null,
  *   log?: (level: string, msg: string) => void,
  *   wait?: (ms: number) => Promise<void>,
  * }} deps
  *   `folderOk`: whether a folder is one chats may work in (agent/turn.js `folderVerdict`): `why` "missing" for one not
  *   there. `started`: a thread started, its brief's post taken — the pages showing its starter draw it on their card.
  *   `modeOf`: the mode a turn on a model sets its coding agent to, its route's own included (engine.js
- *   `agentModeOf`), null for none. `places`: a thread's own worktree made (`own`, as a team's flow box's: under the
- *   folders Filament may work in; `outside` where its folder is in no repository, or one with no commit yet; `cannot`,
- *   a refusal no git puts right), taken back, its project's template copied in and that copy ended; none (a test's), a
- *   thread shares its starter's folder
+ *   `agentModeOf`), null for none. `upstreamOf`: the provider or coding agent a model's turns go to (engine.js
+ *   `upstreamOfModel`), which a model named alone runs at first. `places`: a thread's own worktree made (`own`, as a
+ *   team's flow box's: under the folders Filament may work in; `outside` where its folder is in no repository, or one
+ *   with no commit yet; `cannot`, a refusal no git puts right), taken back, its project's template copied in and that copy ended; none (a test's), a
+ *   thread shares its starter's folder. `remote`: a thread started on another machine (app/remote-threads.js), once
+ *   this machine's checks passed and its slot is taken; none, and a start that names a machine is refused
+ *   `dropProject`: a project deleted with its Space (memory's `deleteProject`), for one a start made that holds no chat
+ *   once its thread did not start (`ThreadMade`); none, and it stays.
  */
 export function createThreads(deps) {
   const log = deps.log || (() => {});
@@ -183,10 +204,10 @@ export function createThreads(deps) {
   /**
    * A start as it stands, kept on its thread's chat (`threadStart`) from before its brief is posted until it is settled
    * — its brief's turn began; with `notify`, its first reply went to its starter —, so a restart finds it (`reconcile`):
-   * `content`, the brief as posted; `answered`, its call answered that it started; `tree`, the worktree made for it.
-   * Bookkeeping, logged where it fails.
+   * `content`, the brief as posted; `answered`, its call answered that it started; `tree`, the worktree made for it;
+   * `made`, the folders and project made for it (`ThreadMade`). Bookkeeping, logged where it fails.
    * @param {string} id
-   * @param {{ starter: string, title: string, notify: boolean, content: unknown[], answered?: boolean, tree?: { main: string, folder: string, branch: string } } | undefined} start
+   * @param {{ starter: string, title: string, notify: boolean, content: unknown[], answered?: boolean, tree?: { main: string, folder: string, branch: string }, made?: ThreadMade } | undefined} start
    */
   const keepStart = (id, start) => {
     try {
@@ -236,6 +257,67 @@ export function createThreads(deps) {
     t && typeof t === "object" && typeof t.main === "string" && typeof t.folder === "string" && typeof t.branch === "string" && t.main && t.folder && t.branch
       ? { main: t.main, folder: t.folder, branch: t.branch }
       : null;
+  /**
+   * A start's folder that is not there, made: the folders created for it, deepest first, from it up to the first that
+   * was not there (`mkdirSync`'s answer) — none where another made it meanwhile. @param {string} folder @returns {string[]}
+   */
+  const makeFolder = (folder) => {
+    const first = mkdirSync(folder, { recursive: true });
+    if (!first) return [];
+    /** @type {string[]} */
+    const dirs = [];
+    for (let at = resolve(folder); ; at = dirname(at)) {
+      dirs.push(at);
+      if (normalizeCwd(at) === normalizeCwd(resolve(first)) || dirname(at) === at) return dirs;
+    }
+  };
+  /** A kept start's folders and project made, as `keepStart` wrote them; null for none. @param {any} m @returns {ThreadMade | null} */
+  const keptMade = (m) => {
+    if (!m || typeof m !== "object") return null;
+    const dirs = Array.isArray(m.dirs) ? m.dirs.filter((/** @type {unknown} */ d) => typeof d === "string" && isAbsolute(d)) : [];
+    const project = typeof m.project === "string" && m.project ? m.project : null;
+    return dirs.length || project ? { dirs, project } : null;
+  };
+  /**
+   * What a start made beside a thread that is not there to use it goes back (`ThreadMade`), once its chat is gone: its
+   * project where no chat is in it now — deleting a project deletes its chats, so it is asked in the same step —, then
+   * each folder it created, deepest first, while it is empty; one that holds anything stays, with those above it. A
+   * project that stays — a chat is in it, which works in its folder — keeps its folders too. What stays is logged.
+   * @param {ThreadMade | null | undefined} made
+   */
+  const takeBackMade = async (made) => {
+    if (!made) return;
+    if (made.project) {
+      const project = made.project;
+      /** @type {boolean} */
+      let held;
+      try {
+        held = (deps.archive().chainsForProject?.(project, { limit: 1 }) ?? [null]).length > 0;
+      } catch {
+        held = true;
+      }
+      const gone =
+        !held && !!deps.dropProject
+          ? await deps.dropProject(project).then(
+            () => true,
+            (/** @type {any} */ e) => (log("warn", `threads: the project ${project} made for a thread that did not start stays (${e?.message || e})`), false),
+          )
+          : false;
+      if (!gone) {
+        if (held) log("info", `threads: the project ${project} made for a thread that did not start stays, its folder with it: a chat is in it`);
+        return;
+      }
+      log("info", `threads: the project ${project} made for a thread that did not start taken back`);
+    }
+    for (const dir of made.dirs)
+      try {
+        rmdirSync(dir);
+      } catch (/** @type {any} */ e) {
+        if (e?.code === "ENOENT") continue;
+        log("info", `threads: ${dir}, made for a thread that did not start, stays (${e?.code === "ENOTEMPTY" || e?.code === "EEXIST" ? "something is in it" : e?.code || e?.message || e})`);
+        return;
+      }
+  };
 
   /** A post refused as Filament stops: its turn waits for the next start, which posts it again. @param {{ status: number, body: any }} r */
   const restarting = (r) => r.status === 503 && !!r.body?.restarting;
@@ -243,11 +325,11 @@ export function createThreads(deps) {
   const refusalOf = (r) => String(r.body?.error || `HTTP ${r.status}`);
   /**
    * A thread whose call answered that it started, and whose brief was then refused — past the start's wait, or posted
-   * again as Filament started —: taken back, its worktree with it, and its starter told by letter, as it was told the
-   * thread started. @param {string} id @param {{ starter: string, title: string }} o @param {string} why
-   * @param {{ main: string, folder: string, branch: string } | null} tree
+   * again as Filament started —: taken back, its worktree and what its start made with it, and its starter told by
+   * letter, as it was told the thread started. @param {string} id @param {{ starter: string, title: string }} o
+   * @param {string} why @param {{ main: string, folder: string, branch: string } | null} tree @param {ThreadMade | null} made
    */
-  const briefLost = async (id, o, why, tree) => {
+  const briefLost = async (id, o, why, tree, made) => {
     owed.delete(id);
     const text = `The thread "${o.title}" (${id}) did not start after all: its first turn was refused (${why}). Filament took it back${tree ? `, with its worktree and the branch ${tree.branch}` : ""}. Start it again, on another model if that was why.`;
     const sent = deps.letters.send(id, { to: o.starter, subject: `${o.title}: it did not start`, text });
@@ -257,12 +339,14 @@ export function createThreads(deps) {
       () => true,
       (/** @type {any} */ e) => (log("warn", `threads: ${id}, a thread whose brief was refused, stays (${e?.message || e})`), false),
     );
-    if (gone) await takeBackTree(tree);
+    if (!gone) return;
+    await takeBackTree(tree);
+    await takeBackMade(made);
   };
   /**
    * As Filament starts: a thread whose call answered that it started, and whose brief's turn had not begun as Filament
    * stopped (its worktree's template still copying in, say), gets its brief posted now, its first reply owed again.
-   * @param {string} id @param {{ starter: string, title?: unknown, notify?: unknown, tree?: unknown }} start @param {unknown[]} content
+   * @param {string} id @param {{ starter: string, title?: unknown, notify?: unknown, tree?: unknown, made?: unknown }} start @param {unknown[]} content
    */
   const briefAgain = (id, start, content) => {
     const title = String(start.title || "");
@@ -273,7 +357,7 @@ export function createThreads(deps) {
       (r) => {
         if (r.status >= 300) {
           if (restarting(r)) owed.delete(id);
-          else void briefLost(id, { starter: start.starter, title }, refusalOf(r), keptTree(start.tree));
+          else void briefLost(id, { starter: start.starter, title }, refusalOf(r), keptTree(start.tree), keptMade(start.made));
         } else if (debt) {
           debt.starting = false;
           if (debt.let) sendOwed(id);
@@ -315,6 +399,51 @@ export function createThreads(deps) {
   };
 
   /**
+   * A thread of a chat on another machine that owes that chat its first reply (`agentLead.owes`, kept as it started:
+   * http/admin/sessions.js): read as a local thread's is (`sendOwed`) as a turn of it lets go of its chat, and put in
+   * its outbox for that machine (letters.js `firstReply`, which puts it there once). The debt is kept on the chat, so a
+   * restart owes it still (`reconcile`). → whether it owes it still.
+   * @param {string} id
+   */
+  const sendOwedThere = (id) => {
+    let m;
+    try {
+      m = deps.archive().metaOf(id, ["agentDevice", "agentLead"]);
+    } catch {
+      return false;
+    }
+    if (typeof m?.agentDevice !== "string" || m?.agentLead?.owes !== true) return false;
+    let f;
+    try {
+      f = deps.sessions.besideFacts(id);
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: ${id}'s first reply could not be read (${e?.message || e})`);
+      return true;
+    }
+    if (f.busy || f.asking || !f.last) return true;
+    const l = f.last;
+    if (!l.text && !l.failed && !l.stopped && !l.endedAt) return true;
+    const title = String(deps.archive().getChain?.(id)?.title || "") || "untitled";
+    const text = l.text ? replyLetter(id, l.text) : noReply(l.why || (l.stopped ? "it was stopped" : ""));
+    if (!deps.letters.firstReply(id, { subject: `${title}: its first reply`, text })) {
+      log("warn", `threads: ${id}'s first reply waits: its outbox for its lead's machine is full`);
+      return true;
+    }
+    try {
+      deps.archive().updateMeta(
+        id,
+        (/** @type {any} */ meta) => {
+          if (meta.agentLead && typeof meta.agentLead === "object") delete meta.agentLead.owes;
+        },
+        ["agentLead"],
+      );
+    } catch (/** @type {any} */ e) {
+      log("warn", `threads: ${id}'s first reply went, and its debt could not be settled (${e?.message || e})`);
+    }
+    return false;
+  };
+
+  /**
    * Where a start works: the folder it names (`named`), else its starter's; whether chats may work there now (`there`,
    * "missing" for one to be made); whether a project holds it, and whether it is its starter's own — or the refusal, in
    * words.
@@ -350,7 +479,7 @@ export function createThreads(deps) {
     if ("outside" in got) return { tree: null, shares: got.outside };
     if ("cannot" in got && got.cannot === "roots") return { tree: null, shares: "a folder beside it would be under no folder Filament may work in" };
     if ("cannot" in got && got.cannot === "lacks") return { tree: null, shares: "its last commit lacks the folder this chat works in" };
-    throw refused(409, `its worktree could not be made (${got.error}): put right what git says, or name this chat's folder (folder: "${folder}") for it to work on this chat's files`);
+    throw refused(500, `its worktree could not be made (${got.error}): put right what git says, or name this chat's folder (folder: "${folder}") for it to work on this chat's files`);
   };
   /** The worktree being made now: one at a time, so starts side by side of one title each find the next free name. */
   let making = Promise.resolve();
@@ -377,8 +506,12 @@ export function createThreads(deps) {
     const starter = a?.getChain?.(String(starterId || ""));
     if (!starter) throw refused(404, "no such session");
     if (starter.kind === "team") throw refused(400, "a team's chat starts no thread: its main chat's agent does");
-    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine"]) || {};
+    const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine", "remoteThread"]) || {};
     if (typeof theirs.agentDevice === "string") throw refused(403, "a chat of another machine's agents starts no thread on this machine");
+    // A thread's stand-in for its chat on another machine (app/remote-threads.js): its agent runs there, and starts its
+    // threads there.
+    if (theirs.remoteThread && typeof theirs.remoteThread === "object")
+      throw refused(403, `this thread runs on ${String(theirs.remoteThread.machine?.name || "another machine")}, and starts its threads there: write in it there, or send it a letter with the envelope tool`);
     // A routine's run is nobody's chat to answer in: it would start threads with nobody's word between them.
     if (theirs.routine) throw refused(403, "a routine's run starts no thread: say in your reply which thread you would start and why, for its person to read");
     // Threads go THREAD_LIMITS.depth levels deep, as sub-agents go one under a chat: a thread hands parts of its
@@ -399,9 +532,37 @@ export function createThreads(deps) {
     const provider = String(input.provider ?? "").trim();
     if (provider && !named) throw refused(400, "provider names who serves the thread's model: name the model too");
     if (namesMode(named)) throw refused(400, "name the model alone: a thread asks as its starter does, so its coding agent's mode is not named");
-    let model = String(info.full || info.model || "");
+    const wanted = input.effort == null || String(input.effort).trim() === "" ? null : String(input.effort).trim().toLowerCase();
+    if (wanted && !SUBAGENT_EFFORTS.includes(wanted)) throw refused(400, `effort is one of ${SUBAGENT_EFFORTS.join(", ")}`);
+    const title = String(input.title ?? "").replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title) || brief.split("\n")[0].replace(/\s+/g, " ").slice(0, THREAD_LIMITS.title);
+    // Its effort where the start names none: its starter's, as a sub-agent inherits it (subagents.js `mainEffort`): the
+    // chat's setting, else the level its model's name spells; "model" for none (the owner's of 12-02: the same model,
+    // provider and effort as its starter's, unless the start names them).
+    /** @param {string | null} on  the model the thread runs on @returns {{ level: string, asked: boolean } | null} */
+    const inherited = (on) => {
+      try {
+        return deps.registry()?.mainEffort?.(starter.id, on) ?? null;
+      } catch {
+        return null;
+      }
+    };
+    // On another machine (app/remote-threads.js): its model, mode and folder are that machine's to say, read as it
+    // starts; nothing here is asked of this machine's models or folders.
+    const machine = String(input.machine ?? "").trim();
+    if (machine) {
+      if (!deps.remote) throw refused(400, "this Filament starts no thread on another machine");
+      if (provider) throw refused(400, `provider names who serves a model on this machine: a thread on ${machine} runs on a model named alone, as list_models with machine lists that machine's`);
+      const models = [...new Set([info.full, info.model].filter(Boolean).map(String))];
+      const level = wanted ?? inherited(null)?.level ?? null;
+      const there = { machine, model: named || null, models, effort: level && level !== "model" ? level : null, folder: String(input.folder ?? "").trim(), cwd: String(info.cwd || "") };
+      return { there, starter, brief, title, stands, lead: null, place: null };
+    }
+    const own = String(info.full || info.model || "");
+    let model = own;
     if (named) {
-      const c = (await deps.registry()?.modelChoice?.(named, provider || null)) || { model: null, why: "Filament cannot read its models now" };
+      // A model named alone runs at its starter's provider first, where that serves it.
+      const prefer = provider || !own ? null : (deps.upstreamOf?.(own) ?? null);
+      const c = (await deps.registry()?.modelChoice?.(named, provider || null, prefer)) || { model: null, why: "Filament cannot read its models now" };
       if (!c.model) throw refused(400, `${named} cannot run now (${c.why}): name another model, or leave it out for this chat's`);
       model = String(c.model);
       // A name with no mode in it whose route sets one names it all the same (the second read of 11-12).
@@ -409,12 +570,10 @@ export function createThreads(deps) {
       if (routed) throw refused(400, `${named} sets its coding agent's mode (${routed}) by its route, and a thread asks as its starter does: name another model, or leave it out for this chat's`);
     }
     if (!model) throw refused(400, "this chat has no model to start a thread on: name one");
-    const wanted = input.effort == null || String(input.effort).trim() === "" ? null : String(input.effort).trim().toLowerCase();
-    if (wanted && !SUBAGENT_EFFORTS.includes(wanted)) throw refused(400, `effort is one of ${SUBAGENT_EFFORTS.join(", ")}`);
-    const lead = wanted && wanted !== "model" ? deps.chatEffortOf(model, wanted, true) : { name: model, effort: null };
+    const main = wanted ? null : inherited(model);
+    const lead = wanted ? (wanted !== "model" ? deps.chatEffortOf(model, wanted, true) : { name: model, effort: null }) : main && main.level !== "model" ? deps.chatEffortOf(model, main.level, main.asked) : { name: model, effort: null };
     const place = placeOf(info, input);
-    const title = String(input.title ?? "").replace(/\s+/g, " ").trim().slice(0, THREAD_LIMITS.title) || brief.split("\n")[0].replace(/\s+/g, " ").slice(0, THREAD_LIMITS.title);
-    return { starter, brief, lead, place, title, stands };
+    return { there: null, starter, brief, lead, place, title, stands };
   };
 
   return {
@@ -426,6 +585,8 @@ export function createThreads(deps) {
      * @param {string} starterId @param {ThreadStart} input @returns {ThreadFolder | null}
      */
     asks(starterId, input) {
+      // A folder on another machine is that machine's to judge (its fence); a copy sent there is asked as it goes.
+      if (String(input?.machine ?? "").trim()) return null;
       try {
         return askedFor(placeOf(deps.sessions.launchInfo(String(starterId || "")) || {}, input || {}));
       } catch {
@@ -454,12 +615,13 @@ export function createThreads(deps) {
      */
     released(chainId) {
       sendOwed(String(chainId || ""));
+      sendOwedThere(String(chainId || ""));
     },
     /**
      * As Filament starts: the starts a stop left unsettled (`threadStart` on each thread's chat). One whose brief never
-     * became a turn is taken back, its worktree with it, where its call never answered that it started — nobody heard of
-     * it —; where it did, its brief is posted now (`briefAgain`). One that owes its first reply owes it again, sent now
-     * where its turn has ended; any other is settled.
+     * became a turn is taken back, its worktree and what it made with it, where its call never answered that it
+     * started — nobody heard of it —; where it did, its brief is posted now (`briefAgain`). One that owes its first
+     * reply owes it again, sent now where its turn has ended; any other is settled.
      * @returns {{ back: number, owes: number }}  how many it took back, and how many still owe a reply
      */
     reconcile() {
@@ -475,8 +637,12 @@ export function createThreads(deps) {
           }
           back++;
           const tree = keptTree(start?.tree);
+          const made = keptMade(start?.made);
           void deps.remove(id).then(
-            () => takeBackTree(tree),
+            async () => {
+              await takeBackTree(tree);
+              await takeBackMade(made);
+            },
             (/** @type {any} */ e) => log("warn", `threads: ${id}, a thread that never got its brief, stays (${e?.message || e})`),
           );
         } else if (start?.notify === true && theirs) {
@@ -484,7 +650,9 @@ export function createThreads(deps) {
           sendOwed(id);
         } else keepStart(id, undefined);
       }
-      return { back, owes: owed.size };
+      // A thread of a chat on another machine whose first reply a stop left owed: sent now where its turn has ended.
+      const there = (a.leadsOwed?.() || []).filter((id) => sendOwedThere(id)).length;
+      return { back, owes: owed.size + there };
     },
     /**
      * A thread started by a chat's agent, or refused in words: what refuses it whatever the person answers first
@@ -494,20 +662,31 @@ export function createThreads(deps) {
      * @returns {Promise<ThreadStarted>}
      */
     async start(starterId, input, ctx = {}) {
-      const { starter, brief, lead, place, title, stands } = await checked(starterId, input || {});
-      const { folder, there } = place;
+      const c = await checked(starterId, input || {});
+      const { starter, brief, title, stands } = c;
       // Its slot among the starts the person's last message allows, on the chat it rests on, taken in one step with the
       // count before anyone is asked: starts that run side by side, from the lead and its threads alike, pass none over
       // the limit. Given back where this one is refused or fails.
       if (!deps.letters.threadStarted(stands.rests, THREAD_LIMITS.perMessage)) throw refused(429, stands.rests === starter.id ? PAST_LIMIT : PAST_LEAD_LIMIT);
       try {
+        if (c.there) {
+          // On another machine, in the lead's mode now (its turn's, held to reading where it is), kept to what the lead's
+          // settings narrow; its stand-in here is linked and counted as any thread.
+          const effective = deps.sessions.settingsOf(starter.id)?.effective || {};
+          const remote = /** @type {NonNullable<typeof deps.remote>} */ (deps.remote);
+          const t = await remote.start({ ...c.there, starter: { id: starter.id, title: String(starter.title || "") }, brief, title, notify: input?.notify === true, mode: ctx.mode?.() || effective.loop?.permissions || null, effective, ctx });
+          deps.started?.(starter.id, t.id);
+          return t;
+        }
+        const { lead, place } = c;
+        const { folder, there } = place;
         // Its folder: the starter's, unless it names one. One no project holds yet becomes one only on the person's
         // yes, Full access aside; another project's is asked for as a write there would be. One that is not there is
         // made then, where chats may work.
         const at = askedFor(place);
         let asked = false;
         if (at) {
-          if (!ctx.folder) throw refused(409, `${at.fresh ? "a new project folder" : "another folder than this chat's own"} needs the person's yes, and no turn of this chat runs now to ask it`);
+          if (!ctx.folder) throw refused(403, `${at.fresh ? "a new project folder" : "another folder than this chat's own"} needs the person's yes, and no turn of this chat runs now to ask it`);
           try {
             asked = (await ctx.folder(at)).asked === true;
           } catch (/** @type {any} */ e) {
@@ -515,8 +694,10 @@ export function createThreads(deps) {
           }
         }
         let made = false;
+        /** What this start makes beside its chat, which goes back with a thread that does not start. @type {ThreadMade} */
+        const ours = { dirs: [], project: null };
         if (!there.ok) {
-          mkdirSync(folder, { recursive: true });
+          ours.dirs = makeFolder(folder);
           made = true;
         }
         const asking = askingOf(starter.id, stands.depth + 1 >= THREAD_LIMITS.depth);
@@ -531,14 +712,27 @@ export function createThreads(deps) {
         const tree = own?.tree ?? null;
         const shares = place.named ? (place.own ? "named" : null) : reads ? "reads" : (own?.shares ?? null);
         const cwd = tree ? tree.cwd : folder;
+        /** The project made with the chat, for a folder no project held: null where one held it, or none is there now. */
+        const projectMade = () => {
+          if (place.known) return null;
+          try {
+            const p = deps.sessions.folderProject(cwd);
+            return p.known ? p.projectId : null;
+          } catch {
+            return null;
+          }
+        };
         /** @type {{ id: string }} */
         let chat;
         try {
           chat = deps.sessions.create({ cwd, model: lead.name, title, settings, thread: starter.id });
         } catch (e) {
           await takeBackTree(tree);
+          await takeBackMade({ ...ours, project: projectMade() });
           throw e;
         }
+        ours.project = projectMade();
+        const madeKept = ours.dirs.length || ours.project ? ours : null;
         const notify = input.notify === true;
         const content = [briefBlock({ from: starter.id, title: starter.title || "", brief })];
         // Its worktree, kept on its chat for as long as the chat is (`threadTree`), apart from its start's record, which
@@ -553,8 +747,8 @@ export function createThreads(deps) {
         // Kept before the brief is posted, the reply owed before its turn can end: a turn that ends within the post's
         // wait, and a restart, find both.
         const treeKept = tree ? { main: tree.main, folder: tree.folder, branch: tree.branch } : null;
-        /** @type {{ starter: string, title: string, notify: boolean, content: unknown[], answered?: boolean, tree?: { main: string, folder: string, branch: string } }} */
-        let kept = { starter: starter.id, title, notify, content, ...(treeKept ? { tree: treeKept } : {}) };
+        /** @type {{ starter: string, title: string, notify: boolean, content: unknown[], answered?: boolean, tree?: { main: string, folder: string, branch: string }, made?: ThreadMade }} */
+        let kept = { starter: starter.id, title, notify, content, ...(treeKept ? { tree: treeKept } : {}), ...(madeKept ? { made: madeKept } : {}) };
         keepStart(chat.id, kept);
         // Its project's template copied in, as a new chat's worktree has it: its first turn waits for the copy. One that
         // cannot begin leaves the thread on the branch as made.
@@ -577,7 +771,10 @@ export function createThreads(deps) {
             () => true,
             (/** @type {any} */ e) => (log("warn", `threads: a thread that could not start stays (${e?.message || e})`), false),
           );
-          if (gone) await takeBackTree(tree);
+          if (gone) {
+            await takeBackTree(tree);
+            await takeBackMade(madeKept);
+          }
           throw refused(early.status >= 400 && early.status < 500 ? early.status : 502, `the thread could not start: ${String(early.body?.error || `HTTP ${early.status}`)}`);
         }
         // Its call answers that it started: from here a restart that finds no turn of it posts its brief again.
@@ -588,7 +785,7 @@ export function createThreads(deps) {
         // Filament stops, or one cut by it, stays kept for the next start.
         const late = (/** @type {{ status: number, body: any }} */ r) => {
           if (restarting(r)) owed.delete(chat.id);
-          else void briefLost(chat.id, { starter: starter.id, title }, refusalOf(r), treeKept);
+          else void briefLost(chat.id, { starter: starter.id, title }, refusalOf(r), treeKept, madeKept);
         };
         if (debt) {
           // One cut by Filament stopping owes nothing more, as Filament starts again either: its start stays kept with no

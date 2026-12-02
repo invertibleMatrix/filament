@@ -328,31 +328,62 @@ export function gaugeOf(a) {
   return w.state === "spent" ? 1 : w.usedPercent == null ? null : w.usedPercent / 100;
 }
 
+/** The most accounts the Library's row draws a bar for; past it, the ones nearest their limit. */
+export const LIMIT_BARS = 8;
+
 /**
- * How every account on reads at a glance, as the Library's Accounts & limits row shows it: the fullest window among
- * them — its share, 0..1, full once spent (`gaugeOf`), and how it reads (`readsAs`) — and the accounts that are spent
- * (`glanceOf`'s red: a window extra usage doesn't cover, or a plan that stopped), each with when it is free again. A
- * null share where no account reads a window.
+ * An account's bar on the Library's Accounts & limits row: its fullest window's share, 0..1 (`gaugeOf`; full once
+ * the plan is spent, one stopped with no window too; null with nothing to read), its tone — red where the plan is spent
+ * (the store's `spent`: a window extra usage doesn't cover, or the agent's word), amber where its fullest window warns,
+ * extra usage covers it, or it is spent for some models alone (Antigravity's groups: the others have room) —, whether
+ * nobody is signed in to it (`out`), whether its agent's program isn't on this computer (`gone`), and whether a turn
+ * can run on it now (`ready`: its program here, someone signed in, not spent).
+ * @typedef {{ row: AgentRow, share: number | null, tone: "" | "warn" | "error", out: boolean, gone: boolean, ready: boolean }} LimitBar
+ */
+
+/**
+ * How every account on reads at a glance, as the Library's Accounts & limits row shows it (the owner's of 12-02: the
+ * row showed the fullest window alone, one spent account's 100 % in red, "even though i have many other providers and
+ * accounts setup"): a bar per account that has said how it stands — signed out, or someone signed in, named or not;
+ * one nothing is known of yet is left out — in the accounts' order (`bars`: at most `LIMIT_BARS`, those nearest their
+ * limit kept past that); how many of them a turn can run on now out of how many (`ready`, `on`); the tone the row's
+ * figure takes — red where none can run, amber where each that can is near its limit —; and the accounts that are
+ * spent, each with when it is free again, those nobody is signed in to, and those whose agent's program isn't on this
+ * computer (no turn runs on them here, whatever their plan says).
  * @param {AgentRow[]} rows
- * @returns {{ share: number | null, reads: string, spent: { row: AgentRow, freeAt: number | null }[] }}
+ * @returns {{ bars: LimitBar[], ready: number, on: number, tone: "" | "warn" | "error", spent: { row: AgentRow, freeAt: number | null }[], out: AgentRow[], gone: AgentRow[] }}
  */
 export function limitsGlance(rows) {
-  /** @type {number | null} */
-  let share = null;
-  let reads = "";
+  /** @type {LimitBar[]} */
+  const all = [];
   /** @type {{ row: AgentRow, freeAt: number | null }[]} */
   const spent = [];
   for (const r of rows) {
     const a = r.account;
-    if (r.off || !a) continue;
-    if (!a.signedOut && glanceOf(a).tone === "error") spent.push({ row: r, freeAt: a.freeAt });
-    const f = gaugeOf(a);
-    if (f != null && (share == null || f > share)) {
-      share = f;
-      reads = readsAs(a, fullestOf(a));
+    if (r.off || !a || !(a.signedOut || a.identity || a.identitySource)) continue;
+    if (r.here === false) {
+      all.push({ row: r, share: null, tone: "", out: false, gone: true, ready: false });
+      continue;
     }
+    if (a.signedOut) {
+      all.push({ row: r, share: null, tone: "", out: true, gone: false, ready: false });
+      continue;
+    }
+    if (a.spent) {
+      spent.push({ row: r, freeAt: a.freeAt });
+      all.push({ row: r, share: 1, tone: "error", out: false, gone: false, ready: false });
+      continue;
+    }
+    const tone = toneOf(readsAs(a, fullestOf(a)));
+    all.push({ row: r, share: gaugeOf(a), tone: tone === "error" ? "warn" : tone, out: false, gone: false, ready: true });
   }
-  return { share, reads, spent };
+  const ready = all.filter((b) => b.ready);
+  const tone = !all.length ? "" : !ready.length ? "error" : ready.every((b) => b.tone === "warn") ? "warn" : "";
+  /** How near its limit a bar is, for the ones kept past `LIMIT_BARS`: those no turn can run on first. @param {LimitBar} b */
+  const near = (b) => (!b.ready ? 3 : b.tone === "warn" ? 2 : 1) + (b.share ?? 0) / 2;
+  const kept = all.length <= LIMIT_BARS ? all : new Set([...all].sort((x, y) => near(y) - near(x)).slice(0, LIMIT_BARS));
+  const bars = kept instanceof Set ? all.filter((b) => kept.has(b)) : kept;
+  return { bars, ready: ready.length, on: all.length, tone, spent, out: all.filter((b) => b.out).map((b) => b.row), gone: all.filter((b) => b.gone).map((b) => b.row) };
 }
 
 /**

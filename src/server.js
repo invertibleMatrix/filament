@@ -76,7 +76,8 @@ import { BROWSER } from "./app/agent/browser-tool.js";
 import { filamentsOwn } from "./core/browser.js";
 import { ruleFor, rulesFrom } from "./app/agent/rules.js";
 import { Assistant } from "./app/assistant.js";
-import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
+import { addedFoldersOf, createAgentLoopTurn, exposedWords, folderVerdict, loopConfig, newFolderRefusal, outsideRootsWords, parseAgentModel, plainModelProblem, shareKeptOut } from "./app/agent/turn.js";
+import { judgedOutside, permissionMode } from "./app/agent/tools.js";
 import { createLspPool } from "./adapters/lsp/pool.js";
 import { agentKey, agentTitle } from "./core/catalogues.js";
 import { leadingTeams, teamsOn } from "./core/teams-on.js";
@@ -96,7 +97,7 @@ import { createGraphNotes, graphNoteSources } from "./app/agent/graph-notes.js";
 import { createTaskNotes } from "./services/task-notes.js";
 import { createGuests } from "./app/agent-guests.js";
 import { createAcpTurn } from "./app/acp-turn.js";
-import { agentModeOf, agentSessionOf, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
+import { agentModeOf, agentSessionOf, upstreamOfModel, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
 import { createMcpReach } from "./app/mcp-reach.js";
 import { createSecretAsks } from "./app/secret-asks.js";
@@ -210,6 +211,7 @@ import { allowedFolderSoon } from "./http/admin/folder.js";
 import { fewAtOnce } from "./core/at-once.js";
 import { createTeamsBeside } from "./app/teams-beside.js";
 import { createThreads } from "./app/threads.js";
+import { createRemoteThreads } from "./app/remote-threads.js";
 import { createThreadArchive } from "./app/thread-archive.js";
 import { createLetters } from "./app/letters.js";
 import { createFlowRunner } from "./app/flow-runner.js";
@@ -832,10 +834,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // at each call. A harness chat starts them, a forked one too; a team's own chat does not.
   /** @type {ReturnType<typeof createThreads> | null} */
   let threads = null;
+  /**
+   * The threads on other machines (app/remote-threads.js), whose followers say what their leads wait on: made with the
+   * threads, below; none is before.
+   * @type {ReturnType<typeof createRemoteThreads> | null}
+   */
+  let remoteThreads = null;
   /** @type {import("./app/agent/thread-tool.js").ThreadDeps} */
   const thread = {
     start: (chainId, input, ctx) => {
-      if (!threads) throw Object.assign(new Error("threads need Filament's archive"), { status: 409 });
+      if (!threads) throw Object.assign(new Error("threads need Filament's archive"), { status: 503 });
       return threads.start(chainId, input, ctx);
     },
     starts: (chainId) => {
@@ -849,6 +857,26 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
         return !deps.sessions || deps.sessions.effectiveOf(chainId)?.loop?.tools?.thread !== false;
       } catch {
         return true;
+      }
+    },
+    // A start outside any turn (`filament threads start`, thread-tool.js `folderYesOf`): the chat's mode as its turn
+    // reads it (turn.js `sessionMode`: its document over this machine's agentLoop), and what that mode and its rules
+    // answer its agent's calls now (tools.js `judgedOutside`). A chat that cannot be read is refused.
+    mode: (chainId) => {
+      try {
+        return deps.sessions ? permissionMode(loopConfig(config.get().agentLoop || {}, deps.sessions.effectiveOf(chainId)?.loop || null).permissions) : null;
+      } catch {
+        return null;
+      }
+    },
+    judge: (chainId, calls) => {
+      try {
+        if (!deps.sessions) return "refuse";
+        const doc = deps.sessions.effectiveOf(chainId);
+        const mode = permissionMode(loopConfig(config.get().agentLoop || {}, doc?.loop || null).permissions);
+        return judgedOutside(mode, doc, String(deps.sessions.launchInfo(chainId)?.cwd || ""), calls);
+      } catch {
+        return "refuse";
       }
     },
   };
@@ -1605,10 +1633,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (payload?.type !== "settings") return;
     const moved = payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {};
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(/** @type {NonNullable<typeof memory.archive>} */ (memory.archive), config.get(), chainId)?.hash || null, ...moved });
-    if (payload.archived) threadArchive?.archived(chainId);
+    // A thread on another machine archived or brought back here: its chat there with it (app/remote-threads.js).
+    if (payload.archived) {
+      threadArchive?.archived(chainId);
+      remoteThreads?.archived(chainId);
+    }
     if (payload.unarchived) {
       unarchived(chainId);
       threadArchive?.unarchived(chainId);
+      remoteThreads?.unarchived(chainId);
     }
     // An archived chat waits on no thread: nothing of it goes on by itself (sessions/service.js `notByItself`).
     if (payload.archived || payload.unarchived) waitsMoved(chainId);
@@ -1716,8 +1749,12 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // wake's check-in, armed (the bug hunt of 11-08). What its helpers kept in the repositories goes (the registry's
   // `forgetChat`), and so do its forks' worktrees, what they held kept on a ref first — never one whose folder a chat at
   // work, a project or another chat uses (the owner's of 11-09); one that stays is tried again as Filament starts, and as
-  // its chat's work ends where only that kept it.
-  memory.onSessionsDeleted = (/** @type {string[]} */ ids) => {
+  // its chat's work ends where only that kept it. A thread on another machine deleted here has its chat there archived,
+  // and its holds on what came back let go (app/remote-threads.js `gone`); one whose lead was deleted, and which stays,
+  // is detached from it, as a detach does: nothing reads its letters now (`detached`, rt5's second read).
+  memory.onSessionsDeleted = (/** @type {string[]} */ ids, /** @type {{ remoteThreads?: { id: string, thread: any }[], orphaned?: string[] }} */ { remoteThreads: far = [], orphaned = [] } = {}) => {
+    if (far.length) remoteThreads?.gone(far);
+    for (const id of orphaned) remoteThreads?.detached(id, "its lead here was deleted");
     for (const id of ids) {
       void changesKept.turns.purge(id);
       void subagents.forgetChat(id);
@@ -2174,6 +2211,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     registry: () => subagents,
     guides: (from, to) => !!guidance?.mayWrite(from, to),
     kept: (l) => events.publish("turns", { type: "thread-cards", chainIds: [l.from, l.to] }),
+    // A thread on another machine's follower (app/remote-threads.js), made further down: it sends what its lead writes it.
+    there: { queued: (standIn) => remoteThreads?.queued(standIn), held: (standIn) => (remoteThreads ? remoteThreads.held(standIn) : "unfollowed") },
     log,
   });
   // The idle wake (sessions/idle-wake.js, the owner's of 11-08: "so that you are not stuck forever"): a chat's agent that
@@ -2345,6 +2384,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     withPlugins: (doc, where) => skillStore.into(plugins.into(doc, where)),
     // A turn that wakes a chat's agent on its way keeps its work stretch going (sessions/stretch.js).
     wakeComing: (chainId, o) => wakeComing(chainId, o),
+    // A thread on another machine at work there, as its follower read it: its lead waits on it.
+    remoteAtWork: (chainId) => !!remoteThreads?.atWork(chainId),
+    // …and as its pages show it: its machine, its chat there, its branch here and its state there.
+    remoteStandIn: (chainId, read) => remoteThreads?.standIn(chainId, read) ?? null,
     // A turn Filament started by itself that failed before its model did any work gave back what it carried (the owner's
     // of 11-11): the waker wakes the chat for it again, a few times.
     wakeEnded: (chainId, kept) => wakeEnded(chainId, kept),
@@ -2377,12 +2420,22 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   );
   // A chat deleted lets go of the copy it was bound to: the person's (Run on) is no one's own then.
   remoteCopies.setChatThere((chat) => memory.archive?.hasChain?.(chat) !== false);
+  // A thread of a chat on another machine holds the copy it works in while it stands: not archived, the agents' device
+  // that started it not revoked (http/admin/sessions.js `agentLead`).
+  remoteCopies.setThreadStands((chat) => {
+    const m = memory.archive?.metaOf?.(chat, ["agentDevice", "agentLead", "archived"]);
+    if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string" || m.archived) return false;
+    const d = devices.get(m.agentDevice);
+    return !!d && d.revokedAt == null;
+  });
   // The threads a chat waits on (the owner's design of 11-30, screen 6), said on the `turns` topic as a turn of it or of
   // one of its threads takes or lets go of its chat: for the chat whose agent started it, and for it where its own agent
   // started any. The line after its last turn follows them.
   /** The threads a chat waits on, said on the `turns` topic. @param {string} id */
   const sayThreadWaits = (id) => events.publish("turns", { type: "waits", chainId: id, waits: sessions.threadsWaited(id) });
   threadWaitsMoved = (chainId) => {
+    // A thread of a chat on another machine: that machine's read of its letters, waiting for its state to move, hears it.
+    letters.stir(chainId);
     try {
       const link = memory.archive?.threadsOf?.(chainId);
       if (!link) return;
@@ -2396,6 +2449,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     }
   };
   waitsMoved = (chainId) => {
+    letters.stir(chainId);
     try {
       sayThreadWaits(chainId);
       sessions.stretchWeigh(chainId);
@@ -2409,6 +2463,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // waits on is said again and the lead's stretch weighed again, as at a thread's turn's start and end.
   const stopThreadStretches = events.subscribe("compactions", (/** @type {any} */ e) => {
     if (e?.type !== "stretch" || !e.chainId) return;
+    letters.stir(String(e.chainId));
     try {
       const lead = memory.archive?.threadsOf?.(String(e.chainId))?.from;
       if (lead) waitsMoved(lead);
@@ -3105,6 +3160,27 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
   });
   space.lanes = (project, self) => spaceLanes.read(project, self);
+  // A thread on another machine (app/remote-threads.js): a chat of that machine's agents there, its stand-in here, and
+  // its follower, which hands its letters to its lead and says what its lead waits on as its state there moves. A
+  // project's first copy to a machine is asked once, whoever sends it: the sub-agents' record of those yeses is its own.
+  remoteThreads = createRemoteThreads({
+    remote: createRemoteAgents({ machines }),
+    sent: subagents.sends,
+    sessions,
+    archive: () => {
+      if (!memory.archive) throw new Error(`no archive: threads need it. ${memory.archiveWhy()}`);
+      return memory.archive;
+    },
+    letters,
+    remove: (chainId) => memory.deleteSession(chainId),
+    moved: (standIn) => threadWaitsMoved(standIn),
+    // What a page shows of it moved (its state there, its machine away, its work come onto its branch or refused): said
+    // on the `turns` topic whole, so its row, its card in its lead's Threads pane and its own page draw it with no read.
+    shown: (standIn) => events.publish("turns", { type: "there", chainId: standIn, there: remoteThreads?.standIn(standIn) ?? null }),
+    self: () => machine.get().id,
+    owedFile: join(dataDir, "remote-threads-owed.json"),
+    log,
+  });
   // Threads (app/threads.js): a chat's agent starts a linked chat, its brief posted as Filament's own turn.
   threads = createThreads({
     sessions,
@@ -3120,8 +3196,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // turn started among them (the owner's design of 11-30, screen 6).
     started: (starterId) => events.publish("turns", { type: "thread-cards", chainIds: [starterId] }),
     remove: (chainId) => memory.deleteSession(chainId),
+    // A project a start made, taken back with a thread that did not start once no chat is in it: as Delete project
+    // takes one, its Space let go.
+    dropProject: async (projectId) => {
+      await memory.deleteProject(projectId);
+      if (spaceStore.drop(projectId)) routines?.arm();
+    },
     folderOk: (folder) => folderVerdict(config.get(), folder),
     modeOf: (model) => agentModeOf(config.get(), model),
+    upstreamOf: (model) => upstreamOfModel(config.get(), model),
     // A thread's own worktree (the owner's design of 11-30), made as a flow's team box's is, its project's template
     // copied in.
     places: {
@@ -3130,6 +3213,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       template: (chatId, made) => copies.start(chatId, { from: made.place, to: made.folder, paths: sessions.worktreeTemplate(made.place).copy }),
       untemplate: (chatId, why) => copies.stop(chatId, why),
     },
+    remote: remoteThreads,
     log,
   });
   // A thread archived with its lead or alone, brought back, or detached (app/thread-archive.js; the owner's design of
@@ -3148,10 +3232,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     },
     setArchived: (id, on) => memory.patchSessionSettings(id, { patch: { display: { archived: on } } }),
-    // Its lead waits on it no more.
+    // Its lead waits on it no more; a thread on another machine has its chat there archived (app/remote-threads.js).
     unlink: (id) => {
       const done = memory.detachThread(id);
-      if (done) waitsMoved(done.lead);
+      if (done) {
+        waitsMoved(done.lead);
+        remoteThreads?.detached(id);
+      }
       return done;
     },
     chatsIn: (folders) => memory.chatsIn(folders),
@@ -3685,6 +3772,14 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       } catch (/** @type {any} */ e) {
         log("warn", `threads: the starts the last stop left unsettled could not be read (${e?.message || e})`);
       }
+    // Each thread on another machine that stands is followed again from where its letters were read (app/remote-threads.js).
+    if (memory.archive)
+      try {
+        const kept = remoteThreads?.resume() ?? { followed: 0, back: 0 };
+        if (kept.followed || kept.back) log("info", `threads: ${kept.followed} on other machines followed again, ${kept.back} whose start a stop cut taken back`);
+      } catch (/** @type {any} */ e) {
+        log("warn", `threads: the threads on other machines could not be read to follow them again (${e?.message || e})`);
+      }
     // A sync that waited for a chat's turn when Filament stopped went nowhere: its lanes say so.
     try {
       const dropped = spaceStore.dropWaiting("Filament started again before the chat's turn ended, so it was not sent: run the sync again");
@@ -3799,6 +3894,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     besides,
     letters,
     threadArchive,
+    // A chat's threads as `filament threads` reads and starts them (http/admin/sessions.js): the thread tool's own way
+    // in, and what each follower knows of a thread on another machine.
+    threadTool: thread,
+    remoteThreads,
     // A chat's Stop: what it waits on of its threads said again, its work stretch weighed again.
     waitsMoved: (/** @type {string} */ chainId) => waitsMoved(chainId),
     stillOpen,
@@ -4263,6 +4362,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     },
     // The chats' letters, for the same reason: a test writes one as a chat's agent does.
     letters,
+    // The threads on other machines, for the same reason: a test reads what a thread's follower knows of it.
+    get remoteThreads() {
+      return remoteThreads;
+    },
     // The worktree templates' copies, for the same reason: a test waits on a copy's end instead of on the clock.
     copies,
     // The copies another machine's agents work in here (services/copies.js), for the same reason: a test takes one as a
@@ -4502,6 +4605,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           await Promise.race([scripting.stop(), new Promise((r) => setTimeout(r, 3000).unref())]);
           posting.stop();
           ownTimes.stop();
+          // The threads on other machines are followed no more: none writes its cursor after memory closes.
+          remoteThreads?.stop();
           // Awaited BEFORE the flush below. memory.shutdown() now waits for the engine's async stop(), which records
           // the last operation the engine will ever emit; flushing first lost it. Found by watching a real scratch
           // shut down gracefully and finding no stop operation in ops.jsonl.

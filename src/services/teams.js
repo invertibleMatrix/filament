@@ -707,7 +707,7 @@ export function createTeamStore({ dataDir, cards, log = () => {}, now = () => Da
         }),
       ]);
       try {
-        writeFileSync(tmp, JSON.stringify({ version: 2, teams, ...(nextTuned.size ? { shipped: Object.fromEntries(nextTuned) } : {}) }, null, 2));
+        writeFileSync(tmp, JSON.stringify({ version: 2, teams, ...(nextTuned.size ? { shipped: Object.fromEntries(nextTuned) } : {}) }, null, 2), { flush: true });
         renameSync(tmp, file);
       } catch (e) {
         rmSync(tmp, { force: true });

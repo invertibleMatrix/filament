@@ -15,7 +15,7 @@
 // `artifactsListener`, the owner's remote Filament of 11-06, Part 4) answers the devices paired with this machine too,
 // every artifact on one https origin under its name's path, on a port of its own beside the network's listener.
 import { createHash, createHmac, randomBytes } from "node:crypto";
-import { mkdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { feedsOf } from "../core/artifact-content.js";
@@ -801,10 +801,16 @@ export function passKeyIn(dataDir) {
     if (had.length === 32) return had;
   } catch {} // none yet: made below
   const key = randomBytes(32);
+  // Whole or not at all (x92): one a crash cut short would end every pass given.
+  const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dataDir, { recursive: true });
-    writeFileSync(file, key, { mode: 0o600 });
-  } catch {} // an unwritable folder: its passes end with this run
+    writeFileSync(tmp, key, { mode: 0o600, flush: true });
+    renameSync(tmp, file);
+  } catch {
+    // An unwritable folder: its passes end with this run, and no key is left lying beside it.
+    rmSync(tmp, { force: true });
+  }
   return key;
 }
 

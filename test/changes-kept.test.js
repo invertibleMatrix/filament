@@ -323,7 +323,7 @@ test("the wiring: the server keeps both stores in the data folder, a deleted cha
   const src = readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
   assert.match(src, /turns: createChangesKept\(\{ dir: dataDir \? join\(dataDir, "changes-kept", "turns"\) : null, log \}\)/);
   assert.match(src, /runs: createChangesKept\(\{ dir: dataDir \? join\(dataDir, "changes-kept", "runs"\) : null, log, maxAgeDays: \(\) => runRetentionDays\(config\.get\(\)\) \}\)/);
-  assert.match(src, /memory\.onSessionsDeleted = \(\/\*\* @type \{string\[\]\} \*\/ ids\) => \{\n    for \(const id of ids\) \{\n      void changesKept\.turns\.purge\(id\);/);
+  assert.match(src, /memory\.onSessionsDeleted = \(\/\*\* @type \{string\[\]\} \*\/ ids(?:, [^\n]*)?\) => \{\n(?:    [^\n]*\n)*?    for \(const id of ids\) \{\n      void changesKept\.turns\.purge\(id\);/);
   assert.match(src, /\n    changesKept,\n/);
   assert.match(readFileSync(new URL("../docs/GUIDE.md", import.meta.url), "utf8"), /\| `changes-kept\/` \|/);
 });

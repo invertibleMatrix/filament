@@ -200,15 +200,38 @@ export function readDesk(raw) {
 }
 
 /**
- * Every other machine's Now as one, each group newest first — those `hidden` names left out.
- * @param {Desk | null} desk @param {ReadonlySet<string>} [hidden] @returns {DeskGroups}
+ * Which of a machine left out's chats still stand, by its id and the chat's (the left bar's: a Run on chat whose changes
+ * wait to come back here, sidebar.js `keptThere`). @typedef {(machine: string, chain: string) => boolean} DeskKept
  */
-export function deskGroups(desk, hidden = new Set()) {
-  const shown = (desk?.machines || []).filter((m) => !hidden.has(m.id));
+/** @type {DeskKept} */
+const noneKept = () => false;
+/**
+ * Which of another machine's chats stand here as a thread of a chat here, by that machine's id and the chat's (the left
+ * bar's: a thread on another machine's stand-in, under its lead with its state there — the remote threads plan's rt3a):
+ * the desk lists none of them again, but where a question of it waits there. @typedef {DeskKept} DeskStandIns
+ */
+
+/**
+ * Every other machine's Now as one, each group newest first — those `hidden` names left out, but for the chats `kept`
+ * keeps; the chats a stand-in here shows (`standIns`) at work or done none: its stand-in says them under its lead. One
+ * that waits on you there stays under Needs you, its asks answered here under it (desk-inbox.js), the one row of it that
+ * does.
+ * @param {Desk | null} desk @param {ReadonlySet<string>} [hidden] @param {DeskKept} [kept] @param {DeskStandIns} [standIns] @returns {DeskGroups}
+ */
+export function deskGroups(desk, hidden = new Set(), kept = noneKept, standIns = noneKept) {
+  /** @param {DeskMachineSaid} m @param {"needs" | "works" | "done"} g */
+  const rowsOf = (m, g) => (hidden.has(m.id) ? m.rows[g].filter((r) => kept(m.id, r.there.chain)) : m.rows[g]).filter((r) => g === "needs" || !standIns(m.id, r.there.chain));
   /** @param {"needs" | "works" | "done"} g */
-  const all = (g) => shown.flatMap((m) => m.rows[g]).sort((a, b) => b.at - a.at);
+  const all = (g) => (desk?.machines || []).flatMap((m) => rowsOf(m, g)).sort((a, b) => b.at - a.at);
   return { needs: all("needs"), works: all("works"), done: all("done") };
 }
+
+/**
+ * Whether a machine stands in the left bar: listed, or left out with a chat `kept` keeps among its rows or its chats.
+ * @param {DeskMachineSaid} m @param {ReadonlySet<string>} hidden @param {DeskKept} [kept]
+ */
+export const deskShows = (m, hidden, kept = noneKept) =>
+  !hidden.has(m.id) || [...m.recent, ...m.rows.needs, ...m.rows.works, ...m.rows.done].some((c) => kept(m.id, c.there.chain));
 
 /** Whether a machine's rows stand as it last answered — it does not answer now —, and its words for it. @param {DeskMachine} m */
 export function awayWords(m) {
@@ -221,23 +244,24 @@ export function awayWords(m) {
 /**
  * Every other machine's chats beside this computer's projects (`ownKeys`: each project's id here by its repository's
  * `mergeKey`): those of a repository a project here has, by that project's id; the rest each in a group of its own —
- * one repository's on every machine as one, else one machine's project — newest first. `hidden`'s machines left out;
- * `merge` false keeps each machine's projects apart (the list grouped by machine); `inNow`: the rows Now shows, by key,
- * which stand there alone (one chat, one place) — one Now does not show (folded, past Done's newest three) stands
- * here (the review of s1b). A thread, or a team's on a chat's side (`aside`), stands in none.
+ * one repository's on every machine as one, else one machine's project — newest first. `hidden`'s machines left out,
+ * but for the chats `kept` keeps; `merge` false keeps each machine's projects apart (the list grouped by machine);
+ * `inNow`: the rows Now shows, by key, which stand there alone (one chat, one place) — one Now does not show (folded,
+ * past Done's newest three) stands here (the review of s1b). A thread, or a team's on a chat's side (`aside`), stands in
+ * none, nor a chat a stand-in here shows (`standIns`).
  * @param {Desk | null} desk @param {ReadonlyMap<string, string>} ownKeys @param {ReadonlySet<string>} [hidden]
- * @param {{ merge?: boolean, inNow?: ReadonlySet<string> }} [o]
+ * @param {{ merge?: boolean, inNow?: ReadonlySet<string>, kept?: DeskKept, standIns?: DeskStandIns }} [o]
  * @returns {{ joined: Map<string, DeskChat[]>, apart: { key: string, name: string, merge: string | null, machines: DeskMachine[], chats: DeskChat[] }[] }}
  */
-export function deskProjects(desk, ownKeys, hidden = new Set(), { merge = true, inNow = new Set() } = {}) {
+export function deskProjects(desk, ownKeys, hidden = new Set(), { merge = true, inNow = new Set(), kept = noneKept, standIns = noneKept } = {}) {
   /** @type {Map<string, DeskChat[]>} */
   const joined = new Map();
   /** @type {Map<string, { key: string, name: string, merge: string | null, machines: DeskMachine[], chats: DeskChat[] }>} */
   const apart = new Map();
   for (const m of desk?.machines || []) {
-    if (hidden.has(m.id)) continue;
+    const out = hidden.has(m.id);
     for (const c of m.recent) {
-      if (c.aside || inNow.has(c.key)) continue;
+      if (c.aside || inNow.has(c.key) || standIns(m.id, c.there.chain) || (out && !kept(m.id, c.there.chain))) continue;
       const own = merge && c.merge ? ownKeys.get(c.merge) : undefined;
       if (own) {
         joined.set(own, [...(joined.get(own) || []), c]);
@@ -276,12 +300,17 @@ export function ownKeysOf(projects) {
 /**
  * What the projects' list draws of the desk, in a word: each machine as it looks and stands, and its chats as their
  * rows say them — the list is drawn again when it moved, not at each word another machine's agent says (the review of
- * s1b: every tick drew the bar whole), and which stand in Now and which of theirs wait or work (`marks`).
+ * s1b: every tick drew the bar whole), and which stand in Now and which of theirs wait or work (`marks`). A machine
+ * left out (`hidden`) counts only with the chats `kept` keeps, so its moves draw nothing; a chat a stand-in here shows
+ * (`standIns`) counts in none, nor once its stand-in comes.
  * @param {Desk | null} desk @param {ReadonlySet<string>} inNow @param {ReadonlyMap<string, string>} marks
+ * @param {ReadonlySet<string>} [hidden] @param {DeskKept} [kept] @param {DeskStandIns} [standIns]
  */
-export function deskListKey(desk, inNow, marks) {
+export function deskListKey(desk, inNow, marks, hidden = new Set(), kept = noneKept, standIns = noneKept) {
   return JSON.stringify([
-    (desk?.machines || []).map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.map((c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.merge, c.aside, c.from, onKey(c.ranOn)])]),
+    (desk?.machines || [])
+      .filter((m) => deskShows(m, hidden, kept))
+      .map((m) => [m.id, m.name, m.color, m.icon, m.status, m.recent.filter((c) => (!hidden.has(m.id) || kept(m.id, c.there.chain)) && !standIns(m.id, c.there.chain)).map((c) => [c.key, c.title, c.project, c.projectId, c.when, c.unread, c.merge, c.aside, c.from, onKey(c.ranOn)])]),
     [...inNow].sort(),
     [...marks].sort(),
   ]);

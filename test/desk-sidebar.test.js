@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { createNow } from "../src/ui/harness/now-list.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, mergeKey, ownKeysOf, readDesk } from "../src/ui/harness/lib/desk.js";
+import { MACHINE_COLORS, MACHINE_ICONS, awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, mergeKey, ownKeysOf, readDesk } from "../src/ui/harness/lib/desk.js";
 
 const mk = /** @type {any} */ (fakeH);
 /** Every node under `el` that carries the class, in order. @param {any} el @param {string} c @returns {any[]} */
@@ -155,6 +155,49 @@ describe("lib/desk.js: what the app tells, read", () => {
     assert.notEqual(deskListKey(d, new Set(["m:m-studio/chat:s1"]), new Map()), base);
     assert.notEqual(deskListKey(d, new Set(), deskMarks(deskGroups(d))), base);
     assert.deepEqual([...deskMarks(deskGroups(d))], [["m:m-laptop/chat:l1", "works"], ["m:m-studio/chat:s2", "works"], ["m:m-studio/chat:s1", "needs"]]);
+  });
+
+  // (fails before: yes — x98's second read: a machine left out took a Run on chat's Bring back with it, and each word of
+  // its agents still drew the bar)
+  test("a machine left out: none of its rows or chats, but those kept — a Run on chat whose changes wait to come back —; its moves move no key", () => {
+    const d = readDesk(told());
+    const out = new Set(["m-laptop"]);
+    /** @type {import("../src/ui/harness/lib/desk.js").DeskKept} */
+    const kept = (machine, chain) => machine === "m-laptop" && (chain === "l2" || chain === "l5");
+    assert.deepEqual(deskGroups(d, out).done.map((r) => r.key), []);
+    assert.deepEqual(deskGroups(d, out, kept).done.map((r) => r.key), ["m:m-laptop/chat:l2"], "kept in Now: its Bring back under its row");
+    assert.deepEqual(deskGroups(d, out, kept).works.map((r) => r.key), ["m:m-studio/chat:s2"], "the rest of it left out");
+    const own = new Map([["github.com/o/shop", "own-shop"]]);
+    const chains = (/** @type {ReturnType<typeof deskProjects>} */ p) => [...[...p.joined.values()].flat(), ...p.apart.flatMap((g) => g.chats)].map((c) => c.key).sort();
+    assert.deepEqual(chains(deskProjects(d, own, out, { kept })), ["m:m-laptop/chat:l5", "m:m-studio/chat:s1", "m:m-studio/chat:s3", "m:m-studio/chat:s4"]);
+    const [studio, laptop] = d?.machines || [];
+    assert.deepEqual([deskShows(laptop, out), deskShows(laptop, out, kept), deskShows(studio, out)], [false, true, true]);
+    // Its moves draw nothing: a chat of it that is not kept moved, the key is the same.
+    const base = deskListKey(d, new Set(), new Map(), out, kept);
+    const moved = readDesk(told());
+    if (!moved) throw new Error("no desk");
+    moved.machines[1].recent[1].title = "Renamed there";
+    moved.machines[1].status = "online";
+    assert.equal(deskListKey(moved, new Set(), new Map(), out), deskListKey(d, new Set(), new Map(), out), "a machine left out moves nothing");
+    assert.notEqual(deskListKey(moved, new Set(), new Map(), out, kept), base, "one with a kept chat stands, its state with it");
+    moved.machines[1].status = "offline";
+    assert.equal(deskListKey(moved, new Set(), new Map(), out, kept), base, "a chat of it not kept: nothing");
+  });
+
+  // (fails before: yes — the remote threads plan's rt3a: a thread on another machine of a chat here stood twice, its
+  // stand-in under its lead and its chat there in that machine's Now and projects)
+  test("a chat a stand-in here shows — a thread on that machine of a chat here — stands in neither Now's Working nor the projects, but under Needs you while it asks there; once it comes, the list's key moves", () => {
+    const d = readDesk(told());
+    /** @type {import("../src/ui/harness/lib/desk.js").DeskStandIns} */
+    const standIns = (machine, chain) => machine === "m-studio" && (chain === "s1" || chain === "s2" || chain === "s3");
+    assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).works.map((r) => r.key), ["m:m-laptop/chat:l1"], "its row in their Now: under its lead here instead");
+    assert.deepEqual(deskGroups(d, new Set(), undefined, standIns).needs.map((r) => r.key), ["m:m-studio/chat:s1"], "asking there: the one row whose asks are answered here (desk-inbox.js)");
+    const own = new Map([["github.com/o/shop", "own-shop"]]);
+    const chains = (/** @type {ReturnType<typeof deskProjects>} */ p) => [...[...p.joined.values()].flat(), ...p.apart.flatMap((g) => g.chats)].map((c) => c.key).sort();
+    assert.ok(chains(deskProjects(d, own)).includes("m:m-studio/chat:s3"));
+    assert.ok(!chains(deskProjects(d, own, new Set(), { standIns })).includes("m:m-studio/chat:s3"), "nor among their projects");
+    assert.ok(chains(deskProjects(d, own, new Set(), { standIns: (machine, chain) => machine === "m-laptop" && chain === "s3" })).includes("m:m-studio/chat:s3"), "its id on another machine: that one's chat stands");
+    assert.notEqual(deskListKey(d, new Set(), new Map(), new Set(), undefined, standIns), deskListKey(d, new Set(), new Map()), "its stand-in come: the list drawn again without it");
   });
 
   // (fails before: yes — the review of s1b: a moment past a Date's threw where its row's age is written, and the bar drew no more)
@@ -304,10 +347,11 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     assert.match(bar, /if \(typeof bridge\?\.onDesk === "function"\) \{\n\s+inbox = createDeskInbox\(\{\n\s+bridge,\n\s+onChange: \(\) => now\.refresh\(\),[\s\S]{0,400}?\}\);\n\s+bridge\.onDesk\(\(\/\*\* @type \{unknown\} \*\/ d\) => \{\n\s+desk = readDesk\(d\);\n\s+syncInbox\(\);\n\s+now\.refresh\(\);/);
     // Its inbox told which of their chats need you as the desk moves, and as Machines moves (desk-inbox.js).
     assert.match(bar, /const syncInbox = \(\) => inbox\?\.sync\(deskNow\(\)\?\.needs \|\| \[\], /);
-    assert.equal(bar.match(/syncInbox\(\);\n\s+now\.refresh\(\);/g)?.length, 3, "at the desk's word, All machines or one machine's, and a machine ticked in or out");
+    assert.equal(bar.match(/syncInbox\(\);\n\s+now\.refresh\(\);/g)?.length, 3, "at the desk's word, the machines left out moved, and what waits to come back moved");
     // The list drawn again where what it shows of theirs moved alone, Now at every word (the review of s1b).
     assert.match(bar, /if \(deskDrawn !== deskListNow\(\)\) draw\(\);\n\s+\}\);/);
-    assert.match(bar, /const deskListNow = \(\) => \(deskListed\(\) \? deskListKey\(desk, now\.theirsShown\(\), deskMarks\(deskNow\(\)\)\) : ""\);/);
+    // (fails before: yes — x98's second read: a machine left out moved the key, and every word of its agents drew the bar)
+    assert.match(bar, /const deskListNow = \(\) => \(deskListed\(\) \? deskListKey\(desk, now\.theirsShown\(\), deskMarks\(deskNow\(\)\), hiddenMachines\(\), keptThere, standIns\(\)\) : ""\);/);
     assert.match(bar, /const deskListed = \(\) => deskOn\(\) && organizeBy !== "grouped" && !showArchived;/, "by time and in the Archived view, Now's alone");
     // A laptop that drives a workstation and has no project of its own lists the workstation's.
     assert.match(bar, /\[\.\.\.state\.chats\.values\(\)\]\.some\(\(c\) => c\.cwd\)\) \|\| deskOn\(\);/);
@@ -315,11 +359,38 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
     // Ctrl+Shift+[ and ]: every chat the bar lists, another machine's shown in place — not one of a machine that does not
     // answer, nor a lead's finished line, which is no chat.
     assert.ok(bar.includes('const inList = [...list.querySelectorAll(".sess-row:not(.desk-row.is-away):not(.row-done)")];'));
-    assert.match(bar, /const deskOn = \(\) => !!desk\?\.machines\.length && allMachines;/);
-    assert.match(bar, /const g = deskGroups\(desk, hiddenMachines\);/);
-    assert.match(bar, /allMachines = localStorage\.getItem\(MACHINES_KEY\) !== "here";/, "every machine's by default");
-    assert.match(bar, /\{ type: "radio", label: "All machines", checked: allMachines, onClick: scope\(true\) \},/);
-    assert.match(bar, /type: "check", label: m\.name, inset: true, checked: !hiddenMachines\.has\(m\.id\),/);
+    // Any machine listed, or one left out whose Run on chat waits to bring its changes back (desk-work.js).
+    assert.match(bar, /const deskOn = \(\) => \{\n\s+const hidden = hiddenMachines\(\);\n\s+return !!desk\?\.machines\.some\(\(m\) => deskShows\(m, hidden, keptThere\)\);/);
+    assert.match(bar, /const keptThere = \(machine, chain\) => !!work\?\.waiting\(machine, chain\);/);
+    assert.match(bar, /const g = deskGroups\(desk, hiddenMachines\(\), keptThere, standIns\(\)\);/);
+    // (fails before: yes — the remote threads plan's rt3a: a thread on another machine of a chat here was listed twice,
+    // its stand-in under its lead and its chat there among that machine's) The chats a stand-in here shows, by machine.
+    assert.match(bar, /for \(const s of state\.sessions \|\| \[\]\) if \(s\.there\) at\.add\(`\$\{String\(s\.there\.machine\?\.id \|\| ""\)\.toLowerCase\(\)\}\\n\$\{s\.there\.chat\}`\);/);
+    // Its own row in Now while it works there, and while it asks there where no row of that machine's says so.
+    assert.match(bar, /\n    there: \(\) => standInsNow\(\),\n/);
+    assert.match(bar, /const asking = new Set\(\(deskNow\(\)\?\.needs \|\| \[\]\)\.map\(\(r\) => `\$\{String\(r\.machine\.id\)\.toLowerCase\(\)\}\\n\$\{r\.there\.chain\}`\)\);/);
+    // (fails before: yes — x98's second read: This computer's alone was the page's own choice, so the machines menu,
+    // Settings and `filament desk` said a machine listed that the bar did not list) Every machine left out, of one setting.
+    assert.doesNotMatch(bar, /MACHINES_KEY|allMachines/, "no choice of the page's own");
+    assert.match(bar, /const none = machines\.every\(\(m\) => hidden\.has\(m\.id\)\);/);
+    assert.match(bar, /\{ type: "radio", label: desk\.here\.name, checked: none, onClick: \(\) => \{ if \(!none\) void hideMachines\(machines, true\); \} \},/);
+    assert.match(bar, /\{ type: "radio", label: "All machines", checked: !none, onClick: \(\) => \{ if \(none\) void hideMachines\(machines, false\); \} \},/);
+    // (fails before: yes — the owner's of 12-02: the machines left out were this page's own, which the app's menu,
+    // Settings and the command line could not move) The data folder's, moved there; the bar drawn again as it moves.
+    assert.match(bar, /const hiddenMachines = \(\) => deskHidden\(\);/);
+    assert.match(bar, /const out = hidden\.has\(m\.id\);\n\s+return \{ type: "check", label: m\.name, inset: true, checked: !out, onClick: \(\) => void hideMachines\(\[m\], !out\) \};/);
+    assert.match(bar, /const got = await setDeskHidden\(Object\.fromEntries\(list\.map\(\(m\) => \[m\.id, hide\]\)\)\);/);
+    // Drawn again as the page's copy moves: its own write, Settings' or a read of /api/state (state.js `onConfigMoved`).
+    assert.match(bar, /onConfigMoved\(\(\) => \{\n\s+if \(\[\.\.\.hiddenMachines\(\)\]\.sort\(\)\.join\(" "\) !== hiddenDrawn\) hiddenMoved\(\);/);
+    assert.doesNotMatch(bar, /machinesHidden/, "no list of its own");
+    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    assert.equal(app.match(/teamsSwitched\(\);\s*configMoved\(\);/g)?.length, 2, "each read of /api/state tells what hears the configuration");
+    // (fails before: yes — x98's second read: Auto counted a machine left out as idle, and named it nowhere) Run on reads
+    // every machine, whatever the bar shows; Ctrl+K searches those it lists.
+    assert.match(app, /return new Map\(sidebar\.deskEvery\(\)\.map\(\(m\) => \[m\.id, m\.rows\.works\.length\]\)\);/);
+    assert.match(app, /return key \? sidebar\.deskEvery\(\)\.filter\(\(m\) => m\.recent\.some\(\(c\) => c\.merge === key\)\)/);
+    assert.match(app, /machines: \(\) => sidebar\.deskMachines\(\),/);
+    assert.match(bar, /deskEvery: \(\) => desk\?\.machines \|\| \[\],/);
     assert.match(bar, /\.\.\.\(deskOn\(\) \? \[\{ type: "radio", label: "Machine", checked: organizeBy === "machine",/, "Group by Machine where there is another");
   });
 
@@ -333,7 +404,11 @@ describe("the left bar's desk (sidebar.js, pinned in the source)", () => {
   });
 
   test("under the projects: one chat, one place — theirs Now shows stand nowhere else —; a project here takes its repository's chats from every machine", () => {
-    assert.match(bar, /return deskProjects\(desk, only \? new Map\(\) : ownKeysOf\(state\.projects \|\| \[\]\), hidden, \{ merge: !only, inNow: now\.theirsShown\(\) \}\);/);
+    assert.match(bar, /return deskProjects\(desk, only \? new Map\(\) : ownKeysOf\(state\.projects \|\| \[\]\), hidden, \{ merge: !only, inNow: now\.theirsShown\(\), kept, standIns: standIns\(\) \}\);/);
+    // By machine, one machine's alone — a machine left out but for what waits to come back from it.
+    assert.match(bar, /const hidden = only \? new Set\(\(desk\?\.machines \|\| \[\]\)\.map\(\(m\) => m\.id\)\.filter\(\(id\) => id !== only \|\| left\.has\(id\)\)\) : left;/);
+    assert.match(bar, /const kept = only \? \(id, chain\) => id === only && keptThere\(id, chain\) : keptThere;/);
+    assert.match(bar, /if \(!deskShows\(m, hidden, keptThere\)\) continue;/);
     assert.match(bar, /"\/memory\/projects\?remotes=1" : "\/memory\/projects"/, "the projects asked with their remotes in the app");
     // Their rows: no menu, no pin, no Delete — nothing of this computer's acts on them.
     const row = bar.slice(bar.indexOf("function deskChatRow(c)"), bar.indexOf("function deskChatRow(c)") + 1800);

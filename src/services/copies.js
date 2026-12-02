@@ -8,7 +8,8 @@
 // (http/admin/remote.js `agentFolderRefusal`), and in no other machine's. Two repositories of one folder name have a
 // project folder each (`storeName`, by the repository's root commit). Each copy is busy while a launch holds it and
 // idle after, taken again by the next launch of its project — once its state is kept for the chat that worked in it
-// (`keepState`: `KEPT_MAX` a machine, a week; the review of 11-11) —; idle a week, it goes. A machine keeps at most
+// (`keepState`: `KEPT_MAX` a machine, a week; the review of 11-11) —; idle a week, it goes. One a thread of a chat on
+// that machine works in is held for it while the thread stands (`threadHeld`). A machine keeps at most
 // `MAX_COPIES` copies and `MAX_BYTES` here: the oldest idle ones go first, and a make with none idle is refused in words.
 // The person clears a machine's copies from its card in Settings › Remote access; the chats that machine's agents worked
 // in there go with them (`onCleared`). What a machine sends (cp-send: each project's mirror, its sends coming in) is kept
@@ -264,7 +265,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     if (unread) return log("warn", `[copies] the copies' list was not kept: ${file} could not be read (${unread}), and is not written over`);
     try {
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, machines, copies, kept: keptStates, leftovers }, null, 1), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ version: 1, machines, copies, kept: keptStates, leftovers }, null, 1), { mode: 0o600, flush: true });
       renameSync(tmp, file);
     } catch (/** @type {any} */ e) {
       log("warn", `[copies] could not keep the copies' list: ${e?.message || e}`);
@@ -378,6 +379,22 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
    * room as any idle copy (the review of s2a: it held its place for a week). @param {Copy} c
    */
   const own = (c) => !!c.owned && (chatsOf(c).length ? chatsOf(c).some(there) : c.busyUntil > now());
+  /** Whether a chat is a thread of a chat on another machine that stands (`setThreadStands`). @type {((chat: string) => boolean) | null} */
+  let threadStands = null;
+  /**
+   * Whether a copy is held for its chat, a thread of a chat on another machine, while that thread stands (the remote
+   * threads plan's rt1d): a copy let go takes its chats with it (`onCleared`), and a thread lives on between its turns,
+   * for days. Never taken by a newer launch, let go for room nor swept idle, it counts in its machine's room all the
+   * same; its thread archived, deleted or Cleared, or its agents' device revoked, it is a copy as any other.
+   * @param {Copy} c
+   */
+  const threadHeld = (c) => {
+    try {
+      return !!c.chat && !!threadStands && threadStands(c.chat);
+    } catch {
+      return false;
+    }
+  };
   /** The chats whose turns run in each copy now, by its id (`lease` to `grace`): one ending leaves it held for the rest. @type {Map<string, Set<string>>} */
   const turning = new Map();
   /** Whether a command another machine's agents run here still runs in a folder (`holdWhile`): exec.js's. @type {((folder: string) => boolean)[]} */
@@ -472,7 +489,8 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
    * sends, oldest first, while it would hold `maxCopies`, or more than `maxBytes` as measured with its stores — only
    * those named in `spare` where one is given: an idle copy may hold what its sub-agent changed, never brought back,
    * and goes only once that is kept (`keepState`). → them, what would stay, how many idle ones were passed over, and how
-   * many of the machine's copies are the person's own chats' (`owned`), which never go for room.
+   * many of the machine's copies are the person's own chats' (`owned`) and held for its threads (`threadHeld`), which
+   * never go for room.
    * `not`: idle ones passed over as a busy one is.
    * @param {{ key: string, name: string }} m @param {{ copy?: boolean, more?: number, spare?: ReadonlySet<string> | null, not?: readonly string[] }} [o]
    */
@@ -484,9 +502,10 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
     let size = mine.reduce((n, c) => n + c.bytes, 0) + storeBytes(m.key) + more;
     let held = 0;
     const owns = mine.filter(own).length;
+    const threads = mine.filter(threadHeld).length;
     for (const c of mine) {
       if ((!copy || count < maxCopies) && size <= maxBytes) break;
-      if (busy(c) || own(c) || not.includes(c.id)) continue;
+      if (busy(c) || own(c) || threadHeld(c) || not.includes(c.id)) continue;
       if (spare && !spare.has(c.id)) {
         held++;
         continue;
@@ -495,7 +514,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       count--;
       size -= c.bytes;
     }
-    return { gone, count, size, held, owns };
+    return { gone, count, size, held, owns, threads };
   };
   /**
    * Room for one more copy of a machine's (`copy`), or for `more` bytes of what it sends: its oldest idle copies go
@@ -503,23 +522,25 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
    * @param {{ key: string, name: string }} m @param {{ copy?: boolean, more?: number, spare?: ReadonlySet<string> | null }} [o] @returns {string}
    */
   const room = (m, { copy = true, more = 0, spare = null } = {}) => {
-    const { gone, count, size, held, owns } = roomOf(m, { copy, more, spare });
+    const { gone, count, size, held, owns, threads } = roomOf(m, { copy, more, spare });
     const aside = held ? `, ${held} of them idle with a change that could not be kept aside` : "";
     // Copies of your own chats among them (Run on): said as yours, never as their agents' in use.
     const yours = owns ? `, ${owns} of them your own chats'` : "";
+    // Copies held for threads of that machine's chats: each goes back to the rest once its thread is archived.
+    const kept = threads ? `, ${threads} of them held for threads of its chats until those are archived` : "";
     if (copy && count >= maxCopies)
       return owns
-        ? `${m.name} has ${count} copies on this machine${yours}${aside}, the most it keeps: no more is made until one goes, or they are cleared in Settings › Remote access`
-        : `${m.name}'s agents have ${count} copies${held ? "" : " in use"} on this machine, the most it keeps for them${aside}: no more is made until one is let go`;
-    if (size > maxBytes) return `${m.name}'s copies${held || owns ? "" : " in use"}${more ? " and this send" : ""} take ${gib(size)} on this machine, past the ${gib(maxBytes)} kept for them${yours}${aside}: clear them in Settings › Remote access`;
+        ? `${m.name} has ${count} copies on this machine${yours}${kept}${aside}, the most it keeps: no more is made until one goes, or they are cleared in Settings › Remote access`
+        : `${m.name}'s agents have ${count} copies${held ? "" : " in use"} on this machine, the most it keeps for them${kept}${aside}: no more is made until one is let go`;
+    if (size > maxBytes) return `${m.name}'s copies${held || owns ? "" : " in use"}${more ? " and this send" : ""} take ${gib(size)} on this machine, past the ${gib(maxBytes)} kept for them${yours}${kept}${aside}: clear them in Settings › Remote access`;
     if (gone.length) void letGo(m.key, gone, "room");
     return "";
   };
   /**
    * A machine's idle copies of a project a launch may take again, the one idle longest first: never one the person's own
-   * chat is in (`owned`). @param {{ key: string }} m @param {string} name  its store's @param {string} repo
+   * chat is in (`owned`), nor one held for a thread (`threadHeld`). @param {{ key: string }} m @param {string} name  its store's @param {string} repo
    */
-  const idleOf = (m, name, repo) => copiesOf(m.key).filter((c) => !own(c) && (repo ? c.repo === repo : c.project === name && !c.repo) && !busy(c));
+  const idleOf = (m, name, repo) => copiesOf(m.key).filter((c) => !own(c) && !threadHeld(c) && (repo ? c.repo === repo : c.project === name && !c.repo) && !busy(c));
 
   /** A copy's new folder in its project's folder: the next number not there. @param {string} projectFolder */
   const nextFolder = (projectFolder) => {
@@ -1018,7 +1039,7 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
       if (unread) load();
       if (unread) return 0;
       const again = leftovers.filter((l) => !going.has(l.folder) && !copies.some((c) => c.folder === l.folder) && !Object.values(machines).some((x) => x.folder === l.folder || x.store === l.folder));
-      const old = copies.filter((c) => !busy(c) && now() - c.usedAt > idleMs);
+      const old = copies.filter((c) => !busy(c) && !threadHeld(c) && now() - c.usedAt > idleMs);
       const fresh = keptStates.filter((k) => now() - k.at <= idleMs);
       if (fresh.length !== keptStates.length) {
         keptStates = fresh;
@@ -1077,6 +1098,14 @@ export function createCopies({ dataDir = null, root = copiesRootOf(), devices, n
      */
     setChatThere(fn) {
       chatThere = fn;
+    },
+    /**
+     * What tells whether a chat is a thread of a chat on another machine that stands — not archived, its agents' device
+     * not revoked —, whose copy is held for it while it does (`threadHeld`). Set once the archive and the devices are.
+     * @param {((chat: string) => boolean) | null} fn
+     */
+    setThreadStands(fn) {
+      threadStands = fn;
     },
     /**
      * A single command another machine's agents run in a copy holds it too while it runs (exec.js), bound to no chat: no

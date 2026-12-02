@@ -56,7 +56,7 @@ export function createSpaceFiles({ dir, now = Date.now, log = () => {} }) {
       const path = join(folder, id);
       const tmp = `${path}.${process.pid}.tmp`;
       try {
-        writeFileSync(tmp, data);
+        writeFileSync(tmp, data, { flush: true });
         renameSync(tmp, path);
       } catch (e) {
         rmSync(tmp, { force: true });

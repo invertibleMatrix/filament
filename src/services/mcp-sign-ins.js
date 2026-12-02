@@ -100,7 +100,7 @@ export function createSignInStore({ dataDir, encrypt = () => true, log = () => {
         ...(nextRefusals.size ? { refusals: Object.fromEntries(nextRefusals) } : {}),
       };
       try {
-        writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600 });
+        writeFileSync(tmp, JSON.stringify(body, null, 2), { mode: 0o600, flush: true });
         renameSync(tmp, file);
       } catch (e) {
         rmSync(tmp, { force: true });

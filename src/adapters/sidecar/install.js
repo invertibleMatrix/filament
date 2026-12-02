@@ -115,7 +115,10 @@ const readState = (dir) => {
 };
 const writeState = (dir, state) => {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(stateFile(dir), JSON.stringify(state, null, 2));
+  // Put in its place once on the disk: a crash leaves the install as it was said, never a torn file (x92).
+  const tmp = `${stateFile(dir)}.tmp`;
+  writeFileSync(tmp, JSON.stringify(state, null, 2), { flush: true });
+  renameSync(tmp, stateFile(dir));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const mb = (n) => (n / 1048576).toFixed(1);

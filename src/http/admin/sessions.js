@@ -14,7 +14,7 @@ import { maskAnswer } from "../../services/mcp-servers.js";
 import { guard as guardWith } from "./guard.js";
 import { lowerHeaders } from "../../core/headers.js";
 import { isHouseCall } from "../../services/house.js";
-import { agentsDevice, deviceCaller, markSessionTurn, pressRefused } from "../guards.js";
+import { agentsDevice, deviceCaller, endsWithDevice, markSessionTurn, pressRefused } from "../guards.js";
 import { resolveModelDisplay } from "../../core/routing.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { TURN_BY, turnBy } from "../../core/turn-by.js";
@@ -28,6 +28,7 @@ import { helpersMade, madeIn } from "./artifacts.js";
 import { allowedFolderSoon } from "./folder.js";
 import { PAUSE_KINDS, newFolderRefusal } from "../../app/agent/turn.js";
 import { askOf, shownCommand } from "../../app/agent/tools.js";
+import { folderYesOf, startedForLead, startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
 import { choicesOf } from "../../app/agent/subagents.js";
 import { makeWorktree, takeBack } from "../../adapters/git/places.js";
 import { lastCheckout } from "../../adapters/git/worktree.js";
@@ -37,12 +38,15 @@ import { rangeBlock } from "../../core/hunt-range.js";
 import { yourFilesCheck } from "../../app/agent/instructions.js";
 import { spaceable } from "../../core/space.js";
 import { allCommands, commandsOf, stopByPerson } from "../../app/agent/commands.js";
+import { OUTBOX_WAIT_MOST } from "../../app/letters.js";
 import { cancelComeBack, comeBacksNow, stopChatShells } from "../../adapters/tools/hands.js";
 import { cancelByPerson } from "../../app/agent/come-back.js";
 import { goalOf } from "../../services/memory/truth.js";
 import { listVersions } from "../../core/list-since.js";
 import { driverOf } from "./browser.js";
-import { fullControl, grantEnds } from "../../services/devices.js";
+import { fullControl, grantEnds, machineIdOf } from "../../services/devices.js";
+import { cleanName } from "../../services/machine.js";
+import { THREAD_LIMITS } from "../../core/threads.js";
 import { folderKeyOf, inFolder } from "../../services/copies.js";
 import { agentsPage } from "../../core/teams-on.js";
 
@@ -544,6 +548,88 @@ export function sessionRoutes(a) {
    */
   const turnReads = (chainId, who) =>
     memory.archive?.fenced?.(String(chainId)) !== true && (!agentsDevice(who) || fullControl(a.devices, /** @type {any} */ (who).device.id));
+  /**
+   * A thread of another machine's agents archived here: a turn of it that runs stopped as their Stop stops one, then its
+   * chat archived (app/thread-archive.js `archive`). → what the stop stopped. @param {string} id
+   */
+  const archiveTheirs = (id) => {
+    const archiving = threadArchiveOf();
+    const chain = memory.archive.chainHead(id);
+    const stopped = chain?.native && sessionTurns ? stopChat(chain, { from: "filament" }).stopped : null;
+    return archiving.archive(id).then(() => stopped);
+  };
+  /**
+   * The start keys another machine's agents asked about (`startArchive`), by their device's id and the key, each kept
+   * an hour, 1,000 at most: a start whose body reaches this Filament only after that ask — held up in the network while
+   * their call ran out, as a closed socket's unsent bytes are still sent — makes nothing (POST /sessions, below). Kept
+   * in memory alone: a restart here ends every connection such a body could come on.
+   * @type {Map<string, number>}
+   */
+  const startsAsked = new Map();
+  const STARTS_ASKED_MS = 60 * 60_000;
+  const STARTS_ASKED_MOST = 1000;
+  /** @param {string} device @param {string} key */
+  const startAsked = (device, key) => {
+    const at = startsAsked.get(`${device} ${key}`);
+    return at != null && Date.now() - at < STARTS_ASKED_MS;
+  };
+  /** @param {string} device @param {string} key */
+  const keepStartAsked = (device, key) => {
+    const now = Date.now();
+    startsAsked.delete(`${device} ${key}`);
+    startsAsked.set(`${device} ${key}`, now);
+    for (const [k, at] of startsAsked) {
+      if (now - at < STARTS_ASKED_MS && startsAsked.size <= STARTS_ASKED_MOST) break;
+      startsAsked.delete(k);
+    }
+  };
+  /**
+   * What a start of another machine's agents' thread made, archived by the key it carried (`agentLead.start`): their
+   * machine never heard that start's answer, so the chat it made here goes as a thread taken back does. A start that made
+   * nothing archives nothing, and makes nothing after: its key is kept as asked (`keepStartAsked`). Their own chats alone
+   * are looked through. → `{ ok, archived, chat }`: the chat it made, archived now or before, or none.
+   * @param {any} r
+   */
+  const startArchive = (r) => {
+    if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "a start's key is kept for another machine's agents: they archive what their start made, and nobody else" });
+    const archive = memory.archive;
+    if (!archive) return sendJson(r.res, 503, { error: "this Filament cannot read its chats now: ask again in a while" });
+    const key = String(r.params.key);
+    keepStartAsked(r.who.device.id, key);
+    const made = archive.agentChats([r.who.device.id]).find((c) => archive.metaOf(c.id, ["agentLead"])?.agentLead?.start === key);
+    if (!made) return sendJson(r.res, 200, { ok: true, archived: false, chat: null });
+    if (archive.metaOf(made.id, ["archived"])?.archived) return sendJson(r.res, 200, { ok: true, archived: true, chat: made.id });
+    return archiveTheirs(made.id).then(() => sendJson(r.res, 200, { ok: true, archived: true, chat: made.id }));
+  };
+  /**
+   * A thread of a chat on another machine archived by that machine's agents, `{ archived?: true }`, or brought back,
+   * `{ archived: false }` (the remote threads plan's D8: its lead archived, deleted or detached there). Archived, a turn
+   * of it that runs is stopped as their Stop stops one, and its copy here is held for it no more (services/copies.js
+   * `threadHeld`); its letters to that chat stay for that machine to read. Brought back, its copy is held again where it
+   * is still its own, and the answer says whether it is (`copy`). Their chats that are no thread are not theirs to
+   * archive. The gate holds them to their own chats (index.js `notTheirs`).
+   * @param {any} r @param {any} b
+   */
+  const agentArchive = (r, b) => {
+    if (!b || typeof b !== "object" || ("archived" in b && typeof b.archived !== "boolean"))
+      return sendJson(r.res, 400, { error: "a JSON object is required: { archived?: true | false }, whether the thread is archived (true where left out) or brought back" });
+    const id = String(r.params.id);
+    const m = memory.archive?.metaOf(id, ["agentLead", "archived", "copy"]);
+    if (typeof m?.agentLead?.chat !== "string") return sendJson(r.res, 409, { error: "this chat is no thread of a chat on your machine: it is archived on this machine alone" });
+    if (b.archived !== false) {
+      if (m.archived) return sendJson(r.res, 200, { ok: true, archived: true, stopped: null });
+      return archiveTheirs(id).then((stopped) => sendJson(r.res, 200, { ok: true, archived: true, stopped }));
+    }
+    if (m.archived) native().patchSettings(id, { patch: { display: { archived: false } } });
+    const copy = typeof m.copy === "string" ? a.remoteCopies?.get(m.copy) : null;
+    const own = typeof m.copy === "string" ? (copy?.chat === id ? "kept" : "gone") : null;
+    return sendJson(r.res, 200, {
+      ok: true,
+      archived: false,
+      ...(own ? { copy: own } : {}),
+      ...(own === "gone" ? { why: "its copy here went to a newer launch of its project while it was archived: its turns are refused here, and a new thread takes a fresh copy" } : {}),
+    });
+  };
   return [
     [
       "POST",
@@ -555,6 +641,15 @@ export function sessionRoutes(a) {
         // happened says when the chat finishes.
         if (b.from != null && !(typeof b.from === "object" && spaceable(b.from.space)))
           return sendJson(r.res, 400, { error: "from is the Space it was handed from: { space: <its project's id> }" });
+        // `lead`: the chat on another machine whose agent starts this one as its thread, its shape checked at the gate
+        // (remote.js `leadRefusal`): that machine's agents' device sends it, and it is kept on their chat (`agentLead`, below).
+        if (b.lead != null && !agentsDevice(r.who))
+          return sendJson(r.res, 400, { error: "lead names the chat on another machine whose agent starts this one as its thread: that machine's agents send it, and nobody else" });
+        // A start their machine already asked about, its answer never heard there (`startArchive`), makes nothing: its
+        // body came late. For their starts nothing is awaited from here to the chat made below (no worktree is theirs to
+        // ask for, remote.js AGENT_BODIES), so an ask after this point finds the chat.
+        if (typeof b.lead?.start === "string" && startAsked(r.who.device.id, b.lead.start))
+          return sendJson(r.res, 409, { error: "this start was taken back by your machine, which never heard its answer: it makes nothing now" });
         // `preset`: there are none; a client written before them sends none or "plain", any other name is refused (draftOf).
         // Another machine's agents' chat runs with memory's recall and tools off while their device holds no Full control
         // (the remote-agents plan's f-fence; archive.js `fenced`, read at each resolution of its settings): their machine
@@ -608,12 +703,26 @@ export function sessionRoutes(a) {
         // name of the machine whose agents they are is kept beside it (`agentFrom`, the sidebar's "From MacBook's
         // agents"): a device minted again lets the one before go, and its name with it.
         // A chat started in a copy taken for its launch (transfers.js `place`) is that copy's, whose turns hold it
-        // (services/copies.js `bind`, `lease`).
+        // (services/copies.js `bind`, `lease`). One started as the thread of a chat on their machine keeps that chat as
+        // they named it (`agentLead`: its id there, its title, whether its agent hears of the first finished reply, their
+        // Filament's id where they said it, by which an app that keeps their machine opens that chat), never
+        // read as a chat of this machine's: its first message is that chat's agent's brief (sessions/service.js), and what
+        // that chat keeps it to (`leadKeeps`, settings that only narrow) holds over every layer of its settings here
+        // (services/session-settings.js `keptTo`).
         if (agentsDevice(r.who)) {
           const from = r.who.device.from || (r.who.device.of ? a.devices?.get?.(r.who.device.of)?.name : null);
           const copy = a.remoteCopies?.copyAt(r.who.device.id, String(made.cwd || b.cwd || ""));
           const bound = copy && a.remoteCopies.bind(copy.id, String(made.id)) ? { copy: copy.id } : {};
-          memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...(from ? { agentFrom: String(from) } : {}), ...bound });
+          // `owes`: its first reply, owed to that chat where it asked for it, settled once it is in the outbox (app/threads.js).
+          // Its title is kept as another machine's name is (`cleanName`): Filament's notices to the thread's agent say it.
+          // Their Filament's id is the one their app said as it paired (the device that minted theirs), else the lead's
+          // own word. What that chat keeps it to is kept apart (`leadKeeps`): a list reads `agentLead` for every row.
+          const paired = r.who.device.of ? machineIdOf(a.devices?.get?.(r.who.device.of)?.machine) : "";
+          const leadMachine = b.lead ? paired || machineIdOf(b.lead.machine) : "";
+          // The start's key, where their machine sent one: what it made is archived by it where they never heard its
+          // answer (`startArchive`).
+          const lead = b.lead ? { agentLead: { chat: String(b.lead.chat), title: cleanName(b.lead.title, THREAD_LIMITS.title), notify: b.lead.notify === true, ...(b.lead.notify === true ? { owes: true } : {}), ...(leadMachine ? { machine: leadMachine } : {}), ...(typeof b.lead.start === "string" ? { start: b.lead.start } : {}) }, ...(b.lead.keeps ? { leadKeeps: b.lead.keeps } : {}) } : {};
+          memory.archive?.mergeMeta(String(made.id), { agentDevice: r.who.device.id, ...(from ? { agentFrom: String(from) } : {}), ...bound, ...lead });
           // Two starts in one copy at once both passed the 409 above, and the other's chat ran a turn first: this one is
           // let go, as the 409 would have said (the swarm's review of 11-10). A chat never bound there would work in it unheld.
           if (copy && !bound.copy) {
@@ -1509,6 +1618,62 @@ export function sessionRoutes(a) {
     // threads and the chat whose agent started it, and the threads its agent started — what a page reads again as the
     // `turns` topic says a letter was kept or a thread started.
     ["GET", "/sessions/:id/thread-cards", guard((r) => sendJson(r.res, 200, native().threadCards(r.params.id)))],
+    // A chat's threads as `filament threads` lists them (sessions/service.js `threadList`); one on another machine with
+    // what its follower knows of it now (app/remote-threads.js `standIn`): its state there, or that machine away.
+    ["GET", "/sessions/:id/threads", guard((r) => sendJson(r.res, 200, native().threadList(r.params.id)))],
+    // A thread of the chat, started as its agent's thread tool starts one (`filament threads start`; app/threads.js
+    // `start`): the same checks, its slot among the starts the person's last message allows, the chat's switch for the
+    // tool, each refusal with its own status (none reads as a busy chat). No turn runs to ask the person, so the body
+    // answers for them — `yes`: a folder that is not the chat's own, judged first as a write of its agent's would be now
+    // (thread-tool.js `folderYesOf`: the chat's mode and rules run it unasked or refuse it); `copy`: a project's first
+    // copy to another machine, a press as Run on's send is (press.js). One that needs either and was not given it is
+    // refused with what it would be (`yes`: "folder" or "copy"). One started, the chat's agent hears of it.
+    [
+      "POST",
+      "/sessions/:id/threads",
+      guard(writes(async (r) => {
+        const b = await r.json();
+        if (!b || typeof b !== "object" || typeof b.brief !== "string")
+          return sendJson(r.res, 400, { error: "a JSON object is required: { brief, title?, model?, provider?, effort?, folder?, notify?, machine?, yes?, copy? }" });
+        for (const k of ["notify", "yes", "copy"]) if (k in b && typeof b[k] !== "boolean") return sendJson(r.res, 400, { error: `${k} is true or false` });
+        if (!a.threadTool) return sendJson(r.res, 503, { error: "threads are not wired in this Filament" });
+        if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        const at = threadAtOf(a.threadTool, r.params.id);
+        if (!at) return sendJson(r.res, 403, { error: "this chat starts no threads: a team's chat, a sub-agent's and another machine's agents' chat do not" });
+        if (at.on && !at.on()) return sendJson(r.res, 403, { error: "the thread tool is switched off for this chat (its Tools): switch it on to start one" });
+        const input = { title: b.title, brief: b.brief, model: b.model, provider: b.provider, effort: b.effort, folder: b.folder, notify: b.notify === true, machine: b.machine };
+        /** What a start would ask the person for, where it asked and the body did not answer: a folder, or a copy. */
+        const wanted = { folder: /** @type {import("../../app/threads.js").ThreadFolder | null} */ (null), copy: /** @type {import("../../app/agent/remote-agents.js").SendAsk | null} */ (null) };
+        const hangUp = new AbortController();
+        r.res.on("close", () => {
+          if (!r.res.writableEnded) hangUp.abort();
+        });
+        try {
+          const t = await at.start(input, {
+            folder: folderYesOf(a.threadTool, r.params.id, input, b.yes === true, (f) => (wanted.folder = f)),
+            send: async (o) => {
+              if (b.copy === true) return true;
+              wanted.copy = o;
+              return false;
+            },
+            signal: hangUp.signal,
+          });
+          // No call of the chat's agent started it: its agent is told once, as Filament's word (thread-tool.js
+          // `startedForLead`). The thread stands whether or not that word could be kept.
+          try {
+            subagents?.notice(r.params.id, { text: startedForLead(t), description: "a thread started from the command line" });
+          } catch (/** @type {any} */ e) {
+            log("warn", `threads: chat ${r.params.id}'s agent was not told of its thread ${t.id}, started from the command line: ${e?.message || e}`);
+          }
+          return sendJson(r.res, 200, { ok: true, started: t, text: startedWords(t) });
+        } catch (/** @type {any} */ e) {
+          const { folder, copy } = wanted;
+          if (folder) return sendJson(r.res, 409, { error: `${folder.fresh ? "a new project folder" : "another folder than this chat's own"}, ${folder.folder}, takes the person's yes`, yes: "folder", folder: folder.folder, fresh: folder.fresh });
+          if (copy) return sendJson(r.res, 409, { error: `a copy of ${copy.project} to ${copy.machine}, ${copy.files} files, takes the person's yes`, yes: "copy", copy });
+          throw e;
+        }
+      })),
+    ],
     [
       "GET",
       "/sessions/:id/turns/:n/work",
@@ -1570,10 +1735,17 @@ export function sessionRoutes(a) {
       "/sessions/:id/archive",
       guard(writes(async (r) => {
         const b = await r.json();
+        if (agentsDevice(r.who)) return agentArchive(r, b);
         if (!b || typeof b !== "object" || ("threads" in b && typeof b.threads !== "boolean"))
           return sendJson(r.res, 400, { error: "a JSON object is required: { threads?: true | false } — whether the threads under the chat are archived with it" });
         return sendJson(r.res, 200, await threadArchiveOf().archive(r.params.id, { threads: b.threads === true }));
       })),
+    ],
+    [
+      // What a start of another machine's agents' thread made, archived by the key it carried (`startArchive`).
+      "POST",
+      "/thread-starts/:key/archive",
+      guard(writes(async (r) => startArchive(r))),
     ],
     [
       // A thread detached from its lead (screen 8: "Detach from its lead, which makes it a chat of its own"): the link
@@ -1581,6 +1753,24 @@ export function sessionRoutes(a) {
       "POST",
       "/sessions/:id/detach",
       guard(writes(async (r) => sendJson(r.res, 200, await threadArchiveOf().detach(r.params.id)))),
+    ],
+    [
+      // The person's Bring back for a thread on another machine (app/remote-threads.js `bringBack`): what it changed in
+      // its copy there since its work last came back, brought onto its branch here now, as each of its turns there ends
+      // brings it — never into its lead's folder; one at a time a thread, after one under way → `{ ok, moved, tip,
+      // marked, left, branch }`; 409 with `error` and `again` (whether a later try may bring it) where it did not come,
+      // and with `noThread` for a chat that is no thread on another machine. It runs on where its caller goes: what comes
+      // is kept.
+      "POST",
+      "/sessions/:id/bring-back",
+      guard(writes(async (r) => {
+        if (!a.remoteThreads) return sendJson(r.res, 503, { error: "threads on other machines are not wired in this Filament" });
+        if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        const standIn = a.remoteThreads.standIn(r.params.id);
+        if (!standIn) return sendJson(r.res, 409, { error: "this chat is no thread on another machine: what it changes is in its own folder here", noThread: true });
+        const said = await a.remoteThreads.bringBack(r.params.id);
+        return sendJson(r.res, said.ok ? 200 : 409, said.ok ? { ...said, branch: standIn.branch } : { error: said.why, ...said });
+      })),
     ],
     [
       "PUT",
@@ -1717,6 +1907,78 @@ export function sessionRoutes(a) {
         // The reply itself goes to the socket in `/v1/messages` shape; nothing is sent here after the pipeline ran.
         await native().turn(r.params.id, input, r.req, r.res, { receivedAt, bodyAt: Date.now(), sentAt: sentAt > 0 ? sentAt : null }, { commands: !agents, unpressed });
       })),
+    ],
+    [
+      // A thread of a chat on another machine (the remote threads plan's D3): that chat's letters come in from that
+      // machine's agents, `{ id, subject, text, reply?, answers? }`, each once (app/letters.js `fromLead`), the thread
+      // woken for one as for any letter, a refusal of the letter alone said so (`letter`); `{ heard: true }`, the person
+      // wrote in that chat: the thread's letters count from none again (`leadHeard`). The gate holds the device to its
+      // own chats (index.js `notTheirs`).
+      "POST",
+      "/sessions/:id/letters",
+      guard(writes(async (r) => {
+        if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "a thread's letters from the chat that started it come from that chat's machine's agents, and nobody else" });
+        if (!a.letters) return sendJson(r.res, 503, { error: "letters are not wired in this Filament" });
+        const b = await r.json();
+        if (!b || typeof b !== "object") return sendJson(r.res, 400, { error: "a JSON object is required: { id, subject, text, reply?, answers? } or { heard: true }" });
+        if (b.heard != null) {
+          if (b.heard !== true || Object.keys(b).length > 1) return sendJson(r.res, 400, { error: "{ heard: true } says the person wrote in the chat that started this thread, and nothing else" });
+          return a.letters.leadHeard(r.params.id) ? sendJson(r.res, 200, { ok: true }) : sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
+        }
+        const got = a.letters.fromLead(r.params.id, b);
+        if (!got.ok) return sendJson(r.res, got.status, { error: got.error, ...(got.letter ? { letter: true } : {}) });
+        return sendJson(r.res, 200, { ok: true, at: got.at, ...(got.again ? { again: true } : {}) });
+      })),
+    ],
+    [
+      // What a thread of a chat on another machine wrote that chat, past `after` — what that machine took, which leaves
+      // the outbox (app/letters.js `outbox`) —, and the thread's state (`state`, sessions/service.js `threadState`: the
+      // lead's waits there read it), waiting up to `wait` seconds (OUTBOX_WAIT_MOST) while no letter is there and its
+      // state is the one that machine saw last (`seen`, the state's `key`): answered as one lands or it moves. Its device
+      // revoked, or its agents' grant switched off, as it waits, it is refused then (guards.js `endsWithDevice`): no letter
+      // goes to a device let in no more.
+      "GET",
+      "/sessions/:id/letters",
+      guard(async (r) => {
+        if (!agentsDevice(r.who)) return sendJson(r.res, 403, { error: "a thread's letters to the chat that started it go to that chat's machine's agents, and nobody else" });
+        if (!a.letters) return sendJson(r.res, 503, { error: "letters are not wired in this Filament" });
+        const q = r.url.searchParams;
+        const after = Number(q.get("after") ?? 0);
+        if (!Number.isInteger(after) || after < 0) return sendJson(r.res, 400, { error: "after is the number of the last letter taken: a whole number, 0 for none" });
+        const wait = Number(q.get("wait") ?? 0);
+        if (!Number.isFinite(wait) || wait < 0) return sendJson(r.res, 400, { error: `wait is how many seconds to wait for a letter, ${OUTBOX_WAIT_MOST} at most` });
+        const seen = q.get("seen");
+        const id = r.params.id;
+        let got = a.letters.outbox(id, after);
+        if (!got) return sendJson(r.res, 409, { error: "this chat is no thread of a chat on another machine" });
+        let state = native().threadState(id);
+        const gone = new AbortController();
+        r.res.once("close", () => gone.abort());
+        let cut = false;
+        const unhold = endsWithDevice(a.devices || null, r.who, () => {
+          cut = true;
+          gone.abort();
+        });
+        try {
+          const until = Date.now() + Math.min(wait, OUTBOX_WAIT_MOST) * 1000;
+          // Without `seen`, a letter alone answers it.
+          while (!got.letters.length && (seen == null || seen === state.key) && Date.now() < until) {
+            await a.letters.outboxWait(id, after, until - Date.now(), gone.signal);
+            if (gone.signal.aborted) break;
+            got = a.letters.outbox(id, after) || got;
+            state = native().threadState(id);
+          }
+        } finally {
+          unhold();
+        }
+        if (cut) {
+          const d = a.devices?.get?.(r.who.device.id);
+          if (d && d.revokedAt == null) return sendJson(r.res, 403, { error: "this device's agents' grant was switched off as its read of the thread's letters waited", grant: "agents" });
+          return sendJson(r.res, 403, { error: "this device was revoked as its read of the thread's letters waited", gone: true });
+        }
+        if (gone.signal.aborted) return;
+        return sendJson(r.res, 200, { ...got, state });
+      }),
     ],
     [
       // A turn a coding agent began by itself (HarnessV3-ACP AC3-9): Filament asks for it when Claude goes on by itself

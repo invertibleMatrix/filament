@@ -62,7 +62,7 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   wakesAgain?: () => ReadonlyMap<string, import("./lib/come-back.js").WakeAgain>, stretches?: () => ReadonlyMap<string, import("./lib/now.js").Stretch>,
  *   flows?: () => ReadonlyMap<string, readonly import("./lib/now.js").FlowAtWork[]>,
  *   apps?: () => readonly import("./lib/now.js").AppRun[], asked?: () => ReadonlyMap<string, { line: string, at: number, working?: boolean }>,
- *   compacting?: () => ReadonlyMap<string, { at: number }>,
+ *   compacting?: () => ReadonlyMap<string, { at: number }>, there?: () => ReadonlyMap<string, { state: string, machine: { name: string } }>,
  *   onOpen: (row: NowRow) => void, onSeen: (chains: string[]) => void,
  *   onCount?: (needs: number, works: number) => void, onRows?: () => void, current?: () => string | null, marked?: () => string | null, seen?: (r: any) => boolean,
  *   beside?: (chain: string) => { main: string, name: string } | null, call?: typeof api, h?: typeof h,
@@ -93,7 +93,8 @@ const NONE_MORE = { needs: [], works: [], done: [] };
  *   `stretches`: each chat's work stretch while it goes on (lib/now.js), its row's age counted from its start;
  *   `asked`: the page's chats whose message a card stopped, each needing you in its card's words — or at work, the page
  *   making room for that message or sending it again (lib/now.js); `compacting`: the chats whose compaction is written
- *   between their turns, each under Working while it is (lib/now.js);
+ *   between their turns, each under Working while it is (lib/now.js); `there`: the threads on another machine whose
+ *   stand-ins here have rows of their own, by their state there (lib/now.js);
  *   `onSeen`: Clear's chains, marked seen; `onCount`: the rail's badge, when the counts move — the other machines' rows
  *   with this computer's, as Now's head counts them; `onRows`: what a row shows moved, drawn — a lead's Threads pane and
  *   its button read each thread's state from the rows (sidebar.js `chatNow`); `current`: the chain of
@@ -312,7 +313,7 @@ export function createNow(o) {
    * @param {boolean} [force]  the person's own press: nothing waits for the pointer
    */
   function refresh(force = false) {
-    groups = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), seen, now: Date.now(), beside: o.beside });
+    groups = nowRows({ runs, folds, threads, chats: o.chats, unread: o.unread(), holders: o.holders(), commands: o.commands?.() || new Map(), comeBacks: o.comeBacks?.() || new Map(), idleWakes: o.idleWakes?.() || new Map(), wakesAgain: o.wakesAgain?.() || new Map(), stretches: o.stretches?.() || new Map(), flows: o.flows?.() || new Map(), apps: o.apps?.() || [], asked: o.asked?.() || new Map(), compacting: o.compacting?.() || new Map(), there: o.there?.() || new Map(), seen, now: Date.now(), beside: o.beside });
     grouped = withThreads(groups, { chats: o.chats, made: (c) => stayRow(c, 0, { runs, chats: o.chats }) });
     const pressed = force || forced;
     forced = false;

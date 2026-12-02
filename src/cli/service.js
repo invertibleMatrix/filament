@@ -10,7 +10,7 @@
 // once its LaunchDaemon is installed (one sudo line, said); stopped, the runner stays parked, so start, stop and
 // restart go through its stop file alone, the LaunchDaemon's too, with no root.
 import { spawn } from "node:child_process";
-import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
@@ -21,7 +21,7 @@ import { listeningUrl } from "./listening.js";
 import { ownerHeaders } from "../services/owner.js";
 import { pause } from "./flows.js";
 import { STOP_WAIT_MS } from "../core/stop-limits.js";
-import { AGAIN_MS, SUPERVISOR as TASK_SUPERVISOR, TASK, argWord, askStop, logTail, readTaskXml, runRunner, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml } from "./service-task.js";
+import { AGAIN_MS, SUPERVISOR as TASK_SUPERVISOR, TASK, argWord, askStop, logTail, readTaskXml, runRunner, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml, writeWhole } from "./service-task.js";
 
 /** launchd's label for Filament's job on a Mac: its LaunchAgent's, and its LaunchDaemon's. */
 export const LABEL = "com.filamentdev.server";
@@ -909,7 +909,7 @@ async function install(r) {
   const running = await clearWay(r, dataDir, port);
   const active = (await runTool("systemctl", ["--user", "is-active", UNIT], r.signal)).out === "active";
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, text);
+  writeWhole(file, text);
   r.out(`Wrote ${file}${was === null ? "" : was === text ? " (as it was)" : " (in place of the one there)"}. It runs ${launcher.words}; its data folder is ${dataDir}${port != null ? `, its port ${port}` : ""}.`);
   await systemctl(["daemon-reload"], r.signal);
   await systemctl(["enable", "--now", UNIT], r.signal);
@@ -1204,11 +1204,11 @@ async function installAgent(r) {
   // Written where it changed alone: when it was written says which runners run it as it is.
   if (was !== text) {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, text);
+    writeWhole(file, text);
   }
   const user = userOf({});
   mkdirSync(f.dir, { recursive: true });
-  writeFileSync(f.daemon, plistText({ ...launcher, dataDir, port, user }));
+  writeWhole(f.daemon, plistText({ ...launcher, dataDir, port, user }));
   r.out(`Wrote ${file}${was === null ? "" : was === text ? " (as it was)" : " (in place of the one there)"}. It runs ${launcher.words}; its data folder is ${dataDir}${port != null ? `, its port ${port}` : ""}.`);
   const ran = runnerOf(dataDir);
   const stale = !!ran && ran.since < writtenAt(file);

@@ -18,7 +18,9 @@ import { makerOf } from "./makers.js";
 /**
  * A thread's own words: its model's maker and the model with its effort ("GPT-5.5 · high"), its account's pill (null
  * where none says who it runs as), and its brief's foot — how it asks, its branch ("" where git names none), its letters.
- * @typedef {{ maker: import("./makers.js").Maker, model: string, account: AccountPill | null, asks: string, branch: string, letters: string }} ThreadHead
+ * A thread on another machine's stand-in says where it runs instead of its model and account (`there`: "Runs on
+ * Studio", "" for a thread here), its branch the one its work comes back onto here.
+ * @typedef {{ maker: import("./makers.js").Maker, model: string, account: AccountPill | null, asks: string, branch: string, letters: string, there?: string }} ThreadHead
  */
 
 /** A thread's tag in its header, after its name. */
@@ -27,6 +29,25 @@ export const THREAD_TAG = "Thread";
 export const THREAD_HINT = "Write in this thread. What you write counts before the lead's brief.";
 /** How a thread reaches its lead, at its brief's foot. */
 export const THREAD_LETTERS = "Writes to the lead by letter";
+
+/**
+ * What a thread on another machine's stand-in says in its box's bar: where it runs and its state there, and where it is
+ * written in — there, and by its lead's agent's letters. @param {{ machine: { name: string }, state: string, why?: string | null }} t
+ */
+export function standInWords(t) {
+  const on = t.machine.name;
+  const state =
+    t.state === "away"
+      ? `; ${on} does not answer now${t.why ? ` (${t.why})` : ""}`
+      : t.state === "ended"
+        ? `; it is out of reach${t.why ? `: ${t.why}` : ""}`
+        : t.state === "asks"
+          ? "; it asks you there"
+          : t.state === "works"
+            ? "; it is at work there"
+            : "";
+  return `This thread runs on ${on}${state}. Write in it there; its lead's agent writes to it by letter.`;
+}
 
 /** Each permission mode (`loop.permissions`) in a word, as a thread's brief's foot names its own. */
 const MODE_WORDS = Object.freeze({ "read-only": "Read-only", ask: "Ask", edit: "Edit", auto: "Full access" });
@@ -73,13 +94,17 @@ export function accountPillOf(row, rows) {
  * it, labels.js `threadsLinked`). Its model's maker reads the model it runs on and its coding agent; the model in words is
  * the model chip's, its effort after it where one is set.
  * @param {{ from: { id: string } | null, model: string, agent?: string | null, words: string, effort?: string | null,
- *   account: AgentRow | null, rows: AgentRow[], mode?: string | null, lead?: string | null, branch?: string }} x
- *   `mode`: the thread's `loop.permissions` in force; `lead`: its lead's; `branch`: the branch its folder is on
+ *   account: AgentRow | null, rows: AgentRow[], mode?: string | null, lead?: string | null, branch?: string,
+ *   there?: { machine: { name: string }, branch: string | null } | null }} x
+ *   `mode`: the thread's `loop.permissions` in force; `lead`: its lead's; `branch`: the branch its folder is on;
+ *   `there`: a thread on another machine's, by its stand-in (the transcript's `remote`)
  * @returns {ThreadHead | null}
  */
 export function threadHeadOf(x) {
   if (!x.from) return null;
   const maker = makerOf({ model: x.model, agent: x.agent || null });
+  // Its model, its mode and its account are that machine's: its foot says where it runs.
+  if (x.there) return { maker, model: "", account: null, asks: "", branch: String(x.there.branch || ""), letters: THREAD_LETTERS, there: `Runs on ${x.there.machine.name}` };
   const effort = x.effort && Object.hasOwn(LEVELS, x.effort) ? levelWords(x.effort).toLowerCase() : "";
   return {
     maker,

@@ -136,6 +136,27 @@ export function gaugeSvg(o) {
   return `<svg viewBox="0 0 ${o.width} ${height}" width="${o.width}" height="${height}" aria-hidden="true"><path class="inst-track" d="${arc}" fill="none" stroke-width="${o.stroke}" stroke-linecap="round"/>${fill}</svg>`;
 }
 
+/**
+ * Bars side by side as SVG markup, each `bar` wide and `height` tall, `gap` apart: its track, and a fill from the
+ * bottom to `f` (0..1; none for null or 0 — nothing read, or nothing spent); `hollow`, its outline alone. Colors are CSS
+ * values the widget chooses (tokens), never user text.
+ * @param {{ bars: { f: number | null, color: string, hollow?: boolean }[], bar: number, height: number, gap: number, track: string }} o
+ * @returns {string}
+ */
+export function barsSvg(o) {
+  const width = Math.max(1, o.bars.length * o.bar + Math.max(0, o.bars.length - 1) * o.gap);
+  const r = round(o.bar / 2);
+  const drawn = o.bars.map((b, i) => {
+    const x = i * (o.bar + o.gap);
+    if (b.hollow) return `<rect x="${round(x + 0.5)}" y="0.5" width="${round(o.bar - 1)}" height="${round(o.height - 1)}" rx="${r}" fill="none" stroke-width="1" style="stroke:${b.color}"/>`;
+    const track = `<rect x="${x}" y="0" width="${o.bar}" height="${o.height}" rx="${r}" style="fill:${o.track}"/>`;
+    // A sliver stays in sight however little is spent.
+    const fill = b.f == null || b.f <= 0 ? 0 : Math.max(o.bar / 2, round(Math.min(1, b.f) * o.height));
+    return fill ? `${track}<rect x="${x}" y="${round(o.height - fill)}" width="${o.bar}" height="${fill}" rx="${r}" style="fill:${b.color}"/>` : track;
+  });
+  return `<svg viewBox="0 0 ${width} ${o.height}" width="${width}" height="${o.height}" aria-hidden="true">${drawn.join("")}</svg>`;
+}
+
 // ---- building blocks ----------------------------------------------------------------------------------------
 
 /** An icon by name, or an empty slot. @param {Mk} mk @param {string} name @param {string} [cls] */

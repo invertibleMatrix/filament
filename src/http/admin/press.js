@@ -388,6 +388,10 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/subagents/:sid/calls/:call/change", READS],
   ["GET /sessions/:id/transcript", READS],
   ["GET /sessions/:id/thread-cards", READS],
+  ["GET /sessions/:id/threads", READS],
+  // A thread started as the chat's agent starts one: the chat's mode and rules judge it. A project's first copy to
+  // another machine it sends on the body's word (`copy`) carries the person's project there, as Run on's send does.
+  ["POST /sessions/:id/threads", body((b) => b?.copy === true)],
   ["GET /sessions/:id/turns/:n/work", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/change", READS],
   ["GET /sessions/:id/turns/:n/calls/:call/result", READS],
@@ -398,8 +402,13 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/archive", READS],
   // A chat archived with its threads or alone, its threads' folders put away where nothing would be lost: chats' own state.
   ["POST /sessions/:id/archive", CHAT],
+  // What another machine's agents' own start of a thread made, archived by its key: that start undone.
+  ["POST /thread-starts/:key/archive", NARROWS],
   // A thread's link to its lead taken away: letters between them stop.
   ["POST /sessions/:id/detach", NARROWS],
+  // A thread on another machine's work brought onto its own branch here, as each of its turns there ends brings it
+  // unasked: no folder of the person's is written, and nothing runs.
+  ["POST /sessions/:id/bring-back", CHAT],
   ["PUT /sessions/:id/window", SETTING],
   ["POST /sessions/:id/rules/forget", body((b) => b?.verdict !== "allow")],
   ["POST /sessions/:id/rules/always", ALWAYS],
@@ -411,6 +420,8 @@ export const PRESS_TABLE = [
   ["GET /sessions/:id/compose", READS],
   ["POST /sessions/:id/turns", body((b, h) => turnPresses(b, h) || asksLess({ patch: b?.settingsPatch }))],
   ["POST /sessions/:id/own-turns", PROOF],
+  ["POST /sessions/:id/letters", AGENT],
+  ["GET /sessions/:id/letters", AGENT],
   ["PUT /tabs/open", CHAT],
   ["POST /sessions/:id/compact", CHAT],
   ["POST /sessions/:id/compact/stop", NARROWS],

@@ -24,6 +24,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isCheckout } from "../services/config/store.js";
 import { STORE_FILES, STORE_FILES_BEFORE, asidesOf, setAside, setAsideIn, unreadBy } from "../services/store-files.js";
+import { toDisk } from "../services/on-disk.js";
 import { fetchInstaller, isNewer, lookForUpdate, serverAsset, serverTarball } from "../services/updates.js";
 import { CliError, EXIT, clientAt, connect, whereFilament } from "./client.js";
 import { processRuns } from "./listening.js";
@@ -463,7 +464,10 @@ async function sayUnread(dataDir, dir, to, from, say) {
       // Never over a file in place that has no copy beside it: one it reads, or one that names no version.
       if (!own || (existsSync(path) && !copied.has(path))) continue;
       try {
-        copyFileSync(join(dirname(path), own), path);
+        // Copied beside it, on the disk, then put in its place: a crash leaves the file as it was, never torn (x92).
+        copyFileSync(join(dirname(path), own), `${path}.back`);
+        toDisk(`${path}.back`);
+        renameSync(`${path}.back`, path);
         back.push(name);
         from_.push(own);
       } catch {}

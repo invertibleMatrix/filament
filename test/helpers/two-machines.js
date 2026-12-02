@@ -12,6 +12,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { startApp } from "./app.js";
+import { createMachines } from "../../src/services/machines/index.js";
 import { connectTo } from "../../src/services/machines/remotes.js";
 import { pinnedFetch } from "../../src/services/machines/pinned.js";
 import { pairLinks } from "../../src/http/admin/remote.js";
@@ -22,6 +23,9 @@ import { pairLinks } from "../../src/http/admin/remote.js";
  * answers 127.0.0.1 alone until it is given another (`farUsable`).
  */
 export const FAR_ADDRESS = "127.0.0.2";
+
+/** Why two machines cannot stand on this one, where no connection comes from FAR_ADDRESS. */
+const NO_FAR = `no connection comes from ${FAR_ADDRESS} on this machine, so the other Filament's calls would come from 127.0.0.1, which Filament trusts as you: on macOS, \`sudo ifconfig lo0 alias ${FAR_ADDRESS} up\` gives loopback that address`;
 
 /** @type {Promise<boolean> | null} */
 let farChecked = null;
@@ -140,11 +144,12 @@ async function startMachine({ name = "A machine", configure = () => {}, override
 /**
  * `from` pairs with `to`: a code started on `to` by its own computer, its link — `to`'s address on the network, the code
  * and its certificate's fingerprint, as Settings › Remote access shows it — claimed by `from` over https pinned to it,
- * and the device token kept in `from`'s remotes.json, sealed. `name`: the device's, else `from`'s machine name.
- * @param {Machine} from @param {Machine} to
+ * and the device token kept in `from`'s remotes.json, sealed. `name`: the device's, else `from`'s machine name. `from`
+ * may be any Filament: only its data folder is read.
+ * @param {{ dataDir: string, machine?: { name: string } }} from @param {Machine} to
  * @param {{ scope?: "full" | "view", name?: string }} [o]
  */
-export async function pairMachines(from, to, { scope = "full", name = from.machine.name } = {}) {
+export async function pairMachines(from, to, { scope = "full", name = from.machine?.name || "This computer" } = {}) {
   const r = await to.api("/api/remote/pair", { method: "POST", body: { scope } });
   const open = await r.json();
   if (r.status !== 200) throw new Error(`${to.machine.name} started no pairing: HTTP ${r.status} ${JSON.stringify(open)}`);
@@ -175,8 +180,7 @@ export async function pairMachines(from, to, { scope = "full", name = from.machi
  * @param {{ here?: MachineOptions, there?: MachineOptions, scope?: "full" | "view" }} [o]
  */
 export async function startTwoMachines({ here: hereOptions = {}, there: thereOptions = {}, scope = "full" } = {}) {
-  if (!(await farUsable()))
-    throw new Error(`no connection comes from ${FAR_ADDRESS} on this machine, so the other Filament's calls would come from 127.0.0.1, which Filament trusts as you: on macOS, \`sudo ifconfig lo0 alias ${FAR_ADDRESS} up\` gives loopback that address`);
+  if (!(await farUsable())) throw new Error(NO_FAR);
   /** @type {Machine[]} */
   const up = [];
   const stopAll = async () => {
@@ -195,6 +199,34 @@ export async function startTwoMachines({ here: hereOptions = {}, there: thereOpt
     return { here, there, ...pairing, stop: stopAll };
   } catch (e) {
     await stopAll().catch(() => {});
+    throw e;
+  }
+}
+
+/**
+ * A machine `from` keeps for its agents, as the person's desktop app keeps one: another Filament (`there`: startApp's
+ * options and its machine name), `from` paired with it, an agents' device minted by that pairing's device, kept in
+ * `from`'s remotes.json, sealed, and switched on by the machine's own computer. Its agent tool, background command and
+ * thread tool then take machine (agent/tools.js `keepsAgentsMachine`). `from` may be any Filament: only its data folder
+ * is read. `stop()` stops the machine and removes its data folder.
+ * @param {{ dataDir: string, machine?: { name: string } }} from @param {{ there?: MachineOptions, name?: string }} [o]
+ *   `name`: the device `from` pairs as
+ * @returns {Promise<Machine & { agents: string }>}  the machine, and its agents' device's id
+ */
+export async function keptForAgents(from, { there: thereOptions = {}, name } = {}) {
+  if (!(await farUsable())) throw new Error(NO_FAR);
+  const there = await startMachine({ name: "Workstation", ...thereOptions });
+  try {
+    const pairing = await pairMachines(from, there, name ? { name } : {});
+    const r = await pairing.ask("/api/remote/agent-device", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    const minted = await r.json();
+    if (r.status !== 200) throw new Error(`${there.machine.name} minted no agents' device: HTTP ${r.status} ${JSON.stringify(minted)}`);
+    createMachines({ dataDir: from.dataDir }).keep({ url: pairing.remote.url, fingerprint: pairing.remote.fingerprint, machine: pairing.remote.machine, device: minted.device, token: minted.token });
+    const on = await there.api(`/api/remote/devices/${encodeURIComponent(minted.device.id)}`, { method: "PATCH", body: { grants: { agents: true } } });
+    if (on.status !== 200) throw new Error(`${there.machine.name} did not switch its agents' device on: HTTP ${on.status} ${await on.text()}`);
+    return Object.assign(there, { agents: String(minted.device.id) });
+  } catch (e) {
+    await there.stop();
     throw e;
   }
 }

@@ -85,7 +85,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     if (!f) return;
     try {
       mkdirSync(dirname(f), { recursive: true });
-      writeFileSync(`${f}.tmp`, JSON.stringify(what), { mode: 0o600 });
+      writeFileSync(`${f}.tmp`, JSON.stringify(what), { mode: 0o600, flush: true });
       renameSync(`${f}.tmp`, f);
     } catch (/** @type {any} */ e) {
       log("warn", `[remote-work] could not keep ${f}: ${e?.message || e}`);

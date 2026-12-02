@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LISTENING_FILE, START_LOCK, STARTED_ALREADY, listeningUrl, readListening, removeListening, takeStartLock, writeListening } from "../src/cli/listening.js";
 import { CliError, EXIT, busyOf, clientAt, connect, readEvents, refusalWords, whereFilament } from "../src/cli/client.js";
-import { signedInWords } from "../src/cli/flows.js";
+import { limitOf, limitsOf, signedInWords } from "../src/cli/flows.js";
 import http from "node:http";
 import { parseArgs, runCli } from "../src/cli/main.js";
 import { valueOf } from "../src/cli/commands.js";
@@ -546,6 +546,64 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
       assert.ok(f.came.some((c) => c.method === "POST" && c.path === "/agent-accounts/claude-code-work/sign-out"));
     } finally {
       await f.close();
+    }
+  });
+
+  // (fails before: yes — the command line said nothing of a plan's windows: `agents limits` was no command, and the
+  // Library's Accounts & limits row was the one place that said how many accounts can run; the owner's rule of 12-02)
+  test("agents limits: every account on, where its plan stands and what moves it on, and how many can run a turn now", async () => {
+    const now = Date.now();
+    const win = (/** @type {any} */ o) => ({ id: "five", kind: "session", label: "5-hour", usedPercent: 40, resetsAt: now + 2 * 3_600_000 + 60_000, state: "ok", ...o });
+    const id = (/** @type {string} */ label) => ({ kind: "account", label, plan: "max" });
+    const rows = [
+      { upstream: "claude-code", agent: "claude-code", name: "Claude Code", label: "Default", account: { identity: id("ada@x"), windows: [win({ id: "opus", label: "Weekly · Opus", usedPercent: 81, state: "warning", resetsAt: now + 3 * 86_400_000 })], fullest: "opus", spent: false } },
+      { upstream: "claude-code-work", agent: "claude-code", name: "Claude Code · Work", label: "Work", added: true, account: { identity: id("ada@n"), windows: [win({ usedPercent: 100, state: "spent", resetsAt: now + 39 * 60_000 })], fullest: "five", spent: true, freeAt: now + 39 * 60_000 } },
+      { upstream: "claude-code-spare", agent: "claude-code", name: "Claude Code · Api Key", label: "Api Key", added: true, account: { signedOut: true, identity: { kind: "none" } } },
+      { upstream: "codex", agent: "codex", name: "Codex", label: "Default", account: { identity: id("bo@x"), windows: [win({ id: "primary", usedPercent: 22 })], fullest: "primary", spent: false } },
+      { upstream: "cursor-sdk", agent: "cursor", name: "Cursor", label: "Default", account: { identity: id("bo@x"), windows: [], fullest: null, spent: false, noWindows: "Cursor doesn't publish its plan's limits" } },
+      { upstream: "ag", agent: "antigravity-acp", name: "Antigravity", label: "Default", account: { identity: id("bo@g"), windows: [win({ id: "pro", label: "Gemini Pro", usedPercent: 100, state: "spent", models: ["gemini-3.1-pro"] })], fullest: "pro", spent: false } },
+      { upstream: "grok", agent: "grok-build", name: "Grok Build", label: "Default", account: null },
+      { upstream: "qoder", agent: "qoder", name: "Qoder", label: "Default", off: true, account: { identity: id("q@x"), windows: [], spent: true } },
+      // (fails before: yes — the review of x106: an account whose agent's program isn't on this computer could run, it said)
+      { upstream: "kiro", agent: "kiro", name: "Kiro", label: "Default", here: false, account: { identity: id("k@x"), windows: [win({ usedPercent: 10 })], fullest: "five", spent: false } },
+    ];
+    const f = await fakeFilament({ "GET /agent-accounts": () => ({ agents: rows }) });
+    try {
+      const r = await run(f.dir, ["agents", "limits"]);
+      assert.equal(r.code, EXIT.ok, r.err.join("\n"));
+      assert.deepEqual(r.out.join("\n").split("\n").map((l) => l.replace(/ {2,}/g, " | ")), [
+        "ACCOUNT | NOW | PLAN",
+        "Claude Code | can run, near its limit | Weekly · Opus 81%, near its limit, resets in 3 days",
+        "Claude Code · Work | spent | 5-hour spent: free again in 39 min",
+        'Claude Code · Api Key | signed out | nobody is signed in: filament agents sign-in claude-code --account "Api Key"',
+        "Codex | can run | 5-hour 22%, resets in 2 h 1 min",
+        "Cursor | can run | Cursor doesn't publish its plan's limits",
+        "Antigravity | can run, near its limit | Gemini Pro spent for gemini-3.1-pro, the others have room, resets in 2 h 1 min",
+        "Grok Build | nothing said yet: filament agents check grok-build reads it",
+        "Kiro | not installed here | its program isn't on this computer: filament agents install kiro",
+        "",
+        "4 of 7 accounts can run a turn now.",
+      ], "Qoder, turned off, is no account on; Grok, not heard from, counts in none; Kiro, its program gone, in the count and not among those that can run");
+      const j = JSON.parse((await run(f.dir, ["agents", "limits", "--json"])).out.join("\n"));
+      assert.deepEqual([j.ready, j.on], [4, 7]);
+      assert.deepEqual(j.accounts.map((/** @type {any} */ x) => [x.upstream, x.state]), [["claude-code", "near"], ["claude-code-work", "spent"], ["claude-code-spare", "out"], ["codex", "ready"], ["cursor-sdk", "ready"], ["ag", "near"], ["grok", "unknown"], ["kiro", "gone"]]);
+      assert.deepEqual(j.accounts[1].freeAt, now + 39 * 60_000);
+      assert.deepEqual(j.accounts[3].window, { label: "5-hour", usedPercent: 22, resetsAt: now + 2 * 3_600_000 + 60_000 });
+    } finally {
+      await f.close();
+    }
+    // A plan the agent said stopped, no window to show it, nothing frees it at a time; extra usage that pays past a spent window.
+    assert.deepEqual(limitOf({ upstream: "codex", account: { identity: id("bo@x"), windows: [], spent: true, freeAt: null, reached: "credits_depleted" } }, { several: false, now }), { state: "spent", window: null, freeAt: null, words: "the plan stopped its turns" });
+    assert.equal(limitOf({ upstream: "cc", account: { identity: id("a@x"), windows: [win({ usedPercent: 100, state: "spent" })], fullest: "five", spent: false, extraCovers: true } }, { several: false, now }).words, "5-hour spent, extra usage pays past it, resets in 2 h 1 min");
+    // Antigravity's groups each spent, where they bound every model it runs: no one window says it.
+    const groupsSpent = { identity: id("bo@g"), windows: [win({ id: "pro", label: "Gemini Pro", usedPercent: 100, state: "spent", models: ["gemini-*"], resetsAt: now + 60 * 60_000 }), win({ id: "3p", label: "Claude and GPT", usedPercent: 100, state: "spent", models: ["claude-*", "gpt-*"] })], fullest: "3p", spent: true, freeAt: now + 60 * 60_000 };
+    assert.deepEqual(limitOf({ upstream: "ag", account: groupsSpent }, { several: false, now }).words, "every model group spent: one has room again in 1 h");
+    assert.deepEqual(limitsOf([{ upstream: "x", off: true }]), { accounts: [], ready: 0, on: 0 });
+    const none = await fakeFilament({ "GET /agent-accounts": () => ({ agents: [] }) });
+    try {
+      assert.deepEqual((await run(none.dir, ["agents", "limits"])).out, ["No coding agent account is on: filament agents lists the agents, and agents connect <id> lets Filament run one."]);
+    } finally {
+      await none.close();
     }
   });
 

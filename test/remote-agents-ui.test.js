@@ -1084,12 +1084,16 @@ test("the new-chat menu's machines: each one's projects read there as the window
   });
   const { flow } = flowOver(t, there);
   assert.deepEqual(await flow.projects(), [
-    { id: "m-mac", name: "Mac mini", projects: [{ cwd: "/Users/kai/web-shop", name: "web-shop" }, { cwd: "/Users/kai/scratch", name: "" }], words: null },
+    { id: "m-mac", name: "Mac mini", projects: [{ cwd: "/Users/kai/web-shop", name: "web-shop" }, { cwd: "/Users/kai/scratch", name: "" }], words: null, newFolder: false },
   ]);
   assert.ok(there.calls.some(([m, path, cookie]) => m === "GET" && path === "/memory/projects" && cookie === "__Host-filament_device=cookie-of-persist:machine-m-mac"), "read as the window's sign-in there");
 
   const tailnet = scripted({ me: { status: 200, json: { who: "tailnet", machine: { id: "m-mac", name: "Mac mini" }, pages: ["new"] } }, projects: { status: 200, json: { projects: [{ id: "p1", cwd: "/Users/kai/a", name: "a" }] } } });
   assert.deepEqual((await flowOver(t, tailnet).flow.projects())[0].projects, [{ cwd: "/Users/kai/a", name: "a" }]);
+
+  // (fails before: yes — the review of x108: Open folder was offered on a Filament whose page opens a plain Start at #/new-folder)
+  const opens = scripted({ me: { status: 200, json: { who: "device", device: FULL, machine: { id: "m-mac", name: "Mac mini" }, pages: ["new", "new-folder"] } }, projects: { status: 200, json: { projects: [] } } });
+  assert.deepEqual((await flowOver(t, opens).flow.projects())[0], { id: "m-mac", name: "Mac mini", projects: [], words: null, newFolder: true });
 
   const quiet = flowOver(t, scripted(), { answers: false });
   assert.deepEqual(await quiet.flow.projects(), [{ id: "m-mac", name: "Mac mini", projects: null, words: "Mac mini does not answer: nothing listens at https://192.0.2.9:20343." }]);
@@ -1123,7 +1127,7 @@ test("the new-chat menu's machines: one whose page opens no new chat at an addre
 
   const tunnel = scripted({ me: { status: 200, json: { who: "local", machine: { id: "m-mac", name: "Mac mini" }, pages: ["new"] } }, projects: { status: 200, json: { projects: [{ id: "p1", cwd: "/a", name: "a" }, { id: "p2", cwd: `/${"x".repeat(450)}`, name: "long" }] } } });
   const through = flowOver(t, tunnel, { machine: { routes: [{ kind: "ssh", url: "http://127.0.0.1:20391", alias: "mac" }] } });
-  assert.deepEqual((await through.flow.projects())[0], { id: "m-mac", name: "Mac mini", projects: [{ cwd: "/a", name: "a" }], words: null }, "the long folder left out");
+  assert.deepEqual((await through.flow.projects())[0], { id: "m-mac", name: "Mac mini", projects: [{ cwd: "/a", name: "a" }], words: null, newFolder: false }, "the long folder left out");
   // Settings' switch takes a tunnel only where a device of this window's is paired there.
   assert.match(String((await through.flow.list())[0].words), /takes this app through a tunnel for its own computer, never as a paired device/);
 

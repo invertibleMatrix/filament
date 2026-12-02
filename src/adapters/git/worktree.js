@@ -8,7 +8,7 @@
 // which resets it in place, and taken — moved, reset, cleaned — by a later agent or check once the cap is reached; at
 // most `KEPT_COPIES` per repository that nothing uses, the least recently used going first. New copies are checked out
 // one at a time in a repository, and how long the newest took is kept there (`lastCheckout`); git's records of its
-// copies are written, moved and dropped in its turn (repo-turn.js). Applying brings
+// copies are written, moved and dropped in the line of those records (worktree-records.js). Applying brings
 // base→work into the developer's folder file by file — a three-way merge where both sides changed a file, the index
 // and HEAD untouched — and only when every file comes through cleanly. Ignored dependency folders (node_modules, a
 // virtualenv) are linked into the worktree so its checks can run. The refs `refs/filament/subagents/<id>/base` (what
@@ -29,7 +29,7 @@ import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, repoOf, repoPlac
 import { SPARSE_CONFIG, bigRepo, checkoutSparse, coneOf, coneTooWide, narrowest, readCone, repoPath, typesIn, widenCone, writeCone } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
-import { inRepoTurn, inRepoTurnUnless } from "./repo-turn.js";
+import { CHECKOUT_RESET, worktreeRecords, worktreeRecordsUnless } from "./worktree-records.js";
 
 export const TASK_REF_PREFIX = "refs/filament/subagents/";
 /** The worktrees' home inside the repository's (common) git folder: the places list leaves them out (GWC-42). */
@@ -182,16 +182,15 @@ async function recordOf(repo, dest) {
   return null;
 }
 /** Git's record of a copy goes, as `git worktree prune` takes one whose folder is gone. @param {string | null} record */
-const dropRecord = (record) => {
+const rmRecord = (record) => {
   if (record) rmSync(record, { recursive: true, force: true });
 };
 /**
- * Git's record of a copy goes (`dropRecord`) in its repository's turn (repo-turn.js), keyed by the git folder that holds
- * the records (`worktrees`). @param {string | null} record
+ * `rmRecord`, alone in the line of the repository's worktree records (worktree-records.js): no git of Filament's that
+ * lists the repository's worktrees reads the record as it goes.
+ * @param {string} repo @param {string | null} record
  */
-const dropRecordInTurn = async (record) => {
-  if (record) await inRepoTurn(dirname(dirname(record)), async () => dropRecord(record));
-};
+const dropRecord = (repo, record) => (record ? worktreeRecords(repo, { alone: true }, async () => rmRecord(record)) : Promise.resolve());
 /**
  * A copy git did not finish making — a stop, or a crash, cut its checkout — goes whole: its folder (its dependency
  * links are made only after the checkout) and git's record of it, whose `locked` mark git leaves while it makes one
@@ -203,7 +202,7 @@ export async function forgetTaskWorktree(repo, dest) {
   try {
     await rm(dest, { recursive: true, force: true });
   } catch {}
-  if (!existsSync(dest)) await dropRecordInTurn(record);
+  if (!existsSync(dest)) await dropRecord(repo, record);
 }
 /** @param {string} p */
 const isDir = (p) => {
@@ -264,14 +263,14 @@ export async function taskWorktreePath(repo, id, common = null) {
  * A new detached checkout of `commit` at `dest`, hooks off, as the fsmonitor is in every call of Filament's
  * (`OWN_CONFIG`): a scratch copy of Filament's, not the developer's checkout, for which nothing the repository
  * configures to run starts. One at a time in a repository's home (Phase 5): the next waits for the one before it to end,
- * and each checkout's own time, the waits left out, is kept there (`lastCheckout`). Git's record of it is made in the
- * repository's turn (repo-turn.js), nothing checked out — a record of git's left naming `dest` goes first —, and its
- * files are written after the turn, as git's own `worktree add` writes them (`git reset --hard` in it): a big checkout
- * holds no other write of the repository's records. `signal` stops a wait, or git; a copy it stopped goes
- * (`forgetTaskWorktree`), and so does one whose files git did not write, as git's own add takes back one whose checkout
- * failed. `ms`: how long git took. `cone`: a sparse copy that holds it alone (`checkoutSparse`), its time not kept — it
- * says nothing of a whole one's —, and gone where it was not made whole. `lfs`: how it holds the files Git LFS keeps
- * (`checkoutFor`).
+ * and each checkout's own time, the waits left out, is kept there (`lastCheckout`). Git's record of it is made alone in
+ * the line of the repository's worktree records (worktree-records.js), nothing checked out — a record of git's left
+ * naming `dest` goes first —, and its files are written after its turn, as git's own `worktree add` writes them (`git
+ * reset --hard` in it): a big checkout holds no other call of the line. `signal` stops a wait, or git; a copy it
+ * stopped goes (`forgetTaskWorktree`), and so does one whose files git did not write, as git's own add takes back one
+ * whose checkout failed. `ms`: how long git took. `cone`: a sparse copy that holds it alone (`checkoutSparse`), its time
+ * not kept — it says nothing of a whole one's —, and gone where it was not made whole. `lfs`: how it holds the files Git
+ * LFS keeps (`checkoutFor`).
  * @param {string} repo @param {string} dest @param {string} commit @param {AbortSignal | null} [signal]
  * @param {readonly string[] | null} [cone] @param {LfsWay} [lfs]
  * @returns {Promise<{ ok: true, ms: number } | { ok: false, error: string }>}
@@ -299,13 +298,13 @@ async function checkout(repo, dest, commit, signal = null, cone = null, lfs = "w
     const quiet = ["-c", `core.hooksPath=${join(home, ".no-hooks")}`];
     mkdirSync(home, { recursive: true });
     let ms = 0;
-    // The repository's turn is taken here, inside the checkout's own, and nothing that holds the turn waits for a
-    // checkout (repo-turn.js): neither ever waits for the other. The home of copies is in the repository's git folder,
-    // whose records the turn is keyed by.
-    const wt = await inRepoTurnUnless(dirname(home), signal, async () => {
+    // The line of the repository's worktree records is joined here, inside the checkout's own turn, and nothing that
+    // holds a turn of the line waits for a checkout (worktree-records.js): neither ever waits for the other. A record of
+    // git's left naming `dest` goes in the same step as the add. Its own time starts as git does: a wait is no part of it.
+    const wt = await worktreeRecordsUnless(repo, { alone: true }, signal, async () => {
       const began = now();
-      dropRecord(await recordOf(repo, dest));
-      const r = await git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, signal });
+      rmRecord(await recordOf(repo, dest));
+      const r = await git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: CHECKOUT_MS, signal });
       ms += now() - began;
       return r;
     });
@@ -336,15 +335,15 @@ async function checkout(repo, dest, commit, signal = null, cone = null, lfs = "w
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
 async function filesOf(dest, config, env, signal) {
-  const r = await git([...config, "reset", "--hard", "--no-recurse-submodules", "--quiet"], { cwd: dest, env, timeoutMs: CHECKOUT_MS, signal });
-  return r.code === 0 ? { ok: true } : { ok: false, error: `git worktree add failed: ${firstLine(r.err || r.out || r.error)}` };
+  const r = await git([...config, ...CHECKOUT_RESET], { cwd: dest, env, timeoutMs: CHECKOUT_MS, signal });
+  return r.code === 0 ? { ok: true } : { ok: false, error: `its checkout failed: ${firstLine(r.err || r.out || r.error)}` };
 }
 /** A copy whose making a stop cut. */
 const STOPPED_MAKING = "it was stopped while its copy was made";
 /** The checkouts of each repository's home, as the newest one's turn: the next one waits for it. @type {Map<string, Promise<void>>} */
 const checkingOut = new Map();
 /** Where a repository's home keeps how long its newest checkout took: a name its copies' list leaves out. */
-const CHECKOUT_FILE = ".checkout.json";
+export const CHECKOUT_FILE = ".checkout.json";
 /** Keep how long a checkout in `home` took, and when. @param {string} home @param {number} ms */
 const keepCheckout = (home, ms) => {
   try {
@@ -429,7 +428,7 @@ async function mainCheckoutOf(repo) {
   } catch {
     return null;
   }
-  const list = await inRepoTurn(await commonDirOf(repo), () => git(["worktree", "list", "--porcelain"], { cwd: repo }));
+  const list = await worktreeRecords(repo, { alone: false }, () => git(["worktree", "list", "--porcelain"], { cwd: repo }));
   const first = list.code === 0 ? String(list.out || "").split(/\r?\n\r?\n/)[0] : "";
   const path = /^worktree (.+)$/m.exec(first)?.[1];
   if (!path || /^bare$/m.test(first)) return null;
@@ -592,7 +591,7 @@ function writeMeta(dest, meta) {
   const file = join(record, COPY_FILE);
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, JSON.stringify(HOME ? { ...meta, home: HOME } : meta));
+    writeFileSync(tmp, JSON.stringify(HOME ? { ...meta, home: HOME } : meta), { flush: true });
     renameSync(tmp, file);
     return true;
   } catch {
@@ -754,7 +753,7 @@ async function dropCopy(repo, dest, links) {
   } catch (/** @type {any} */ e) {
     return { ok: false, error: `the worktree folder could not be removed (${firstLine(e?.message)})` };
   }
-  await dropRecordInTurn(record);
+  await dropRecord(repo, record);
   return { ok: true };
 }
 
@@ -827,7 +826,8 @@ async function trim(repo, home, keep) {
  * Git's records of copies in `home` whose folder is gone — removed by hand, or by a crash between two steps — go, as
  * `git worktree prune` would take them: only Filament's, none being made (`locked`) or moved (its old place claimed),
  * none another living Filament holds. The developer's own worktrees' records are never touched. Each `gitdir` read
- * against its record's folder, as `recordOf` reads it.
+ * against its record's folder, as `recordOf` reads it. Its caller runs it alone in the line of the repository's
+ * worktree records (worktree-records.js).
  * @param {string} home
  */
 function dropStaleRecords(home) {
@@ -850,7 +850,7 @@ function dropStaleRecords(home) {
     const dest = dirname(resolve(record, named));
     if (!sameFolder(dirname(dest), home) || existsSync(dest) || claimed(dest) || existsSync(join(record, "locked"))) continue;
     if (othersLive(home, metaAt(record)?.owner)) continue;
-    dropRecord(record);
+    rmRecord(record);
   }
 }
 
@@ -862,9 +862,9 @@ function dropStaleRecords(home) {
  * (`keepOrphanWork`); where that fails a busy one stays busy, this Filament's, marked with why (`unsaved`), so nothing
  * takes, resets or trims it, and the next reconcile tries again (the owner's of 11-09). Then one not checked out whole
  * goes, and one with no record of Filament's — what links it holds is not known; every other one is kept, this
- * Filament's, parked for its agent. Records of copies that are gone go, in the repository's turn (repo-turn.js); past
- * the cap the least recently used copies go. How many went. `signal`: a taking's stop, which leaves the wait for the
- * turn, and what was left to put right is the next reconcile's.
+ * Filament's, parked for its agent. Records of copies that are gone go, alone in the line of the repository's worktree
+ * records (worktree-records.js); past the cap the least recently used copies go. How many went. `signal`: a taking's
+ * stop, which leaves the wait for its turn, and what was left to put right is the next reconcile's.
  * @param {string} repo @param {string} home @param {ReadonlySet<string>} keep @param {AbortSignal | null} [signal]
  */
 async function reconcile(repo, home, keep, signal = null) {
@@ -879,8 +879,7 @@ async function reconcile(repo, home, keep, signal = null) {
       !(others && !c.meta && changedLately(c.dest, now)),
   );
   for (const c of mine) claim(c.dest);
-  // The home of copies is in the repository's git folder, whose records the turn is keyed by.
-  await inRepoTurnUnless(dirname(home), signal, async () => dropStaleRecords(home));
+  await worktreeRecordsUnless(repo, { alone: true }, signal, async () => dropStaleRecords(home));
   let gone = 0;
   for (const c of mine) {
     try {
@@ -1013,8 +1012,8 @@ export async function takeTaskWorktree(folder, { id, commit: asked, base, allowe
       claim(c.dest);
       // Its links named under the place it leaves: they go before it moves.
       unlinkAll(meta.links);
-      // `git worktree move` rewrites git's records of the copy: in the repository's turn.
-      const mv = await inRepoTurnUnless(common, signal, () => git(["worktree", "move", c.dest, dest], { cwd: repo, timeoutMs: 5 * 60_000, signal })).finally(() => unclaim(c.dest));
+      // `git worktree move` rewrites git's records of the copy: alone in their line.
+      const mv = await worktreeRecordsUnless(repo, { alone: true }, signal, () => git(["worktree", "move", c.dest, dest], { cwd: repo, timeoutMs: 5 * 60_000, signal })).finally(() => unclaim(c.dest));
       if (!mv || mv.code !== 0) {
         writeMeta(c.dest, { ...meta, links: [] });
         continue;
@@ -2013,7 +2012,7 @@ export async function letGoCopy(repo, name, { keep = () => new Set(), at, homes 
       return { ok: false, error: HELD.has(e?.code) ? `a program is using it (${e.code})` : `its folder could not be moved aside: ${firstLine(e?.message)}` };
     }
     unlinkAll(meta.links.map((l) => join(aside, relative(dest, l))));
-    await dropRecordInTurn(record);
+    await dropRecord(repo, record);
     try {
       // The promise form: electron's Node, the desktop app's, stops at a read-only file in the sync one (HarnessV3-Native NA1).
       await rm(aside, { recursive: true, force: true });
@@ -2927,12 +2926,13 @@ function overlapsOf(text) {
 
 /**
  * The entries of a commit's tree at `paths`, by path: each one's mode, type and id; a path with none is absent.
- * @param {string} repo @param {string} commit @param {string[]} paths
+ * `place`: the commit as a failure names it.
+ * @param {string} repo @param {string} commit @param {string[]} paths @param {string} place
  * @returns {Promise<Map<string, { mode: string, type: string, sha: string }>>}
  */
-async function entriesAt(repo, commit, paths) {
+async function entriesAt(repo, commit, paths, place) {
   const r = await gitBytes(["ls-tree", "-z", "--full-tree", commit, "--", ...paths], { cwd: repo });
-  if (r.code !== 0) throw new Error(`git could not read your folder's tree (${firstLine(r.err) || `exit ${r.code}`})`);
+  if (r.code !== 0) throw new Error(`git could not read ${place}'s tree (${firstLine(r.err) || `exit ${r.code}`})`);
   const out = new Map();
   for (const rec of r.out.toString("utf8").split("\0")) {
     const m = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]*)$/.exec(rec);
@@ -2982,6 +2982,29 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
   const snap = await folderSnapshot(repo, { name: `subagent-${id}-rebase` });
   if (!snap.ok) return snap;
   const folder = snap.commit;
+  const redone = await redoOnto(repo, folder, { base, head }, { message: `Filament: sub-agent ${id}'s work, redone on your folder` });
+  if (!redone.ok) return redone;
+  if (!(await keepTaskWork(repo, id, { base: folder, head: redone.commit }))) return { ok: false, error: "git would not keep its work on its refs" };
+  return { ok: true, base: folder, head: redone.commit, files: await changedFiles(repo, folder, redone.commit), marked: redone.marked, left: redone.left };
+}
+
+/** How a redo's `left` names what it goes onto, and whoever changed that: a sub-agent's rebase's (`rebaseTaskWork`). */
+const FOLDER_WORDS = Object.freeze({ place: "your folder", them: "you" });
+
+/**
+ * A change (`base`→`head`) redone on the commit `onto`, file by file, as one commit on it: a file only it changed as it
+ * left it, one both changed merged three ways, one whose lines overlap with git's conflict markers in it (`marked`,
+ * named in the commit's message: `rebaseMarks`); one it cannot bring in — a delete against a change, a binary both
+ * changed, a folder or a link in the way, a link or a submodule of its own, a file it changed that `onto` lacks —
+ * stays as `onto` has it, named (`left`). A change of a file's mode alone comes as its content does. `skip`: the paths
+ * it leaves as `onto` has them, unsaid. `words`: how `left` names `onto` and whoever changed it. Nothing but git's
+ * objects is written: no ref, index or folder. → the commit, `onto` itself where nothing came.
+ * @param {string} repo @param {string} onto @param {{ base: string, head: string }} change
+ * @param {{ message: string, skip?: ((path: string) => boolean) | null, words?: { place: string, them: string } }} o
+ * @returns {Promise<{ ok: true, commit: string, marked: string[], left: ApplyConflict[] } | { ok: false, error: string }>}
+ */
+export async function redoOnto(repo, onto, { base, head }, { message, skip = null, words = FOLDER_WORDS }) {
+  const { place, them } = words;
   /** @type {string[]} */
   const records = [];
   /** @type {string[]} */
@@ -2991,6 +3014,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
   const special = (/** @type {string} */ m) => m === "120000" || m === "160000";
   try {
     for (const f of await changedFiles(repo, base, head)) {
+      if (skip?.(f.path)) continue;
       /** @param {ConflictKind} kind @param {string} why */
       const leave = (kind, why) => left.push({ path: f.path, why, kind });
       /** @param {string} mode @param {string} sha */
@@ -3000,24 +3024,24 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
         continue;
       }
       const ups = f.path.split("/").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("/"));
-      const tree = await entriesAt(repo, folder, [...ups, f.path]);
+      const tree = await entriesAt(repo, onto, [...ups, f.path], place);
       const at = tree.get(f.path) || null;
       const onTheWay = f.status === "D" ? "" : ups.find((p) => tree.get(p)?.type === "blob") || "";
-      if (onTheWay) leave("place", `your folder has a file where its folder should be (${onTheWay})`);
-      else if (at && (at.type !== "blob" || special(at.mode))) leave("place", at.type === "tree" ? "your folder has a folder there" : "your folder has a link there: apply it by hand");
+      if (onTheWay) leave("place", `${place} has a file where its folder should be (${onTheWay})`);
+      else if (at && (at.type !== "blob" || special(at.mode))) leave("place", at.type === "tree" ? `${place} has a folder there` : `${place} has a link there: apply it by hand`);
       else if (f.status === "D") {
         if (at && at.sha === f.srcSha) records.push(`0 ${"0".repeat(at.sha.length)}\t${f.path}`);
-        else if (at) leave("deleted", "it deleted it; you changed it since");
-      } else if (at?.sha === f.dstSha) continue;
+        else if (at) leave("deleted", `it deleted it; ${them} changed it since`);
+      } else if (at?.sha === f.dstSha && at.mode === f.dstMode) continue;
       else if (!at) {
         if (f.status === "A") put(f.dstMode, f.dstSha);
-        else leave("gone", "it changed it; it is gone from your folder");
+        else leave("gone", `it changed it; it is gone from ${place}`);
       } else if (f.status !== "A" && at.sha === f.srcSha) put(f.dstMode, f.dstSha);
       else {
         // Both changed it, or both added a file there (from an empty start).
         const [o, b, t] = await Promise.all([blobOf(repo, at.sha), f.status === "A" ? Buffer.alloc(0) : blobOf(repo, f.srcSha), blobOf(repo, f.dstSha)]);
         if ([o, b, t].some(isBinary)) {
-          leave("binary", "a binary file both you and it changed");
+          leave("binary", `a binary file both ${them} and it changed`);
           continue;
         }
         const m = await mergeFile(o, b, t);
@@ -3033,7 +3057,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
   } catch (/** @type {any} */ e) {
     return { ok: false, error: e.message };
   }
-  let commit = folder;
+  let commit = onto;
   if (records.length) {
     const tmp = mkdtempSync(join(tmpdir(), "filament-rebase-"));
     try {
@@ -3042,7 +3066,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
       // Every git that writes the temporary index writes it whole: never a split index, whose shared part would land in
       // the repository's git folder.
       const unsplit = ["-c", "core.splitIndex=false"];
-      const rt = await gitBytes([...unsplit, "read-tree", folder], { cwd: repo, env });
+      const rt = await gitBytes([...unsplit, "read-tree", onto], { cwd: repo, env });
       if (rt.code !== 0) return { ok: false, error: said(rt, "read-tree") };
       const ui = await gitBytes([...unsplit, "update-index", "-z", "--add", "--remove", "--index-info"], { cwd: repo, env, input: Buffer.from(records.map((r) => `${r}\0`).join(""), "utf8") });
       if (ui.code !== 0) return { ok: false, error: said(ui, "update-index") };
@@ -3050,8 +3074,8 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
       if (wt.code !== 0) return { ok: false, error: said(wt, "write-tree") };
       // The files left with markers ride in its message, so an apply knows them after a restart too (`rebaseMarks`).
       const trailers = marked.filter((p) => !p.includes("\n")).map((p) => `${MARKED_TRAILER}${p}`);
-      const message = [`Filament: sub-agent ${id}'s work, redone on your folder`, ...(trailers.length ? ["", ...trailers] : [])].join("\n");
-      const ct = await gitBytes(["commit-tree", wt.out.toString("utf8").trim(), "-p", folder, "-m", message], { cwd: repo });
+      const whole = [message, ...(trailers.length ? ["", ...trailers] : [])].join("\n");
+      const ct = await gitBytes(["commit-tree", wt.out.toString("utf8").trim(), "-p", onto, "-m", whole], { cwd: repo });
       if (ct.code !== 0) return { ok: false, error: said(ct, "commit-tree") };
       commit = ct.out.toString("utf8").trim();
     } finally {
@@ -3060,8 +3084,7 @@ export async function rebaseTaskWork(repo, id, { base, head }) {
       } catch {}
     }
   }
-  if (!(await keepTaskWork(repo, id, { base: folder, head: commit }))) return { ok: false, error: "git would not keep its work on its refs" };
-  return { ok: true, base: folder, head: commit, files: await changedFiles(repo, folder, commit), marked, left };
+  return { ok: true, commit, marked, left };
 }
 
 /**

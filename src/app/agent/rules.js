@@ -39,8 +39,10 @@ import { RISKY_RULES } from "../../core/second-look.js";
 import { isList, listOf } from "../../core/lists.js";
 
 /**
- * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", learned?: boolean, shipped?: boolean }} Rule
- *   `shipped`: one of the review rules `loop.secondLook` stands for (core/second-look.js), not written by anyone
+ * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", learned?: boolean, shipped?: boolean, lead?: boolean }} Rule
+ *   `shipped`: one of the review rules `loop.secondLook` stands for (core/second-look.js), not written by anyone;
+ *   `lead`: one the chat on another machine whose agent started this one as its thread keeps it to
+ *   (services/session-settings.js `keptTo`), judged apart from the chat's own (`ruleFor`)
  */
 /**
  * What the rules say about one call. `deny`/`ask`/`allow`: the verdict, the rule that gave it (for an allow over a
@@ -141,15 +143,25 @@ export function asItRuns(command, name, at) {
 
 /**
  * A glob over one line: `*` any run of characters (spaces included), `?` one character, everything else literal;
- * case-insensitive (Windows paths and shells do not care, and a rule should not hinge on it).
+ * case-insensitive (Windows paths and shells do not care, and a rule should not hinge on it). It matches in time
+ * linear in the subject for each of its parts, whatever its stars: each part between two stars is taken at its first
+ * place, once (a lookahead, which never gives back what it took, then a backreference over it), which matches wherever
+ * any place would — a star takes whatever the later parts leave —, and the last part is held to the end. Stars read as
+ * `.*` each would try every split of the subject among them: `*a*a*a*a*a*a*a*a*b` over a few dozen a's held the
+ * server's one thread for seconds, and a thread's lead on another machine keeps it to rules of its own (rt5).
  * @param {string} pattern
  */
 export function globToRegExp(pattern) {
-  const src = String(pattern)
+  const parts = String(pattern)
     .split("*")
-    .map((part) => part.split("?").map((s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("."))
-    .join(".*");
-  return new RegExp(`^${src}$`, "i");
+    .map((part) => part.split("?").map((s) => s.replace(/[.+^${}()|[\]\\]/g, "\\$&")).join("."));
+  if (parts.length === 1) return new RegExp(`^${parts[0]}$`, "i");
+  const middle = parts
+    .slice(1, -1)
+    .filter(Boolean)
+    .map((part, i) => `(?=(.*?${part}))\\${i + 1}`)
+    .join("");
+  return new RegExp(`^${parts[0]}${middle}.*${parts[parts.length - 1]}$`, "i");
 }
 
 /** bash's `$'…'` escapes that stand for one character. */
@@ -588,7 +600,7 @@ const namesTool = (rule, name, called = null) => {
  */
 export function readRules(rules) {
   const live = listOf(rules).filter((rule) => rule && RULE_VERDICTS.includes(rule.verdict) && typeof rule.pattern === "string" && namesTool(rule, "read"));
-  return live.some((r) => r.verdict === "deny") ? live.map((r) => ({ source: globToRegExp(r.pattern).source, verdict: r.verdict })) : null;
+  return live.some((r) => r.verdict === "deny") ? live.map((r) => ({ source: globToRegExp(r.pattern).source, verdict: r.verdict, ...(r.lead === true ? { lead: true } : {}) })) : null;
 }
 
 /**
@@ -641,16 +653,24 @@ export function ruleFor(rules, name, input, at = null, called = null) {
     if (rule.verdict === "allow" || !isCommandHand(name)) return covers(rule, subject);
     return spellingsOf(subject).some((s) => covers(rule, s));
   };
-  /** The first rule in order that speaks for a subject; allow rules only where `allowMay`. */
-  const first = (/** @type {string} */ subject, /** @type {boolean} */ allowMay) =>
-    live.find(({ rule }) => (allowMay || rule.verdict !== "allow") && speaks(rule, subject)) || null;
+  // A thread's lead's rules (`lead`) are a list of their own, judged apart, first match within it, and never allow: a
+  // call takes the stricter of the two lists' verdicts, so neither's order softens the other's — an ask of the lead's
+  // stands before no deny of the chat's own, nor an allow of the chat's own before an ask of the lead's.
+  const own = live.filter(({ rule }) => rule.lead !== true);
+  const leads = live.filter(({ rule }) => rule.lead === true && rule.verdict !== "allow");
+  /** The first rule of a list in order that speaks for a subject; allow rules only where `allowMay`. @param {typeof live} list */
+  const first = (list, /** @type {string} */ subject, /** @type {boolean} */ allowMay) =>
+    list.find(({ rule }) => (allowMay || rule.verdict !== "allow") && speaks(rule, subject)) || null;
   const judged = segments.map((subject) => {
     const allowMay = !isCommandHand(name) || (!any && !UNCOVERABLE.test(subject));
-    return { subject, allowMay, hit: first(subject, allowMay) };
+    return { subject, allowMay, hit: first(own, subject, allowMay), lead: first(leads, subject, false) };
   });
   // The whole of a compound command is a subject for deny and ask (a pattern may span segments); an allow is per segment.
-  const wholeHit = parts.length ? first(whole, false) : null;
-  const hits = [...judged.flatMap((j) => (j.hit ? [{ ...j.hit, subject: j.subject }] : [])), ...(wholeHit ? [{ ...wholeHit, subject: whole }] : [])];
+  const wholeHits = parts.length ? [first(own, whole, false), first(leads, whole, false)] : [];
+  const hits = [
+    ...judged.flatMap((j) => [j.hit, j.lead].flatMap((h) => (h ? [{ ...h, subject: j.subject }] : []))),
+    ...wholeHits.flatMap((h) => (h ? [{ ...h, subject: whole }] : [])),
+  ];
   /** The first rule of a verdict that covers a subject, whatever came before it. @param {Rule["verdict"]} verdict */
   const anyOf = (verdict) =>
     [...segments, ...(parts.length ? [whole] : [])].flatMap((subject) => {
@@ -673,9 +693,9 @@ export function ruleFor(rules, name, input, at = null, called = null) {
     return { verdict: "allow", rule: covering[0], index: /** @type {number} */ (going[0].hit?.index), subject: whole, rules: covering };
   }
   // An allow reaches part of the command but not all of it: the gate decides, and the loop says why.
-  const stopped = judged.find((j) => !j.allowMay && live.some(({ rule }) => rule.verdict === "allow" && covers(rule, j.subject)));
+  const stopped = judged.find((j) => !j.allowMay && own.some(({ rule }) => rule.verdict === "allow" && covers(rule, j.subject)));
   if (stopped) {
-    const a = /** @type {{ rule: Rule, index: number }} */ (live.find(({ rule }) => rule.verdict === "allow" && covers(rule, stopped.subject)));
+    const a = /** @type {{ rule: Rule, index: number }} */ (own.find(({ rule }) => rule.verdict === "allow" && covers(rule, stopped.subject)));
     return { verdict: "gate", rule: a.rule, index: a.index, subject: stopped.subject, why: any ? ANY_SHELL_WHY : UNCOVERABLE_WHY };
   }
   const partial = judged.find((j) => j.hit?.rule.verdict === "allow");
@@ -686,8 +706,8 @@ export function ruleFor(rules, name, input, at = null, called = null) {
 
 /**
  * The rules in force for a session, from its effective document: `privacy.bashDeny` first (as bash deny rules), then
- * `loop.rules` as written, then — `loop.secondLook` on — the shipped review rules. Anything malformed is left out (the
- * layer validator refuses it on the way in).
+ * `loop.rules` as written — a thread's lead's after the chat's own, each marked `lead` —, then — `loop.secondLook` on —
+ * the shipped review rules. Anything malformed is left out (the layer validator refuses it on the way in).
  * @param {any} doc  the effective settings document
  * @returns {Rule[]}
  */
@@ -698,7 +718,7 @@ export function rulesFrom(doc) {
     if (typeof p === "string" && p.trim()) out.push({ tool: "bash", pattern: p, verdict: "deny" });
   for (const r of Array.isArray(doc?.loop?.rules) ? doc.loop.rules : [])
     if (r && typeof r.tool === "string" && typeof r.pattern === "string" && r.pattern.trim() && RULE_VERDICTS.includes(r.verdict))
-      out.push({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, ...(r.learned ? { learned: true } : {}) });
+      out.push({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, ...(r.learned ? { learned: true } : {}), ...(r.lead === true ? { lead: true } : {}) });
   if (doc?.loop?.secondLook === true) for (const r of RISKY_RULES) out.push({ ...r });
   return out;
 }

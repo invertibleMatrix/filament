@@ -7,7 +7,8 @@
 // the baseline is said, for --record to keep: parity only moves up.
 //
 // The harness runs for minutes: each agent's start and each of its steps is said as it goes, and everything the
-// harness printed goes to a log beside the report.
+// harness printed goes to a log beside the report. Its stage keeps a second Filament as a machine for its agents, whose
+// calls come from 127.0.0.2 (test/helpers/two-machines.js): on macOS, `sudo ifconfig lo0 alias 127.0.0.2 up` first.
 //
 //   node scripts/parity.mjs [--parts start,turns,midturn,memory,wakes,tools] [--agents native,claude-code,codex,cursor,
 //                           antigravity,grok-build,copilot,glm,acp] [--from <results.json>] [--out <report.json>] [--record]

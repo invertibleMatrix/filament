@@ -17,7 +17,7 @@ import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
 import { createWaitingQueue, waitingStore, waitingOwes, holderFromView, waitingToast, MOVE_WINDOW } from "./waiting.js";
 import { settingsFollower } from "./live-topic.js";
-import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork } from "./state.js";
+import { state, chatOf, putChat, parkedNewChat, newChatId, recentFolders, rememberFolder, forgetFolder, lastModel, rememberModel, newChatModelPref, letGoOwnNewChatModel, startModel, startPickNow, applySessionView, onSessionView, ledgerOnly, draftFor, saveDraft, keepStartWords, draftFilesFor, saveDraftFiles, startKept, atWork, configMoved } from "./state.js";
 import { settingsRead, viewSettingsOf } from "./view-settings.js";
 import { watchTheme, setThemePref, hintTheme, themeHinted } from "./theme.js";
 import { DESK_KEYS, chatOnlyOf, deskKeyOf, fullPageOf, themeHintOf } from "./lib/chat-only.js";
@@ -75,7 +75,7 @@ import { chatDeleted, paintBand, renderChanges, refreshChanges, reviewAgent, sho
 import { agentsMark } from "./panes/agents-band.js";
 import { renderOutputs, refreshOutputs } from "./panes/outputs.js";
 import { renderThreadsPane, refreshThreadsPane, threadCardsHeard } from "./panes/threads-pane.js";
-import { holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
+import { OPEN_ON_NEEDS, broughtWords, holdArchived, threadsChip, threadsLine, threadsMark, threadsUnder } from "./lib/threads-pane.js";
 import { refreshTerminal, renderTerminal, setTerminalsViewOnly } from "./panes/terminal.js";
 import { refreshBrowser, renderBrowser, setBrowserViewOnly } from "./panes/browser.js";
 import { renderRun, refreshRun, showRunPart } from "./panes/run-pane.js";
@@ -90,10 +90,10 @@ import { renderArtifactsPage } from "./artifacts-page.js";
 import { artifactFrame, artifactsPlaced, artifactsPlacedAgain, passArtifactLinks } from "./artifact-frame.js";
 import { openOut } from "./artifact-acts.js";
 import { sessionStartBody, chipStanding } from "./session-start.js";
-import { dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
+import { button, dialog, closeOverlays, confirmDialog, sheet, toast as noticeToast } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { crashNoticeOf, addressWithoutCrash, CRASH_NOTICE_MS } from "./lib/crash-notice.js";
-import { threadHeadOf } from "./lib/thread-head.js";
+import { standInWords, threadHeadOf } from "./lib/thread-head.js";
 import { threadsWaiting } from "./lib/thread-letters.js";
 import { branchWords, compactionWords, compactionFacts, firstMessageName, fromAgentsWords, threadsLinked, pauseOf, keptToast, againOf, agentQueuesWords, agentTakesWords, placeName, rowMoment, forkTreeWords, possessive, steerForkOf, STEER_FORK_USAGE, steerForkRefusal, turnRecord } from "./lib/labels.js";
 import { moveSheet } from "./move-sheet.js";
@@ -106,7 +106,7 @@ import { createHeldSteers } from "./lib/held-steers.js";
 import { pictureUrl, SENT_TYPES } from "./lib/picture-view.js";
 import { createSpeedMeter, pausesWriting } from "./lib/speed.js";
 import { isScreen, libraryOf, newChatFolder, onScreen, parseRoute, routeFor } from "./lib/router.js";
-import { chatLinks } from "./lib/chat-open.js";
+import { chatLinks, openChatThere, setThereWay } from "./lib/chat-open.js";
 import { createCatalogueKeeper, CONSOLE_WINDOW } from "./lib/catalogue.js";
 import { renderSettings } from "./settings/page.js";
 import { renderLibrary } from "./library/page.js";
@@ -663,6 +663,7 @@ function threadsCtx(ctx) {
     now: (chain) => sidebar.chatNow(chain),
     known: () => ({ accounts: state.accounts, models: state.models, upstreams: state.config?.upstreams }),
     open: (chain) => { location.hash = routeFor("task", { id: chain }); },
+    openOn: chipActions.openOnMachine,
     archived: (chains) => threadArchived(chains),
     onToast: toast,
   };
@@ -1352,9 +1353,32 @@ chipActions.openTeam = (id) => { void openBesideChat(id); };
 chipActions.openFlow = (id) => openFlowRow(id);
 // …and the chat that wrote a letter (app/letters.js).
 chipActions.openChat = (chain) => openChain(chain);
-// …and a sub-agent's chat on another machine, where the desktop app opens that machine's pages: in place beside the bar
-// where it can, else on that machine's whole page (s2e).
-chipActions.openOnMachine = typeof (/** @type {any} */ (globalThis).filamentApp?.openOn) === "function" ? (m, chat) => sidebar.openOnMachine(m, deskRoute({ chain: chat, thread: null })) : null;
+/**
+ * How a chat on another machine named on this page opens — a thread's lead there (lib/chat-open.js `chatThereEl`): the
+ * app's own page shows it as a row of that machine's would, where the window keeps that machine; another machine's page
+ * the app shows asks the app (machine-preload.cjs `openOn`), which opens it on This computer or a machine it keeps.
+ * None in a browser: such a chat is named in words.
+ * @param {any} g  the page's globals
+ * @returns {import("./lib/chat-open.js").ThereWay | null}
+ */
+function thereWayOf(g) {
+  const route = (/** @type {string} */ chat) => deskRoute({ chain: chat, thread: null });
+  if (typeof g.filamentApp?.openOn === "function")
+    return (m, chat) => {
+      if (!sidebar.deskEvery().some((x) => x.id === m.id)) return Promise.resolve(g.filamentApp.openOn(m.id, route(chat))).then((ok) => ok !== false);
+      sidebar.openOnMachine(m, route(chat));
+      return true;
+    };
+  if (typeof g.filamentMachines?.openOn === "function") return (m, chat) => Promise.resolve(g.filamentMachines.openOn(m.id, route(chat))).then((ok) => ok === true);
+  return null;
+}
+const thereWay = thereWayOf(globalThis);
+setThereWay(thereWay);
+// …and a chat on another machine named on this page — a sub-agent's there (s2e), a thread's there (rt3a) —, by the
+// page's way (`thereWayOf`): in place beside the bar where the app's own page can, else that machine's whole page, or
+// through the app from another machine's page; where it opens nowhere, a toast says so (lib/chat-open.js
+// `openChatThere`). None in a browser.
+chipActions.openOnMachine = thereWay ? (m, chat, title = "its chat") => void openChatThere(m, chat, title) : null;
 // …and whether that list was answered: only then is a sub-agent it has no row of one Filament holds no longer.
 chipActions.subagentsKnown = () => holdsShown(subagentStore) && subagentStore.known();
 // …and how such a one ended, as its own run's log says.
@@ -2235,14 +2259,15 @@ function askedChats() {
  * Now lists each under Working while it is (the owner's of 11-21: "when open a chat and compact this, then it should
  * move from project to Working section"). The server's word, every chat's (`state.compacting`); and this page's ask
  * before its first word comes (`compactAsked`), its start not said yet (0). Not the summary of Filament's copy alone
- * (C29), which nobody asked for, nor one at a turn's line, nor where this page's turn runs: the turn's row says it.
+ * (C29), which nobody asked for, nor one a turn makes as it starts (at its line, or the fold a restart's resume makes),
+ * nor where this page's turn runs: the turn's row says it.
  * @returns {Map<string, { at: number }>}
  */
 function compactingChats() {
   /** @type {Map<string, { at: number }>} */
   const out = new Map();
   for (const [chain, p] of state.compacting) {
-    if (!p || p.door === "copy" || p.door === "line" || chatByChain(String(chain))?.live) continue;
+    if (!p || p.door === "copy" || p.door === "line" || p.door === "resume" || chatByChain(String(chain))?.live) continue;
     out.set(String(chain), { at: Number(p.since) || 0 });
   }
   for (const c of state.chats.values()) {
@@ -2770,10 +2795,13 @@ function runOnPlaces(folder, fresh = false) {
   runOnReads.set(k, { at: had?.at || 0, value: had?.value ?? null, p });
   return p;
 }
-/** The chats at work on each other machine, as the desk's Now says them: Auto weighs them. @returns {Map<string, number>} */
+/**
+ * The chats at work on each other machine, as the desk's Now says them, its chats listed in the left bar or left out:
+ * Auto weighs them. @returns {Map<string, number>}
+ */
 function runOnRunning() {
   try {
-    return new Map(sidebar.deskMachines().map((m) => [m.id, m.rows.works.length]));
+    return new Map(sidebar.deskEvery().map((m) => [m.id, m.rows.works.length]));
   } catch {
     return new Map();
   }
@@ -2903,13 +2931,16 @@ function allowRunOnSend(ask) {
   });
 }
 
-/** The other machines a project's repository is on too, by their names, as the desk lists their chats. @param {string} cwd */
+/**
+ * The other machines a project's repository is on too, by their names, as the desk tells their chats — listed in the
+ * left bar or left out. @param {string} cwd
+ */
 function alsoOnMachines(cwd) {
   try {
     const k = runOnKey(cwd);
     const p = (state.projects || []).find((x) => runOnKey(x?.cwd) === k);
     const key = mergeKey(p?.remoteKey);
-    return key ? sidebar.deskMachines().filter((m) => m.recent.some((c) => c.merge === key)).map((m) => m.name) : [];
+    return key ? sidebar.deskEvery().filter((m) => m.recent.some((c) => c.merge === key)).map((m) => m.name) : [];
   } catch {
     return [];
   }
@@ -2920,13 +2951,17 @@ const transcript = createTimeline(shell.convFrame, {
   // The Start says the Space its folder works in (the Designer's walk of 10-29).
   spaceOf: (cwd) => spaceForFolder(cwd),
   // The new chat's menu lists the machines the desktop app keeps, with their projects as the app reads them there; one
-  // picked opens a new chat in that machine's page, in its folder (pk-list, the owner's of 11-10). Only the app's own
-  // page has the bridge: a browser's, or another machine's page, lists none.
+  // picked opens that machine's own Start in its folder beside this list, as its chats open from the list (the owner's
+  // of 12-02: the window went over to that machine's whole page), else on that page where its Filament shows nothing
+  // alone (pk-list, the owner's of 11-10). Only the app's own page has the bridge: a browser's, or another machine's
+  // page, lists none.
   ...(typeof /** @type {any} */ (window).filamentApp?.machineProjects === "function"
     ? {
         otherMachines: () => /** @type {any} */ (window).filamentApp.machineProjects(),
         ...(typeof (/** @type {any} */ (window).filamentApp.machineNames) === "function" ? { machineNames: () => /** @type {any} */ (window).filamentApp.machineNames() } : {}),
-        openOn: (/** @type {string} */ machine, /** @type {string} */ cwd) => void /** @type {any} */ (window).filamentApp.openOn?.(machine, routeFor("home", { folder: cwd })),
+        openOn: (/** @type {{ id: string, name: string }} */ m, /** @type {string} */ cwd) => sidebar.openOnMachine(m, routeFor("home", { folder: cwd })),
+        // A new project there: its Start with its own Open folder, whose list is that machine's folders.
+        openFolderOn: (/** @type {{ id: string, name: string }} */ m) => sidebar.openOnMachine(m, routeFor("home", { openFolder: true })),
       }
     : {}),
   // Run on (the remote desk's s2c): where a new chat runs, beside its project — the app's own page alone, whose desk
@@ -4933,14 +4968,15 @@ async function runSetting(row) {
 }
 
 const commandCenter = createCommandCenter({
-  // A view-only device's page changes no setting: Ctrl+K offers none (p4-view-ui).
-  settings: () => (viewOnlyPage() ? null : settingFacts()),
+  // A view-only device's page changes no setting: Ctrl+K offers none (p4-view-ui). Nor does a thread on another
+  // machine's stand-in: its settings are its chat's there, and its lead's card reads its mode here (rt5's second read).
+  settings: () => (viewOnlyPage() || sessionChat()?.remote ? null : settingFacts()),
   onSetting: (row) => { void runSetting(row); },
   // The other machines the left bar lists, searched through the app, a chat of theirs opened there (the remote desk).
   machines: () => sidebar.deskMachines(),
   ...(typeof (/** @type {any} */ (globalThis).filamentMachines?.call) === "function" ? { deskCall: (/** @type {any} */ p) => /** @type {any} */ (globalThis).filamentMachines.call(p) } : {}),
   // Named as its row named it: a machine gone from the bar since is still said by its name.
-  onOpenThere: (machine, chain, name) => sidebar.openOnMachine({ id: machine, name: name || sidebar.deskMachines().find((m) => m.id === String(machine).toLowerCase())?.name || machine }, deskRoute({ chain, thread: null })),
+  onOpenThere: (machine, chain, name) => sidebar.openOnMachine({ id: machine, name: name || sidebar.deskEvery().find((m) => m.id === String(machine).toLowerCase())?.name || machine }, deskRoute({ chain, thread: null })),
   actions: () => [
     { id: "new", label: WORDS.newChat, icon: "messageCirclePlus", tone: "var(--color-sys-blue)", shortcut: "new-task", when: () => !viewOnlyPage(), run: () => newChat() },
     { id: "next-needs", label: "Open what needs you next", icon: "inbox", tone: "var(--color-sys-orange)", shortcut: "next-needs", run: () => openNextNeeds() },
@@ -5387,7 +5423,7 @@ const sidebar = createSidebar(shell.sidebarHost, {
   },
   // Your Space (HarnessV4_Space_Plan S5b): its row at the bar's top, once a Space is extended.
   onYourSpace: () => { location.hash = routeFor("your-space"); },
-  // Accounts & limits' row: the fullest window among the coding agents' accounts (ui-limits).
+  // Accounts & limits' row: a bar per coding agent's account and how many can run now (ui-limits).
   limits: accountKeeper,
   // A project was deleted: the recents and the header chip stop pointing at its folder, so the next New task
   // cannot land on the ghost (the empty-state chooser revalidates what it lists on open, for deletions made elsewhere).
@@ -5637,6 +5673,9 @@ async function hydrate(chat, { whole = false } = {}) {
   chat.helpersMade = Array.isArray(tr.helpersMade) ? tr.helpersMade : [];
   // The chats linked to it as threads, named (core/threads.js): the header's chip reads them (`paintThreads`).
   chat.threads = tr.threads || null;
+  // A thread on another machine's stand-in: that machine, its chat there, its branch here and its state there; the
+  // feed's `there` says each move after (`thereHeard`).
+  chat.remote = tr.remote || null;
   // …and those it waits on while it rests (the owner's design of 11-30): the feed says each change after.
   setThreadWaits(String(chat.chainId), tr.waits);
   // The agents asked in a session that has no turn yet (AG-24): with a turn, the turns hold their marks.
@@ -6036,6 +6075,7 @@ onBus((msg) => {
 // two the page holds; and a thread archived or brought back, however it was, which the chats naming it hold so.
 onBus((msg) => {
   if (msg?.type === "waits" && msg.chainId) setThreadWaits(String(msg.chainId), msg.waits);
+  if (msg?.type === "there" && msg.chainId) thereHeard(String(msg.chainId), msg.there || null);
   if (msg?.type === "settings" && msg.chainId && (msg.archived === true || msg.unarchived === true)) threadArchivedNow(String(msg.chainId), msg.archived === true);
   if (msg?.type === "thread-cards" && Array.isArray(msg.chainIds)) for (const id of new Set(msg.chainIds.map(String))) void readThreadCards(chatByChain(id));
   // The Threads pane on screen reads its cards of them again too: a thread's last letter, one started.
@@ -7556,9 +7596,80 @@ function paintThreadHead(chat) {
     mode: chat?.view?.settings?.effective?.loop?.permissions ?? null,
     lead: chat?.threads?.from?.permissions ?? null,
     branch: p?.ok ? branchWords(p) : "",
+    there: chat?.remote || null,
   });
   headerModule.setThreadHead(head);
-  composer.setThread(!!head);
+  composer.setThread(!!head && !chat?.remote);
+  paintStandIn(chat);
+}
+/** Bring back on its way from a stand-in's own page, by its chat. @type {Set<string>} */
+const standInBringing = new Set();
+/**
+ * What a stand-in's bar last showed: a paint that would show the same leaves its presses as they are, the keyboard's
+ * place on them and a press under way with them (rt5's second read: rebuilt at every paint, both were lost).
+ */
+let standInShown = "";
+/**
+ * A thread on another machine's stand-in's own page (the remote threads plan's rt3a): its box takes no words, and its
+ * bar says where it runs and its state there (lib/thread-head.js `standInWords`), with Open on <machine> — by the page's
+ * way there (`chipActions.openOnMachine`), greyed with why in a browser — and Bring back where it rests with a branch
+ * here. Whether or not it still has a lead: a detached one runs there all the same. Nothing for any other chat.
+ * @param {any} chat
+ */
+function paintStandIn(chat) {
+  const t = chat?.remote || null;
+  if (!t?.machine) {
+    standInShown = "";
+    return composer.setThere(null);
+  }
+  const name = String(t.machine.name);
+  const openOn = t.machine.id ? chipActions.openOnMachine : null;
+  const chain = String(chat.chainId);
+  const bringing = standInBringing.has(chain);
+  const bringable = !!t.branch && (t.state === "rests" || bringing);
+  const words = standInWords(t);
+  const shown = JSON.stringify([chain, name, words, !!openOn, bringable && t.branch, bringing]);
+  if (shown === standInShown) return;
+  standInShown = shown;
+  const off = `Open on ${name} ${OPEN_ON_NEEDS}`;
+  const open = button({ size: "sm", variant: "outline", label: `Open on ${name}`, title: openOn ? `Open its chat on ${name}, where it runs` : off, class: openOn ? "" : "is-off", onClick: () => (openOn ? openOn(t.machine, String(t.chat), String(chat.title || "its chat")) : toast(off)) });
+  if (!openOn) open.setAttribute("aria-disabled", "true");
+  const bring = bringable
+    ? button({ size: "sm", variant: "outline", label: bringing ? "Bringing back…" : "Bring back", title: `Bring what it changed on ${name} onto ${t.branch} here now: never into its lead's folder`, disabled: bringing, writes: true, onClick: () => void bringStandIn(chain) })
+    : null;
+  composer.setThere({ machine: name, words, acts: bring ? [open, bring] : [open] });
+}
+/**
+ * Bring back pressed on a stand-in's own page (POST /sessions/:id/bring-back): what came, or why not, in a toast — the
+ * Threads pane's card says it in its own line.
+ * @param {string} chain
+ */
+async function bringStandIn(chain) {
+  if (standInBringing.has(chain)) return;
+  standInBringing.add(chain);
+  paintStandIn(chatOf(state.currentId));
+  /** @type {{ words: string, ok: boolean }} */
+  let said;
+  try {
+    said = broughtWords(await api(`/sessions/${encodeURIComponent(chain)}/bring-back`, { method: "POST", body: {} }));
+  } catch (/** @type {any} */ e) {
+    said = broughtWords({ ok: false, error: e?.body?.error || e?.message || String(e), again: e?.body?.again === true });
+  }
+  standInBringing.delete(chain);
+  toast(said.words, said.ok ? undefined : "err");
+  paintStandIn(chatOf(state.currentId));
+}
+/**
+ * A thread on another machine moved there (the feed's `there`, app/remote-threads.js `standIn`): the page's chat of its
+ * stand-in holds it now, its own page draws it where it shows, and the Threads button and pane read it from the left
+ * bar's row, which the sidebar wrote it into.
+ * @param {string} chain @param {any} there
+ */
+function thereHeard(chain, there) {
+  const chat = chatByChain(chain);
+  if (chat) chat.remote = there;
+  if (chat && chat === chatOf(state.currentId)) paintThreadHead(chat);
+  threadsSoon();
 }
 
 /**
@@ -9949,6 +10060,15 @@ function applyRoute(route) {
     leaveScreen();
     return;
   }
+  // A new chat whose folder is picked here (`#/new-folder`) — another machine's Start menu shows this page so, for a new
+  // project on this machine (the owner's of 12-02) —: its Start, with Open folder over it, as the chooser's row opens it;
+  // nothing is asked of the disk until a folder is browsed or opened. The address is taken over by home's.
+  if (route.kind === "home" && route.openFolder) {
+    newChat();
+    leaveScreen();
+    transcript.openFolder();
+    return;
+  }
   // home, settings, control-room: the conversation view (the settings and control-room screens arrive later).
   const current = chatOf(state.currentId);
   if (!current || current.turns.some((t) => !t.past) || current.live) {
@@ -9964,8 +10084,9 @@ window.addEventListener("hashchange", () => {
   closeOverlays();
   const route = parseRoute(location.hash);
   // A new chat in a folder, asked while the page starts (the desktop app sends its page there as it opens it), waits
-  // for the projects that say whether the folder is one: the start applies the address it then finds.
-  if (!booted && route.kind === "home" && route.folder) return;
+  // for the projects that say whether the folder is one; one whose folder is picked with Open folder, for the state
+  // that says whether this page starts any: the start applies the address it then finds.
+  if (!booted && route.kind === "home" && (route.folder || route.openFolder)) return;
   applyRoute(route);
 });
 // A tagged chat's link, wherever it shows — the box, a bubble, a reply — opens the chat, or says it is no longer kept.
@@ -10085,6 +10206,7 @@ async function boot() {
     state.platform = String(st.platform || "");
     heardDevice(st);
     teamsSwitched();
+    configMoved();
     // "New chats start on" is the data folder's (state.js): the chat the page opened on, unborn and its model the
     // page's own pick since, starts on it once the configuration says it; a browser's own choice from before is let go
     // where the data folder names one.
@@ -10121,7 +10243,7 @@ async function boot() {
   const catalogue = createCatalogueKeeper({
     read: () => api("/models?all=1"),
     // The picker's tab labels follow the upstreams' names, which the same save may have changed.
-    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); teamsSwitched(); }),
+    before: () => api("/state").then((st) => { state.config = st.config || {}; heardDevice(st); teamsSwitched(); configMoved(); }),
     paint: (models) => {
       state.models = models.models || models.data || [];
       nameModels();

@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { CliError, EXIT, connect, whereFilament } from "./client.js";
 import { connectRemote, connectTo, disconnect, machineOf, readRemotes, remoteNamed, shownRemote } from "./remotes.js";
 import { askChoice, askLine, askYes, readAll } from "./ask.js";
-import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
+import { accountFlag, accountLabel, accountOf, accountWord, accountsNamed, addKey, flagValue, limitsOf, named, openPage, runAccount, signIn, signedInOf, signedInWords, tryKey } from "./flows.js";
 import { runSetup } from "./setup.js";
 import { runService, startUnit, underSystemd } from "./service.js";
 import { runUpdate } from "./update.js";
@@ -16,6 +16,8 @@ import { AGENTS_USAGE, TEAMS_USAGE, runAgents, runTeams } from "./library.js";
 import { CONNECTORS_USAGE, FLOWS_USAGE, PLUGINS_USAGE, SKILLS_USAGE, runConnectors, runFlows, runPlugins, runSkills } from "./library-tools.js";
 import { ROUTES_USAGE, runKeySet, runKeyShow, runRoutes } from "./provider-tools.js";
 import { SPACE_USAGE, runSpace } from "./space-tools.js";
+import { THREADS_USAGE, runThreads } from "./thread-tools.js";
+import { DESK_USAGE, runDesk } from "./desk-tools.js";
 
 /**
  * What a command is given: the words after its name, the flags, the data folder, the terminal, and where it writes —
@@ -385,10 +387,12 @@ export const COMMANDS = [
   },
   {
     name: "agents",
-    usage: "agents [list | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove <id>]",
+    usage: "agents [list | limits | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove <id>]",
     summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
       "filament agents               the coding agents on this computer, and who each is signed in as",
+      "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
+      "                              out, not installed here; and how many can run a turn now (Library › Accounts & limits)",
       "filament agents detect        look again for the ones installed",
       "filament agents install <id>  install one (claude-code, codex, cursor, antigravity-acp…), in Filament's terminal",
       "filament agents connect <id>  let Filament run it; off <id> stops that",
@@ -429,6 +433,15 @@ export const COMMANDS = [
         for (const x of here.filter((y) => y.state === "connected" && y.accounts.length > 1))
           r.out(`\n${x.name}'s accounts — --account <name> picks one for sign-in, check and sign-out:\n${table(x.accounts.map((a) => [`  ${a.label}`, a.off ? "off — Filament does not use it" : a.signedIn || "not signed in"]))}`);
         if (missing.length) r.out(`\nNot installed here: ${missing.join(", ")} — filament agents install <id>.`);
+        return;
+      }
+      if (sub === "limits") {
+        const l = limitsOf((await client.get("/agent-accounts")).agents || []);
+        if (json(r, l)) return;
+        if (!l.accounts.length) return void r.out("No coding agent account is on: filament agents lists the agents, and agents connect <id> lets Filament run one.");
+        const now = { ready: "can run", near: "can run, near its limit", spent: "spent", out: "signed out", gone: "not installed here", unknown: "" };
+        r.out(table([["ACCOUNT", "NOW", "PLAN"], ...l.accounts.map((x) => [x.name, now[x.state], x.words])]));
+        if (l.on) r.out(`\n${l.ready} of ${l.on} account${l.on === 1 ? "" : "s"} can run a turn now.`);
         return;
       }
       if (sub === "detect") {
@@ -673,6 +686,55 @@ export const COMMANDS = [
       const folders = notMade.map((f) => `git did not make the folder of ${f.id} again (${f.folder} on ${f.branch}: ${f.error}); a message there tries again.`);
       const said = [brought, ...folders].join("\n");
       if (!json(r, { id, [key]: value, settings: done?.flat ? { [`display.${key}`]: done.flat[`display.${key}`] } : undefined, ...(back.length ? { threadsBack: back } : {}), ...(notMade.length ? { foldersNotMade: notMade } : {}) })) r.out(said);
+    },
+  },
+  {
+    name: "threads",
+    usage: THREADS_USAGE,
+    summary: "A chat's threads and its lead, what each does now and where it runs; one started as its agent's thread tool starts one; their letters",
+    more: [
+      "filament threads <chat>                     its lead, and each thread its agent started: id, title, waits on you, at work or rests,",
+      "                                            its machine where it runs on another (its state there, or that it does not answer),",
+      "                                            its branch (one on another machine: the branch its work comes back onto), archived",
+      "filament threads start <chat> --brief <w>   a thread of that chat, as its agent's thread tool starts one: --title, --model,",
+      "                                            --provider, --effort, --folder, --on-machine <name> (another machine kept for its agents),",
+      "                                            --notify (its first finished reply comes to the chat as a letter)",
+      "  --yes                                     the person's yes for a folder that is not the chat's own",
+      "  --copy                                    the person's yes for a project's first copy to that machine: their press while the",
+      "                                            desktop app runs, as Run on's send is",
+      "filament threads letters <chat>             the chat's letters with its threads and its lead",
+      "filament threads back <thread>              a thread on another machine: what it changed in its copy there since its work last",
+      "                                            came back, brought onto its branch here now (each of its turns there ending brings it",
+      "                                            too); never into its lead's folder. Exit 5 where a later try may bring it",
+      "A start is held to the tool's own checks: the chat's switch for the thread tool, the starts each message of the",
+      "person's allows, how deep threads go. A letter is written by a chat's agent, with its envelope tool; filament chat",
+      "--chat <id> writes in a thread here, and one on another machine is written in on that machine.",
+    ].join("\n"),
+    async run(r) {
+      const { client } = await ready(r);
+      const done = await runThreads(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
+    },
+  },
+  {
+    name: "desk",
+    usage: DESK_USAGE,
+    summary: "Other machines' chats in this computer's left bar: each machine's listed, or left out",
+    more: [
+      "filament desk                    the other machines this computer's desktop app drives, each with whether its",
+      "                                 chats and threads are listed in the app's left bar (all are, by default)",
+      "filament desk hide <machine>     its chats left out of the left bar and its search: the machines menu at the top",
+      "                                 of the app opens that machine, whose chip still counts what needs you there",
+      "filament desk show <machine>     its chats listed in the left bar again",
+      "A machine is named by its name or its id. The machines are the desktop app's own; the switch is the data folder's",
+      "ui.desk.hidden, which the left bar's Machines, a machine's ⋯ in the machines menu and its card in Settings › Remote",
+      "access move too. It is this computer's: --machine names none.",
+    ].join("\n"),
+    async run(r) {
+      if (machineOf(r.flags)) throw new CliError("it lists and moves this computer's own left bar: run it on the computer whose desktop app it is, without --machine or FILAMENT_MACHINE", EXIT.usage);
+      const { client } = await ready(r);
+      const done = await runDesk(client, r);
+      if (!json(r, done.json)) r.out(done.lines.join("\n"));
     },
   },
   {

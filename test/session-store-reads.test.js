@@ -266,11 +266,13 @@ describe("the transcript", () => {
     const get = routesOf({ memory, usage, ops, sessions, config });
     const read = spied("getTurns", () => spied("turnOutline", () => get(`/sessions/${id}/live-state`)));
     const quiet = await read.value.value;
-    assert.deepEqual(quiet, { status: 200, json: { live: null } });
+    // `archived`: as the transcript's meta says it, which the machine of a thread's lead reads (remote threads, rt1e).
+    assert.deepEqual(quiet, { status: 200, json: { live: null, archived: false } });
     assert.equal(read.calls.length + read.value.calls.length, 0, "no turn read");
     held = { window: "w2", client: "opencode", label: "OpenCode", requestId: "q1", since: 5, idleMs: 9, phase: null, own: null };
     const live = await get(`/sessions/${id}/live-state`);
-    assert.deepEqual(live.json, { live: sessions.transcript(id, { work: false, limit: 1 }).live });
+    const t = sessions.transcript(id, { work: false, limit: 1 });
+    assert.deepEqual(live.json, { live: t.live, archived: t.meta.archived });
     assert.deepEqual(live.json.live, { window: "w2", client: "opencode", label: "OpenCode", requestId: "q1", startedAt: 5, idleMs: 9, phase: null, own: null });
     assert.deepEqual(await get("/sessions/nope/live-state"), await get("/sessions/nope/transcript?work=0&limit=1"));
     assert.equal((await get("/sessions/nope/live-state")).status, 404);

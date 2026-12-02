@@ -816,12 +816,27 @@ test("the hash router: a new chat in a folder has an address of its own, the fol
   assert.equal(routeFor("home"), "#/");
 });
 
+// (fails before: yes — no address opened a Start whose folder is picked there: another machine's Start menu could make
+// no new project on this one, the owner's of 12-02)
+test("the hash router: a new chat whose folder is picked with Open folder has an address of its own, and the page opens that dialog at it", () => {
+  assert.deepEqual(parseRoute("#/new-folder"), { kind: "home", openFolder: true });
+  assert.equal(routeFor("home", { openFolder: true }), "#/new-folder");
+  assert.deepEqual(parseRoute("#/new-folder/x"), { kind: "home" }, "nothing after it: no folder rides on it");
+  assert.deepEqual(parseRoute(routeFor("home", { folder: "/a" })), { kind: "home", folder: "/a" }, "a folder named is its own address");
+  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  assert.ok(app.includes('  if (route.kind === "home" && route.openFolder) {\n    newChat();\n    leaveScreen();\n    transcript.openFolder();\n    return;\n  }'), "its Start, Open folder over it");
+  assert.ok(app.includes('        openFolderOn: (/** @type {{ id: string, name: string }} */ m) => sidebar.openOnMachine(m, routeFor("home", { openFolder: true })),'), "another machine's, shown in place beside the list");
+  const timeline = readFileSync(new URL("../src/ui/harness/conversation/timeline.js", import.meta.url), "utf8");
+  assert.ok(timeline.includes("    openFolder() {\n      empty.openFolder();\n    },"));
+});
+
 // (fails before: yes — the swarm's review of 11-10: a page the desktop app sent to `#/new/<folder>` as it started read the
 // address before its projects, said "No project at" and opened a plain new chat)
 test("a new chat at an address asked while the page starts waits for its projects: the start applies the address it then finds", () => {
   const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
   const heard = app.slice(app.indexOf('window.addEventListener("hashchange"'), app.indexOf("chatLinks(document);"));
-  assert.match(heard, /if \(!booted && route\.kind === "home" && route\.folder\) return;\n\s*applyRoute\(route\);/);
+  // Open folder's address too (the review of x108: it ran before the state said whether the page starts any chat).
+  assert.match(heard, /if \(!booted && route\.kind === "home" && \(route\.folder \|\| route\.openFolder\)\) return;\n\s*applyRoute\(route\);/);
   const boot = app.slice(app.indexOf("async function boot()"));
   const read = boot.indexOf("await Promise.all([sessionsReady, stateReady]);");
   const on = boot.indexOf("booted = true;");

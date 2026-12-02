@@ -237,7 +237,7 @@ export function writeCone(record, cone) {
   mkdirSync(join(record, "info"), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, conePatterns(cone));
+    writeFileSync(tmp, conePatterns(cone), { flush: true });
     renameSync(tmp, file);
   } catch (e) {
     rmSync(tmp, { force: true });
@@ -246,11 +246,11 @@ export function writeCone(record, cone) {
 }
 
 /**
- * A new sparse copy's files, at `dest`: its worktree made by git with no checkout, at its commit (worktree.js, in its
- * repository's turn) — it counts as half made until the read below writes its index (worktree.js `checkedOutWhole`) —,
- * its cone written in git's record of it, and the commit read into its index and onto its disk with the cone applied:
- * only the cone's files are written. `config`: what each git call is given first (hooks off). Not made, git's words;
- * what was made of it is the caller's to drop.
+ * A new sparse copy's files, at `dest`: its worktree made by git with no checkout, at its commit (worktree.js, alone in
+ * the line of its repository's worktree records) — it counts as half made until the read below writes its index
+ * (worktree.js `checkedOutWhole`) —, its cone written in git's record of it, and the commit read into its index and onto
+ * its disk with the cone applied: only the cone's files are written. `config`: what each git call is given first
+ * (hooks off). Not made, git's words; what was made of it is the caller's to drop.
  * @param {string} dest @param {readonly string[]} cone
  * @param {{ config?: readonly string[], signal?: AbortSignal | null }} [o]
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}

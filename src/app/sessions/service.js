@@ -90,7 +90,7 @@ import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.
 import { createStretches, goesOn } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
-import { THREAD_LINK, briefFrom, isThreadBrief } from "../../core/threads.js";
+import { THREAD_LINK, briefFrom, isThreadBrief, leadKeyOf } from "../../core/threads.js";
 import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/watchers.js";
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
@@ -245,6 +245,31 @@ function briefSaidIn(t) {
   const said = ahead && Array.isArray(t.user?.content) ? { content: t.user.content.slice(ahead) } : t.user;
   return isThreadBrief(said) ? said : null;
 }
+
+/**
+ * The chat on another machine whose agent started this one as its thread (`agentLead`, http/admin/sessions.js): its id
+ * there, its title, the name of the machine whose agents they are (`agentFrom`), and that machine's Filament's id where
+ * it said it (`machineId`, "" where not), by which an app that keeps it opens that chat; `key`: how the letters kept
+ * with it name it (core/threads.js `leadKeyOf`). Kept on another machine's agents' chat alone, so null for any other
+ * chat, and where its meta cannot be read.
+ * @param {any} a  memory's archive @param {string} chainId
+ * @returns {{ chat: string, title: string, machine: string, machineId: string, key: string } | null}
+ */
+function agentLeadOf(a, chainId) {
+  try {
+    const m = a.metaOf(chainId, ["agentDevice", "agentLead", "agentFrom"]);
+    if (typeof m?.agentDevice !== "string" || typeof m?.agentLead?.chat !== "string") return null;
+    return { chat: m.agentLead.chat, title: String(m.agentLead.title || ""), machine: typeof m.agentFrom === "string" ? m.agentFrom : "", machineId: typeof m.agentLead.machine === "string" ? m.agentLead.machine : "", key: leadKeyOf(m.agentLead.chat, m.agentDevice) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A lead on another machine as a chat's rows name it (`agentLeadOf`): the name of its machine, and that machine's
+ * Filament's id where it is known. @param {{ machine: string, machineId: string }} lead
+ */
+const leadThere = (lead) => ({ machine: lead.machine, ...(lead.machineId ? { machineId: lead.machineId } : {}) });
 
 /** The turn number of a chain's newest turn, or 0. @param {any[]} turns */
 const lastN = (turns) => (turns.length ? Number(turns[turns.length - 1].n) || 0 : 0);
@@ -421,9 +446,12 @@ export function settingsChangeOfLine(line) {
 
 /**
  * One rule in force as the permission switch lists it (HarnessV3-AtHome AH-D7): `from` is the layer a written rule
- * comes from, `learned` for what Always allow remembered, or `chat` for a command the chat keeps always allowed
- * (d-allow, agent/chat-always.js): its `tool` the hand's family (bash, powershell), its `pattern` the command as kept.
- * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", from: "session" | "project" | "learned" | "chat" }} RuleInForce
+ * comes from, `learned` for what Always allow remembered, `chat` for a command the chat keeps always allowed
+ * (d-allow, agent/chat-always.js): its `tool` the hand's family (bash, powershell), its `pattern` the command as kept —
+ * or `lead` for one the chat on another machine whose agent started this one as its thread keeps it to
+ * (session-settings.js `keptTo`), which stays while the chat is that chat's thread; `on`, that chat's machine by name
+ * ("" where none is kept).
+ * @typedef {{ tool: string, pattern: string, verdict: "allow" | "ask" | "deny" | "review", from: "session" | "project" | "learned" | "chat" | "lead", on?: string }} RuleInForce
  */
 
 /**
@@ -491,6 +519,8 @@ export function settingsChangeOfLine(line) {
  *     carry?: (from: string, to: string, o: { title?: string, toTitle?: string }) => { ok: true, tasks: number, files: number } | { ok: false, error: string } } | null,
  *   withPlugins?: ((doc: any, where: { project?: string | null, chat?: string | null, cwd?: string }) => any) | null,
  *   wakeComing?: ((chainId: string, o?: { held?: boolean }) => boolean) | null,
+ *   remoteAtWork?: ((chainId: string) => boolean) | null,
+ *   remoteStandIn?: ((chainId: string, read?: { rt?: any, archived?: boolean }) => import("../remote-threads.js").StandIn | null) | null,
  *   wakeEnded?: ((chainId: string, kept: boolean) => void) | null,
  *   graphChecks?: ((chainId: string) => number) | null,
  *   goalRound?: ((chainId: string) => void) | null,
@@ -524,6 +554,10 @@ export function settingsChangeOfLine(line) {
  *   own (AC3-9) —, which keeps its work stretch going (stretch.js); `held: false`, not the waker's while it waits out
  *   the wait a failed turn set, which keeps no stretch. Absent, none is. `graphChecks`: how many of a
  *   chat's task graph's checks Filament runs now, whose verdict wakes its agent — they keep its stretch going too.
+ *   `remoteAtWork`: whether a thread on another machine is at work there, by its stand-in here, which runs no turn here
+ *   (app/remote-threads.js `atWork`): its lead waits on it as on a thread here (`threadsWaited`). Absent, none is.
+ *   `remoteStandIn`: such a thread as its pages show it (remote-threads.js `standIn`): `filament threads` lists it with
+ *   its machine, its branch here and its state there, and its stand-in's transcript says them. Absent, none does.
  *   `wakeEnded` hears a chat's turn that ended (the server's waker, wake.js `ended`): one the model's history keeps
  *   (`kept`), or one Filament started by itself that failed before its model did any work and gave back what it carried
  *   (`carriedEnded`), which the waker wakes the chat for again, a few times. Absent, what went back waits for the chat's
@@ -573,7 +607,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -1720,7 +1754,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** @type {RuleInForce[]} */
     const out = [
       ...kept.filter((k) => here?.(k.folder)).map((k) => ({ tool: k.hand, pattern: k.command, verdict: /** @type {const} */ ("allow"), from: /** @type {const} */ ("chat") })),
-      ...rulesFrom({ loop: resolved.effective.loop }).filter((r) => !r.shipped).map((r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.learned ? /** @type {const} */ ("learned") : layer })),
+      ...rulesFrom({ loop: resolved.effective.loop }).filter((r) => !r.shipped).map((r) => (r.lead ? { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: /** @type {const} */ ("lead"), on: typeof chain.meta?.agentFrom === "string" ? chain.meta.agentFrom : "" } : { tool: r.tool, pattern: r.pattern, verdict: r.verdict, from: r.learned ? /** @type {const} */ ("learned") : layer })),
     ];
     const listed = (/** @type {string} */ tool, /** @type {string} */ pattern) => out.some((r) => r.from === "learned" && r.tool === tool && r.pattern === pattern);
     const confirmed = chain.project_id ? archive().items.list({ projectId: chain.project_id, kind: "permission", status: "confirmed", limit: 500 }) : [];
@@ -1743,9 +1777,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   async function forgetRule(id, { tool, pattern, verdict = null, from = null }) {
     const chain = chainOf(id);
     if (verdict != null && !RULE_VERDICTS.includes(verdict)) throw refusal(400, `verdict is ${RULE_VERDICTS.join(", ")}, not "${verdict}"`);
-    if (from != null && !["session", "project", "learned", "chat"].includes(from)) throw refusal(400, `from is session, project or learned, or chat for a command the chat keeps always allowed, not "${from}"`);
+    if (from != null && !["session", "project", "learned", "chat", "lead"].includes(from)) throw refusal(400, `from is session, project or learned, chat for a command the chat keeps always allowed, or lead for a rule its lead keeps it to, not "${from}"`);
     const named = (/** @type {any} */ r) => r && r.tool === tool && r.pattern === pattern && (verdict == null || r.verdict === verdict);
-    const hits = settingsOf(chain.id).rulesInForce.filter((r) => named(r) && (from == null || r.from === from));
+    const listed = settingsOf(chain.id).rulesInForce.filter((r) => named(r) && (from == null || r.from === from));
+    // A rule the chat on another machine whose agent started this one keeps it to is that chat's (`keptTo`): it stays.
+    const hits = listed.filter((r) => r.from !== "lead");
+    if (!hits.length && listed.length) throw refusal(409, `the chat on another machine whose agent started this one as its thread keeps it to ${tool}(${pattern}): the rule stays while this chat is its thread`);
     if (!hits.length) throw refusal(404, `no rule ${tool}(${pattern})${verdict ? ` ${verdict}` : ""} is in force for this session`);
     const learned = hits.some((r) => r.from === "learned");
     if (learned && chain.project_id) await takeBackPermission(chain.project_id, { tool, pattern }, { chain: chain.id, from: "the permission switch" });
@@ -2330,10 +2367,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // A chat made from another machine's agents' chat — a team's beside it, one it names its parent, a thread its agent
     // started — is theirs as that chat is (the remote-agents plan's f-fence2): their device kept on it, so the person's
     // folders never count its own (archive `chatFolders`), and memory's recall and tools off while it runs fenced, as
-    // their chat's (archive.js `fenced`).
+    // their chat's (archive.js `fenced`). What their chat's lead on their machine keeps it to holds on it too
+    // (session-settings.js `keptTo`): never that lead's thread itself, which takes no brief nor letters of it.
     const madeFrom = beside || parentId || thread || source;
-    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom"]) : null;
+    const theirs = madeFrom ? a.metaOf(String(madeFrom), ["agentDevice", "agentFrom", "leadKeeps"]) : null;
     const device = theirs?.agentDevice;
+    const keeps = typeof device === "string" && theirs?.leadKeeps && typeof theirs.leadKeeps === "object" ? { leadKeeps: theirs.leadKeeps } : {};
     // Made from the person's chat in the copy Run on placed for it: that copy is a folder it may work in too.
     const fromCopy = madeFrom && !agents && typeof device !== "string" && !ownCopy ? copyLease?.own?.(String(madeFrom)) || "" : "";
     const draft = draftOf({ cwd, model, settings, preset, theirs: agents || typeof device === "string", ownCopy: ownCopy || fromCopy });
@@ -2347,7 +2386,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (thread != null) a.link(chain.id, String(thread), THREAD_LINK, 1);
     if (title && String(title).trim()) a.setTitle(chain.id, String(title).trim().slice(0, 200));
     const named = !!(title && String(title).trim());
-    a.mergeMeta(chain.id, { native: true, cwd: real, ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}) } : {}) });
+    a.mergeMeta(chain.id, { native: true, cwd: real, ...(autoTitle && !named ? { autoTitle: true } : {}), ...(from?.space && from.space !== project.id ? { from: { space: String(from.space) } } : {}), ...(typeof device === "string" ? { agentDevice: device, ...(typeof theirs?.agentFrom === "string" ? { agentFrom: theirs.agentFrom } : {}), ...keeps } : {}) });
     if (fromCopy) adoptCopy(String(madeFrom), chain.id);
     // The layer goes through the one writer (D7): validated, mirrored (memory.enabled, privacy, the model
     // column). It records only the session's creation (nothing else happened). The draft already passed the writer's
@@ -2609,7 +2648,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    *   `carry`: the form a switch's fresh agent session carries the earlier turns in — the switch card's answer
    *   (HarnessV4_Tasks A7), one of `context.carry`'s forms
    *   `resume`: Filament's own turn going on with one a restart cut off (HarnessV3-TaskGraph-v2 TG2-D83): its message is
-   *   `RESUME_LINE`, whatever `content` says; the chat's newest turn must be that cut one; it asks no cold-cache question
+   *   `RESUME_LINE`, whatever `content` says; the chat's newest turn must be that cut one; it asks no cold-cache question,
+   *   and in a coding agent's session whose given-ahead changed it answers that question itself (`updateFold`)
    *   `wake`: Filament's own turn as a background command ended (HarnessV4_Four_Plan E21, FO-D49): its message is
    *   `WAKE_LINE`, the end rides ahead of it; refused (`extra.wake`) while a turn holds the chat ("held"), a question
    *   waits ("asking"), the person pressed Stop with no turn begun since ("stopped"), or no end waits untold ("told");
@@ -2655,6 +2695,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const clock = turnClock(arrival);
     const chain = chainOf(id);
     if (!chain.meta?.native) throw clientSessionRefusal(chain, "the harness goes on in a fork of it");
+    // A thread's stand-in for its chat on another machine (app/remote-threads.js) runs no turn here: its turns are that
+    // chat's, there.
+    const standsFor = chain.meta?.remoteThread;
+    if (standsFor) throw refusal(409, `this thread runs on ${String(standsFor.machine?.name || "another machine")}: write in it there, or send it a letter with the envelope tool`, { there: true });
     // Who begins the turn (core/turn-by.js): the input's `by`, or the boolean an older caller names its kind by — read
     // once, here; every rule after asks it by a trait, and each kind's own gate below is that kind's.
     const begun = turnBy(input);
@@ -2662,8 +2706,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const by = begun.by;
     const who = TURN_BY[by];
     // Another machine's agents send a chat words (the remote-agents plan's f-fence): the turns Filament starts by itself
-    // are none of theirs to start.
-    if (!commands && !who.person) throw refusal(403, `another machine's agents send a chat words: ${who.what} is Filament's own to start`);
+    // are none of theirs to start, but their thread's brief — the first message of a chat they started as the thread of
+    // a chat on their machine, which the brief's own gate below holds to that chat (`agentLeadOf`).
+    if (!commands && !who.person && by !== "thread") throw refusal(403, `another machine's agents send a chat words: ${who.what} is Filament's own to start`);
     // One turn at a time (D12): the harness's own second send keeps today's rule (409 and the steer mailbox); the
     // chat's move answers 409 with the holder, which the harness page turns into its waiting queue (D14) — it sends by
     // itself when the move is done. So does a turn a coding agent began by itself (AC3-9). A turn whose reply has
@@ -2747,11 +2792,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // message, never the person's nor a command of theirs. Taken only in a chat the archive links as a thread, from the
     // starter that link names, and only as Filament's one block: a message the turn would read a word of as the
     // person's (`personTextAt`, which a chat command is read from too) is refused. A brief whose turn failed is taken
-    // again (the page's Retry): the chat's turns are briefs with no reply.
+    // again (the page's Retry): the chat's turns are briefs with no reply. Another machine's agents' chat started as the
+    // thread of a chat on their machine (`agentLead`, http/admin/sessions.js) takes its brief from that chat, by its id there.
     const threading = by === "thread";
     if (threading && !isThreadBrief({ content: input?.content })) throw refusal(400, "a thread's brief turn carries a thread's brief");
     if (threading) {
-      const from = archive().threadsOf(chain.id).from;
+      const from = archive().threadsOf(chain.id).from ?? agentLeadOf(archive(), chain.id)?.chat ?? null;
       if (!from) throw refusal(409, "a thread's brief goes to a chat started as a thread, and this is none");
       if (briefFrom({ content: input?.content }) !== from) throw refusal(400, "a thread's brief names the chat whose agent started it");
       if (personTextAt({ messages: [{ role: "user", content: contentBlocks(input?.content) }] }, 0).trim())
@@ -3232,13 +3278,22 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const print = typedCommand ? null : printOf(chain, eff, agentUp, compactions);
       const changeAsks = !!print && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).changeQuestion;
       const changes = print && changeAsks && (!agentUp || !seeds) ? print.changes : [];
+      // The turn Filament sends to go on with one a restart cut off, into a coding agent's session that would go on as it
+      // is though what it is given ahead changed (Filament updated, mostly): nobody is there to answer the question, and
+      // the person's next message found it still waiting (the owner's of 12-02: "the ongoing threads when filament
+      // restarts should either select the instant fold strategy or eitther send the whole context window as it is to the
+      // session"). It answers as Instant fold does: the earlier turns fold on Filament's copy, no model called, and the
+      // turn starts a fresh session from the fold, which reads it all anew; where nothing folds it goes on in its session,
+      // as Send as it is does. Either keeps the print. A chat whose question is off goes as the person's message would.
+      const updateFold = resuming && !!agentUp && !seeds && !!print?.changes.length && compactionSettingsOf(eff).changeQuestion;
       // A session whose cache has gone cold asks first (the cold question, `context.compaction.resumeQuestion`), where
       // the message could go as it is — unless it is the answer Send as it is (`sendAsIs`), answers a waiting turn, or
       // is a turn nobody is there for. What it sends ahead changed too: the same question says so (`changes`).
       // An agent's session that goes on is asked here; a model Filament calls, and a lost session's fresh start, once
       // the composition says what they will read (below).
       // A resume after a restart goes as it is, as Send as it is would (TG2-D83): its every other question stops it.
-      // So does a wake (E21, FO-D16): the developer asked for the chat to go on — and a sync, which the person ran.
+      // So does a wake (E21, FO-D16): the developer asked for the chat to go on — and a sync, which the person ran. A
+      // resume into an agent's session whose given-ahead changed answers that question itself (`updateFold`, above).
       const coldAsks = !typedCommand && !answering && !goingOn && !unattended && who.person && input?.sendAsIs !== true && compactionSettingsOf(eff).resumeQuestion;
       const agentCold = coldAsks && cache?.state === "cold";
       if (agentUp && !seeds && !agentAt?.over && (agentCold || changes.length)) {
@@ -3469,7 +3524,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // agent's session makes room at the agent's line by the session's way, the compaction weighed by what the agent
       // holds: this turn starts its fresh agent session from what Filament wrote (AC5-1), or goes on in the session the
       // agent compacted its own way (AC5-5) — no fork: this turn ends the undo at once. A fresh agent session is
-      // weighed at the composition's line, by Filament's methods: the agent holds none of the chat yet (`seeds`).
+      // weighed at the composition's line, by Filament's methods: the agent holds none of the chat yet (`seeds`). A
+      // restart's resume that answers the update's question (`updateFold`) folds, past the line or under it: the agent's
+      // own way, and its summary in its session, would keep the session it answers for.
       /** @type {Awaited<ReturnType<typeof compactor.run>> | Awaited<ReturnType<typeof compactor.own>> | null} */
       let compacted = null;
       const room = at && ref ? agentRoom(eff, at, ref, inner) : null;
@@ -3477,19 +3534,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       let agentFailed = null;
       /** The person let Filament's summary go (Send without it): no failure of the compaction's, their word. */
       let skipped = false;
-      if ((agentUp ? !!agentAt?.over || (seeds && c.report.overLine) : c.report.overLine) && !typedCommand && !asks) {
+      if ((agentUp ? !!agentAt?.over || (seeds && c.report.overLine) || updateFold : c.report.overLine) && !typedCommand && !asks) {
         // Said while it runs (decision 1 of the codebase pass): a summary can take minutes, and until the request is
         // sent the page has no run to draw — the holder's phase is what tells it, and any tab following the session.
         // A summary Filament writes can be let go from there (`skippable`, the filament-agent plan's D6).
         const since = now();
-        const method = compactionSettingsOf(eff).method;
+        const method = updateFold ? "fold" : compactionSettingsOf(eff).method;
+        const agentWay = updateFold ? null : room;
         /** @param {string} m @param {boolean} [skippable] */
         const saying = (m, skippable = false) => {
           if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, { kind: "compacting", method: m, since, ...(skippable ? { skippable: true } : {}) });
         };
-        saying(room?.way.way === "own" ? "own" : method);
+        saying(agentWay?.way.way === "own" ? "own" : method);
         try {
-          if (room?.way.way === "own" && ref) {
+          if (agentWay?.way.way === "own" && ref) {
             compacted = await ownCompaction({ chain, turns: adapted, compactions, model: inner, ref, door: "line", trigger: "line", fork: false, signal: live.cancel.signal });
             if (!compacted.ok && compacted.status !== 409 && !live.cancel.signal.aborted) {
               agentFailed = compacted.error;
@@ -3504,15 +3562,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             live.skip = new AbortController();
             const skip = live.skip.signal;
             saying(method, method !== "fold");
-            const progress = compactionJob(chain.id, "line");
+            const progress = compactionJob(chain.id, updateFold ? "resume" : "line");
             try {
               /** @type {Parameters<typeof compactor.run>[0]} */
               const ours = {
-                chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: at?.window ?? window, measure: composeWith.measure, trigger: "line", signal: live.cancel.signal, root: loopRootOf(chain),
+                chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: at?.window ?? window, measure: composeWith.measure, trigger: updateFold ? "resume" : "line", signal: live.cancel.signal, root: loopRootOf(chain),
                 skip, fallback: !at, job: progress.job, onStep: progress.onStep,
                 ...(at ? { held: at.held, orFold: true } : {}),
+                ...(updateFold ? { method } : {}),
               };
-              const self = agentFailed ? null : room?.writer || null;
+              const self = agentFailed ? null : agentWay?.writer || null;
               compacted = await compactor.run({ ...ours, self, fallback: !at && !self });
               if (self && !compacted.ok && !live.cancel.signal.aborted && !skip.aborted) {
                 agentFailed = compacted.error;
@@ -3548,12 +3607,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           c = await composeWith.compose(adapted, compactions);
           clock.mark("recompose");
           c.report.notes.push(compacted.note);
-          if (at && agentAt && room)
+          if (updateFold) c.report.notes.push(`agent: what ${agentName} is given ahead changed (${print?.changes.join("; ")}), so going on with the turn a restart cut off, Filament folded the earlier turns as Instant fold does: this turn starts a fresh agent session from the fold, which reads it all anew`);
+          else if (at && agentAt && room)
             c.report.notes.push(`agent: ${heldWords(at, agentAt.usable)} — ${agentFailed ? `${agentFailed}, so Filament made room on its copy instead` : room.way.why}; ${compacted.method === "own" ? "this turn goes on in the session it compacted" : "this turn starts a fresh agent session from the compaction"}`);
           else if (seeds) c.report.notes.push(`agent: ${freshWhy}, so this turn starts a fresh agent session from the composition — it was past the line, so Filament made room on its copy first`);
         } else
           c.report.notes.push(
-            at
+            updateFold
+              ? `agent: what ${agentName} is given ahead changed (${print?.changes.join("; ")}), and the fold that would answer it could not run (${compacted.error}): going on with the turn a restart cut off, it goes on in its session as it is, as Send as it is does`
+              : at
               ? `compaction skipped: ${agentFailed ? `${agentFailed}, and on Filament's copy: ` : ""}${compacted.error} — the agent goes on as it is, and compacts by itself at its own line`
               : `compaction skipped: ${compacted.error} — the request went out at the line`,
           );
@@ -3638,9 +3700,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // at work, which goes on with what that turn was sent. A coding agent's session reads it only as it opens — a
       // fresh one, or one Filament compacted; never one the chat goes back to (`resumes`), nor the agent's own
       // compaction, which keeps its session — or keeps what it had where the person said Send as it is: its print is
-      // kept then, and where it kept none yet.
+      // kept then, and where it kept none yet. A restart's resume that answered the update's question (`updateFold`)
+      // keeps it as either answer does.
       const opens = (seeds && !resumes) || (!!compacted?.ok && compacted.method !== "own");
-      const printGoes = agentUp ? opens || input?.sendAsIs === true || !print?.was : !answering;
+      const printGoes = agentUp ? opens || input?.sendAsIs === true || updateFold || !print?.was : !answering;
       // Kept with the compaction the chat stands on as it sends: a compaction at the send, the newer one.
       const head = compacted?.ok && Number(compacted.id) > 0 ? Number(compacted.id) : print?.newest;
       if (print && printGoes) archive().mergeMeta(chain.id, { [print.key]: { ...print.now, head, at: now() } });
@@ -4989,15 +5052,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * in one read: the chat whose agent started it, and those its own agent started, the newest first. A chat deleted
    * since is left out, but for its starter, whose id stands still. The starter says its permission mode in force
    * (`permissions`), which a thread's brief's foot sets beside the thread's own; none for one deleted since. A thread
-   * archived says so (`archived`): the lead's Threads pane leaves it out, as the sessions list does.
+   * archived says so (`archived`): the lead's Threads pane leaves it out, as the sessions list does. A thread of a chat
+   * on another machine names it as that machine's agents did (`agentLeadOf`), with its machine's name and its
+   * Filament's id where known (`leadThere`): never a chat of this machine's, and no mode of its own read here.
    * @param {string} chainId
-   * @returns {{ from: { id: string, title: string, permissions?: string } | null, started: { id: string, title: string, archived?: true }[] }}
+   * @returns {{ from: { id: string, title: string, permissions?: string, machine?: string, machineId?: string } | null, started: { id: string, title: string, archived?: true }[] }}
    */
   function threadsNamed(chainId) {
     const a = archive();
     const link = a.threadsOf?.(chainId) || { from: null, started: [] };
+    const there = link.from ? null : agentLeadOf(a, chainId);
+    const lead = there ? { id: there.chat, title: there.title, ...leadThere(there) } : null;
     const ids = [...(link.from ? [link.from] : []), ...link.started];
-    if (!ids.length) return { from: null, started: [] };
+    if (!ids.length) return { from: lead, started: [] };
     const rows = new Map(a.listChains({ ids, archived: "all", limit: ids.length, keys: ["archived"] }).map((/** @type {any} */ c) => [String(c.id), c]));
     /** @param {string} id */
     const named = (id) => {
@@ -5020,7 +5087,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
     };
     return {
-      from: link.from ? { ...(named(link.from) ?? { id: link.from, title: "" }), ...permissionsOf(link.from) } : null,
+      from: link.from ? { ...(named(link.from) ?? { id: link.from, title: "" }), ...permissionsOf(link.from) } : lead,
       started: link.started.flatMap(startedOf),
     };
   }
@@ -5041,7 +5108,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * transcript's row of it (the owner's design of 11-30, screens 6 and 7): after the turn begun last before it went
    * (`turnBegunBy`); `way` "in" for one to this chat, "out" for one it wrote; the other chat by its id and its name as
    * the sessions list names it, `lead` where it is the one whose agent started this chat; its subject and text as kept
-   * — "" where its kept words could not be opened here (`words` false) — and the text's whole length (`chars`).
+   * — "" where its kept words could not be opened here (`words` false) — and the text's whole length (`chars`). A
+   * thread of a chat on another machine names that chat as its machine does, and that machine (`machine`): its id is
+   * that machine's, never a chat here.
    * @param {string} chainId @param {readonly { n: number, startedAt: number }[]} all  its turns in outline
    */
   function letterRows(chainId, all) {
@@ -5049,14 +5118,15 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const kept = a.lettersOf?.(chainId) || [];
     if (!kept.length) return [];
     const otherOf = (/** @type {{ from: string, to: string }} */ l) => (l.to === chainId ? l.from : l.to);
-    const others = [...new Set(kept.map(otherOf))];
-    const names = new Map(a.listChains({ ids: others, archived: "all", limit: others.length }).map((/** @type {any} */ c) => [String(c.id), String(c.title || c.preview || "")]));
+    const there = agentLeadOf(a, chainId);
+    const others = [...new Set(kept.map(otherOf))].filter((id) => id !== there?.key);
+    const names = new Map(others.length ? a.listChains({ ids: others, archived: "all", limit: others.length }).map((/** @type {any} */ c) => [String(c.id), String(c.title || c.preview || "")]) : []);
     const lead = a.threadsOf?.(chainId)?.from ?? null;
     return kept.map((/** @type {any} */ l) => {
       const other = otherOf(l);
       return {
         type: "letter", id: l.id, at: l.at, afterTurn: turnBegunBy(all, l.at), way: l.to === chainId ? "in" : "out",
-        with: { id: other, title: names.get(other) ?? "", lead: other === lead },
+        with: there && other === there.key ? { id: there.chat, title: there.title, lead: true, ...leadThere(there) } : { id: other, title: names.get(other) ?? "", lead: other === lead },
         subject: l.subject, text: l.text, chars: l.chars, words: l.words,
       };
     });
@@ -5106,7 +5176,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * The threads a chat waits on (the owner's design of 11-30, screen 6: "Waiting for 2 threads. It continues when one
    * of them writes."): those its own agent started that are at work — a turn of theirs runs, a question of theirs
    * waits for the person, or their own work stretch goes on between their turns: a command of theirs runs, a sub-agent
-   * of theirs works, a thread of their own is at work… (`waitsOf`, stretch.js `goesOn`) — while the chat itself rests
+   * of theirs works, a thread of their own is at work… (`waitsOf`, stretch.js `goesOn`), or, for a thread on another
+   * machine, its state there says one of those (`remoteAtWork`) — while the chat itself rests
    * where a letter of theirs wakes it: no turn of its own runs, no question of its own waits, the person did not stop
    * its newest turn (FO-D50) and nothing holds it from going on by itself (`notByItself`). Their ids, the newest
    * started first; none for a chat that waits on none.
@@ -5130,7 +5201,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const t = a.chainHead(id);
       if (!t) return false;
       const thread = { ...t, meta: a.metaOf(t.id, ["paused"]) || {} };
-      return !!liveOf(thread) || !!waitingNow(thread) || goesOn(waitsOf(String(id), down));
+      return !!liveOf(thread) || !!waitingNow(thread) || goesOn(waitsOf(String(id), down)) || !!remoteAtWork?.(String(id));
     });
   }
 
@@ -5144,6 +5215,47 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const chain = chainOf(id);
     const all = archive().turnOutline(chain.id);
     return { chainId: chain.id, letters: letterRows(chain.id, all), started: threadsStartedRows(chain.id, all) };
+  }
+
+  /**
+   * A chat's threads as `filament threads` lists them (GET /sessions/:id/threads): the chat whose agent started it, here
+   * or on another machine (`agentLead`: its machine's name, and its Filament's id where known, `leadThere`), and each
+   * thread its agent started, newest first — its title, what it does now
+   * (`state`: waits on the person; works, as a turn of its runs or its work stretch goes on between its turns, stretch.js
+   * `goesOn`, as its lead waits on it; or rests), the branch of its own worktree, whether it is archived, and for one on
+   * another machine its stand-in's record as its pages show it (`remote`, remote-threads.js `StandIn`): its state is
+   * its state there — away or ended too, where that machine does not answer for it now or ever —, its branch the one
+   * its work comes back onto here.
+   * @param {string} id
+   */
+  function threadList(id) {
+    const a = archive();
+    const chain = chainOf(id);
+    const link = a.threadsOf?.(chain.id) || { from: null, started: [] };
+    const there = link.from ? null : agentLeadOf(a, chain.id);
+    const lead = link.from
+      ? { id: String(link.from), title: String(a.chainHead(String(link.from))?.title || "") }
+      : there
+        ? { id: there.chat, title: there.title, ...leadThere(there) }
+        : null;
+    const threads = (link.started || []).flatMap((/** @type {string} */ t) => {
+      const head = a.chainHead(String(t));
+      if (!head) return [];
+      const meta = a.metaOf(head.id, ["paused", "archived", "threadTree", "remoteThread"]) || {};
+      const at = { ...head, meta };
+      const remote = meta.remoteThread ? (remoteStandIn?.(String(head.id), { rt: meta.remoteThread, archived: !!meta.archived }) ?? null) : null;
+      return [
+        {
+          id: String(head.id),
+          title: String(head.title || ""),
+          state: remote ? remote.state : waitingNow(at) ? "asks" : liveOf(at) || goesOn(waitsOf(String(head.id))) ? "works" : "rests",
+          branch: typeof meta.threadTree?.branch === "string" ? meta.threadTree.branch : (remote?.branch ?? null),
+          archived: !!meta.archived,
+          ...(remote ? { remote } : {}),
+        },
+      ];
+    });
+    return { id: chain.id, title: String(a.chainHead(chain.id)?.title || ""), lead, threads };
   }
 
   /**
@@ -5477,6 +5589,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // The threads it waits on now (`threadsWaited`): the line after its last turn; the `turns` topic says them again as
       // a turn of it or of one of them takes or lets go of its chat.
       ...(threads.started.length ? { waits: threadsWaited(chain.id) } : {}),
+      // A thread on another machine's stand-in, which runs no turn here: that machine, its chat there, its branch here
+      // and its state there (`remoteStandIn`); its own page says where it runs and offers what it can do from here. The
+      // `turns` topic says it again as it moves (`there`).
+      ...(chain.meta?.remoteThread ? { remote: remoteStandIn?.(chain.id, { rt: chain.meta.remoteThread, archived: !!chain.meta.archived }) ?? null } : {}),
       // The visuals the session keeps itself (HarnessV4_Visuals_Plan VS-D48): a helper's that no turn launched, each by
       // who drew it and in which exchange; the page fetches one's code as it draws it (`sessionVisual`).
       ...(Array.isArray(chain.meta?.visuals) && chain.meta.visuals.length ? { visuals: chain.meta.visuals.map(({ hash: _hash, ...v }) => v) } : {}),
@@ -5539,14 +5655,39 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * request (`next`), null while none came: the turn an answer to its pause resumed, read where it ended before anyone
    * looked for it live (another machine's agents, remote-agents.js `resumedThere`). The run is looked for in the newest
    * NEXT_LOOKED turns, never the whole chat. A session that is not there is refused as the transcript refuses it.
+   * `archived`: whether it is archived now, which the machine of the chat whose agent started it as its thread reads
+   * (the remote threads plan's D7).
    * @param {string} id @param {{ after?: string | null }} [o]
    */
   function liveState(id, { after = null } = {}) {
     const chain = headOf(id);
-    if (!after) return { live: liveOf(chain) };
+    const archived = !!archive().metaOf(chain.id, ["archived"])?.archived;
+    if (!after) return { live: liveOf(chain), archived };
     const asked = archive().getTurns(chain.id, { last: NEXT_LOOKED }).find((t) => Array.isArray(t.requestIds) && t.requestIds.includes(String(after)));
     const next = asked ? archive().turnAfter(chain.id, asked.id) : null;
-    return { live: liveOf(chain), next: Array.isArray(next?.requestIds) && next.requestIds.length ? String(next.requestIds.at(-1)) : null };
+    return { live: liveOf(chain), next: Array.isArray(next?.requestIds) && next.requestIds.length ? String(next.requestIds.at(-1)) : null, archived };
+  }
+
+  /**
+   * A thread of a chat on another machine as that machine's follower reads it with its letters (GET
+   * /sessions/:id/letters; the remote threads plan's D7): whether a turn of it runs (`busy`), a question of it waits for
+   * the person (`asking`), its work stretch goes on between its turns — a command of its runs, a sub-agent of its works
+   * (`goesOn`, stretch.js) —, it is archived, and whether a turn of it ran or runs (`began`: its brief was taken); and
+   * when it last moved (`last`). `key` says the first four in a word, which a read that waits gives back as `seen` and
+   * is answered at once where it moved. A session that is not there is refused as the transcript refuses it.
+   * @param {string} id
+   */
+  function threadState(id) {
+    const a = archive();
+    const head = headOf(id);
+    const chain = { ...head, meta: a.metaOf(head.id, ["paused", "archived"]) || {} };
+    const busy = !!liveOf(chain);
+    const asking = !!waitingNow(chain);
+    const going = goesOn(waitsOf(chain.id));
+    const archived = !!chain.meta.archived;
+    const last = Number(head.last_at);
+    const key = `${busy ? "b" : ""}${asking ? "a" : ""}${going ? "g" : ""}${archived ? "x" : ""}` || "-";
+    return { busy, asking, goesOn: going, archived, began: busy || Number(a.newestTurnN(chain.id)) > 0, last: Number.isFinite(last) && last > 0 ? last : null, key };
   }
 
   /**
@@ -6213,7 +6354,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   /**
    * A compaction's job begins: the id its calls carry, `onStep` for where it is, `onAgent` for a coding agent's own
    * word of its compaction (how much of its summary it has written), `end` when it is over.
-   * @param {string} chainId @param {"line" | "manual" | "autofit" | "copy"} door  `copy`: the summary of the copy alone (`followCopy`)
+   * @param {string} chainId @param {"line" | "manual" | "autofit" | "copy" | "resume"} door  `copy`: the summary of the copy alone (`followCopy`);
+   * `resume`: the fold a restart's resume makes before its turn (`updateFold`)
    * @param {{ own?: boolean, stoppable?: boolean }} [o]
    */
   const compactionJob = (chainId, door, { own = false, stoppable = false } = {}) => {
@@ -7383,6 +7525,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     ownTurn,
     transcript,
     threadCards,
+    threadList,
     threadsWaited,
     turnWork,
     callChange,
@@ -7551,6 +7694,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return head ? liveOf(head) : null;
     },
     liveState,
+    threadState,
     liveCount: () => (sessionTurns ? sessionTurns.count : liveTurns.size),
   };
 }

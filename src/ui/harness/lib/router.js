@@ -52,14 +52,16 @@ export function libraryOf(section) {
 }
 
 /**
- * @typedef {{ kind: "home", folder?: string } | { kind: "task", id: string, view: string } | { kind: "settings", section: string }
+ * @typedef {{ kind: "home", folder?: string, openFolder?: boolean } | { kind: "task", id: string, view: string } | { kind: "settings", section: string }
  *   | { kind: "context", tab: string } | { kind: "control-room", id: string } | { kind: "artifacts" }
  *   | { kind: "artifact", id: string } | { kind: "library", page: string, scope: string, part?: string }
  *   | { kind: "space", id: string, tab?: string } | { kind: "your-space" }} Route
  *   `scope`: the workspace Library › Memory opens on ("" for the first one it holds), the plugin Library › Plugins &
  *   Connectors opens the sheet of; `part`: the part of its page the address named (`connectors`), which the page opens
  *   at; a space's `id`: its project's, its `tab`: the app, the dashboard, Routines ("@routines") or Watchers ("@watchers") it shows,
- *   as its row in the bar opens it (the owner's of 10-29) — none, its Board; home's `folder`: a new chat opened in it
+ *   as its row in the bar opens it (the owner's of 10-29) — none, its Board; home's `folder`: a new chat opened in it;
+ *   its `openFolder`: a new chat whose folder is picked with Open folder (`#/new-folder`: another machine's Start menu
+ *   shows this page so, for a new project here)
  */
 
 /** The routes a full-frame screen owns: it lies over the conversation, which stays as it is underneath. */
@@ -123,13 +125,14 @@ export function parseRoute(hash) {
   }
   if (parts[0] === "your-space") return { kind: "your-space" };
   if (parts[0] === "new" && parts[1]) return { kind: "home", folder: decoded(parts.slice(1).join("/")) };
+  if (parts[0] === "new-folder" && !parts[1]) return { kind: "home", openFolder: true };
   return { kind: "home" };
 }
 
 /**
  * @param {Route["kind"] | Route} kind
- * @param {{ id?: string, section?: string, tab?: string, view?: string, page?: string, scope?: string, folder?: string }} [extra]
- *   `folder`: home's, a new chat in it (`#/new/<folder>`)
+ * @param {{ id?: string, section?: string, tab?: string, view?: string, page?: string, scope?: string, folder?: string, openFolder?: boolean }} [extra]
+ *   `folder`: home's, a new chat in it (`#/new/<folder>`); `openFolder`: home's, its folder picked with Open folder (`#/new-folder`)
  */
 export function routeFor(kind, extra = {}) {
   const k = typeof kind === "string" ? kind : kind.kind;
@@ -155,5 +158,6 @@ export function routeFor(kind, extra = {}) {
   if (k === "space" && id) return `#/space/${encodeURIComponent(id)}${tab && tab !== "overview" ? `/${encodeURIComponent(tab)}` : ""}`;
   if (k === "your-space") return "#/your-space";
   if (k === "home" && extra.folder) return `#/new/${encodeURIComponent(extra.folder)}`;
+  if (k === "home" && extra.openFolder) return "#/new-folder";
   return "#/";
 }

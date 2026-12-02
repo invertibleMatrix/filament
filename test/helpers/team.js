@@ -1596,14 +1596,60 @@ const asV132 = (v) =>
   : Array.isArray(v) ? v.map(asV132)
   : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asV132(x)]))
   : v;
+// Version 140 (x96): a team lead's tasks tool says each action at action, as a coding agent's does, its text no longer
+// past the 2,033 characters Grok Build keeps of one; its writes says it is a forecast, and its by what a command task's
+// end says. Each as version 139 had it. asV122 takes them back first of all, so every helper that runs it weighs the
+// tools as they were.
+/** What a lead's tasks tool's text says in place of its actions, as version 140 words it. */
+const V140_AT_ACTION = "One call does one action, said at action; each field says which actions read it.";
+/** A lead's tasks tool's clauses as version 140 words them, and as version 139 had them. */
+const V140_WORDS = Object.freeze([
+  ["A task has your own id, a name, needs (it starts once they are done), ", "A task has your own id (t1, parser-fix), a name, needs (the ids of the tasks it builds on: it starts once they are done), "],
+  [
+    " goal, steps, acceptance and check (commands Filament runs itself in its worker's worktree once it reports, before its change goes in, so done means they passed). ",
+    " goal (what must be true when it is done), steps (what to do, in order), acceptance (the check that shows it done) and check (one to five commands that prove it done, which Filament runs itself in a copy of the folder, its worker's worktree, once it reports, before its change goes in, so done means they passed; only for a worker that changes files). ",
+  ],
+  [
+    " for mechanical work (by, run and items).",
+    " for mechanical work such as a mutation pass, test shards, a typecheck or builds. A command task gives run (one to five commands, in order) and may give items (up to 500 plain words, one run each, each filling {item} in run): Filament starts it once its needs are done, runs its items several at once in copies of the folder, and ends it: done when every run passed; its end names each run that did not pass, with the end of its output.",
+  ],
+  [
+    "Refused in words: a need that is no task and needs that go round in a loop. The developer sees the graph live.",
+    "Refused in words: a need that is no task and needs that go round in a loop. writes is a forecast: tasks that could run at once may share a file, and the one that lands second merges three-way at its apply. The developer sees the graph live.",
+  ],
+  ["The files or globs it changes, relative to the working folder: a forecast. Tasks that could run at once may share a file, and the one that lands second merges three-way at its apply.", "The files or globs it changes, relative to the working folder."],
+  [
+    " once for each item, several at once, in copies of the folder, once its needs are done; for mechanical work such as a mutation pass, test shards, a typecheck or builds. It is done when every run passed; its end names each run that did not pass, with the end of its output.",
+    " once for each item, several at once; for mechanical work such as a mutation pass, test shards, a typecheck or builds.",
+  ],
+]);
+/**
+ * A tool set, or any value that holds words, as version 139 had it: a lead's tasks tool's actions back in its text from
+ * its action field, where version 140 says them, and each clause in its words then. Alone it may move nothing.
+ * @param {any} v @returns {any}
+ */
+const asV139 = (v) => {
+  if (typeof v === "string") return V140_WORDS.reduce((x, [now, then]) => x.split(now).join(then), v);
+  if (Array.isArray(v)) return v.map(asV139);
+  if (!v || typeof v !== "object") return v;
+  // A lead's tasks tool, in either form a tool is offered in (a coding agent's over MCP names its schema inputSchema).
+  const key = v.input_schema ? "input_schema" : v.inputSchema ? "inputSchema" : "";
+  const action = key ? v[key].properties?.action : null;
+  if (v.name === "tasks" && typeof v.description === "string" && v.description.includes(V140_AT_ACTION) && typeof action?.description === "string") {
+    const { description: said, ...bare } = action;
+    const tool = { ...v, description: v.description.replace(V140_AT_ACTION, `Actions: ${said}`), [key]: { ...v[key], properties: { ...v[key].properties, action: bare } } };
+    return Object.fromEntries(Object.entries(tool).map(([k, x]) => [k, asV139(x)]));
+  }
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, asV139(x)]));
+};
 /**
  * A tool set, a prompt, or any value that holds words, as version 122 had it, before the team tool's act was send: each
  * sentence in its words then, and the team tool's actions as they were named — and, first of all, before version 127's
- * attach and the words of version 129 and of the version after 132. The helpers that turn older words back run it first
- * of all; alone it may move nothing.
+ * attach and the words of version 129, of the version after 132 and of version 140. The helpers that turn older words
+ * back run it first of all; alone it may move nothing.
  * @param {any} v @returns {any}
  */
-const asV122 = (v) => v122Of(asV126(asV128(asV132(v))));
+const asV122 = (v) => v122Of(asV126(asV128(asV132(asV139(v)))));
 /** @param {any} v @returns {any} */
 const v122Of = (v) =>
   typeof v === "string" ? v122Words(v)

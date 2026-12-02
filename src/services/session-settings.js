@@ -1215,14 +1215,105 @@ export function spaceLayerOf(archive, projectId) {
 }
 
 /**
+ * What a thread's lead on another machine keeps it to (the remote threads plan's D6): the settings that only narrow
+ * what a chat may do — its rules that refuse, ask or ask with a second look, the commands it never runs, its second look
+ * on, its tools switched off, and what memory may learn and index of it off. An allow rule, a tool switched on, a folder
+ * added, any other setting would widen it, and stays on the lead's machine (`keepsProblem`).
+ */
+export const LEAD_KEEPS = Object.freeze(["loop.rules", "privacy.bashDeny", "loop.secondLook", "loop.tools", "privacy.learn", "privacy.index"]);
+/** The most rules, and commands refused, a lead keeps its thread to. */
+export const LEAD_KEEPS_MAX = 500;
+/**
+ * The longest pattern of a rule, or command refused, a lead keeps its thread to, in characters: the thread's machine
+ * keeps them on the chat and judges every call by them (rt5's second read).
+ */
+export const LEAD_PATTERN_MAX = 1000;
+
+/**
+ * Why `keeps` is not what a thread's lead on another machine may keep it to (`LEAD_KEEPS`), in words; null where it is:
+ * dotted or nested, each value one its knob takes that narrows alone.
+ * @param {unknown} keeps
+ * @returns {string | null}
+ */
+export function keepsProblem(keeps) {
+  if (!keeps || typeof keeps !== "object" || Array.isArray(keeps)) return "keeps is what its lead keeps the thread to: { loop?, privacy? }";
+  for (const [path, v] of Object.entries(flatten(keeps))) {
+    if (!LEAD_KEEPS.includes(path)) return `keeps holds ${LEAD_KEEPS.join(", ")} alone, what narrows what a chat may do; ${path} is more than that`;
+    const wrong = valueProblems(path, v)[0];
+    if (wrong) return `keeps: ${wrong}`;
+    if ((path === "loop.rules" || path === "privacy.bashDeny") && v.length > LEAD_KEEPS_MAX) return `keeps: "${path}" holds ${LEAD_KEEPS_MAX} at most; this holds ${v.length}`;
+    const long = path === "loop.rules" || path === "privacy.bashDeny" ? v.findIndex((/** @type {any} */ x) => String(path === "loop.rules" ? x.pattern : x).length > LEAD_PATTERN_MAX) : -1;
+    if (long >= 0) return `keeps: "${path}[${long}]" is a pattern of ${LEAD_PATTERN_MAX} characters at most`;
+    const allows = path === "loop.rules" ? v.findIndex((/** @type {any} */ r) => r.verdict === "allow") : -1;
+    if (allows >= 0) return `keeps: "loop.rules[${allows}]" allows: an allow rule widens what a chat may do, and stays on its lead's machine`;
+    const on = path === "loop.tools" ? Object.entries(v).find(([, x]) => x !== false) : null;
+    if (on) return `keeps: "loop.tools" holds the tools switched off alone; ${on[0]} is ${JSON.stringify(on[1])}`;
+    const unknown = path === "loop.tools" ? Object.keys(v).find((t) => !LOOP_TOOL_NAMES.includes(t)) : null;
+    if (unknown) return `keeps: "loop.tools" names a tool of ${LOOP_TOOL_NAMES.join(", ")}; ${unknown} is none`;
+    if (path === "loop.secondLook" && v !== true) return `keeps: "loop.secondLook" is on or not kept: off widens what a chat may do`;
+    if ((path === "privacy.learn" || path === "privacy.index") && v !== false) return `keeps: "${path}" is off or not kept: on widens what memory takes of a chat`;
+  }
+  return null;
+}
+
+/**
+ * What a chat keeps a thread it starts on another machine to (`LEAD_KEEPS`, as `keepsProblem` takes it), from its
+ * effective settings: its rules that refuse, ask or ask with a second look, the commands it never runs, its second look
+ * where on, its tools switched off, and memory's learn and index where off. What would widen it stays here, counted
+ * for the start's answer (`stays`): its allow rules and the folders added to it. `over`: why it cannot be kept, in
+ * words, where it holds more rules or refused commands than LEAD_KEEPS_MAX, or a pattern past LEAD_PATTERN_MAX; null else.
+ * @param {any} effective
+ * @returns {{ keeps: Record<string, any> | null, stays: { allows: number, folders: number }, over: string | null }}
+ */
+export function threadKeepsOf(effective) {
+  const loop = effective?.loop || {};
+  const privacy = effective?.privacy || {};
+  const rules = Array.isArray(loop.rules) ? loop.rules.filter((/** @type {any} */ r) => !ruleProblem(r)) : [];
+  const narrow = rules.filter((/** @type {any} */ r) => r.verdict !== "allow").map((/** @type {any} */ r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict }));
+  const deny = Array.isArray(privacy.bashDeny) ? privacy.bashDeny.filter((/** @type {unknown} */ p) => typeof p === "string" && p.trim()) : [];
+  const off = loop.tools && typeof loop.tools === "object" ? Object.keys(loop.tools).filter((t) => loop.tools[t] === false && LOOP_TOOL_NAMES.includes(t)) : [];
+  const stays = { allows: rules.length - narrow.length, folders: Array.isArray(loop.addedFolders) ? loop.addedFolders.length : 0 };
+  const many = narrow.length > LEAD_KEEPS_MAX ? `${narrow.length} rules` : deny.length > LEAD_KEEPS_MAX ? `${deny.length} commands it never runs` : "";
+  if (many) return { keeps: null, stays, over: `this chat holds ${many}, and a thread on another machine is kept to ${LEAD_KEEPS_MAX} at most` };
+  const long = [...narrow.map((/** @type {any} */ r) => String(r.pattern)), ...deny].find((p) => p.length > LEAD_PATTERN_MAX);
+  if (long) return { keeps: null, stays, over: `this chat holds a pattern of ${long.length} characters, and a thread on another machine is kept to patterns of ${LEAD_PATTERN_MAX} at most` };
+  const keeps = {
+    ...(narrow.length || off.length || loop.secondLook === true ? { loop: { ...(narrow.length ? { rules: narrow } : {}), ...(loop.secondLook === true ? { secondLook: true } : {}), ...(off.length ? { tools: Object.fromEntries(off.map((t) => [t, false])) } : {}) } } : {}),
+    ...(deny.length || privacy.learn === false || privacy.index === false ? { privacy: { ...(deny.length ? { bashDeny: deny } : {}), ...(privacy.learn === false ? { learn: false } : {}), ...(privacy.index === false ? { index: false } : {}) } } : {}),
+  };
+  return { keeps: Object.keys(keeps).length ? keeps : null, stays, over: null };
+}
+
+/**
+ * The flat document `flat` kept to what its lead keeps it to (`LEAD_KEEPS`, checked as `keepsProblem` checks it), over
+ * whatever the layers say: the lead's rules after this machine's, each marked `lead`, a list of their own that the gate
+ * judges apart (agent/rules.js `ruleFor`), so neither list's order softens the other's; its commands refused beside
+ * this machine's; its second look on; its tools off; memory's learn and index off. Nothing it holds widens a value.
+ * @param {Record<string, any>} flat @param {Record<string, any>} keeps  flat, as `flatten` gives it
+ */
+function keptTo(flat, keeps) {
+  const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v : []);
+  const rules = list(keeps["loop.rules"]).filter((r) => !ruleProblem(r) && r.verdict !== "allow");
+  if (rules.length) flat["loop.rules"] = [...list(flat["loop.rules"]), ...rules.map((r) => ({ tool: r.tool, pattern: r.pattern, verdict: r.verdict, lead: true }))];
+  const deny = list(keeps["privacy.bashDeny"]).filter((p) => typeof p === "string" && p.trim());
+  if (deny.length) flat["privacy.bashDeny"] = [...new Set([...list(flat["privacy.bashDeny"]), ...deny])];
+  if (keeps["loop.secondLook"] === true) flat["loop.secondLook"] = true;
+  const tools = keeps["loop.tools"];
+  const off = tools && typeof tools === "object" ? Object.keys(tools).filter((t) => LOOP_TOOL_NAMES.includes(t)) : [];
+  if (off.length) flat["loop.tools"] = { ...(flat["loop.tools"] && typeof flat["loop.tools"] === "object" ? flat["loop.tools"] : {}), ...Object.fromEntries(off.map((t) => [t, false])) };
+  for (const k of ["privacy.learn", "privacy.index"]) if (keeps[k] === false) flat[k] = false;
+}
+
+/**
  * Resolve the layers into the effective document, with provenance per knob and the document's hash. Layers may be
  * nested or dotted. Each is read as a stored layer is (`readLayer`): the project layer gives its repo facts only, and a
  * value its knob refuses is skipped, so the layer below decides. `space`: the Space of your own that shows the
  * project (`spaceLayerOf`), between your defaults and the project's, read for its connectors and plugins only; what it
- * names counts as the project's in `sources`.
- * @param {{ global?: any, space?: any, project?: any, session?: any }} layers @returns {Resolved}
+ * names counts as the project's in `sources`. `keeps`: what a thread's lead on another machine keeps it to, over every
+ * layer (`keptTo`); `sources` still names the layer each value came from.
+ * @param {{ global?: any, space?: any, project?: any, session?: any, keeps?: Record<string, any> | null }} layers @returns {Resolved}
  */
-export function resolveSettings({ global = {}, space = {}, project = {}, session = {} } = {}) {
+export function resolveSettings({ global = {}, space = {}, project = {}, session = {}, keeps = null } = {}) {
   const g = readLayer(global, "global"), p = readLayer(project, "project"), s = readLayer(session, "session");
   const all = readLayer(space, "project");
   /** @type {Record<string, any>} */
@@ -1254,6 +1345,7 @@ export function resolveSettings({ global = {}, space = {}, project = {}, session
   if (sources[SKILLS_ON] !== "default") flat[SKILLS_ON] = mergeSkillsOn([SKILLS_ON_SHIPPED, g[SKILLS_ON], sp[SKILLS_ON], p[SKILLS_ON], s[SKILLS_ON]]);
   // And the language servers, by name: the ones Filament knows and the plugins' are adapters/lsp/servers.js's to add.
   if (sources[LSP_KNOB] !== "default") flat[LSP_KNOB] = mergeLspServers([g[LSP_KNOB], p[LSP_KNOB], s[LSP_KNOB]]);
+  if (keeps) keptTo(flat, keeps);
   return { effective: unflatten(flat), flat, sources, live, hash: settingsHash(flat), layers: { session: unflatten(s), project: unflatten(p), global: unflatten(g) } };
 }
 
@@ -1391,8 +1483,9 @@ export function deriveDeps(resolved, { keepsThinking = false, windowTokens = 0 }
  * as they are now, each time, and the document is built anew for every caller, which may change its copy.
  * Another machine's agents' chat that runs fenced here (`archive.fenced`: their device holds no Full control, read as it
  * stands) takes memory's recall, tools and briefing off over its own layer: their machine keeps their memory, and a
- * briefing built while Full control was on rides no turn of theirs after it goes off.
- * @param {{ chainHead: (id: string) => { id: string, project_id: string | null, model: string | null, native: boolean } | null, projectSettings: (id: string) => any, chainSettings: (id: string) => any, spaceOf?: (projectId: string) => string | null, fenced?: (id: string) => boolean }} archive
+ * briefing built while Full control was on rides no turn of theirs after it goes off. One started as the thread of a
+ * chat on their machine is kept to what that chat keeps it to (`leadKeepsOf`), over every layer.
+ * @param {{ chainHead: (id: string) => { id: string, project_id: string | null, model: string | null, native: boolean } | null, projectSettings: (id: string) => any, chainSettings: (id: string) => any, spaceOf?: (projectId: string) => string | null, fenced?: (id: string) => boolean, metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null }} archive
  * @param {any} cfg @param {string} chainId
  */
 export function resolveChainSettings(archive, cfg, chainId) {
@@ -1400,8 +1493,26 @@ export function resolveChainSettings(archive, cfg, chainId) {
   if (!chain) return null;
   const own = archive.chainSettings(chain.id);
   const session = archive.fenced?.(chain.id) ? { ...own, memory: { ...(own?.memory && typeof own.memory === "object" ? own.memory : {}), enabled: false, tools: false, briefing: false } } : own;
-  const resolved = resolveSettings({ ...chainBeneath(archive, cfg, chain), session });
+  const resolved = resolveSettings({ ...chainBeneath(archive, cfg, chain), session, keeps: leadKeepsOf(archive, chain.id) });
   return derivedFor(resolved, cfg, { model: chain.model });
+}
+
+/**
+ * What the chat on another machine whose agent started this one as its thread keeps it to (`leadKeeps`,
+ * http/admin/sessions.js), flat: kept on another machine's agents' chat alone, so null for any other. A meta that
+ * cannot be read keeps nothing here: that chat is taken for another machine's agents' all the same, and fenced
+ * (`archive.fenced`, server.js `agentDeviceOf`).
+ * @param {{ metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null }} archive @param {string} chainId
+ * @returns {Record<string, any> | null}
+ */
+function leadKeepsOf(archive, chainId) {
+  try {
+    const m = archive.metaOf?.(chainId, ["agentDevice", "leadKeeps"]);
+    const keeps = typeof m?.agentDevice === "string" ? m?.leadKeeps : null;
+    return keeps && typeof keeps === "object" && !Array.isArray(keeps) ? flatten(keeps) : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

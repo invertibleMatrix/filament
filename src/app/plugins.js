@@ -123,7 +123,7 @@ function keptJson(path) {
 function writeJson(path, value) {
   mkdirSync(join(path, ".."), { recursive: true });
   const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value, null, 2));
+  writeFileSync(tmp, JSON.stringify(value, null, 2), { flush: true });
   renameSync(tmp, path);
   listsKept.forget(path);
 }

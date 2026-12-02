@@ -73,7 +73,7 @@ const keep = () => {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(tmp, JSON.stringify({ version: 1, keys: Object.fromEntries(book) }, null, 1), { mode: 0o600 });
+    writeFileSync(tmp, JSON.stringify({ version: 1, keys: Object.fromEntries(book) }, null, 1), { mode: 0o600, flush: true });
     renameSync(tmp, file);
     unsaved = false;
   } catch {

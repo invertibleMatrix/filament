@@ -155,7 +155,7 @@ export async function fetchInstaller(update, dir, { fetchImpl = fetch, signal, o
       },
     });
     try {
-      await pipeline(Readable.fromWeb(/** @type {any} */ (r.body)), through, createWriteStream(part));
+      await pipeline(Readable.fromWeb(/** @type {any} */ (r.body)), through, createWriteStream(part, { flush: true }));
     } catch (e) {
       rmSync(part, { force: true });
       throw e;

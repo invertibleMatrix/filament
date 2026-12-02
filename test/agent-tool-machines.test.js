@@ -3,7 +3,8 @@
 // device in remotes.json), the agent tool — the loop's and a coding agent's — takes machine, list_machines and cwd, and
 // its text says in one sentence where such a sub-agent runs. A Filament with none sends the tool it always sent, byte
 // for byte: the cache stays whole for everyone else (prompt version 96). c-tools does the same for bash_background and
-// a coding agent's background_command: machine and cwd, and one sentence (the same version).
+// a coding agent's background_command: machine and cwd, and one sentence (the same version); rt2a for the thread tool:
+// machine, and one sentence (version 134).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -16,6 +17,7 @@ import { PROMPT_VERSION, TOOL_TEXT } from "../src/app/agent/prompt.js";
 import { AGENT_TOOL, COMMAND_MACHINE_FIELDS, coderAgentToolFor, keepsAgentsMachine, launchKey, loopToolArgs } from "../src/app/agent/tools.js";
 import { BACKGROUND_COMMAND_TOOL, createBackgroundCommands } from "../src/app/agent/commands.js";
 import { HAND_TOOLS } from "../src/adapters/tools/hands.js";
+import { THREAD_TOOL_THERE } from "../src/app/agent/thread-tool.js";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
 import { asV116Tools, asV119Tools, asV122Tools } from "./helpers/team.js";
 
@@ -57,7 +59,7 @@ const storeOf = (rows) => {
 };
 
 test("the version is 107", () => {
-  assert.equal(PROMPT_VERSION, 133);
+  assert.equal(PROMPT_VERSION, 140);
 });
 
 // (fails before: no — it guards that a Filament with no agents' machine sends the agent tool it always sent, byte for
@@ -70,8 +72,16 @@ describe("no machine kept for its agents: the tool as it was", () => {
     }
     assert.equal(sha(asV116Tools(AGENT_TOOL)), LOOP_AGENT_TOOL_SHA);
     assert.deepEqual(Object.keys(AGENT_TOOL.input_schema.properties), OWN_KEYS);
-    // With the agent tool off, bash_background still takes machine (c-tools, below); with both off, nothing moves.
-    assert.equal(sha(loopToolArgs({ machines: true, disabled: ["agent", "bash_background"] })), sha(loopToolArgs({ disabled: ["agent", "bash_background"] })), "with the agent tool and bash_background off, nothing moves");
+    // With the agent tool off, bash_background still takes machine (c-tools, below), and so does thread (rt2a, the
+    // remote threads plan): with the three off, nothing moves; with the agent tool and bash_background off, thread alone.
+    const off = ["agent", "bash_background", "thread"];
+    assert.equal(sha(loopToolArgs({ machines: true, disabled: off })), sha(loopToolArgs({ disabled: off })), "with the agent tool, bash_background and thread off, nothing moves");
+    const threadOn = loopToolArgs({ machines: true, disabled: ["agent", "bash_background"] });
+    assert.deepEqual(
+      threadOn.map((t) => (t.name === "thread" ? t : sha(t))),
+      loopToolArgs({ disabled: ["agent", "bash_background"] }).map((t) => (t.name === "thread" ? THREAD_TOOL_THERE : sha(t))),
+      "with the agent tool and bash_background off, thread alone takes machine",
+    );
     const coder = coderAgentToolFor({ asks: [], machines: false });
     assert.equal(coder, coderAgentToolFor({ asks: [] }));
     assert.equal(sha(asV119Tools(coder)), CODER_AGENT_TOOL_SHA);
@@ -167,6 +177,27 @@ describe("a machine kept for its agents: machine, list_machines and cwd", () => 
     const before = store.reads;
     tools.list(/** @type {any} */ ({ ...ctx, launch: false }));
     assert.equal(store.reads, before);
+  });
+
+  // (fails before: yes — a coding agent's thread took machine only beside the agent tool, where the loop's takes it
+  // wherever its chat has the thread tool)
+  test("a coding agent's thread takes machine wherever its chat has the thread tool and one is kept, the agent tool or none, the store read once a list", () => {
+    /** @type {any[]} */
+    let rows = [remote("Mac", "full"), remote("Mac", "agent")];
+    const store = { reads: 0, list: () => (store.reads++, rows.map(({ token: _t, ...m }) => m)) };
+    const thread = /** @type {any} */ ({ starts: () => true, on: () => true });
+    const tools = createAgentTools({ memory: null, memoryToolsOn: () => false, graphs: () => null, turns: createAgentTurns(), subagents: () => /** @type {any} */ ({ offer: () => ({ asks: [] }) }), membersOf: () => null, machines: /** @type {any} */ (store), thread });
+    const ctx = /** @type {any} */ ({ cwd: tmpdir(), upstream: "claude-code", chain: "c1", turn: null, graph: false, launch: true, thread: true });
+    const threadOf = (/** @type {any} */ c) => /** @type {any} */ (tools.list(c).find((t) => t.name === "thread"));
+    for (const c of [ctx, { ...ctx, launch: false }]) {
+      const before = store.reads;
+      const t = threadOf(c);
+      assert.equal(store.reads, before + 1, "read once for the list");
+      assert.equal(t.description, THREAD_TOOL_THERE.description);
+      assert.deepEqual(t.inputSchema, THREAD_TOOL_THERE.input_schema);
+    }
+    rows = [remote("Mac", "full")];
+    assert.ok(!("machine" in threadOf(ctx).inputSchema.properties), "the person's device alone: no machine");
   });
 
   // (fails before: yes — a chat whose meta could not be read was read as the person's: machine was offered on it)

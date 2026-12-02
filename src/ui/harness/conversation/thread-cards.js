@@ -6,7 +6,7 @@
 // while the chat waits on threads at work. Their words are lib/thread-letters.js's.
 import { h } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { chatLinkEl } from "../lib/chat-open.js";
+import { chatLinkEl, chatThereEl } from "../lib/chat-open.js";
 import { whenShown } from "../lib/when-shown.js";
 import { makerNamed, makerTile } from "../lib/makers.js";
 import { LETTER_LINES, letterHead, letterNote, runnerWords, startedHead, startedRowWords, threadsWaitWords } from "../lib/thread-letters.js";
@@ -17,7 +17,7 @@ import { state } from "../state.js";
  * A letter's card: from or to whom, when, its text as plain text — six lines of a long one, its Show all opening the
  * rest, shown only where they hold less than it has (measured once it is laid out, near the screen) — and what of it is
  * not kept or could not be read (lib/thread-letters.js `letterNote`). One the chat shown received is marked as a
- * thread's indigo; one it wrote, neutral. The other chat's name opens it.
+ * thread's indigo; one it wrote, neutral. The other chat's name opens it: a lead on another machine, there.
  * @param {import("../lib/thread-letters.js").LetterRow} l
  */
 export function letterCard(l) {
@@ -36,7 +36,8 @@ export function letterCard(l) {
     h("div", { class: "lt-head", title: head.subject ? `Subject: ${head.subject}` : null },
       h("span", { class: "lt-ic", html: ICONS.mail }),
       h("span", { class: "lt-way" }, head.way),
-      chatLinkEl(head.name, l.with.id, { class: "ref-chip is-chat lt-name" }),
+      head.machine ? chatThereEl(head.name, l.with.id, head.machine, "lt-name") : chatLinkEl(head.name, l.with.id, { class: "ref-chip is-chat lt-name" }),
+      head.machine ? h("span", { class: "lt-way lt-on" }, `on ${head.machine.name}`) : null,
       agoEl(l.at, "lt-time")),
     ...(shown ? [text, more] : []),
     note ? h("div", { class: "lt-note" }, note) : null);

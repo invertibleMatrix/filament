@@ -26,6 +26,9 @@
 //   many `-v` means verbose. None whose launcher acts on a file in the folder (rustup's cargo installs the toolchain a
 //   rust-toolchain.toml names, corepack's yarn the version package.json names). It must be found on the PATH, a file
 //   Filament can read: a Windows app alias, which may open the Store, is none.
+// - What the machine is (x93): uname, sw_vers, arch, hostname, date, nproc, whoami and id, each with only the flags known
+//   to print and no operand — `hostname <name>` sets the machine's name, `date <time>` the clock, and macOS's
+//   `arch -arm64 <program>` runs a program —, date with one +FORMAT besides.
 // - git's reading forms (§8 item 4): status, log, diff, show, rev-parse and branch --list, each with the options known
 //   to only read — never `--output`, `--no-index`, `--ext-diff`, nor `-c` or `--git-dir` before the form — and
 //   every operand read as a path inside. git runs the commands its config names (core.fsmonitor, a filter, a diff
@@ -674,6 +677,57 @@ const VERSIONS = Object.freeze({
 const versionQuery = (prog, args, flags) =>
   args.length === 1 && flags.includes(args[0].text) ? YES : no(`of ${prog}, only ${flags.map((f) => `\`${prog} ${f}\``).join(" and ")} ${flags.length === 1 ? "is" : "are"} known to only read`);
 
+/**
+ * The programs that only say what a machine is (x93: a read-only sub-agent on a Mac was refused `uname -sm` and
+ * `sw_vers -productVersion`), each with only the words known to print: its single-letter flags, joined or apart
+ * (`letters`: `uname -sm`), its long ones and their forms with a value (`forms`), and date one +FORMAT besides
+ * (`format`). Any other word asks: a word that is no flag says what it would do (`operand`) — a name sets the machine's,
+ * a time the clock, a program after arch runs it —, and a flag left out may set something too (hostname's -F and -b,
+ * date's -s, BSD date's -d), or reads a file (date's -f and -r).
+ * @type {Readonly<Record<string, { letters?: string, long?: readonly string[], forms?: RegExp, format?: boolean, operand: string }>>}
+ */
+const MACHINE_FACTS = Object.freeze({
+  uname: { letters: "asnrvmpio", long: ["--all", "--kernel-name", "--nodename", "--kernel-release", "--kernel-version", "--machine", "--processor", "--hardware-platform", "--operating-system"], operand: "uname takes its flags alone" },
+  // Its keys, one dash or two (macOS 11 and later read both).
+  sw_vers: { long: ["productName", "productVersion", "productVersionExtra", "buildVersion"].flatMap((k) => [`-${k}`, `--${k}`]), operand: "sw_vers takes its keys alone: -productName, -productVersion, -productVersionExtra, -buildVersion" },
+  arch: { operand: "arch with anything after it runs a program (macOS's `arch -arm64 <program>`): only `arch` alone only reads" },
+  hostname: { letters: "AadfIis", long: ["--alias", "--all-fqdns", "--domain", "--fqdn", "--long", "--ip-address", "--all-ip-addresses", "--short"], operand: "a name sets the machine's: only `hostname` alone, or with its flags that print, only reads" },
+  date: {
+    letters: "uR",
+    long: ["--utc", "--universal", "--rfc-2822", "--rfc-email"],
+    forms: /^-I(date|hours|minutes|seconds|ns)?$|^--iso-8601(=(date|hours|minutes|seconds|ns))?$|^--rfc-3339=(date|seconds|ns)$/,
+    format: true,
+    operand: "a time sets the clock: only `date` alone, with a +FORMAT or its flags that print, only reads",
+  },
+  nproc: { long: ["--all"], forms: /^--ignore=\d+$/, operand: "nproc takes its flags alone" },
+  whoami: { operand: "whoami takes nothing here" },
+  id: { letters: "Ggnruza", long: ["--group", "--groups", "--name", "--real", "--user", "--zero"], operand: "id takes its flags alone here, saying who it runs as" },
+});
+
+/**
+ * A program that only says what the machine is, as its `MACHINE_FACTS` entry reads it.
+ * @param {string} prog @param {(typeof MACHINE_FACTS)[string]} spec @returns {(args: Word[]) => Verdict}
+ */
+const machineFact = (prog, spec) => {
+  const letters = spec.letters ? new RegExp(`^-[${spec.letters}]+$`) : null;
+  const flags = !!(letters || spec.long?.length || spec.forms);
+  return (args) => {
+    let formats = 0;
+    for (const w of args) {
+      const t = w.text;
+      if (!flags) return no(`${prog} ${t}: ${spec.operand}`);
+      if (w.globs.length) return no(`${prog} ${t}: an unquoted glob — quote it`);
+      if (letters?.test(t) || spec.long?.includes(t) || spec.forms?.test(t)) continue;
+      if (spec.format && t.startsWith("+")) {
+        if (formats++) return no(`${prog} ${t}: ${prog} takes one +FORMAT`);
+        continue;
+      }
+      return no(t.startsWith("-") ? `${prog} ${t} is not one of its flags known to only print` : `${prog} ${t}: ${spec.operand}`);
+    }
+    return YES;
+  };
+};
+
 /** git's diff options that only shape what it prints: never --output, --ext-diff, -O (an order file) or --no-index. */
 const GIT_DIFF_LONG = ["patch", "no-patch", "raw", "patch-with-raw", "patch-with-stat", "stat", "numstat", "shortstat", "dirstat", "compact-summary", "summary", "name-only", "name-status", "full-index", "binary", "abbrev", "minimal", "patience", "histogram", "find-renames", "find-copies", "find-copies-harder", "no-renames", "ignore-space-at-eol", "ignore-space-change", "ignore-all-space", "ignore-blank-lines", "ignore-cr-at-eol", "function-context", "text", "no-prefix", "color", "no-color", "color-moved", "word-diff", "check", "exit-code", "quiet", "relative", "no-relative", "no-ext-diff", "no-textconv", "irreversible-delete", "indent-heuristic", "no-indent-heuristic", "cc", "combined-all-paths"];
 const GIT_DIFF_VALUES = ["unified", "stat", "dirstat", "abbrev", "diff-algorithm", "diff-filter", "word-diff", "word-diff-regex", "color", "color-moved", "find-renames", "find-copies", "relative", "src-prefix", "dst-prefix", "inter-hunk-context", "stat-width", "stat-name-width", "stat-count"];
@@ -792,7 +846,7 @@ const FIND_VALUE = set("-name", "-iname", "-path", "-ipath", "-wholename", "-iwh
  * one word of any text (a provider's id, a model's name), never a flag.
  * @type {Record<string, readonly (readonly string[])[]>}
  */
-const FILAMENT_READS = Object.freeze({ status: [[]], models: [[]], chats: [[]], agents: [[], ["list"]], keys: [[], ["list"], ["show", "*"]], routes: [[], ["list"], ["show", "*"]], memory: [[], ["show"]] });
+const FILAMENT_READS = Object.freeze({ status: [[]], models: [[]], chats: [[]], threads: [["*"], ["list", "*"]], desk: [[], ["list"]], agents: [[], ["list"], ["limits"]], keys: [[], ["list"], ["show", "*"]], routes: [[], ["list"], ["show", "*"]], memory: [[], ["show"]] });
 const FILAMENT_FLAGS = set("--json", "--help", "-h");
 
 /**
@@ -850,7 +904,7 @@ function filamentCli(args) {
   if (bad) return no(`filament ${bad}: of its flags, only --json and --help are read here`);
   const reads =
     form === "help" ? rest.length <= 1 : form === "settings" ? rest.length === 2 && rest[0] === "get" : Object.hasOwn(FILAMENT_READS, form) && FILAMENT_READS[/** @type {keyof typeof FILAMENT_READS} */ (form)].some((c) => c.length === rest.length && c.every((x, i) => x === "*" || x === rest[i]));
-  return reads ? YES : no(`filament ${[form, ...rest].join(" ")} is not one of its forms that only read: status, models, chats, agents, keys, keys show <id>, routes, routes show <model>, memory, settings get <path>, help`);
+  return reads ? YES : no(`filament ${[form, ...rest].join(" ")} is not one of its forms that only read: status, models, chats, threads <chat>, desk, agents, agents limits, keys, keys show <id>, routes, routes show <model>, memory, settings get <path>, help`);
 }
 
 /** @type {Record<string, (args: Word[], at: Place) => Verdict>} */
@@ -926,6 +980,7 @@ const PROGRAMS = {
   },
   pwd: (args) => (args.every((w) => w.text === "-L" || w.text === "-P") ? YES : no("pwd takes -L or -P only")),
   ...Object.fromEntries(Object.entries(VERSIONS).map(([prog, flags]) => [prog, (/** @type {Word[]} */ args) => versionQuery(prog, args, flags)])),
+  ...Object.fromEntries(Object.entries(MACHINE_FACTS).map(([prog, spec]) => [prog, machineFact(prog, spec)])),
   git(args, at) {
     if (args.length === 1 && args[0].text === "--version") return YES;
     let i = 0;

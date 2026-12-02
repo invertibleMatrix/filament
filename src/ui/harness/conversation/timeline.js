@@ -978,9 +978,10 @@ function pausePointer(turn, words, onGo) {
  *   onHeld?: (c: { patch: Record<string, any> }) => void,
  *   start?: import("./empty.js").StartHooks, spaceOf?: (cwd: string) => { name: string, own: boolean } | null,
  *   otherMachines?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>,
- *   machineNames?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>, openOn?: (machine: string, cwd: string) => void,
- *   runOn?: import("./empty.js").RunOnHooks, alsoOn?: (cwd: string) => string[], briefFoot?: () => HTMLElement | null }} cb
- *   `otherMachines`, `machineNames`, `openOn`: the new chat's menu's other machines, and a new chat on one (empty.js);
+ *   machineNames?: () => Promise<{ machines: import("./empty.js").OtherMachine[] } | null>, openOn?: (machine: { id: string, name: string }, cwd: string) => void,
+ *   openFolderOn?: (machine: { id: string, name: string }) => void, runOn?: import("./empty.js").RunOnHooks, alsoOn?: (cwd: string) => string[], briefFoot?: () => HTMLElement | null }} cb
+ *   `otherMachines`, `machineNames`, `openOn`, `openFolderOn`: the new chat's menu's other machines, a new chat on one in
+ *   a project of its, and in a folder picked there (empty.js);
  *   `runOn`, `alsoOn`: where the new chat runs, and the machines a project is on too (empty.js); `briefFoot`: a thread's
  *   facts under its brief (turn.js `briefRow`)
  */
@@ -1000,6 +1001,7 @@ export function createTimeline(host, cb) {
     ...(cb.otherMachines ? { otherMachines: cb.otherMachines } : {}),
     ...(cb.machineNames ? { machineNames: cb.machineNames } : {}),
     ...(cb.openOn ? { openOn: cb.openOn } : {}),
+    ...(cb.openFolderOn ? { openFolderOn: cb.openFolderOn } : {}),
     ...(cb.runOn ? { runOn: cb.runOn } : {}),
     ...(cb.alsoOn ? { alsoOn: cb.alsoOn } : {}),
   });
@@ -2681,6 +2683,11 @@ export function createTimeline(host, cb) {
     /** A Run on send ended (app.js `runOnFirst`): the chip says where the draft runs now. */
     refreshRunOn() {
       empty.paintChip();
+    },
+
+    /** The Start's Open folder, asked by the page's address (`#/new-folder`). */
+    openFolder() {
+      empty.openFolder();
     },
 
     /** A repository's places read again and moved (`git-moved`): Works in's, where they are its folder's. @param {any} msg */

@@ -34,7 +34,7 @@ export function createAppRuns({ dir, kept, log = () => {}, now = () => Date.now(
     mkdirSync(home, { recursive: true });
     const file = join(home, `${kept.run.id}.json`);
     const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(kept));
+    writeFileSync(tmp, JSON.stringify(kept), { flush: true });
     renameSync(tmp, file);
     return home;
   };

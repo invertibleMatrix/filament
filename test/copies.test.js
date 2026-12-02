@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse, sep } from "node:path";
 import { createDevices } from "../src/services/devices.js";
-import { COPIES, GRACE_MS, copiesRootOf, createCopies, folderKeyOf, folderName } from "../src/services/copies.js";
+import { COPIES, GRACE_MS, IDLE_MS, copiesRootOf, createCopies, folderKeyOf, folderName } from "../src/services/copies.js";
 import { agentFolderRefusal, copiesRefusal } from "../src/http/admin/remote.js";
 import { addedFoldersOf, folderVerdict, newFolderRefusal } from "../src/app/agent/turn.js";
 
@@ -301,6 +301,59 @@ test("a machine's room: past its copies, the oldest idle one goes and its chats 
   await copies.settled();
   assert.deepEqual(copies.list().map((x) => x.project), ["e"]);
   assert.deepEqual(heard.slice(1).map((h) => h.folders), [[c2.copy.folder, b.copy.folder]]);
+});
+
+// (fails before: yes — a copy let go takes its chats with it, and a thread's went as any: taken by a newer launch past its
+// while, let go for room, and gone a week after its last turn, its thread deleted with it)
+test("a thread of a chat on another machine holds its copy while it stands: no newer launch takes it, neither room nor a week idle lets it go, and it counts in its machine's room; archived, it is a copy as any other, and Clear takes it", async (t) => {
+  const data = folder(t, "data");
+  const root = join(folder(t, "root"), COPIES);
+  const { devices, machineOf } = paired(data);
+  const pc = machineOf("DESKTOP-1", "77777777-7777-4777-8777-777777777777");
+  let at = 1_000;
+  const copies = createCopies({ dataDir: data, root, devices, now: () => at, maxCopies: 2 });
+  /** The threads that stand, by their chats, as server.js reads them: not archived, their device not revoked. */
+  const standing = new Set(["thread-a"]);
+  copies.setThreadStands((chat) => standing.has(chat));
+  /** @type {any[]} */
+  const heard = [];
+  copies.onCleared((c) => heard.push(c));
+  const thread = copies.take(pc.agents, "widgets");
+  assert.ok(thread.ok);
+  assert.equal(copies.bind(thread.copy.id, "thread-a"), true);
+  assert.equal(copies.lease(thread.copy.id, "thread-a"), "");
+  assert.ok(copies.grace(thread.copy.id));
+  // Past its while, a newer launch of its project gets a copy of its own.
+  at += GRACE_MS + 1;
+  const other = copies.take(pc.agents, "widgets");
+  assert.ok(other.ok && !other.reused, "its thread stands: not taken");
+  assert.equal(copies.idle(pc.agents, "widgets"), null);
+  copies.release(other.copy.id);
+  // Room: at the machine's most, the idle copy goes, never the thread's, which counts all the same.
+  at += 10;
+  const gadgets = copies.take(pc.agents, "gadgets");
+  assert.ok(gadgets.ok);
+  await copies.settled();
+  assert.deepEqual(copies.list().map((c) => c.id).sort(), [thread.copy.id, gadgets.copy.id].sort());
+  assert.deepEqual(heard.map((h) => [h.folders, h.why]), [[[other.copy.folder], "room"]]);
+  assert.deepEqual(copies.take(pc.agents, "more"), { ok: false, why: "DESKTOP-1's agents have 2 copies in use on this machine, the most it keeps for them, 1 of them held for threads of its chats until those are archived: no more is made until one is let go" });
+  // A week idle: the other goes, the thread's stays.
+  copies.release(gadgets.copy.id);
+  at += IDLE_MS + 1;
+  assert.equal(await copies.sweep(), 1);
+  assert.deepEqual(copies.list().map((c) => c.id), [thread.copy.id]);
+  // Archived: a copy as any other, swept idle.
+  standing.delete("thread-a");
+  assert.equal(copies.idle(pc.agents, "widgets")?.id, thread.copy.id, "a newer launch would take it");
+  assert.equal(await copies.sweep(), 1);
+  assert.deepEqual(copies.list(), []);
+  assert.deepEqual(heard.at(-1).folders, [thread.copy.folder]);
+  // Clear takes one held for a thread that stands.
+  const held = copies.take(pc.agents, "widgets");
+  assert.ok(held.ok && copies.bind(held.copy.id, "thread-b"));
+  standing.add("thread-b");
+  assert.deepEqual(await copies.clear(pc.agents), { cleared: 1, bytes: 0, failed: [] });
+  assert.equal(existsSync(held.copy.folder), false);
 });
 
 // (fails before: yes — nothing let another machine's copies go)

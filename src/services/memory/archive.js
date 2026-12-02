@@ -1654,12 +1654,16 @@ export class Archive {
       // The session's choices travel in the settings layer (`settingsJson` above), not the meta. The turns kept apart
       // stay apart in the copies (their meta travels), and so does a name such a turn gave — the source's, or its first
       // message, which name the fork where no title is given (`namedApart`). A fork of another machine's agents' chat is
-      // theirs too (`agentDevice`, the remote-agents plan's f-fence2): its folders are none of the person's (`chatFolders`).
+      // theirs too (`agentDevice`, the remote-agents plan's f-fence2): its folders are none of the person's (`chatFolders`),
+      // and what its lead on their machine keeps it to holds on the fork (session-settings.js `keptTo`), which is never
+      // that lead's thread itself.
       const firstApart = !title && !src.title && apartTurn({ meta: parseJson(turns[0]?.meta_json, null) });
+      const theirs = typeof srcMeta.agentDevice === "string";
       const meta = {
         muted: srcMeta.muted,
-        agentDevice: typeof srcMeta.agentDevice === "string" ? srcMeta.agentDevice : undefined,
-        agentFrom: typeof srcMeta.agentDevice === "string" && typeof srcMeta.agentFrom === "string" ? srcMeta.agentFrom : undefined,
+        agentDevice: theirs ? srcMeta.agentDevice : undefined,
+        agentFrom: theirs && typeof srcMeta.agentFrom === "string" ? srcMeta.agentFrom : undefined,
+        leadKeeps: theirs && srcMeta.leadKeeps && typeof srcMeta.leadKeeps === "object" ? srcMeta.leadKeeps : undefined,
         noIndex: srcMeta.noIndex,
         noLearn: srcMeta.noLearn,
         namedApart: srcMeta.namedApart || firstApart || undefined,
@@ -2919,6 +2923,28 @@ export class Archive {
       .all()
       .map((r) => ({ id: String(r.id), start: JSON.parse(String(r.start)) }))
       .filter((r) => r.start && typeof r.start === "object");
+  }
+  /**
+   * The threads of chats on other machines that owe them their first reply (`agentLead.owes`, app/threads.js), by id:
+   * what Filament sends as it starts again where their turn has ended. @returns {string[]}
+   */
+  leadsOwed() {
+    return this.#q("SELECT id FROM chains WHERE (CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.agentLead.owes') END) = 1")
+      .all()
+      .map((r) => String(r.id));
+  }
+  /**
+   * The stand-ins here of threads on other machines (`remoteThread`, app/remote-threads.js), each with what it keeps of
+   * its thread and whether it is archived: what Filament follows again as it starts.
+   * @returns {{ id: string, thread: any, archived: boolean }[]}
+   */
+  remoteThreads() {
+    return this.#q(
+      "SELECT id, thread, archived FROM (SELECT id, CASE WHEN json_valid(meta_json) THEN meta_json -> '$.remoteThread' END AS thread, CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.archived') END AS archived FROM chains) WHERE thread IS NOT NULL",
+    )
+      .all()
+      .map((r) => ({ id: String(r.id), thread: JSON.parse(String(r.thread)), archived: !!r.archived }))
+      .filter((r) => r.thread && typeof r.thread === "object");
   }
   // The chains Filament may owe a wake as it starts again (sessions/owed-wakes.js, the nudge map of 11-10): what waited
   // for their agent and their timers (`owedWakes`), a driving goal's round (`goalOwed`) or one its threads held

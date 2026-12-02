@@ -18,8 +18,8 @@
 // What git's remove without --force refuses — uncommitted or untracked files, a lock, submodules — is refused here first
 // (places.js `heldBack`); nothing is forced. Each chat's folder is worked on one step at a time (`inTurn`): an archive
 // and a bring-back that follow each other close run in their order. The steps of chats whose folders are worktrees of
-// one repository run side by side, and git's writes and reads of its worktrees' records one at a time, in the
-// repository's turn that places.js takes (repo-turn.js).
+// one repository run side by side, and git's writes of its worktrees' records one at a time, in the line of those
+// records that places.js joins (worktree-records.js).
 import { existsSync } from "node:fs";
 import { normalizeCwd } from "../core/project-id.js";
 import { placeInfo } from "../adapters/git/inspect.js";

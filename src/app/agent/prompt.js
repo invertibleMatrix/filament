@@ -708,6 +708,45 @@
 // blanks that end each line they write, a replacement's last line too) a Claude Code session that keeps them, outside
 // native mode, reads how to keep a replacement's blanks in a block of its own (agent-context.js `editsBlock`); the
 // loop's own prompt is unchanged, its edit writing blanks as sent.
+//
+// Version 134 (the remote threads plan, rt2a: the owner's "create a test thread on my mac"): where this Filament keeps
+// a machine for its agents, the thread tool takes machine, its folder there, and one sentence on a thread there
+// (agent/thread-tool.js `THREAD_TOOL_THERE`), in the loop and in a coding agent's list alike. No byte moves where none
+// is kept, nor in the system prompt.
+//
+// Version 135 (the owner's of 12-02: every coding agent works with what is new): the thread tool's sentence on a thread
+// there is shorter, so its description, 1,994 characters, reaches Grok Build whole (it keeps 2,033, tool-limits-probed.js);
+// a coding agent's thread takes machine wherever its chat has the thread tool and this Filament keeps a machine, as the
+// loop's does, whether or not it is given the agent tool. No byte moves where none is kept, nor in the system prompt.
+//
+// Version 136 (the owner's of 12-02: "the thread tool should by default create a thread from same model and provider and
+// same effort level unless asked"): the thread tool says that each of model, provider and effort left out is this
+// chat's, and its provider and effort fields say so; a thread started with none named runs at its lead's effort, and a
+// model named alone at its lead's provider first (app/threads.js). The system prompt is unchanged.
+//
+// Version 137 (x101, the second read of `filament threads start`: a thread started from the command line counted on its
+// lead, but its lead's agent never heard of it): that chat's agent is told once, as Filament's notice, at its next step
+// or with its next turn (agent/thread-tool.js `startedForLead`): the thread, its id, where it runs, how to write it and
+// what comes back, in the loop and a coding agent's prompt alike. The tool's own answer says the same as it did, its
+// last sentences now shared. No byte moves where no thread is started so, nor in the system prompt.
+//
+// Version 138 (the remote threads plan, rt2d: a thread on another machine's work comes back as its branch): the start's
+// answer for a thread in a copy there says the branch here its work comes back onto as each of its turns there ends, or
+// that what it changes stays there; its lead's letters from Filament say a bring back refused for good, and files left
+// with conflict markers on the branch or kept off it. No byte moves for a thread here, nor in the system prompt or any
+// tool's description.
+//
+// Version 139 (the remote threads plan, rt2e: archive, delete and detach reach the thread's machine): the envelope's
+// answer to a lead's letter to its thread on another machine says it is held while the thread is archived here, until
+// it is brought back, or while Filament follows it not yet, where it said the letter went now; a letter to one detached
+// here is refused as out of reach, its why "it was detached from its lead here". No byte moves for a letter to a thread
+// that is followed, nor in the system prompt or any tool's description.
+//
+// Version 140 (x96: a team lead's tasks tool, 3,738 characters with the four that ship, past the 2,033 Grok Build keeps
+// of a tool's description, so a lead there read it cut): its text says what the graph is and how its workers' work goes
+// in, and says each action at action (`TOOL_TEXT.leadActions`), as a coding agent's tasks tool does; writes says it is a
+// forecast, and by what a command task's end says. Each field still says what the text said of it. No byte moves for the
+// agent's own tasks tool, a coding agent's, or the system prompt.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -717,7 +756,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 133;
+export const PROMPT_VERSION = 140;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";
@@ -845,9 +884,16 @@ const leadGraphText = (w) =>
     "- Filament refuses in words a need that is no task and needs that go round in a loop: fix the graph and go on. Plan by what each task needs, not by who owns a file: tasks that write the same file may still run at once. A turn may end with tasks open — the graph waits for the next turn, and tasks show reads it back. Close the graph with its outcome when the work is done.",
   ].join("\n");
 
-/** A lead's tasks tool (`TOOL_TEXT.leadTasks`), the same way. @param {Readonly<import("./roster-words.js").RosterWords>} w */
+/**
+ * A lead's tasks tool (`TOOL_TEXT.leadTasks`), the same way: what the graph is and how its workers' work goes in; each
+ * action is said at action (`TOOL_TEXT.leadActions`) and each field at its own, as a coding agent's are (version 140:
+ * the text whole was past the 2,033 characters Grok Build keeps of a tool's description).
+ * @param {Readonly<import("./roster-words.js").RosterWords>} w
+ */
 const leadTasksText = (w) =>
-  `Plan your team's work as a graph of tasks: the task graph. A task has your own id (t1, parser-fix), a name, needs (the ids of the tasks it builds on: it starts once they are done), ${w.tasksBy} goal (what must be true when it is done), steps (what to do, in order), acceptance (the check that shows it done) and check (one to five commands that prove it done, which Filament runs itself in a copy of the folder, its worker's worktree, once it reports, before its change goes in, so done means they passed; only for a worker that changes files). ${w.tasksWho} Or command, which no worker does: Filament runs the task itself, for mechanical work such as a mutation pass, test shards, a typecheck or builds. ${COMMAND_TASK} Filament starts each task's worker once its needs are done and a slot is free, briefs it from these fields ${w.tasksBrief}, and its report ends it; a change is ready when its worker reports done with its check passed and any review finds it does what the task asks, and it waits in the worker's worktree (the tasks that need it waiting too) until you apply it with the worker tool. Actions: add: tasks, with goal when it starts a graph. change: tasks, each an id and the fields that change, or goal; a task with its worker or in review changes once that ends. start: ids of failed tasks to send back, or of done ones to reopen for another round, with note for the worker, which goes on where it stopped (fresh: true for a new one). merge: id and reason, a failed task's change into the folder as it stands. drop: ids and reason, a task that needed one losing that need. close: reason, the outcome; whatever is still open is dropped. show: the whole graph, or one task by id. done: id and summary, ${DONE_EVIDENCE}, only for a task the agent planned for itself before you led, or a failed command task, taken as done when what did not pass is what it was run to find. ${KEEP_READ} Refused in words: a need that is no task and needs that go round in a loop. writes is a forecast: tasks that could run at once may share a file, and the one that lands second merges three-way at its apply. The developer sees the graph live.`;
+  `Plan your team's work as a graph of tasks: the task graph. A task has your own id, a name, needs (it starts once they are done), ${w.tasksBy} goal, steps, acceptance and check (commands Filament runs itself in its worker's worktree once it reports, before its change goes in, so done means they passed). ${w.tasksWho} Or command, which no worker does: Filament runs the task itself, for mechanical work (by, run and items). Filament starts each task's worker once its needs are done and a slot is free, briefs it from these fields ${w.tasksBrief}, and its report ends it; a change is ready when its worker reports done with its check passed and any review finds it does what the task asks, and it waits in the worker's worktree (the tasks that need it waiting too) until you apply it with the worker tool. One call does one action, said at action; each field says which actions read it. Refused in words: a need that is no task and needs that go round in a loop. The developer sees the graph live.`;
+/** A lead's tasks actions, said at its action field (`leadTasksText`). */
+const LEAD_ACTIONS = `add: tasks, with goal when it starts a graph. change: tasks, each an id and the fields that change, or goal; a task with its worker or in review changes once that ends. start: ids of failed tasks to send back, or of done ones to reopen for another round, with note for the worker, which goes on where it stopped (fresh: true for a new one). merge: id and reason, a failed task's change into the folder as it stands. drop: ids and reason, a task that needed one losing that need. close: reason, the outcome; whatever is still open is dropped. show: the whole graph, or one task by id. done: id and summary, ${DONE_EVIDENCE}, only for a task the agent planned for itself before you led, or a failed command task, taken as done when what did not pass is what it was run to find. ${KEEP_READ}`;
 
 /** A lead's agent tool (`TOOL_TEXT.teamAgent`), the same way. @param {Readonly<import("./roster-words.js").RosterWords>} w */
 const teamAgentText = (w) =>
@@ -1373,6 +1419,7 @@ export const TOOL_TEXT = Object.freeze({
   coderTasks:
     "Filament's task graph for this session, drawn live for the person: the plan for work that branches (a step with steps of its own) or is otherwise complex, kept across turns and compactions with the notes and files you keep behind it. A task has your own id, a name, the tasks it needs (it starts once they are done), and optionally the files it writes, acceptance (what shows it done) and check (commands Filament runs itself in a copy of the folder once you mark the task done, so done means they passed). Steps of yours group sub-tasks (under). Every task is yours. One call does one action, said at action; each field says which actions read it. Steps you take yourself one after another go on checklist instead.",
   leadTasks: leadTasksText(SHIPPED_ROSTER_WORDS),
+  leadActions: LEAD_ACTIONS,
   report:
     "End the task of a task graph you were briefed on with this report, once, then end your turn: Filament passes the report on, never your final message, and adds the files you changed and the commands you ran from its own record. Your own planned tasks are done with tasks, never with this.",
   delegateRead:
@@ -1442,7 +1489,7 @@ export const TOOL_TEXT = Object.freeze({
   coderAsk:
     "The saved agents the person named for this session, each asked by its tag here with prompt as your question or the whole task. Each runs as its card says: it sees of this session only what its card says (by default nothing; context does not apply), may do what its level says (after its line), and answers short, its verdict or its result first. Give it what it needs and leave your own leaning out where you want its view; what it changed waits in its own copy for apply_changes. They are:",
   // After the agent tool's own text, the loop's and a coding agent's alike, where this Filament keeps a machine for its
-  // agents (the remote-agents plan's s-tools): its fields machine, cwd and list_machines (tools.js MACHINE_FIELDS), and
+  // agents (the remote-agents plan's s-tools): its fields machine, cwd and list_machines (tools.js AGENT_MACHINE_FIELDS), and
   // which machine to choose (p-caps) — list_machines says what each has. A coding agent's copy stays under 2,048
   // characters, where Claude Code cuts a description.
   agentMachine:

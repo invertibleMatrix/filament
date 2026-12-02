@@ -36,6 +36,7 @@ import { appIdOf, logonItem, oldAppIdOf, oldLogonEntry } from "./lib/logon.js";
 import { iconsOf } from "./lib/icons.js";
 import { LINK_PATH, consolePage, createLink, createPages, inboundKeyOf, paneHears, placeRect } from "./lib/browser-host.js";
 import { filamentsOwn } from "../src/core/browser.js";
+import { DESK_HIDDEN, deskHiddenOf, moveDeskHidden } from "../src/core/desk-hidden.js";
 import { POP_SIZE, popPlaceName, popTab, popUrl } from "./lib/pop-out.js";
 import { frameOf, overlayColors } from "./lib/frame.js";
 import { appVersion, buildWords, readBuild } from "./lib/build-info.js";
@@ -458,11 +459,16 @@ async function run() {
    */
   const hereLook = () => {
     const h = readHere(machinesFile);
-    let id = "";
-    try {
-      id = String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase();
-    } catch {}
+    const id = hereId();
     return { color: h.color || colorOf({ id: id || LOCAL_ID }), icon: iconOf(h) };
+  };
+  /** This computer's own Filament's id (<dataDir>/machine.json, services/machine.js), in lower case; "" where none is read. */
+  const hereId = () => {
+    try {
+      return String(JSON.parse(readFileSync(join(dataDir, "machine.json"), "utf8"))?.id || "").toLowerCase();
+    } catch {
+      return "";
+    }
   };
   /** A colour's dot for a menu's row (lib/tray.js `swatchBitmap`), made once each. @type {Map<string, Electron.NativeImage>} */
   const swatches = new Map();
@@ -841,6 +847,48 @@ async function run() {
           ask("/.well-known/filament")
             .then((x) => (x.ok ? x.json() : null))
             .then((j) => (typeof j?.id === "string" ? j.id.toLowerCase() : null), () => null),
+        // This computer's left bar (the owner's of 12-02): the machines whose chats it leaves out, read from its own
+        // Filament as a machine's menu opens, and moved there by the menu's Show chats in the left bar — the person's
+        // press —, against the configuration's version as it stands (src/core/desk-hidden.js). A move refused is said.
+        leftBar: {
+          hidden: async () => {
+            try {
+              const x = await ask("/api/state");
+              return x.ok ? new Set(deskHiddenOf((await x.json())?.config)) : null;
+            } catch {
+              return null;
+            }
+          },
+          move: async (id, hide) => {
+            /** Filament's refusal, in its words. @param {Response} x */
+            const refusal = async (x) => new Error(String((await x.json().catch(() => null))?.error || `Filament answered HTTP ${x.status}`));
+            try {
+              await moveDeskHidden(
+                {
+                  read: async () => {
+                    const x = await ask("/api/state");
+                    if (!x.ok) throw await refusal(x);
+                    const j = await x.json();
+                    return { config: j?.config, version: Number(j?.configVersion) };
+                  },
+                  write: async (list, base) => {
+                    const x = await ask("/api/config/fields", { method: "PATCH", body: JSON.stringify({ set: { [DESK_HIDDEN]: list }, base }), headers: { "x-filament-press": pressKey } });
+                    if (x.ok) return;
+                    const j = x.status === 409 ? await x.clone().json().catch(() => null) : null;
+                    if (j?.stale) return { stale: true };
+                    throw await refusal(x);
+                  },
+                },
+                { [id]: hide },
+              );
+              return null;
+            } catch (/** @type {any} */ e) {
+              const why = String(e?.message || e);
+              if (!w.isDestroyed()) void dialog.showMessageBox(w, { type: "warning", message: hide ? "Its chats are still in the left bar" : "Its chats are still out of the left bar", detail: why, noLink: true });
+              return why;
+            }
+          },
+        },
       });
       rail = r;
       w.on("closed", () => void (rail === r && (rail = null)));
@@ -1800,6 +1848,14 @@ async function run() {
   ipcMain.on("filament:machines-full", (e, route) => {
     const id = rail?.hearsPage(e.sender, e.senderFrame);
     if (id && id !== LOCAL_ID && rail?.guest() === id) rail?.openOn(id, String(route ?? ""));
+  });
+  // A machine's page naming a chat on a machine by that machine's Filament's id (machine-preload.cjs `openOn`: a thread's
+  // lead, on the machine whose agents started it there), from the page before the person alone: This computer's opens
+  // in its page, another kept machine's shows at it (rail.js `openNamed`).
+  ipcMain.handle("filament:machines-open-on", (e, p) => {
+    const route = String(p?.route ?? "");
+    const went = rail?.openNamed(rail.hearsPage(e.sender, e.senderFrame), String(p?.id ?? ""), route, hereId()) ?? null;
+    return went === "here" ? !!openWindow("harness", route) : went === "there";
   });
   ipcMain.on("filament:machines-key", (e, key) => {
     const id = rail?.hearsPage(e.sender, e.senderFrame);

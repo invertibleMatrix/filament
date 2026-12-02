@@ -11,6 +11,8 @@
 import { join } from "node:path";
 import { budgetFillOf, modelToolsOf } from "../../src/core/parity/harness.js";
 import { CORE_TOOLS } from "../../src/app/agent-tools.js";
+import { AGENT_MACHINE_FIELDS, COMMAND_MACHINE_FIELDS } from "../../src/app/agent/tools.js";
+import { THREAD_TOOL, THREAD_TOOL_THERE } from "../../src/app/agent/thread-tool.js";
 import { MCP_TOOLS } from "../../src/http/mcp.js";
 import { trait } from "../../src/core/parity/traits.js";
 import { MCP_DOOR } from "../../src/core/mcp-door.js";
@@ -56,6 +58,15 @@ export const FILAMENT_OWN = Object.freeze({
   browser: "browser",
   space: "space",
 });
+
+/**
+ * The fields of Filament's tools that say where their work runs, which they take where this Filament keeps a machine for
+ * its agents (agent/tools.js `keepsAgentsMachine`), as the stage's does: the agent tool's, a background command's and
+ * the thread tool's.
+ */
+export const THERE_FIELDS = Object.freeze([
+  ...new Set([...Object.keys(AGENT_MACHINE_FIELDS), ...Object.keys(COMMAND_MACHINE_FIELDS), ...Object.keys(THREAD_TOOL_THERE.input_schema.properties).filter((k) => !(k in THREAD_TOOL.input_schema.properties))]),
+]);
 
 /** The planted server's name in the bulk step's chat. */
 const PLANTED_SERVER = "planted";
@@ -355,20 +366,36 @@ export const heldByConfig = (facts, ctx, kind) => {
 export const TOOL_PROBES = {
   // Every Filament tool the native loop is offered in the chat, the coding agent is offered too: in its list, or, where
   // its budget could not hold it beside the rest, at Filament's door, which the session's words name it at (s6 g-agy;
-  // TL-02 holds it there to the budget).
+  // TL-02 holds it there to the budget). One in its list takes where its work runs as the loop's does (`THERE_FIELDS`):
+  // the stage keeps a machine for its agents.
   "TL-01": {
     step: "open",
     needs: ["native"],
     test: (seen, ctx) => {
-      const offered = optionsOf(seen).at(-1)?.offered || [];
-      const native = nativeOptions(ctx)?.offered || [];
-      if (ctx.agent === "native") return { met: native.length > 0, why: native.length ? "its own set" : "nothing offered" };
+      const opened = optionsOf(seen).at(-1);
+      const offered = opened?.offered || [];
+      const loop = nativeOptions(ctx);
+      const native = loop?.offered || [];
+      /** The fields of where its work runs a tool of the loop's takes. @param {string} n */
+      const there = (n) => THERE_FIELDS.filter((f) => f in (loop?.params?.[n] || {}));
+      if (ctx.agent === "native") {
+        const placed = native.filter((/** @type {string} */ n) => there(n).length);
+        return { met: native.length > 0, why: native.length ? `its own set${placed.length ? `, ${placed.join(", ")} taking machine` : ""}` : "nothing offered" };
+      }
       const said = offered.includes(MCP_DOOR) ? (doorWordsOf(seen) ?? "") : "";
       const atDoor = (/** @type {string} */ n) => !offered.includes(n) && said.includes(`mcp__filament__${n}:`);
-      const own = native.filter((/** @type {string} */ n) => n in FILAMENT_OWN).map((/** @type {keyof typeof FILAMENT_OWN} */ n) => FILAMENT_OWN[n]);
+      const loops = native.filter((/** @type {string} */ n) => n in FILAMENT_OWN);
+      const own = loops.map((/** @type {keyof typeof FILAMENT_OWN} */ n) => FILAMENT_OWN[n]);
       const missing = own.filter((n) => !offered.includes(n) && !atDoor(n));
       const door = own.filter(atDoor).length;
-      return { met: !missing.length, why: missing.length ? `not offered: ${missing.join(", ")}` : `all ${own.length} of the native loop's Filament tools${door ? `, ${door} at Filament's door` : ""}` };
+      // Of those in its list, each the loop's takes machine with: the same fields its own takes.
+      const listed = loops.filter((/** @type {keyof typeof FILAMENT_OWN} */ n) => offered.includes(FILAMENT_OWN[n]) && there(n).length);
+      const unplaced = listed.flatMap((/** @type {keyof typeof FILAMENT_OWN} */ n) => {
+        const lacks = there(n).filter((f) => !(f in (opened?.params?.[FILAMENT_OWN[n]] || {})));
+        return lacks.length ? [`${FILAMENT_OWN[n]} without ${lacks.join(", ")}`] : [];
+      });
+      const why = [missing.length ? `not offered: ${missing.join(", ")}` : "", unplaced.length ? `not taking where its work runs as the loop's does: ${unplaced.join("; ")}` : ""].filter(Boolean).join("; ");
+      return { met: !why, why: why || `all ${own.length} of the native loop's Filament tools${door ? `, ${door} at Filament's door` : ""}${listed.length ? `, ${listed.length} of them taking machine as the loop's do` : ""}` };
     },
   },
   // Described whole: each of Filament's tools its model reads with its words and its schema as Filament holds them —

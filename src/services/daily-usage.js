@@ -5,7 +5,7 @@
 // month" always has an answer. Each finished request is counted as it finishes; the file is read as this build
 // writes it (HarnessV3-AtHome AH-C1).
 import { renameSync } from "node:fs";
-import { mkdir, writeFile, rename, copyFile, unlink } from "node:fs/promises";
+import { mkdir, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { NO_PROJECT_ID } from "../core/project-id.js";
 import { STORE_FILES, readStoreFile } from "./store-files.js";
@@ -19,6 +19,9 @@ import { STORE_FILES, readStoreFile } from "./store-files.js";
  * added under a new number would hide every day kept so far.
  */
 const USAGE_VERSION = STORE_FILES.usage.version;
+/** How often, and how far apart, a save's rename is tried again while something holds the file (an antivirus's scan). */
+const RENAME_TRIES = 5;
+const RENAME_PAUSE_MS = 200;
 
 // "2026-09-13" in the machine's own time zone (toISOString would give yesterday's date east of UTC).
 export const localDay = (d = new Date()) =>
@@ -354,15 +357,18 @@ export class DailyUsage {
       this.dirty = false; // cleared before the await: a record arriving mid-write re-dirties and is picked up next time
       await mkdir(/** @type {string} */ (this.dataDir), { recursive: true });
       const tmp = this.path + ".tmp";
-      await writeFile(tmp, body);
-      try {
-        await rename(tmp, /** @type {string} */ (this.path));
-      } catch {
-        await copyFile(tmp, /** @type {string} */ (this.path));
+      await writeFile(tmp, body, { flush: true });
+      // Only ever renamed into place: a copy over the file would write it in place, and a crash meanwhile leaves it torn
+      // (x92). Something that holds it a moment (an antivirus's scan, an indexer) is waited out; one that holds it
+      // longer leaves the file as it was, and the next save tries again.
+      for (let tries = 1; ; tries++)
         try {
-          await unlink(tmp);
-        } catch {}
-      }
+          await rename(tmp, /** @type {string} */ (this.path));
+          break;
+        } catch (e) {
+          if (tries >= RENAME_TRIES) throw e;
+          await new Promise((r) => setTimeout(r, RENAME_PAUSE_MS));
+        }
     } catch (/** @type {any} */ e) {
       this.dirty = true;
       this.log?.("warn", `could not write ${this.file}: ${e.message}`);

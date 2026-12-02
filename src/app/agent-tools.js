@@ -34,7 +34,7 @@ import { SHOW_VISUAL_TOOL, VISUALS_OFF, VISUAL_GUIDE_TOOL, showVisual, visualEve
 import { ARTIFACTS_OFF, ARTIFACT_TOOL, artifactCall, pinnedFor } from "./agent/artifacts.js";
 import { SPACE_TOOL, spaceOffFor, spaceProjectOf, spaceRun } from "./agent/space.js";
 import { BESIDE_OFF, BESIDE_TEAMS_OFF, BESIDE_TOOL, besideAtOf, besideCall } from "./agent/beside-tool.js";
-import { THREAD_OFF, THREAD_TOOL, threadAtOf, threadCall, threadCtxOf } from "./agent/thread-tool.js";
+import { THREAD_OFF, THREAD_TOOL, THREAD_TOOL_THERE, threadAtOf, threadCall, threadCtxOf } from "./agent/thread-tool.js";
 import { FLOW_OFF, FLOW_TOOL, flowAtOf, flowCall } from "./agent/flow-tool.js";
 import { BROWSER, BROWSER_READ_ONLY, BROWSER_TOOL, actingSite } from "./agent/browser-tool.js";
 import { BACKGROUND_COMMAND_MACHINE_TOOL, BACKGROUND_COMMAND_TOOL } from "./agent/commands.js";
@@ -119,6 +119,8 @@ const SPACE_DEF = defOf(SPACE_TOOL);
 const BESIDE_DEF = defOf(BESIDE_TOOL);
 /** The thread tool, as the loop's is (app/agent/thread-tool.js). */
 const THREAD_DEF = defOf(THREAD_TOOL);
+/** The same with machine, where a plain chat's agent tool takes machine (rt2a). */
+const THREAD_MACHINE_DEF = defOf(THREAD_TOOL_THERE);
 /** The flow tool, as the loop's is: it serves the turn a /flow message opens, whose line names it. */
 const FLOW_DEF = defOf(FLOW_TOOL);
 /** The browser, as the loop's is (AT-D7). */
@@ -210,6 +212,7 @@ export const buildAgentTools = () => [
   SPACE_DEF,
   BESIDE_DEF,
   THREAD_DEF,
+  THREAD_MACHINE_DEF,
   FLOW_DEF,
   BROWSER_DEF,
   CRAFT_DEF,
@@ -331,11 +334,14 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
     }
   };
   /**
-   * Whether a call's agent is offered `machine`: a plain chat's, given the agent tool, where this Filament keeps a
-   * machine for its agents — its agent tool and its background_command take it (s-tools, c-tools) — and never another
-   * machine's agents' chat. The store is read at each ask: once for a list. @param {AgentToolCtx} ctx
+   * Whether this Filament keeps a machine for a call's agent: a plain chat's, never a team's nor another machine's
+   * agents' chat. Its thread takes `machine` there wherever it has the thread tool (rt2a), as the loop's does; its agent
+   * tool and its background_command where it is given the agent tool (`machinesFor`). The store is read at each ask:
+   * once for a list. @param {AgentToolCtx} ctx
    */
-  const machinesFor = (ctx) => !!ctx.launch && !ctx.team && !!ctx.chain && !agentsChat(ctx.chain) && keepsAgentsMachine(machines);
+  const machineKept = (ctx) => !ctx.team && !!ctx.chain && !agentsChat(ctx.chain) && keepsAgentsMachine(machines);
+  /** Whether a call's agent tool and background_command take `machine` (s-tools, c-tools). @param {AgentToolCtx} ctx */
+  const machinesFor = (ctx) => !!ctx.launch && machineKept(ctx);
   /**
    * A plain chat's agent tool as its session offers it now, or null for a call given none — with `machine` where `kept`
    * (`machinesFor`). @param {AgentToolCtx} ctx @param {boolean} kept
@@ -413,7 +419,10 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
     memoryOn,
     teamsOn: () => beside?.teamsOn?.() !== false,
     list: (ctx) => {
-      const kept = machinesFor(ctx);
+      const threadOn = !!threadAt(ctx)?.on?.();
+      // The store read once for the list: for the agent tool's and background_command's machine, and the thread's.
+      const here = (!!ctx.launch || threadOn) && machineKept(ctx);
+      const kept = !!ctx.launch && here;
       const launch = launchTool(ctx, kept);
       const members = ctx.team && ctx.chain ? membersOf(ctx.chain) : null;
       const lead = ctx.team ? leadToolsOf(members) : null;
@@ -443,7 +452,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         ...(ctx.artifacts && artifacts ? [ARTIFACT_DEF] : []),
         ...(spaceAt(ctx)?.on?.() ? [SPACE_DEF] : []),
         ...(besideAt(ctx)?.on?.() ? [BESIDE_DEF] : []),
-        ...(threadAt(ctx)?.on?.() ? [THREAD_DEF] : []),
+        ...(threadOn ? [here ? THREAD_MACHINE_DEF : THREAD_DEF] : []),
         ...(flowAt(ctx)?.on?.() ? [FLOW_DEF] : []),
         ...(ctx.browser && ctx.chain && browsers() ? [BROWSER_DEF] : []),
         ...(craftAtOf(craft, ctx.chain) ? [CRAFT_DEF] : []),

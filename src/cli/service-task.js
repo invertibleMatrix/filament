@@ -42,17 +42,18 @@ export const serviceFiles = (dataDir) => {
 };
 
 /**
- * A file written whole: beside it first, then renamed over it, so a read meanwhile (the CLI's, filament update's) never
- * finds it cut short. Written in place where the rename is refused. @param {string} file @param {string} text
+ * A file written whole: beside it first and on the disk, then renamed over it, so a read meanwhile (the CLI's, filament
+ * update's) never finds it cut short, nor a crash (x92). Written in place where the rename is refused.
+ * @param {string} file @param {string} text
  */
-const writeWhole = (file, text) => {
+export const writeWhole = (file, text) => {
   const part = `${file}.${process.pid}.part`;
   try {
-    writeFileSync(part, text);
+    writeFileSync(part, text, { flush: true });
     renameSync(part, file);
   } catch {
     rmSync(part, { force: true });
-    writeFileSync(file, text);
+    writeFileSync(file, text, { flush: true });
   }
 };
 

@@ -571,7 +571,7 @@ export function saveConfig(dataDir, cfg, { forget = [] } = {}) {
   const toWrite = encrypt ? sealConfig(sparse, key) : sparse;
   // Its owner's alone, as secret.key is: a secret left open (encryptSecrets off) is no other account's to read (the bug
   // hunt of 10-30, SEC-7).
-  writeFileSync(tmp, JSON.stringify(toWrite, null, 2) + "\n", { mode: 0o600 });
+  writeFileSync(tmp, JSON.stringify(toWrite, null, 2) + "\n", { mode: 0o600, flush: true });
   renameSync(tmp, file);
   return file;
 }

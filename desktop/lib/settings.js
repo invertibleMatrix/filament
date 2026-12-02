@@ -27,7 +27,7 @@ export function readSettings(file) {
 export function keepSettings(file, patch) {
   const all = { ...readSettings(file), ...patch };
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify(all, null, 2));
+  writeFileSync(`${file}.tmp`, JSON.stringify(all, null, 2), { flush: true });
   renameSync(`${file}.tmp`, file);
   return all;
 }

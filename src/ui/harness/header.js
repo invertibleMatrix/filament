@@ -23,6 +23,7 @@ import { gitMovedFor } from "./lib/git-moved.js";
 import { machineChip } from "./lib/machine-chip.js";
 import { makerMark } from "./lib/makers.js";
 import { THREAD_TAG } from "./lib/thread-head.js";
+import { openChatThere, opensThere } from "./lib/chat-open.js";
 import { archiveChat } from "./archive-chat.js";
 import { gaugeSvg, stateColor } from "./widgets/kit.js";
 
@@ -478,7 +479,8 @@ export function createHeader(cb) {
   const fromEl = h("span", { class: "c-from hidden", role: "img", html: icon("bot") });
   // A thread, or a chat whose agent started threads (core/threads.js): the linked chats' chip after the views — "Thread
   // of Build the login flow", "2 threads", counting what the Threads pane lists — which opens the way to each: the chat
-  // that started this one, the threads the pane lists, then those of its own that are archived, under their own label
+  // that started this one ("Thread of Build the login flow on MacBook" for one on another machine, opened there), the
+  // threads the pane lists, then those of its own that are archived, under their own label
   // (app.js `paintThreads`); and, while the pane lists one, Show in the Threads pane last. A chat whose threads are all
   // archived says nothing of them. In the crumb it cut the chat's name to its first letter, and beside the views, whose
   // box never gives up its width, it did the same: on its own it gives up its words before the title a letter.
@@ -491,8 +493,13 @@ export function createHeader(cb) {
       e.stopPropagation();
       /** @param {string} id */
       const go = (id) => { location.hash = routeFor("task", { id }); };
+      const from = linked.from;
+      // Its lead on another machine opens there, where this page has a way (lib/chat-open.js); else it is named alone.
+      const fromRow = from?.machine
+        ? { label: from.title, icon: "messageCircle", desc: `On ${from.machine.name}`, disabled: !opensThere(from.machine), onClick: () => from.machine && void openChatThere(from.machine, from.id, from.title) }
+        : from ? { label: from.title, icon: "messageCircle", onClick: () => go(from.id) } : null;
       menu([
-        ...(linked.from ? [{ type: "label", label: "Thread of" }, { label: linked.from.title, icon: "messageCircle", onClick: () => go(String(linked.from?.id)) }] : []),
+        ...(fromRow ? [{ type: "label", label: "Thread of" }, fromRow] : []),
         ...(linked.from && linked.started.length ? [{ type: "separator" }] : []),
         ...(linked.started.length ? [{ type: "label", label: linked.started.length === 1 ? "Its thread" : "Its threads" }, ...linked.started.map((t) => ({ label: t.title, icon: "messagesSquare", ...(t.of ? { desc: t.of } : {}), onClick: () => go(t.id) }))] : []),
         ...(linked.started.length && linked.archived.length ? [{ type: "separator" }, { type: "label", label: "Archived" }, ...linked.archived.map((t) => ({ label: t.title, icon: "archive", onClick: () => go(t.id) }))] : []),
@@ -505,10 +512,11 @@ export function createHeader(cb) {
     linked = o;
     const n = o.started.length;
     const many = n === 1 ? "1 thread" : `${n} threads`;
-    const said = [o.from ? `Thread of ${o.from.title}` : "", n ? many : ""].filter(Boolean).join(" · ");
+    const on = o.from?.machine ? ` on ${o.from.machine.name}` : "";
+    const said = [o.from ? `Thread of ${o.from.title}${on}` : "", n ? many : ""].filter(Boolean).join(" · ");
     threadEl.classList.toggle("hidden", !said);
     threadWords.textContent = said;
-    const tip = [o.from ? `A thread the agent of “${o.from.title}” started` : "", n ? `${many} under this chat` : ""].filter(Boolean).join("; ");
+    const tip = [o.from ? `A thread the agent of “${o.from.title}”${on} started` : "", n ? `${many} under this chat` : ""].filter(Boolean).join("; ");
     // Its name is its words, said while a narrow header hides them too; the tooltip says the rest.
     threadEl.setAttribute("aria-label", said);
     threadEl.title = tip ? `${tip}: open one` : "";
@@ -527,10 +535,12 @@ export function createHeader(cb) {
   let headShown = "";
   /** @param {import("./lib/thread-head.js").ThreadHead | null} head */
   const setThreadHead = (head) => {
-    const key = head ? JSON.stringify([head.maker.key, head.maker.letter, head.model, head.account, head.asks, head.branch, head.letters]) : "";
+    const key = head ? JSON.stringify([head.maker.key, head.maker.letter, head.model, head.account, head.asks, head.branch, head.letters, head.there || ""]) : "";
     if (key === headShown) return;
     headShown = key;
-    for (const el of [threadTag, runPills, briefFoot]) el.classList.toggle("hidden", !head);
+    for (const el of [threadTag, briefFoot]) el.classList.toggle("hidden", !head);
+    // A thread on another machine's model and account are that machine's: no pill of this page's says them.
+    runPills.classList.toggle("hidden", !head || !!head.there);
     if (!head) {
       runModel.replaceChildren();
       runAccount.replaceChildren();
@@ -550,7 +560,7 @@ export function createHeader(cb) {
     runAccount.title = a ? `Spends ${a.name}'s plan${a.glance ? `, its fullest window ${a.glance}` : ""}: see or switch the account` : "";
     /** @param {Parameters<typeof icon>[0]} ic @param {string} words */
     const fact = (ic, words) => (words ? [h("span", { class: "brief-fact" }, h("span", { class: "brief-fact-ic", html: icon(ic) }), words)] : []);
-    briefFoot.replaceChildren(...fact("shieldCheck", head.asks), ...fact("gitBranch", head.branch), ...fact("mail", head.letters));
+    briefFoot.replaceChildren(...fact("monitor", head.there || ""), ...fact("shieldCheck", head.asks), ...fact("gitBranch", head.branch), ...fact("mail", head.letters));
   };
   const crumb = h("div", { class: "c-crumb" }, chip, h("span", { class: "c-sep", "aria-hidden": "true" }, "›"), titleBtn, threadTag, fromEl);
   // The place chip and its branch's count, under the message box: the app mounts them in the composer's strip.

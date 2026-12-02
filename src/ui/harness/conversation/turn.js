@@ -17,7 +17,7 @@ import { engineTag } from "./team-turns.js";
 import { pictureThumb, SENT_TYPES } from "../lib/picture-view.js";
 import { comeBackNote } from "../lib/come-back.js";
 import { forkable, unsent } from "./history.js";
-import { chatLinkEl, openTaggedChat } from "../lib/chat-open.js";
+import { chatLinkEl, chatThereEl, openTaggedChat } from "../lib/chat-open.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
 import { whenShown } from "../lib/when-shown.js";
 import { chipActions } from "./tools/layout.js";
@@ -738,7 +738,8 @@ export function guidedRow(turn) {
  * owner's design of 11-30, screen 7), said again as the clock moves. `foot`: the thread's facts under it (header.js
  * `briefFoot`: how it asks, its branch, its letters), one element the header keeps current, which the newest drawing of
  * the row wears.
- * @param {{ brief?: { from: string | null, title: string, text: string }, startedAt?: number | null }} turn
+ * A brief from a chat on another machine names it with that machine, and opens it there (lib/chat-open.js `chatThereEl`).
+ * @param {{ brief?: { from: string | null, title: string, text: string, machine?: import("../lib/labels.js").ThereMachine }, startedAt?: number | null }} turn
  * @param {{ onCopy: (e: MouseEvent) => void, foot?: HTMLElement | null }} cb
  */
 export function briefRow(turn, cb) {
@@ -757,7 +758,8 @@ export function briefRow(turn, cb) {
       h("div", { class: "brief-head" },
         h("span", { class: "brief-ic", html: ICONS.messagesSquare }),
         h("span", { class: "brief-who" }, BRIEF_WORDS),
-        b.from ? chatLinkEl(named, b.from) : h("span", { class: "brief-named" }, named),
+        b.from && b.machine ? chatThereEl(named, b.from, b.machine) : b.from ? chatLinkEl(named, b.from) : h("span", { class: "brief-named" }, named),
+        b.from && b.machine ? h("span", { class: "brief-on" }, `on ${b.machine.name}`) : null,
         at ? agoEl(at, "brief-time") : null),
       h("div", { class: "brief-wrap" }, text, clamp),
       cb.foot || null),

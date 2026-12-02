@@ -6,7 +6,7 @@
 // Projects (the archive's chats grouped by memory project, or by time) under a header with Add project and the
 // filter menu (Group by, Sort by, Now on top, Show archived, Rounds and agents, Expand or collapse all: V6) — and the
 // Library at the foot (Agents and teams, Skills, Memory, Plugins & Connectors, Artifacts, each with its count: V4; and
-// Accounts & limits, with the fullest plan window's gauge in place of a count: the owner's design of 12-01), which
+// Accounts & limits, with a bar per account and how many can run now in place of a count: the owner's of 12-02), which
 // folds as Now does (the owner's word of 10-26). One chat, one place (the Designer's of 10-27, on the owner's words:
 // "two same things showing at the same time is not a good design"): a chat Now has a row of its own for stands there and
 // not under its project or Pinned, and a pinned chat stands under Pinned alone — so it is selected in one place. It
@@ -25,21 +25,22 @@ import { h, morph, morphChildren, placeChildren, same, setHtml, standing } from 
 import { api } from "./lib/api.js";
 import { onBus } from "./lib/bus.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
-import { atWork, state } from "./state.js";
+import { atWork, deskHidden, onConfigMoved, setDeskHidden, state } from "./state.js";
+import { thereLine, thereRowWords, thereState } from "./lib/threads-pane.js";
 import { sessionAge, rowMoment, timelineBucket, workingWords, fromAgentsWords, threadsNested, threadParent, threadOfWords, THREAD_STEPS, threadsBelow, threadPlaces, threadsFolded, threadsFinished, finishedWords, firstMessageName, whereLine, apartMark, placeSaid, localProject, chipProject, branchWords, placeName, sideChatsUnder, besideNamed, projectCountWords } from "./lib/labels.js";
 import { ICONS, glyphOf, icon } from "./lib/icons.js";
 import { menu, confirmDialog, dialog, tooltip, popover, toast, hoverCard } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
 import { chatCard, chatCardFacts } from "./lib/chat-card.js";
 import { chipTone, createNow } from "./now-list.js";
-import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, ownKeysOf, readDesk } from "./lib/desk.js";
+import { awayWords, deskGroups, deskListKey, deskMarks, deskProjects, deskRoute, deskShows, ownKeysOf, readDesk } from "./lib/desk.js";
 import { createDeskInbox } from "./desk-inbox.js";
 import { createDeskWork } from "./desk-work.js";
-import { holdersWhileSent, teamLine } from "./lib/now.js";
+import { holdersWhileSent, teamLine, thereFact } from "./lib/now.js";
 import { wakeAgainFact, wakeAgainTitle } from "./lib/come-back.js";
 import { makerMark, makerOf, runOn } from "./lib/makers.js";
-import { accountName, cap, limitsGlance, toneOf, whenWords } from "../lib/accounts.js";
-import { gaugeSvg, stateColor } from "./widgets/kit.js";
+import { accountName, cap, limitsGlance, whenWords } from "../lib/accounts.js";
+import { barsSvg } from "./widgets/kit.js";
 import { barHold, notePlaces, playMoves } from "./bar-flight.js";
 import { WORDS } from "./lib/words.js";
 import { agentsCount } from "./lib/agent-cards.js";
@@ -60,10 +61,6 @@ const ORG_KEY = "harness.organize";
 const INTERNAL_KEY = "harness.sidebar.internal";
 const SORT_KEY = "harness.sidebar.sort";
 const NOW_TOP_KEY = "harness.sidebar.nowTop";
-/** Whose chats the bar lists in the desktop app (the remote desk of 11-22): "here", This computer's alone; else every machine's. */
-const MACHINES_KEY = "harness.sidebar.machines";
-/** The machines it leaves out, by id (a JSON list). */
-const MACHINES_HIDDEN_KEY = "harness.sidebar.machinesHidden";
 /** Whether the Library at the foot is open: "0" folded (the owner's word of 10-26), anything else open. */
 const LIB_OPEN_KEY = "harness.sidebar.libraryOpen";
 /**
@@ -170,7 +167,7 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
- *   accounts, whose fullest window Accounts & limits' row shows (the app's accounts keeper)
+ *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper)
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
  */
 export function createSidebar(host, cb, rail = null) {
@@ -463,8 +460,10 @@ export function createSidebar(host, cb, rail = null) {
       toast,
       dialog,
       onChange: () => {
+        // What waits to come back keeps a machine left out's chat in the bar (`keptThere`): its asks and its rows move too.
+        syncInbox();
         now.refresh();
-        if (deskListed()) draw();
+        if (deskListed() || deskDrawn) draw();
       },
     })
     : null;
@@ -483,6 +482,7 @@ export function createSidebar(host, cb, rail = null) {
     apps: () => state.appRuns,
     asked: () => cb.askedChats?.() || new Map(),
     compacting: () => cb.compactingChats?.() || new Map(),
+    there: () => standInsNow(),
     onOpen: (r) => { railPop?.close(); openRow(r); },
     onSeen: (chains) => { for (const c of chains) markSeen(c); now.refresh(); draw(); },
     onCount: (needs, works) => {
@@ -525,36 +525,92 @@ export function createSidebar(host, cb, rail = null) {
   // browser, and on another machine's page, there is none, and the bar is as it was.
   /** The desk as the app last told it; null until it does. @type {import("./lib/desk.js").Desk | null} */
   let desk = null;
-  /** Every machine's chats, or This computer's alone (the filter menu's Machines), and the machines left out. */
-  let allMachines = true;
-  /** @type {Set<string>} */
-  let hiddenMachines = new Set();
-  try {
-    allMachines = localStorage.getItem(MACHINES_KEY) !== "here";
-    const hidden = JSON.parse(localStorage.getItem(MACHINES_HIDDEN_KEY) || "[]");
-    hiddenMachines = new Set(Array.isArray(hidden) ? hidden.map(String) : []);
-  } catch {}
+  /**
+   * The machines whose chats the bar leaves out: the data folder's (state.js `deskHidden`), which the filter menu's
+   * Machines — This computer's alone is every machine left out —, a machine's ⋯ in the app's machines menu, its card in
+   * Settings › Remote access and `filament desk` move. One truth, so each of them says the same.
+   */
+  const hiddenMachines = () => deskHidden();
+  /**
+   * A machine left out's chat that stands all the same: a Run on chat whose changes wait to come back here — this
+   * computer's own work, whose Bring back stands nowhere but under its row (desk-work.js). @type {import("./lib/desk.js").DeskKept}
+   */
+  const keptThere = (machine, chain) => !!work?.waiting(machine, chain);
+  /**
+   * Other machines' chats a stand-in here shows — a thread on that machine of a chat here, under its lead with its
+   * state there (the remote threads plan's rt3a) —, which the desk lists no more beside it: read once a drawing, from
+   * the chats as the bar knows them now. @returns {import("./lib/desk.js").DeskStandIns}
+   */
+  const standIns = () => {
+    const at = new Set();
+    for (const s of state.sessions || []) if (s.there) at.add(`${String(s.there.machine?.id || "").toLowerCase()}\n${s.there.chat}`);
+    return (machine, chain) => at.has(`${String(machine).toLowerCase()}\n${chain}`);
+  };
+  /** The machines left out as the bar last drew them: drawn again where the configuration moved them since. */
+  let hiddenDrawn = "";
+  /** The inbox, Now and the list drawn with the machines left out as they stand now. */
+  function hiddenMoved() {
+    hiddenDrawn = [...hiddenMachines()].sort().join(" ");
+    syncInbox();
+    now.refresh();
+    draw();
+  }
+  // The page's copy of the configuration moved (state.js): read again as another window, the app's machines menu,
+  // Settings › Remote access or `filament desk` moved them, or moved by the page's own write, this bar's among them.
+  onConfigMoved(() => {
+    if ([...hiddenMachines()].sort().join(" ") !== hiddenDrawn) hiddenMoved();
+  });
+  /**
+   * Machines' chats left out of the bar or listed: the bar drawn at once as the page's copy moves (`onConfigMoved`),
+   * kept for the data folder, and said where it was not kept — the bar then as the configuration has it.
+   * @param {readonly { id: string, name: string }[]} list @param {boolean} hide
+   */
+  async function hideMachines(list, hide) {
+    const got = await setDeskHidden(Object.fromEntries(list.map((m) => [m.id, hide])));
+    if (!got.ok) toast(`${list.length === 1 ? `${list[0].name}'s chats` : "Their chats"} ${hide ? "stay in" : "stay out of"} the left bar: ${got.error}`, "err");
+  }
   /**
    * Another machine's Done rows cleared or opened here, each at the moment it stood at: gone at once, where its machine's
    * list says it next a moment later. @type {Map<string, number>}
    */
   const clearedThere = new Map();
-  /** Whether the bar lists the other machines' chats now: the app keeps one, and the person wants them. */
-  const deskOn = () => !!desk?.machines.length && allMachines;
+  /**
+   * Whether the bar lists any of the other machines' chats now: the app keeps one, listed, or left out with a chat that
+   * stands all the same (`keptThere`).
+   */
+  const deskOn = () => {
+    const hidden = hiddenMachines();
+    return !!desk?.machines.some((m) => deskShows(m, hidden, keptThere));
+  };
   /** Whether the projects' list holds theirs: by project or by machine, not by time nor in the Archived view. */
   const deskListed = () => deskOn() && organizeBy !== "grouped" && !showArchived;
   /** What the list last drew of the desk (lib/desk.js `deskListKey`), "" for none. */
   let deskDrawn = "";
   /** What it would draw of it now. */
-  const deskListNow = () => (deskListed() ? deskListKey(desk, now.theirsShown(), deskMarks(deskNow())) : "");
+  const deskListNow = () => (deskListed() ? deskListKey(desk, now.theirsShown(), deskMarks(deskNow()), hiddenMachines(), keptThere, standIns()) : "");
   /** The other machines' Now as the bar draws it: those left out and the Done rows cleared here gone. @returns {import("./lib/desk.js").DeskGroups | null} */
   function deskNow() {
     if (!desk || !deskOn()) return null;
     // Cleared ones let go once their machine's list says them no more, a machine left out too (the review of s1b).
     const every = deskGroups(desk).done;
     for (const [key, at] of clearedThere) if (!every.some((r) => r.key === key && r.at === at)) clearedThere.delete(key);
-    const g = deskGroups(desk, hiddenMachines);
+    const g = deskGroups(desk, hiddenMachines(), keptThere, standIns());
     return { ...g, done: g.done.filter((r) => !clearedThere.has(r.key)) };
+  }
+  /**
+   * The threads on another machine whose stand-ins here have a row of their own in Now (lib/now.js `nowRows`' `there`):
+   * at work there; asking there where no row of that machine's says it here — no desk, or that machine left out —, as
+   * the row that does carries its asks to answer here (desk-inbox.js).
+   * @returns {Map<string, { state: string, machine: { name: string } }>}
+   */
+  function standInsNow() {
+    const asking = new Set((deskNow()?.needs || []).map((r) => `${String(r.machine.id).toLowerCase()}\n${r.there.chain}`));
+    const out = new Map();
+    for (const s of state.sessions || []) {
+      const t = s.there;
+      if (t?.state === "works" || (t?.state === "asks" && !asking.has(`${String(t.machine?.id || "").toLowerCase()}\n${t.chat}`))) out.set(String(s.id), t);
+    }
+    return out;
   }
   /**
    * Another machine's row opened: that machine's page in the window, at its chat (the app's `openOn`), which marks it
@@ -682,8 +738,11 @@ export function createSidebar(host, cb, rail = null) {
     const title = s?.title || c?.title || (c && c.kind !== "open" ? typedTitle(c) : "") || s?.preview || (c ? typedTitle(c) : "") || "untitled";
     // Its project as the bar groups it, never its worktree's folder's name (`chipProject`).
     const project = chipProject(s, c, state.sessions || [], state.projects || []);
+    // A thread on another machine's stand-in (`there`): where it runs and its state there, which Now's rows say (lib/now.js
+    // `thereFact`), and none of the folder its lead works in, which its record keeps.
+    const there = s?.there || null;
     // Where it works beside its project and what that place holds not on main yet, as its row under Projects says them.
-    const { where, apart } = placeMarks(s || { cwd: c?.cwd || null, places: [] });
+    const { where, apart } = there ? { where: null, apart: null } : placeMarks(s || { cwd: c?.cwd || null, places: [] });
     // A fork is named as its row under the project names it, so the row reads the same in either place.
     // Whose agents started it, where another machine's did: a working one stands under Now alone (the s-ui hunt's).
     const from = fromAgentsWords(s);
@@ -693,7 +752,7 @@ export function createSidebar(host, cb, rail = null) {
     // thread drawn under another chat than its own saying whose it is, as its row under Projects says it.
     const up = s ? standsUnder(s) : null;
     return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn,
-      ...(up ? { threadOf: up, startedBy: String(s?.threadOf || ""), ofWords: threadOfWords(s, state.sessions || []) } : {}), threads: threadsStarted(chain) };
+      ...(up ? { threadOf: up, startedBy: String(s?.threadOf || ""), ofWords: threadOfWords(s, state.sessions || []) } : {}), threads: threadsStarted(chain), ...(there ? { there } : {}) };
   }
 
   /** A row of Now opened: its chat, and a thread's thread in Sub Agents. @param {import("./lib/now.js").NowRow} r */
@@ -737,35 +796,23 @@ export function createSidebar(host, cb, rail = null) {
   };
   /**
    * The filter menu's Machines, where the app keeps another machine (the remote desk of 11-22): This computer's chats
-   * alone or every machine's, and each other machine's in or out of the list.
+   * alone — every machine the app keeps left out, so one added after is listed, as every machine is by default — or
+   * every machine's, and each other machine's in or out of the list; all of it the data folder's (`hideMachines`).
    */
   const machinesItems = () => {
     if (!desk?.machines.length) return [];
-    const scope = (/** @type {boolean} */ all) => () => {
-      allMachines = all;
-      keep(MACHINES_KEY, all ? "all" : "here");
-      syncInbox();
-      now.refresh();
-      draw();
-    };
+    const machines = desk.machines;
+    const hidden = hiddenMachines();
+    const none = machines.every((m) => hidden.has(m.id));
     return [
       { type: "separator" },
       { type: "label", label: "Machines" },
-      { type: "radio", label: desk.here.name, checked: !allMachines, onClick: scope(false) },
-      { type: "radio", label: "All machines", checked: allMachines, onClick: scope(true) },
-      ...(allMachines
-        ? desk.machines.map((m) => ({
-          type: "check", label: m.name, inset: true, checked: !hiddenMachines.has(m.id),
-          onClick: () => {
-            if (hiddenMachines.has(m.id)) hiddenMachines.delete(m.id);
-            else hiddenMachines.add(m.id);
-            keep(MACHINES_HIDDEN_KEY, JSON.stringify([...hiddenMachines]));
-            syncInbox();
-            now.refresh();
-            draw();
-          },
-        }))
-        : []),
+      { type: "radio", label: desk.here.name, checked: none, onClick: () => { if (!none) void hideMachines(machines, true); } },
+      { type: "radio", label: "All machines", checked: !none, onClick: () => { if (none) void hideMachines(machines, false); } },
+      ...machines.map((m) => {
+        const out = hidden.has(m.id);
+        return { type: "check", label: m.name, inset: true, checked: !out, onClick: () => void hideMachines([m], !out) };
+      }),
     ];
   };
   /** @param {HTMLElement} anchor  the button pressed */
@@ -818,7 +865,8 @@ export function createSidebar(host, cb, rail = null) {
   const libRow = {};
   /** @type {Record<string, HTMLElement>} */
   const libName = {};
-  /** Whose plan is spent and until when, as Accounts & limits' row says it in its tooltip (`paintLimits`). */
+  /** How many accounts can run now, whose plan is spent and until when, and who is signed out, as Accounts & limits' row
+   *  says it in its tooltip (`paintLimits`). */
   let limitsSaid = "";
   const libRows = LIBRARY.map((it) => {
     libCount[it.id] = h("span", { class: it.id === "accounts" ? "lib-count lib-limits" : "lib-count" });
@@ -1071,26 +1119,35 @@ export function createSidebar(host, cb, rail = null) {
   /** What Accounts & limits' row shows now: a read that changes nothing draws nothing. */
   let limitsShown = "";
   /**
-   * Accounts & limits' row (ui-limits): the fullest window among every account on — its gauge and share, amber from 80 %,
-   * red once spent — and a red dot where an account is spent, its tooltip saying whose and until when; blank where no
-   * account reads a window. Drawn on each read of the accounts.
+   * Accounts & limits' row (ui-limits; the owner's of 12-02, where the fullest window alone read one spent account's
+   * 100 % in red beside accounts with room): a bar per account, filled to its fullest window, red once spent, amber
+   * near its limit, an outline where nobody is signed in or its program isn't on this computer; and how many accounts
+   * a turn can run on now of those on ("3/4"), red where none can, amber where each that can is near its limit. Its
+   * tooltip says that count, whose plan is spent and until when, who is signed out, and whose program isn't here; blank
+   * where no account has said how it stands. Drawn on each read
+   * of the accounts.
    */
   const paintLimits = () => {
     const g = limitsGlance(cb.limits?.rows() || []);
     const t = Date.now();
-    limitsSaid = g.spent.map((s) => `${accountName(s.row)} is spent${s.freeAt != null && s.freeAt > t ? ` until ${whenWords(s.freeAt, t)}` : ""}`).join(". ");
-    const pct = g.share == null ? "" : `${Math.round(g.share * 100)}%`;
-    const key = JSON.stringify([pct, g.reads, limitsSaid]);
+    limitsSaid = !g.on ? "" : [
+      `${g.ready} of ${g.on} account${g.on === 1 ? "" : "s"} can run now`,
+      ...g.spent.map((s) => `${accountName(s.row)} is spent${s.freeAt != null && s.freeAt > t ? ` until ${whenWords(s.freeAt, t)}` : ""}`),
+      ...g.out.map((r) => `nobody is signed in to ${accountName(r)}`),
+      ...g.gone.map((r) => `${accountName(r)}'s program isn't on this computer`),
+    ].join(". ");
+    const bars = g.bars.map((b) => ({ f: b.share, hollow: b.out || b.gone, color: b.out || b.gone ? "var(--color-foreground-subtle)" : b.tone === "error" ? "var(--color-sys-red)" : b.tone === "warn" ? "var(--color-sys-orange)" : "var(--color-foreground-subtle)" }));
+    const figure = g.on ? `${g.ready}/${g.on}` : "";
+    const key = JSON.stringify([bars, figure, g.tone, limitsSaid]);
     if (key === limitsShown) return;
     limitsShown = key;
-    const tone = toneOf(g.reads);
     const slot = libCount.accounts;
-    slot.classList.toggle("is-warn", tone === "warn");
-    slot.classList.toggle("is-error", tone === "error");
-    slot.replaceChildren(
-      ...(g.share == null ? [] : [h("span", { class: "lib-gauge", html: gaugeSvg({ width: 16, stroke: 2.5, f: g.share, color: stateColor(g.reads, "var(--color-foreground-subtle)") }) }), pct]),
-      ...(g.spent.length ? [h("span", { class: "lib-spent", "aria-hidden": "true" })] : []));
-    railLib.accounts?.setAttribute("aria-label", ["Accounts & limits", pct ? `fullest window ${pct}` : "", limitsSaid].filter(Boolean).join(", "));
+    slot.classList.toggle("is-warn", g.tone === "warn");
+    slot.classList.toggle("is-error", g.tone === "error");
+    slot.replaceChildren(...(g.on ? [h("span", { class: "lib-bars", html: barsSvg({ bars, bar: 3, height: 12, gap: 2, track: "color-mix(in srgb, var(--color-foreground) 14%, transparent)" }) }), figure] : []));
+    // Read aloud in words, not as "3/4": the row's and the rail's names say the count as the tooltip does.
+    const named = ["Accounts & limits", limitsSaid].filter(Boolean).join(", ");
+    for (const el of [libRow.accounts, railLib.accounts]) el?.setAttribute("aria-label", named);
   };
   cb.limits?.listen(paintLimits);
   paintLimits();
@@ -1618,6 +1675,15 @@ export function createSidebar(host, cb, rail = null) {
       else if (msg.chainId) turnBegan(String(msg.chainId));
     }
     if (msg?.type === "settings" && msg.chainId) loadSoon(String(msg.chainId));
+    // A thread on another machine moved there — its state, its machine away or back, its work come onto its branch or
+    // refused (the `turns` topic's `there`, app/remote-threads.js `standIn`): its stand-in's row holds it whole now, and
+    // its row and Now draw it, with no read.
+    if (msg?.type === "there" && msg.chainId) {
+      const chain = String(msg.chainId);
+      for (const s of [(state.sessions || []).find((x) => x.id === chain), listedWhole.get(chain)]) if (s) s.there = msg.there || null;
+      patchChats([chain]);
+      now.refresh();
+    }
     if (msg?.type === "sessions-moved") {
       if (Array.isArray(msg.chainIds)) for (const c of msg.chainIds) loadSoon(String(c));
       else loadWholeSoon();
@@ -1857,13 +1923,16 @@ export function createSidebar(host, cb, rail = null) {
 
   /**
    * A row's second line on a wide bar (§3.2): where it works — the place when not its repository's main folder, else
-   * its branch — and what it does now, in the words Now uses; the two apart, so the place's mark stands beside it.
+   * its branch — and what it does now, in the words Now uses; the two apart, so the place's mark stands beside it. A thread
+   * on another machine's stand-in (`s.there`): the branch its work comes back onto here, and its state there naming that
+   * machine (lib/now.js `thereFact`), never its lead's folder, which its record keeps.
    * @param {any} s @param {{ busy: boolean, paused: boolean, failed: boolean, unread: boolean, again: string }} st @param {any} where
    *   `busy`: a turn runs, the open chat's among them; `again`: when Filament tries its failed woken turn again, in Now's
    *   words, read or not.
    * @returns {{ place: string, rest: string }}
    */
   function twoLine(s, st, where) {
+    if (s.there) return { place: s.there.branch || "", rest: thereFact(s.there) };
     const place = where ? where.text : s.cwd ? branchWords(whereOf(s.cwd)) : "";
     const doing = st.paused ? now.factOf(s.id) || "waits for you" : st.busy ? "working" : [st.failed ? "failed" : st.unread ? "finished · unread" : "idle", st.again].filter(Boolean).join(" · ");
     return { place, rest: doing };
@@ -1969,23 +2038,31 @@ export function createSidebar(host, cb, rail = null) {
     const upstream = on?.upstream ? String(on.upstream) : "";
     const account = upstream ? (cb.limits?.rows() || []).find((r) => r.upstream === upstream) || null : null;
     const runner = account?.agentName || (state.config?.upstreams || []).find((/** @type {any} */ u) => u.id === upstream)?.name || "";
-    const { where, apart } = placeMarks(s);
+    // A thread on another machine's stand-in (`s.there`): where it runs and what keeps it from being followed
+    // (lib/threads-pane.js `thereLine`), the branch its work comes back onto here, and its state there — none of its lead's
+    // folder, which its record keeps, nor a turn here, which it never runs.
+    const there = s.there || null;
+    const { where, apart } = there
+      ? { where: { text: `${thereLine(there)}${there.branch ? ` · its work comes back onto ${there.branch}` : ""}`, title: "" }, apart: null }
+      : placeMarks(s);
     const fact = paused ? now.factOf(s.id) || "" : "";
     const again = state.wakesAgain.get(String(s.id));
     // In its mark's words, as its tooltip said them ("asks: Which file?"), a sentence's start.
     /** @type {import("./lib/chat-card.js").CardState | null} */
-    const said = state0 || (paused
-      ? { words: fact ? cap(fact) : "Waits for you", tone: "needs" }
-      : busy || holder
-        ? { words: holder ? cap(workingWords(holder)) : "Working", tone: "run" }
-        : state.erroredChains?.has(s.id)
-          // And when Filament tries it again, where the run that failed was its own, and what a message of yours does to it.
-          ? { words: `The last run failed${again ? `. ${wakeAgainTitle(again)}` : ""}`, tone: "err" }
-          : state.unreadChains.has(s.id) || s.unread
-            ? { words: "Finished since you looked", tone: "unr" }
-            : KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]
-              ? { words: `A ${KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]}'s transcript, not one of your chats`, tone: "" }
-              : null);
+    const said = state0 || (there
+      ? { words: cap(thereFact(there)), tone: there.state === "asks" ? "needs" : there.state === "works" ? "run" : "" }
+      : paused
+        ? { words: fact ? cap(fact) : "Waits for you", tone: "needs" }
+        : busy || holder
+          ? { words: holder ? cap(workingWords(holder)) : "Working", tone: "run" }
+          : state.erroredChains?.has(s.id)
+            // And when Filament tries it again, where the run that failed was its own, and what a message of yours does to it.
+            ? { words: `The last run failed${again ? `. ${wakeAgainTitle(again)}` : ""}`, tone: "err" }
+            : state.unreadChains.has(s.id) || s.unread
+              ? { words: "Finished since you looked", tone: "unr" }
+              : KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]
+                ? { words: `A ${KIND_LABEL[/** @type {keyof typeof KIND_LABEL} */ (s.kind)]}'s transcript, not one of your chats`, tone: "" }
+                : null);
     const facts = chatCardFacts({
       name: `${s.fork || s.kind === "fork" ? "⑂ " : ""}${labelOf(s, chat)}`,
       project: placeName(String(s.projectName || s.cwd || "")),
@@ -2021,6 +2098,11 @@ export function createSidebar(host, cb, rail = null) {
     // own, a chat's move — whose words ("Claude Code is working on its own") are the server's, from the `turns` topic
     // or the holders tick.
     const holder = state.holders.get(s.id) || null;
+    // A thread on another machine's stand-in (the remote threads plan's rt3a) runs no turn here: its state there marks it
+    // — a question of it waiting for you there, a turn of it at work there —, shown or not, as no page here shows them.
+    const there = s.there || null;
+    const thereAsks = there?.state === "asks";
+    const thereWorks = there?.state === "works";
     const busy = atWork(s.id, chat);
     const running = busy && !current;
     const paused = state.pausedChains.has(s.id);
@@ -2034,8 +2116,8 @@ export function createSidebar(host, cb, rail = null) {
     // finished turn ran on — a chat no turn has said so of yet, the model it names. At work, it turns in its ring; else
     // one badge: it waits for you (Now's orange, proposal_ux §4.1, what on in its hover), its last run failed, or it
     // finished since you looked.
-    const waits = paused && !current;
-    const works = !waits && ((!!holder && !current) || running);
+    const waits = (paused && !current) || thereAsks;
+    const works = !waits && ((!!holder && !current) || running || thereWorks);
     /** @type {import("./lib/makers.js").Badge | null} */
     const badge = waits ? "needs" : works ? null : failed ? "err" : unread ? "unr" : null;
     const mark = {
@@ -2043,7 +2125,15 @@ export function createSidebar(host, cb, rail = null) {
       run: works,
       badge,
       // Its label's words (its card says them to the eye: `cardOf`).
-      title: waits ? now.factOf(s.id) || "" : works && holder ? workingWords(holder) : [badge === "err" ? "the last run failed" : "", works ? "" : again].filter(Boolean).join(" · "),
+      title: thereAsks
+        ? `It asks you on ${there?.machine.name}`
+        : waits
+          ? now.factOf(s.id) || ""
+          : thereWorks
+            ? `Working on ${there?.machine.name}`
+            : works && holder
+              ? workingWords(holder)
+              : [badge === "err" ? "the last run failed" : "", works ? "" : again].filter(Boolean).join(" · "),
     };
     const label = labelOf(s, chat);
     // A thread (core/threads.js) under the chat that started it stands a step in, two at most (`nestThreads`); further
@@ -2051,12 +2141,13 @@ export function createSidebar(host, cb, rail = null) {
     const at = threadAt.get(String(s.id)) || null;
     const step = at?.step || 0;
     // Where it works, and the mark of what its place holds not on main yet (`placeMarks`), beside it in either width of
-    // the bar — beside the title it cut the title short.
-    const { where, apart } = placeMarks(s);
+    // the bar — beside the title it cut the title short. A stand-in's folder is its lead's, which says nothing of it.
+    const { where, apart } = there ? { where: null, apart: null } : placeMarks(s);
     return {
       id: String(s.id),
       current,
-      paused,
+      // Its second line in Now's orange: it waits for you, here or on its machine.
+      paused: paused || thereAsks,
       mark,
       pinned: !!s.pinned,
       // No Pin on a view-only device's page: it writes the chat's settings.
@@ -2074,6 +2165,8 @@ export function createSidebar(host, cb, rail = null) {
       // A chat another machine's agents started here (the remote-agents plan's s-ui): whose, on a line under its name —
       // beside it, the words cut a narrow bar's title to its first letters, as the place's mark once did.
       from: fromAgentsWords(s) || "",
+      // A thread on another machine: where it runs, on a line under its name (lib/threads-pane.js `thereRowWords`).
+      there: there ? thereRowWords(there) : "",
       where,
       apart,
       two: twoLine(s, { busy, paused, failed: !!failed, unread: !!unread, again }, where),
@@ -2097,8 +2190,9 @@ export function createSidebar(host, cb, rail = null) {
     const open = leadsOpen.has(id);
     const { shown, said } = threadsFolded(open ? [] : threads.map((t) => {
       const chat = chatFor(t);
-      const paused = state.pausedChains.has(t.id);
-      const run = !paused && (!!state.holders.get(t.id) || atWork(t.id, chat));
+      // A thread on another machine by its state there (`rowFacts`).
+      const paused = state.pausedChains.has(t.id) || t.there?.state === "asks";
+      const run = !paused && (!!state.holders.get(t.id) || atWork(t.id, chat) || t.there?.state === "works");
       /** @type {"needs" | "err" | null} */
       const badge = paused ? "needs" : !run && state.erroredChains?.has(t.id) ? "err" : null;
       return { on: ranOnNow(t, chat, run || paused), run, badge };
@@ -2148,6 +2242,10 @@ export function createSidebar(host, cb, rail = null) {
         ? h("span", { class: "row-from row-thread" },
           h("span", { class: "row-where-ic", html: ICONS.messagesSquare }), h("span", { class: "row-where-text" }, f.threadOf))
         : null,
+      f.there
+        ? h("span", { class: "row-from row-there" },
+          h("span", { class: "row-where-ic", html: ICONS.monitor }), h("span", { class: "row-where-text" }, f.there))
+        : null,
       where
         ? h("span", { class: "row-where" },
           h("span", { class: "row-where-ic", html: icon("gitBranch") }), h("span", { class: "row-where-text" }, where.text), mark())
@@ -2186,7 +2284,7 @@ export function createSidebar(host, cb, rail = null) {
       : null;
 
     const row = h("div", {
-      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.step ? " is-thread" : ""}${fold ? " is-lead" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
+      class: `sess-row ${f.pinned ? "pinned" : ""} ${f.current ? "current" : ""} ${f.timeline ? "tl" : ""} ${where ? "where" : ""} ${f.from || f.threadOf || f.there ? "from" : ""} ${twoText && !f.timeline ? "has-two" : ""}${f.step ? " is-thread" : ""}${fold ? " is-lead" : ""}${f.mark.badge === "unr" ? " unr" : ""}`,
       role: "button",
       tabindex: "0",
       // Its key in either place, so a move between Now and here is drawn as one (bar-flight.js), and a draw keeps it.
@@ -2785,8 +2883,9 @@ export function createSidebar(host, cb, rail = null) {
     for (const g of groups) nodes.push(groupEl(g, groups.indexOf(g) < 2));
     if (theirs && !byMachine) nodes.push(...theirs.apart.map((dg) => deskGroupEl(dg)));
     if (byMachine && desk) {
+      const hidden = hiddenMachines();
       for (const m of desk.machines) {
-        if (hiddenMachines.has(m.id)) continue;
+        if (!deskShows(m, hidden, keptThere)) continue;
         nodes.push(machineLabel(m, awayWords(m)));
         const own = deskChatsHome(m.id);
         nodes.push(...own.apart.map((dg) => deskGroupEl(dg)));
@@ -2803,14 +2902,17 @@ export function createSidebar(host, cb, rail = null) {
   let deskMarked = new Map();
   /**
    * The other machines' chats that stand under the projects: not one Now shows (one chat, one place — Now folded, or
-   * past its Done's newest three, shows it not, and it stands here), a hidden machine's none. With `only`, that
-   * machine's alone, each of its projects apart; else those of a repository a project here has stand under it
-   * (lib/desk.js `deskProjects`, by its `mergeKey`).
+   * past its Done's newest three, shows it not, and it stands here), a hidden machine's none but those that stand all
+   * the same (`keptThere`). With `only`, that machine's alone, each of its projects apart; else those of a repository a
+   * project here has stand under it (lib/desk.js `deskProjects`, by its `mergeKey`).
    * @param {string} [only] @returns {ReturnType<typeof deskProjects>}
    */
   function deskChatsHome(only) {
-    const hidden = only ? new Set((desk?.machines || []).map((m) => m.id).filter((id) => id !== only)) : hiddenMachines;
-    return deskProjects(desk, only ? new Map() : ownKeysOf(state.projects || []), hidden, { merge: !only, inNow: now.theirsShown() });
+    const left = hiddenMachines();
+    const hidden = only ? new Set((desk?.machines || []).map((m) => m.id).filter((id) => id !== only || left.has(id))) : left;
+    /** @type {import("./lib/desk.js").DeskKept} */
+    const kept = only ? (id, chain) => id === only && keptThere(id, chain) : keptThere;
+    return deskProjects(desk, only ? new Map() : ownKeysOf(state.projects || []), hidden, { merge: !only, inNow: now.theirsShown(), kept, standIns: standIns() });
   }
 
   /**
@@ -3165,7 +3267,15 @@ export function createSidebar(host, cb, rail = null) {
     /** A row of Now opened, as the bar opens it: its chat, or its thread. @param {import("./lib/now.js").NowRow} r */
     openNow: (r) => openRow(r),
     /** The other machines whose chats the bar lists now (the remote desk): Ctrl+K searches them too. */
-    deskMachines: () => (desk && deskOn() ? desk.machines.filter((m) => !hiddenMachines.has(m.id)) : []),
+    deskMachines: () => {
+      const hidden = hiddenMachines();
+      return desk ? desk.machines.filter((m) => !hidden.has(m.id)) : [];
+    },
+    /**
+     * Every other machine the desk tells, its chats listed in the bar or left out: Run on weighs the work on each and
+     * names where a project is too, whatever the bar shows (app.js `runOnRunning`, `alsoOnMachines`).
+     */
+    deskEvery: () => desk?.machines || [],
     /**
      * Another machine's chat shown in place beside the bar, or none (lib/desk-guest.js): its row marked, this computer's
      * open chat's not. @param {{ machine: string, chain: string | null } | null} g
@@ -3201,12 +3311,14 @@ export function createSidebar(host, cb, rail = null) {
       const fact = now.factOf(chain);
       const works = !!state.holders.get(chain) || atWork(chain, chat);
       const row = now.rowOf(chain);
+      // A thread on another machine: its state there (lib/threads-pane.js `thereState`).
+      const there = s?.there || null;
       return {
         listed: !!s,
         archived: !!s?.archived,
         title: s ? labelOf(s, chat) : String(chat?.title || ""),
         on: s ? ranOnNow(s, chat, works || paused) : chat?.model ? { model: String(chat.model) } : null,
-        state: paused || fact ? "needs" : works ? "works" : state.erroredChains?.has(chain) ? "failed" : "done",
+        state: there ? thereState(there.state) : paused || fact ? "needs" : works ? "works" : state.erroredChains?.has(chain) ? "failed" : "done",
         fact,
         cwd: String(s?.cwd || chat?.cwd || ""),
         place: s?.cwd ? whereOf(s.cwd) : null,
@@ -3215,6 +3327,7 @@ export function createSidebar(host, cb, rail = null) {
         at: s ? rowMoment(s) : 0,
         threadOf: String(s?.threadOf || ""),
         ofWords: s ? threadOfWords(s, state.sessions || []) : "",
+        there,
       };
     },
     /** The Spaces of your own as the bar lists them (E50): where work handed from one may go (A4). */

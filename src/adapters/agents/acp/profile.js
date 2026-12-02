@@ -3,7 +3,7 @@
 // AC0-1), with what drives saw of it beside (the catalogue's), and the newest such answer per upstream, kept in the
 // data folder while the upstream is configured: the Agents page shows it without starting the agent, and Filament sends
 // a session method only to an agent that declares it.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isAgentUpstream } from "../../../core/schema.js";
 import { toolLimitsAt } from "../../../core/tool-limits.js";
 import { versionFrom } from "../../../core/util.js";
@@ -296,7 +296,10 @@ export class ProfileStore {
   #save() {
     if (!this.file) return;
     try {
-      writeFileSync(this.file, JSON.stringify({ version: 1, profiles: Object.fromEntries(this.#byUpstream) }, null, 1));
+      // Written beside the file and put in its place once on the disk: a crash leaves the profiles as they were, never torn.
+      const tmp = `${this.file}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ version: 1, profiles: Object.fromEntries(this.#byUpstream) }, null, 1), { flush: true });
+      renameSync(tmp, this.file);
     } catch (/** @type {any} */ e) {
       this.log("warn", `[acp] could not keep the agents' profiles: ${e.message}`);
     }

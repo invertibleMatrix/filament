@@ -67,11 +67,12 @@ export const pageLabelOf = (pageHost) => {
 
 /**
  * A name as kept: control characters and runs of spaces gone, and the invisible format characters — bidi controls that
- * turn the words around them, zero-width marks — taken out, cut to NAME_MAX. Its brackets are parentheses: another
- * machine's name is said inside Filament's notices, where one would open or close a notice (the swarm's review of 11-10).
- * @param {unknown} s
+ * turn the words around them, zero-width marks — taken out, cut to `max` (NAME_MAX). Its brackets are parentheses:
+ * another machine's name is said inside Filament's notices, where one would open or close a notice (the swarm's review
+ * of 11-10), as is the title of a thread's lead there (http/admin/sessions.js `agentLead`).
+ * @param {unknown} s @param {number} [max]
  */
-export const cleanName = (s) =>
+export const cleanName = (s, max = NAME_MAX) =>
   String(s ?? "")
     .replace(/\p{Cf}/gu, "")
     .replace(/\p{Cc}/gu, " ")
@@ -79,7 +80,7 @@ export const cleanName = (s) =>
     .replace(/[\]］]/g, ")")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, NAME_MAX)
+    .slice(0, max)
     .trim();
 
 /**
@@ -153,7 +154,7 @@ export function createMachine({ dataDir = null, host = computerName, log = () =>
       // Written beside the file, then put in its place: a write cut short leaves the id as it was, never torn.
       const tmp = `${file}.tmp`;
       // This account's alone: it keeps the page name (`PAGE_LABEL`).
-      writeFileSync(tmp, JSON.stringify({ version: 1, id: kept.id, name: kept.name, ...(named ? { named: true } : {}), page }, null, 1), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ version: 1, id: kept.id, name: kept.name, ...(named ? { named: true } : {}), page }, null, 1), { mode: 0o600, flush: true });
       // Its mode is given only to a file the write makes: one a write cut short left behind keeps its own (the hunt on x39).
       ownOnly(tmp);
       renameSync(tmp, file);

@@ -18,6 +18,20 @@ export const THREAD_LINK = "thread";
 export const THREAD_LIMITS = Object.freeze({ brief: 20_000, title: 120, perMessage: 5, depth: 2 });
 
 /**
+ * How long what a thread on another machine changed in its copy there may take to come back onto its branch here
+ * (app/remote-threads.js): a large change, slowly. `filament threads back` waits as long.
+ */
+export const THREAD_BACK_MS = 60 * 60_000;
+
+/**
+ * How the letters a thread of a chat on another machine keeps with that chat name it (archive.js `keepLetter`): its id
+ * there at the device of theirs here, which no chat here is — never its id alone, which a chat here may hold too, whose
+ * page would draw them and whose delete would take them (rt5's second read).
+ * @param {string} chat @param {string} device
+ */
+export const leadKeyOf = (chat, device) => `${chat}@${device}`;
+
+/**
  * The branch a thread works on in a git worktree of its own (app/threads.js): `thread/` and its title's words, in small
  * letters joined by "-", 40 characters at most; a title with none of those letters, by when it starts (`MMDD-HHMM`,
  * local time) — the first free name from it is made.

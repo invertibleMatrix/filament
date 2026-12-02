@@ -24,7 +24,7 @@ import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { OWN_WORKERS, SHIPPED_CARDS } from "../../services/agent-cards.js";
 import { TOOL_TEXT, TEAM_TEXT, PERMISSION_MODES, LEAD_HANDS } from "./prompt.js";
 import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js";
-import { describeRule, denialText, searchesOf } from "./rules.js";
+import { describeRule, denialText, ruleFor, rulesFrom, searchesOf } from "./rules.js";
 import { CHECK_MAX } from "./grants.js";
 import { capPatch, lineDiff, unifiedPatch } from "../acp-render.js";
 import { envelopeSummary } from "./envelopes.js";
@@ -36,7 +36,7 @@ import { draftWhere, spaceFields } from "../../core/space.js";
 import { besideAction } from "../../core/beside.js";
 import { BESIDE_TEAM, BESIDE_TOOL } from "./beside-tool.js";
 import { FLOW_NAME, FLOW_TOOL } from "./flow-tool.js";
-import { THREAD, THREAD_TOOL } from "./thread-tool.js";
+import { THREAD, THREAD_TOOL, THREAD_TOOL_THERE } from "./thread-tool.js";
 import { CRAFT_NAME, CRAFT_TOOL } from "./craft-tool.js";
 import { COME_BACK, COME_BACK_TOOL } from "./come-back.js";
 import { SECRET, SECRET_TOOL } from "./secret-tool.js";
@@ -220,9 +220,9 @@ const tasksTool = (description, team, solo = false, reads = false) => {
       type: "object",
       required: ["action"],
       properties: {
-        // A coding agent's actions are said here, where it picks one (the owner's tool plan of 11-08); the agent's and a
-        // lead's tool text says them.
-        action: { type: "string", enum: [...(team ? LEAD_ACTIONS : reads ? READS_ACTIONS : TASK_ACTIONS)], ...(solo ? { description: CODER_ACTIONS } : {}) },
+        // A coding agent's actions are said here, where it picks one (the owner's tool plan of 11-08), and a lead's
+        // (version 140: its tool text whole was past what Grok Build keeps of one); the agent's tool text says them.
+        action: { type: "string", enum: [...(team ? LEAD_ACTIONS : reads ? READS_ACTIONS : TASK_ACTIONS)], ...(solo ? { description: CODER_ACTIONS } : team ? { description: TOOL_TEXT.leadActions } : {}) },
         goal: { type: "string", description: "add: what the work is for, in a sentence; required when the add starts a graph. change: the goal restated." },
         tasks: {
           type: "array",
@@ -234,7 +234,15 @@ const tasksTool = (description, team, solo = false, reads = false) => {
               id: { type: "string", description: "Your own short id: a letter, then letters, digits, - or _ (t1, parser-fix)." },
               name: { type: "string", description: "A few words naming the task." },
               needs: { type: "array", items: { type: "string" }, description: "The ids of the tasks it builds on: it starts once they are done." },
-              writes: { type: "array", items: { type: "string" }, description: solo ? "The files or globs it changes, relative to the working folder. Two tasks that could run at once may write the same file." : "The files or globs it changes, relative to the working folder." },
+              writes: {
+                type: "array",
+                items: { type: "string" },
+                description: solo
+                  ? "The files or globs it changes, relative to the working folder. Two tasks that could run at once may write the same file."
+                  : team
+                    ? "The files or globs it changes, relative to the working folder: a forecast. Tasks that could run at once may share a file, and the one that lands second merges three-way at its apply."
+                    : "The files or globs it changes, relative to the working folder.",
+              },
               // An add's new task's (g1): the existing tasks that need it from now, checked with the add as one graph.
               needed_by: { type: "array", items: { type: "string" }, description: "add: the ids of existing tasks that then need this new one." },
               acceptance: { type: "string", description: "What shows it done." },
@@ -256,7 +264,7 @@ const tasksTool = (description, team, solo = false, reads = false) => {
                   }
                 : team
                 ? {
-                    by: { type: "string", enum: [...team.tags, COMMAND], description: `${team.words.byField} Or command: Filament runs the task's run itself (no model, no worker) once for each item, several at once; for mechanical work such as a mutation pass, test shards, a typecheck or builds.` },
+                    by: { type: "string", enum: [...team.tags, COMMAND], description: `${team.words.byField} Or command: Filament runs the task's run itself (no model, no worker) once for each item, several at once, in copies of the folder, once its needs are done; for mechanical work such as a mutation pass, test shards, a typecheck or builds. It is done when every run passed; its end names each run that did not pass, with the end of its output.` },
                     goal: { type: "string", description: "What must be true when it is done." },
                     steps: { type: "array", items: { type: "string" }, description: "What to do, in order: one step per item, at most 20." },
                     ...(team.words.reviewTaskField ? { review: { type: "boolean", description: team.words.reviewTaskField } } : {}),
@@ -663,7 +671,7 @@ export const AGENT_TOOL = Object.freeze({
  * The agent tool's fields for a sub-agent on another machine (the remote-agents plan's s-tools), after its own: offered
  * only where this Filament keeps a machine for its agents, so a Filament with none sends the tool it always sent.
  */
-const MACHINE_FIELDS = Object.freeze({
+export const AGENT_MACHINE_FIELDS = Object.freeze({
   machine: { type: "string", description: "Another machine paired for Filament's agents, by its name or id: the sub-agent runs there. With list_models, the models that answer there, by name alone: model narrows them by name, provider not at all." },
   cwd: { type: "string", description: "With machine: the folder there it works in. Left out: its own copy of this chat's folder there, or, where that machine makes none, its clone of this project there, found by its git remote." },
   list_machines: { type: "boolean", description: "true, instead of a launch: list the machines paired for Filament's agents, each with whether it answers now, what it has to work with (system, CPUs and load, memory, GPU, coding agents, models) and its clones of this project. With list_models, both lists." },
@@ -712,7 +720,7 @@ const tagWords = (kinds) => (kinds.named.length ? " Or a saved agent's tag, to a
 /**
  * The agent tool of a session that names saved agents for its agent (AG-6): the same tool, its kind field taking their
  * tags beside its own two words — a copy of Builder or Reviewer in that card's place (AG-80) — its text listing each
- * with its line. `machines`: this Filament keeps a machine for its agents, and the tool takes `machine` (MACHINE_FIELDS).
+ * with its line. `machines`: this Filament keeps a machine for its agents, and the tool takes `machine` (AGENT_MACHINE_FIELDS).
  * With nobody named, Builder and Reviewer as they ship (`places`) and no machine, it is the tool itself.
  * @param {readonly Askable[]} [asks] @param {readonly Askable[]} [places] @param {boolean} [machines]
  */
@@ -731,7 +739,7 @@ export function agentToolFor(asks = [], places = [], machines = false) {
         properties: {
           ...props,
           subagent_type: { ...props.subagent_type, enum: [...kinds.own, ...kinds.named].map((a) => a.tag), description: `${ownWords(kinds.own, "your tools")}${tagWords(kinds)}` },
-          ...(machines ? MACHINE_FIELDS : {}),
+          ...(machines ? AGENT_MACHINE_FIELDS : {}),
         },
       },
     });
@@ -1135,7 +1143,7 @@ export function coderAgentToolFor({ asks, places = [], held = false, machines = 
           changes: props.changes,
           attach: ATTACH_FIELD,
           list_models: fields.list_models,
-          ...(machines ? MACHINE_FIELDS : {}),
+          ...(machines ? AGENT_MACHINE_FIELDS : {}),
         },
       },
     });
@@ -1244,8 +1252,8 @@ const LEAD_READS_OWN = leadToolsOf(null).readsOwn;
  * (agent/come-back.js), after them, and `runCheck`, run_check of a sub-agent that only reads and holds its task's check
  * (agent/run-check.js, x20), then the same own agent's secret (agent/secret-tool.js, t-secret-card), last. `places`: Builder and Reviewer where what they may do is set on them
  * (HarnessV4_ShippedAgents_Plan SA1) — the agent tool says each one's level as it stands. `machines`: this Filament
- * keeps a machine for its agents, and the loop's agent tool takes `machine` (`agentToolFor`), and so does
- * bash_background (`BASH_BACKGROUND_THERE`, c-tools) — each while it is on.
+ * keeps a machine for its agents, and the loop's agent tool takes `machine` (`agentToolFor`), and so do
+ * bash_background (`BASH_BACKGROUND_THERE`, c-tools) and thread (`THREAD_TOOL_THERE`, rt2a) — each while it is on.
  * @param {string} kind @param {readonly any[]} own @param {any} tasks
  * @param {{ delegateRead: boolean, disabled?: readonly string[], web?: { fetch?: boolean, search?: boolean } | null, graph?: boolean, report?: boolean, askLead?: boolean, asks?: readonly Askable[], places?: readonly Askable[], browser?: boolean, craft?: boolean, comeBack?: boolean, runCheck?: boolean, machines?: boolean }} args
  */
@@ -1263,11 +1271,12 @@ function frozenSet(kind, own, tasks, { delegateRead, disabled = [], web = null, 
   const runCheckOn = runCheck && !off.has(RUN_CHECK);
   const machinesOn = machines && !off.has(AGENT_TOOL.name);
   const commandsThere = machines && !off.has(BASH_BACKGROUND_THERE.name);
-  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${askLead ? "l" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
+  const threadsThere = machines && !off.has(THREAD);
+  const key = `${kind}|${delegateRead ? "d" : "-"}|${[...off].sort().join(",")}|${fetchOn ? "f" : "-"}${searchOn ? "s" : "-"}${graph ? "g" : "-"}${report ? "r" : "-"}${askLead ? "l" : "-"}${browserOn ? "b" : "-"}${craftOn ? "c" : "-"}${comeBackOn ? "w" : "-"}${secretOn ? "z" : "-"}${runCheckOn ? "x" : "-"}${machinesOn ? "m" : "-"}${commandsThere ? "k" : "-"}${threadsThere ? "t" : "-"}|${askKey(asks)}${places.length ? `|${askKey(places)}` : ""}`;
   let set = SETS.get(key);
   if (!set) {
     const named = asks.length || places.length || machinesOn ? own.map((t) => (t === AGENT_TOOL ? agentToolFor(asks, places, machinesOn) : ROSTER_OF.has(t) ? teamAgentToolFor(asks, ROSTER_OF.get(t)) : t)) : own;
-    const mine = commandsThere ? named.map((t) => (t.name === BASH_BACKGROUND_THERE.name ? BASH_BACKGROUND_THERE : t)) : named;
+    const mine = commandsThere || threadsThere ? named.map((t) => (commandsThere && t.name === BASH_BACKGROUND_THERE.name ? BASH_BACKGROUND_THERE : threadsThere && t === THREAD_TOOL ? THREAD_TOOL_THERE : t)) : named;
     set = Object.freeze(
       [
         ...(graph ? mine.flatMap((t) => (t === PLAN_TOOL ? [t, tasks] : [t])) : mine),
@@ -1533,6 +1542,26 @@ export function ruled(g, hit, name, input, root = "", reads = null) {
     ? permissionQuestion(name, input, null, root)
     : `May I run ${name} (${argSummary(name, input)})? A rule of this session asks first — answer /allow to run it, or say what to do instead.`;
   return { verdict: "ask", rule, question };
+}
+
+/**
+ * What a chat's mode and rules answer calls of its agent's outside any turn, the worst of them: each call's gate in
+ * `mode`, the chat's rules over it (`ruled`), as http/admin/exec.js judges a command sent for a chat; no learned
+ * permission is asked for (a confirmed one is a rule). A thread's folder from the command line (thread-tool.js
+ * `folderYesOf`).
+ * @param {PermissionMode} mode @param {any} doc  the chat's document, its layers resolved @param {string} root  its folder
+ * @param {readonly { name: string, input: any }[]} calls @returns {"run" | "ask" | "refuse"}
+ */
+export function judgedOutside(mode, doc, root, calls) {
+  const rules = rulesFrom(doc);
+  /** @type {"run" | "ask"} */
+  let worst = "run";
+  for (const c of calls) {
+    const v = ruled(gate(mode, c.name, c.input, null, undefined, null, root), ruleFor(rules, c.name, c.input, { root, shell: null }), c.name, c.input, root).verdict;
+    if (v === "refuse") return "refuse";
+    if (v === "ask") worst = "ask";
+  }
+  return worst;
 }
 
 /** Why the reader did not pass a command, as the model and the developer read it (AH-F2). @param {string} why @param {string} [what] */

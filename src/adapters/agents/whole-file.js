@@ -5,10 +5,11 @@
 // moved it into place: on Windows under a busy disk 20-72 ms at the 95th percentile, past 100 ms at times, and every
 // stream, hook and timer of every chat waited with it.
 //
-// A text goes into a file beside the file, then is moved into its place, so a write cut short leaves the file as it
-// was, never torn. The writes of one file, by its path, go one at a time in the order they were asked, so an earlier
-// text never lands over a later one. Each text is the whole file: of the texts asked while a write is under way, the
-// next write takes the newest alone, which holds what the others would have.
+// A text goes into a file beside the file, flushed to the disk, then is moved into its place, so a write cut short or a
+// crash leaves the file as it was or the new one, never torn (x92). The writes of one file, by its path, go one at a
+// time in the order they were asked, so an earlier text never lands over a later one. Each text is the whole file: of
+// the texts asked while a write is under way, the next write takes the newest alone, which holds what the others would
+// have.
 import { rename, writeFile } from "node:fs/promises";
 
 /**
@@ -36,7 +37,7 @@ export function writeWhole(file, text, failed) {
     at.next = null;
     const tmp = `${file}.tmp`;
     try {
-      await writeFile(tmp, at.text);
+      await writeFile(tmp, at.text, { flush: true });
       await rename(tmp, file);
     } catch (/** @type {any} */ e) {
       // Its words' failure is theirs: the writes after this one go on all the same.

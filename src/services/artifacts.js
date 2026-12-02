@@ -137,7 +137,7 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
     const tmp = `${file}.${process.pid}.tmp`;
     const text = JSON.stringify({ version: RECORD_VERSION, ...a }, null, 2);
     try {
-      writeFileSync(tmp, text);
+      writeFileSync(tmp, text, { flush: true });
       renameSync(tmp, file);
     } catch (e) {
       // What the file holds now is the disk's to say: the next read reads it.
@@ -158,7 +158,8 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
       for (const f of files) {
         const at = join(tmp, ...f.path.split("/"));
         mkdirSync(join(at, ".."), { recursive: true });
-        writeFileSync(at, f.data);
+        // Each on the disk before the folder takes its name, as a file renamed into place is (x92).
+        writeFileSync(at, f.data, { flush: true });
       }
       mkdirSync(tmp, { recursive: true });
       // A folder of this number that no record names is a write a crash cut short: this one takes its place.
@@ -350,7 +351,7 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
       const home = join(dir, name);
       const note = join(home, GONE);
       const tmp = `${note}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ title: a === "broken" ? name : a.title, deletedAt: now() }));
+      writeFileSync(tmp, JSON.stringify({ title: a === "broken" ? name : a.title, deletedAt: now() }), { flush: true });
       renameSync(tmp, note);
       try {
         for (const e of readdirSync(home)) if (e !== GONE) rmSync(join(home, e), { recursive: true, force: true });

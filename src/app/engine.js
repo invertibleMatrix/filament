@@ -63,8 +63,19 @@ export function codingAgentOf(cfg, name) {
  * @returns {string | null}
  */
 export function agentSessionOf(cfg, name) {
+  const up = upstreamOfModel(cfg, name);
+  return up && isAgentUpstream(findUpstream(cfg, up)) ? up : null;
+}
+
+/**
+ * The upstream a turn on `name` goes to: the one its route lands on first, a provider's or a coding agent's, or null
+ * where no route takes it. A thread that names its model alone runs at its lead's first (app/threads.js).
+ * @param {any} cfg @param {string} name
+ * @returns {string | null}
+ */
+export function upstreamOfModel(cfg, name) {
   const route = findRoute(cfg, parseModelSuffix(name, cfg.rules).base) || findRoute(cfg, name);
-  return route && isAgentUpstream(findUpstream(cfg, route.upstream)) ? String(route.upstream) : null;
+  return route ? String(route.upstream) : null;
 }
 
 /**

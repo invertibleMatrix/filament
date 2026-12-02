@@ -530,6 +530,14 @@ The first-run tips: small bubbles beside a control each, shown once (src/ui/harn
 |---|---|---|---|---|
 | `ui.coach.seen` | array | `[]` | The tips seen, by their ids. | A tip seen — Got it, Next, a click on its control, Esc, or Skip tips for all of them — never shows again. Empty: each shows the first time its moment comes. The tips' own file can show them all again after each restart (`replayOnRestart`). |
 
+### ui.desk
+
+Other machines' chats in this computer's left bar (the desk: the app's machines menu, Settings › Remote access).
+
+| parameter | type | default | what it does | effect |
+|---|---|---|---|---|
+| `ui.desk.hidden` | array | `[]` | The machines whose chats stay out of the left bar, by their Filament ids. | Empty: the left bar lists every machine's chats and what needs you there beside this computer's, each machine the app keeps. A machine named here: its chats, its rows in Now and Needs you, and its results in Ctrl+K stay out of the left bar, but for a Run on chat of this computer's whose changes wait to come back; the machines menu still lists it with what waits on you there, pressing it opens its page with all its chats, Run on still weighs it, and it is still watched and still notifies. The left bar's Machines filter (its This computer's alone is every machine named), its ⋯ in the machines menu (Show chats in the left bar), its card in Settings › Remote access (Left bar), and `filament desk show\|hide <machine>` write it. |
+
 ### ui.star
 
 The ask for a star on GitHub, at the sidebar's foot (src/http/admin/star.js).

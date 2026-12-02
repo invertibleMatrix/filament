@@ -179,6 +179,25 @@ test("its page went to another chat of its machine's: the list marks that one; i
   assert.equal(p.timers[0].on, false, "no longer measured");
 });
 
+// (fails before: no — the guest took any address; what sent the Start's pick past it, onto that machine's whole page, was
+// app.js's hook, pinned below: the owner's of 12-02)
+test("a new chat in a project of a machine that shows one alone: its own Start in that folder, in place; the list marks the chat its send starts", async () => {
+  const p = page();
+  const g = p.make();
+  const start = "#/new/%2FUsers%2Fkai%2Fwebshop";
+  assert.equal(await g.open(STUDIO, start), true);
+  assert.deepEqual(p.asked, [["show", { machine: "m-studio", route: start, rect: RECT, theme: "dark", focus: true }]], "its Start, the keys its");
+  assert.deepEqual(p.moved, [{ machine: "m-studio", chain: null }], "no chat of the list's yet");
+  assert.deepEqual(p.whole, []);
+  // Its first message sent there: its page goes to the chat it started.
+  p.guest({ id: "m-studio", hash: "#/task/c7" });
+  assert.deepEqual(p.moved.at(-1), { machine: "m-studio", chain: "c7" });
+  assert.deepEqual(g.showing(), { machine: "m-studio", chain: "c7" });
+  // A machine whose Filament shows nothing alone: its whole page at that Start, as before.
+  await p.make().open(OLD, start);
+  assert.deepEqual(p.whole, [["m-old", start]]);
+});
+
 test("let go as a chat of this computer's is chosen: the app told, the list's mark gone — once", async () => {
   const p = page();
   const g = p.make();
@@ -356,12 +375,15 @@ test("app.js: the desk's guest made on This computer's own page alone, over the 
     // A full-frame screen leaves for it, as for a chat of this computer's.
     "    leaveScreen();\n    if (deskGuest) void deskGuest.open(m, route);",
     "  onOpenThere: (machine, chain, name) => sidebar.openOnMachine(",
+    // A project of another machine's picked at the Start opens its own Start there through the guest too.
+    '        openOn: (/** @type {{ id: string, name: string }} */ m, /** @type {string} */ cwd) => sidebar.openOnMachine(m, routeFor("home", { folder: cwd })),',
     // The chat alone hands its list's keys to the desk, before it drops them — none while a dialog of its own is open
     // (chat-only-mode.test.js runs it).
     "  e?.preventDefault();\n  // The chat alone another machine's desk shows hands it the keys of the list beside it — none while a dialog of its own\n  // is open, which holds the keys here as it would on the whole page: the desk opens nothing over it.\n  if (toDesk && DESK_KEYS.includes(id)) return void (document.querySelector('.zc-dialog[aria-modal=\"true\"]') || toDesk(id));",
     "const toDesk = CHAT_ONLY ? deskKeyOf() : null;",
   ])
     assert.ok(app.includes(said), said.slice(0, 70));
+  assert.ok(!app.includes('filamentApp.openOn?.(machine, routeFor("home"'), "no Start of another machine's opens past the guest");
   const shell = readFileSync("src/ui/harness/shell.js", "utf8");
   assert.match(shell, /\n {4}contentCol,\n/, "the shell gives its column");
   // In sight, the column under it inert; standing at all, this computer's chat's crumb in the bar's row off.

@@ -3,7 +3,8 @@
 // popover is open, and the room the window's controls take over its top row — and its press, which opens the app's own
 // popover under it; the colours it asks the window's controls to wear while it shows; and, showing a chat alone beside
 // This computer's list (the remote desk of 11-22), its way to its whole page and the keys it hands that list, by their
-// shortcut's id — never the list's words, nor any of This computer's state. The same `filamentMachines`
+// shortcut's id — never the list's words, nor any of This computer's state; and a chat it names on a machine by that
+// machine's id, opened there where the window has it (a thread's lead). The same `filamentMachines`
 // This computer's page has (harness-preload.cjs), so one chip serves both. And its Browser pane's `filamentBrowser`
 // (b-remote), the shape This computer's page has: a chat's page this app holds for that machine — its browser switched
 // on in Settings › Remote access — drawn over the pane, parked, and the developer's hand on it; a tab the app holds
@@ -48,6 +49,13 @@ contextBridge.exposeInMainWorld("filamentMachines", {
   full: (route) => ipcRenderer.send("filament:machines-full", String(route ?? "").slice(0, 2000)),
   /** A key of This computer's list pressed in the chat shown alone, by its shortcut's id (chat-only.js `DESK_KEYS`): its page runs it. @param {string} id */
   deskKey: (id) => ipcRenderer.send("filament:machines-key", String(id ?? "").slice(0, 40)),
+  /**
+   * A chat on another machine this page names — a thread's lead, on the machine whose agents started it here (the
+   * remote threads plan's rt3b) —, by that machine's Filament's id: shown in the window where it is This computer or a
+   * machine the window keeps, at the chat's address (`#/task/…`). True once shown; false for any other id or address,
+   * and no machine's name or list said. @param {string} id @param {string} route @returns {Promise<boolean>}
+   */
+  openOn: (id, route) => ipcRenderer.invoke("filament:machines-open-on", { id: String(id ?? "").slice(0, 64), route: String(route ?? "").slice(0, 2000) }),
   /**
    * The app's update page's acts (lib/rail.js `updatePage`): Open its page, or Update this app; `install`, Update
    * Filament on it. @param {string} [how]

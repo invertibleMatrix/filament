@@ -55,7 +55,7 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
   (`codingAgents.autoUpdate`, on; `FILAMENT_AGENT_UPDATES=0` keeps it off, and the switch can't turn it back on):
   Filament updates Claude Code's adapter, Codex and Antigravity by itself, each new version checked offline before any
   chat uses it. A card's **Update** does it at once; **Put back** returns the version it moved from. Skill
-  **filament-setup**.
+  **filament-coding-agents**.
 
 ## New chats (every chat that chose nothing; Applies to a project or a Space)
 
@@ -123,7 +123,10 @@ A chat's tool switches (`loop.tools`, a map of tool names: **Ask for secrets** i
 | **Calls without the owner key** | How many calls came without it (a count, nothing to set) |
 | **Reach this machine on my network**, **Port** | `server.lan.enabled`, `server.lan.port`; **Certificate**, **Certificate key**, **Windows Firewall** |
 | **Share on my tailnet**, **Trust my own tailnet login** | `server.tailscale.serve`, `server.tailscale.trustOwnLogin` |
-| **Machines**, **Add a machine**, **Set up a machine over SSH**, **Browsers and command lines**, **New code** | Skill **filament-machines** |
+| **Machines** | A card for each machine with what each lets the other do: skill **filament-machines** |
+| **Add a machine**, **Browsers and command lines**, **New code** | Pairing and devices: skill **filament-remote-access** |
+| **Set up a machine over SSH** | Skill **filament-servers** |
+| **Machines** › a machine's **Left bar** | `ui.desk.hidden`: the machines whose chats this computer's left bar leaves out (all listed by default); `filament desk` |
 | Agent loop › **Roots** | `agentLoop.roots`: the folders it may work in |
 | **Reader model** | `agentLoop.readerModel`: who reads for `delegate_read` |
 | Result cap, tree snapshots | `agentLoop.resultCapChars`, `agentLoop.treeSnapshots` |

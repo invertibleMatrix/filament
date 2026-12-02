@@ -40,8 +40,8 @@ import { NAME_MAX } from "../../src/services/machine.js";
  * How one provider's key copied to a machine went (`copyKeys`): `words` where it did not.
  * @typedef {{ id: string, name: string, ok: boolean, words: string | null }} Copied
  * One machine in the new-chat menu (pk-list): its projects, newest first; null where they could not be read, `words`
- * saying why.
- * @typedef {{ id: string, name: string, projects: { cwd: string, name: string }[] | null, words: string | null }} ProjectsRow
+ * saying why; `newFolder`: its page opens a Start with Open folder (`#/new-folder`), a new project there.
+ * @typedef {{ id: string, name: string, projects: { cwd: string, name: string }[] | null, words: string | null, newFolder?: boolean }} ProjectsRow
  * @typedef {import("./machines.js").Machine} Machine
  * @typedef {import("./machines.js").Route} Route
  * @typedef {Pick<import("../../src/services/machines/index.js").Machines, "list" | "keep" | "forget">} Store
@@ -134,7 +134,8 @@ export function createMachineAgents({ machines, cookieOf, keepSignIn, store, pic
       .filter((/** @type {any} */ x) => x && !x.archived && typeof x.cwd === "string" && x.cwd.trim() && x.cwd.length <= WORDS_MAX && !/^[\\/]{2}/.test(x.cwd.trim()))
       .slice(0, PROJECTS_MAX)
       .map((/** @type {any} */ x) => ({ cwd: x.cwd, name: typeof x.name === "string" ? capped(x.name) : "" }));
-    return { id: m.id, name: m.name, projects, words: null };
+    // A Filament from before Open folder's address opens a plain Start at it: the menu offers it only where it is said.
+    return { id: m.id, name: m.name, projects, words: null, newFolder: r.me.pages.includes("new-folder") };
   }
 
   /** Whether a way is one the machine said it has on its home network (machines.js `isLearned`): gone once you are away. @param {Route} x */

@@ -512,14 +512,17 @@ describe("the lead's tool and prompts", () => {
     assert.deepEqual([item.by.enum, item.review.type], [["scout", "builder", "tester", "reviewer", "command"], "boolean"]);
     assert.match(schema.properties.id.description, /^merge: the failed task whose change goes in as it stands\./);
     assert.match(schema.properties.reason.description, / merge: why its change goes in as it stands\.$/);
-    assert.match(TOOL_TEXT.leadTasks, /\. merge: id and reason, a failed task's change into the folder as it stands\./);
-    assert.match(TOOL_TEXT.leadTasks, /\. change: tasks, each an id and the fields that change, or goal; a task with its worker or in review changes once that ends\./);
+    // Its actions are said at action (version 140, x96: its text whole was past what Grok Build keeps).
+    assert.equal(schema.properties.action.description, TOOL_TEXT.leadActions);
+    assert.match(TOOL_TEXT.leadActions, /\. merge: id and reason, a failed task's change into the folder as it stands\./);
+    assert.match(TOOL_TEXT.leadActions, /^add: tasks, with goal when it starts a graph\. change: tasks, each an id and the fields that change, or goal; a task with its worker or in review changes once that ends\./);
+    assert.match(TOOL_TEXT.leadTasks, / One call does one action, said at action; each field says which actions read it\. /);
   });
 
   // (fails before: yes — HarnessV3-TaskGraph G3-6: a lead read the agent's graph section, and every graph task's
   // sub-agent the agent's report line)
   test("a lead's prompt carries its own graph section, and a graph task's worker and reviewer their report lines; version 17, 18 since FailurePoints step 5, 24 since the lead reads along, 25 since it answers a worker's call, 27 since a worker asks it, 29 since every worker of a team asks it, 30 since a lead reads what its workers say and do, 31 since it may launch a brief as attempts, 32 since a model that takes no tools told why it has none (HarnessV4_Tasks E4), 33 since a task's check Filament runs itself (V2-1)", () => {
-    assert.equal(PROMPT_VERSION, 133);
+    assert.equal(PROMPT_VERSION, 140);
     const lead = { name: "Architect", persona: "You lead." };
     const on = systemPromptFor({ root: "/p", delegateRead: false, lead, graph: true });
     assert.ok(on.includes(`\n\n${PROMPT.headGraph}\n${PROMPT.leadGraph}\n\n`), on);

@@ -49,6 +49,6 @@ export function readPlaces(file) {
 export function keepPlace(file, name, place) {
   const all = { ...readPlaces(file), [name]: place };
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify(all, null, 2));
+  writeFileSync(`${file}.tmp`, JSON.stringify(all, null, 2), { flush: true });
   renameSync(`${file}.tmp`, file);
 }

@@ -24,6 +24,13 @@ import { MAY_WORDS, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
 import { CARD_LIMITS, CARD_VIEWS } from "../src/services/agent-cards.js";
 import { SUBAGENT_VIEW_WORDS } from "../src/core/context-words.js";
 import { PAGE_ROWS, SECTIONS } from "../src/ui/harness/settings/page.js";
+import { THREAD_SWITCHED_OFF, THREAD_TOOL_THERE } from "../src/app/agent/thread-tool.js";
+import { THREAD_LIMITS } from "../src/core/threads.js";
+import { SUBAGENT_EFFORTS } from "../src/core/schema.js";
+import { LETTERS_ALONE, LETTER_CHARS, OUTBOX_MOST } from "../src/app/letters.js";
+import { THREADS_USAGE } from "../src/cli/thread-tools.js";
+import { AGENT_CATALOGUE } from "../src/core/catalogues.js";
+import { FAILURE_KINDS } from "../src/adapters/agents/acp/failures.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -79,7 +86,7 @@ test("every `filament <command>` a skill names is a command, and its subcommand 
       assert.ok(own.has(m[1]) || usage.has(m[1]), `${name}: \`${span}\` names a command`);
       const sub = m[2];
       if (!sub || !usage.has(m[1]) || /^[-<[]/.test(sub) || /[A-Z]/.test(sub)) continue;
-      for (const word of sub.split("|")) if (/^[a-z][a-z-]*$/.test(word) && ["service", "update", "keys", "agents", "memory", "devices", "settings", "workspace"].includes(m[1])) assert.ok(String(usage.get(m[1])).includes(word), `${name}: \`${span}\`: ${m[1]} takes ${word}`);
+      for (const word of sub.split("|")) if (/^[a-z][a-z-]*$/.test(word) && ["service", "update", "keys", "agents", "memory", "devices", "settings", "workspace", "threads"].includes(m[1])) assert.ok(String(usage.get(m[1])).includes(word), `${name}: \`${span}\`: ${m[1]} takes ${word}`);
     }
   assert.ok(seen > 60, `the skills name commands: ${seen}`);
 });
@@ -255,4 +262,63 @@ test("filament-teams names the team tool's actions and every field it takes, its
     assert.ok(body.includes(`**${t.name}**`), `the skill names ${t.name}`);
     for (const m of t.members) if ("name" in m && m.name) assert.ok(body.includes(m.name), `${t.name}'s seat ${m.name} is said`);
   }
+});
+
+// (fails before: yes — the owner's of 12-02, everything new in Filament covered in its skill: the thread tool's
+// `machine` and `filament threads` were in no skill, and filament-agents named six of the tool's fields in a line)
+test("filament-threads names every field of the thread tool, its efforts, its limits and letters', and every start flag of filament threads", () => {
+  const body = skillOf("filament-threads").body;
+  const table = body.slice(body.indexOf("| Field |"), body.indexOf("\n\n", body.indexOf("| Field |")));
+  const fields = [...table.matchAll(/^\| ([^|]+)\|/gm)].flatMap((m) => [...m[1].matchAll(/`([a-z_]+)`/g)].map((x) => x[1]));
+  assert.deepEqual(fields.toSorted(), Object.keys(THREAD_TOOL_THERE.input_schema.properties).toSorted());
+  const effort = /^\| `effort` \| (.*)$/m.exec(table)?.[1] ?? "";
+  assert.deepEqual([...effort.matchAll(/`([a-z]+)`/g)].map((m) => m[1]), [...SUBAGENT_EFFORTS]);
+  const lim = /Limits: (\d+) starts per message of the person's, (\d+) levels deep, a brief of ([\d,]+) characters, a title of (\d+)\./.exec(body);
+  assert.ok(lim, "the limits line");
+  assert.deepEqual(lim.slice(1).map((n) => Number(n.replace(",", ""))), [THREAD_LIMITS.perMessage, THREAD_LIMITS.depth, THREAD_LIMITS.brief, THREAD_LIMITS.title]);
+  const flat = body.replace(/\s+/g, " ");
+  assert.ok(flat.includes(`*${THREAD_SWITCHED_OFF.split(". ")[0]}.*`), "the switch's refusal in the tool's words");
+  assert.ok(flat.includes(`Each sends ${LETTERS_ALONE} letters at most`), "letters while the person says nothing");
+  assert.ok(flat.includes(`${LETTER_CHARS.toLocaleString("en-US")} characters each`), "a letter's length");
+  assert.ok(flat.includes(`holds it, ${OUTBOX_MOST} at most`), "the letters held for a machine away");
+  const flags = [...THREADS_USAGE.matchAll(/--([a-z-]+)/g)].map((m) => m[1]);
+  assert.ok(flags.length >= 10, flags.join(", "));
+  for (const f of flags) assert.match(flat, new RegExp(`--${f}\\b`), `the skill says --${f}`);
+});
+
+// (fails before: yes — x99: the coding agents filled filament-setup to its cap, so a new command (`filament desk`) had
+// no row in its table; they get a skill of their own, held to the agents Filament knows, its command and their failures)
+test("filament-coding-agents names every agent Filament knows by its model names, every agents subcommand, and each kind a failure is said as", () => {
+  const body = skillOf("filament-coding-agents").body;
+  for (const a of AGENT_CATALOGUE) assert.ok(body.includes(`\`${a.prefix}/`), `the skill names ${a.id}'s models (${a.prefix}/…)`);
+  const usage = String(COMMANDS.find((c) => c.name === "agents")?.usage);
+  const subs = [...new Set([...usage.matchAll(/\b([a-z][a-z-]+)\b/g)].map((m) => m[1]).filter((w) => !["agents", "id"].includes(w)))];
+  assert.ok(subs.length >= 12, subs.join(", "));
+  for (const s of subs) assert.match(body, new RegExp(`\`(?:filament )?agents [^\`]*\\b${s}\\b`), `the skill says agents ${s}`);
+  const table = body.slice(body.indexOf("| Kind |"), body.indexOf("\n\n", body.indexOf("| Kind |")));
+  assert.deepEqual([...table.matchAll(/^\| `([a-z]+)` \|/gm)].map((m) => m[1]), [...FAILURE_KINDS]);
+  const setup = skillOf("filament-setup").body;
+  assert.match(setup, /skill \*\*filament-coding-agents\*\*/, "filament-setup points to it");
+  assert.match(setup, /`filament desk \[list\]`, `desk hide\\\|show <machine>`/, "and has room for filament desk");
+});
+
+// (fails before: yes — x112: pairing, the ways in and devices filled filament-machines to its cap; they get a skill of
+// their own, held to the Remote access page's rows and to every form and flag of the commands that pair)
+test("filament-remote-access names each Remote access row but a machine's card and SSH setup, every pairing command's forms and flags, and the skills around it point to it", () => {
+  const body = skillOf("filament-remote-access").body;
+  const flat = body.replace(/\s+/g, " ");
+  const others = new Set(["Machines", "Set up a machine over SSH"]);
+  for (const r of PAGE_ROWS.remote) {
+    if (others.has(r.label)) continue;
+    if (r.path) assert.ok(body.includes(`\`${r.path}\``), `the skill names ${r.path}`);
+    else assert.ok(body.includes(`**${r.label}**`) || body.includes(`**${r.label}…**`), `the skill names the row ${r.label}`);
+  }
+  for (const name of ["pair", "connect", "disconnect", "devices", "open"]) {
+    const usage = String(COMMANDS.find((c) => c.name === name)?.usage);
+    for (const flag of usage.match(/--[a-z-]+/g) || []) assert.match(flat, new RegExp(`\`filament ${name} [^\`]*${flag}\\b`), `the skill says filament ${name} ${flag}`);
+    // Its forms: split where a bar stands outside the brackets.
+    for (const form of usage.split(/ \| (?![^[]*\])/)) assert.ok(flat.includes(`\`filament ${form.replace(/ \[--.*$/, "")}`), `the skill says \`filament ${form}\``);
+  }
+  for (const name of ["filament-machines", "filament-servers", "filament-settings", "filament-setup"])
+    assert.match(skillOf(name).body, /\*\*filament-remote-access\*\*/, `${name} points to it`);
 });

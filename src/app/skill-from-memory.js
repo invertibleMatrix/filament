@@ -36,7 +36,7 @@ export function noteFromMemory(dir, { memory, section, lines }, at = Date.now())
   const file = join(dir, FROM_MEMORY_FILE);
   mkdirSync(join(dir, ".library"), { recursive: true });
   const tmp = `${file}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tmp, JSON.stringify(all, null, 1));
+  writeFileSync(tmp, JSON.stringify(all, null, 1), { flush: true });
   renameSync(tmp, file);
 }
 

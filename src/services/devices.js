@@ -209,7 +209,7 @@ export function createDevices({ dataDir = null, now = () => Date.now(), log = ()
     try {
       // Written beside the file, then put in its place; readable by this account alone where the system says so.
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ version: 1, unusedFrom, devices }, null, 1), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify({ version: 1, unusedFrom, devices }, null, 1), { mode: 0o600, flush: true });
       renameSync(tmp, file);
       for (const d of devices) written.set(d.id, d.lastSeenAt || 0);
       return "";

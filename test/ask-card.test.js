@@ -262,6 +262,36 @@ describe("the card that asks before a message is sent", () => {
 
   // (fails before: yes — the owner's words: "ability to pick the model if other options were needed"; a writer could
   // only be changed in the session's settings, for every compaction after)
+  // (fails before: yes — Compact now's card stood with no ways and nothing said while they were weighed, the owner's of
+  // 12-02: "the compaction card takes some times to show up rest of the available options")
+  test("while the ways are weighed a spinner says so where they will stand, and again as a side model picked weighs them anew; one that fails leaves none turning", async () => {
+    /** @type {{ end: (v: any) => void }[]} */
+    const held = [];
+    const { p, make } = pickerOf();
+    const el = /** @type {any} */ (askCard("", { kind: "summoned", sends: false, tokens: 36_000, estimated: true, usable: 34_000, window: 40_000 }, {
+      options: () => new Promise((end) => held.push({ end })),
+      writerPicker: make,
+      onCompact: () => {},
+    }));
+    const spin = el.querySelector(".ix-ask-weighing");
+    const turning = () => !spin.classList.contains("hidden");
+    assert.deepEqual([turning(), spin.getAttribute("role"), !!spin.querySelector(".tk-spin"), spin.textContent], [true, "status", true, "Weighing the ways: what each leaves, costs and takes…"]);
+    assert.deepEqual(waysOf(el), [], "no ways yet");
+    held[0].end({ ways: [{ ...WAYS[3], recommended: true, tag: "Recommended" }, WAYS[2]], writable: true, writer: "house-cheap" });
+    await tick();
+    assert.equal(turning(), false, "the ways came: the spinner gives way to them");
+    assert.equal(waysOf(el).length, 2);
+    p.pick("zai/glm-5.3-flash");
+    assert.deepEqual([turning(), spin.textContent], [true, "Weighing the ways again for zai/glm-5.3-flash…"]);
+    assert.equal(waysOf(el).length, 2, "the ways weighed before stand meanwhile");
+    held[1].end(null);
+    await tick();
+    assert.equal(turning(), false, "an answer that weighs nothing stops it too");
+    const failed = /** @type {any} */ (askCard("", { kind: "summoned", sends: false }, { options: () => Promise.reject(new Error("down")), onCompact: () => {} }));
+    await tick();
+    assert.equal(failed.querySelector(".ix-ask-weighing").classList.contains("hidden"), true, "a weighing that failed leaves no spinner turning");
+  });
+
   test("for this compaction only: the side model stands under the ways, the ways are weighed again with it, and the act carries it; the same model's summary is the chat's own model's", async () => {
     /** @type {any[]} */
     const asked = [];

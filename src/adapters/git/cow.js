@@ -16,9 +16,9 @@ import { release } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fewAtOnce } from "../../core/at-once.js";
 import { firstLine, git, plainIndex, snapshotTree } from "./snapshot.js";
-import { inRepoTurnUnless } from "./repo-turn.js";
 import { repoPath } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
+import { worktreeRecordsUnless } from "./worktree-records.js";
 
 /** Where a repository's home of copies keeps whether its drive clones: a name its copies' list leaves out. */
 export const COW_FILE = ".cow.json";
@@ -337,11 +337,11 @@ const recordOf = (dest) => {
 
 /**
  * A clone of the repository's folder at `dest`, at `commit`: git's worktree of it made with nothing checked out, hooks
- * off, in the repository's turn (repo-turn.js); the folder cloned into it (`cloneTree`), `skip` left out — the
- * dependency folders a copy links, from the top with "/" —; its index the snapshot's — `index`, a snapshot's kept
- * index (`snapshotTree`'s `keepIndex`), else one taken now — given the clone's stat (`restatIndex`); then put back to
- * `commit`: every tracked file as `commit` has it — git rewrites those whose stat moved, a file written while the clone
- * ran among them — and what git neither tracks nor ignores removed. What git ignores stays: the builder's caches. The
+ * off, alone in the line of the repository's worktree records (worktree-records.js); the folder cloned into it
+ * (`cloneTree`), `skip` left out — the dependency folders a copy links, from the top with "/" —; its index the
+ * snapshot's — `index`, a snapshot's kept index (`snapshotTree`'s `keepIndex`), else one taken now — given the clone's
+ * stat (`restatIndex`); then put back to `commit`: every tracked file as `commit` has it — git rewrites those whose stat
+ * moved, a file written while the clone ran among them — and what git neither tracks nor ignores removed. What git ignores stays: the builder's caches. The
  * snapshot's index goes, with its folder, either way.
  * `checkout`: what the put-back runs with, as the copy holds the files Git LFS keeps (worktree.js `checkoutFor`) — a
  * builder's writes their pointers, never fetching —: its `-c` and its environment. Not made, why: what was made of it
@@ -361,11 +361,9 @@ export async function makeClone(repo, dest, commit, { index = null, skip = new S
     }
     const before = Math.floor(statSync(kept).mtimeMs / 1000);
     const quiet = ["-c", `core.hooksPath=${join(dirname(dest), ".no-hooks")}`];
-    // Git's record of its worktree is made in the repository's turn (repo-turn.js), keyed by the git folder its
-    // worktrees share; the clone and the put-back come after it.
-    const common = await git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: repo, signal });
-    if (common.code !== 0 || !common.out) return { ok: false, error: `git could not name the repository's git folder: ${firstLine(common.err || common.out || common.error)}` };
-    const wt = await inRepoTurnUnless(common.out.split(/\r?\n/)[0], signal, () => git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, signal }));
+    // Git's record of its worktree is made alone in the line of the repository's worktree records (worktree-records.js);
+    // the clone and the put-back come after it.
+    const wt = await worktreeRecordsUnless(repo, { alone: true }, signal, () => git([...quiet, "worktree", "add", "--no-checkout", "--detach", dest, commit], { cwd: repo, timeoutMs: GIT_MS, signal }));
     if (!wt) return { ok: false, error: "it was stopped while its clone was made" };
     if (wt.code !== 0) return { ok: false, error: `git worktree add failed: ${firstLine(wt.err || wt.out || wt.error)}` };
     const record = recordOf(dest);
@@ -376,7 +374,7 @@ export async function makeClone(repo, dest, commit, { index = null, skip = new S
     // A SHA-1 repository's plain index alone is read; any other stays as the snapshot wrote it, and git reads its files again.
     const restat = commit.length === 40 && plainIndex(b) ? await restatIndex(b, dest, before) : 0;
     const tmp = join(record, `index.filament-${process.pid}.tmp`);
-    await writeFile(tmp, b);
+    await writeFile(tmp, b, { flush: true });
     await rename(tmp, join(record, "index"));
     const back = await git([...quiet, ...MINIMAL, ...checkout.args, "reset", "--hard", "--quiet", commit], { cwd: dest, env: checkout.env, timeoutMs: GIT_MS, signal });
     if (back.code !== 0) return { ok: false, error: `git reset failed: ${firstLine(back.err || back.out || back.error)}` };

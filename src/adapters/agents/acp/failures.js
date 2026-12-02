@@ -81,6 +81,8 @@ const WEIGHT = {
   timeout: { retryable: true, cools: true },
   transport: { retryable: true, cools: true },
 };
+/** Every kind a failure is said as, in the order the console's Traffic and skill filament-coding-agents say them. */
+export const FAILURE_KINDS = /** @type {readonly FailureKind[]} */ (Object.freeze(Object.keys(WEIGHT)));
 
 /** An overflow's own numbers: the most tokens the agent's context takes, and what it counted in the prompt. */
 const SAID_MAX = [/maximum number of tokens allowed \(([\d,_]+)\)/i,/>\s*([\d,_]+)\s*(?:tokens?\s*)?maximum/i, /maximum context (?:length|window)(?: is| of)?\s*([\d,_]+)/i, /context (?:window|length)(?: limit)?(?: is| of)\s*([\d,_]+)/i];

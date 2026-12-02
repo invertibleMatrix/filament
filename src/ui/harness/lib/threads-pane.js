@@ -23,10 +23,23 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
  * its turn runs or ran on; what it does (`ThreadState`) and what it waits on you for, in Now's words; its folder and that
  * folder's place as read apart from its base (`/git/where?apart=1`, null while unread); what each of its agents at work
  * runs on; the threads that stand under it in the list (labels.js `threadParent`); its newest activity; and the chat
- * whose agent started it, with the byline that names that chat (labels.js `threadOfWords`), "" for none.
+ * whose agent started it, with the byline that names that chat (labels.js `threadOfWords`), "" for none. A thread on
+ * another machine's stand-in says that thread as its row does (`there`): its state is its state there.
  * @typedef {{ listed: boolean, archived: boolean, title: string, on: import("./makers.js").RanOn | null, state: ThreadState,
  *   fact: string, cwd: string, place: any | null, agents: (import("./makers.js").RanOn | null)[], threads: string[], at: number,
- *   threadOf?: string, ofWords?: string }} ChatNow
+ *   threadOf?: string, ofWords?: string, there?: StandIn | null }} ChatNow
+ */
+/**
+ * A thread on another machine, as its stand-in's row and the feed say it (app/remote-threads.js `StandIn`): its machine,
+ * its chat there, its branch here, its state there, why where it is away or out of reach, whether any of its work came
+ * onto its branch, and why its work last did not come.
+ * @typedef {{ machine: { id: string, name: string }, chat: string, branch: string | null, state: "asks" | "works" | "rests" | "away" | "ended" | "archived",
+ *   why: string | null, came: boolean, back: string | null }} StandIn
+ */
+/**
+ * What a card says of a thread on another machine: its machine and its chat there, its state there, its line ("On
+ * Studio · …"), and whether Bring back stands on it — a branch here, its turns there ended.
+ * @typedef {{ machine: { id: string, name: string }, chat: string, state: StandIn["state"], line: string, bring: boolean }} CardThere
  */
 /**
  * A thread's place in the pane: its chat, how many steps under the lead (1, or 2 for a thread's own), the chat whose
@@ -42,17 +55,17 @@ import { letterNote, startedRowWords } from "./thread-letters.js";
 /**
  * A thread's card: its chat and step, its maker and name, whose thread it is where it stands apart from that chat
  * ("Thread of …"), model · runner, its branch and whether that is merged, its state and its words, the request it shows
- * or its last letter (or that its words could not be read), how many agents it runs and their makers, and whether
- * Archive stands on it.
+ * or its last letter (or that its words could not be read), how many agents it runs and their makers, whether
+ * Archive stands on it, and for a thread on another machine what its card says of that (`there`).
  * @typedef {{ id: string, step: number, maker: import("./makers.js").Maker, title: string, of: string, sub: string, branch: string,
  *   merged: boolean, state: ThreadState, stateWords: string, ask: CardAsk | null, letter: string, letterNote: string,
- *   agents: import("./makers.js").Maker[], agentsWords: string, archivable: boolean }} ThreadCard
+ *   agents: import("./makers.js").Maker[], agentsWords: string, archivable: boolean, there: CardThere | null }} ThreadCard
  */
 /**
  * The header's linked chats' chip (header.js `setThreads`): the chat that started the one shown; the threads the
  * Threads pane lists, each by its name, with whose thread it is where that is not the chat shown's (`of`); and the chat
- * shown's own threads that are archived.
- * @typedef {{ from: { id: string, title: string } | null, started: { id: string, title: string, of: string }[],
+ * shown's own threads that are archived. A starter on another machine says it (`machine`): it opens there, never here.
+ * @typedef {{ from: { id: string, title: string, machine?: import("./labels.js").ThereMachine } | null, started: { id: string, title: string, of: string }[],
  *   archived: { id: string, title: string }[] }} ChipThreads
  */
 
@@ -62,6 +75,42 @@ export const THREADS_FOOT = "Threads run with this chat's permissions and write 
 export const NO_THREADS = "No threads yet. The threads this chat's agent starts show here, each with its state and its last letter.";
 /** Each state in its pill's words. */
 export const STATE_WORDS = Object.freeze({ needs: "Needs you", works: "Working", failed: "Failed", done: "Done" });
+/** Why Open on <machine> is off in a browser: only the desktop app shows another machine's chat in place. */
+export const OPEN_ON_NEEDS = "needs the desktop app, which shows another machine's chats in place";
+/** A thread on another machine's state there in its pill's words. */
+export const THERE_WORDS = Object.freeze({ asks: "Needs you", works: "Working", rests: "Done", away: "Away", ended: "Out of reach", archived: "Archived" });
+
+/**
+ * A thread on another machine's state there as the pane ranks and marks it (`ThreadState`): a question of it waits for
+ * the person there, a turn of it runs or its work stretch goes on, or it rests — away, out of reach or archived too,
+ * which no read says moves now.
+ * @param {StandIn["state"]} s @returns {ThreadState}
+ */
+export const thereState = (s) => (s === "asks" ? "needs" : s === "works" ? "works" : "done");
+
+/**
+ * A thread on another machine's line under its name in the left bar: its machine, and whether that does not answer now
+ * or never will for it. @param {StandIn} t
+ */
+export const thereRowWords = (t) => `On ${t.machine.name}${t.state === "away" ? " · does not answer now" : t.state === "ended" ? " · out of reach" : ""}`;
+
+/**
+ * A thread on another machine's line on its card: its machine, and what keeps it from being followed —
+ * its machine away, out of reach for good —, a question of it waiting there, or why its work last did not come back.
+ * @param {StandIn} t
+ */
+export function thereLine(t) {
+  const name = t.machine.name;
+  const state =
+    t.state === "away"
+      ? ` · does not answer now${t.why ? ` (${t.why})` : ""}`
+      : t.state === "ended"
+        ? ` · out of reach${t.why ? `: ${t.why}` : ""}`
+        : t.state === "asks"
+          ? " · it asks you there"
+          : "";
+  return `On ${name}${state}${t.back && t.state !== "ended" ? ` · its work did not come back: ${t.back}` : ""}`;
+}
 /** A permission's two presses on a card. */
 export const ALLOW_ONCE = "Allow once";
 export const DENY = "Deny";
@@ -129,7 +178,7 @@ export function threadsUnder(lead, read, now) {
  * @param {string} chain  the chat shown's
  * @param {{ started?: readonly { id: string, archived?: boolean }[] } | null | undefined} read  its transcript's `threads`
  * @param {(chain: string) => ChatNow | null} now
- * @param {{ from: { id: string, title: string } | null, started: { id: string, title: string }[] }} linked
+ * @param {ReturnType<typeof import("./labels.js").threadsLinked>} linked
  * @returns {ChipThreads}
  */
 export function threadsChip(chain, read, now, linked) {
@@ -240,7 +289,11 @@ export const agentsWords = (n) => (n > 0 ? count(n, "agent") : "");
  * its turn runs or ran on, its effort as it was started, and who runs it ("GPT-5.5 · high · Codex"); its branch as git
  * names it, merged or not (`mergedOf`); its request where it waits on you and one was read (`askShown`), else its last
  * letter to its lead — one whose words could not be read says so (thread-letters.js `letterNote`); its agents at work
- * by their makers; Archive where it is done with nothing left to merge (`mergedOf`, `nothingToMerge`).
+ * by their makers; Archive where it is done with nothing left to merge (`mergedOf`, `nothingToMerge`). A thread on
+ * another machine (`ChatNow.there`): its state there in its pill (`THERE_WORDS`), where it runs and what keeps it
+ * (`thereLine`), the branch its work comes back onto here, no request — its questions are answered there —, Bring back
+ * where it rests with a branch, and Archive where it rests with nothing come onto that branch: archiving it archives its
+ * chat there too, and leaves its branch.
  * @param {{ at: ThreadAt, now: ChatNow, lead: ChatNow | null, started: { on: import("./makers.js").RanOn | null, effort: string | null, title?: string } | null,
  *   letter: import("./thread-letters.js").LetterRow | null, asks: readonly import("../desk-inbox.js").DeskAsk[], runner: string }} x
  *   `started`: its row on its starter's card of the threads it started; `runner`: thread-letters.js `runnerWords`
@@ -251,8 +304,9 @@ export function threadCardFacts(x) {
   const on = t.on || x.started?.on || null;
   const title = t.title || x.started?.title || "";
   const w = startedRowWords({ id: x.at.id, title, on, effort: x.started?.effort ?? null, mode: null }, x.runner);
-  const merged = mergedOf(t.place);
-  const ask = t.state === "needs" ? askShown(x.asks) : null;
+  const there = t.there || null;
+  const merged = there ? false : mergedOf(t.place);
+  const ask = t.state === "needs" && !there ? askShown(x.asks) : null;
   const l = ask ? null : x.letter;
   return {
     id: x.at.id,
@@ -261,17 +315,37 @@ export function threadCardFacts(x) {
     title: w.title,
     of: x.at.under && x.at.under !== x.at.parent ? t.ofWords || `Thread of ${x.lead?.title || "another chat"}` : "",
     sub: w.sub,
-    branch: t.place?.ok ? branchWords(t.place) : "",
+    branch: there ? there.branch || "" : t.place?.ok ? branchWords(t.place) : "",
     merged,
     state: t.state,
-    stateWords: STATE_WORDS[t.state],
+    stateWords: there ? THERE_WORDS[there.state] : STATE_WORDS[t.state],
     ask,
     letter: l?.words ? String(l.text || "").trim() : "",
     letterNote: l ? (l.words ? "" : letterNote(l)) : "",
     agents: t.agents.map((on) => makerOf(on)),
     agentsWords: agentsWords(t.agents.length),
-    archivable: t.state === "done" && (merged || nothingToMerge(t, x.lead)),
+    // A thread on another machine whose machine is away may be at work there still: an archive would stop it once that
+    // machine answers (rt5's second read).
+    archivable: t.state === "done" && (there ? !there.came && there.state !== "away" : merged || nothingToMerge(t, x.lead)),
+    there: there ? { machine: there.machine, chat: there.chat, state: there.state, line: thereLine(there), bring: !!there.branch && there.state === "rests" } : null,
   };
+}
+
+/**
+ * What the person's Bring back came to (POST /sessions/:id/bring-back), in its card's line: nothing new since its work
+ * last came; its work onto its branch, with how many files git's conflict markers hold and how many stay off it; or,
+ * refused, why — and that a later turn's end there asks for it again where it may come then.
+ * @param {any} r  the route's answer, or its refusal's body
+ * @returns {{ words: string, ok: boolean }}
+ */
+export function broughtWords(r) {
+  if (!r?.ok) return { words: `Not brought back: ${String(r?.error || r?.why || "it was refused")}.${r?.again ? " It is asked for again as its next turn there ends." : ""}`, ok: false };
+  const branch = r.branch || "its branch";
+  if (!r.moved) return { words: `Nothing new came: ${branch} holds what it changed there.`, ok: true };
+  const marked = Array.isArray(r.marked) ? r.marked.length : 0;
+  const left = Array.isArray(r.left) ? r.left.length : 0;
+  const more = `${marked ? `; git's conflict markers in ${count(marked, "file")}` : ""}${left ? `; ${count(left, "file")} ${left === 1 ? "stays" : "stay"} off it, as the branch holds ${left === 1 ? "it" : "them"}` : ""}`;
+  return { words: `Its work came onto ${branch}${more}. Look at it before you merge it.`, ok: true };
 }
 
 /**

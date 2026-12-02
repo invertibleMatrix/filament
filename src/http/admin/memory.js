@@ -304,6 +304,17 @@ export function memoryRoutes(a) {
     const d = a.devices?.get?.(id) ?? null;
     return d?.from || (d?.of ? a.devices.get(d.of)?.name : null) || null;
   };
+  /**
+   * A list's rows, each thread on another machine's stand-in as its pages show it (`there`, app/remote-threads.js
+   * `standIn`): its record's row joined with what its follower knows of it now — its state there, its machine away.
+   * @param {any[]} rows
+   */
+  const standInsThere = (rows) =>
+    rows.map((row) => {
+      if (!row?.remoteThread) return row;
+      const { remoteThread: rt, ...rest } = row;
+      return { ...rest, there: a.remoteThreads?.standIn(String(row.id), { rt, archived: !!row.archived }) ?? null };
+    });
   /** Memory's own per-day usage (JSON or CSV), shared by the two paths below. */
   const memUsage = async (r) => {
     const { url, path, res } = r;
@@ -515,7 +526,7 @@ export function memoryRoutes(a) {
         // `ids=a,b`: those chats alone (a hundred at most), of the kinds asked — the left bar reads again the rows whose
         // turns ended, never the whole list for each.
         const ids = q.has("ids") ? String(q.get("ids")).split(",").map((s) => s.trim()).filter((s) => s && s.length <= 128).slice(0, 100) : null;
-        const sessions = memory.sessions(q.get("q") || "", {
+        const sessions = standInsThere(memory.sessions(q.get("q") || "", {
           ids,
           limit: Number(q.get("limit")) || 20,
           // `offset`: the rows a list read a page at a time has had already (Settings' auto-archive sweep and its
@@ -529,7 +540,7 @@ export function memoryRoutes(a) {
           client: q.get("client") || null,
           // A chat another machine's agents started says whose (`fromAgents`), by name alone.
           agentsOf: agentsName,
-        });
+        }));
         // `remotes=1`: each with its repository's remote's key (`withRemotes`), as another machine's app lists them.
         if (q.get("remotes") !== "1") return sendJson(r.res, 200, { sessions });
         const folders = projectFolders();

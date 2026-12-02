@@ -121,7 +121,7 @@ export function createOwner({ dataDir, log = () => {}, now = Date.now }) {
     const tmp = `${file}.${process.pid}.tmp`;
     mkdirSync(dataDir, { recursive: true });
     try {
-      writeFileSync(tmp, `${key}\n`, { mode: 0o600 });
+      writeFileSync(tmp, `${key}\n`, { mode: 0o600, flush: true });
       try {
         chmodSync(tmp, 0o600);
       } catch {}
