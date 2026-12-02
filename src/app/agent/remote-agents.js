@@ -584,13 +584,16 @@ export function createRemoteAgents({ machines, wait = pause }) {
      * whole (`lacks`). `signal` stops it between any two parts. The first copy of a project to a machine goes only on the
      * person's yes (`ask`, the card; `sent` keeps it); a no sends nothing. A machine whose Filament takes no copy, or
      * that has no git, is refused in words. → the commit there, the folder of this chat in the project (`sub`), and what
-     * stayed here. `client`: that machine's, where the caller holds one already.
+     * stayed here. `client`: that machine's, where the caller holds one already. `here`: this folder's git state
+     * (`hereOf`) is read too, just before the snapshot that goes is taken, and given back with it — the person's yes and
+     * the parts come after the snapshot, and can take minutes while the folder moves on.
      * @param {string} which
-     * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null, partBytes?: number, client?: any }} o
-     * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, named: { repo?: string }, commit: string, sub: string, files: number, bytes: number, left: { path: string, why: string }[] }>}
-     *   `named`: what tells its repository apart there (`repoKeyOf`), as it went with the send; empty where that machine takes none
+     * @param {{ folder: string, ask: (o: SendAsk) => Promise<boolean>, sent: ReturnType<typeof sendsKept>, signal?: AbortSignal | null, partBytes?: number, client?: any, here?: boolean }} o
+     * @returns {Promise<{ machine: { id: string, name: string }, project: string, repo: string, named: { repo?: string }, commit: string, sub: string, files: number, bytes: number, left: { path: string, why: string }[], here: Awaited<ReturnType<typeof hereOf>> }>}
+     *   `named`: what tells its repository apart there (`repoKeyOf`), as it went with the send; empty where that machine
+     *   takes none. `here`: null where it was not asked for, or could not be read
      */
-    async sendCopy(which, { folder, ask, sent, signal = null, partBytes = PART_BYTES, client = null }) {
+    async sendCopy(which, { folder, ask, sent, signal = null, partBytes = PART_BYTES, client = null, here = false }) {
       const m = machineOf(which);
       const c = client ?? (await clientOf(m));
       if (!takes(c, "transfer")) throw new Error(`${m.name} takes no copy of a project yet: update Filament there, or name a folder there with cwd`);
@@ -624,10 +627,12 @@ export function createRemoteAgents({ machines, wait = pause }) {
           if (!yes) throw Object.assign(new Error(`no copy of ${project} went to ${m.name}: the person said no`), { said: true });
           sent.add(m.machine.id, repo);
         };
+        // Read before the snapshot and with no wait between: a send taken again whole reads it again, with its own.
+        const stood = here ? await hereOf(folder).catch(() => null) : null;
         const b = await bundleSnapshot(folder, { machine: m.machine.id, project, haves, signal, ask: sent.has(m.machine.id, repo) ? null : asked, repo });
         if (!b.ok) throw new Error(`no copy of ${project} was made to send: ${b.error}`);
         try {
-          const out = { machine: { id: m.machine.id, name: m.name }, project, repo, named, commit: b.commit, sub: b.sub, files: b.files, bytes: b.bytes, left: b.left };
+          const out = { machine: { id: m.machine.id, name: m.name }, project, repo, named, commit: b.commit, sub: b.sub, files: b.files, bytes: b.bytes, left: b.left, here: stood };
           if (b.unchanged || !b.file) return out;
           const fh = await open(b.file, "r");
           try {
@@ -754,7 +759,7 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const m = machineOf(p.machine.id);
       // One client for the send and the checkout: the send's last call answered through it a moment before.
       const c = await keptClientOf(m);
-      const out = await this.sendCopy(p.machine.id, { folder: p.pending.from, ask, sent, signal, client: c });
+      const out = await this.sendCopy(p.machine.id, { folder: p.pending.from, ask, sent, signal, client: c, here: true });
       /** @type {any} */
       let placed;
       try {
@@ -770,10 +775,11 @@ export function createRemoteAgents({ machines, wait = pause }) {
       const cwd = out.sub ? `${folder.replace(/[\\/]+$/, "")}${sep}${out.sub.split("/").join(sep)}` : folder;
       const keeps = Number(placed.keeps);
       const copy = { id: String(placed.copy), folder, project: out.project, commit: out.commit, repo: out.repo, back: takes(c, "back"), files: out.files, left: out.left, reused: placed.reused === true, ...(Number.isFinite(keeps) && keeps > 0 ? { keeps } : {}) };
-      // This folder as it stood when it went, read again: since the launch read it (`place`), the person may have
-      // answered the copy's card minutes later, the agent that launched it in the background worked on in it, or a
-      // follow-up of a launch stopped before its copy was made sends it later.
-      const h = await hereOf(p.pending.from).catch(() => null);
+      // This folder as its copy holds it, read beside the snapshot that went (`sendCopy`). Not as the launch read it
+      // (`place`): the agent that launched it in the background works on in it, and a follow-up sends the copy a stopped
+      // launch never made, so the snapshot is taken later. Nor once it went: the person's yes on the copy's card, and
+      // its parts, come after the snapshot and can take minutes, while the folder moves on.
+      const h = out.here;
       const here = h ? { head: h.head, branch: h.branch, dirty: h.dirty, pushed: h.pushed } : p.here;
       return { ...p, here, cwd, pending: null, copy };
     },

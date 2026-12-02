@@ -1533,7 +1533,7 @@ describe("what a launch on another machine costs", () => {
     await up?.close();
     if (copiesWas === undefined) delete process.env.FILAMENT_COPIES_DIR;
     else process.env.FILAMENT_COPIES_DIR = copiesWas;
-    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await removeDirs(base);
   });
 
   // (fails before: yes — the review of t-remote-launch-cost: each of its steps asked that machine who it is and read its
@@ -1590,5 +1590,30 @@ describe("what a launch on another machine costs", () => {
     const count = (/** @type {string[]} */ ...words) => runs.filter((a) => words.every((w) => a.includes(w))).length;
     assert.equal(count("for-each-ref", "--contains"), 2, "its git state here: as it launched, and as its copy went");
     assert.equal(count("rev-parse", "--show-toplevel"), 4, "its repository found once for the send, beside each read of its state and the snapshot's own");
+  });
+
+  // (fails before: yes — t-copy-here-snap: this folder's git state was read again once the copy had gone, so a commit
+  // made after its snapshot, while the person's yes on its card was awaited, was named to the sub-agent as what its copy
+  // holds)
+  test("the folder a launch's copy is said to hold is read beside its snapshot: a commit made after it, while the person's yes on its card is awaited, is neither in the copy nor named", async () => {
+    const agents = createRemoteAgents({ machines: createMachines({ dataDir: two.here.dataDir }) });
+    const p = await agents.place("Workstation", { folder: hereRepo, copy: true });
+    assert.ok(p.pending, "a copy of its own, made as its first message goes");
+    const went = gitIn(hereRepo, "rev-parse", "HEAD");
+    /** The commit made while the person's yes is awaited. */
+    let later = "";
+    // The card's ask comes once the snapshot is taken (adapters/git/send.js `bundleSnapshot`): the folder moves on under it.
+    const ask = async () => {
+      writeFileSync(join(hereRepo, "readme.md"), "widgets, counted twice\n");
+      gitIn(hereRepo, "commit", "-q", "-am", "while asked");
+      later = gitIn(hereRepo, "rev-parse", "HEAD");
+      return true;
+    };
+    const placed = await agents.copyPlace(p, { ask, sent: sendsKept(null) });
+    assert.ok(later && later !== went, "a commit made while its card was up");
+    const copy = /** @type {NonNullable<typeof placed.copy>} */ (placed.copy);
+    assert.equal(gitIn(hereRepo, "rev-parse", `${copy.commit}^{tree}`), gitIn(hereRepo, "rev-parse", `${went}^{tree}`), "the copy holds the folder at the commit its snapshot found");
+    assert.deepEqual([placed.here?.head, placed.here?.branch, placed.here?.dirty], [went, "main", false], "the folder as its copy holds it, not the commit made after");
+    assert.match(agents.whereWords(placed), new RegExp(`\\(branch main at ${went.slice(0, 10)}\\)`));
   });
 });
