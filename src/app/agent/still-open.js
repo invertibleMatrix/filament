@@ -72,15 +72,18 @@ export const MORE_WAIT_MS = 1_500;
  * chat keeps it until a list its agent hears says it (`openFailed` in its meta): when, the failure in words (`said`),
  * where it failed on a provider's word (`where`: each coding agent and provider's model of a route with backups that
  * failed in it, the last one's last; none where no provider said why), and the sub-agents at work for the main agent as
- * it failed (`agents`), a graph task's among them — never a team's worker, whose lead hears its team in its team's words.
- * @typedef {{ at: number, said: string, where: FailedWhere[], agents: string[] }} FailedTurn
+ * it failed (`agents`), a graph task's among them — never a team's worker: those of its lead's team are `workers`, none
+ * where it leads no team (item 7 of the review of eb-subs-open: its team's words say nothing of the failure).
+ * @typedef {{ at: number, said: string, where: FailedWhere[], agents: string[], workers?: string[] }} FailedTurn
  */
 /** Where a turn failed on its provider's word (core/failure.js `FailedOn`). @typedef {import("../../core/failure.js").FailedOn} FailedWhere */
 /**
  * A failed turn as the list says it (`openList`): the turn as the chat keeps it, and those of the graph's tasks at work
  * as it failed that still work on a provider where it failed — the list leaves a graph's tasks to the graph's words
- * (`openWork`), which say nothing of it.
- * @typedef {FailedTurn & { graph: readonly { id: string, description: string, task: string, on: OpenOn | null }[] }} OpenFailed
+ * (`openWork`), which say nothing of it —, and so the lead's workers at work as it failed that still work (`team`)
+ * where the list leaves them to its team's words.
+ * @typedef {FailedTurn & { graph: readonly { id: string, description: string, task: string, on: OpenOn | null }[],
+ *   team?: readonly { id: string, description: string, on: OpenOn | null }[] }} OpenFailed
  */
 /**
  * A change that waits outside the registry's open work (the owner's of 11-09): a graph task's that is ready (`graph`), a
@@ -161,16 +164,40 @@ const oneLine = (s, most) => {
 /** @param {number} n @param {string} what */
 const more = (n, what) => `- and ${n} more ${what}`;
 /**
+ * Whether a sub-agent was at work as the main agent's turn failed: its own, or its team's worker.
+ * @param {string} id @param {FailedTurn | null | undefined} failed
+ */
+const atWorkAs = (id, failed) => !!failed && (failed.agents.includes(id) || !!failed.workers?.includes(id));
+/**
+ * Those at work as a turn failed, in words — the line's ("3 sub-agents of yours and a worker of your team were"), or the
+ * card's ("3 sub-agents and a team worker were"). @param {FailedTurn} f @param {boolean} card
+ */
+const atWorkWords = (f, card) => {
+  const a = f.agents.length;
+  const w = f.workers?.length || 0;
+  const who = [
+    ...(a ? [a === 1 ? `a sub-agent${card ? "" : " of yours"}` : `${a} sub-agents${card ? "" : " of yours"}`] : []),
+    ...(w ? [card ? (w === 1 ? "a team worker" : `${w} team workers`) : w === 1 ? "a worker of your team" : `${w} workers of your team`] : []),
+  ].join(" and ");
+  const said = `${who} ${a + w === 1 ? "was" : "were"}`;
+  return card ? `${said[0].toUpperCase()}${said.slice(1)}` : said;
+};
+/**
+ * One at work where the main agent's last turn failed, after "on" (`failedWhere`): its provider, the cause, and that it
+ * may stop on the same. @param {{ name: string, cause: string }} w
+ */
+const stopsToo = (w) => `${w.name}, where your last turn failed — ${w.cause} — and may stop on the same`;
+/**
  * Where a sub-agent at work runs where the main agent's last turn failed (`FailedTurn`): one of those at work as it
- * failed, on an upstream it failed on — and on the same model, where the provider refused the turn its model alone, or
- * on one the window bounds, where the plan meters that model apart (`FailedWhere.models`). Its provider's name and the
- * cause in words, or null where it runs elsewhere or nothing says.
+ * failed — its own, or its team's worker —, on an upstream it failed on — and on the same model, where the provider
+ * refused the turn its model alone, or on one the window bounds, where the plan meters that model apart
+ * (`FailedWhere.models`). Its provider's name and the cause in words, or null where it runs elsewhere or nothing says.
  * @param {{ id: string, on?: OpenOn | null }} a @param {FailedTurn | null | undefined} failed
  * @returns {{ name: string, cause: string } | null}
  */
 export const failedWhere = (a, failed) => {
   const on = a.on;
-  if (!failed?.agents.includes(a.id) || !on?.upstream) return null;
+  if (!failed || !atWorkAs(a.id, failed) || !on?.upstream) return null;
   // The same model, by the name its upstream receives where both are known, else by the session's.
   const same = (/** @type {FailedWhere} */ w) => (w.sent && on.sent ? w.sent === on.sent : !!w.model && w.model === on.model);
   const sent = on.sent || on.model;
@@ -244,8 +271,8 @@ const standsAs = (key, then, now) => {
 
 /**
  * What is open for one agent, a line and a key for each thing: first, where the main agent's last turn failed while
- * sub-agents of its worked and one of them is open still (`failed`), that failure, and a graph task's sub-agent still at
- * work where it failed; the commands oldest first, then the agent's own
+ * sub-agents of its worked and one of them is open still (`failed`), that failure, a graph task's sub-agent still at
+ * work where it failed, and its team's worker; the commands oldest first, then the agent's own
  * background tasks, then the sub-agents working — one that asks the person says so —, those whose work waits, a graph
  * task's change that is ready and a team worker's, a dropped task's change still in its copy, a failed or done one's, an
  * earlier try's at a task and an earlier graph's, those that failed, and a sub-agent's work that could not be saved.
@@ -258,8 +285,8 @@ const standsAs = (key, then, now) => {
  * that stands as it did is left out of the lines and the keys. `project`: false for a chat in no project, whose lines
  * name no Space: its Plan page where it has what is left, else the person's word. `failed`: the main agent's last turn
  * failed while sub-agents worked (`OpenFailed`) — said as a thing open (`failed:<at>`) where one at work as it failed is
- * listed, or a graph task's works where it failed, so every block that says the list says it too; one at work where it
- * failed says so (`failedWhere`).
+ * listed, or a graph task's or a team worker of the list's own lines works where it failed, so every block that says
+ * the list says it too; one at work where it failed says so (`failedWhere`).
  * @param {{ shells: readonly import("../../adapters/tools/hands.js").RunningShell[], agent: string | null, agents?: readonly OpenAgent[], tasks?: readonly OwnTask[], theirs?: TheirTasks | null, letters?: readonly OwedLetter[],
  *   changes?: readonly OpenChange[], uncaptured?: readonly Uncaptured[], deleted?: readonly DeletedWork[], copies?: readonly CopiesOnDisk[], worktrees?: readonly LeftWorktree[], branches?: readonly LeftBranch[], forks?: readonly LeftFork[],
  *   dismissed?: Readonly<Record<string, string>>, project?: boolean, failed?: OpenFailed | null, now: number }} o
@@ -320,29 +347,42 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
   };
   const named = (/** @type {{ id: string, description?: string }} */ a) => `sub-agent ${a.id}${a.description ? ` ("${oneLine(a.description, 80)}")` : ""}`;
   // The main agent's last turn failed while sub-agents worked: said while a line below ties it to one of them — one at
-  // work where it failed, a graph task's among them, or one failed since —; else nothing of it touches what is open (a
-  // failure no provider's, those on other providers, those that ended by themselves since: their own lines say so).
-  const stillWhere = (failed?.graph || []).flatMap((g) => {
-    const w = failedWhere(g, failed);
-    return w ? [{ ...g, w }] : [];
-  });
-  const tied = (/** @type {OpenAgent} */ a) => !!failed?.agents.includes(a.id) && (a.running ? !!failedWhere(a, failed) : a.failed != null && !a.files);
-  const failedNow = !!failed && (stillWhere.length > 0 || agents.some(tied));
+  // work where it failed, a graph task's or its team's worker among them, or one failed since —; else nothing of it
+  // touches what is open (a failure no provider's, those on other providers, those that ended by themselves since:
+  // their own lines say so).
+  /** @template {{ id: string, on: OpenOn | null }} T @param {readonly T[]} xs */
+  const atWorkWhere = (xs) =>
+    xs.flatMap((x) => {
+      const w = failedWhere(x, failed);
+      return w ? [{ ...x, w }] : [];
+    });
+  const stillWhere = atWorkWhere(failed?.graph || []);
+  const teamWhere = atWorkWhere(failed?.team || []);
+  const tied = (/** @type {OpenAgent} */ a) => atWorkAs(a.id, failed) && (a.running ? !!failedWhere(a, failed) : a.failed != null && !a.files);
+  const failedNow = !!failed && (stillWhere.length > 0 || teamWhere.length > 0 || agents.some(tied));
   kind(
     failedNow && failed ? [failed] : [],
     (f) => `failed:${f.at}`,
     () => "",
-    (f) => `your last turn failed — ${f.said.replace(/[.\s]+$/, "")} — while ${f.agents.length === 1 ? "a sub-agent of yours was" : `${f.agents.length} sub-agents of yours were`} at work`,
+    (f) => `your last turn failed — ${f.said.replace(/[.\s]+$/, "")} — while ${atWorkWords(f, false)} at work`,
     () => "",
-    (f) => ({ group: "waiting", tone: "fail", title: "The agent's last turn failed", detail: `${f.agents.length === 1 ? "A sub-agent was" : `${f.agents.length} sub-agents were`} at work as it failed: ${oneLine(f.said, 120)}` }),
+    (f) => ({ group: "waiting", tone: "fail", title: "The agent's last turn failed", detail: `${atWorkWords(f, true)} at work as it failed: ${oneLine(f.said, 120)}` }),
   );
   kind(
     failedNow ? stillWhere : [],
     (g) => `failed:${failed?.at}:${g.id}`,
     () => "",
-    (g) => `${named(g)}, on task ${g.task} of your task graph: still working on ${g.w.name}, where your last turn failed — ${g.w.cause} — and may stop on the same; the graph says its end`,
+    (g) => `${named(g)}, on task ${g.task} of your task graph: still working on ${stopsToo(g.w)}; the graph says its end`,
     (left) => `${more(left.length, "graph tasks' sub-agents working where your last turn failed")}: ${left.map((g) => g.id).join(", ")}`,
     (g) => ({ group: "running", tone: "run", title: agentTitle(g), detail: `Sub-agent at work on task ${g.task} · on ${g.w.name}, where the agent's last turn failed`, act: "thread", agent: g.id }),
+  );
+  kind(
+    failedNow ? teamWhere : [],
+    (t) => `failed:${failed?.at}:${t.id}`,
+    () => "",
+    (t) => `worker ${t.id}${t.description ? ` ("${oneLine(t.description, 80)}")` : ""} of your team: still working on ${stopsToo(t.w)}; its report comes to you`,
+    (left) => `${more(left.length, "workers of your team working where your last turn failed")}: ${left.map((t) => t.id).join(", ")}`,
+    (t) => ({ group: "running", tone: "run", title: t.description ? oneLine(t.description, 90) : `Team worker ${t.id}`, detail: `Team worker at work: its report comes to the agent · on ${t.w.name}, where the agent's last turn failed`, act: "thread", agent: t.id }),
   );
   const mine = shells.filter((s) => agent === null || s.agent === agent).sort((a, b) => a.startedAt - b.startedAt);
   kind(
@@ -386,7 +426,7 @@ export function openList({ shells, agent, agents = [], tasks = [], theirs = null
   /** Where one at work runs on the provider the main agent's last turn failed on: in its line's words, and the card's. @param {OpenAgent} a */
   const wall = (a) => {
     const w = failedWhere(a, failed);
-    return w ? { line: `; it works on ${w.name}, where your last turn failed — ${w.cause} — and may stop on the same`, view: ` · on ${w.name}, where the agent's last turn failed` } : { line: "", view: "" };
+    return w ? { line: `; it works on ${stopsToo(w)}`, view: ` · on ${w.name}, where the agent's last turn failed` } : { line: "", view: "" };
   };
   kind(
     agents.filter((a) => a.running),
@@ -567,7 +607,8 @@ const onOf = (seen) => (seen ? { upstream: seen.upstream ?? null, name: seen.pro
  * agent. `changes`, and what the folder holds (`more`), for its main agent: a worker's change that waits is said as one
  * (`worker`), never as a sub-agent's too, and not where `workers` is false. A sub-agent's change that waits says when its exchange ended, and the
  * folder's drift since it started (`more.drift`), by the registry's word on it. `failed`: the main agent's last turn
- * failed while sub-agents worked (`FailedTurn`): where each of those still at work runs is read (`OpenAgent.on`).
+ * failed while sub-agents worked (`FailedTurn`): where each of those still at work runs is read (`OpenAgent.on`) — a
+ * worker of its lead's team where `workers` is false too, which the list then says in a line of its own.
  * @param {{ session: string, agent: string | null, registry?: OpenRegistry | null, tasks?: readonly OwnTask[], theirs?: TheirTasks | null, letters?: readonly OwedLetter[], since?: number, workers?: boolean,
  *   changes?: readonly OpenChange[], more?: OpenMore | null, dismissed?: Readonly<Record<string, string>>, failed?: FailedTurn | null, now?: number }} o
  * @returns {OpenList}
@@ -587,16 +628,27 @@ export const openOf = ({ session, agent, registry = null, tasks = [], theirs = n
   const agents = (main ? registry?.openWork?.(session, { since, workers }) || [] : [])
     .filter((a) => !(said.has(a.id) && !a.running && a.files > 0))
     .map((a) => {
-      if (a.running) return main && failed?.agents.includes(a.id) ? { ...a, on: onOf(seenOf(a.id)) } : a;
+      if (a.running) return main && atWorkAs(a.id, failed) ? { ...a, on: onOf(seenOf(a.id)) } : a;
       const seen = seenOf(a.id);
       if (a.files > 0) return { ...a, since: Number(seen?.endedAt) || null, drift: drift[a.id] ?? null, mark: String(seen?.work?.sig || a.files) };
       return seen?.endedAt ? { ...a, mark: String(seen.endedAt) } : a;
     });
-  // Those of the graph's tasks at work as the turn failed that work still: the list leaves them to the graph's words.
+  // Those of the graph's tasks at work as the turn failed that work still — a lead's run by its workers —: the list
+  // leaves them to the graph's words.
+  const atWork = failed ? [...failed.agents, ...(failed.workers || [])] : [];
   const graph = main && failed
-    ? failed.agents.flatMap((id) => {
+    ? atWork.flatMap((id) => {
         const seen = seenOf(id);
         return seen?.task && seen.status === "running" ? [{ id, description: String(seen.description || ""), task: String(seen.task), on: onOf(seen) }] : [];
+      })
+    : [];
+  // And the lead's workers at work as it failed that work still, where the list leaves them to its team's words
+  // (`workers` false), which say nothing of it.
+  const listed = new Set(agents.map((a) => a.id));
+  const team = main && failed
+    ? (failed.workers || []).flatMap((id) => {
+        const seen = seenOf(id);
+        return !listed.has(id) && !seen?.task && seen?.status === "running" ? [{ id, description: String(seen.description || ""), on: onOf(seen) }] : [];
       })
     : [];
   return openList({
@@ -619,7 +671,7 @@ export const openOf = ({ session, agent, registry = null, tasks = [], theirs = n
         }
       : {}),
     dismissed: main ? dismissed : {},
-    failed: main && failed ? { ...failed, graph } : null,
+    failed: main && failed ? { ...failed, graph, team } : null,
     now,
   });
 };
@@ -835,17 +887,18 @@ export const RECALL_AFTER = "[Filament: filament_recall with no arguments lists 
  * agent that takes no MCP server of Filament's has no filament_recall to call, and with nothing open nothing is said to
  * it ("") — the owner's of 11-08.
  * After a turn that failed while sub-agents worked (`failed`): the list as each of them stands now, the failure its
- * first line (`openList`).
+ * first line (`openList`); `who`, those that were at work — a lead's team's workers among them, named so.
  * @param {readonly string[]} lines @param {OpenWhy} why @param {boolean} [recall] @param {boolean} [dismiss]  whether
  *   its session has Filament's envelope tool, whose dismiss the reminder names (`goThrough`): as `recall` unless told
+ * @param {string} [who]
  */
-export function openWords(lines, why, recall = true, dismiss = recall) {
+export function openWords(lines, why, recall = true, dismiss = recall, who = "sub-agents of yours") {
   const changed = "A sub-agent's change you were told waits for you to apply it was applied or dropped since.";
   if (!lines.length)
     return why === "changed" ? `[Filament: ${changed} Nothing else is still open now.]` : why === "waits" || why === "more" || why === "long" || why === "failed" ? "" : recall ? `[Filament: This chat's context was compacted ${why === "compacted" ? "just now" : "earlier"}.]\n${RECALL_AFTER}` : "";
   const lead =
     why === "failed"
-      ? "Your last turn failed while sub-agents of yours were at work: where each stands now is in this list, with what else is open."
+      ? `Your last turn failed while ${who} were at work: where each stands now is in this list, with what else is open.`
       : why === "compacted"
       ? "You compacted your context just now, and its summary may have left out what is still open."
       : why === "lost"
@@ -1022,7 +1075,7 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     const where = (Array.isArray(f.where) ? f.where : [])
       .filter((/** @type {any} */ w) => w && isCauseKind(w.kind) && w.provider)
       .map((/** @type {any} */ w) => ({ kind: w.kind, provider: String(w.provider), model: w.model ? String(w.model) : null, ...(w.sent ? { sent: String(w.sent) } : {}), ...(Array.isArray(w.models) && w.models.length ? { models: w.models.map(String) } : {}) }));
-    return { at: Number(f.at) || 0, said: String(f.said || ""), where, agents: f.agents.map(String) };
+    return { at: Number(f.at) || 0, said: String(f.said || ""), where, agents: f.agents.map(String), ...(Array.isArray(f.workers) && f.workers.length ? { workers: f.workers.map(String) } : {}) };
   };
   /** Keep a failed turn, or let it go (null) — written only where it moves. @param {string} chain @param {FailedTurn | null} f */
   const keepFailed = (chain, f) => {
@@ -1253,7 +1306,8 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     }
     // Its last turn failed while sub-agents worked, and one of them is open still: the list says so in a line of its own.
     const f = failedOf(chain);
-    if (f && failedSaid(f, n)) return { text: openWords(n.lines, "failed", recall, dismiss), keys: n.keys, why: "failed" };
+    const who = !f?.workers?.length ? undefined : f.agents.length ? "sub-agents of yours and workers of your team" : "workers of your team";
+    if (f && failedSaid(f, n)) return { text: openWords(n.lines, "failed", recall, dismiss, who), keys: n.keys, why: "failed" };
     const all = new Set(n.all);
     /** Whether a change the agent heard waits went since. @param {string} k */
     const went = (k) => (leftByGraph(k) ? !all.has(k) && changeWent(h?.whose?.[k]) : wentFrom(all, k));
@@ -1406,7 +1460,8 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
     /**
      * A turn of the main agent's failed — not one stopped, nor cut by a hang-up, nor one a backup on its route served
      * after it — while sub-agents of its worked (`FailedTurn`): the chat keeps it, with those at work for its main agent
-     * now, a graph task's among them and no team's worker (`workingFor`), for the list its next turn's start says
+     * now, a graph task's among them and no team's worker (`workingFor`), and apart the workers of the team that leads
+     * it, whose team's words say nothing of it, for the list its next turn's start says
      * (`due`, "failed") and every list after until one it hears says it. The newest failure is the one said: it takes
      * the place of one kept before, whose sub-agents at work are among those at work now or ended since, their own
      * lines saying so — but a turn that failed with none at work leaves what an earlier one kept. `said`: the failure
@@ -1415,8 +1470,10 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
      */
     failed(chain, f) {
       const working = chain ? registry?.workingFor?.(chain, { workers: false }) || [] : [];
-      if (!working.length) return;
-      keepFailed(chain, { at: now(), said: oneLine(redactSecrets(f.said || "the turn failed"), 300), where: (f.where || []).map((w) => ({ ...w, ...(w.models ? { models: [...w.models] } : {}) })), agents: [...working] });
+      const own = new Set(working);
+      const workers = chain ? (registry?.workingFor?.(chain) || []).filter((id) => !own.has(id)) : [];
+      if (!working.length && !workers.length) return;
+      keepFailed(chain, { at: now(), said: oneLine(redactSecrets(f.said || "the turn failed"), 300), where: (f.where || []).map((w) => ({ ...w, ...(w.models ? { models: [...w.models] } : {}) })), agents: [...working], ...(workers.length ? { workers } : {}) });
       const t = turns.get(chain);
       if (t) t.failed = true;
     },

@@ -5186,11 +5186,15 @@ of its own:
   or dropped meanwhile — the list as it stands then, once. Everything else it hears of by itself: a command's end is
   told to it, a sub-agent's report comes to it, and its agent tells it of its own tasks;
 - at the start of the turn after one that failed — a limit reached, a provider that refused it, a loop that threw, in
-  Filament's loop or a coding agent's, with no backup on its route to serve it — while sub-agents of its were at work:
+  Filament's loop or a coding agent's, with no backup on its route to serve it — while sub-agents of its, or its team's
+  workers, were at work:
   the list as each of them stands now, once, its first line what the turn failed on and how many were at work. One
   still at work where the turn failed says so — *it works on m, where your last turn failed — m says this account's
   allowance is used up — and may stop on the same* —, and so does its row on the Plan's Still open card; a graph task's
-  sub-agent there has a line of its own. Where it failed is the provider whose word ended the turn, and each coding
+  sub-agent there has a line of its own, and so has a worker of the team that leads the chat, whose team's own words
+  say nothing of the failure — *worker sa_… ("Map the parser") of your team: still working on m, where your last turn
+  failed — … — and may stop on the same; its report comes to you* —, while one of its workers on another provider is
+  not named. Where it failed is the provider whose word ended the turn, and each coding
   agent or provider's model of its route that failed before a backup took it, by its account — or, where its plan's spent window meters the
   model apart, as Antigravity's groups are, by the models that stop with it; a model the provider refused is matched by
   the name the provider receives it by. One that failed since is listed as failed, with its error; one that finished
@@ -5205,7 +5209,8 @@ anything on its prompt — refused as sent, or at its plan's wall —, or an age
 carries nothing of Filament's, leaves the list for the next turn to say. The start of a turn on its task graph is kept
 the same way — the turn counted on a running task, a task left idle said once —, for a coding agent and for
 Filament's loop, once the provider answered its first request; and so are the files a coding agent read that changed
-since. A team's lead hears its team in its own words, so its list leaves the team's workers out. A sub-agent keeps its
+since. A team's lead hears its team in its own words, so its list leaves the team's workers out — all but one at work
+where its last turn failed, said as above. A sub-agent keeps its
 own commands after Filament folds its context; a sub-agent on a coding agent runs none of Filament's, so it has
 nothing to hear.
 
