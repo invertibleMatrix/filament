@@ -3522,18 +3522,19 @@ your message, and a skill that names others has the agent load those too where t
 nothing on, so the agent's instructions stay the same words from turn to turn and what the provider caches holds. A
 model that takes no tools can load none: there a tagged skill is sent whole on your message. A
 Space's **⋯** › **Skills…** opens the page with that place picked, and Settings › Instructions links
-here. Filament ships fifteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
+here. Filament ships sixteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
 turns it on beneath your defaults, so its switch for all chats says *from Filament*, and turned off at all chats, a
 project or a chat it stays off there. It is the index of the rest: whenever something about Filament is unclear to
 an agent, you ask how a part of Filament works, or something in it needs setting up, the agent reads it and loads the
-skill it names for that part, written from Filament's own code, so it never guesses. The other fourteen are on nowhere
+skill it names for that part, written from Filament's own code, so it never guesses. The other fifteen are on nowhere
 until you turn them on, and the index loads them on demand: **filament-setup** (install, the command line and its
 exit codes, keys, coding agents and their accounts, settings by path, the desktop app; a key and a sign-in always
 yours to type), **filament-settings** (every Settings page row by row, the setting behind each row and where a
 change reaches), **filament-chats** (the left bar, the Start, worktrees, the permission modes, every chat command,
 rewind, context and compaction), **filament-memory** (what it keeps, its tools, Settings › Memory row by row, backups
 and restoring one, importing chats from other agents), **filament-agents** (sub-agents, saved agents, envelopes and
-letters, threads, the task graph), **filament-teams** (a lead and its workers, a team in charge or on the side, its
+letters, the task graph), **filament-threads** (the thread tool's fields and limits, where a thread works, one on
+another machine, letters with its lead, the Threads pane, `filament threads`), **filament-teams** (a lead and its workers, a team in charge or on the side, its
 Brief, what it runs on, its result, making and editing one), **filament-flows** (asking for one with `/flow`, drawing
 and changing a draft, boxes, gates and your reviews, Start beside your chat or In place, the flow's worktree, saved
 flows), **filament-tools** (the shell and its environment, background commands,
@@ -7762,7 +7763,8 @@ Your agent can start a chat of its own beside yours, for work that should stand 
 advisor on a stronger model that reviews what it sends and remembers every earlier review, a builder that owns a part,
 a project in another folder. Such a chat is a **thread** — not an agent's thread in the Agents tab, which answers once
 and is gone, but a chat of its own in the left bar, which you open, read and write in as any other. Your agent starts
-one with its `thread` tool: a brief, and where it likes a title, a model (and who serves it), an effort and a folder.
+one with its `thread` tool: a brief, and where it likes a title, a model (and who serves it), an effort, a folder and
+another machine of yours to run it on.
 
 - **When a thread, when a sub-agent.** Where your chat's agent has this tool and the agent tool, it reads the rule on
   every engine — in its prompt on Filament's own loop, beside its tools on a coding agent: a sub-agent for a bounded
@@ -7811,6 +7813,28 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   first turn began (its worktree's template still copying in, say); one whose brief is refused after the tool answered
   is taken back, and your agent gets a letter saying why. The
   **Threads** switch in the chat's tools (`thread` in `loop.tools`) turns the tool off for one chat.
+- **On another machine.** Where a machine of yours is paired for Filament's agents and lets this one's **Agents** in
+  (Remote access), the tool also takes `machine`, and your agent can start the thread there: a chat of its own on that
+  machine, on the model it names or your chat's, where that model answers there — never another picked quietly; a
+  provider named is refused, as is a model that does not answer there, with that machine's models. It runs in your
+  chat's mode as far as that machine lets this one's agents (Full access runs unasked there only where **Without
+  asking** or **Full control** is on), kept to your chat's rules that refuse or ask, the commands you refused, its
+  second look, the tools you switched off and learning or indexing switched off; your allow rules and added folders
+  stay here, as that machine judges its own, and the tool's answer says how many. It works in a copy of your chat's
+  folder sent there, or in a folder there your agent names. Before a project's first copy goes to a machine — for a
+  thread or a sub-agent, whichever asks first — your chat's turn asks you on its card: *Send a copy of widgets to
+  Studio for the thread “Parser” to work in? 1204 files, 3.2 MB as a bundle.*, with what of it is in no commit and
+  what stays here; later starts send what changed. What the thread changes stays in its copy there. Here it is a
+  stand-in under your chat in the left bar that runs no turn: a message in it is refused, *this thread runs on Studio:
+  write in it there, or send it a letter with the envelope tool* — you write in it on that machine, where it is a chat
+  of this machine's agents. The two agents write each other letters as with any thread: your chat's letter goes at
+  once while that machine answers, else Filament holds it (a hundred at most) and sends them in order as that machine
+  answers again, also after a restart, and the agent is told which; the thread's letters arrive fenced as that
+  machine's words. Your chat waits on it as on a thread here, its *Waiting for* line following its turns there. While
+  that machine does not answer, Filament asks again, up to every 30 seconds, and loses nothing; where it never will —
+  this machine revoked or its pairing run out there —, your chat gets a letter, *Parser: out of reach*, and a letter
+  that machine refuses for itself comes back as *Parser: a letter not taken*. Archiving, deleting or detaching the
+  stand-in here leaves its chat there as it is.
 - **In the left bar** a thread stands a step under the chat that started it, folded into that chat's row until its
   chevron opens it, and a thread of a thread a second step in (never deeper); one listed apart from it (pinned, say)
   says *Thread of …* under its name, as does one whose starter you archived on its own, which stands under the nearest
@@ -7888,8 +7912,12 @@ one with its `thread` tool: a brief, and where it likes a title, a model (and wh
   written in another, is refused, and the card says why. The pane's foot says *Threads run with this chat's
   permissions and write here as letters. Archiving this chat asks whether to archive them too.* The chat's Agents tab
   points here too, in a line under its list that counts the same threads.
+- **From a terminal.** `filament threads <chat>` lists a chat's lead and threads, each with what it does now, its
+  machine and branch; `filament threads letters <chat>` reads their letters; `filament threads start <chat> --brief
+  <words>` starts one as the chat's agent would, under the same checks, `--yes` and `--copy` standing for your answers
+  (the CLI table above).
 - **Every engine.** Filament's own agent, Claude Code and the other ACP agents, Codex and Cursor start threads the same
-  way, through Filament's tool. Deleting a thread takes its link with it.
+  way, through Filament's tool, on another machine too. Deleting a thread takes its link with it.
 
 ### Flows: your agents and teams in steps
 

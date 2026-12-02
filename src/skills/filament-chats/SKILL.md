@@ -147,6 +147,7 @@ each conversation: its archive is the transcript, and every request is built fro
   or after, stays archived.
 - From a terminal: `filament chats archive <id>` is Only this chat and says how many threads stay, `--threads` Archive
   all; `filament chats unarchive <id>` names the threads back, `filament chats detach <id>` detaches a thread.
+  `filament threads <chat>` lists a chat's threads and its lead; threads whole: skill **filament-threads**.
 
 ## The composer and its commands
 

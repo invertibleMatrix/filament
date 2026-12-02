@@ -1,6 +1,6 @@
 ---
 name: filament-agents
-description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents and teams), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, threads, and the task graph with its checklist, checks, checkpoints and notes (teams and flows have skills of their own, filament-teams and filament-flows). Load it when the person asks how to run agents side by side, wants a saved agent made, changed or run on other models, asks why a sub-agent did or did not do something, how to plan, or how threads and letters work.
+description: Filament's agents beside the main one — builder and reviewer sub-agents, saved agents and their cards (made, edited, copied and put back step by step in Library › Agents and teams), the Agents tab, worktrees and applying their changes, models and effort for them, the card that asks before a builder starts (Parallelize tasks), envelopes and letters, and the task graph with its checklist, checks, checkpoints and notes (teams, flows and threads have skills of their own: filament-teams, filament-flows, filament-threads). Load it when the person asks how to run agents side by side, wants a saved agent made, changed or run on other models, asks why a sub-agent did or did not do something, how to plan, or how letters work.
 ---
 
 # Agents beside the main one, and the plan
@@ -158,48 +158,11 @@ team on the side works in a chat of its own. Making and editing one, the Brief, 
 ## Threads
 
 The `thread` tool starts a chat of its own in the left bar, linked to this one: an advisor on another model, a worker
-that owns a part, a project in another folder. Its first message is your `brief` (never read as the person's words);
-`title`, `model`, `provider`, `effort`, `folder`, `notify`. The two write each other letters. At most 5 per message
-of the person's.
-
-- **Two levels deep**: a thread may start threads of its own; a thread of a thread starts none (its `thread` switch
-  starts off, and a start from it is refused: say which thread you would start, or ask your lead by letter). A thread
-  the person never wrote in starts on its lead's 5, so one message of theirs allows 5 starts across the lead and its
-  threads together; one they wrote in counts its own 5 from their message there.
-
-- **Thread or sub-agent** (the agent's rule, on every engine): a sub-agent for a bounded job that ends in one answer
-  (a review, a search, one build step); a thread for a workstream: work that needs its own sub-agents, the chat's full
-  permissions, its own model, many steps, or the person's attention along the way. Each thread its own files and
-  branch, and a brief that says what to send back; only as many as can be kept track of.
-
-- **Where it works**: started in the chat's own folder, it works on a branch of its own, `thread/<its title>` (the next
-  free name where taken), in a git worktree beside the folder made from the last commit, the worktree template copied
-  in. Uncommitted files are not in it; its branch stays, to merge.
-- It shares the folder where it may only read, where `folder` names one (the chat's own, to share its files), or where
-  no worktree can be: no git repository or no commit, a folder beside it outside `agentLoop.roots`, a subfolder the
-  last commit lacks. The tool's answer says which; git's own failure refuses the start. The call's row names the
-  branch (or the folder).
-- **Inside it**, the header says *Thread*, its model and its account's fullest window (each pill opens the box's model
-  picker or Account instrument); the brief's card says when it came and ends with how it asks (*Edit, same as its
-  lead*), its branch and *Writes to the lead by letter*; the box says the person's words count before the brief.
-- **Letters in both transcripts**: each letter between a thread and its lead is a card after the turn begun last
-  before it went: *From Owner gate · 12 min ago*, *To the lead*, its plain text held to six lines until **Show all**.
-  Filament keeps a letter's first 2,000 characters for it, whatever either chat's learning or search index switch says
-  (memory never reads the cards' copy); a card whose kept words cannot be opened says *Its words could not be read
-  here.*; deleting either chat takes its letters.
-- **In the lead**, a turn that started threads has a card after it (*Started 3 threads with this chat's permissions:
-  Edit*, each by its name and what it runs on); resting while threads it started are at work or ask, its last line
-  says *Waiting for 2 threads. It continues when one of them writes.*, gone once a letter wakes it or the person stops it.
-- **Archiving the lead asks** whether its threads go with it: **Archive all** (threads of threads too) or **Only this
-  chat**. An archived thread's own worktree is put away and its branch kept, unless it holds uncommitted or untracked
-  files (said beside it in the dialog), is locked, or another chat works in it; brought back, its folder is made again
-  on its branch before it takes a turn.
-- **Detach from its lead** (the thread's right-click) makes it a chat of its own: letters stop, its *Thread of …* goes.
-  It keeps its folder and branch.
-- **The lead's Threads pane** (its header button, or the Agents tab's line, while it has threads; a dot while one needs
-  the person): a card per thread, its state, branch, request (**Allow once** / **Deny** in place) or last letter;
-  **Archive** on a done one with nothing to merge. A thread you start shows there; in a thread, your newest letter to
-  your lead is your card's letter.
+that owns a part, a project in another folder, on this machine or another. **Thread or sub-agent** (the agent's rule,
+on every engine): a sub-agent for a bounded job that ends in one answer (a review, a search, one build step); a
+thread for a workstream: work that needs its own sub-agents, the chat's full permissions, its own model, many steps,
+or the person's attention along the way. Its fields and limits, where it works, a thread on another machine, letters
+with its lead, how it shows on the page and `filament threads`: skill **filament-threads**.
 
 ## Flows
 

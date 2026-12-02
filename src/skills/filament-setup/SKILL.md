@@ -5,9 +5,8 @@ description: Set Filament up, or find what is missing, with its own command line
 
 # Setting Filament up
 
-Filament names its command line (`… --help`) in your Environment section — or, for a coding agent (Claude Code,
-Codex…), in what Filament's server tells you as it connects. Every command below is that line with the command after
-it; `filament` stands for it here.
+Filament names its command line (`… --help`) in your Environment section, or for a coding agent in what Filament's
+server tells you as it connects; `filament` stands for that line here.
 
 ## In seven lines
 
@@ -35,8 +34,8 @@ it; `filament` stands for it here.
 | The coding agents, each account and who it is signed in as | `filament agents [list]` | yes |
 | The providers with a key (masked) | `filament keys [list]` | yes |
 | Memory, and the model it learns with | `filament memory [show]` | yes |
-| The newest chats | `filament chats [--json]`, `chats archived` | yes |
-| A chat's turn stopped; a chat archived or back, pinned or let go, renamed; a thread detached | `filament chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>`, `chats rename <id> <title>` | no |
+| The newest chats; a chat's threads, their letters | `filament chats [--json]`, `chats archived`, `threads <chat>`, `threads letters <chat>` | yes |
+| A chat's turn stopped; a chat archived or back, pinned or let go, renamed; a thread detached or started | `filament chats stop\|archive\|unarchive\|detach\|pin\|unpin <id>`, `chats rename <id> <title>`, `threads start <chat> --brief <words>` | no |
 | One setting | `filament settings get <path>` | yes |
 | What a chat, a project's chats or every new chat runs with, and where each value comes from | `filament settings show --chat <id>`, `--project <folder>` or `--defaults` (`--all`, or a setting after `show`) | yes |
 | Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes, once the data folder exists (see below) |
@@ -70,9 +69,9 @@ it; `filament` stands for it here.
 no folder yet is a new Filament's: run them there only when the person wants one.
 
 Your shell runs only these without asking, and only with `--json` or `--help` as flags: `status`, `models`, `chats`,
-`agents [list]`, `keys [list]`, `keys show <id>`, `routes [list]`, `routes show <model>`, `memory [show]`, `settings
-get <path>`, `help`, `--version`. Every other command, and
-any other flag (`--machine`, `--data-dir`), asks the person first, and should. Nothing these print holds a key: a key
+`threads [list|letters] <chat>`, `agents [list]`, `keys [list]`, `keys show <id>`, `routes [list]`,
+`routes show <model>`, `memory [show]`, `settings get <path>`, `help`, `--version`. Every other command, and any
+other flag (`--machine`, `--data-dir`), asks the person first, and should. Nothing these print holds a key: a key
 shows as `set`, its masked part only at the person's own terminal, and a header's value never.
 
 Another machine's Filament: `--machine <name>` after `filament connect` (skill **filament-machines**). A server's
@@ -91,10 +90,9 @@ restart.
 - **New chats' permission mode** is Settings › Permissions › **New chats start in** (Read-only, Ask before changes,
   Edit automatically — the default —, Full access); it writes your defaults' `loop.permissions`, which
   `settings set` does not reach.
-- Every Settings row and the path behind it: skill **filament-settings**. New chats' pages have *Applies to*: all
-  chats, a Space or a project. Saved agents and teams, skills, connectors and the accounts' plans are in the
-  **Library**, not Settings.
-- Experimental's switches, telemetry and memory on or off are the person's choices: change them only when asked.
+- Every Settings row and the path behind it, and where a change applies: skill **filament-settings**. Saved agents and
+  teams, skills, connectors and the accounts' plans are in the **Library**, not Settings.
+- Experimental's switches, telemetry and memory on or off: the person's choices, changed only when asked.
 
 ## Coding agents
 
@@ -111,17 +109,16 @@ restart.
   off until **Connect**. `filament agents detect`, or **Detect installed agents** on the console's Upstreams page,
   looks again. GLM Agent and GitHub Copilot CLI come from **Add a coding agent**'s registry search alone. Gemini CLI
   is retired in favour of Antigravity.
-- Grok Build runs as `grok agent --no-leader stdio`. Its installer, and `cursor-agent update --channel grok`, name it
+- Grok Build runs as `grok agent --no-leader stdio`. Its installer and `cursor-agent update --channel grok` name it
   `agent` too: Filament's Cursor connection still runs Cursor's own build.
 - A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
   `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead.
 - **Accounts**: an agent can keep several (Settings › Coding agents › **Add account**); `--account <name>` picks one.
-  An account **Turned off** is the person's choice — its sign-in is kept, no chat runs on it —, never a sign-in
+  An account **Turned off** is the person's choice (its sign-in kept, no chat runs on it), never a sign-in
   missing: leave it off, and sign in none they did not ask for.
 - **Library › Accounts & limits**: every account's plan at once — each window's use, an even pace's mark, its reset
   — and the chats spending it, each marked lead, thread or agent. One read over ten minutes ago is checked as the
-  page opens; **Check all** and a card's ↻ are the person's press. Settings › Coding agents keeps each account's
-  meters and links there.
+  page opens; **Check all** and a card's ↻ are the person's press. Settings › Coding agents' account meters link there.
 - Filament gives each agent its own tools (task graph, memory, the agent tool, Space…) over MCP. Where the chat has
   Filament's agent tool, the agent's own sub-agents are off (Claude Code, Codex, Cursor's SDK, Qoder, Copilot CLI) or
   refused at the call (Grok Build); Cursor's CLI and Antigravity are only asked in words.

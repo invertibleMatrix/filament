@@ -24,6 +24,11 @@ import { MAY_WORDS, TOOL_WORDS } from "../src/ui/harness/lib/agent-cards.js";
 import { CARD_LIMITS, CARD_VIEWS } from "../src/services/agent-cards.js";
 import { SUBAGENT_VIEW_WORDS } from "../src/core/context-words.js";
 import { PAGE_ROWS, SECTIONS } from "../src/ui/harness/settings/page.js";
+import { THREAD_SWITCHED_OFF, THREAD_TOOL_THERE } from "../src/app/agent/thread-tool.js";
+import { THREAD_LIMITS } from "../src/core/threads.js";
+import { SUBAGENT_EFFORTS } from "../src/core/schema.js";
+import { LETTERS_ALONE, LETTER_CHARS, OUTBOX_MOST } from "../src/app/letters.js";
+import { THREADS_USAGE } from "../src/cli/thread-tools.js";
 
 const SHIPPED = join(import.meta.dirname, "..", "src", "skills");
 const names = readdirSync(SHIPPED, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
@@ -79,7 +84,7 @@ test("every `filament <command>` a skill names is a command, and its subcommand 
       assert.ok(own.has(m[1]) || usage.has(m[1]), `${name}: \`${span}\` names a command`);
       const sub = m[2];
       if (!sub || !usage.has(m[1]) || /^[-<[]/.test(sub) || /[A-Z]/.test(sub)) continue;
-      for (const word of sub.split("|")) if (/^[a-z][a-z-]*$/.test(word) && ["service", "update", "keys", "agents", "memory", "devices", "settings", "workspace"].includes(m[1])) assert.ok(String(usage.get(m[1])).includes(word), `${name}: \`${span}\`: ${m[1]} takes ${word}`);
+      for (const word of sub.split("|")) if (/^[a-z][a-z-]*$/.test(word) && ["service", "update", "keys", "agents", "memory", "devices", "settings", "workspace", "threads"].includes(m[1])) assert.ok(String(usage.get(m[1])).includes(word), `${name}: \`${span}\`: ${m[1]} takes ${word}`);
     }
   assert.ok(seen > 60, `the skills name commands: ${seen}`);
 });
@@ -255,4 +260,26 @@ test("filament-teams names the team tool's actions and every field it takes, its
     assert.ok(body.includes(`**${t.name}**`), `the skill names ${t.name}`);
     for (const m of t.members) if ("name" in m && m.name) assert.ok(body.includes(m.name), `${t.name}'s seat ${m.name} is said`);
   }
+});
+
+// (fails before: yes — the owner's of 12-02, everything new in Filament covered in its skill: the thread tool's
+// `machine` and `filament threads` were in no skill, and filament-agents named six of the tool's fields in a line)
+test("filament-threads names every field of the thread tool, its efforts, its limits and letters', and every start flag of filament threads", () => {
+  const body = skillOf("filament-threads").body;
+  const table = body.slice(body.indexOf("| Field |"), body.indexOf("\n\n", body.indexOf("| Field |")));
+  const fields = [...table.matchAll(/^\| ([^|]+)\|/gm)].flatMap((m) => [...m[1].matchAll(/`([a-z_]+)`/g)].map((x) => x[1]));
+  assert.deepEqual(fields.toSorted(), Object.keys(THREAD_TOOL_THERE.input_schema.properties).toSorted());
+  const effort = /^\| `effort` \| (.*)$/m.exec(table)?.[1] ?? "";
+  assert.deepEqual([...effort.matchAll(/`([a-z]+)`/g)].map((m) => m[1]), [...SUBAGENT_EFFORTS]);
+  const lim = /Limits: (\d+) starts per message of the person's, (\d+) levels deep, a brief of ([\d,]+) characters, a title of (\d+)\./.exec(body);
+  assert.ok(lim, "the limits line");
+  assert.deepEqual(lim.slice(1).map((n) => Number(n.replace(",", ""))), [THREAD_LIMITS.perMessage, THREAD_LIMITS.depth, THREAD_LIMITS.brief, THREAD_LIMITS.title]);
+  const flat = body.replace(/\s+/g, " ");
+  assert.ok(flat.includes(`*${THREAD_SWITCHED_OFF.split(". ")[0]}.*`), "the switch's refusal in the tool's words");
+  assert.ok(flat.includes(`Each sends ${LETTERS_ALONE} letters at most`), "letters while the person says nothing");
+  assert.ok(flat.includes(`${LETTER_CHARS.toLocaleString("en-US")} characters each`), "a letter's length");
+  assert.ok(flat.includes(`holds it, ${OUTBOX_MOST} at most`), "the letters held for a machine away");
+  const flags = [...THREADS_USAGE.matchAll(/--([a-z-]+)/g)].map((m) => m[1]);
+  assert.ok(flags.length >= 10, flags.join(", "));
+  for (const f of flags) assert.match(flat, new RegExp(`--${f}\\b`), `the skill says --${f}`);
 });

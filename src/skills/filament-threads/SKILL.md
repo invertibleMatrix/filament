@@ -1,0 +1,148 @@
+---
+name: filament-threads
+description: Filament's threads — chats an agent starts with its `thread` tool, each linked to the chat that started it (its lead) — the tool's fields and limits, where a thread works (a branch of its own, a folder it names, another machine), what the person is asked first and what is refused, letters between a thread and its lead, how threads show on the page (the left bar, the header's chip, the Threads pane, archiving, Detach from its lead), and `filament threads` at a terminal. Load it when you would start a thread, when a start was refused, or when the person asks how threads work.
+---
+
+# Threads
+
+A **thread** is a chat of its own that a chat's agent starts with its `thread` tool, linked to that chat, its
+**lead**. It stands under its lead in the left bar; the person opens, reads and writes in it as in any chat, and the
+two agents write each other letters. Filament's own agent and every coding agent (Claude Code, Codex, Cursor, Grok
+Build, Qoder, Antigravity…) start one the same way, through Filament's tool.
+
+## In seven lines
+
+1. **Thread or sub-agent**: a sub-agent (`agent`) for a bounded job that ends in one answer: a review, a search, one
+   build step. A thread for a workstream: work that needs its own sub-agents, the chat's full permissions, its own
+   model, many steps, or the person's attention along the way. A large job a team does: `team` (skill
+   **filament-teams**).
+2. Its first message is your `brief`: who leads, what it does, what it sends back and when. It sees nothing else of
+   this chat, and its agent is told the brief is not the person's words.
+3. In this chat's folder it works on a branch of its own: what is not committed here is not there.
+4. Nothing comes back by itself: it writes you a letter, or `notify` brings its first finished reply.
+5. Write it with the `envelope` tool, `to` its id (the tool's answer gives it); it writes you the same way.
+6. Only as many as you can keep track of, each with its own files and branch.
+7. A refused start says why: do the work here, or say in your reply which thread you would start and why.
+
+## The `thread` tool
+
+| Field | What it takes |
+| --- | --- |
+| `brief` (required) | its first message, your words: its role, its task, who leads, what it sends back and when |
+| `title` | its name in the left bar; left out, the brief's first line |
+| `model`, `provider` | the model it runs on, as you would say it (left out: this chat's), and who serves it where several do; never a coding agent's mode in the name |
+| `effort` | `model` (its model's own), `low`, `medium`, `high`, `xhigh` or `max`: the highest its model takes at or below it |
+| `folder` | the whole path of the folder it works in (below) |
+| `notify` | `true`: its first finished reply comes back to you as a letter |
+| `machine` | another machine paired for Filament's agents, by its name or id: the thread runs there (below). Offered only where one is |
+
+Limits: 5 starts per message of the person's, 2 levels deep, a brief of 20,000 characters, a title of 120.
+
+- **Starts per message**: the lead starts 5 while the person says nothing in it, and counts from none once they write
+  there. A thread they never wrote in starts on its lead's 5, so one message allows 5 starts across the lead and its
+  threads together; one they wrote in counts its own.
+- **Depth**: a thread may start threads of its own; a thread of a thread starts none (its **Threads** switch starts
+  off, and a start from it is refused even with the switch on): ask your lead for one by letter.
+
+## Where it works, and what the person is asked
+
+- **This chat's folder** (no `folder`): a git worktree beside it, on `thread/<its title>` (the next free name where
+  taken, `-2`, `-3`; a title with no letters a branch takes, by when it starts: `thread/1201-0905`), made from the
+  folder's last commit, the project's worktree template copied in. Its branch stays when it is done, to merge.
+- It **shares this chat's folder** where it may only read, where `folder` names this chat's own (to share its files),
+  or where no worktree can be: no git repository or no commit yet, a folder beside it outside `agentLoop.roots`, a
+  subfolder the last commit lacks. The answer says which. Where git itself fails, the start is refused in words.
+- **Another folder**: one no project holds yet asks the person first, whatever a write there would do; a yes makes it
+  a project (and the folder, where it is missing). Only Full access goes on unasked. Another project's folder is asked
+  for as a write there would be. Read only refuses both; a folder outside where chats may work is refused unasked.
+- It **asks as this chat does**: its permission mode, rules, second look, folders and the commands the person denied.
+  A tool switched off for this chat is off in it; memory learns and indexes in it as here.
+
+## Refused, and why
+
+Refused in words before the person is asked, where no answer of theirs would let it start:
+
+- *Not run: the person switched the thread tool off for this chat.* Its **Threads** switch (`thread` in
+  `loop.tools`) is the person's.
+- The 5 starts since the person last wrote are used: wait for their word.
+- A thread of a thread, a team's chat, a sub-agent, a routine's run and another machine's agents' chat start none.
+- A model that cannot run now, one named with its coding agent's mode or whose route sets one, a `provider` with no
+  `model`, an `effort` the list lacks.
+- A thread whose model fails at once is taken back, its worktree and branch with it. One whose brief is refused after
+  the tool answered is taken back too, and you get a letter saying why.
+
+## A thread on another machine
+
+`machine` starts it on a machine paired for Filament's agents (the `agent` tool's `list_machines: true` lists them)
+that lets this machine's **Agents** in (skill **filament-machines**):
+
+- **Its model**: the one named, else this chat's, where it answers there; never another picked quietly. A `provider`
+  is refused with `machine`: `list_models` with `machine` lists the models that answer there.
+- **Its mode**: this chat's, as far as that machine lets this one's agents (Full access runs unasked only where
+  **Without asking** or **Full control** is on there). This chat's rules that refuse or ask, refused commands, second
+  look, tools switched off, learning and indexing off go with it; allow rules and added folders stay here, as that
+  machine judges its own, and the answer says how many.
+- **Its folder**: a copy of this chat's folder sent there, or `folder` names one there. Before a project's first copy
+  to a machine the person is asked on the turn's card (*Send a copy of … to … for the thread … to work in? N files,
+  … as a bundle.*), once whoever sends it; later starts send what changed. What it changes stays in its copy there.
+- **Here** it is a stand-in under its lead that runs no turn: a message to it is refused (*this thread runs on
+  <machine>: write in it there, or send it a letter with the envelope tool*). The person writes in it on that machine,
+  where it is a chat of this machine's agents.
+- **Letters** go both ways as with any thread. Yours goes at once while that machine answers; else Filament holds it,
+  100 at most, and sends them in order as it answers again (the envelope's answer says which). Its letters arrive
+  fenced as that machine's words. Your chat waits on it as on a thread here.
+- **Out of reach**: a machine that does not answer is asked again, up to every 30 seconds, and nothing is lost. A
+  pairing revoked or run out there ends it, and the lead gets a letter, *<title>: out of reach*. A letter that machine
+  refuses goes no more: *<title>: a letter not taken*.
+- Archiving, deleting or detaching the stand-in here leaves its chat there as it is: the person archives it there.
+
+## Letters with the lead
+
+- `envelope` with `to: "<the thread's id>"`, `subject`, `text`, and `reply: true` where you want an answer; the
+  thread writes `to` its lead's id, which its brief names. No tag needed. Each sends 20 letters at most while the
+  person says nothing (their next message in the lead counts from none again; replies are not counted), 20,000
+  characters each.
+- With `notify`, its first finished reply comes as a letter once its first turn ends, never a question it stops on;
+  a longer one as its beginning. It is still owed after a restart.
+- Resting while threads it started are at work or ask, the lead's last line says *Waiting for 2 threads. It continues
+  when one of them writes.*; a letter wakes it, and the person's Stop ends the wait.
+
+## On the page
+
+- **The left bar**: a thread stands a step under its lead, folded into the lead's row until its chevron opens it; a
+  thread of a thread a second step in, never deeper. Those finished and seen fold into one line, *12 finished*.
+- **Inside it** the header says *Thread*, its model and its account's fullest window (each pill opens the box's model
+  picker or Account instrument); the brief's card says when it came, how it asks (*Edit, same as its lead*), its branch
+  and *Writes to the lead by letter*; its box says the person's words count before the brief. The header's chip
+  (*Thread of …*, *2 threads*) opens the linked chats. In the lead, the call's row names the thread and its branch.
+- **Letters in both transcripts**: each letter is a card after the turn begun last before it went (*From Owner gate ·
+  12 min ago*, *To the lead*), six lines until **Show all**. Filament keeps a letter's first 2,000 characters for its
+  card, which memory never reads (where they cannot be opened: *Its words could not be read here.*); deleting either
+  chat takes its letters.
+- **In the lead**, a turn that started threads has a card after it (*Started 3 threads with this chat's permissions:
+  Edit*). Its **Threads** pane (the header's button, or the Agents tab's line, while it has threads; an orange dot
+  while one needs the person): a card per thread, Needs you, then Working, then Done; its branch (*merged*), a
+  permission's **Allow once** / **Deny** in place, or its last letter; **Archive** on a done one with nothing to merge.
+  In a thread, its newest letter to its lead is its card's letter.
+- **Archiving the lead asks**: **Archive all** (its threads and theirs) or **Only this chat**, which leaves them under
+  the nearest chat above that is not archived. An archived thread's worktree is put away and its branch kept, never
+  one with uncommitted or untracked files, a locked one or one another chat works in; brought back, its folder is
+  made again on its branch.
+- **Detach from its lead** (the thread's right-click) makes it a chat of its own: letters stop, *Thread of …* goes, and
+  it keeps its folder and branch.
+
+## From a terminal
+
+| Ask | Command | Changes nothing? |
+| --- | --- | --- |
+| A chat's lead and threads: each one's state, machine, branch, archived | `filament threads <chat>` (`--json`) | yes |
+| The letters between a chat and its threads and lead | `filament threads letters <chat>` | yes |
+| A thread started as the chat's agent starts one | `filament threads start <chat> --brief <words>`, with `--title`, `--model`, `--provider`, `--effort`, `--folder`, `--on-machine <name>`, `--notify` | no |
+| A thread archived, brought back, detached | `filament chats archive <id> [--threads]`, `chats unarchive <id>`, `chats detach <id>` | no |
+
+`threads start` holds to the tool's checks. No turn runs to ask the person, so their yes comes on the command line:
+`--yes` for a folder that is not the chat's own, `--copy` for a project's first copy to another machine. Without it
+the command says what it would be and ends with exit 2, nothing started; while the desktop app runs, `--copy` is the
+person's press there. `--on-machine` is the tool's `machine` (`--machine` names the Filament a command talks to).
+Your shell runs `threads <chat>` and `threads letters <chat>` without asking; a start is judged as any command it runs.
+A letter is written by a chat's agent, with its envelope tool.

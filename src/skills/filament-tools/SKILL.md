@@ -46,8 +46,9 @@ description: The hands Filament gives an agent — its loop's tools and what cod
 Then Filament's own: `plan` (the checklist), `tasks`, `agent`, `wait`, `envelope`, `thread`, `team`, `flow`, `space`,
 `artifact`, `visual_guide`, `show_visual`, `browser`, `come_back`, `run_check`, `filament_recall`, memory's tools.
 A `thread` started in the chat's folder works on a branch of its own (`thread/<title>`, a git worktree beside the
-folder from its last commit), unless it may only read, its folder is named, or no worktree can be made.
-Agents, plans and teams: skill **filament-agents**; memory: **filament-memory**; the Space: **filament-spaces**.
+folder from its last commit), unless it may only read, its folder is named, or no worktree can be made; with
+`machine`, in a copy of the folder on that machine. Agents and plans: skill **filament-agents**; threads:
+**filament-threads**; teams: **filament-teams**; memory: **filament-memory**; the Space: **filament-spaces**.
 
 ## The shell, the environment, the fence
 

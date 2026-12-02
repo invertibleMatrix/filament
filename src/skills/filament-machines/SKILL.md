@@ -156,6 +156,11 @@ stay there whatever is switched on.
 - In its own copy there, the copy stays its chat's for half an hour after a turn; then a new launch may take it, and a
   follow-up whose copy went is refused. In a folder of the person's there (`cwd`), its changes stay there: have it
   commit its own change alone on a branch of its own and push that branch, then fetch it here.
+- **A thread there**: the `thread` tool's `machine` starts a chat of its own on that machine, linked to this one, on
+  the model named or this chat's where it answers there, in a copy of this folder (the person is asked before a
+  project's first copy to a machine) or a folder there. It runs no turn here; the two write letters, held here while
+  that machine does not answer. `filament threads start <chat> --on-machine <name>` does it from a terminal. Skill
+  **filament-threads**.
 - **Background commands**: `bash_background` (Filament's loop) and `background_command` (Claude Code, Codex, Cursor)
   take `machine` and `cwd`. Up to an hour each, at most 8 at once on a machine. A coding agent's call that asks returns
   as soon as its permission card shows; **Deny**, or a card let go at the turn's end, ends the command. A dropped
@@ -227,6 +232,7 @@ older machine opens its whole page instead of a chat alone.
 | `filament connect <link>` · `filament connect <address> <code> [--fingerprint <SHA-256>] [--name <this device>]` | no |
 | `filament disconnect <machine>`, `filament devices revoke <device>`, `filament devices rename <device> <name>` | no |
 | `filament open [console] [--no-open]` (pairs this computer's browser) | no |
+| `filament threads start <chat> --brief <words> --on-machine <name> [--copy]` (a thread there; skill **filament-threads**) | no |
 | any command with `--machine <name>` or `--url <address>` (or `FILAMENT_MACHINE`): run on that machine's Filament | as the command |
 
 Reads only is not runs unasked: of these, your shell runs only `filament status` unasked, and only with `--json` or
