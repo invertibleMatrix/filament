@@ -326,7 +326,7 @@ const STOPPED_MAKING = "it was stopped while its copy was made";
 /** The checkouts of each repository's home, as the newest one's turn: the next one waits for it. @type {Map<string, Promise<void>>} */
 const checkingOut = new Map();
 /** Where a repository's home keeps how long its newest checkout took: a name its copies' list leaves out. */
-const CHECKOUT_FILE = ".checkout.json";
+export const CHECKOUT_FILE = ".checkout.json";
 /** Keep how long a checkout in `home` took, and when. @param {string} home @param {number} ms */
 const keepCheckout = (home, ms) => {
   try {
