@@ -953,7 +953,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
    name is, down to its mark (its title says it whole): it takes only the room the name leaves, never a sliver of the
    name's, as a weighted shrink would. */
 .now-under > .now-of { flex: 1 1 0; max-width: 40%; min-width: 11px; overflow: hidden; margin-right: auto; }
-.now-under:has(> .now-of) > .now-under-name { flex: 0 1 auto; }
+.now-under.has-of > .now-under-name { flex: 0 1 auto; }
 /* A lead's finished line in its group (now-list.js `finishedEl`; the owner's of 12-02): its threads finished and seen as
    one quiet line after the rest, joined as a thread's line is, a check in a mark's place, its chevron at its end. */
 .now-under.now-done { position: relative; }

@@ -8,7 +8,7 @@
 // graph starts with nothing; a deleted chat takes its notes with it.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOTES_LIMITS, createTaskNotes, fileName } from "../src/services/task-notes.js";
@@ -21,6 +21,7 @@ import { CODER_TASKS_TOOL, LEAD_TASKS_TOOL, TASKS_READS_TOOL, TASKS_TOOL, argSum
 import { drawGraph } from "../src/ui/harness/views/task-graph.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
+import { removeDirs } from "./helpers/wait.js";
 
 /** A 1×1 PNG, whole. */
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
@@ -45,9 +46,9 @@ const tempDir = (/** @type {string} */ name) => {
   made.push(d);
   return d;
 };
-after(() => {
-  for (const d of made) rmSync(d, { recursive: true, force: true });
-});
+// (fails before: yes — under the covering run's load, Windows refused a folder's removal with EPERM while a process
+// started in it still held it, and the file failed at its end; the removal waits for it to go)
+after(() => removeDirs(...made));
 
 describe("the store: on disk with the chat, a folder a task", () => {
   // (fails before: yes — nothing kept anything behind a task)
@@ -408,7 +409,7 @@ describe("end to end on a native session: kept on disk, read on demand, gone wit
   after(async () => {
     await shim.stop();
     await up.close();
-    rmSync(shim.dataDir, { recursive: true, force: true });
+    await removeDirs(shim.dataDir);
   });
 
   // (fails before: yes — the whole of E33)

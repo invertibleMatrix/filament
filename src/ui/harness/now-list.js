@@ -572,7 +572,7 @@ export function createNow(o) {
     const go = () => o.onOpen(t);
     const badge = t.tone === "error" ? "err" : t.group === "needs" ? "needs" : t.group === "done" ? "done" : null;
     const line = mk("div", {
-      class: `now-under now-thread${current ? " is-current" : ""}`,
+      class: `now-under now-thread${current ? " is-current" : ""}${t.ofWords ? " has-of" : ""}`,
       role: "button",
       tabindex: "0",
       "data-key": `chat:${t.chain}`,

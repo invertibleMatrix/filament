@@ -344,7 +344,7 @@ test("drawn, a thread's own threads stand in a second step's group right after i
   assert.deepEqual(step2.kids.map((/** @type {any} */ k) => [k.attrs["data-key"], String(k.attrs.class)]), [
     ["chat:th2", "now-under now-thread is-current"],
     ["line:thread:sa_2", "now-under is-sub"],
-    ["chat:th3", "now-under now-thread"],
+    ["chat:th3", "now-under now-thread has-of"],
   ], "its thread, its agent under it a step further, then the one further down at the same step");
   // The chat open at the second step is marked as at the first, for the eye and for a reader.
   assert.equal(step2.kids[0].attrs["aria-current"], "page");
@@ -363,5 +363,6 @@ test("drawn, a thread's own threads stand in a second step's group right after i
 test("a line's 'Thread of …' is cut before its name is, down to its mark", () => {
   const css = readFileSync("src/ui/harness.css", "utf8");
   assert.match(css, /\.now-under > \.now-of \{ flex: 1 1 0; max-width: 40%; min-width: 11px; overflow: hidden; margin-right: auto; \}/, "what follows it, its age or what it asks, keeps the line's end");
-  assert.match(css, /\.now-under:has\(> \.now-of\) > \.now-under-name \{ flex: 0 1 auto; \}/, "the name keeps its own width first");
+  assert.match(css, /\.now-under\.has-of > \.now-under-name \{ flex: 0 1 auto; \}/, "the name keeps its own width first");
+  assert.match(readFileSync("src/ui/harness/now-list.js", "utf8"), /\$\{t\.ofWords \? " has-of" : ""\}/, "the line that carries it says so");
 });

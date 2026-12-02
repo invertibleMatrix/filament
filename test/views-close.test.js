@@ -1,7 +1,7 @@
 // HarnessV3-Views V6, the close: what the live team run on GLM 5.3 found, each fix pinned.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { anthropicReply, fakeUpstream, startApp } from "./helpers/app.js";
@@ -354,7 +354,9 @@ describe("On a session: a pause, the turn that answers it, and the turn after", 
     const id = String((await c.json()).id);
     assert.match(await turn(id, "TURN: run it"), /May I run this command\?/);
     const waiting = (await transcript(id)).paused;
-    rmSync(cwd, { recursive: true, force: true });
+    // (fails before: yes — under the covering run's load, Windows refused the folder's removal with EPERM while a
+    // process of the paused turn's still held it; the removal waits for it to go)
+    await removeDirs(cwd);
     assert.match(await turn(id, "yes"), /The working folder does not exist/);
     assert.deepEqual((await transcript(id)).paused, waiting, "the pause waits again, whole");
     mkdirSync(cwd);
