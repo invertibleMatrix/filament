@@ -153,6 +153,8 @@ press alone: ask for the thread in the chat, whose card asks them, or start it f
 control. `--on-machine` is the tool's `machine` (`--machine` names the Filament a command talks to). It ends with
 exit 0 once started, 2 where it waits on `--yes` or `--copy` (it says what it would be, nothing started) or a flag is
 wrong, 1 where it is
-refused (the refusal's words); never 5, so a script does not wait on it as on a busy chat.
+refused (the refusal's words); never 5, so a script does not wait on it as on a busy chat. The chat's agent is told of
+a thread started so once, as Filament's word with its next turn (at its next step where one runs): its id, where it
+runs and how to write it.
 Your shell runs `threads <chat>` without asking; `threads letters` and a start are judged as any command it runs. A
 letter is written by a chat's agent, with its envelope tool.

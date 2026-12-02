@@ -28,7 +28,7 @@ import { helpersMade, madeIn } from "./artifacts.js";
 import { allowedFolderSoon } from "./folder.js";
 import { PAUSE_KINDS, newFolderRefusal } from "../../app/agent/turn.js";
 import { askOf, shownCommand } from "../../app/agent/tools.js";
-import { folderYesOf, startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
+import { folderYesOf, startedForLead, startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
 import { choicesOf } from "../../app/agent/subagents.js";
 import { makeWorktree, takeBack } from "../../adapters/git/places.js";
 import { lastCheckout } from "../../adapters/git/worktree.js";
@@ -1575,7 +1575,7 @@ export function sessionRoutes(a) {
     // answers for them — `yes`: a folder that is not the chat's own, judged first as a write of its agent's would be now
     // (thread-tool.js `folderYesOf`: the chat's mode and rules run it unasked or refuse it); `copy`: a project's first
     // copy to another machine, a press as Run on's send is (press.js). One that needs either and was not given it is
-    // refused with what it would be (`yes`: "folder" or "copy").
+    // refused with what it would be (`yes`: "folder" or "copy"). One started, the chat's agent hears of it.
     [
       "POST",
       "/sessions/:id/threads",
@@ -1606,6 +1606,13 @@ export function sessionRoutes(a) {
             },
             signal: hangUp.signal,
           });
+          // No call of the chat's agent started it: its agent is told once, as Filament's word (thread-tool.js
+          // `startedForLead`). The thread stands whether or not that word could be kept.
+          try {
+            subagents?.notice(r.params.id, { text: startedForLead(t), description: "a thread started from the command line" });
+          } catch (/** @type {any} */ e) {
+            log("warn", `threads: chat ${r.params.id}'s agent was not told of its thread ${t.id}, started from the command line: ${e?.message || e}`);
+          }
           return sendJson(r.res, 200, { ok: true, started: t, text: startedWords(t) });
         } catch (/** @type {any} */ e) {
           const { folder, copy } = wanted;

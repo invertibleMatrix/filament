@@ -6,15 +6,17 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { PassThrough, Readable } from "node:stream";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
 import { anthropicReply, startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
+const FAKE_ACP = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-acp-agent.mjs");
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
 const git = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", env: GIT_ENV, windowsHide: true }).trim();
@@ -28,6 +30,8 @@ describe("filament threads, against a running Filament", () => {
   let up;
   /** @type {Awaited<ReturnType<typeof startApp>>} */
   let shim;
+  /** Where the coding agent logs the prompts it is sent. @type {string} */
+  let claudeLog;
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-cli-threads-"));
     repo = join(root, "repo");
@@ -36,10 +40,18 @@ describe("filament threads, against a running Filament", () => {
     git(repo, ["add", "."]);
     git(repo, ["commit", "-q", "-m", "init"]);
     up = await fakeUpstream((/** @type {any} */ call) => (call.kind === "anthropic" ? anthropicReply(call.body?.tools?.length ? "Done." : "A title", { model: "brain-model" }) : undefined));
+    claudeLog = join(root, "claude-prompts.jsonl");
     shim = await startApp({
       configure: (cfg) => {
-        cfg.upstreams = [{ id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true }];
-        cfg.routes = [{ match: "brain-model", upstream: "m", upstreamModel: "brain-model", enabled: true }];
+        cfg.upstreams = [
+          { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true },
+          // A coding agent in Claude Code's shape (fixtures/fake-acp-agent.mjs), which logs each prompt it is sent.
+          { id: "claude", name: "claude", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_LOG: claudeLog }, permissions: "allow-all", hints: false } },
+        ];
+        cfg.routes = [
+          { match: "brain-model", upstream: "m", upstreamModel: "brain-model", enabled: true },
+          { match: "claude/*", upstream: "claude", upstreamModel: "{1}", enabled: true },
+        ];
         cfg.agentLoop = { enabled: true, permissions: "edit", roots: [root], readerModel: "" };
       },
     });
@@ -140,6 +152,53 @@ describe("filament threads, against a running Filament", () => {
     assert.equal(went.code, 0, went.text);
     assert.match(went.text, /, a new project made unasked as this chat's mode lets it: it reads its brief now\./);
     assert.equal(existsSync(open), true);
+  });
+
+  // (fails before: yes — x101: a thread started from the command line counted on its lead and linked to it, but its lead's
+  // agent never heard of it, so it could not write it or wait on it knowingly)
+  test("the lead's agent is told of a thread started for it from the command line, once, with its next turn", async () => {
+    const lead = chat("Told");
+    const said = await run(["threads", "start", lead, "--brief", "Watch the build.", "--title", "Watcher"]);
+    assert.equal(said.code, 0, said.text);
+    const [t] = threadsOf(lead);
+    await rests(t);
+    const line = `[Filament: a thread of this chat was started from Filament's command line (\`filament threads start\`), not with your thread tool. Started the thread "Watcher" (${t}) on `;
+    /** The messages the lead's turn on these words sent its model. @param {string} words @returns {any[]} */
+    const sentWith = (words) => {
+      const call = up.received.findLast((c) => c.kind === "anthropic" && c.body?.tools?.length && JSON.stringify(c.body.messages.at(-1)).includes(words));
+      assert.ok(call, `a turn sent ${words}`);
+      return call.body.messages;
+    };
+    /** How often the line stands in what was sent. @param {any[]} messages */
+    const times = (messages) => JSON.stringify(messages).split(JSON.stringify(line).slice(1, -1)).length - 1;
+    assert.equal((await run(["chat", "--chat", lead, "First word."])).code, 0);
+    const first = sentWith("First word.");
+    assert.equal(times(first), 1, "told with the next turn");
+    assert.ok(JSON.stringify(first.at(-1)).includes(`Write it with Filament's envelope tool, to: \\"${t}\\". Nothing comes back by itself`), "how to reach it");
+    assert.equal((await run(["chat", "--chat", lead, "Second word."])).code, 0);
+    const second = sentWith("Second word.");
+    assert.equal(times(second.slice(-1)), 0, "not again");
+    assert.equal(times(second), 1, "the first turn's history keeps it once");
+  });
+
+  // (fails before: yes — as above, for a coding agent's lead: what is new in Filament reaches every agent it drives, the
+  // owner's rule of 12-02)
+  test("a coding agent's lead is told of it too, once, in the prompt of its next turn", async () => {
+    const lead = String(app().sessions.create({ cwd: repo, model: "claude/haiku", title: "Coder", preset: "plain" }).id);
+    const said = await run(["threads", "start", lead, "--brief", "Watch the tests.", "--title", "Tester"]);
+    assert.equal(said.code, 0, said.text);
+    const [t] = threadsOf(lead);
+    await rests(t);
+    const line = `[Filament: a thread of this chat was started from Filament's command line (\`filament threads start\`), not with your thread tool. Started the thread "Tester" (${t}) on `;
+    /** The prompts the agent was sent that hold these words. @param {string} words @returns {string[]} */
+    const promptsWith = (words) => readFileSync(claudeLog, "utf8").trim().split("\n").map((l) => String(JSON.parse(l).prompt)).filter((p) => p.includes(words));
+    assert.equal((await run(["chat", "--chat", lead, "First word."])).code, 0);
+    const told = promptsWith("First word.").filter((p) => p.includes(line));
+    assert.equal(told.length, 1, "told with the next turn's prompt");
+    assert.equal(told[0].split(line).length - 1, 1, "once");
+    assert.equal((await run(["chat", "--chat", lead, "Second word."])).code, 0);
+    assert.ok(promptsWith("Second word.").length >= 1, "the second turn was sent");
+    assert.deepEqual(promptsWith("Second word.").filter((p) => p.includes(line)), [], "not again");
   });
 
   // (fails before: yes — as above)

@@ -281,6 +281,19 @@ const thereWords = (t, m) => {
  */
 export const startedWords = (t) => `Started the thread "${t.title}" (${t.id}) on ${t.model}${t.effort ? ` at ${t.effort} effort` : ""}${t.machine ? thereWords(t, t.machine) : whereWords(t)}`;
 
+/** What comes back from a thread by itself, as its starter is told. @param {import("../threads.js").ThreadStarted} t */
+const backWords = (t) => (t.notify ? "Its first finished reply comes back to you as a letter." : "Nothing comes back by itself: it writes you when its brief says to.");
+
+/**
+ * A thread started for a chat from Filament's command line (`filament threads start`, http/admin/sessions.js POST
+ * /sessions/:id/threads), as that chat's agent is told once — at its next step where a turn of it runs, else with its
+ * next turn, waking nothing (subagents.js `notice`): no call of its own started it, so no answer of its tool said it.
+ * The server cannot tell the person's terminal from an agent's shell, so it says where the start came from, not who.
+ * @param {import("../threads.js").ThreadStarted} t
+ */
+export const startedForLead = (t) =>
+  `[Filament: a thread of this chat was started from Filament's command line (\`filament threads start\`), not with your thread tool. ${startedWords(t)}: it reads its brief now, and counts among the threads started since the person last wrote here. Write it with Filament's envelope tool, to: "${t.id}". ${backWords(t)}]`;
+
 /**
  * One call of the tool, its answer in words, or its refusal; the runner's refusals in their own words.
  * @param {any} input @param {ThreadAt} at @param {import("../threads.js").ThreadCtx} [ctx]
@@ -293,10 +306,9 @@ export async function threadCall(input, at, ctx = {}) {
       { title: input?.title, brief: input?.brief, model: input?.model, provider: input?.provider, effort: input?.effort, folder: input?.folder, notify: input?.notify === true, machine: input?.machine },
       ctx,
     );
-    const back = t.notify ? "Its first finished reply comes back to you as a letter." : "Nothing comes back by itself: it writes you when its brief says to.";
     return {
       ok: true,
-      text: `${startedWords(t)}: it reads your brief now. Write it with Filament's envelope tool, to: "${t.id}". ${back} Go on with your work.`,
+      text: `${startedWords(t)}: it reads your brief now. Write it with Filament's envelope tool, to: "${t.id}". ${backWords(t)} Go on with your work.`,
       started: t,
     };
   } catch (/** @type {any} */ e) {

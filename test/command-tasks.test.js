@@ -525,7 +525,7 @@ test("the tasks tool offers command tasks to the agent and a lead — by command
   const coder = /** @type {any} */ (CODER_TASKS_TOOL.input_schema.properties.tasks.items.properties);
   assert.deepEqual(["by" in coder, "run" in coder, "items" in coder], [false, false, false]);
   assert.match(call(null, { action: "add", goal: "g", tasks: [{ ...MUT }] }, { at: T0, crew: "agent", solo: true }).error ?? "", /by, run, items are no fields of a task/);
-  assert.equal(PROMPT_VERSION, 136);
+  assert.equal(PROMPT_VERSION, 137);
 });
 
 // (fails before: yes — V2-3's drive (TG2-D72): the tool's words named three who-does-its, by's field alone named command,

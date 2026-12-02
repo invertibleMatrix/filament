@@ -723,6 +723,12 @@
 // same effort level unless asked"): the thread tool says that each of model, provider and effort left out is this
 // chat's, and its provider and effort fields say so; a thread started with none named runs at its lead's effort, and a
 // model named alone at its lead's provider first (app/threads.js). The system prompt is unchanged.
+//
+// Version 137 (x101, the second read of `filament threads start`: a thread started from the command line counted on its
+// lead, but its lead's agent never heard of it): that chat's agent is told once, as Filament's notice, at its next step
+// or with its next turn (agent/thread-tool.js `startedForLead`): the thread, its id, where it runs, how to write it and
+// what comes back, in the loop and a coding agent's prompt alike. The tool's own answer says the same as it did, its
+// last sentences now shared. No byte moves where no thread is started so, nor in the system prompt.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -732,7 +738,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 136;
+export const PROMPT_VERSION = 137;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";
