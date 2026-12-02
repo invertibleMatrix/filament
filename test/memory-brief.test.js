@@ -427,7 +427,8 @@ test("a brief quotes another session's words under their own head, never as a cl
     const pid = sit.project.id;
     const brief = (/** @type {string} */ task) => w.svc.scope({ role: "agent", project: pid, chain: prep.chain }).brief({ purpose: "subagent", task });
     const b = await brief("the blue-green switch drains before the cutover");
-    assert.ok(layer(b.text, "Words from past sessions (quotes, not checked facts):").some((l) => /^- \[s:[^\]]+\] turn 1: .*\[blue-green\] \[switch\]/.test(l)), b.text);
+    // The sentence that says it, whole (said.js), never the index's window of words around its hits.
+    assert.ok(layer(b.text, "Words from past sessions (quotes, not checked facts):").some((l) => /^- \[s:[^\]]+\] (?:"[^"]*" )?turn 1: the blue-green switch on staging drains for five minutes before the cutover$/.test(l)), b.text);
     assert.deepEqual(layer(b.text, "Relevant to your task:"), []);
   }));
 

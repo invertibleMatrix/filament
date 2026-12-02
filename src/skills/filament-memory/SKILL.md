@@ -10,7 +10,8 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
 1. Every conversation is archived word for word (encrypted, `archive.db`); memory learns claims from it with its own
    model at boundaries (a compaction, 30 minutes idle, or on request).
 2. Each request gets a **briefing** (the person's rules first, then facts, the project's items, past sessions) and a
-   short per-message block; memories whose file is gone are held back.
+   short per-message block; memories whose file is gone are held back. The briefing is built anew at each compaction,
+   on what the chat is about then; its "Where things stand" says the day git was read.
 3. A memory is a lead, not the truth: check it against the files and git before acting on it.
 4. Remember only what a later session could not re-read: the person's rules, corrections and decisions with their
    reason, and pitfalls. Use their exact words (`quote`) only for what they said.
@@ -33,7 +34,10 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
   hours (`memory.curator.everyHours`, the fewest hours between passes), or on `@mem curate`: merges, checks files, retires stale items, writes
   the project's **dossier** and topic **pages** (`page:<name>`), and asks questions (Library › Memory › Questions,
   `@mem inbox`). Each pass is undone with `@mem undo r<n>`.
-- Pitfalls and open threads ride on the result of the tool call they concern: in Filament's loop before the next
+- Words from past sessions come as the one sentence of a turn that says what was searched for, or not at all: never a
+  piece of a path, a link, a command or data.
+- Pitfalls and open threads (on a file or folder of the project, never the project's own folder) ride on the result
+  of the tool call they concern: in Filament's loop before the next
   step; Claude Code hears them from Filament's hook after that call or the next, Codex at its next step, Cursor's CLI
   and any agent that takes no words while it works at the end of Filament's next tool answer. A procedure comes whole
   with a message that names its goal.

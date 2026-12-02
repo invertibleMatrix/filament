@@ -1,8 +1,10 @@
 // @ts-check
 // The briefing's words for where a session's repository stands (the owner's of 10-29: a session should start knowing
 // what happened in the last commits and which worktrees are merged, never from a memory that went stale). The git
-// adapter reads it once, as the session starts (adapters/git/standing.js, handed to memory by the composition root);
-// here it is worded within a room of characters. What is read once goes stale as the session works: the head says so.
+// adapter reads it once, as the briefing is built — the session's start, and each compaction (adapters/git/standing.js,
+// handed to memory by the composition root); here it is worded within a room of characters. What is read once goes
+// stale as the session works: the head says so, and on which day it was read (the owner's of 12-02: a chat a week old
+// read a week-old "Where things stand" with nothing to say how old).
 // It is small (the memory plan's e1): this folder's line, the other worktrees in one line, by how each stands against
 // the base, and the newest commit with where git keeps the rest — a client lists its recent commits itself (Filament's
 // Environment, Claude Code's git status).
@@ -12,7 +14,8 @@ import { clip } from "../../core/text.js";
 /** @typedef {import("../../core/repo-standing.js").WorktreeStanding} WorktreeStanding */
 /** @typedef {import("../../core/repo-standing.js").CommitLine} CommitLine */
 
-export const STANDING_HEAD = "Where things stand (git, read as this session started; ask git for the state now):";
+/** The block's head: git's read, on `day` (YYYY-MM-DD) where it is given, and where to ask for the state now. @param {string} [day] */
+export const standingHead = (day = "") => `Where things stand (git, read ${day ? `on ${day}` : "as this briefing was built"}; ask git for the state now):`;
 
 /** git's spelling of a Windows folder (H:/x) as the system's (H:\x); any other as it is. @param {string} p */
 const native = (p) => (/^[A-Za-z]:\//.test(p) ? p.replace(/\//g, "\\") : p);
@@ -120,10 +123,10 @@ function newestLine(s) {
 
 /**
  * Where the repository stands, in `room` characters: this folder's branch against the base, the other worktrees in one
- * line, and its newest commit — the rows that fit, in that order.
- * @param {RepoStanding} s @param {number} room
+ * line, and its newest commit — the rows that fit, in that order, under the head that says the day it was read (`day`).
+ * @param {RepoStanding} s @param {number} room @param {string} [day]
  */
-export function standingBlock(s, room) {
+export function standingBlock(s, room, day = "") {
   const base = s.base;
   const here = [
     `- This folder: ${native(s.place)}${s.worktree && s.main ? ` (a worktree of ${native(s.main)})` : ""}, ${onWhat(s)}`,
@@ -132,5 +135,5 @@ export function standingBlock(s, room) {
     .filter(Boolean)
     .join(" — ");
   // The other worktrees before the newest commit, which the client's own git status lists too.
-  return fit(STANDING_HEAD, [here, othersLine(s), newestLine(s)].filter(Boolean), room);
+  return fit(standingHead(day), [here, othersLine(s), newestLine(s)].filter(Boolean), room);
 }

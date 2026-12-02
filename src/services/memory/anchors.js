@@ -9,7 +9,7 @@ import { statSync, readFileSync } from "node:fs";
 import { stat as statAsync } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { isAbsolute, join, resolve } from "node:path";
-import { withinFolder } from "./values.js";
+import { sameFolder, withinFolder } from "./values.js";
 
 /** A file larger than this is anchored by its size and mtime only (M3-D5). */
 export const HASH_LIMIT = 1024 * 1024;
@@ -120,8 +120,9 @@ export function gitHead(root) {
 
 /**
  * A claim's anchors, against the files as they are now (M3-D5, M3-D7): each path it names that exists under its
- * project's folder. `saidAt` is when the claim was said: a file modified after that has no baseline (anchored as
- * changed), since what it held then is not known.
+ * project's folder — never that folder itself, which names the project, not a file in it: an open thread anchored there
+ * was said at every call that touched any file of the project. `saidAt` is when the claim was said: a file modified
+ * after that has no baseline (anchored as changed), since what it held then is not known.
  * @param {string} text @param {string} root  the project's folder @param {{ saidAt?: number | null }} [o]
  * @returns {Anchor[]}
  */
@@ -133,7 +134,7 @@ export function anchorsFor(text, root, { saidAt = null } = {}) {
   for (const name of namedPaths(text)) {
     if (out.length >= MAX_ANCHORS) break;
     const path = isAbsolute(name) ? resolve(name) : resolve(root, name.replace(/[\\/]+/g, "/"));
-    if (!withinFolder(path, root) || out.some((a) => a.path === path)) continue;
+    if (!withinFolder(path, root) || sameFolder(path, root) || out.some((a) => a.path === path)) continue;
     const st = statOf(path);
     if (!st || !(st.isFile() || st.isDirectory())) continue;
     head ??= gitHead(root);

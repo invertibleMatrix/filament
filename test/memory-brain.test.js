@@ -648,7 +648,8 @@ test("briefing: one built after the system prompt went out rides the message it 
     const r1 = await ask([u("set up the parser module please"), a, u("wire the parser instead"), a, u("after the undo"), a, u("from a new session id")], { id: "brief-late-rotated" });
     assert.notEqual(r1.prep.chain, chain);
     keeps(t6, r1, "a rotated session id");
-    assert.deepEqual([briefings(r1), builds], [1, 2], "said once, and none built");
+    // Built three times: the first turn's try, the second turn's, and anew on the compaction's head (t5).
+    assert.deepEqual([briefings(r1), builds], [1, 3], "said once, and none built");
     assert.equal(r1.prep.briefingInForce, B);
 
     // An OpenAI tool leg builds none and counts no try: the person's message sits before the calls' results.
@@ -670,6 +671,117 @@ test("briefing: one built after the system prompt went out rides the message it 
     assert.deepEqual(o3.body.messages.slice(0, 3), o2.body.messages, "every message as it went out");
     assert.ok(String(o3.body.messages.at(-2).content).endsWith(`<${MEMORY_TAG} kind="goal">\nGoal for this session (set by the developer through Filament; work against this slice, not the wider wish):\nthe tree printer\n</${MEMORY_TAG}>`), String(o3.body.messages.at(-2).content));
     assert.equal(o3.body.messages.at(-1).content, "Keep answers short.");
+  });
+});
+
+// (fails before: yes — the owner's of 12-02: a chat begun on 11-25 about Antigravity's tools was briefed a week and many
+// compactions on with recall on its first message, the dossier and git as they stood then: the briefing was built once a
+// chain and placed byte for byte to its end)
+test("briefing: a compaction renews it on the person's message its head first goes out with — recall on what the chat is about now — and it stands byte for byte until the next", async () => {
+  await world({}, async (w) => {
+    const svc = w.svc;
+    const UA = { "user-agent": "claude-cli/2.1.258 (external, cli)" };
+    const SYSTEM = "You are Claude Code.\n<env>\nWorking directory: C:\\evals\nIs a git repo: yes\n</env>";
+    const seed = await w.session("seed").send("hello");
+    const pid = seed.prep.project;
+    const quota = "Antigravity's quota bars come from cloudcode-pa's retrieveUserQuotaSummary call.";
+    const signing = "Windows code signing goes through the SignPath Foundation, whose reply reaches the owner by mail.";
+    for (const text of [quota, signing]) await svc.brain.fileLearned({ projectId: pid, chainId: seed.prep.chain, kind: "fact", text, importance: 0.7 });
+    await w.settle();
+    let k = 0;
+    /** @param {any[]} messages */
+    const ask = async (messages) => {
+      const body = { model: "claude-x", max_tokens: 100, system: SYSTEM, messages: structuredClone(messages) };
+      const requestId = `rn-${++k}`;
+      const prep = await svc.prepare(svc.situate({ format: "anthropic", body, headers: { ...UA, "x-session-id": "renewed", "x-filament-cwd": "C:\\evals" }, model: "claude-x" }), { requestId, upstream: "anthropic" });
+      svc.afterReply({ chainId: prep.chain, turnId: prep.turn, requestId, finalMessage: { role: "assistant", content: [{ type: "text", text: "Done." }] }, replyText: "Done.", injectedIds: prep.ids, outputChars: 5 });
+      svc.turnStopped({ id: requestId, memory: { turnId: prep.turn } });
+      await w.settle();
+      return { body, prep };
+    };
+    const u = (/** @type {string} */ t) => ({ role: "user", content: t });
+    const a = { role: "assistant", content: "Done." };
+    const t1 = await ask([u("why are Antigravity's quota bars empty?")]);
+    assert.ok(t1.body.system.includes(quota) && !t1.body.system.includes(signing), t1.body.system);
+    const t2 = await ask([u("why are Antigravity's quota bars empty?"), a, u("now set up SignPath code signing for the Windows build")]);
+    assert.equal(t2.body.system, t1.body.system, "no compaction: the briefing as it went out");
+    svc.archive.addCompaction(t1.prep.chain, { fromTurn: 1, toTurn: 2, summaryText: "the quota bars are fixed", kind: "client", method: "summary" });
+    const t3 = await ask([u("the quota bars are fixed"), a, u("now set up SignPath code signing for the Windows build")]);
+    const renewed = /<filament-memory kind="briefing">\n([\s\S]*?)\n<\/filament-memory>/.exec(t3.body.system)?.[1] || "";
+    assert.ok(renewed.includes(signing) && !renewed.includes(quota), `recalled on the message the compaction's head went out with: ${renewed}`);
+    assert.ok(t3.prep.notes.some((/** @type {string} */ n) => n.startsWith("memory: briefing renewed after the chat's compaction")), t3.prep.notes.join("\n"));
+    assert.equal(t3.prep.briefingInForce, renewed);
+    const t4 = await ask([u("the quota bars are fixed"), a, u("now set up SignPath code signing for the Windows build"), a, u("and Antigravity's quota bars again?")]);
+    assert.equal(t4.body.system, t3.body.system, "byte for byte until the next compaction");
+  });
+});
+
+// (fails before: yes — nothing renewed a briefing, so nothing told a tick, another window or an undo apart)
+test("briefing: a loop's tick that first goes out on a compaction renews it on its turn's words; another window keeps the one its system prompt went out with; nothing found, or undone, the one in force stands", async () => {
+  await world({}, async (w) => {
+    const svc = w.svc;
+    const UA = { "user-agent": "claude-cli/2.1.258 (external, cli)" };
+    const SYSTEM = "You are Claude Code.\n<env>\nWorking directory: C:\\evals\nIs a git repo: yes\n</env>";
+    /** @type {string[]} */
+    const about = [];
+    let empty = false;
+    svc.brain.buildBriefing = async (/** @type {any} */ o) => {
+      about.push(o.words ?? o.sit.newest);
+      return empty ? { text: "", count: 0, tokens: 0, sources: "", pairs: [], ids: [], listed: [] } : { text: `briefing ${about.length}`, count: 1, tokens: 3, sources: "test", pairs: [], ids: [], listed: [] };
+    };
+    let k = 0;
+    /** @param {any[]} messages @param {Record<string, string>} [headers] */
+    const ask = async (messages, headers = {}) => {
+      const body = { model: "claude-x", max_tokens: 100, system: SYSTEM, messages: structuredClone(messages) };
+      const requestId = `rw-${++k}`;
+      const prep = await svc.prepare(svc.situate({ format: "anthropic", body, headers: { ...UA, "x-session-id": "renew-windows", "x-filament-cwd": "C:\\evals", ...headers }, model: "claude-x" }), { requestId, upstream: "anthropic" });
+      if (prep.turn && !headers["x-filament-memory"]) {
+        svc.afterReply({ chainId: prep.chain, turnId: prep.turn, requestId, finalMessage: { role: "assistant", content: [{ type: "text", text: "Done." }] }, replyText: "Done.", injectedIds: prep.ids, outputChars: 5 });
+        svc.turnStopped({ id: requestId, memory: { turnId: prep.turn } });
+      }
+      await w.settle();
+      return { body, prep, requestId };
+    };
+    const u = (/** @type {string} */ t) => ({ role: "user", content: t });
+    const a = { role: "assistant", content: "Done." };
+    const block = (/** @type {string} */ t) => `<${MEMORY_TAG} kind="briefing">\n${t}\n</${MEMORY_TAG}>`;
+    const c1 = await ask([u("set up the parser module please")]);
+    const chain = c1.prep.chain;
+    assert.ok(c1.body.system.endsWith(block("briefing 1")), c1.body.system);
+    const harness = { "x-filament-chain": chain, "x-filament-client": "harness" };
+    const h1 = await ask([u("look at the parser")], harness);
+    assert.ok(h1.body.system.endsWith(block("briefing 1")), h1.body.system);
+    // The loop compacts mid-turn: its next tick is the first request on the head, and renews it on its turn's words.
+    svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 1, summaryText: "the harness's work", kind: "autofit", method: "summary", window: "harness" });
+    const leg = [u("look at the parser"), { role: "assistant", content: [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "src/parse.js" } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "r1", content: "export function parse() {}" }] }];
+    const tick = await ask(leg, { ...harness, "x-filament-memory": "tools", "x-filament-agent-of": h1.requestId });
+    assert.ok(tick.body.system.endsWith(block("briefing 2")), tick.body.system);
+    assert.equal(about.at(-1), "look at the parser", "on the person's words its turn works on");
+    const h2 = await ask([u("look at the parser"), a, u("go on")], harness);
+    assert.equal(h2.body.system, tick.body.system, "the harness's next message: as the tick went out");
+    assert.equal(about.length, 2, "built once on the head");
+    // The client's window went out with the first: it keeps it until its own head moves.
+    const c2 = await ask([u("set up the parser module please"), a, u("now the lexer")]);
+    assert.equal(c2.body.system, c1.body.system, "another window's compaction renews nothing of this one's");
+    assert.equal(c2.prep.briefingInForce, "briefing 1");
+    // A compaction of every window: the client's next message renews it on its words.
+    svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 2, summaryText: "the work so far", kind: "client", method: "summary" });
+    const c3 = await ask([u("the work so far"), a, u("and the lexer's tests")]);
+    assert.ok(c3.body.system.endsWith(block("briefing 3")), c3.body.system);
+    assert.equal(about.at(-1), "and the lexer's tests");
+    // Nothing found on the next: the one in force stands, and no try is counted.
+    empty = true;
+    const { id: last } = svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 3, summaryText: "more work", kind: "client", method: "summary" });
+    const c4 = await ask([u("more work"), a, u("what is next")]);
+    assert.ok(c4.body.system.endsWith(block("briefing 3")), c4.body.system);
+    assert.equal(svc.archive.metaOf(chain, ["briefingTries"])?.briefingTries, undefined);
+    // Undone: the head moves back, and the briefing built since stands; nothing is built.
+    empty = false;
+    svc.archive.undoCompaction(chain, last);
+    const built = about.length;
+    const c5 = await ask([u("the work so far"), a, u("and the lexer's tests"), a, u("after the undo")]);
+    assert.ok(c5.body.system.endsWith(block("briefing 3")), c5.body.system);
+    assert.equal(about.length, built);
   });
 });
 

@@ -2997,7 +2997,9 @@ each step. A request with tools of its own is never sent again: its tools are it
    weighed by how sure memory is of it: who said it, how many sessions said it again (`✓3`), whether a correction
    doubted it, how old a thread is. Search still finds what the autopilot held back, with the reason.
 5. *Places it so provider caches survive*: one **briefing** per session at the end of the system prompt, kept
-   byte-identical for the rest of the session; a small **per-message block** appended to your newest message, and
+   byte-identical until the session's next compaction, which seats the system prompt afresh and builds the briefing
+   anew on what the chat is about then — a chat that goes on for days is not briefed with its first day's recall, dossier
+   and git; a small **per-message block** appended to your newest message, and
    re-attached the same way when the client resends history. Budgets: about 4,500 tokens for the briefing, 300 per
    message (half again after a compaction or with no briefing built on a first message, zero on tool-result legs),
    never saying again what the session has in view — what its briefing showed and what an earlier block shows on a

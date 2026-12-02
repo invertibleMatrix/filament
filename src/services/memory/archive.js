@@ -4416,8 +4416,9 @@ export class Archive {
   // (`meta.namedApart`): memory's reads for another chat or call. The person's own search reads them.
   // `role` says whose words a row holds: "user" the person's, "assistant" an answer's — and "agents" the words that open
   // a turn of another machine's agents' chat (`agentsChat`), theirs, never the person's (the remote-agents plan's fc-word).
-  // → [{ chainId, turnId, n, role, snippet, at, projectId, title, hash, score }]
-  searchInputs(query, { project = null, limit = 20, notChainId = null, distinct = false, kinds = null, apartToo = true } = {}) {
+  // `texts`: each row has the indexed text whole too (`text`), which recall quotes a sentence of (said.js).
+  // → [{ chainId, turnId, n, role, snippet, at, projectId, title, hash, score, text? }]
+  searchInputs(query, { project = null, limit = 20, notChainId = null, distinct = false, kinds = null, apartToo = true, texts = false } = {}) {
     const q = String(query ?? "").trim();
     if (!q) return [];
     const title = apartToo ? "c.title" : `CASE WHEN ${jsonAt("c.meta_json", "namedApart")} IS NULL THEN c.title END`;
@@ -4432,7 +4433,7 @@ export class Archive {
     if (expr)
       try {
         rows = this.#q(
-          `SELECT ${cols}, snippet(fts_text, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_text) AS score ${joins} WHERE fts_text MATCH ?${narrow} AND (? IS NULL OR c.project_id = ?) ORDER BY bm25(fts_text) LIMIT ?`,
+          `SELECT ${cols}, snippet(fts_text, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_text) AS score${texts ? ", fts_text.text AS text" : ""} ${joins} WHERE fts_text MATCH ?${narrow} AND (? IS NULL OR c.project_id = ?) ORDER BY bm25(fts_text) LIMIT ?`,
         ).all(expr, ...tail, project, project, limit);
       } catch {
         rows = null;
@@ -4446,6 +4447,7 @@ export class Archive {
         ...r,
         snippet: (s ? "…" : "") + text.slice(s, e) + (e < text.length ? "…" : ""),
         score: 0,
+        ...(texts ? { text } : {}),
       };
     };
     if (!rows)
@@ -4466,7 +4468,7 @@ export class Archive {
       try {
         more = grams.length
           ? this.#q(
-              `SELECT ${tri(cols)}, snippet(fts_tri, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_tri) AS score ${tri(joins)} WHERE fts_tri MATCH ?${tri(narrow)} AND (? IS NULL OR c.project_id = ?) ORDER BY bm25(fts_tri) LIMIT ?`,
+              `SELECT ${tri(cols)}, snippet(fts_tri, 3, '[', ']', '…', 12) AS snippet, -bm25(fts_tri) AS score${texts ? ", fts_tri.text AS text" : ""} ${tri(joins)} WHERE fts_tri MATCH ?${tri(narrow)} AND (? IS NULL OR c.project_id = ?) ORDER BY bm25(fts_tri) LIMIT ?`,
             ).all(grams.map((g) => `"${g.replace(/"/g, '""')}"`).join(" OR "), ...tail, project, project, limit)
           : this.#q(
               `SELECT ${tri(cols)}, fts_tri.text AS text ${tri(joins)} WHERE (${short.map(() => "instr(lower(fts_tri.text), ?) > 0").join(" OR ")})${tri(narrow)} AND (? IS NULL OR c.project_id = ?) ORDER BY t.started_at DESC LIMIT ?`,

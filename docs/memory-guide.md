@@ -624,7 +624,8 @@ history identical across requests so provider prompt caches survive (chapter 5.9
 ### 5.7 The briefing (trace: `briefing built` / `briefing reused` / `briefing empty` / `briefing placed`)
 
 The briefing is built **once per session**, on its first turn (retried on turns 2 and 3 if it came out empty, never
-after), then stored on the chain and re-applied unchanged. Budget [`memory.autopilot.briefingTokens`] (4,500 tokens,
+after), then stored on the chain and re-applied unchanged — until a compaction, which builds it anew (below: *Renewed
+at each compaction*). Budget [`memory.autopilot.briefingTokens`] (4,500 tokens,
 counted as 18,000 characters): the whole briefing, its header, its line on the tools and the legends under its lines
 counted too (the memory plan's d2; they rode outside it before, some 700 tokens over what the setting said). Your rules
 and the facts about you come first, in their own shares of the budget. Each block after them has **its own share of the
@@ -711,7 +712,8 @@ short task ("fix lint") has its words, and is recalled for. The blocks are assem
    line that cites only a procedure shown here is left out, so it is not listed by its goal beside its steps. With a
    task, the dossier lists them by goal, and recall serves the steps of the one the task names (chapter 5.8).
 7. **Where the repository stands** (trace `where the repository stands`): read by git as the briefing is built, never
-   from memory, under "Where things stand (git, read as this session started; ask git for the state now):". The first
+   from memory, under "Where things stand (git, read on <day>; ask git for the state now):" — the day says how old
+   the read is to a chat that goes on for days. The first
    line is this folder: its top folder, the repository's main folder when it is a worktree, its branch and commit, how
    it stands against the base branch (commits the base lacks; merged into it; nothing of its own yet; how many the base
    has more), the base's commit, and what is uncommitted. The second is the other worktrees, the main folder first, up
@@ -738,7 +740,8 @@ short task ("fix lint") has its words, and is recalled for. The blocks are assem
    project's open threads hold them, and `filament_memory_load` brings the session in when you ask. The rows after the
    first that does not fit the share are left out.
 10. **Relevant memory**, with a task only: deep recall (trace `retrieve`, mode `briefing`) — the query is the keywords
-    of your message (or of the first message), at most 16, falling back to the project name; chapter 8 explains the
+    of the message the briefing is built on (the session's first, or the one a compaction's head first goes out
+    with), at most 16, falling back to the project name; chapter 8 explains the
     retrieval; limit 14 items — placed as `- [i12 rule · user corrected · 2026-09-30 · ✓3] text` lines, each clipped
     to 260 characters, until the budget is full.
    - **The label** holds the id, the kind, how it is known, the date, and its marks.
@@ -764,7 +767,11 @@ short task ("fix lint") has its words, and is recalled for. The blocks are assem
      Under the block, one line explains each mark the block uses; a line that brings a legend is placed only where the
      legend fits too.
    - **Quotes:** words of past sessions go under their own heading, "Words from past sessions (quotes, not checked
-     facts):", as `- [s:<chain>:<n> · date] text`, so the model never reads an old sentence as a standing fact.
+     facts):", as `- [s:<chain>:<n> · date] "<title>" turn <n>: <sentence>`, so the model never reads an old sentence
+     as a standing fact. The sentence is the one of that turn's words that holds the most of what was searched for,
+     whole (cut at spaces around those words past 220 characters). A turn where they stand only inside a path, a
+     link's target, a command, a fenced block, a table's row or a line of JSON is not quoted at all: a window of words
+     cut through those told the reader nothing (said.js; the owner's of 12-02).
 12. **Memory tools**: one sentence naming the tools (`filament_memory_*`: search and sessions find, load brings a
     session in, remember and correct keep, close, confirm and forget settle a line by its id) and when to use them, and
     that a recent session is named for reference, loaded only when you ask for it or tag it; their own definitions say
@@ -786,10 +793,22 @@ again with the history, and said on the person's next message where the history 
 The system prompt takes it at the chat's next compaction (`briefingSeated`, `meta.briefingSeat`, kept for each window
 of the chain, one answer per compaction of that window) — never while the history a request sends still carries it on
 a message (a compaction undone, a fork, a compaction that kept that message), and a rotated session id whose borrowed
-blocks carry a sibling's builds none beside it. A loop's tick places nothing new; a sub-agent's run, a conversation of
-its own, carries the briefing in its system prompt as its first request found it. The session's goal goes the same
+blocks carry a sibling's builds none beside it. A loop's tick places nothing new, a compaction's renewal aside
+(below); a sub-agent's run, a conversation of its own, carries the briefing in its system prompt as its first request
+found it. The session's goal goes the same
 way: a goal accepted, rewritten or closed is said on the person's next message, and the system prompt carries the goal
 as it stood at the newest compaction of the request's window (`applyGoal`, `meta.goalPinned`).
+
+**Renewed at each compaction** (trace `briefing renewed`; note "memory: briefing renewed after the chat's
+compaction"). A chat that goes on for days was briefed, before, with what it was about on its first message: recall on
+those words, the dossier and git as they stood (the owner's of 12-02: a week and many compactions on). The request a
+compaction's head first goes out with — the person's next message, or the loop's next tick where it compacted mid-turn
+— builds the briefing anew: recall on that message's words (a tick's: the person's words its turn works on), the
+dossier's newest version, git read again. The system prompt is seated afresh at a compaction in any case, so nothing
+the provider cached is lost; between compactions it stands byte for byte. Where nothing is found, or it is let go, the
+one in force stands until the next. An undone compaction moves the head back and builds nothing. Another window of the
+chat keeps the briefing its system prompt went out with on its seat (`meta.briefingSeat`) until a compaction of its own
+(`meta.briefingHead`: the head the chat's briefing was built on).
 
 ### 5.8 The turn block (trace: `turn budget`, `related memory looked up`, `turn block attached` / `nothing attached`)
 
@@ -975,7 +994,10 @@ briefing said it once, far back; a mistake is made at the call.
 2. **The open threads on the files the call touches.** A thread anchored to a file the call names, or to a folder that
    holds one: a file tool's path field (`file_path`, `path`, `notebook_path`, `target_file` and the like), or the
    paths a shell command names, under the project's folder. Once a conversation, and not when it is held back or no longer
-   sure (a thread ages from when a session last said it). A thread needs no second session.
+   sure (a thread ages from when a session last said it). A thread needs no second session. A thread that names the
+   project's own folder is on no file of it: it is never anchored there, and one anchored there before anchors left it
+   out is said at no call (it named no file, and was said at every call that touched any; the owner's of 12-02). The
+   project's open threads are the dossier's.
 3. **The rules that act** (proxy legs): every rule whose id (`i<n>` as its line shows it, or its engine row's id) is
    listed in [`memory.rules.act`] is compared with the text of the calls
    (name plus arguments), and a rule whose words overlap it by 25% or more rides along. Off for every rule until you

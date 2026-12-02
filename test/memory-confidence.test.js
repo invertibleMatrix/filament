@@ -241,7 +241,7 @@ test("an open thread fades: shown while fresh, left out a month on, still found 
     assert.ok(servedAs((await w.session("c").send(ask)).seen, "thread", "billing webhooks"), "two weeks on: 0.5");
     w.svc.brain.now = () => real() + 30 * DAY;
     assert.equal(servedAs((await w.session("d").send(ask)).seen, "thread", "billing webhooks"), null, "a month on: under the gate");
-    const hit = (await w.svc.brain.search(ask, { projectId: sit.project.id })).find((it) => /billing webhooks/.test(it.text));
+    const hit = (await w.svc.brain.search(ask, { projectId: sit.project.id })).find((it) => it.kind === "thread" && /billing webhooks/.test(it.text));
     assert.ok(hit && hit.confidence < 0.35, JSON.stringify(hit));
   }));
 

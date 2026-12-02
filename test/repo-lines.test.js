@@ -4,7 +4,9 @@
 // other worktrees in one line.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STANDING_HEAD, standingBlock, subjectHead } from "../src/services/memory/repo-lines.js";
+import { standingHead, standingBlock, subjectHead } from "../src/services/memory/repo-lines.js";
+
+const STANDING_HEAD = standingHead();
 
 /** @param {Partial<import("../src/core/repo-standing.js").RepoStanding>} [o] @returns {import("../src/core/repo-standing.js").RepoStanding} */
 const standing = (o = {}) => ({
@@ -63,6 +65,9 @@ test("a branch against its base: what it has the base lacks, merged, or nothing 
     "- Newest commit here: 2026-10-29 aaaaaaa Feat two (2 commits main lacks: git log main..HEAD)",
   ]);
   assert.equal(b.lines, 3);
+  // (fails before: yes — the owner's of 12-02: the head said "read as this session started", and a chat a week old read
+  // a week-old block with nothing to say how old) The day it was read, where it is given.
+  assert.equal(standingBlock(s, 10_000, "2026-11-25").text.split("\n")[0], "Where things stand (git, read on 2026-11-25; ask git for the state now):");
   // (fails before: yes — the review of e1: the worktrees' line came after the newest commit and a row that did not fit
   // ended the block, so where the room was short the line the client's git status cannot give went first)
   const short = standingBlock(s, b.text.length - 20).text.split("\n");

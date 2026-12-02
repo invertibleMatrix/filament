@@ -190,6 +190,12 @@ export function withinFolder(inner, outer) {
   return !!a && !!b && (a === b || a.startsWith(b.endsWith("/") ? b : `${b}/`));
 }
 
+/** True when two paths name one folder, as `withinFolder` compares them. @param {string} a @param {string} b */
+export function sameFolder(a, b) {
+  const x = pathKey(a);
+  return !!x && x === pathKey(b);
+}
+
 /**
  * Two values of one class that cannot both hold of one subject. Package managers rival only within one ecosystem
  * (pnpm and poetry can both be true of one repository); folders when neither holds the other.

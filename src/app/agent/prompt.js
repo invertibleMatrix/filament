@@ -701,7 +701,10 @@
 // each result from another naming its project. And (users' reports: workers in their own worktree named the developer's
 // folder's paths from their brief, were refused, and named their worktree's after) the agent tool's prompt, a coding
 // agent's agent tool's prompt and a team worker's steps ask the lead to name files relative to the project's folder,
-// as a worker may work in a copy of it.
+// as a worker may work in a copy of it. And (the owner's of 12-02: stale memories in a week-old chat's briefing) memory's
+// briefing is built anew at each compaction, its "Where things stand" head saying the day git was read; a quote from a
+// past session is the sentence of that turn that says what was searched for, or none; and an open thread that names the
+// project's own folder rides no tool call's result.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryBrain, RELATED_HEAD, signalsOf } from "../src/services/memory/brain.js";
+import { MemoryBrain, RELATED_HEAD, dateOf, signalsOf } from "../src/services/memory/brain.js";
 import { Archive } from "../src/services/memory/archive.js";
 
 const dir = mkdtempSync(join(tmpdir(), "memory-briefing-layers-"));
@@ -163,7 +163,8 @@ test("where the repository stands and its newest commit come from git, read as t
   const asked = [];
   const out = await w.brief({ briefingTokens: 4500, repoState: async (/** @type {string} */ folder) => (asked.push(folder), STANDING) });
   assert.deepEqual(asked, [HOME]);
-  const here = block(out.text, "Where things stand (git, read as this session started; ask git for the state now):");
+  // (fails before: yes — the owner's of 12-02: the head never said when git was read) Read on the day the briefing was built.
+  const here = block(out.text, `Where things stand (git, read on ${dateOf(Date.now())}; ask git for the state now):`);
   assert.deepEqual(here, [
     "- This folder: C:\\w\\app-hello (a worktree of C:\\w\\app), on hello @ c8a4b7b — merged into main; main has 1 more; main @ 621a8a4; clean",
     "- Other worktrees (git worktree list): on main: app; merged into main: app-perf (2 uncommitted)",

@@ -268,6 +268,32 @@ test("M7-D64: a model closes a thread whose work is done with filament_memory_cl
     assert.match(brief.text, /an open thread whose work you finished: filament_memory_close\(id, because\)/);
   }));
 
+// (fails before: yes — the owner's of 12-02: a thread that named the project's own folder was anchored to it, so every call
+// that touched any file of the project was told it, as their chats were told "main in H:\llmshim is free" at each command
+// for three weeks, and a brief naming any file listed it among the threads on that file)
+test("an open thread that names the project's own folder is on no file of it: no call is told it, nor a brief that names a file; one anchored there before is not either", () =>
+  threadsWorld(async (w, { dir, answer }) => {
+    const { prep, sit } = await w.session("a").send("merge the docs branch");
+    const projectId = sit.project.id;
+    answer({ title: "Merge", state: { summary: "s", done: [], open: [`merging main waits on the owner's word that ${dir} is free`, "docs/migration.md still needs a plugins section"], next: [] }, items: [] });
+    await w.svc.learner.learnChain(prep.chain, { reason: "manual", force: true });
+    const threads = w.svc.archive.items.standing(projectId).filter((/** @type {any} */ it) => it.kind === "thread");
+    const merge = threads.find((/** @type {any} */ t) => t.text.startsWith("merging main"));
+    const guide = threads.find((/** @type {any} */ t) => t.text.startsWith("docs/"));
+    assert.deepEqual(w.svc.archive.anchors.of(merge.id), [], "the project's folder is no anchor");
+    const legacy = (await w.svc.brain.fileLearned({ projectId, chainId: "l2", kind: "thread", text: "the release still waits on the owner's go", importance: 0.6 })).id;
+    w.svc.archive.anchors.add(legacy, [{ path: dir, name: dir, kind: "folder", state: "ok" }]);
+    const told = w.svc.brain.remindersFor({ projectId, chainId: "b", turnId: 3, tool: "Read", input: { file_path: join(dir, "docs", "migration.md") } });
+    assert.deepEqual(told.map((/** @type {any} */ m) => m.id), [`i${guide.id}`], "the file's own thread alone");
+    assert.deepEqual(w.svc.brain.remindersFor({ projectId, chainId: "c", turnId: 3, tool: "Bash", input: { command: `ls ${dir}` } }), [], "the folder itself");
+    // A curator's version that cites none of them, so the brief's own layer says which threads are on the task's files.
+    await new Promise((r) => setTimeout(r, 5));
+    w.svc.archive.dossiers.add({ projectId, sections: [{ title: "What it is", lines: [{ text: "A docs project.", cites: [] }] }], cites: [], basis: "b" });
+    const brief = await w.svc.scope({ role: "agent", project: projectId, chain: prep.chain }).brief({ purpose: "subagent", task: "finish docs/migration.md", tools: [] });
+    const on = brief.text.split("\n").filter((l) => l.includes("· open thread on "));
+    assert.deepEqual(on.map((l) => /^- \[(i\d+) /.exec(l)?.[1]), [`i${guide.id}`], brief.text);
+  }));
+
 // ---- M7-D65: a thread is near only to a thread ----
 // (fails before: yes — the live leg's first session left "The retry logic in src/runner.js drops the last error…" open; it was filed as evidence for the model's note of the bug, and no thread was left to resurface at the file or to close)
 test("M7-D65: an open line near a fact in words is a thread of its own; near a thread it is said again; a fact near a thread is a fact", () =>
