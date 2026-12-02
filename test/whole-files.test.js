@@ -7,6 +7,7 @@
 // and core touches no disk); this ratchet holds every store to it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import fs, { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -98,7 +99,8 @@ test("every file a store writes beside its own and renames into place is flushed
   let pairs = 0;
   for (const f of FILES) {
     const text = readFileSync(join(ROOT, f), "utf8");
-    const renames = callsOf(text, /renameSync|rename/);
+    // Renamed into place, or linked there where it must replace no file another named meanwhile (secret.key).
+    const renames = callsOf(text, /renameSync|rename|linkSync/);
     const writes = callsOf(text, /writeFileSync|writeFile|createWriteStream/);
     for (const c of [...renames, ...writes]) if (!c.args) unread.push(`${f}:${c.line} ${c.name}`);
     const moved = new Set(renames.map((c) => c.args?.[0]).filter(Boolean));
@@ -130,7 +132,7 @@ test("the ratchet reads a call's arguments past strings, templates and comments,
 });
 
 /**
- * What a store did to the disk, in order, while `act` ran: each flush and each rename, by the file's name.
+ * What a store did to the disk, in order, while `act` ran: each flush, rename and link, by the file's name.
  * @param {() => void} act @returns {string[]}
  */
 function diskSteps(act) {
@@ -138,7 +140,7 @@ function diskSteps(act) {
   const steps = [];
   /** @type {Map<number, string>} */
   const named = new Map();
-  const was = { openSync: fs.openSync, fsyncSync: fs.fsyncSync, renameSync: fs.renameSync };
+  const was = { openSync: fs.openSync, fsyncSync: fs.fsyncSync, renameSync: fs.renameSync, linkSync: fs.linkSync };
   fs.openSync = /** @type {any} */ ((/** @type {any} */ p, /** @type {any} */ flags, /** @type {any} */ mode) => {
     const fd = was.openSync(p, flags, mode);
     named.set(fd, String(p).split(/[\\/]/).at(-1) || "");
@@ -151,6 +153,10 @@ function diskSteps(act) {
   fs.renameSync = (from, to) => {
     steps.push(`rename ${String(from).split(/[\\/]/).at(-1)} → ${String(to).split(/[\\/]/).at(-1)}`);
     return was.renameSync(from, to);
+  };
+  fs.linkSync = (from, to) => {
+    steps.push(`link ${String(from).split(/[\\/]/).at(-1)} → ${String(to).split(/[\\/]/).at(-1)}`);
+    return was.linkSync(from, to);
   };
   syncBuiltinESMExports();
   try {
@@ -173,8 +179,35 @@ test("a pairing's devices.json and a new secret.key reach the disk before they t
     const steps = diskSteps(() => loadKey(dir));
     assert.equal(steps.length, 2, steps.join("; "));
     assert.match(steps[0], /^flush secret\.key\.\d+\.tmp$/);
-    assert.match(steps[1], /^rename secret\.key\.\d+\.tmp → secret\.key$/);
+    assert.match(steps[1], /^link secret\.key\.\d+\.tmp → secret\.key$/);
     assert.equal(loadKey(dir)?.length, 32, "the key kept is the one read back");
+    assert.deepEqual(readdirSync(dir).filter((n) => n.endsWith(".tmp")), [], "nothing left beside");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — two Filaments starting at once on a new folder each wrote a key and renamed it into place, so the
+// key named first was replaced, and what that Filament sealed with it opened with no key on the disk)
+test("a new secret.key never replaces one another start named meanwhile: the key it goes on with is the one kept", () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-whole-"));
+  const file = join(dir, "secret.key");
+  const theirs = randomBytes(32);
+  const was = fs.fsyncSync;
+  // The other start names its key while this one's is still on its way to the disk.
+  fs.fsyncSync = (fd) => {
+    was(fd);
+    if (!fs.existsSync(file)) fs.writeFileSync(file, `${theirs.toString("base64")}\n`);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.deepEqual(loadKey(dir), theirs, "the key named first");
+  } finally {
+    fs.fsyncSync = was;
+    syncBuiltinESMExports();
+  }
+  try {
+    assert.equal(readFileSync(file, "utf8").trim(), theirs.toString("base64"), "kept on the disk");
     assert.deepEqual(readdirSync(dir).filter((n) => n.endsWith(".tmp")), [], "nothing left beside");
   } finally {
     rmSync(dir, { recursive: true, force: true });

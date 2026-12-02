@@ -3,7 +3,7 @@
 // key kept in `secret.key` next to the config. Copying config.json alone to another machine leaves the secrets
 // unreadable, which is the point; copy secret.key along with it to move an installation.
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
-import { writeFileSync, mkdirSync, chmodSync, renameSync, rmSync } from "node:fs";
+import { writeFileSync, mkdirSync, chmodSync, constants as fsConstants, copyFileSync, linkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { keptReads } from "../kept-reads.js";
 import { SECRET_HEADER_RE, keyShapesMasked } from "../../core/redact.js";
@@ -436,20 +436,42 @@ export function loadKey(dataDir, { create = true } = {}) {
   mkdirSync(dataDir, { recursive: true });
   const key = randomBytes(32);
   // Whole or not at all: on the disk beside its name, then named. A key a crash cut short would open none of the
-  // secrets sealed with it, and is never replaced (x92).
+  // secrets sealed with it, and is never replaced (x92) — nor is one another Filament starting on this folder named
+  // meanwhile, which this one goes on with instead.
   const tmp = `${file}.${process.pid}.tmp`;
+  let named = true;
   try {
     writeFileSync(tmp, key.toString("base64") + "\n", { mode: 0o600, flush: true });
     try {
       chmodSync(tmp, 0o600);
     } catch {}
-    renameSync(tmp, file);
-  } catch (e) {
+    // A hard link never replaces a file: one standing there already is the key named first.
+    try {
+      linkSync(tmp, file);
+    } catch (/** @type {any} */ e) {
+      if (e?.code === "EEXIST") named = false;
+      else if (LINKLESS.has(e?.code)) named = copiedOnce(tmp, file);
+      else throw e;
+    }
+  } finally {
     // No key left lying beside it.
     rmSync(tmp, { force: true });
+  }
+  return named ? key : /** @type {Buffer} */ (loadKey(dataDir, { create: false }));
+}
+
+/** The codes a volume refuses a hard link with (FAT's, a share's): a file is copied into place there instead. */
+const LINKLESS = new Set(["EPERM", "ENOTSUP", "EXDEV", "EINVAL", "ENOSYS"]);
+
+/** `from` copied to `to` where no file stands there yet; false where one did. @param {string} from @param {string} to */
+function copiedOnce(from, to) {
+  try {
+    copyFileSync(from, to, fsConstants.COPYFILE_EXCL);
+    return true;
+  } catch (/** @type {any} */ e) {
+    if (e?.code === "EEXIST") return false;
     throw e;
   }
-  return key;
 }
 export const isSealed = (v) => typeof v === "string" && v.startsWith(PREFIX);
 export function seal(plain, key) {
