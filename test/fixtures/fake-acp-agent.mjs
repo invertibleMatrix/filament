@@ -184,7 +184,8 @@ function costSoFar(s, usd) {
 // `always`: no allow-once offered; a word: that tool of a server named filament), `~permalways` (no allow-once offered). `session/set_mode` is recorded, with its mode.
 // `~gemini`, `~qoder`: a turn as Gemini CLI 0.44.1 and Qoder CLI 1.1.50 stream one (AC2-3). FAKE_ACP_LATE_REPLAY: a
 // session/load answers at once and replays the session's history after its answer, as Gemini CLI does, for longer
-// than Filament's quiet wait in steps shorter than it. `~quiet`: a turn that goes silent after the dials before it (an
+// than Filament's quiet wait in steps far shorter than it; FAKE_ACP_REPLAY_GATE: a file the replay's lines after its
+// first wait for, removed once they are written to the pipe. `~quiet`: a turn that goes silent after the dials before it (an
 // edit, say) until session/cancel (AC2-5). `~apierror`: an API error Claude meets, as its adapter (0.76) sends one —
 // its words as a message of their own, raw and as a chunk, then the prompt's failure with them; `~apierrorbare`: a
 // failure without them; `~apierrorok`: no failure, the turn ends well. `~notice`: a model fallback's notice between
@@ -908,15 +909,18 @@ const write = (o, out) => {
   else process.stdout.write(line, out);
   if (o.id != null && !o.method && (o.result !== undefined || o.error !== undefined)) answered(o.id);
 };
-/** What `say` writes goes out in one write: Filament reads it in one go. @param {() => void} say */
-const together = (say) => {
+/**
+ * What `say` writes goes out in one write: Filament reads it in one go.
+ * @param {() => void} say @param {() => void} [out]  called once the lines are written to the pipe
+ */
+const together = (say, out) => {
   held = [];
   try {
     say();
   } finally {
     const lines = held.join("");
     held = null;
-    process.stdout.write(lines);
+    process.stdout.write(lines, out);
   }
 };
 // A picture an image tool saves: a 96×64 PNG, a gradient.
@@ -932,6 +936,20 @@ const notify = (sessionId, update) => write({ jsonrpc: "2.0", method: "session/u
 // once the word is written to the pipe, so a test that holds its own thread till then knows the word waits there unread.
 const gateOpen = async (gate) => { if (gate) while (!existsSync(gate)) await new Promise((r) => setTimeout(r, 20)); };
 const gateTaken = (gate) => () => { if (gate) rmSync(gate, { force: true }); };
+// A loaded session's history said again after the load's answer (FAKE_ACP_LATE_REPLAY): back to back, a line each
+// REPLAY_STEP_MS, for longer than Filament's quiet wait. Under FAKE_ACP_REPLAY_GATE its first line goes out at once,
+// said in FAKE_ACP_CALLS (`replay held`) once written, and the rest once the gate lets them, together.
+const REPLAY_STEP_MS = 20;
+const lateReplay = (sid) => {
+  const told = [{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "REPLAYED the old question" } }, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "REPLAYED an old thought" } }, { sessionUpdate: "tool_call", toolCallId: "old_read", title: "REPLAYED old.md", kind: "read", status: "completed", locations: [] }, ...Array.from({ length: 14 }, (_, i) => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: `REPLAYED the old answer, ${i + 1}` } }))];
+  const gate = process.env.FAKE_ACP_REPLAY_GATE;
+  if (!gate) return told.forEach((u, i) => setTimeout(() => notify(sid, u), REPLAY_STEP_MS * (i + 1)));
+  setImmediate(async () => {
+    write({ jsonrpc: "2.0", method: "session/update", params: { sessionId: sid, update: told[0] } }, () => call("replay held", sid));
+    await gateOpen(gate);
+    together(() => told.slice(1).forEach((u) => notify(sid, u)), gateTaken(gate));
+  });
+};
 // Who it runs as (`_auth/status_update`), once FAKE_ACP_AUTH_GATE lets it.
 const saysWho = async () => {
   const gate = process.env.FAKE_ACP_AUTH_GATE;
@@ -1016,7 +1034,7 @@ async function handle(m) {
     if (process.env.FAKE_ACP_SLOW_NEW_MS) await new Promise((r) => setTimeout(r, Number(process.env.FAKE_ACP_SLOW_NEW_MS)));
     await connectMcp(sessions.get(id)); seen("open", id, openedWith(m.params, sessions.get(id))); if (process.env.FAKE_ACP_SERVED) seen("served", id, { servers: await servedOf(m.params, sessions.get(id)), ...(agySteers ? { skills: agySkillsOf(m.params) } : {}) }); whenCommands(id, () => sayCommands(id)); if (agy) return offered(agySession(id, sessions.get(id))); if (process.env.FAKE_ACP_PARAMS) return offered({ sessionId: id, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "plan" }] }, configOptions: paramPicker ? paramOpts(sessions.get(id)) : variantOpts() }); if (process.env.FAKE_ACP_CONFIG) return offered({ sessionId: id, modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] });
     return offered({ sessionId: id, modes: { currentModeId: "agent", availableModes: [{ id: "agent" }, { id: "ask" }] }, models: process.env.FAKE_ACP_NO_MODELS ? undefined : { currentModelId: process.argv.includes("--model") ? process.argv[process.argv.indexOf("--model") + 1] : "fake-default", availableModels: [{ modelId: "fake-a" }, { modelId: "fake-b" }] } }); }
-  if (m.method === "session/load") { call("session/load", m.params.sessionId, given(m.params)); if (m.params.sessionId === "sess_busy") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Claude Code process exited with code 1. stderr: Error: Session sess_busy is running as a background session (sess_busy). Run `claude attach sess_busy` to open it, or `claude stop sess_busy` first to resume it here." } } }); if (!process.env.FAKE_ACP_ALLOW_LOAD) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "load not supported" } }); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: [], loaded: true, given: m.params.mcpServers || [], mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), dirs: dirsOf(m.params), plugins: pluginsOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); if (process.env.FAKE_ACP_LATE_REPLAY) { const sid = m.params.sessionId; const told = [{ sessionUpdate: "user_message_chunk", content: { type: "text", text: "REPLAYED the old question" } }, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "REPLAYED an old thought" } }, { sessionUpdate: "tool_call", toolCallId: "old_read", title: "REPLAYED old.md", kind: "read", status: "completed", locations: [] }, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "REPLAYED the old answer" } }]; told.forEach((u, i) => setTimeout(() => notify(sid, u), 100 * (i + 1))); } return reply(process.env.FAKE_ACP_CONFIG ? { modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}); }
+  if (m.method === "session/load") { call("session/load", m.params.sessionId, given(m.params)); if (m.params.sessionId === "sess_busy") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Claude Code process exited with code 1. stderr: Error: Session sess_busy is running as a background session (sess_busy). Run `claude attach sess_busy` to open it, or `claude stop sess_busy` first to resume it here." } } }); if (!process.env.FAKE_ACP_ALLOW_LOAD) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "load not supported" } }); sessions.set(m.params.sessionId, { cwd: m.params.cwd, prompts: [], loaded: true, given: m.params.mcpServers || [], mcp: (m.params.mcpServers || []).length, mcpUrl: given(m.params).mcpUrl || null, mcpStdio: ownStdio(m.params), raw: m.params._meta?.claudeCode?.emitRawSDKMessages ?? false, hooks: hooksOf(m.params), dirs: dirsOf(m.params), plugins: pluginsOf(m.params) }); await connectMcp(sessions.get(m.params.sessionId)); whenCommands(m.params.sessionId, () => sayCommands(m.params.sessionId)); if (process.env.FAKE_ACP_LATE_REPLAY) lateReplay(m.params.sessionId); return reply(process.env.FAKE_ACP_CONFIG ? { modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "plan" }, { id: "bypassPermissions" }] }, configOptions: [{ id: "model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default (recommended)", description: "Opus (1M context)" }, { value: "opus[1m]", name: "Opus (1M context)", description: "Opus 5 with 1M context · Best for everyday, complex tasks" }, { value: "sonnet", name: "Sonnet 5", description: "Sonnet 5 · Efficient for routine tasks" }, ...customModel] }, { id: "effort", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "low" }, { value: "high" }, { value: "xhigh" }] }] } : {}); }
   // A session reattached without its history replayed, and one let go of (sent only where they are declared).
   // A session resumed while it is open here, under FAKE_ACP_SAVED_DIR, is torn down and opened again with what the
   // resume gives it, as Claude's adapter does with a live session opened with other settings: Claude Code's exit writes

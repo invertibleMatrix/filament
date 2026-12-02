@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import { createAgentRun } from "../src/app/agent-run.js";
 import { createUpdateReader, readModelUsage, readUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
+import { REPLAY_QUIET_MS } from "../src/adapters/agents/acp/bridge.js";
 import { composePrompt, countTaken, seenWithin, tookWithin } from "../src/adapters/agents/acp/prompt.js";
 import { flattenMessages } from "../src/core/wire/flatten.js";
 import { supportsRows } from "../src/ui/lib/agent-profile.js";
@@ -525,11 +526,16 @@ describe("a plain agent through the app (AC2-3)", () => {
   let prompts = "";
   /** What the plain agent was prompted with. */
   let plainPrompts = "";
+  /** The gate the held agent's replay waits on after its first line, and what that agent was asked. */
+  let replayGate = "";
+  let heldCalls = "";
   before(async () => {
     root = mkdtempSync(join(tmpdir(), "filament-agent-plain-"));
     projDir = join(root, "project");
     prompts = join(root, "prompts.jsonl");
     plainPrompts = join(root, "plain-prompts.jsonl");
+    replayGate = join(root, "replay-gate");
+    heldCalls = join(root, "held-calls.jsonl");
     mkdirSync(projDir);
     writeFileSync(join(projDir, "README.md"), "hello agent\n");
     /** @param {string} permissions @param {Record<string, string>} [env] */
@@ -539,8 +545,9 @@ describe("a plain agent through the app (AC2-3)", () => {
         cfg.upstreams = [
           { id: "plain", name: "plain", type: "acp", acp: acp("allow-all", { FAKE_ACP_LOG: plainPrompts }) },
           { id: "late", name: "late", type: "acp", acp: acp("allow-all", { FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_LATE_REPLAY: "1", FAKE_ACP_SLOW_MS: "300", FAKE_ACP_LOG: prompts }) },
+          { id: "held", name: "held", type: "acp", acp: acp("allow-all", { FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_LATE_REPLAY: "1", FAKE_ACP_REPLAY_GATE: replayGate, FAKE_ACP_SLOW_MS: "300", FAKE_ACP_CALLS: heldCalls }) },
         ];
-        cfg.routes = ["plain", "late"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["plain", "late", "held"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
     });
@@ -581,6 +588,16 @@ describe("a plain agent through the app (AC2-3)", () => {
       return r?.acp?.run ? r : null;
     }, "the turn's record");
     return { words, events, rec, /** @param {string} type */ of: (type) => events.filter((e) => e.type === type) };
+  };
+  /**
+   * A chat completion in the conversation `conv`, its system prompt naming the project: its words and its request's id.
+   * @param {string} conv @param {string} model @param {any[]} messages
+   */
+  const chat = async (conv, model, messages) => {
+    const r = await shim.post("/v1/chat/completions", { model, messages: [{ role: "system", content: `Working directory: ${projDir}` }, ...messages] }, { "x-filament-conversation": conv });
+    const body = await r.json();
+    assert.equal(r.status, 200, JSON.stringify(body));
+    return { text: String(body.choices[0].message.content), id: String(r.headers.get("x-filament-request-id")) };
   };
 
   // (fails before: yes — a fetch Gemini CLI titles in words read as its sentence, a read it showed nothing of said
@@ -678,17 +695,27 @@ describe("a plain agent through the app (AC2-3)", () => {
   // (fails before: yes — Gemini CLI answers a session/load at once and replays the session after: its replay was read
   // into the turn that followed, the old words in the new reply)
   test("a load whose replay goes on after its answer is waited out: the turn after it reads none of it", async () => {
-    /** @param {string} model @param {any[]} messages */
-    const chat = async (model, messages) => {
-      const r = await shim.post("/v1/chat/completions", { model, messages: [{ role: "system", content: `Working directory: ${projDir}` }, ...messages] }, { "x-filament-conversation": "late" });
-      const body = await r.json();
-      assert.equal(r.status, 200, JSON.stringify(body));
-      return { text: String(body.choices[0].message.content), id: String(r.headers.get("x-filament-request-id")) };
-    };
-    await chat("late/m1", [{ role: "user", content: "first" }]);
-    const moved = await chat("late/m2", [{ role: "user", content: "first" }, { role: "assistant", content: "ok" }, { role: "user", content: "~slowstart then" }]);
+    await chat("late", "late/m1", [{ role: "user", content: "first" }]);
+    const moved = await chat("late", "late/m2", [{ role: "user", content: "first" }, { role: "assistant", content: "ok" }, { role: "user", content: "~slowstart then" }]);
     assert.ok(!moved.text.includes("REPLAYED"), moved.text);
     const rec = await shim.record(moved.id);
     assert.ok((rec.changes || []).some((/** @type {string} */ c) => /^acp: session \w{8} loaded into m2 process$/.test(c)), JSON.stringify(rec.changes));
+  });
+
+  // (fails before: yes — the quiet wait's timer, come due while Filament's thread was held, ran ahead of the reads that
+  // came meanwhile: the replay was called over with its lines unread in the pipe, and the turn after read them)
+  test("a replay written while Filament's thread is held is read before the agent's quiet is judged: the turn after reads none of it", async () => {
+    await chat("held", "held/m1", [{ role: "user", content: "first" }]);
+    const moving = chat("held", "held/m2", [{ role: "user", content: "first" }, { role: "assistant", content: "ok" }, { role: "user", content: "~slowstart then" }]);
+    const asked = () => (existsSync(heldCalls) ? readFileSync(heldCalls, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l).method) : []);
+    await until(() => asked().includes("replay held"), "the replay's first line");
+    // The poll that runs ahead of this immediate reads the load's answer and that line: Filament waits for quiet.
+    await new Promise((r) => setImmediate(r));
+    // Its thread held past the quiet wait while the agent writes the rest of its replay.
+    const from = Date.now();
+    writeFileSync(replayGate, "");
+    while (existsSync(replayGate) || Date.now() - from < 2 * REPLAY_QUIET_MS) if (Date.now() - from > 10_000) assert.fail("the agent never wrote the rest of its replay");
+    const moved = await moving;
+    assert.ok(!moved.text.includes("REPLAYED"), moved.text);
   });
 });

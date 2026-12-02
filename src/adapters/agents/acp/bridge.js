@@ -62,7 +62,7 @@ const MAX_SUBAGENT_SESSIONS = 1000;
 /** How many calls the bridge remembers the session of (the newest): Cursor's extensions name only their call. */
 const MAX_CALL_SESSIONS = 2000;
 /** How long an agent stays quiet on a session it loaded before its replay counts as over. */
-const REPLAY_QUIET_MS = 150;
+export const REPLAY_QUIET_MS = 150;
 /** The longest a load waits for its replay to end. */
 const REPLAY_MAX_MS = 5000;
 /**
@@ -1173,16 +1173,21 @@ export class AcpBridge extends TurnBridge {
   #replaying = new Map();
   /**
    * A loaded session's replay is over: the agent has been quiet on it for REPLAY_QUIET_MS since the load's answer, or
-   * REPLAY_MAX_MS have passed. @param {string} sid
+   * REPLAY_MAX_MS have passed. Its quiet runs only up to a moment all it wrote before has been read: Node runs a timer
+   * that came due ahead of the reads that came meanwhile (its timers phase comes before its poll), so a hold-up of
+   * Filament's own thread — a busy machine's — would count the lines waiting in the pipe as the agent's quiet, and the
+   * turn after would read them as its own. @param {string} sid
    */
   async #replayed(sid) {
     const answered = Date.now();
     const limit = answered + REPLAY_MAX_MS;
     for (;;) {
-      const quiet = Date.now() - Math.max(answered, this.#replaying.get(sid) || 0);
-      const left = limit - Date.now();
-      if (quiet >= REPLAY_QUIET_MS || left <= 0) return;
-      await new Promise((r) => setTimeout(r, Math.min(REPLAY_QUIET_MS - quiet, left)));
+      // What the agent wrote before `now` is read by the poll that runs ahead of the next immediate.
+      const now = Date.now();
+      await new Promise((r) => setImmediate(r));
+      const last = Math.max(answered, this.#replaying.get(sid) || 0);
+      if (now - last >= REPLAY_QUIET_MS || now >= limit) return;
+      await new Promise((r) => setTimeout(r, Math.min(last + REPLAY_QUIET_MS, limit) - Date.now()));
     }
   }
   // What is known about the running agent process(es) for an upstream: agent name/version, how it is signed in.
