@@ -344,9 +344,25 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # node-pty has no prebuilt Linux binary: npm ci builds it, with the runner's compilers.
+      # node-pty has no prebuilt Linux binary: npm ci builds it, with the runner's compilers, against the headers of the
+      # Node setup-node put here, the one the build runs and the server tarballs pack. node-gyp is handed them
+      # (npm_config_nodedir), so it downloads no headers tarball, which its tar would unpack before the tarball's hash is
+      # checked; its download folder is one of the run's own, which the step after npm ci holds to empty.
+      - name: node-gyp takes this Node's own headers
+        id: node-headers
+        run: |
+          dir="$(dirname "$(dirname "$(command -v node)")")"
+          test -f "$dir/include/node/node_version.h" || { echo "::error::No Node headers in $dir/include/node"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/node-gyp"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
       - name: Install
         run: npm ci
+        env:
+          npm_config_nodedir: ${{ steps.node-headers.outputs.dir }}
+          npm_config_devdir: ${{ runner.temp }}/node-gyp
+      - name: node-gyp downloaded no headers
+        run: |
+          if [ -n "$(ls -A "$RUNNER_TEMP/node-gyp")" ]; then echo "::error::node-gyp downloaded headers into $RUNNER_TEMP/node-gyp: it was not handed this Node's own"; exit 1; fi
 
       - name: Memory engine bundle (kept between runs)
         id: engine
@@ -411,9 +427,25 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # node-pty has no prebuilt Linux binary: npm ci builds it, with the runner's compilers.
+      # node-pty has no prebuilt Linux binary: npm ci builds it, with the runner's compilers, against the headers of the
+      # Node setup-node put here, the one the build runs and the server tarballs pack. node-gyp is handed them
+      # (npm_config_nodedir), so it downloads no headers tarball, which its tar would unpack before the tarball's hash is
+      # checked; its download folder is one of the run's own, which the step after npm ci holds to empty.
+      - name: node-gyp takes this Node's own headers
+        id: node-headers
+        run: |
+          dir="$(dirname "$(dirname "$(command -v node)")")"
+          test -f "$dir/include/node/node_version.h" || { echo "::error::No Node headers in $dir/include/node"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/node-gyp"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
       - name: Install
         run: npm ci
+        env:
+          npm_config_nodedir: ${{ steps.node-headers.outputs.dir }}
+          npm_config_devdir: ${{ runner.temp }}/node-gyp
+      - name: node-gyp downloaded no headers
+        run: |
+          if [ -n "$(ls -A "$RUNNER_TEMP/node-gyp")" ]; then echo "::error::node-gyp downloaded headers into $RUNNER_TEMP/node-gyp: it was not handed this Node's own"; exit 1; fi
 
       # The linux job's bundle, under its key: a bundle either job built is the other's.
       - name: Memory engine bundle (kept between runs)
@@ -498,9 +530,25 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # node-pty has no prebuilt Linux binary: npm ci builds it, with the runner's compilers.
+      # node-pty has no prebuilt Linux binary: npm ci builds it, with the runner's compilers, against the headers of the
+      # Node setup-node put here, the one the build runs and the server tarballs pack. node-gyp is handed them
+      # (npm_config_nodedir), so it downloads no headers tarball, which its tar would unpack before the tarball's hash is
+      # checked; its download folder is one of the run's own, which the step after npm ci holds to empty.
+      - name: node-gyp takes this Node's own headers
+        id: node-headers
+        run: |
+          dir="$(dirname "$(dirname "$(command -v node)")")"
+          test -f "$dir/include/node/node_version.h" || { echo "::error::No Node headers in $dir/include/node"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/node-gyp"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
       - name: Install
         run: npm ci
+        env:
+          npm_config_nodedir: ${{ steps.node-headers.outputs.dir }}
+          npm_config_devdir: ${{ runner.temp }}/node-gyp
+      - name: node-gyp downloaded no headers
+        run: |
+          if [ -n "$(ls -A "$RUNNER_TEMP/node-gyp")" ]; then echo "::error::node-gyp downloaded headers into $RUNNER_TEMP/node-gyp: it was not handed this Node's own"; exit 1; fi
 
       - name: Memory engine bundle (kept between runs)
         id: engine

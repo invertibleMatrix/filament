@@ -224,6 +224,36 @@ test("the server build: on Ubuntu 22.04 when its system is picked, the linux job
   for (const f of [tarballName("$VERSION"), tarballName("$VERSION", false), FEED, "install.sh"]) assert.ok(check.includes(` ${f}`) || check.includes(` "${f}"`), `the release checks ${f} is there`);
 });
 
+// (fails before: yes — node-pty's build on Linux ran node-gyp with no nodedir, so it downloaded Node's headers tarball
+// from nodejs.org and unpacked it with node-tar 7, whose advisories a crafted tarball meets, before checking its hash)
+test("a Linux job's npm ci builds node-pty against the runner's own Node headers: node-gyp downloads none, and a download fails the job", async () => {
+  const text = await yml();
+  const headers =
+    "      - name: node-gyp takes this Node's own headers\n" +
+    "        id: node-headers\n" +
+    "        run: |\n" +
+    '          dir="$(dirname "$(dirname "$(command -v node)")")"\n' +
+    '          test -f "$dir/include/node/node_version.h" || { echo "::error::No Node headers in $dir/include/node"; exit 1; }\n' +
+    '          mkdir -p "$RUNNER_TEMP/node-gyp"\n' +
+    '          echo "dir=$dir" >> "$GITHUB_OUTPUT"\n' +
+    "      - name: Install\n" +
+    "        run: npm ci\n" +
+    "        env:\n" +
+    "          npm_config_nodedir: ${{ steps.node-headers.outputs.dir }}\n" +
+    "          npm_config_devdir: ${{ runner.temp }}/node-gyp\n" +
+    "      - name: node-gyp downloaded no headers\n" +
+    "        run: |\n" +
+    '          if [ -n "$(ls -A "$RUNNER_TEMP/node-gyp")" ]; then echo "::error::node-gyp downloaded headers into $RUNNER_TEMP/node-gyp: it was not handed this Node\'s own"; exit 1; fi\n';
+  for (const name of ["linux", "server", "server-arm64"]) {
+    const j = job(text, name);
+    assert.ok(j.includes(headers), `${name}: node-gyp is handed the runner's Node headers for npm ci, and held to downloading none`);
+    assert.equal(j.split("run: npm ci").length, 2, `${name}: one npm ci, that one`);
+  }
+  // Scoped to npm ci: npm says of every npm_config_ key it does not know that it may stop reading it, so no later step of
+  // the job inherits them.
+  assert.doesNotMatch(text, /npm_config_\w+=[^\n]*>> "\$GITHUB_ENV"/);
+});
+
 // (fails before: yes — servers were built for x64 alone)
 test("the arm64 server build: on ARM64_RUNNER's runner or ubuntu-22.04-arm, skipped where SERVER_ARM64 is off, built as x64's is on glibc 2.35, and its files in the release where it ran — a release without them where it was skipped", async () => {
   const text = await yml();
