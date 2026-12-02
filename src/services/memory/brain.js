@@ -1407,6 +1407,12 @@ const pageHit = (/** @type {any} */ p, /** @type {{ text: string, cites: string[
 });
 /** What a quote counts as when it is ranked among claims: words from a past session that nobody checked (M3-D21). */
 const QUOTE_CONFIDENCE = 0.5;
+/**
+ * How many days an open thread holds with no session saying it before it fades (`confidenceOf`, M4-5), and how many a
+ * dossier line on the work under way that rests on sessions alone shows after the newest of them ended (`#dossierBlock`):
+ * what a session's end state says is under way is work in flight as long as a thread said in it would be, no longer.
+ */
+export const THREAD_QUIET_DAYS = 7;
 /** A turn block carries at most this many quotes, after its claims (M3-6). */
 const TURN_QUOTES = 2;
 /**
@@ -1414,7 +1420,7 @@ const TURN_QUOTES = 2;
  * stored, in [0, 1]: where it came from, the other sessions that said it, the suspicions on it (a session found it
  * wrong, the memory plan's d4; never on the user's word, which is changed only by asking: M7-D68), whether the turn it
  * came from bears it out (`grounded`, f2), a file that changed under it, and its age by kind (rules, preferences and conventions do not age). An open thread ages from when a
- * session last said it (`lastSaid`, M4-5): one taken up again is fresh.
+ * session last said it (`lastSaid`, M4-5): one taken up again is fresh; it holds THREAD_QUIET_DAYS, then fades.
  * @param {any} it  the claim @param {{ evidence?: number, suspected?: number, grounded?: number, changed?: boolean, lastSaid?: number | null }} [o] @param {number} [now]
  */
 export function confidenceOf(it, { evidence = 0, suspected = 0, grounded = 0, changed = false, lastSaid = null } = {}, now = Date.now()) {
@@ -1429,7 +1435,7 @@ export function confidenceOf(it, { evidence = 0, suspected = 0, grounded = 0, ch
   if (changed) c -= 0.2;
   const days = Math.max(0, (now - (Number(it.created_at) || now)) / 86400000);
   const quiet = Math.max(0, (now - Math.max(Number(it.created_at) || now, Number(lastSaid) || 0)) / 86400000);
-  if (it.kind === "thread") c -= (0.1 * Math.max(0, quiet - 7)) / 7;
+  if (it.kind === "thread") c -= (0.1 * Math.max(0, quiet - THREAD_QUIET_DAYS)) / 7;
   else if (it.kind === "fact" || it.kind === "decision") c -= Math.min(0.2, (0.05 * Math.max(0, days - 180)) / 90);
   return Math.max(0, Math.min(1, c));
 }
@@ -4231,7 +4237,9 @@ export class MemoryBrain {
    * line shows only while every claim it cites stands and is not held back (M4-D4, M4-D10), so a retired claim leaves it
    * at once, whatever version was written — and while no session it cites is one memory keeps to itself now
    * (`keptToItself`: Memory settings came to leave it out, or every turn of it was kept apart), whose words it holds;
-   * the claims that earned a place since follow it. With no version (the curator
+   * each line ends with what it rests on and, where it is not today, the day of the newest of it; a line on the work
+   * under way that rests on sessions alone is held back once the newest ended THREAD_QUIET_DAYS ago (`lapsed`); the
+   * claims that earned a place since follow it. With no version (the curator
    * off, or not yet run) it is rendered from the project's claims by kind (M4-D5), a procedure listed by its goal
    * (M5-6). What does not fit is counted. A brief's (M7-1) passes `except`, the ids a briefing riding beside it already
    * shows (M7-D9): a line that cites only those, and such a claim since, is left to that briefing; and `pitfalls: false`:
@@ -4241,12 +4249,12 @@ export class MemoryBrain {
    * words, or a procedure is listed by its goal: recall may still serve such a claim whole. Its `text` is the claim's
    * own, what its use is judged by.
    * @param {any} sit @param {number} room @param {{ except?: Set<string> | null, pitfalls?: boolean }} [o]
-   * @returns {{ text: string, version: number | null, shown: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[], lines: number, hidden: number, more: number,
+   * @returns {{ text: string, version: number | null, shown: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[], lines: number, hidden: number, lapsed: number, more: number,
    *   placed: { section: string, text: string, flags: string[], line: string, cites: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[], page?: string }[] }}
    */
   #dossierBlock(sit, room, { except = null, pitfalls = true } = {}) {
     const pid = sit.project.id;
-    if (!pid || pid === NO_PROJECT_ID) return { text: "", version: null, shown: [], placed: [], lines: 0, hidden: 0, more: 0 };
+    if (!pid || pid === NO_PROJECT_ID) return { text: "", version: null, shown: [], placed: [], lines: 0, hidden: 0, lapsed: 0, more: 0 };
     const d = this.archive.dossiers.latest(pid);
     /** @type {{ section: string, text: string, flags: string[], line: string, cites: { id: string, text: string, flags: string[], whole: boolean, byGoal?: boolean }[] }[]} */
     const rows = [];
@@ -4256,6 +4264,11 @@ export class MemoryBrain {
     const keptAside = new Map();
     const citedItems = d ? [...new Set(d.cites)].map((id) => this.archive.items.get(Number(id))).filter(Boolean) : [];
     const use = citedItems.length ? this.dossierUse(citedItems, (it) => this.archive.triggers.of(it.id).length > 0) : new Map();
+    // When each claim a line cites was last renewed, read once for the version: a line's date is its newest basis's.
+    const claimIds = d ? d.sections.flatMap((/** @type {any} */ s) => s.lines.flatMap((/** @type {any} */ l) => l.cites.filter((/** @type {string} */ c) => /^i\d+$/.test(c)).map((/** @type {string} */ c) => Number(c.slice(1))))) : [];
+    const renewed = this.archive.items.renewedAt(claimIds);
+    const now = this.now();
+    let lapsed = 0;
     if (d)
       for (const sec of d.sections)
         for (const l of sec.lines) {
@@ -4276,13 +4289,27 @@ export class MemoryBrain {
             unused++;
             continue;
           }
+          // The newest of what the line rests on: a claim's last renewal (`renewedAt`), a session's end (its last turn).
+          const ended = Math.max(0, ...l.cites.filter((/** @type {string} */ c) => /^s:/.test(c)).map((/** @type {string} */ c) => this.archive.lastAt(c.slice(2)) || 0));
+          const newest = Math.max(ended, ...claims.map((it) => renewed.get(it.id) || 0));
+          // What is under way that sessions alone say, with no open thread (which fades on its own, `confidenceOf`), is
+          // held back once the newest of them ended more than THREAD_QUIET_DAYS ago: a version the curator wrote then
+          // would read as the work now. The sessions stay among the recent ones, each with its day. One whose sessions
+          // memory holds no end for has no age to weigh, and stays.
+          if (sec.title === SECTION_OF.thread && !claims.length && ended && now - ended > THREAD_QUIET_DAYS * 86400000) {
+            lapsed++;
+            continue;
+          }
           // A claim's file that changed since is said on its line, as recall says it (M3-3): the curator checks it next.
           const flags = [...new Set(standing.flatMap((st) => st?.flags || []))];
+          // Its newest basis's day where that is not today, as the briefing's other lines say theirs: a line two weeks
+          // old reads as two weeks old. Read as the briefing is built, which is kept byte for byte to the next compaction.
+          const when = newest && dateOf(newest) !== dateOf(now) ? dateOf(newest) : "";
           rows.push({
             section: sec.title,
             text: l.text,
             flags,
-            line: `- ${l.text} [${l.cites.join(", ")}${flags.length ? ` · ${flags.join(" · ")}` : ""}]`,
+            line: `- ${l.text} [${l.cites.join(", ")}${when ? ` · ${when}` : ""}${flags.length ? ` · ${flags.join(" · ")}` : ""}]`,
             cites: claims.map((it) => ({ id: itemRef(it.id), text: it.text, flags, whole: false, ...(it.kind === "procedure" ? { byGoal: true } : {}) })),
           });
         }
@@ -4302,7 +4329,7 @@ export class MemoryBrain {
     }
     if (!d) rows.sort((a, b) => DOSSIER_SECTIONS.indexOf(a.section) - DOSSIER_SECTIONS.indexOf(b.section));
     const head = d
-      ? `The project's dossier (v${d.version}, ${dateOf(d.created_at)}; each line ends with the memories it rests on):`
+      ? `The project's dossier (v${d.version}, ${dateOf(d.created_at)}; each line ends with the memories it rests on and the day of the newest, unless today):`
       : "The project's dossier (its standing memories, by kind):";
     const out = [head];
     const shown = [];
@@ -4329,7 +4356,7 @@ export class MemoryBrain {
     }
     const more = rows.length - n + fresh.capped + unused;
     if (more) out.push(`…and ${more} more line${more === 1 ? "" : "s"}; filament_memory_search finds them.`);
-    return { text: n ? out.join("\n") : "", version: d?.version ?? null, shown, placed, lines: n, hidden, more };
+    return { text: n ? out.join("\n") : "", version: d?.version ?? null, shown, placed, lines: n, hidden, lapsed, more };
   }
   /**
    * How use weighs on the dossier's claims (the memory plan's f3), for the curator's and a dossier rendered from claims
@@ -4774,6 +4801,7 @@ export class MemoryBrain {
       version: dossier.version ?? (dossier.lines ? "rendered from claims" : undefined),
       lines: dossier.lines,
       hidden: dossier.hidden || undefined,
+      lapsed: dossier.lapsed || undefined,
       more: dossier.more || undefined,
       note:
         dossier.version != null
@@ -6685,7 +6713,8 @@ export class MemoryBrain {
 
   /**
    * A project's dossier as a session starting now would read it (M4-7), whole: its text, the version it renders and
-   * what wrote that version, how many lines show and how many its retired or held claims hide. Null for no project.
+   * what wrote that version, how many lines show, how many its retired or held claims hide and how many on the work
+   * under way it holds back for resting on sessions long ended (`lapsed`). Null for no project.
    * @param {string} projectId
    */
   dossierOf(projectId) {
@@ -6700,6 +6729,7 @@ export class MemoryBrain {
       text: b.text,
       lines: b.lines,
       hidden: b.hidden,
+      lapsed: b.lapsed,
       cites: [...new Set(b.shown.map((c) => c.id))],
       // Its lines by section, each with the claims it rests on (M6-5: the dossier is edited through them, M6-D3).
       sections: b.placed.reduce((/** @type {{ title: string, lines: { text: string, cites: string[], flags: string[] }[] }[]} */ out, row) => {

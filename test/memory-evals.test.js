@@ -171,7 +171,7 @@ scenario("the project's dossier drops a retired claim at once, whatever version 
     const r = await w.svc.curator.run(a.sit.project.id);
     assert.equal(r.dossier, "v1");
     const b = await w.session("b2").send("let's look at the packaging step");
-    assert.match(b.seen, new RegExp(`The project's dossier \\(v1, [\\d-]+; each line ends with the memories it rests on\\):\\nFacts:\\n- the build output goes to out/dist \\[i${it.id}\\]`), "the curator's version");
+    assert.match(b.seen, new RegExp(`The project's dossier \\(v1, [\\d-]+; each line ends with the memories it rests on and the day of the newest, unless today\\):\\nFacts:\\n- the build output goes to out/dist \\[i${it.id}\\]`), "the curator's version");
     assert.equal(w.svc.archive.getChain(b.prep.chain)?.meta?.dossier, 1, "the version is pinned on the session");
     assert.ok(!/Project canon/.test(b.seen));
     const f = await w.svc.brain.forget(`i${it.id}`, { by: "owner" });

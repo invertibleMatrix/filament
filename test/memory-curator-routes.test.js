@@ -64,7 +64,7 @@ test("the dossier's route: what a session starting now reads; no project is a 40
     await w.svc.curator.run(project);
     const d = (await adminCall(w.svc, "GET", `/memory/dossier?project=${encodeURIComponent(project)}`)).body;
     assert.deepEqual([d.version, d.written.model, d.lines, d.hidden, d.cites], [1, "judge", 1, 0, [`i${f.id}`]]);
-    assert.match(d.text, /^The project's dossier \(v1, [\d-]+; each line ends with the memories it rests on\):\nFacts:\n- the cli entry point is bin\/run\.mjs \[i\d+\]$/);
+    assert.match(d.text, /^The project's dossier \(v1, [\d-]+; each line ends with the memories it rests on and the day of the newest, unless today\):\nFacts:\n- the cli entry point is bin\/run\.mjs \[i\d+\]$/);
     assert.equal((await adminCall(w.svc, "GET", "/memory/dossier")).status, 400);
     assert.equal((await adminCall(w.svc, "GET", "/memory/dossier?project=nope")).status, 404);
     assert.equal((await adminCall({ isOpen: () => false, archiveWhy: () => "Memory has not started." }, "GET", `/memory/dossier?project=${project}`)).status, 503);

@@ -474,6 +474,7 @@ export function dossierView(p) {
             h("span", { class: "muted small" }, [
               d.written ? `written ${shortWhen(d.written.at)}${d.written.model ? ` by ${d.written.model}` : ""}` : "shown from its memories, by kind",
               d.hidden ? `${plural(d.hidden, "line")} hidden: a memory it rests on changed or was retired` : null,
+              d.lapsed ? `${plural(d.lapsed, "line")} on current work held back: the sessions it rests on ended long ago` : null,
             ].filter(Boolean).join(" · ")),
             ...(d.sections?.length
               ? d.sections.map(section)

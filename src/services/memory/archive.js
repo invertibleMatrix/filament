@@ -729,6 +729,23 @@ export class Archive {
         }
         return m;
       },
+      /**
+       * When each claim was last renewed, for many claims in one statement (a dossier line's date is its newest basis's):
+       * when it was made, or later when a session said it again (`evidence`), it proved right (`verified`), the user was
+       * heard saying it (`heard`) or confirmed it; an undone one (M4-D6) does not count. A claim not on file is absent.
+       * @param {number[]} ids @returns {Map<number, number>}
+       */
+      renewedAt: (ids) => {
+        const list = [...new Set((ids || []).filter((x) => Number.isInteger(x)))];
+        if (!list.length) return new Map();
+        return new Map(
+          this.#q(
+            `SELECT i.id AS id, MAX(COALESCE(i.created_at, 0), COALESCE((SELECT MAX(e.at) FROM item_events e WHERE e.item_id = i.id AND e.undone_at IS NULL AND (e.action IN ('evidence', 'verified', 'heard') OR (e.action = 'status' AND json_extract(e.detail_json, '$.to') = 'confirmed'))), 0)) AS at FROM items i WHERE i.id ${IN_LIST}`,
+          )
+            .all(listParam(list))
+            .map((r) => [Number(r.id), Number(r.at)]),
+        );
+      },
       note: (id, action, o) => this.#itemEvent(id, action, o),
       /**
        * A trigger's last act in a conversation (HarnessV3-Memory M6-2, M7-3, M7-D63): `fired` when its reminder was said

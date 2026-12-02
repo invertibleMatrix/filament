@@ -29,7 +29,8 @@ description: Filament's long-term memory — what it keeps (the archive, claims 
   sub-agent's brief) keeps to the chat's project and Everywhere; a chat in no folder gets Everywhere alone. Another
   project's memory comes only from a search that asks for every project's, each line naming its project.
 - A dossier line gives the curator's words, not a memory's own: a memory it only cites still comes whole when a
-  message asks for it.
+  message asks for it. It ends with the day of the newest memory or session it rests on, unless that is today; a line
+  on current work that rests on sessions alone is held back once the newest of them ended more than a week ago.
 - The **curator** passes over a project once memory learned something there since its last pass, at most every 6
   hours (`memory.curator.everyHours`, the fewest hours between passes), or on `@mem curate`: merges, checks files, retires stale items, writes
   the project's **dossier** and topic **pages** (`page:<name>`), and asks questions (Library › Memory › Questions,

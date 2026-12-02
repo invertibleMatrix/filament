@@ -412,6 +412,7 @@ export function renderMemoryBrowser(body, cb = {}, io = {}) {
             d.version ? `Version ${d.version}` : "Not written yet: shown from its memories, by kind",
             d.written ? `written ${when(d.written.at)}${d.written.model ? ` by ${d.written.model}` : ""}` : null,
             d.hidden ? `${plural(d.hidden, "line")} hidden: a memory it rests on changed or was retired` : null,
+            d.lapsed ? `${plural(d.lapsed, "line")} on current work held back: the sessions it rests on ended long ago` : null,
           ].filter(Boolean).join(" · ")),
           m("div", { class: "mset-edit-acts" }, addBtn, m("button", { class: "sm", type: "button", "data-key": "rewrite", ...(st.busy ? { disabled: "" } : {}), onclick: () => void rewrite() }, "Rewrite now"))),
       ]);

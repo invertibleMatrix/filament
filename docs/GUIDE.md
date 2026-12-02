@@ -3053,7 +3053,11 @@ each step. A request with tools of its own is never sent again: its tools are it
      own word is never doubted down, only asked about.
    - **Retires:** what went stale is retired, and a finding sessions were shown and none used lapses.
    - **Writes the dossier:** the project's short living document, which every new session opens with after your
-     rules. Each line names the memories it rests on and disappears the moment one of them is retired. A line gives the
+     rules. Each line names the memories it rests on and disappears the moment one of them is retired. It ends with the
+     day of the newest memory or session it rests on (a memory's last confirmation or renewal, a session's end), unless
+     that is today, so a line written two weeks ago reads as two weeks old. A line on the work under way that rests on
+     past sessions alone, no open thread, is held back once the newest of them ended more than a week ago — the week an
+     open thread holds before it fades; the session still shows among the recent ones, with its day. A line gives the
      curator's words, not each memory's own, so a memory it only names still comes whole when a message asks for it.
      The memories replies use rank higher; a fact or decision five sessions' briefings showed and none of their replies used
      leaves it (never your word, a rule, a preference, a convention, a procedure, an open thread or a pitfall), and
