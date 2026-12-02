@@ -515,6 +515,22 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   /** The name of the version's folder a receipt's command is in (`1.5.15`, a version put back `1.5.15+<when>`). @param {Receipt} r */
   const folderOf = (r) => relative(join(dir, r.id), r.command).split(/[\\/]/)[0];
 
+  /** A path as this system compares them: whole, and on Windows in any case. @param {string} p */
+  const pathKey = (p) => (win ? resolve(p).toLowerCase() : resolve(p));
+
+  /**
+   * The program Filament downloaded that `command` names — a receipt's command — and the folder of its version, where
+   * a run of it apart from Filament's turns keeps a name of its own for it (agy-usage.js `usageLink`). Null for any other
+   * command: one installed some other way, or the person's own, which runs as it is.
+   * @param {string} command @returns {{ program: string, folder: string } | null}
+   */
+  function downloaded(command) {
+    if (!command || !isAbsolute(command)) return null;
+    const key = pathKey(command);
+    const r = all().find((x) => x.way === "binary" && pathKey(x.command) === key);
+    return r ? { program: r.command, folder: join(dir, r.id, folderOf(r)) } : null;
+  }
+
   /** Every agent Filament installed, by its receipt. @returns {Receipt[]} */
   function all() {
     if (!existsSync(dir)) return [];
@@ -584,5 +600,5 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     }
   }
 
-  return { plan, download, installQuietly, commandOf, settle, putReceipt, found, receipt, receiptFrom, folderOf, changed, all, remove, dropOthers, sweep };
+  return { plan, download, installQuietly, commandOf, settle, putReceipt, found, receipt, receiptFrom, folderOf, downloaded, changed, all, remove, dropOthers, sweep };
 }

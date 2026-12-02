@@ -62,8 +62,9 @@
  * @property {string} [promptSteersFrom]  the version from which a prompt sent while its turn runs takes the turn over
  *   (`promptSteers`): its running prompt is answered at once and the work goes on under the new one, which it answers
  *   once done, as read live on agy 1.5.14
- * @property {string} [googleQuotaFrom]  the version from which its plan's quota is read from Google's quota service with
- *   its own Google sign-in (`googleQuota`, adapters/agents/agy-quota.js), as read live on agy 1.5.14
+ * @property {string} [usageCommandFrom]  the version from which its program reports its plan's quota itself, run as
+ *   `<program> usage --json` (`usageCommand`, adapters/agents/agy-usage.js), as read live on agy 1.5.22: 1.5.15 has no
+ *   such command
  * @property {string} [refusalEndsTurnFrom]  the version from which a call refused at its ask ends its turn there, its
  *   model handed nothing of it until its next prompt, and then in its own words as the user's denial, whatever the
  *   answer carried (`refusalEndsTurn`): as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `refusalOutcome`),
@@ -365,7 +366,7 @@ export const KNOWN_AGENTS = [
     // its total says so: updates.js `readUsage`).
     cachedInInput: true,
     promptSteersFrom: "1.5.0",
-    googleQuotaFrom: "1.5.0",
+    usageCommandFrom: "1.5.22",
     refusalEndsTurnFrom: "1.5.15",
     toolHooksFrom: "1.5.15",
     // Probed on 1.5.15: AGENTS.md and GEMINI.md, not CLAUDE.md.
@@ -766,7 +767,7 @@ function folderVars(u) {
  * uncompacted at its session's word (`idleOffFrom`), whether the input it reports holds what it read from its
  * cache (`cachedInInput`), and the version from which a prompt sent while its turn runs takes the turn over
  * (`promptSteersFrom`, the program it runs now's: never the one it ran until an update), and the version from which
- * its plan's quota is Google's to read with its sign-in (`googleQuotaFrom`, the same program's), and the agent whose
+ * its program reports its plan's quota itself (`usageCommandFrom`, the same program's), and the agent whose
  * probed tool limits hold for it (`toolLimitsOf`, its catalogue id: core/tool-limits.js reads them by its program's
  * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
  * program's), and whether such a refusal ends it as ACP's `cancelled` (`refusalCancelsTurn`, the same program's), and
@@ -775,7 +776,7 @@ function folderVars(u) {
  * agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
  * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, googleQuotaFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean }}
  */
 export function confirmedOf(u) {
   const acp = (u?.type || "acp") === "acp";
@@ -790,7 +791,7 @@ export function confirmedOf(u) {
     idleOffFrom: known?.idleOffFrom || null,
     cachedInInput: known?.cachedInInput === true,
     promptSteersFrom: (now && now.promptSteersFrom) || null,
-    googleQuotaFrom: (now && now.googleQuotaFrom) || null,
+    usageCommandFrom: (now && now.usageCommandFrom) || null,
     // Only the program its probes ran: a former program's versions are another program's numbers.
     toolLimitsOf: (now || probed)?.id || null,
     refusalEndsTurnFrom: (now && now.refusalEndsTurnFrom) || null,

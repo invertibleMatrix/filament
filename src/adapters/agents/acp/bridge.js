@@ -28,8 +28,8 @@ import { classifyFailure, saysSignedOut } from "./failures.js";
 import { flattenMessages, isUserTurn, textOf } from "../../../core/wire/flatten.js";
 import { conversationKey } from "../../../core/conversation.js";
 import { tookWords } from "../../../core/routines.js";
-import { AcpProcess, CLIENT_INFO, clientCapabilitiesFor } from "./process.js";
-import { agySignIn, readAgyQuota, signInExpired } from "../agy-quota.js";
+import { AcpProcess, clientCapabilitiesFor } from "./process.js";
+import { readAgyUsage } from "../agy-usage.js";
 import { agentEnv, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
@@ -139,7 +139,7 @@ const hooksFolderOf = (opened, root) => {
   return (root && Array.isArray(dirs) && dirs.find((d) => typeof d === "string" && dirname(d) === join(root))) || null;
 };
 /**
- * How long the plan's usage, read last (Claude's `/usage`, Antigravity's quota from Google: `#askUsage`), stands before
+ * How long the plan's usage, read last (Claude's `/usage`, Antigravity's `agy usage`: `#askUsage`), stands before
  * it is asked for again: at a turn's end, and while a turn runs (`#usageWhile`).
  */
 const USAGE_EVERY_MS = 10 * 60_000;
@@ -170,8 +170,9 @@ const unheardFork = (upstream) => `${agentTitle(upstream)}'s fork was stopped as
 const USAGE_SESSION = { claudeCode: { emitRawSDKMessages: [{ type: "assistant" }], options: { persistSession: false } } };
 /**
  * What Check now says of a reading of a plan (`AccountCheck`'s `said`), by its reader: the plan as it was, an answer
- * without it (Claude Code's while its usage service doesn't answer), an ask that failed; for Antigravity's, too, no
- * Google sign-in of its to read with, and one that has expired.
+ * without it (Claude Code's while its usage service doesn't answer), an ask that failed; for Antigravity's, too, nobody
+ * signed in with Google on this computer, an account added beside its main one, which agy reports nothing of, and an
+ * agy too old to report it — those two its card says too (`noWindows`).
  */
 const USAGE_SAID = Object.freeze({
   claude: Object.freeze({
@@ -180,23 +181,24 @@ const USAGE_SAID = Object.freeze({
     /** @param {string} why */
     failed: (why) => `Couldn't read Claude's plan's usage: ${why}.`,
   }),
-  google: Object.freeze({
+  agy: Object.freeze({
     same: "Checked just now: Antigravity's plan is as it was.",
-    empty: "Google named no quota for Antigravity's sign-in just now. It's asked again at a turn's end.",
+    empty: "Antigravity named no quota for its plan just now. It's asked again at a turn's end.",
     /** @param {string} why */
     failed: (why) => `Couldn't read Antigravity's plan's quota: ${why}.`,
-    none: "Antigravity keeps no Google sign-in for this account, so there's no plan's quota to read: a Gemini API key or Agent Platform is billed by use.",
-    expired: "Antigravity's Google sign-in here has expired: Antigravity renews it as it next runs, and its plan's quota is read then.",
+    none: "Antigravity says nobody is signed in with Google on this computer, so there's no plan's quota to read: a Gemini API key or Agent Platform is billed by use.",
+    added: "Antigravity reports its plan's quota only for this computer's main Google sign-in, so an account added beside it shows none.",
+    /** @param {string} from */
+    older: (from) => `Antigravity ${from} or later reports its plan's quota: Update on its card brings it.`,
   }),
 });
-/** Where the word on an Antigravity account came from: the Google sign-in agy keeps, and Google's quota service. */
-const AGY_SIGN_IN = "agy's Google sign-in";
-const GOOGLE_QUOTA = "Google's quota service";
+/** Where the word on an Antigravity account came from: agy's own report of its plan's quota. */
+const AGY_USAGE = "agy usage";
 /**
  * What a reading of a plan came to (`#askUsage`): whether there was a plan to read, its windows and extra usage and
  * where they came from, whether they are its whole set (`whole`) and bound every model the agent runs between them
  * (`everyModel`, Antigravity's families), and a word for Check now where nothing was read — one that stands as a
- * reading does (`standing`: nothing changes it before the sign-in does, or agy's next run).
+ * reading does (`standing`: nothing changes it before the sign-in does, or agy's version).
  * @typedef {{ plan: boolean, windows?: import("../../../core/agent-limits.js").PlanWindow[], extra?: any, source?: string,
  *   said?: string | null, standing?: boolean, whole?: boolean, everyModel?: boolean }} PlanRead
  */
@@ -715,13 +717,11 @@ function addSpent(into, from) {
 
 export class AcpBridge extends TurnBridge {
   /**
-   * @param {{ log?: (...a: any[]) => void, stateFile?: string | null, profilesFile?: string | null, hooksDir?: string | null, taskNoticeMs?: number,
-   *   agyQuota?: { signIn?: typeof agySignIn, read?: typeof readAgyQuota } }} [o]
+   * @param {{ log?: (...a: any[]) => void, stateFile?: string | null, profilesFile?: string | null, hooksDir?: string | null, taskNoticeMs?: number }} [o]
    *   `hooksDir`: where the folders of Filament's hooks for Antigravity go (agy-hooks.js), one a conversation — none
-   *   without it; `taskNoticeMs`: a test's TASK_NOTICE_MS; `agyQuota`: a test's stand-ins for Antigravity's sign-in and
-   *   Google's answer
+   *   without it; `taskNoticeMs`: a test's TASK_NOTICE_MS
    */
-  constructor({ log = () => {}, stateFile = null, profilesFile = null, hooksDir = null, taskNoticeMs = TASK_NOTICE_MS, agyQuota = {} } = {}) {
+  constructor({ log = () => {}, stateFile = null, profilesFile = null, hooksDir = null, taskNoticeMs = TASK_NOTICE_MS } = {}) {
     super({ log });
     this.hooksDir = hooksDir;
     this.#noticeMs = taskNoticeMs;
@@ -751,7 +751,13 @@ export class AcpBridge extends TurnBridge {
     this.usageRetryMs = USAGE_RETRY_MS; // how long an ask that read nothing stands before the next
     this.usageWaitMs = USAGE_WAIT_MS; // the longest a `/usage` ask waits for its answer
     this.usageWhoMs = USAGE_WHO_MS; // the longest a `/usage` ask's throwaway agent's word on who it runs as is waited for
-    this.agyQuota = { signIn: agySignIn, read: readAgyQuota, ...agyQuota }; // Antigravity's sign-in as agy keeps it, and its plan's quota from Google (`#googleUsage`)
+    /**
+     * The program Filament downloaded that a command names, with its version's folder (installs.js `downloaded`), which
+     * Antigravity's report runs from a link of its own (`#agyUsage`); null for any other, which runs as it is. The server
+     * sets it.
+     * @type {(command: string) => { program: string, folder: string } | null}
+     */
+    this.downloaded = () => null;
     this.keyModelsMs = KEY_MODELS_MS; // the longest Anthropic's Models API is waited on for what an account's key can use
     this.commandsWaitMs = COMMANDS_WAIT_MS; // the longest a session opened just now is waited on for its commands
     this.processesWaitMs = LIST_WAIT_MS; // the longest a stopped turn waits on each read of the system's process table (`left-running.js`)
@@ -1229,8 +1235,8 @@ export class AcpBridge extends TurnBridge {
   #tiers = new Map();
   /**
    * The plan's tier as Antigravity names it when a session opens (`_meta.antigravity.tier`, read live on 1.5.14: its
-   * name, "Antigravity Starter Quota" on a free account), for its identity (`#googleUsage`): one that changes is said at
-   * once where its sign-in already named the account.
+   * name, "Antigravity Starter Quota" on a free account), for its identity (`#agyUsage`): one that changes is said at
+   * once where agy's report already named the account.
    * @param {any} upstream @param {any} res  the agent's answer to the session's open
    */
   #heardTier(upstream, res) {
@@ -1239,7 +1245,7 @@ export class AcpBridge extends TurnBridge {
     if (!name || this.#tiers.get(upstream.id) === name) return;
     this.#tiers.set(upstream.id, name);
     const was = this.accounts.get(upstream.id)?.identity;
-    if (was?.kind === "account" && this.#usageReader(upstream.id) === "google") this.#heardWho(upstream, { ...was, plan: name }, AGY_SIGN_IN);
+    if (was?.kind === "account" && this.#usageReader(upstream.id) === "agy") this.#heardWho(upstream, { ...was, plan: name }, AGY_USAGE);
   }
   // One of the plan's windows, as Claude's SDK says it when it changes (`rate_limit_event`): forwarded raw, and beside
   // the context's size once the turn has used some (`usage_update`'s `_claude/rateLimit`). The same word twice is one.
@@ -1249,7 +1255,7 @@ export class AcpBridge extends TurnBridge {
   }
   // Windows of the plan and its extra usage, as the agent said them: kept with its account, and handed to the server's
   // store. Each of Claude's channels says its own part of the extra usage, so what one says joins what the other said.
-  // `whole`: the windows are the plan's whole set (Google's for Antigravity), and one no longer named is gone;
+  // `whole`: the windows are the plan's whole set (agy's report for Antigravity), and one no longer named is gone;
   // `everyModel`: they bound every model the agent runs between them (`PlanRead`), said only where a reading knows.
   /**
    * @param {any} upstream @param {import("../../../core/agent-limits.js").PlanWindow[]} windows @param {any} extra
@@ -1276,15 +1282,15 @@ export class AcpBridge extends TurnBridge {
   #usageAt = new Map();
   /** upstream id -> when its plan's usage was last asked for, read or not */
   #usageTried = new Map();
-  /** The throwaway agents a `/usage` ask runs now: the bridge's shutdown ends them. */
+  /** The throwaway agents a `/usage` ask runs now, and agy's reports (`#agyUsage`): the bridge's shutdown ends them. */
   #usageProcs = new Set();
   /**
    * The account and its plan's usage (HarnessV3-ACP AC3-6), by its reader (`#usageReader`). Claude's, read by a
    * throwaway agent in the account's folder (`#claudeUsage`), as the model list is: who it runs as, which it says as it
    * starts, and on a plan's login the plan's windows and extra usage as Claude Code's `/usage` says them — the
    * rate-limit info says a window's share only as the window nears its end, and `/usage` reads claude.ai's own figures
-   * at any level. Antigravity's, from Google's quota service with the Google sign-in agy keeps (`#googleUsage`): agy
-   * says neither over ACP. One ask at a time per upstream. What it came to, for Check now to say: the plan read — as it
+   * at any level. Antigravity's, from agy's own report of its plan's quota (`#agyUsage`): agy says neither over ACP.
+   * One ask at a time per upstream. What it came to, for Check now to say: the plan read — as it
    * was, or moved, which its meters show — an answer without it, why there was none to read, or an ask that failed (a
    * debug line too); nothing to say where the login has no plan.
    * @param {any} upstream
@@ -1296,8 +1302,8 @@ export class AcpBridge extends TurnBridge {
     if (asking) return asking.ask;
     this.#usageTried.set(id, Date.now());
     const was = usageKey(this.accounts.get(id));
-    const google = this.#usageReader(id) === "google";
-    const said = google ? USAGE_SAID.google : USAGE_SAID.claude;
+    const agy = this.#usageReader(id) === "agy";
+    const said = agy ? USAGE_SAID.agy : USAGE_SAID.claude;
     /**
      * An ask its upstream let go of meanwhile (`letGo`: a sign-in, a sign-out) asked in the old login: it ends then, its
      * throwaway agent heard no more, and says nothing — to whoever joined it too — nor lets go of the one after it.
@@ -1305,7 +1311,7 @@ export class AcpBridge extends TurnBridge {
     const stop = new AbortController();
     const goneBy = () => stop.signal.aborted;
     /** @type {Promise<import("../../../core/ports.js").AccountCheck>} */
-    const ask = (google ? this.#googleUsage(upstream, stop.signal) : this.#claudeUsage(upstream, stop.signal))
+    const ask = (agy ? this.#agyUsage(upstream, stop.signal) : this.#claudeUsage(upstream, stop.signal))
       .then(({ plan, windows = [], extra = null, source = "", said: word = null, standing = false, whole = false, everyModel = undefined }) => {
         if (goneBy()) return NOTHING_ASKED;
         if (!plan) {
@@ -1338,22 +1344,44 @@ export class AcpBridge extends TurnBridge {
     return plan ? { plan, windows: claudeUsageWindows(report), extra: claudeUsageExtra(report), source: "/usage" } : { plan };
   }
   /**
-   * Antigravity's plan as Google's quota service says it (adapters/agents/agy-quota.js), with the Google sign-in agy
-   * keeps for the account: who it is — its email, its way in, and the tier agy named as its last session opened —, then
-   * its groups' and its models' windows, the plan's whole set. None kept is nothing to read (an API key's or Agent
-   * Platform's account, or nobody signed in); one expired waits for agy's next run, which renews it — as a reading does,
-   * so one never renewed (a sign-in left behind) is no ask every few minutes.
+   * Antigravity's plan as agy's own report says it (`agy usage --json`, adapters/agents/agy-usage.js), run with the
+   * account's launch environment — a program Filament installed from a link of its own beside it (`downloaded`), as
+   * agy's updater replaces the program it runs from: the plan's windows, its whole set, and the account then a Google
+   * account on the tier agy named as its last session opened, nothing more. agy reports the computer's main Google
+   * sign-in alone: an account with a folder of its own gets no reading, nor does an agy older than its report; each is
+   * said, on its card too (`noWindows`), and stands as a reading does. Nobody signed in with Google is nothing to read
+   * (an API key's or Agent Platform's account), and stands too. The bridge's shutdown ends a report under way.
    * @param {any} upstream @param {AbortSignal} signal @returns {Promise<PlanRead>}
    */
-  async #googleUsage(upstream, signal) {
-    const said = USAGE_SAID.google;
-    const signIn = await this.agyQuota.signIn({ home: String(upstream.acp?.home || "").trim() || null });
-    if (signal.aborted) return { plan: false };
-    if (!signIn) return { plan: false, said: said.none, standing: true };
-    this.#heardWho(upstream, agyIdentity({ email: signIn.email, method: signIn.method, tier: this.#tiers.get(upstream.id) }), AGY_SIGN_IN);
-    if (signInExpired(signIn)) return { plan: false, said: said.expired, standing: true };
-    const windows = await this.agyQuota.read({ signIn, agyVersion: this.profiles.all()[upstream.id]?.agent?.version || "", filamentVersion: CLIENT_INFO.version });
-    return { plan: true, windows, extra: null, source: GOOGLE_QUOTA, whole: true, everyModel: agyEveryModel(windows) };
+  async #agyUsage(upstream, signal) {
+    const said = USAGE_SAID.agy;
+    const own = this.profiles.all()[upstream.id]?.usageCommand;
+    if (!own) return { plan: false };
+    const none = String(upstream.acp?.home || "").trim() ? said.added : !own.runs ? said.older(own.from) : null;
+    if (none) {
+      this.heardAccount(upstream.id, { source: AGY_USAGE, noWindows: none });
+      return { plan: false, said: none, standing: true };
+    }
+    const acp = upstream.acp || {};
+    const command = String(acp.command || "agy");
+    const stop = new AbortController();
+    const reading = readAgyUsage({ command, installed: this.downloaded(command), env: agentLaunchEnv(upstream), envRemove: acp.envRemove, waitMs: this.usageWaitMs, signal: AbortSignal.any([signal, stop.signal]) });
+    const report = {
+      kill: () => {
+        stop.abort();
+        return reading.then(() => {}, () => {});
+      },
+    };
+    this.#usageProcs.add(report);
+    try {
+      const read = await reading;
+      if (signal.aborted) return { plan: false };
+      if (!read.signedIn) return { plan: false, said: said.none, standing: true };
+      this.#heardWho(upstream, agyIdentity({ tier: this.#tiers.get(upstream.id) }), AGY_USAGE, null);
+      return { plan: true, windows: read.windows, extra: null, source: AGY_USAGE, whole: true, everyModel: agyEveryModel(read.windows) };
+    } finally {
+      this.#usageProcs.delete(report);
+    }
   }
   /**
    * What a throwaway agent says, its session keeping no transcript: who it runs as, which Claude's adapter says as it
@@ -1422,17 +1450,18 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * How an upstream's plan is read, as its agent's last start declared it: Claude's `/usage` by a throwaway agent
-   * (`rawMessages`), Antigravity's quota from Google with agy's own sign-in (`googleQuota`), or not at all.
-   * @param {string} id @returns {"claude" | "google" | null}
+   * (`rawMessages`), Antigravity's by agy's own report (`usageCommand`, which says too where its version has none), or
+   * not at all.
+   * @param {string} id @returns {"claude" | "agy" | null}
    */
   #usageReader(id) {
     const p = this.profiles.all()[id];
-    return p?.rawMessages ? "claude" : p?.googleQuota ? "google" : null;
+    return p?.rawMessages ? "claude" : p?.usageCommand ? "agy" : null;
   }
   /**
    * How long until the plan's usage is due to be read again, 0 once it is: what was read last `usageEveryMs` old, and
    * an ask that read nothing `usageRetryMs` old. Null where there is no plan to read: an agent with no reader, and
-   * Claude's login that is no plan's (Antigravity's sign-in says itself whose it is, at each read).
+   * Claude's login that is no plan's (agy's report says itself whether anyone is signed in, at each read).
    * @param {string} id @returns {number | null}
    */
   #usageDueIn(id) {
@@ -1491,14 +1520,14 @@ export class AcpBridge extends TurnBridge {
    * reads the plan with `/usage` (`#askUsage`) — nothing else starts. Any other agent, or one not started since Filament
    * runs it, whose start tells: a running one has said it, and says it again as each prompt starts; one that isn't
    * running is started, and its first word waited for, eight seconds at most — then, Claude's on a plan's login, the plan
-   * read as above. Antigravity's, as its last start declared it, reads its plan's quota from Google with its sign-in
+   * read as above. Antigravity's, as its last start declared it, reads its plan's quota with agy's own report
    * (`#askUsage`), which says who it is, nothing else started. An agent's that has no `/usage` come with its turns.
    * @param {any} upstream
    * @returns {Promise<import("../../../core/ports.js").AccountCheck>}
    */
   async checkAccount(upstream) {
     const declared = this.profiles.all()[upstream.id];
-    if (this.#usageReader(upstream.id) === "google") return this.#askUsage(upstream);
+    if (this.#usageReader(upstream.id) === "agy") return this.#askUsage(upstream);
     if (declared?.account === false) return NOTHING_ASKED;
     if (declared?.rawMessages) return this.#askUsage(upstream);
     if (![...this.procs.values()].some((p) => p.key.startsWith(`${upstream.id}|`) && !p.exited && p.authStatus)) {
@@ -1506,7 +1535,7 @@ export class AcpBridge extends TurnBridge {
       if (readProfile(p.initResult).account) await p.heardWho(8000);
     }
     const reader = this.#usageReader(upstream.id);
-    return reader === "google" || (reader === "claude" && this.accounts.get(upstream.id)?.identity?.kind === "account") ? this.#askUsage(upstream) : NOTHING_ASKED;
+    return reader === "agy" || (reader === "claude" && this.accounts.get(upstream.id)?.identity?.kind === "account") ? this.#askUsage(upstream) : NOTHING_ASKED;
   }
   /**
    * The agent's ways to sign in (HarnessV3-ACP AC3-7), as it declared them at its last start — one not started since

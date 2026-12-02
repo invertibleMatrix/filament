@@ -1,8 +1,8 @@
 // @ts-check
 // An agent's account and its plan's windows in one shape (HarnessV3-ACP AC3-6), whoever reports them: Claude's adapter
 // (`_auth/status_update`, its rate-limit info and Claude Code's `/usage` report), Codex's app-server (`account/*`: its
-// windows, credits, reset credits and why it stopped), the Cursor SDK (`Cursor.me()`), Google's quota service for
-// Antigravity (its groups' and its models' quota, read with agy's own sign-in: adapters/agents/agy-quota.js). The windows' shape is what the
+// windows, credits, reset credits and why it stopped), the Cursor SDK (`Cursor.me()`), agy's own `agy usage --json`
+// for Antigravity (its model groups' quota: adapters/agents/agy-usage.js). The windows' shape is what the
 // store keeps, a turn's record carries and the page draws. Each reader takes the agent's own words and nothing else:
 // what an agent didn't say stays unsaid.
 
@@ -95,7 +95,7 @@ export const meteredWith = (account, model) => {
  * (`_auth/status_update`, `rate_limit_event`, `account/read`, `Cursor.me()`…), and any of: who the agent runs as,
  * windows it reported, its extra usage, its credits and reset credits, why it stopped (Codex's
  * `rateLimitReachedType`; null where a full reading says it hasn't), and why it has no windows to report. A field
- * left out is one the agent didn't speak of. `whole`: its windows are the plan's whole set (Google's for Antigravity),
+ * left out is one the agent didn't speak of. `whole`: its windows are the plan's whole set (agy's for Antigravity),
  * so a window it no longer names is gone. `everyModel`: its windows that bound some models alone (`models`) name,
  * together, every model the agent runs (`agyEveryModel`), so the account has no room once each of them is spent.
  * @typedef {{ source: string, identity?: Identity | null, windows?: PlanWindow[], extra?: ExtraUsage | null,
@@ -391,79 +391,52 @@ export function codexWindows(rl) {
 }
 
 /**
- * The model families Antigravity's plan meters apart: Google's word for each one's provider, the words that name it in
- * a quota group, and the start of its models' ids.
+ * The model families Antigravity's plan meters apart: the words that name each in a quota group, and the start of its
+ * models' ids.
  */
 const AGY_FAMILIES = [
-  { name: "Gemini", provider: "MODEL_PROVIDER_GOOGLE", named: /\bgemini\b/i, models: ["gemini-*"] },
-  { name: "Claude", provider: "MODEL_PROVIDER_ANTHROPIC", named: /\bclaude\b/i, models: ["claude-*"] },
-  { name: "GPT", provider: "MODEL_PROVIDER_OPENAI", named: /\bgpt/i, models: ["gpt-*"] },
+  { name: "Gemini", named: /\bgemini\b/i, models: ["gemini-*"] },
+  { name: "Claude", named: /\bclaude\b/i, models: ["claude-*"] },
+  { name: "GPT", named: /\bgpt/i, models: ["gpt-*"] },
 ];
-/** A time Google writes (RFC 3339) as epoch ms to the second; null for none. @param {unknown} t */
-const googleTime = (t) => {
+/**
+ * A reset agy writes (RFC 3339) as epoch ms to the second; null for none — and for the epoch's start, which agy writes
+ * for a bucket never touched (`1970-01-01T00:00:00Z`): no reset is known.
+ * @param {unknown} t
+ */
+const agyTime = (t) => {
   const ms = typeof t === "string" ? Date.parse(t) : NaN;
-  return Number.isFinite(ms) ? Math.round(ms / 1000) * 1000 : null;
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) * 1000 : null;
 };
 /** A share left (0 to 1) as the percent used. @param {number} left */
 const usedOf = (left) => percent((1 - Math.max(0, Math.min(1, left))) * 100);
 
 /**
- * Antigravity's plan windows, as Google's quota service says them for agy's sign-in (read live on agy 1.5.14, 11-22):
- * its summary's groups (`retrieveUserQuotaSummary`), each bucket a window of the models its group names — "Claude and
- * GPT models", a weekly limit — and, for a family no group names, the quota of its models (`fetchAvailableModels`):
- * the share left of the family's most used model that says when it resets, as the summary leaves Gemini's out for any
- * client but Google's own desktop app (read the same day: its model `gemini-3.8-flash-tiered` carries the figure that
- * app's `gemini-weekly` bucket shows). Such a family's window is weekly where the summary says its groups' limits are,
- * else of no length said, which keeps the length known (`mergeWindows`); its id is the family's whatever answered, so
- * a reading without the summary is the same window. A bucket switched off, or one without a share, is none. Each
- * window bounds its family's models (`bounds`): one spent leaves the account room for the others.
- * @param {any} summary  the summary's answer, null for none @param {any} models  the models' answer, null for none
+ * Antigravity's plan windows, as agy's own `agy usage --json` says them (its answer's `command.data`, read live on agy
+ * 1.5.22, 12-03): its groups, each bucket a window of the models its group names — "Gemini Models", "Claude and GPT
+ * models", each with a weekly and a 5-hour limit —, by the bucket's id (`gemini-weekly`, `3p-5h`), its length by its
+ * `window`, the share used from its `remaining_fraction`, its reset from its `reset_time`. A bucket without an id or a
+ * share is none. Each window bounds its group's models (`bounds`): one spent leaves the account room for the others'.
+ * @param {any} data  the answer's `command.data`, null for none
  * @returns {PlanWindow[]}
  */
-export function agyQuotaWindows(summary, models) {
+export function agyQuotaWindows(data) {
   /** @type {PlanWindow[]} */
   const out = [];
-  /** @type {Set<string>} */
-  const named = new Set();
-  for (const g of Array.isArray(summary?.groups) ? summary.groups : []) {
-    const words = `${typeof g?.displayName === "string" ? g.displayName : ""} ${typeof g?.description === "string" ? g.description : ""}`;
+  for (const g of Array.isArray(data?.groups) ? data.groups : []) {
+    const words = `${typeof g?.name === "string" ? g.name : ""} ${typeof g?.description === "string" ? g.description : ""}`;
     const families = AGY_FAMILIES.filter((f) => f.named.test(words));
-    const name = (typeof g?.displayName === "string" ? g.displayName.replace(/\s+models?\s*$/i, "").trim() : "") || families.map((f) => f.name).join(" and ") || "Models";
+    const name = (typeof g?.name === "string" ? g.name.replace(/\s+models?\s*$/i, "").trim() : "") || families.map((f) => f.name).join(" and ") || "Models";
     for (const b of Array.isArray(g?.buckets) ? g.buckets : []) {
-      const left = Number(b?.remainingFraction);
-      if (b?.disabled === true || typeof b?.bucketId !== "string" || !b.bucketId || typeof b.remainingFraction !== "number" || !Number.isFinite(left)) continue;
+      const left = Number(b?.remaining_fraction);
+      if (typeof b?.id !== "string" || !b.id || typeof b.remaining_fraction !== "number" || !Number.isFinite(left)) continue;
       const length =
         b.window === "weekly" ? { kind: /** @type {const} */ ("weekly"), label: "Weekly", windowMins: WEEK }
         : b.window === "5h" ? { kind: /** @type {const} */ ("session"), label: "5-hour", windowMins: 5 * HOUR }
         : { kind: /** @type {const} */ ("other"), label: "Quota", windowMins: null };
-      out.push({ id: b.bucketId, kind: length.kind, label: `${length.label} · ${name}`, usedPercent: usedOf(left), resetsAt: googleTime(b.resetTime), windowMins: length.windowMins, status: left <= 0 ? "rejected" : null, ...(families.length ? { models: families.flatMap((f) => f.models) } : {}) });
-      for (const f of families) named.add(f.name);
+      out.push({ id: b.id, kind: length.kind, label: `${length.label} · ${name}`, usedPercent: usedOf(left), resetsAt: agyTime(b.reset_time), windowMins: length.windowMins, status: left <= 0 ? "rejected" : null, ...(families.length ? { models: families.flatMap((f) => f.models) } : {}) });
     }
   }
-  /** @type {Map<string, { family: typeof AGY_FAMILIES[number], left: number, resets: unknown }>} */
-  const most = new Map();
-  for (const [id, m] of Object.entries(models?.models && typeof models.models === "object" ? models.models : {})) {
-    const q = m?.quotaInfo;
-    const left = Number(q?.remainingFraction);
-    // A model with no reset is one of agy's own helpers (its tab completions), metered apart from the plan.
-    if (typeof q?.remainingFraction !== "number" || !Number.isFinite(left) || typeof q.resetTime !== "string") continue;
-    const family = AGY_FAMILIES.find((f) => f.provider === m?.modelProvider) || AGY_FAMILIES.find((f) => id.toLowerCase().startsWith(f.models[0].slice(0, -1)));
-    if (!family || named.has(family.name)) continue;
-    const was = most.get(family.name);
-    if (!was || left < was.left) most.set(family.name, { family, left, resets: q.resetTime });
-  }
-  const weekly = /\bweekly limit\b/i.test(typeof summary?.description === "string" ? summary.description : "");
-  for (const { family, left, resets } of most.values())
-    out.push({
-      id: `${family.name.toLowerCase()}-models`,
-      kind: weekly ? "weekly" : "other",
-      label: weekly ? `Weekly · ${family.name}` : family.name,
-      usedPercent: usedOf(left),
-      resetsAt: googleTime(resets),
-      windowMins: weekly ? WEEK : null,
-      status: left <= 0 ? "rejected" : null,
-      models: family.models,
-    });
   return out;
 }
 
@@ -475,14 +448,14 @@ export function agyQuotaWindows(summary, models) {
 export const agyEveryModel = (windows) => AGY_FAMILIES.every((f) => windows.some((w) => f.models.every((m) => w.models?.includes(m))));
 
 /**
- * Antigravity's identity, as agy's own Google sign-in names it: the account's email, its way in (a consumer's Google
- * account, else Gemini Enterprise's) and its plan's tier as agy names it when a session opens ("Google AI Pro").
- * @param {{ email?: unknown, method?: unknown, tier?: unknown }} said
+ * Antigravity's identity where agy reported its plan's quota (`agy usage`, which reads the computer's Google sign-in): a
+ * Google account, its plan's tier as agy names it when a session opens ("Google AI Pro"), and nothing agy's report
+ * doesn't say — no email, no way in.
+ * @param {{ tier?: unknown }} said
  * @returns {Identity}
  */
-export function agyIdentity({ email, method, tier }) {
-  const business = typeof method === "string" && method !== "consumer" && /business|enterprise|workspace/i.test(method);
-  return { kind: "account", label: business ? "Gemini Enterprise" : "Google account", plan: typeof tier === "string" && tier.trim() ? tier.trim() : null, email: typeof email === "string" && email.includes("@") ? email.trim() : null, organization: null, detail: null, billing: "plan" };
+export function agyIdentity({ tier }) {
+  return { kind: "account", label: "Google account", plan: typeof tier === "string" && tier.trim() ? tier.trim() : null, email: null, organization: null, detail: null, billing: "plan" };
 }
 
 /**

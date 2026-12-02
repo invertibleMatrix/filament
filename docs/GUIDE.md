@@ -1360,7 +1360,7 @@ agy CLI from the release feed Google's own updater reads, checks its SHA-512, an
 Google's releases late. Its models are the ones your plan lists once signed in, each at a thinking level, and a model
 Google releases arrives with the release that lists it: Update on its card, then Refresh. An install older than 1.5.1
 says on its card to update: below that version it showed Filament only some of your plan's models. Filament runs its
-copy only as Antigravity's ACP agent, its own updater off; where that copy changed since it was installed (agy run by
+copy as Antigravity's ACP agent, its own updater off, and its quota report from a link of its own (below); where that copy changed since it was installed (agy run by
 hand from Filament's folder updates itself over it), its card says so, and the version it runs as where it said
 another, with its Update, or **Put back** where Google's feed still names the version Filament installed: that version
 is downloaded again beside the copy there, which runs on until it is in, so one that fails or is stopped leaves it as
@@ -1374,17 +1374,20 @@ it through its own system prompt channel. On Windows it runs its commands in Win
 them as PowerShell, in the folder it names.
 
 Antigravity's plan quota shows as other agents' plan windows do (the Account chip, Settings → Coding agents, Library →
-Accounts & limits, Home → Health), with the plan's tier agy names. agy tells Filament none of it, so Filament reads it from Google's quota
-service as agy's own `/usage` does, with the Google sign-in agy keeps for the account: an added account's in its
-folder, the Default account's in the system's keyring (Windows' Credential Manager, the macOS keychain, the Secret
-Service on Linux). Filament only reads that sign-in and sends it to Google alone; one that has expired is renewed by
-agy as it next runs. The quota is read again at a turn's end and while a long one runs, about every ten minutes, and
-at once with **Check now**. Each group of
-models has a weekly window of its own (Claude and GPT share one, Gemini has its own): a spent group stops its own
-models, and the other group's still have room. Once every group is spent the account has none: it reads spent
-(red in Library › Accounts & limits, *every model group spent* in `filament agents limits`) until the first group
-resets, and is held as any spent plan is. Where Google's answer left a group out, the account is not called spent:
-that group's models may still have room. A Gemini API key or Agent Platform has no plan's quota to show.
+Accounts & limits, Home → Health), with the plan's tier agy names. agy tells Filament none of it over ACP, so Filament
+runs agy's own report, `agy usage --json`, which agy 1.5.22 and later have: an older agy's card says so, and
+**Update** on it brings one that has. Filament never reads agy's Google sign-in and never asks Google itself. agy's
+report covers this computer's main Google sign-in alone (it takes no account folder), so only the Default account
+shows its quota; an account added beside it says it gets none. Run outside ACP, agy starts its own updater, so where
+Filament installed agy it runs the report from a link of its own beside the program, which the updater may replace
+and the next read makes again: the program Filament checked is never replaced. The quota is read again at a turn's end
+and while a long one runs, about every ten minutes, and at once with **Check now**. Each group of models has a weekly
+and a 5-hour window of its own (Claude and GPT share one group, Gemini has its own): a spent group stops its own
+models, and the other group's still have room. A window agy has never counted against shows no reset. Once every
+group is spent the account has none: it reads spent (red in Library › Accounts & limits, *every model group spent* in
+`filament agents limits`) until the first group resets, and is held as any spent plan is. Where agy's report left a
+group out, the account is not called spent: that group's models may still have room. Where agy says nobody is signed
+in with Google (a Gemini API key or Agent Platform, billed by use), there is no plan's quota to show.
 
 A Gemini CLI connection
 you turned on keeps running as it is set up; its card says Google retired it, and what turning it off does. One that is
@@ -8767,7 +8770,7 @@ The composer holds small **instruments**, each a live figure that opens a popove
   Filament's copy, and the agent starts a fresh session from it). **How earlier turns are kept** opens the sheet with
   the rest.
 - **Account** (first in the typing row, in a coding agent's chat) — the account the chat runs on and its plan's
-  windows (Antigravity's are its model groups', from Google), and the agent's other accounts with theirs. **Check now** reads them all again at once: the one shown and
+  windows (Antigravity's are its model groups', as agy reports them), and the agent's other accounts with theirs. **Check now** reads them all again at once: the one shown and
   each other account of that agent, so your work and your personal sign-ins are both current. An account's **Check
   now** (its ↻ under Settings → Coding agents too) also asks the agent for its models again: a model released since
   shows in the picker, and the open chat's Context popover reads its window again, at once.

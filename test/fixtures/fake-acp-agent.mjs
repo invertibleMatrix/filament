@@ -872,6 +872,16 @@ if (process.env.FAKE_ACP_HEADERS) appendFileSync(process.env.FAKE_ACP_HEADERS, J
 // `--list-models`: the list as Cursor's CLI prints it, coloured, its own state marked, and nothing else (AF2).
 if (process.argv.includes("--list-models"))
   process.stdout.write("Available models\r\n\r\n\x1b[1mfake-a - Fake A (current)\x1b[0m\r\nfake-b - Fake B\r\n\r\nTip: use --model <id> to switch.\r\n", () => process.exit(0));
+// `usage --json` (FAKE_ACP_AGY): agy's own report of its plan's quota, as agy 1.5.22 prints it (read live on 12-03):
+// FAKE_ACP_AGY_USAGE, a file, holds what it prints, exiting 0; where it holds `signed-out`, it says nobody is signed in
+// on its errors and exits 1. Without it, it is an agy with no such command.
+if (agy && process.argv[2] === "usage") {
+  const kept = process.env.FAKE_ACP_AGY_USAGE ? readFileSync(process.env.FAKE_ACP_AGY_USAGE, "utf8") : null;
+  if (kept === null) process.stderr.write('Error: unknown command "usage" for "agy"\nRun \'agy --help\' for usage.\n', () => process.exit(1));
+  else if (kept.trim() === "signed-out") process.stderr.write("Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n", () => process.exit(1));
+  else process.stdout.write(kept, () => process.exit(0));
+  await new Promise(() => {});
+}
 let paramPicker = false;
 const paramOpts = (s) => {
   const model = s?.config?.model || "grok-4.6"; const c = s?.config || {};

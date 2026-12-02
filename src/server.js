@@ -239,7 +239,7 @@ const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() 
 // ("desktop", the Filament app), or null when nothing does: the harness's Restart says so before it acts (HarnessV4_Settings_Plan HC-66).
 /**
  * The command line's port and host (`createConfigStore`), and the stand-ins, clocks and waits a test hands in.
- * @typedef {{ port?: number, host?: string, terminalSpawn?: any, agyQuota?: any, importHome?: string, spaceMachinesMs?: number,
+ * @typedef {{ port?: number, host?: string, terminalSpawn?: any, importHome?: string, spaceMachinesMs?: number,
  *   holdWriters?: boolean, cursorSdkLoader?: any, signInOf?: any, registryFetch?: any, agentCheck?: any, stillOpenNow?: () => number,
  *   callClock?: any, findChrome?: () => string, chromeSpawn?: any, heartbeatMs?: number, unwatchedCallMs?: number, environment?: any,
  *   today?: any, wakeClock?: any, idleWakeMinuteMs?: number | ((chat: string) => number), wakeAgainMs?: number[], owedStaggerMs?: number, firewall?: any,
@@ -409,7 +409,6 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     profilesFile: join(dataDir, "acp-profiles.json"),
     // Filament's hooks before Antigravity's tool calls, a folder a conversation (acp/agy-hooks.js).
     hooksDir: join(dataDir, "agent-hooks"),
-    ...(overrides.agyQuota ? { agyQuota: overrides.agyQuota } : {}),
   });
   // What an agent declared goes with it (HarnessV3-ACP AC0-1): one no longer configured is let go of at start and on
   // every save.
@@ -1265,6 +1264,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /** @type {ReturnType<typeof createAgentUpdates> | null} */
   let agentUpdates = null;
   const installs = createInstalls({ dir: join(agentsDir, "installed"), fetch: overrides.registryFetch || globalThis.fetch, log, kept: (id) => agentUpdates?.kept(id) ?? [] });
+  // Antigravity's report of its plan's quota runs a program Filament installed from a link of its own (agy-usage.js).
+  bridge.downloaded = (command) => installs.downloaded(command);
   const codingAgents = createCodingAgents({
     config,
     destinationFor,

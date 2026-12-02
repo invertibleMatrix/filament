@@ -80,8 +80,11 @@ name and stays: `agents off <id>` turns it off.
 - **Antigravity** (`antigravity/<model>`): **Install** on its card (Google's agy CLI, checked by SHA-512);
   **Update** then **Refresh** for a new model. Sign in with Google, Gemini Enterprise, a Gemini API
   key or Agent Platform; an added account signs in in a terminal (`agy acp --login`). Its plan quota shows per model
-  group (Claude and GPT share a weekly window, Gemini has its own), read again with **Check now**; once every group is
-  spent the account reads spent, as a spent plan does, until the first one resets. Modes: Default,
+  group (Claude and GPT share weekly and 5-hour windows, Gemini has its own), from agy's own `agy usage --json`
+  (1.5.22 or later: an older agy's card says **Update** brings it), read again with **Check now**. agy reports only
+  this computer's main Google sign-in, so the Default account alone shows it; an added account says it gets none.
+  Filament never reads agy's sign-in. Once every group is spent the account reads spent, as a spent plan does, until
+  the first one resets. Modes: Default,
   Accept edits, Plan, Auto where the account offers it. A copy that changed under Filament (agy run by hand updates
   itself) is said on its card, with **Update** or **Put back**.
 - **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
