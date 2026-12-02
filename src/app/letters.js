@@ -153,13 +153,13 @@ const nameOf = (c) => {
 
 /**
  * @param {{ archive: () => any, registry: () => any, guides?: (from: string, to: string) => boolean, kept?: (l: { id: string, from: string, to: string }) => void,
- *   there?: { queued: (standIn: string) => void, away: (standIn: string) => boolean }, log?: (level: string, msg: string) => void, now?: () => number, newId?: () => string }} deps
+ *   there?: { queued: (standIn: string) => void, held: (standIn: string) => "archived" | "away" | "unfollowed" | null }, log?: (level: string, msg: string) => void, now?: () => number, newId?: () => string }} deps
  *   `archive`: memory's, read at each call (chains' meta and titles), which keeps the letters on a thread's link;
  *   `registry`: the sub-agents' registry, which delivers (subagents.js `letter`, and `message` to a sub-agent) and knows
  *   a chat's sub-agents (`get`); `guides`: whether `from` is the chat a watcher wakes, or a run of it, and `to` the chat
  *   that watcher may guide now (app/watchers/guidance.js `mayWrite`); `kept`: a letter on a thread's link was kept, for
  *   the pages that show either chat; `there`: the threads on other machines' followers (app/remote-threads.js), told
- *   a stand-in has something to send (`queued`) and asked whether its machine answers now (`away`)
+ *   a stand-in has something to send (`queued`) and asked why what it holds does not go now (`held`)
  */
 export function createLetters(deps) {
   const now = deps.now || Date.now;
@@ -273,9 +273,17 @@ export function createLetters(deps) {
       : readThreadMail(id).out.length >= OUTBOX_MOST
         ? `Not sent: ${OUTBOX_MOST} letters to ${farWords(id, title, far)} wait for ${far.machine} to take them, the most its stand-in keeps. Wait for it to come back, or tell the developer here.`
         : "";
-  /** How a letter to a thread on another machine goes, in the writer's words. @param {string} id @param {{ machine: string }} far */
-  const goesFar = (id, far) =>
-    deps.there?.away(id) ? `${far.machine} does not answer now: Filament holds it, and it goes as ${far.machine} comes back.` : `It goes to ${far.machine} now, and reaches the thread there as any letter does.`;
+  /**
+   * How a letter to a thread on another machine goes, in the writer's words: now, or held on its stand-in, and until
+   * when (app/remote-threads.js `held`). @param {string} id @param {{ machine: string }} far
+   */
+  const goesFar = (id, far) => {
+    const held = deps.there?.held(id) ?? null;
+    if (held === "archived") return `The thread is archived: Filament holds it, and it goes to ${far.machine} once the thread is brought back.`;
+    if (held === "away") return `${far.machine} does not answer now: Filament holds it, and it goes as ${far.machine} comes back.`;
+    if (held === "unfollowed") return `Filament holds it, and it goes to ${far.machine} once it follows the thread again.`;
+    return `It goes to ${far.machine} now, and reaches the thread there as any letter does.`;
+  };
   /**
    * The lead writes its thread on another machine, by its stand-in here: the letter waits on the stand-in (`out`) for
    * its follower to send there (app/remote-threads.js) — at once while that machine answers, else as it comes back,

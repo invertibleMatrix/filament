@@ -1133,16 +1133,24 @@ export function createRemoteAgents({ machines, wait = pause }) {
     },
     /**
      * A thread's chat on the machine `which` names archived there, or brought back (POST /sessions/:id/archive, its own
-     * thread chats alone): what it says, else why not in words. @param {string} which @param {string} chat @param {boolean} archived
-     * @returns {Promise<{ ok: true, body: any } | { ok: false, why: string }>}
+     * thread chats alone): what it says, else why not in words, `gone` where that machine will never answer for the
+     * thread again (`threadRefusal`). @param {string} which @param {string} chat @param {boolean} archived
+     * @returns {Promise<{ ok: true, body: any } | { ok: false, why: string, gone: boolean }>}
      */
     async threadArchive(which, chat, archived) {
+      /** @type {import("../../services/machines/remotes.js").Machine} */
+      let m;
       try {
-        const m = machineOf(which);
+        m = threadMachine(which);
+      } catch (/** @type {any} */ e) {
+        return { ok: false, why: wordsThere(e?.message || e, ERROR_CHARS), gone: true };
+      }
+      try {
         const c = await clientOf(m);
         return { ok: true, body: await c.post(`/sessions/${encodeURIComponent(chat)}/archive`, { archived }, { timeoutMs: ANSWER_MS * 3 }) };
       } catch (/** @type {any} */ e) {
-        return { ok: false, why: wordsThere(e?.message || e, ERROR_CHARS) };
+        const r = threadRefusal(m, e, archived ? "this Filament's archive of the thread" : "this Filament's bring back of the thread");
+        return { ok: false, why: wordsThere(r.message, ERROR_CHARS), gone: r.gone };
       }
     },
     /**

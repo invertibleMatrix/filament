@@ -95,8 +95,9 @@ test("a machine whose Filament takes no thread yet is refused in words, before a
  * lead takes of each letter in turn, past them each goes. `post`: what that machine answers the `k`th letter sent it
  * (`posts`), an Error thrown, undefined taken; what waits on each stand-in for it is `queueOf`, as letters.js keeps it.
  * `holdPauses`: each follower's pause waits until `unpause`. `back`: what that machine answers the `k`th bring back
- * (`backs`), an Error thrown.
- * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any }} [o]
+ * (`backs`), an Error thrown. `archive`: what it answers the `k`th archive or bring back of a chat there, taken where
+ * undefined. `owedFile`: where the runner keeps what that machine is owed.
+ * @param {{ at?: any, brief?: (chat: string) => Promise<any>, noStandIn?: boolean, mail?: (chat: string, k: number) => any, delivered?: any[], post?: (body: any, k: number) => any, holdPauses?: boolean, back?: (k: number) => any, archive?: (k: number) => any, owedFile?: string }} [o]
  */
 function machineSide(o = {}) {
   /** @type {any[][]} */
@@ -131,7 +132,11 @@ function machineSide(o = {}) {
     },
     threadChat: async (/** @type {string} */ which, /** @type {any} */ body) => (calls.push(["chat", which, body]), "c9"),
     threadBrief: (/** @type {string} */ which, /** @type {string} */ chat, /** @type {unknown[]} */ content) => (calls.push(["brief", which, chat, content]), o.brief ? o.brief(chat) : Promise.resolve(null)),
-    threadArchive: async (/** @type {string} */ which, /** @type {string} */ chat, /** @type {boolean} */ archived) => (calls.push(["archive", which, chat, archived]), { ok: true, body: {} }),
+    threadArchive: async (/** @type {string} */ which, /** @type {string} */ chat, /** @type {boolean} */ archived) => {
+      const k = calls.filter((c) => c[0] === "archive").length;
+      calls.push(["archive", which, chat, archived]);
+      return o.archive?.(k) ?? { ok: true, body: {} };
+    },
     threadMail: async (/** @type {string} */ which, /** @type {string} */ chat, /** @type {any} */ { after, wait, seen, signal }) => {
       const k = readsOf.get(chat) ?? 0;
       readsOf.set(chat, k + 1);
@@ -219,6 +224,7 @@ function machineSide(o = {}) {
       meta.delete(id);
     },
     moved: (id) => moves.push({ id, ...runner.stateOf(id), atWork: runner.atWork(id) }),
+    owedFile: o.owedFile ?? null,
     wait: () => new Promise((r) => (outrun = () => r(undefined))),
     pause: async (ms) => {
       pauses.push(ms);
@@ -473,7 +479,7 @@ function lettersRig() {
   const kept = [];
   /** @type {string[]} */
   const queued = [];
-  const rig = { lead: /** @type {string | null} */ ("s1"), ok: true, away: false };
+  const rig = { lead: /** @type {string | null} */ ("s1"), ok: true, held: /** @type {"archived" | "away" | "unfollowed" | null} */ (null) };
   let n = 0;
   const letters = createLetters({
     archive: () => ({
@@ -490,7 +496,7 @@ function lettersRig() {
       newestTurnN: () => 3,
     }),
     registry: () => ({ letter: (/** @type {string} */ to, /** @type {any} */ l) => (got.push({ to, ...l }), rig.ok ? { ok: true, at: "sealed" } : { ok: false }) }),
-    there: { queued: (id) => void queued.push(id), away: () => rig.away },
+    there: { queued: (id) => void queued.push(id), held: () => rig.held },
     newId: () => `lt_a000000${++n}`,
   });
   return { letters, meta, got, kept, queued, rig };
@@ -549,7 +555,7 @@ test("its lead's letter to a thread on another machine waits on its stand-in for
   assert.deepEqual(mail().asked, [{ id: "lt_a0000001", subject: "A question" }], "it waits there for the thread's reply");
   assert.deepEqual(queued, ["st1"], "its follower told");
   assert.equal(meta.get("s1").letters.alone, 1, "counted as the lead's letter");
-  rig.away = true;
+  rig.held = "away";
   assert.equal(letters.send("s1", { to: "st1", subject: "Later", text: "later" }).text, `Sent: letter lt_a0000002 to the chat "Hello" (st1) on Box. Box does not answer now: Filament holds it, and it goes as Box comes back.`);
   // The thread's letter that asks a reply, and the lead's reply to it: back by its id there, which that machine signs.
   letters.fromThread("st1", { id: "lt_b0000001", subject: "Your turn", text: "Ready?", reply: true, machine: "Box" });
@@ -566,6 +572,13 @@ test("its lead's letter to a thread on another machine waits on its stand-in for
   assert.equal(mail().heard, 0);
   letters.threadSent("st1", { id: "lt_a0000001" });
   assert.deepEqual(mail().out.map((/** @type {any} */ l) => l.id), ["lt_a0000002", "lt_a0000004"]);
+  // Archived here, or not followed yet: held, and said so.
+  rig.held = "archived";
+  assert.equal(letters.send("s1", { to: "st1", subject: "Archived", text: "x" }).text, `Sent: letter lt_a0000005 to the chat "Hello" (st1) on Box. The thread is archived: Filament holds it, and it goes to Box once the thread is brought back.`);
+  rig.held = "unfollowed";
+  assert.equal(letters.send("s1", { to: "st1", subject: "Starting", text: "x" }).text, `Sent: letter lt_a0000006 to the chat "Hello" (st1) on Box. Filament holds it, and it goes to Box once it follows the thread again.`);
+  letters.threadSent("st1", { id: "lt_a0000005" });
+  letters.threadSent("st1", { id: "lt_a0000006" });
   // Nobody else writes it, its stand-in holds OUTBOX_MOST at most, and none goes once it is out of reach.
   assert.equal(letters.send("o1", { to: "st1", subject: "Hi", text: "hi" }).text, `Not sent: the chat "Hello" (st1) on Box is a thread there, and takes letters from the chat whose agent started it alone.`);
   const full = structuredClone(meta.get("st1"));
@@ -686,6 +699,94 @@ test("a thread's follower brings its work back once a turn of it ends there, onc
     assert.equal(m.meta.get("a1").remoteThread.back.told, "branch-gone");
   } finally {
     m.runner.stop();
+    await removeDirs(repo);
+  }
+});
+
+// (fails before: yes — rt2e: an archived stand-in was followed until Filament stopped and never again after, its chat there ran on, and a letter to it was said to go now)
+test("its stand-in archived here archives its chat there and is followed no more, a letter to it held; brought back, its chat there comes back and it is followed again, what waited going; a machine that does not answer is owed it, after a restart too", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-remote-thread-owed-"));
+  const owedFile = join(dir, "owed.json");
+  const away = { ok: false, why: "Box did not answer this Filament's bring back of the thread: fetch failed", gone: false };
+  const archives = (/** @type {ReturnType<typeof machineSide>} */ x) => x.calls.filter((c) => c[0] === "archive");
+  // Its first read, then one that waits; once followed again, one more, then one that waits.
+  const m = machineSide({ mail: (_, k) => (k === 0 || k === 2 ? { letters: [], state: stateSaid("-") } : undefined), archive: (k) => (k === 1 ? away : undefined), holdPauses: true, owedFile });
+  try {
+    m.meta.set("a1", { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c1", cwd: "/w", model: "m-1", mode: "edit", copy: null, cursor: 0, briefed: true } });
+    m.runner.resume();
+    await until(() => m.reads.length === 2, "read, and waiting on the next");
+    // Archived here: its chat there archived, its read there ended, and nothing more read or sent.
+    m.meta.get("a1").archived = true;
+    m.runner.archived("a1");
+    await until(() => archives(m).length === 1, "its chat there archived");
+    assert.deepEqual(archives(m), [["archive", "m1", "c1", true]]);
+    assert.equal(m.runner.held("a1"), "archived");
+    m.queueOf("a1").out.push({ id: "lt_a0000001", subject: "Held", text: "held", reply: false, at: 1 });
+    m.runner.queued("a1");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual([m.posts, m.reads.length], [[], 2], "held while it is archived, and nothing read");
+    // Brought back here while Box does not answer that: followed again, what waited sent; its bring back there owed.
+    m.meta.get("a1").archived = false;
+    m.runner.unarchived("a1");
+    await until(() => !m.queueOf("a1").out.length, "what waited sent");
+    assert.deepEqual(m.posts.map((p) => [p.chat, p.body.id]), [["c1", "lt_a0000001"]]);
+    await until(() => m.pauses.length === 1, "asked again a while on");
+    assert.deepEqual(archives(m).map((c) => c[3]), [true, false]);
+    assert.deepEqual(JSON.parse(readFileSync(owedFile, "utf8")).map((/** @type {any} */ o) => [o.machine.id, o.chat, o.archived]), [["m1", "c1", false]]);
+  } finally {
+    m.runner.stop();
+    m.unpause();
+  }
+  // Filament starts again: what is owed is asked, and settled once Box answers.
+  const again = machineSide({ owedFile });
+  try {
+    again.runner.resume();
+    await until(() => JSON.parse(readFileSync(owedFile, "utf8")).length === 0, "settled");
+    assert.deepEqual(archives(again), [["archive", "m1", "c1", false]]);
+  } finally {
+    again.runner.stop();
+    await removeDirs(dir);
+  }
+});
+
+// (fails before: yes — rt2e: a stand-in deleted or detached here left its chat there running, and its holds here)
+test("its stand-in deleted here archives its chat there, which that machine keeps, and lets go of its holds here, its branch staying; detached, it is followed no more and its chat there archived; one that machine will never answer for is owed nothing", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "filament-remote-thread-gone-"));
+  gitIn(repo, "init", "-q", "-b", "main");
+  writeFileSync(join(repo, "readme.md"), "one\n");
+  gitIn(repo, "add", ".");
+  gitIn(repo, "commit", "-q", "-m", "first");
+  const head = gitIn(repo, "rev-parse", "HEAD");
+  gitIn(repo, "branch", "thread/hello");
+  gitIn(repo, "update-ref", "refs/filament/threads/a1/sent", head);
+  gitIn(repo, "update-ref", "refs/filament/threads/a1/back", head);
+  const never = { ok: false, why: "Box refused this Filament's archive of the thread: no such session (HTTP 404)", gone: true };
+  const m = machineSide({ archive: (k) => (k === 2 ? never : undefined), holdPauses: true });
+  try {
+    const of = (/** @type {string} */ chat, more = {}) => ({ machine: { id: "m1", name: "Box" }, chat, cwd: "/w", model: "m-1", mode: "edit", copy: "cp1", cursor: 0, briefed: true, ...more });
+    m.meta.set("a1", { remoteThread: of("c1", { branch: "thread/hello", repo, base: head, back: { capture: head, tip: head, last: 5, why: null, told: null, left: [] } }) });
+    m.meta.set("a2", { remoteThread: of("c2") });
+    m.meta.set("a3", { remoteThread: of("c3") });
+    assert.deepEqual(m.runner.resume(), { followed: 3, back: 0 });
+    // Deleted: its record went before the runner hears of it.
+    const t1 = m.meta.get("a1").remoteThread;
+    m.meta.delete("a1");
+    m.runner.gone([{ id: "a1", thread: t1 }]);
+    await until(() => gitIn(repo, "for-each-ref", "refs/filament/threads/a1/") === "", "its holds let go");
+    assert.equal(gitIn(repo, "rev-parse", "refs/heads/thread/hello"), head, "its branch stays the person's");
+    // Detached: followed no more, why kept on its stand-in.
+    m.runner.detached("a2");
+    assert.equal(m.meta.get("a2").remoteThread.ended?.why, "it was detached from its lead here");
+    assert.equal(m.runner.held("a2"), "unfollowed");
+    // One whose chat there that machine will never answer for: asked once, owed nothing.
+    m.runner.detached("a3");
+    await until(() => m.calls.filter((c) => c[0] === "archive").length === 3, "each asked there");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(m.calls.filter((c) => c[0] === "archive"), [["archive", "m1", "c1", true], ["archive", "m1", "c2", true], ["archive", "m1", "c3", true]]);
+    assert.deepEqual(m.pauses, [], "nothing asked again");
+  } finally {
+    m.runner.stop();
+    m.unpause();
     await removeDirs(repo);
   }
 });
@@ -1029,6 +1130,42 @@ describe("a thread on another machine, from the machine of the chat that starts 
     assert.deepEqual([gitIn(widgets, "show", `${next_}:second.txt`), gitIn(widgets, "show", `${next_}:made.txt`)], ["second", "made there"]);
     await until(() => rtOf()?.back?.tip === next_, "kept on its stand-in");
     assert.equal(rtOf().back.why, null);
+  });
+
+  // (fails before: yes — rt2e: archiving or deleting its stand-in here left its chat there as it was)
+  test("its stand-in archived here archives its chat there, brought back here brings it back there; deleted here, its chat there is archived and that machine keeps it, and its holds here go, its branch staying", async () => {
+    const lead = await chat(widgets, "m-1");
+    next = { title: "Keeper", brief: "Say hello.", machine: "Workstation" };
+    const said = textOf(await turn(lead, "CALL THREAD"));
+    const standIn = String(/^HEARD: Started the thread "Keeper" \(([\w-]+)\)/.exec(said)?.[1]);
+    const rt = archiveHere().metaOf(standIn, ["remoteThread"])?.remoteThread;
+    assert.equal(rt?.branch, "thread/keeper", said);
+    await firstThere(rt.chat);
+    const there = /** @type {any} */ (two.there.app).memory.archive;
+    const archivedThere = () => !!there.metaOf(rt.chat, ["archived"])?.archived;
+    const call = async (/** @type {string} */ path, /** @type {any} */ body, method = "POST") => {
+      const r = await two.here.api(path, { method, body });
+      assert.equal(r.status, 200, await r.clone().text());
+    };
+    await call(`${S(standIn)}/archive`, { threads: false });
+    await until(archivedThere, "its chat there archived", { timeoutMs: 20_000 });
+    assert.equal(/** @type {any} */ (two.here.app).remoteThreads.held(standIn), "archived");
+    await call(`${S(standIn)}/settings`, { patch: { display: { archived: false } } }, "PATCH");
+    await until(() => !archivedThere(), "its chat there brought back", { timeoutMs: 20_000 });
+    await call(`/api/memory/sessions/${encodeURIComponent(standIn)}/delete`, {});
+    await until(archivedThere, "its chat there archived once more", { timeoutMs: 20_000 });
+    assert.ok(there.getChain(rt.chat), "that machine keeps its record");
+    await until(() => gitIn(widgets, "for-each-ref", `refs/filament/threads/${standIn}/`) === "", "its holds let go");
+    assert.match(gitIn(widgets, "rev-parse", "refs/heads/thread/keeper"), /^[0-9a-f]{40}$/, "its branch stays the person's");
+    // Another detached here: followed no more, why kept, and its chat there archived.
+    next = { title: "Loner", brief: "Say hello.", machine: "Workstation" };
+    const loner = String(/^HEARD: Started the thread "Loner" \(([\w-]+)\)/.exec(textOf(await turn(lead, "CALL THREAD")))?.[1]);
+    const lonerThere = String(archiveHere().metaOf(loner, ["remoteThread"])?.remoteThread?.chat);
+    await firstThere(lonerThere);
+    await call(`${S(loner)}/detach`, {});
+    await until(() => !!there.metaOf(lonerThere, ["archived"])?.archived, "its chat there archived", { timeoutMs: 20_000 });
+    assert.equal(archiveHere().metaOf(loner, ["remoteThread"])?.remoteThread?.ended?.why, "it was detached from its lead here");
+    assert.deepEqual(threadsOf(lead), [], "no thread of its lead's now");
   });
 
   /** The thread the test below follows, and its lead: the device is revoked under it last. */

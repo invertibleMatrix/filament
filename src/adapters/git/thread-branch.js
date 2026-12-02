@@ -85,6 +85,19 @@ export async function heldThreadCommit(repo, standIn, name) {
 }
 
 /**
+ * A thread's holds let go (`holdThreadCommit`), its stand-in gone: git may prune the copy sent and its captures, and
+ * its branch keeps what came onto it. → what stays, in words, or null.
+ * @param {string} repo @param {string} standIn
+ * @returns {Promise<string | null>}
+ */
+export async function dropThreadHolds(repo, standIn) {
+  const holds = await git(["for-each-ref", "--format=%(refname)", `${THREAD_REF_PREFIX}${refNameOf(standIn)}/`], { cwd: repo });
+  const refs = holds.code === 0 ? String(holds.out).split(/\r?\n/).filter(Boolean) : [];
+  const gone = holds.code === 0 && refs.length ? await gitWithoutHooks(["update-ref", "--stdin"], { cwd: repo, input: refs.map((r) => `delete ${r}\n`).join("") }) : null;
+  return holds.code !== 0 || (gone && gone.code !== 0) ? `its holds on the copy sent stay: ${gitSaid(gone && gone.code !== 0 ? gone : holds)}` : null;
+}
+
+/**
  * A thread's branch and holds let go, its start taken back: the branch only where it still stands at `at`, where it
  * was made, and no worktree has it checked out, so nothing the person or the thread put on it goes. → what stays, in
  * words, or null.
@@ -94,10 +107,8 @@ export async function heldThreadCommit(repo, standIn, name) {
 export async function dropThreadBranch(repo, standIn, { branch, at }) {
   /** @type {string[]} */
   const stays = [];
-  const holds = await git(["for-each-ref", "--format=%(refname)", `${THREAD_REF_PREFIX}${refNameOf(standIn)}/`], { cwd: repo });
-  const refs = holds.code === 0 ? String(holds.out).split(/\r?\n/).filter(Boolean) : [];
-  const gone = holds.code === 0 && refs.length ? await gitWithoutHooks(["update-ref", "--stdin"], { cwd: repo, input: refs.map((r) => `delete ${r}\n`).join("") }) : null;
-  if (holds.code !== 0 || (gone && gone.code !== 0)) stays.push(`its holds on the copy sent stay: ${gitSaid(gone && gone.code !== 0 ? gone : holds)}`);
+  const holds = await dropThreadHolds(repo, standIn);
+  if (holds) stays.push(holds);
   const stands = await threadBranchAt(repo, branch);
   if (!stands.ok) {
     if (stands.kind !== "gone") stays.push(`the branch ${branch} stays: ${stands.error}`);

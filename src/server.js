@@ -1619,10 +1619,15 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (payload?.type !== "settings") return;
     const moved = payload.archived ? { archived: true } : payload.unarchived ? { unarchived: true } : {};
     events.publish("settings", { type: "settings", chainId, hash: resolveChainSettings(memory.archive, config.get(), chainId)?.hash || null, ...moved });
-    if (payload.archived) threadArchive?.archived(chainId);
+    // A thread on another machine archived or brought back here: its chat there with it (app/remote-threads.js).
+    if (payload.archived) {
+      threadArchive?.archived(chainId);
+      remoteThreads?.archived(chainId);
+    }
     if (payload.unarchived) {
       unarchived(chainId);
       threadArchive?.unarchived(chainId);
+      remoteThreads?.unarchived(chainId);
     }
     // An archived chat waits on no thread: nothing of it goes on by itself (sessions/service.js `notByItself`).
     if (payload.archived || payload.unarchived) waitsMoved(chainId);
@@ -1730,8 +1735,10 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // wake's check-in, armed (the bug hunt of 11-08). What its helpers kept in the repositories goes (the registry's
   // `forgetChat`), and so do its forks' worktrees, what they held kept on a ref first — never one whose folder a chat at
   // work, a project or another chat uses (the owner's of 11-09); one that stays is tried again as Filament starts, and as
-  // its chat's work ends where only that kept it.
-  memory.onSessionsDeleted = (/** @type {string[]} */ ids) => {
+  // its chat's work ends where only that kept it. A thread on another machine deleted here has its chat there archived,
+  // and its holds on what came back let go (app/remote-threads.js `gone`).
+  memory.onSessionsDeleted = (/** @type {string[]} */ ids, /** @type {{ remoteThreads?: { id: string, thread: any }[] }} */ { remoteThreads: far = [] } = {}) => {
+    if (far.length) remoteThreads?.gone(far);
     for (const id of ids) {
       void changesKept.turns.purge(id);
       void subagents.forgetChat(id);
@@ -2188,7 +2195,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     guides: (from, to) => !!guidance?.mayWrite(from, to),
     kept: (l) => events.publish("turns", { type: "thread-cards", chainIds: [l.from, l.to] }),
     // A thread on another machine's follower (app/remote-threads.js), made further down: it sends what its lead writes it.
-    there: { queued: (standIn) => remoteThreads?.queued(standIn), away: (standIn) => !!remoteThreads?.away(standIn) },
+    there: { queued: (standIn) => remoteThreads?.queued(standIn), held: (standIn) => (remoteThreads ? remoteThreads.held(standIn) : "unfollowed") },
     log,
   });
   // The idle wake (sessions/idle-wake.js, the owner's of 11-08: "so that you are not stuck forever"): a chat's agent that
@@ -3146,6 +3153,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     letters,
     remove: (chainId) => memory.deleteSession(chainId),
     moved: (standIn) => threadWaitsMoved(standIn),
+    owedFile: join(dataDir, "remote-threads-owed.json"),
     log,
   });
   // Threads (app/threads.js): a chat's agent starts a linked chat, its brief posted as Filament's own turn.
@@ -3199,10 +3207,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       }
     },
     setArchived: (id, on) => memory.patchSessionSettings(id, { patch: { display: { archived: on } } }),
-    // Its lead waits on it no more.
+    // Its lead waits on it no more; a thread on another machine has its chat there archived (app/remote-threads.js).
     unlink: (id) => {
       const done = memory.detachThread(id);
-      if (done) waitsMoved(done.lead);
+      if (done) {
+        waitsMoved(done.lead);
+        remoteThreads?.detached(id);
+      }
       return done;
     },
     chatsIn: (folders) => memory.chatsIn(folders),

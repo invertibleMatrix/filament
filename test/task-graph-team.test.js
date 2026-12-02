@@ -519,7 +519,7 @@ describe("the lead's tool and prompts", () => {
   // (fails before: yes — HarnessV3-TaskGraph G3-6: a lead read the agent's graph section, and every graph task's
   // sub-agent the agent's report line)
   test("a lead's prompt carries its own graph section, and a graph task's worker and reviewer their report lines; version 17, 18 since FailurePoints step 5, 24 since the lead reads along, 25 since it answers a worker's call, 27 since a worker asks it, 29 since every worker of a team asks it, 30 since a lead reads what its workers say and do, 31 since it may launch a brief as attempts, 32 since a model that takes no tools told why it has none (HarnessV4_Tasks E4), 33 since a task's check Filament runs itself (V2-1)", () => {
-    assert.equal(PROMPT_VERSION, 138);
+    assert.equal(PROMPT_VERSION, 139);
     const lead = { name: "Architect", persona: "You lead." };
     const on = systemPromptFor({ root: "/p", delegateRead: false, lead, graph: true });
     assert.ok(on.includes(`\n\n${PROMPT.headGraph}\n${PROMPT.leadGraph}\n\n`), on);

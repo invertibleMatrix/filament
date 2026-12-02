@@ -402,14 +402,29 @@ export class MemoryService {
     }
   }
   // Sessions deleted — a chat with the teams beside it, or every chat of a project: `memory.onSessionsDeleted`,
-  // injected by the server like onTurnFinished, hears their ids, so what the process keeps for them goes too.
-  /** @param {string[]} ids */
-  #sessionsDeleted(ids) {
+  // injected by the server like onTurnFinished, hears their ids, so what the process keeps for them goes too, and the
+  // threads on other machines among them (`remoteThreads`, their records as they stood), whose machines are owed it.
+  /** @param {string[]} ids @param {{ id: string, thread: any }[]} [remote]  read before they went (`#remoteThreadsOf`) */
+  #sessionsDeleted(ids, remote = []) {
     if (!ids.length) return;
     try {
-      this.onSessionsDeleted?.(ids);
+      this.onSessionsDeleted?.(ids, { remoteThreads: remote.filter((t) => ids.includes(t.id)) });
     } catch (/** @type {any} */ e) {
       this.log("warn", `memory: the sessions-deleted hook failed (${e?.message || e})`);
+    }
+  }
+  /**
+   * The stand-ins of threads on other machines among `ids`, every chat's where null, their records (meta
+   * `remoteThread`) as they stand: read before a delete takes them. None where the archive could not be read, said.
+   * @param {string[] | null} ids @returns {{ id: string, thread: any }[]}
+   */
+  #remoteThreadsOf(ids) {
+    try {
+      if (!ids) return this.archive.remoteThreads();
+      return ids.map((id) => ({ id, thread: this.archive.metaOf(id, ["remoteThread"])?.remoteThread })).filter((t) => t.thread && typeof t.thread === "object");
+    } catch (/** @type {any} */ e) {
+      this.log("warn", `memory: the threads on other machines among the chats deleted could not be read (${e?.message || e}): their machines keep them as they are`);
+      return [];
     }
   }
   // The sessions list moved by something other than a turn or a chat's settings, which say so themselves: its kept
@@ -2379,6 +2394,7 @@ export class MemoryService {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
     // The teams beside it go with it (team_v2_plan §9 Q9): read before its links go.
     const beside = this.archive.besideOf(String(chainId));
+    const remote = this.#remoteThreadsOf([String(chainId), ...beside.map(String)]);
     const r = this.archive.deleteChain(chainId);
     if (!r) throw new Error("no such session");
     const gone = [String(r.id)];
@@ -2393,7 +2409,7 @@ export class MemoryService {
     // One an import made is remembered as removed: a Sync does not bring it back.
     noteRemoved(this.archive, [r.key]);
     this.#listMoved(gone);
-    this.#sessionsDeleted(gone);
+    this.#sessionsDeleted(gone, remote);
     const forgotten = await this.#forgetAll(r.memoryIds);
     // Deleting a session is destructive and irreversible, so it gets a durable line: which session, and how much of it
     // went away. Counts and the id only — a session title is user text and ops.jsonl is kept for weeks.
@@ -2430,11 +2446,12 @@ export class MemoryService {
   }
   async deleteProject(projectId) {
     if (!this.brain) throw new Error(`no archive: ${this.archiveWhy()}`);
+    const remote = this.#remoteThreadsOf(null);
     const r = this.archive.deleteProject(projectId);
     if (!r) throw new Error("no such project");
     noteRemoved(this.archive, r.keys);
     this.#listMoved(null);
-    this.#sessionsDeleted((r.chainIds || []).map(String));
+    this.#sessionsDeleted((r.chainIds || []).map(String), remote);
     const forgotten = await this.#forgetAll(r.memoryIds);
     // Deleting a project deletes every session under it — the most destructive archive operation there is.
     this.#archiveOp(`archived project deleted: ${r.chains} session(s), ${r.turns} turn(s)`, {

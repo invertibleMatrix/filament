@@ -735,6 +735,12 @@
 // that what it changes stays there; its lead's letters from Filament say a bring back refused for good, and files left
 // with conflict markers on the branch or kept off it. No byte moves for a thread here, nor in the system prompt or any
 // tool's description.
+//
+// Version 139 (the remote threads plan, rt2e: archive, delete and detach reach the thread's machine): the envelope's
+// answer to a lead's letter to its thread on another machine says it is held while the thread is archived here, until
+// it is brought back, or while Filament follows it not yet, where it said the letter went now; a letter to one detached
+// here is refused as out of reach, its why "it was detached from its lead here". No byte moves for a letter to a thread
+// that is followed, nor in the system prompt or any tool's description.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";
@@ -744,7 +750,7 @@ import { SHIPPED_ROSTER_WORDS, rosterKey, rosterWords } from "./roster-words.js"
 import { PARALLEL_CONSENT } from "../../core/task-graph.js";
 import { TOOLS_OFF_WORDS } from "../../core/tools-off.js";
 
-export const PROMPT_VERSION = 138;
+export const PROMPT_VERSION = 139;
 
 /** A lead that reads along, whatever its seat: when to steer a worker. */
 const LEAD_CORRECT = "- Correct early. When a worker's plan or direction departs from what you want, message it at once — worker with its agent_id and prompt, read at its next step — saying what to do instead and why: a line now costs less than a redo later. Stop one that keeps going wrong, and brief the task again.";
