@@ -17,7 +17,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
-import { firstLine, git, repoOf, snapshotTree } from "./snapshot.js";
+import { firstLine, git, repoOf, repoPlaceOf, snapshotTree } from "./snapshot.js";
 import { inFileTurn } from "../tools/file-turn.js";
 import {
   PATCH_RECORDS, SKIP_LFS, TASK_HOME, TASK_REF_PREFIX, batchSnapshot, changedFiles, commonDirOf, copiesOwner, diffTaskWork, fetchLfsAt, forgetTaskWorktree, gitBytes, holdHome, noCopyOf, othersLive, outsideWords,
@@ -334,19 +334,20 @@ const gitDirOf = async (repo) => {
 /**
  * Open a builder's patch workspace (the owner's plan of 11-09): the working tree captured as its base, as a worktree's
  * launch captures it (HEAD itself when nothing differs), and a folder made at its copy's place — no checkout. `allowed`
- * vets the place (the loop's folder rule). Not made, why and of which kind, as a worktree's (`NoCopy`).
+ * vets the place (the loop's folder rule). Not made, why and of which kind, as a worktree's (`NoCopy`). Its base is the
+ * commit the snapshot stands at: a new one, or HEAD as the snapshot read it.
  * @param {string} folder  the session's folder
- * `batch`: the launches asked with it, whose snapshot it shares while that is being taken (worktree.js `batchSnapshot`).
- * @param {{ id: string, allowed?: (path: string) => boolean, signal?: AbortSignal | null, batch?: string | null }} o
+ * `batch`: the launches asked with it, whose snapshot it shares (worktree.js `batchSnapshot`). `found`: where the
+ * folder's repository is, where the caller asked git already (snapshot.js `repoPlaceOf`).
+ * @param {{ id: string, allowed?: (path: string) => boolean, signal?: AbortSignal | null, batch?: string | null, found?: import("./snapshot.js").RepoPlace | null }} o
  * @returns {Promise<{ ok: true, wt: PatchWorkspace } | import("./worktree.js").NoCopy>}
  */
-export async function openPatch(folder, { id, allowed = () => true, signal = null, batch = null }) {
-  const found = await repoOf(folder);
+export async function openPatch(folder, { id, allowed = () => true, signal = null, batch = null, found: given = null }) {
+  const found = given ?? (await repoPlaceOf(folder));
   if (!found.repo) return noCopyOf(found.error);
   if (!found.head) return noCopyOf("the repository has no commit yet");
   const repo = found.repo;
-  const common = await commonDirOf(repo);
-  const gitDir = await gitDirOf(repo);
+  const { common, gitDir } = found;
   if (!common || !gitDir) return { ok: false, error: "git could not name the repository's git folder", kind: "failed" };
   const home = join(common, TASK_HOME);
   const dest = join(home, id);
@@ -357,7 +358,7 @@ export async function openPatch(folder, { id, allowed = () => true, signal = nul
     ? await batchSnapshot(repo, batch, id, signal)
     : await snapshotTree(repo, { name: `subagent-${id}-base`, ref, message: `Filament: the working tree when sub-agent ${id} started`, signal });
   if (!snap.ok) return { ok: false, error: signal?.aborted ? "it was stopped while its workspace was made" : snap.error || "the working tree could not be captured", kind: "failed" };
-  const base = snap.commit || found.head;
+  const base = snap.commit || snap.at || found.head;
   if (batch || !snap.commit) {
     const ur = await git(["update-ref", ref, base], { cwd: repo });
     if (ur.code !== 0) return { ok: false, error: `git update-ref failed: ${firstLine(ur.err || ur.out || ur.error)}`, kind: "failed" };

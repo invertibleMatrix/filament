@@ -1720,6 +1720,9 @@ async function loopTurn(a, ctl) {
       }
       calls.splice(cut, end - cut, ...left);
       await Promise.all(running);
+      // The batch's agent calls are made: their launches share its snapshot of the folder, each as it comes, and a later
+      // agent call of this round — past a call that may change the folder — is a batch of its own.
+      if (calls[i].name === "agent") subagents?.batchOver?.(round);
       if (paused) return { results, pause: parkedFor(paused, paused.call, calls.slice(paused.at + 1), results), question: paused.question, stop: false };
       i = cut;
     }

@@ -410,26 +410,52 @@ export const refusedWords = (r) => `git refuses the repository this folder is in
 
 /**
  * Where a folder stands, in one git run: its repository's top folder, the commit HEAD is at (null before the first),
- * and — `index` — where the repository keeps its own index. git prints each asked path as it reads its option, then
- * HEAD's commit; before the first commit `--verify -q` leaves HEAD's line out and exits 1. A repository a snapshot
- * reads runs this once, not once for each of them: every git process is a spawn, and a writing round takes two
- * snapshots per place.
- * @param {string} folder @param {{ index?: boolean }} [o]
- * @returns {Promise<{ repo: string | null, head: string | null, index: string | null, error: string, timedOut?: boolean }>}
+ * — `index` — where the repository keeps its own index, and — `dirs` — the git folder its worktrees share and its own.
+ * git prints each asked path as it reads its option, then HEAD's commit; before the first commit `--verify -q` leaves
+ * HEAD's line out and exits 1. A repository a snapshot reads runs this once, not once for each of them: every git
+ * process is a spawn, and a writing round takes two snapshots per place.
+ * @param {string} folder @param {{ index?: boolean, dirs?: boolean }} [o]
+ * @returns {Promise<{ repo: string | null, head: string | null, index: string | null, common: string | null, gitDir: string | null, error: string, timedOut?: boolean }>}
  */
-async function locate(folder, { index = false } = {}) {
+async function locate(folder, { index = false, dirs = false } = {}) {
   const cwd = resolve(folder);
   /** @param {string} error @param {boolean} [timedOut] */
-  const none = (error, timedOut = false) => ({ repo: null, head: null, index: null, error, ...(timedOut ? { timedOut } : {}) });
+  const none = (error, timedOut = false) => ({ repo: null, head: null, index: null, common: null, gitDir: null, error, ...(timedOut ? { timedOut } : {}) });
   if (!existsSync(cwd)) return none(`the folder does not exist (${cwd})`);
-  const r = await git(["rev-parse", "--show-toplevel", ...(index ? ["--git-path", "index"] : []), "--verify", "-q", "HEAD"], { cwd });
+  const asked = [...(index ? ["--git-path", "index"] : []), ...(dirs ? ["--git-common-dir", "--absolute-git-dir"] : [])];
+  const r = await git(["rev-parse", "--show-toplevel", ...asked, "--verify", "-q", "HEAD"], { cwd });
   if (r.error) return none(r.error, r.timedOut);
   const lines = r.out ? r.out.split(/\r?\n/) : [];
-  const paths = index ? 2 : 1;
+  const paths = 1 + (index ? 1 : 0) + (dirs ? 2 : 0);
   const read = r.code === 0 ? lines.length === paths + 1 : r.code === 1 && lines.length === paths;
   if (!read || !lines[0]) return none(gitAbove(cwd) ? refusedWords(r) : "not a git repository (no snapshot without one)");
-  // `--git-path` answers relative to where git ran.
-  return { repo: lines[0], head: r.code === 0 ? lines[paths] || null : null, index: index && lines[1] ? resolve(cwd, lines[1]) : null, error: "" };
+  const at = index ? 2 : 1;
+  // `--git-path` and `--git-common-dir` answer relative to where git ran.
+  return {
+    repo: lines[0],
+    head: r.code === 0 ? lines[paths] || null : null,
+    index: index && lines[1] ? resolve(cwd, lines[1]) : null,
+    common: dirs && lines[at] ? resolve(cwd, lines[at]) : null,
+    gitDir: dirs ? lines[at + 1] || null : null,
+    error: "",
+  };
+}
+
+/**
+ * Where a folder's repository is, asked of git once: its top folder (`repo`, null with the reason in `error` where there
+ * is none, or git refuses it), the commit HEAD is at (null before the first), the git folder its worktrees share
+ * (`common`) and its own (`gitDir`). A sub-agent's launch asks it once and hands it down (worktree.js `copyFacts`,
+ * `openTaskWorktree`, patch.js `openPatch`), where each of them asked git for its part.
+ * @typedef {{ repo: string | null, head: string | null, common: string | null, gitDir: string | null, error: string }} RepoPlace
+ */
+/**
+ * Where `folder`'s repository is (`RepoPlace`), from one git run.
+ * @param {string} folder
+ * @returns {Promise<RepoPlace>}
+ */
+export async function repoPlaceOf(folder) {
+  const { repo, head, common, gitDir, error } = await locate(folder, { dirs: true });
+  return { repo, head, common, gitDir, error };
 }
 
 /**

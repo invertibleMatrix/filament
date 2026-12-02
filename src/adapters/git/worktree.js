@@ -24,7 +24,7 @@ import { lstat, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { availableParallelism, homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { buildCaches, cowSupport, makeClone } from "./cow.js";
-import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, repoOf, snapshotTree } from "./snapshot.js";
+import { OWN_CONFIG, baseEnv, firstLine, git, gitProgramUnless, repoOf, repoPlaceOf, snapshotTree } from "./snapshot.js";
 import { SPARSE_CONFIG, bigRepo, checkoutSparse, coneOf, coneTooWide, narrowest, readCone, repoPath, typesIn, widenCone, writeCone } from "./sparse.js";
 import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
@@ -240,10 +240,14 @@ export async function commonDirOf(repo) {
   return r.code === 0 && r.out ? resolve(repo, r.out) : null;
 }
 
-/** Where sub-agent `id`'s worktree lives for this repository, or null without git. @param {string} repo @param {string} id */
-export async function taskWorktreePath(repo, id) {
-  const common = await commonDirOf(repo);
-  return common ? join(common, TASK_HOME, id) : null;
+/**
+ * Where sub-agent `id`'s worktree lives for this repository, or null without git. `common`: the repository's shared git
+ * folder, where the caller asked git for it already (snapshot.js `repoPlaceOf`).
+ * @param {string} repo @param {string} id @param {string | null} [common]
+ */
+export async function taskWorktreePath(repo, id, common = null) {
+  const shared = common ?? (await commonDirOf(repo));
+  return shared ? join(shared, TASK_HOME, id) : null;
 }
 
 
@@ -888,17 +892,18 @@ async function reconcile(repo, home, keep) {
  * `head`: the commit it was put at — for `own`, its agent's work's ref read again once the copy is this taking's, where
  * a capture kept on it since `commit` (a reconcile that held the copy meanwhile: the start's sweep, another copy's
  * taking) moved it on: a reset to `commit` would wipe what that capture kept (the owner's of 11-09, its review).
+ * `found`: where the folder's repository is, where the caller asked git already (snapshot.js `repoPlaceOf`).
  * @param {string} folder  the session's folder
- * @param {{ id: string, commit: string, base: string, allowed?: (path: string) => boolean, signal?: AbortSignal | null, keep?: ReadonlySet<string>, own?: boolean, kind?: CopyKind, paths?: readonly string[], lfs?: LfsWay }} o
+ * @param {{ id: string, commit: string, base: string, allowed?: (path: string) => boolean, signal?: AbortSignal | null, keep?: ReadonlySet<string>, own?: boolean, kind?: CopyKind, paths?: readonly string[], lfs?: LfsWay, found?: import("./snapshot.js").RepoPlace | null }} o
  * @returns {Promise<{ ok: true, wt: TaskWorktree, head: string } | NoCopy>}
  */
-export async function takeTaskWorktree(folder, { id, commit: asked, base, allowed = () => true, signal = null, keep = new Set(), own = false, kind = "worktree", paths = [], lfs = "whole" }) {
+export async function takeTaskWorktree(folder, { id, commit: asked, base, allowed = () => true, signal = null, keep = new Set(), own = false, kind = "worktree", paths = [], lfs = "whole", found: given = null }) {
   let commit = asked;
   if (!COPY_KINDS.includes(kind)) return copyFailed(`no copy of the kind "${kind}" is made here`);
-  const found = await repoOf(folder);
+  const found = given ?? (await repoPlaceOf(folder));
   if (!found.repo) return noCopyOf(found.error);
   const repo = found.repo;
-  const common = await commonDirOf(repo);
+  const common = found.common;
   if (!common) return copyFailed("git could not name the repository's git folder");
   const home = join(common, TASK_HOME);
   const dest = join(home, id);
@@ -1050,15 +1055,16 @@ export async function isBigRepo(folder, { commit = "HEAD" } = {}) {
  * big repos): whether the repository is big (`isBigRepo`), the build caches git ignores at its top and in the session's
  * folder (cow.js `buildCaches`), and — only where there are some: on Windows its probe starts a PowerShell — whether
  * the drive its copies are on clones files, the folder on it too (`cowSupport`). Null where the folder is in no
- * repository with a commit.
+ * repository with a commit. `found`: where its repository is, where the caller asked git already (`repoPlaceOf`).
  * @param {string} folder  the session's folder
+ * @param {{ found?: import("./snapshot.js").RepoPlace | null }} [o]
  * @returns {Promise<{ big: "slow" | "entries" | "lfs" | null, cow: boolean, caches: string[] } | null>}
  */
-export async function copyFacts(folder) {
-  const found = await repoOf(folder);
+export async function copyFacts(folder, { found: given = null } = {}) {
+  const found = given ?? (await repoPlaceOf(folder));
   if (!found.repo || !found.head) return null;
   const repo = found.repo;
-  const common = await commonDirOf(repo);
+  const common = found.common;
   if (!common) return null;
   const [big, caches] = await Promise.all([lastCheckout(repo).then((l) => bigRepo(repo, { checkoutMs: l?.ms ?? null })), buildCaches(repo, resolve(folder))]);
   if (!caches.length) return { big, cow: false, caches };
@@ -1230,18 +1236,20 @@ export async function releaseTaskWorktree(wt, state) {
  * copy of it taken (`takeTaskWorktree`). `allowed` vets the copy's place (the loop's folder rule); `keep` names the
  * copies the caller works in now. Not made, the answer says why and of which kind (`NoCopy`). `signal` stops it,
  * leaving nothing. `kind`, `paths`: how the copy is made and what it holds (`takeTaskWorktree`). `batch`: the launches
- * asked with it (Phase 0 of the owner's 11-09 plan for big repos), whose snapshot it shares while that is being taken
- * (`batchSnapshot`). Its copy holds the files Git LFS keeps as their pointers.
+ * asked with it (Phase 0 of the owner's 11-09 plan for big repos), whose snapshot it shares (`batchSnapshot`). Its copy
+ * holds the files Git LFS keeps as their pointers. `found`: where the folder's repository is, where the caller asked git
+ * already (snapshot.js `repoPlaceOf`). Its base is the commit the snapshot stands at: a new one, or HEAD as the snapshot
+ * read it.
  * @param {string} folder  the session's folder
- * @param {{ id: string, allowed?: (path: string) => boolean, signal?: AbortSignal | null, keep?: ReadonlySet<string>, kind?: CopyKind, paths?: readonly string[], batch?: string | null }} o
+ * @param {{ id: string, allowed?: (path: string) => boolean, signal?: AbortSignal | null, keep?: ReadonlySet<string>, kind?: CopyKind, paths?: readonly string[], batch?: string | null, found?: import("./snapshot.js").RepoPlace | null }} o
  * @returns {Promise<{ ok: true, wt: TaskWorktree } | NoCopy>}
  */
-export async function openTaskWorktree(folder, { id, allowed = () => true, signal = null, keep = new Set(), kind = "worktree", paths = [], batch = null }) {
-  const found = await repoOf(folder);
+export async function openTaskWorktree(folder, { id, allowed = () => true, signal = null, keep = new Set(), kind = "worktree", paths = [], batch = null, found: given = null }) {
+  const found = given ?? (await repoPlaceOf(folder));
   if (!found.repo) return noCopyOf(found.error);
   if (!found.head) return noCopyOf("the repository has no commit yet");
   const repo = found.repo;
-  const dest = await taskWorktreePath(repo, id);
+  const dest = await taskWorktreePath(repo, id, found.common);
   if (!dest) return copyFailed("git could not name the repository's git folder");
   if (!allowed(dest)) return copyFailed(outsideWords(dest));
   const ref = `${TASK_REF_PREFIX}${id}/base`;
@@ -1249,26 +1257,77 @@ export async function openTaskWorktree(folder, { id, allowed = () => true, signa
     ? await batchSnapshot(repo, batch, id, signal)
     : await snapshotTree(repo, { name: `subagent-${id}-base`, ref, message: `Filament: the working tree when sub-agent ${id} started`, signal });
   if (!snap.ok) return copyFailed(signal?.aborted ? STOPPED_MAKING : snap.error || "the working tree could not be captured");
-  const base = snap.commit || found.head;
+  const base = snap.commit || snap.at || found.head;
   if (batch || !snap.commit) {
     const ur = await git(["update-ref", ref, base], { cwd: repo });
     if (ur.code !== 0) return copyFailed(`git update-ref failed: ${firstLine(ur.err || ur.out || ur.error)}`);
   }
-  return takeTaskWorktree(folder, { id, commit: base, base, allowed, signal, keep, kind, paths, lfs: "pointers" });
+  return takeTaskWorktree(folder, { id, commit: base, base, allowed, signal, keep, kind, paths, lfs: "pointers", found });
 }
 
 /**
- * The snapshots of batches of launches being taken, by repository and batch (Phase 0 of the owner's 11-09 plan for big
- * repos): ten builders launched together took ten snapshots of one folder, each a scan of all its files. A launch of
- * the batch that comes while one is taken shares it — they were asked together, and it reads the folder as their own
- * would —; one that comes once it is taken takes its own, so none is shared across a change of the folder. Under no
- * ref, each launch writing its own; no launch's stop stops it, as the others wait on it.
- * @type {Map<string, Promise<import("./snapshot.js").SnapshotResult>>}
+ * An open batch of launches (`openBatch`): how many launches counted in it (`joinBatch`) have yet to leave it, whether
+ * it has ended — it counts none any more (`endBatch`) —, and its snapshots by repository, kept or being taken.
+ * @typedef {{ coming: number, ended: boolean, snaps: Map<string, Promise<import("./snapshot.js").SnapshotResult>> }} OpenBatch
  */
-const batchSnapshots = new Map();
 /**
- * The snapshot of `batch` in `repo` being taken, else one taken now for it; a stop of `id`'s launch answers it as
- * stopped, the snapshot going on for the others.
+ * The open batches of launches, by name (Phase 0 of the owner's 11-09 plan for big repos): ten builders launched
+ * together took ten snapshots of one folder, each a scan of all its files. A batch's snapshot of a repository is kept
+ * for each launch of it, whenever it comes — they were asked together, and see the folder as it stood when they were —,
+ * until the batch goes; one that failed is not kept, and the next launch takes it again. Under no ref, each launch
+ * writing its own; no launch's stop stops it, as the others wait on it.
+ * @type {Map<string, OpenBatch>}
+ */
+const openBatches = new Map();
+/**
+ * Open batch `batch`, where it is not open: each launch counted in it (`joinBatch`) shares its snapshot of a repository,
+ * whenever it comes to take one, until the batch goes (`endBatch`). A name is opened once: one that ended stays ended.
+ * @param {string} batch
+ */
+export function openBatch(batch) {
+  if (!openBatches.has(batch)) openBatches.set(batch, { coming: 0, ended: false, snaps: new Map() });
+}
+/**
+ * A launch counted in batch `batch`, while it is open: its leave, which it calls once it has its copy or none. Null where
+ * the batch is not open — never opened, or ended —: the launch is not one of it.
+ * @param {string} batch
+ * @returns {(() => void) | null}
+ */
+export function joinBatch(batch) {
+  const b = openBatches.get(batch);
+  if (!b || b.ended) return null;
+  b.coming += 1;
+  let left = false;
+  return () => {
+    if (left) return;
+    left = true;
+    b.coming -= 1;
+    if (b.ended && !b.coming) letGoBatch(batch, b);
+  };
+}
+/**
+ * Batch `batch` counts no launch any more: it goes once each launch counted in it has left — at once with `now` (its
+ * turn ended), a launch of it still to come taking a snapshot of its own.
+ * @param {string} batch @param {{ now?: boolean }} [o]
+ */
+export function endBatch(batch, { now = false } = {}) {
+  const b = openBatches.get(batch);
+  if (!b) return;
+  b.ended = true;
+  if (now || !b.coming) letGoBatch(batch, b);
+}
+/** An open batch gone, and its snapshots with it. @param {string} batch @param {OpenBatch} b */
+function letGoBatch(batch, b) {
+  if (openBatches.get(batch) === b) openBatches.delete(batch);
+}
+/** The open batches, by name. */
+export function liveBatches() {
+  return [...openBatches.keys()];
+}
+/**
+ * The snapshot of open batch `batch` in `repo`, kept or being taken, else one taken now for it; a stop of `id`'s launch
+ * answers it as stopped, the snapshot going on for the others. A batch not open is the launch's alone: one counted in it
+ * whose turn let it go before it came (`endBatch`'s `now`) takes a snapshot of its own, its stop stopping it.
  * @param {string} repo @param {string} batch @param {string} id @param {AbortSignal | null} signal
  * @returns {Promise<import("./snapshot.js").SnapshotResult>}
  */
@@ -1276,14 +1335,17 @@ export async function batchSnapshot(repo, batch, id, signal) {
   /** @type {import("./snapshot.js").SnapshotResult} */
   const stopped = { ok: false, changed: false, ref: null, commit: null, tree: null, repo: null, error: STOPPED_MAKING };
   if (signal?.aborted) return stopped;
-  const key = `${keyOf(repo)}\n${batch}`;
-  let taking = batchSnapshots.get(key);
+  const b = openBatches.get(batch);
+  if (!b) return snapshotTree(repo, { name: `subagent-${id}-base`, keep: false, message: `Filament: the working tree when sub-agent ${id} started`, signal });
+  const key = keyOf(repo);
+  let taking = b.snaps.get(key);
   if (!taking) {
-    const p = snapshotTree(repo, { name: `subagents-${batch}-base`, keep: false, message: `Filament: the working tree when sub-agent ${id} started, for any launched with it too` }).finally(() => {
-      if (batchSnapshots.get(key) === p) batchSnapshots.delete(key);
-    });
-    p.catch(() => {});
-    batchSnapshots.set(key, p);
+    const p = snapshotTree(repo, { name: `subagents-${batch}-base`, keep: false, message: `Filament: the working tree when sub-agent ${id} started, for any launched with it too` });
+    const forget = () => {
+      if (b.snaps.get(key) === p) b.snaps.delete(key);
+    };
+    p.then((s) => (s.ok ? undefined : forget()), forget);
+    b.snaps.set(key, p);
     taking = p;
   }
   if (!signal) return taking;

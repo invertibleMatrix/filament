@@ -77,14 +77,14 @@ import { changeSource, heldAtHead, snapshotChangesView } from "../sessions/chang
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorkSoFar, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
+import { CHOICES, DEPENDENCY_DIRS, MARK_KEPT_MS, applyTaskWork, compareApply, copyFacts, copyHeldBy, copyHoldsPath, fetchLfsFile, foundWhole, previewApply, captureTaskWork, changedFiles, diffTaskWork, dropMarkHold, dropTaskRefs, endBatch, folderSnapshot, holdMarkedWork, holdCopyCommit, dropCopyCommit, joinBatch, keepTaskWork, letGoHelpers, markApplied, markHolds, markUnsaved, notApplied, openBatch, openCheckTree, openTaskWorktree, patchRecorded, pruneTaskWorktrees, rebaseMarks, rebaseTaskWork, releaseTaskWorktree, reposOf, resetLane, reviveTaskWorktree, taskRefs, taskWorkSoFar, taskWorktreePath, unholdMarkedWork, untilCopyFree, widenFor } from "../../adapters/git/worktree.js";
 import { sparseWords, widenedWords } from "../../adapters/git/sparse.js";
 import { patchHolds } from "../../adapters/tools/patch-hands.js";
 import { cliCommand } from "./environment.js";
 import { capturePatch, dropPatch, holdWork, markPatchUnsaved, movesOf, noteMove, openPatch, parkPatch, patchHeldBy, patchSoFar, promotePatch, revivePatch } from "../../adapters/git/patch.js";
 import { copyKind, launchPaths, workspaceKind, workspaceSetting, WORKSPACES } from "./workspace-kind.js";
 import { hooksFor } from "./hooks.js";
-import { repoOf, snapshotExists } from "../../adapters/git/snapshot.js";
+import { repoOf, repoPlaceOf, snapshotExists } from "../../adapters/git/snapshot.js";
 import { FILAMENT, createLooks, newMark, noted, ownMessage, patchWords, whoseStop, wroteWords } from "./looks.js";
 import { SIDE_BY_SIDE, WRITING_HANDS } from "./loop.js";
 import { FOREGROUND_SHELLS, handsIn, launchKinds, madeChange, permissionMode, workerFor } from "./tools.js";
@@ -1139,8 +1139,9 @@ const actedBy = (sa, e) => {
  *   (HarnessV3-TaskGraph-v2 TG2-D50): its launch's run starts held, where its lead reads along
  * @property {{ n: number, of: number, group: string | null }} [attempt]  a team's worker that is one attempt of several
  *   at its brief (TG2-D53, `attempts`): which, of how many, and the group's id — none for the first, which names it
- * @property {string | null} [batch]  the launches asked with it across passes — one round's agent calls — which share
- *   one snapshot of the folder (Phase 0 of the owner's 11-09 plan for big repos); else those of its pass (`passBatch`)
+ * @property {string | null} [batch]  the launches asked with it across passes — one round's agent calls —, an open batch
+ *   (worktree.js `openBatch`) whose launches share one snapshot of the folder, each as it comes (Phase 0 of the owner's
+ *   11-09 plan for big repos); else, or once it has ended, those of its pass (`passBatch`)
  * @property {import("../../core/pool.js").PoolRow[] | null} [rows]  a team's worker: the models its team runs its
  *   workers on, in order (team_v2_plan TV2-D8, `teamRows`) — its list's rows, before its card's models and the
  *   chat's own list (U13-D8)
@@ -1755,8 +1756,9 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   call says so, and its report comes as a message
  * @property {boolean} [coder]  a coding agent's own call of Filament's tool: it waits for the report unless it asks to
  *   run in the background, and its launch may name a task of its graph
- * @property {number | null} [batch]  the round the loop made the call in: its agent calls run side by side, and their
- *   launches share one snapshot of the folder (Phase 0 of the owner's 11-09 plan for big repos)
+ * @property {number | null} [batch]  the round the loop made the call in: the agent calls it runs side by side are a
+ *   batch, whose launches share one snapshot of the folder, each as it comes (Phase 0 of the owner's 11-09 plan for big
+ *   repos), until the loop ends it (`Subagents.batchOver`); a call of that round after its end begins a batch of its own
  */
 /**
  * @typedef {object} ToolResult
@@ -1773,7 +1775,8 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
 /**
  * The loop's door behind `agent` — and, for a team's lead, behind `worker` too: turn.js wraps the team's tools in both.
  * `watch`: a team's lead's list of its workers still running, which its `wait` answers with (HarnessV3-AtHome AH-O5).
- * @typedef {{ run: (o: ToolLaunch) => Promise<ToolResult>, worker?: (o: ToolLaunch) => Promise<ToolResult>, watch?: () => string }} Subagents
+ * `batchOver`: the loop has made every call of its batch (`ToolLaunch.batch`), which takes no more.
+ * @typedef {{ run: (o: ToolLaunch) => Promise<ToolResult>, worker?: (o: ToolLaunch) => Promise<ToolResult>, watch?: () => string, batchOver?: (batch: number) => void }} Subagents
  */
 
 /**
@@ -3196,12 +3199,13 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * `copyKind`, the owner's plan of 11-09 for big repos): read of its repository and drive (`copyFacts`) — nothing read
    * where the setting is Worktree, a full one whatever the repository —, the setting its launch had (one kept from
    * before a restart: the chat's now). A sparse one's cone holds the paths its launch named, in the session's folder.
-   * @param {Subagent} sa
+   * `found`: where the folder's repository is, where its launch asked git already.
+   * @param {Subagent} sa @param {import("../../adapters/git/snapshot.js").RepoPlace | null} [found]
    * @returns {Promise<{ kind: "worktree" | "clone" | "sparse", paths: string[] }>}
    */
-  const copyFor = async (sa) => {
+  const copyFor = async (sa, found = null) => {
     const setting = sa.workspace?.setting ?? workspaceSetting(settingsOf(sa.chainId).sub);
-    const facts = setting === "worktree" ? null : await copyFacts(sa.cwd).catch(() => null);
+    const facts = setting === "worktree" ? null : await copyFacts(sa.cwd, { found }).catch(() => null);
     const k = copyKind({ setting, may: sa.may, ...facts });
     if (k.kind !== "worktree") log("info", `sub-agent ${sa.id}: its worktree is ${k.kind === "clone" ? "a clone" : "sparse"} (${k.why})`);
     return { kind: k.kind, paths: k.kind === "sparse" ? (sa.workspace?.paths || []).map((p) => resolve(sa.cwd, p)) : [] };
@@ -3221,7 +3225,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * A writing sub-agent's worktree, opened at its launch. Where the folder has none to give — no repository, none with
    * a commit, no git — it shares the session's folder, and `shares` says why; where the copy failed in a repository
    * (HarnessV4_Worktrees_Plan W1) `noCopy` says why, and it does not run. `signal`: its exchange's stop. `batch`: the
-   * launches asked with it, which share one snapshot of the folder (worktree.js `openTaskWorktree`).
+   * launches asked with it, which share one snapshot of the folder (worktree.js `openTaskWorktree`). Where the folder's
+   * repository is, git is asked once (`repoPlaceOf`), and each step after reads that.
    * @param {Subagent} sa @param {AbortSignal | null} [signal] @param {string | null} [batch]
    * @returns {Promise<"none" | "failed" | null>}  why there is no worktree; null: there is one
    */
@@ -3232,15 +3237,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     /** @type {"none" | "failed" | null} */
     let missed = null;
     try {
+      const found = await repoPlaceOf(sa.cwd);
       const ws = sa.workspace;
       // A card whose newest launches in this repository each moved to a worktree soon starts in one (rule 10).
       if (ws?.kind === "patch" && ws.rule === 11) {
-        const home = await taskWorktreePath(sa.cwd, "").catch(() => null);
+        const home = found.common ? await taskWorktreePath(sa.cwd, "", found.common) : null;
         const k = home ? workspaceKind({ may: "edit", setting: "auto", engine: "loop", moves: movesOf(home, sa.card.tag) }) : null;
         if (k?.kind === "worktree") Object.assign(ws, { kind: k.kind, rule: k.rule });
       }
-      const copy = ws?.kind === "patch" ? null : await copyFor(sa);
-      const o = !copy ? await openPatch(sa.cwd, { id: sa.id, allowed: allowedFolder, signal, batch }) : await openTaskWorktree(sa.cwd, { id: sa.id, allowed: allowedFolder, signal, keep: treeIds, batch, kind: copy.kind, paths: copy.paths });
+      const copy = ws?.kind === "patch" ? null : await copyFor(sa, found);
+      const o = !copy ? await openPatch(sa.cwd, { id: sa.id, allowed: allowedFolder, signal, batch, found }) : await openTaskWorktree(sa.cwd, { id: sa.id, allowed: allowedFolder, signal, keep: treeIds, batch, kind: copy.kind, paths: copy.paths, found });
       if (o.ok) sa.work = { repo: o.wt.repo, base: o.wt.base, head: null, wt: o.wt, dest: o.wt.dest, files: [], applied: [], error: null, ...(!copy ? { kind: /** @type {const} */ ("patch") } : keptCopy(copy)) };
       else {
         missed = o.kind;
@@ -6642,15 +6648,31 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   let pass = "";
   /**
    * The batch of the launches asked in this synchronous pass (Phase 0 of the owner's 11-09 plan for big repos): attempts
-   * and a task graph's side run launch several at once, which share one snapshot of the folder (worktree.js
-   * `openTaskWorktree`). A pass ends with the code that asked, before anything else runs.
+   * and a task graph's side run launch several at once, which share one snapshot of the folder, each as it comes
+   * (worktree.js `openBatch`). A pass ends with the code that asked, before anything else runs: its batch counts no more.
    */
   const passBatch = () => {
     if (!pass) {
-      pass = `pass-${randomBytes(6).toString("hex")}`;
-      queueMicrotask(() => (pass = ""));
+      const opened = (pass = `pass-${randomBytes(6).toString("hex")}`);
+      openBatch(opened);
+      queueMicrotask(() => {
+        endBatch(opened);
+        pass = "";
+      });
     }
     return pass;
+  };
+  /**
+   * The batch a launch is counted in (worktree.js `joinBatch`), and its leave: `asked` — one round's agent calls — while
+   * that is open, else this pass's. @param {string | null} asked
+   * @returns {{ batch: string, leave: () => void } | null}
+   */
+  const batchFor = (asked) => {
+    const round = asked ? joinBatch(asked) : null;
+    if (asked && round) return { batch: asked, leave: round };
+    const batch = passBatch();
+    const leave = joinBatch(batch);
+    return leave ? { batch, leave } : null;
   };
 
   /**
@@ -7022,12 +7044,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     sa.tree = tree;
     // One that waits for its room: whether it came by it and starts, or its exchange ended first (`roomOf`).
     const wait = roomOf(sa);
-    const batch = spec.batch ? String(spec.batch) : passBatch();
+    // The launches asked with it share one snapshot of the folder, each as it comes, and it leaves their batch once it
+    // has its copy or none (`tree`). One that waits for its room is not one of them: its copy holds the folder as it
+    // stands when it starts.
+    const joined = ownTree && !sa.waiting ? batchFor(spec.batch ? String(spec.batch) : null) : null;
+    if (joined) void tree.then(joined.leave);
     const compose = async () => {
       // Its room first, where it waits for it (team_v2_plan §5.7): its worktree is made, and its first message, once it starts.
       if (sa.waiting) await turnFor(sa);
       wait?.had();
-      const missed = ownTree ? await openWork(sa, sa.run?.abort.signal || null, batch) : null;
+      const missed = ownTree ? await openWork(sa, sa.run?.abort.signal || null, joined?.batch ?? null) : null;
       treeKnown(!!sa.work?.wt);
       // An attempt never works in the developer's folder beside the others (TG2-D53): its launch checked there is a
       // repository to copy; where its copy could not be made all the same, it is dropped, and says nothing.
@@ -9511,6 +9537,25 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           if (sa?.run && readInto(sa.run)) progressed(sa);
         }
       };
+      /** The batch of the loop's agent calls open now, by the loop's number for it (`ToolLaunch.batch`). @type {{ n: number, name: string } | null} */
+      let batchNow = null;
+      /** The batches this turn opened: each goes as the turn ends, a launch of it still to come taking its own snapshot. @type {string[]} */
+      const batchesOpened = [];
+      /**
+       * The open batch of the loop's agent calls numbered `n` (Phase 0 of the owner's 11-09 plan for big repos): their
+       * launches share one snapshot of the folder, each as it comes (worktree.js `openBatch`). Opened at its first call;
+       * the one open before it ends, as the loop's calls of it are over. None once the turn has ended.
+       * @param {number} n @returns {string | null}
+       */
+      const batchOf = (n) => {
+        if (live.closed) return null;
+        if (batchNow?.n === n) return batchNow.name;
+        if (batchNow) endBatch(batchNow.name);
+        batchNow = { n, name: `${runId}:${n}:${randomBytes(4).toString("hex")}` };
+        openBatch(batchNow.name);
+        batchesOpened.push(batchNow.name);
+        return batchNow.name;
+      };
       return {
         subagents: {
           async run({ id, input, emit, signal, stopSignal = null, withinMs = 0, coder = false, batch = null }) {
@@ -9664,13 +9709,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               const would = follow({ dry: true });
               if (!would.ok) throw new Error(would.error);
             }
+            // The batch of the loop's calls it is one of, for a launch: one the card holds joins it at the person's Accept
+            // where it is open still, else that pass's (`batchFor`).
+            const inBatch = batch != null && !followed && !on ? batchOf(batch) : null;
             /**
              * The launch made: at the call, or at the person's Accept of the card that held it, then in the background,
              * its report a message. Its task's box says who works on it.
              * @param {boolean} bg @param {LaunchParent} par
              */
             /** What `launch` is asked, here or at the card's Accept. @param {boolean} bg @param {LaunchParent | null} par */
-            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: model, thinking, parent: par, ...(batch != null ? { batch: `${runId}:${batch}` } : {}), ...(taskId ? { looksAt: taskId } : {}) });
+            const asked = (bg, par) => ({ origin: /** @type {const} */ ("agent"), chainId, prompt: input?.prompt, description: input?.description, ...(own ? { worker: kind, view } : { as: kind }), ...(savedCard ? { said: true } : {}), ...(handed ? { changes: handed } : {}), ...(chosen?.ok ? chosen.fields : {}), ...(attached ? { images: attached.images, attachedFiles: attached.files } : {}), background: bg, cwd, mode, ...(readsAs !== undefined ? { readsAs } : {}), parentModel: model, thinking, parent: par, ...(inBatch ? { batch: inBatch } : {}), ...(taskId ? { looksAt: taskId } : {}) });
             const startNow = async (bg, par) => {
               if (helpKey) helping.set(helpKey, null);
               const r = await (async () => {
@@ -9786,6 +9834,15 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
             const writes = o.wrote ? writesOf(sa, [o]) : undefined;
             // The record's line says whose stop it was (`endedWord`), a lead's as its team's.
             return { ok: o.ok, text: saidWith(resultText(sa, o, live)), spentUsd: o.spentUsd, toolCalls: o.toolCalls, roundIds: o.roundIds, wrote: o.wrote, ...withWrites(writes), note: `${noted} — ${o.stoppedBy === "lead" ? "was stopped by its team's lead" : endedWord(o.status, o.stoppedBy)} after ${o.rounds} round${o.rounds === 1 ? "" : "s"}, ${o.toolCalls} tool call${o.toolCalls === 1 ? "" : "s"}` };
+          },
+          /**
+           * The loop has made every call of its batch `n`: it takes no more, and goes once each launch counted in it has its
+           * copy (worktree.js `endBatch`). A later call numbered `n` begins a batch of its own. @param {number} n
+           */
+          batchOver(n) {
+            if (batchNow?.n !== n) return;
+            endBatch(batchNow.name);
+            batchNow = null;
           },
         },
         inbox: {
@@ -9953,6 +10010,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
           if (!paused) holds.stop(chainId, turnKey(live));
           else holds.pause(chainId, turnKey(live), true);
           live.closed = true;
+          // Its batches go with it, a pause's too: a launch of one still to come takes a snapshot of its own.
+          for (const name of batchesOpened.splice(0)) endBatch(name, { now: true });
+          batchNow = null;
           if (c.turn === live) {
             c.turn = null;
             c.paused = paused;
