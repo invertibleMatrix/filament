@@ -55,7 +55,7 @@ import { browserOffered } from "./agent/browser-tool.js";
 import { spaceProjectOf } from "./agent/space.js";
 import { agentSkillFolders, loadSkills, skillsForAgent } from "./agent/skills.js";
 import { folderInstructions, instructionsBlock, ownPin, ownReads } from "./agent/instructions.js";
-import { agentKey, agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
+import { agentKey, agentLaunchEnv, agentOwnArtifacts, agentOwnAsk, agentOwnContext, agentOwnEditTrims, agentOwnInstructions, agentOwnWakes, agentServedAsk, ownArtifactIn } from "../core/catalogues.js";
 import { coderEnvironmentText, createEnvironmentKeeper } from "./agent/environment.js";
 import { dateToSay } from "../core/date-words.js";
 import { agentEnv, serverEnvOf } from "../adapters/agents/agent-process.js";
@@ -750,6 +750,9 @@ export function createAcpTurn(deps) {
       body,
       graph: graphOn,
       trailer: commitTrailer,
+      // Its own Edit and Write drop the blanks that end each line they write (Claude Code's): how to keep a replacement's,
+      // for a harness chat's agent, said where its session keeps them — never in native mode, whose edits are Filament's.
+      edits: !!seat && agentOwnEditTrims(upstream),
       work: seat,
       // The agent's own question tool, which the main agent's rules name as the loop's say when to ask (k4, SS-08) — or
       // Filament's served in its place, whose rule stands where the session lists it.

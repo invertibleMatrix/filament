@@ -8,7 +8,7 @@
 // (HarnessV4_Git_Plan GW-D72); what of its services the chat's project uses, where a connector says (the owner's word
 // of 10-26); the chat's skills, where its session has Filament's skill tool (HarnessV4_Skills_Plan S1-2). The bridges hand them over, each through the agent's own channel
 // (adapters/agents/context.js).
-import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME } from "../adapters/agents/context.js";
+import { ARTIFACT_TOOL_NAME, ENVELOPES_TOOL, GRAPH_TOOL, LAUNCH_TOOL, OWN_EDITS_TOOL, SERVED_ASK_TOOL, SKILLS_TOOL, THREAD_TOOL_NAME } from "../adapters/agents/context.js";
 import { pluginLine, skillLines } from "./agent/skills.js";
 import { sealedListText } from "./agent/envelopes.js";
 import { liftMemoryBlocks, memoryBlock } from "../services/memory/brain.js";
@@ -67,6 +67,22 @@ export const TRAILER_BLOCK = "commits";
 export const CODER_TRAILER_TEXT = `<filament-context kind="commits">\nWhen you commit, end the message with the trailer ${FILAMENT_TRAILER}, and add no co-author line of your own.\n</filament-context>`;
 /** What an agent is told when the switch is turned off. */
 const TRAILER_GONE = "Filament's co-author line is no longer asked: write commit messages in the repository's own style.";
+/** The standing block on keeping a replacement's blanks with the agent's own Edit and Write. */
+export const EDITS_BLOCK = "edits";
+/**
+ * Its words, for an agent whose own Edit and Write drop the blanks that end each line of what they write (catalogues.js
+ * `agentOwnEditTrims`: Claude Code's): a new_string that stopped on a blank before the file's next character lost it —
+ * `mockTimers(t.mock.timers, ` before the file's `{` wrote `mockTimers(t.mock.timers,{` —, or was refused as the same as
+ * its old_string.
+ */
+export const CODER_EDITS_TEXT = `<filament-context kind="${EDITS_BLOCK}">\nYour own Edit and Write drop the blanks that end each line of what they write — new_string's last too, where it stops mid-line — in any file but .md and .mdx. So end an edit's old_string and new_string on a character that is no blank: where the change ends on a blank, take the character after it into both.\n</filament-context>`;
+/** What an agent is told when it leaves its session: one opened again in native mode, its own Edit and Write off. */
+const EDITS_GONE = "What Filament said of your own Edit and Write's blanks no longer stands for this session.";
+/**
+ * The block, standing where the session keeps the agent's own Edit and Write (`OWN_EDITS_TOOL`): never in native mode,
+ * whose edits are Filament's, which write a replacement's blanks as sent. @returns {ContextBlock}
+ */
+export const editsBlock = () => ({ id: EDITS_BLOCK, text: CODER_EDITS_TEXT, gone: EDITS_GONE, tool: OWN_EDITS_TOOL });
 /** The prompt's block that tells an agent its chat moved to another place (HarnessV4_Git_Plan GW-D72). */
 export const MOVED_BLOCK = "moved";
 /** The prompt's block that says where the agent stands on its task graph (HarnessV4_TaskGraphPlus_Plan E41 P1). */
@@ -336,9 +352,12 @@ function goneOf(kind) {
  * a $<name> in the person's message is the agent's to load with it, the Library's off here too (the owner's of 11-07).
  * `trailer`: Filament's co-author line is on (Settings › Agent loop) — its block asks it of every commit, in place of
  * the agent's own line, and says its going once it is turned off.
+ * `edits`: the agent's own Edit and Write drop the blanks that end each line of what they write (catalogues.js
+ * `agentOwnEditTrims`) — its block, after the commits', says how to keep a replacement's, standing where the session
+ * keeps them, never in native mode (`editsBlock`).
  * `hooksSaid`: what the plugins' session-start hooks said at the chat's start (hooks.js `startSaidOf`), standing after
  * the skills that name the plugins.
- * @param {{ format: string, body: any, graph: boolean, trailer?: boolean, role?: string | null, roleGone?: string | null, lead?: boolean,
+ * @param {{ format: string, body: any, graph: boolean, trailer?: boolean, edits?: boolean, role?: string | null, roleGone?: string | null, lead?: boolean,
  *   launch?: import("./agent/tools.js").LaunchOffer | null, parallel?: boolean, moved?: string | null, servers?: readonly Record<string, any>[] | null,
  *   skills?: { skills: readonly import("./agent/skills.js").Skill[], plugins: readonly import("./agent/skills.js").PluginSet[] } | null,
  *   instructions?: import("./agent/instructions.js").InstructionsBlock | null, work?: "main" | "part" | "lead" | null, ask?: string | null, asks?: boolean, wakes?: string | null,
@@ -348,7 +367,7 @@ function goneOf(kind) {
  *   briefing?: string | null, goal?: string | null, hooksSaid?: string }} o
  * @returns {AgentContext}
  */
-export function agentContext({ format, body, graph, trailer = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, ownArtifacts = null, care = false, environment = null, date = null, briefing = null, goal = null, hooksSaid = "" }) {
+export function agentContext({ format, body, graph, trailer = false, edits = false, role = null, roleGone = null, lead = false, launch = null, parallel = false, moved = null, servers = null, skills = null, instructions = null, own = null, work = null, ask = null, asks = false, wakes = null, ownArtifacts = null, care = false, environment = null, date = null, briefing = null, goal = null, hooksSaid = "" }) {
   const lifted = liftMemoryBlocks(format, body);
   /** @type {[string, string][]} */
   const inForce = [];
@@ -373,6 +392,7 @@ export function agentContext({ format, body, graph, trailer = false, role = null
   if (launch) standing.push({ id: LAUNCH_BLOCK, text: launchWords({ ...launch, held: false }), held: launchWords({ ...launch, held: true }), gone: LAUNCH_GONE, tool: LAUNCH_TOOL });
   if (work === "main") standing.push(threadBlock());
   if (trailer) standing.push({ id: TRAILER_BLOCK, text: CODER_TRAILER_TEXT, gone: TRAILER_GONE });
+  if (edits) standing.push(editsBlock());
   const uses = usesBlock(servers);
   if (uses) standing.push(uses);
   if (environment) standing.push(environmentBlock(environment));

@@ -14,7 +14,8 @@ import { isList } from "../../core/lists.js";
  * @property {string} id  what it is, the same from turn to turn: `briefing`, `goal`, `tasks`, `skills`
  * @property {string} text  the block as the agent reads it
  * @property {string} [gone]  what the agent is told when it leaves the session
- * @property {string} [tool]  the Filament tool it is about: it stands only in a session given that tool
+ * @property {string} [tool]  the tool it is about — Filament's, or the agent's own Edit and Write (`OWN_EDITS_TOOL`) —:
+ *   it stands only in a session given that tool
  * @property {string} [held]  its text where the agent's own sub-agent tool is held back beside Filament's: a bridge
  *   says it where the agent's adapter holds it, which the agent declares as it starts, after the turn built its blocks
  * @property {string[]} [sameAs]  a prompt block's: texts that say what it says, so a history that goes with the same
@@ -93,6 +94,12 @@ export const SERVED_ASK_TOOL = "ask";
 export const ARTIFACT_TOOL_NAME = "artifact";
 /** Filament's thread tool (app/agent/thread-tool.js): when a thread and when a sub-agent stands where the session was given it and the agent tool. */
 export const THREAD_TOOL_NAME = "thread";
+/**
+ * The agent's own Edit and Write (app/agent-context.js `editsBlock`): a block about them stands where its session keeps
+ * them — every session but one opened in native mode, whose built-ins are off for Filament's (acp/toolset.js
+ * `toolsetMode`).
+ */
+export const OWN_EDITS_TOOL = "own-edits";
 
 /**
  * The words ahead of the standing context: whose it is, how to read its blocks, and that the person's messages are the
@@ -187,12 +194,13 @@ export function readAgain(conv, moment) {
 /**
  * Whether a session was given the Filament tool a block is about: the task graph's, a plain chat's agent tool, the
  * envelope tool — a plain chat's or a team's lead's (`team`) —, the skill tool, Filament's ask served in place of the
- * agent's own, the artifact tool, or the thread tool beside the agent tool (the words on when each, which name both).
- * @param {{ graph: boolean, launch: boolean, team?: boolean, skills?: boolean, ask?: boolean, artifact?: boolean, thread?: boolean }} has
+ * agent's own, the artifact tool, or the thread tool beside the agent tool (the words on when each, which name both);
+ * and whether it keeps the agent's own Edit and Write, as every session does but one opened in native mode (`native`).
+ * @param {{ graph: boolean, launch: boolean, team?: boolean, skills?: boolean, ask?: boolean, artifact?: boolean, thread?: boolean, native?: boolean }} has
  * @returns {(tool: string) => boolean}
  */
 export const givenTools = (has) => (tool) =>
-  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch || has.team === true : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : tool === THREAD_TOOL_NAME ? has.thread === true && has.launch : false;
+  tool === GRAPH_TOOL ? has.graph : tool === LAUNCH_TOOL ? has.launch : tool === ENVELOPES_TOOL ? has.launch || has.team === true : tool === SKILLS_TOOL ? has.skills === true : tool === SERVED_ASK_TOOL ? has.ask === true : tool === ARTIFACT_TOOL_NAME ? has.artifact === true : tool === THREAD_TOOL_NAME ? has.thread === true && has.launch : tool === OWN_EDITS_TOOL ? has.native !== true : false;
 
 /**
  * The standing blocks a session takes: one about a Filament tool stands only where the session was given the tool, in

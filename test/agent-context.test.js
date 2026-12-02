@@ -11,12 +11,13 @@ import { FAKE_ACP_AGENT } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { liftMemoryBlocks } from "../src/services/memory/brain.js";
-import { agentContext, CODER_GRAPH_TEXT, wakesNamed } from "../src/app/agent-context.js";
+import { agentContext, CODER_GRAPH_TEXT, EDITS_BLOCK, wakesNamed } from "../src/app/agent-context.js";
 import { PROMPT } from "../src/app/agent/prompt.js";
-import { agentOwnAsk, agentOwnContext, agentOwnWakes } from "../src/core/catalogues.js";
+import { agentOwnAsk, agentOwnContext, agentOwnEditTrims, agentOwnWakes } from "../src/core/catalogues.js";
 import { coderEnvironmentText, environmentText } from "../src/app/agent/environment.js";
 import {
   CONTEXT_HEAD,
+  OWN_EDITS_TOOL,
   UPDATE_HEAD,
   agentCompacted,
   ahead,
@@ -25,6 +26,7 @@ import {
   contextUpdate,
   givenNote,
   givenRecord,
+  givenTools,
   isAgentCommand,
   notHeldIn,
   openedWith,
@@ -179,6 +181,27 @@ describe("memory's blocks, lifted out of an agent's request (AC4-2)", () => {
     assert.ok(lead.standing[1].text.includes(PROMPT.leadCare), "a lead answers for its workers");
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.map((b) => b.id), ["work", "threads"], "none where its own program gives them");
     assert.deepEqual(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, care: true }).standing, [], "none where the turn is no harness chat's");
+  });
+
+  // (fails before: yes — found live 12-02: Claude Code's own Edit and Write drop the blanks that end each line they
+  // write, a new_string's last too, so a builder's edits ending on a blank lost it, and nothing told it so)
+  test("how to keep a replacement's blanks stands where the agent's own Edit and Write drop them, after the commits' block, and never in a native session", () => {
+    assert.equal(agentOwnEditTrims({ type: "acp", acp: { command: "claude-agent-acp" } }), true, "Claude Code's, as read live");
+    for (const u of [{ type: "codex", acp: { command: "codex" } }, { type: "acp", acp: { command: "agy" } }, { type: "acp", acp: { command: "agent" } }, { type: "cursor-sdk" }, { type: "acp", acp: { command: "some-agent" } }])
+      assert.equal(agentOwnEditTrims(u), false, JSON.stringify(u));
+    const body = { system: "Be brief.", messages: [{ role: "user", content: "hi" }] };
+    const main = agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main", trailer: true, edits: true });
+    assert.deepEqual(main.standing.map((b) => b.id), ["work", "threads", "commits", EDITS_BLOCK]);
+    const edits = /** @type {any} */ (main.standing.at(-1));
+    assert.equal(
+      edits.text,
+      `<filament-context kind="edits">\nYour own Edit and Write drop the blanks that end each line of what they write — new_string's last too, where it stops mid-line — in any file but .md and .mdx. So end an edit's old_string and new_string on a character that is no blank: where the change ends on a blank, take the character after it into both.\n</filament-context>`,
+    );
+    assert.equal(edits.tool, OWN_EDITS_TOOL);
+    const has = { graph: false, launch: true, thread: true };
+    assert.deepEqual(standingFor(main, givenTools(has)).map((b) => b.id), ["work", "threads", "commits", "edits"], "a session that keeps its own: every bridge's but a native one");
+    assert.deepEqual(standingFor(main, givenTools({ ...has, native: true })).map((b) => b.id), ["work", "threads", "commits"], "a native session's edits are Filament's");
+    assert.equal(agentContext({ format: "anthropic", body: structuredClone(body), graph: false, work: "main" }).standing.some((b) => b.id === EDITS_BLOCK), false, "none for an agent whose own keep them");
   });
 
 

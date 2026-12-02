@@ -704,7 +704,10 @@
 // as a worker may work in a copy of it. And (the owner's of 12-02: stale memories in a week-old chat's briefing) memory's
 // briefing is built anew at each compaction, its "Where things stand" head saying the day git was read; a quote from a
 // past session is the sentence of that turn that says what was searched for, or none; and an open thread that names the
-// project's own folder rides no tool call's result.
+// project's own folder rides no tool call's result. And (found live 12-02: Claude Code's own Edit and Write drop the
+// blanks that end each line they write, a replacement's last line too) a Claude Code session that keeps them, outside
+// native mode, reads how to keep a replacement's blanks in a block of its own (agent-context.js `editsBlock`); the
+// loop's own prompt is unchanged, its edit writing blanks as sent.
 
 import { poolLine } from "../../core/pool.js";
 import { listed } from "../../core/text.js";

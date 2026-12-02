@@ -6306,6 +6306,10 @@ is captured once a chat and kept with it, so it reads the same at every turn and
 git or the clock for what holds now. A Read-only chat's Codex hears so as its thread opens, and again after it compacts.
 The folders you add for reading (Settings › Permissions, **Folders it may also read**) reach Claude Code and Antigravity
 as their sessions' own added folders; Codex and Cursor's CLI, which take none, are told them in words.
+Claude Code's own Edit and Write drop the spaces and tabs that end each line they write, in any file but .md and
+.mdx, the last line of a replacement too: so outside native mode, where they are its edits, it is told to end an
+edit's old and new text on a character that is no blank. In native mode its edits are Filament's, which write them as
+sent.
 
 When the agent asks you something (Claude Code's AskUserQuestion, Cursor's questions or a plan it proposes, Codex
 asking for input, Grok Build's questions, an MCP server's form, or a link to open), the question stands over the composer and the agent waits

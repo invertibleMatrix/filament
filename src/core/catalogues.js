@@ -131,6 +131,9 @@
  * @property {OwnContext} [ownContext]  what its own program's prompt tells its model of the session, as the parity probe
  *   saw it (scripts/parity-probe.mjs `context`, kept in test/fixtures/agent-traits): Filament's standing context gives
  *   it the rest (`agentOwnContext`). An agent with none here is given it all
+ * @property {true} [ownEditTrims]  its own Edit and Write drop the blanks that end each line of what they write — the
+ *   last too, where a replacement stops mid-line — in any file but .md and .mdx: where its session keeps them, outside
+ *   native mode, its standing context says how to keep a replacement's (`agentOwnEditTrims`)
  */
 /**
  * @typedef {object} OwnContext
@@ -416,6 +419,10 @@ export const KNOWN_AGENTS = [
     ownAsk: "AskUserQuestion",
     // Probed on 0.93.0: care with actions, the environment whole, and the day once it changed.
     ownContext: { care: true, environment: true, dateChange: true },
+    // Read live on 0.93.0 (Claude Code 2.1.300, 12-02): its Edit's new_string and Write's content lose each line's ending
+    // blanks outside .md and .mdx, old_string none — a new_string that stopped on a blank before the file's `{` wrote
+    // `,{`, or was refused as the same as its old_string.
+    ownEditTrims: true,
     status: { cmd: "claude", args: ["auth", "status"], parse: "claude" },
     account: "Your Claude Pro/Max subscription (Claude Code login) or an ANTHROPIC_API_KEY",
     guide: {
@@ -887,6 +894,14 @@ export function agentOwnWakes(u) {
 export function agentOwnContext(u) {
   const own = u?.type === "cursor-sdk" ? null : currentAgent(u)?.ownContext;
   return { care: own?.care === true, environment: own?.environment === true, dateChange: own?.dateChange === true };
+}
+/**
+ * Whether an upstream's agent's own Edit and Write drop the blanks that end each line of what they write
+ * (`ownEditTrims`): false where the catalogue says nothing of it.
+ * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
+ */
+export function agentOwnEditTrims(u) {
+  return currentAgent(u)?.ownEditTrims === true;
 }
 /**
  * The environment an upstream's agent starts with: its own variables, and its account's folder as the variable its CLI

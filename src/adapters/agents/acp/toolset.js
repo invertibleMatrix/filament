@@ -699,6 +699,13 @@ export function toolsetMode({ acp, upstream, bridge, mcpHttpOk, mcpBase = true, 
 }
 
 /**
+ * Whether a session was opened in native mode, its built-in tools off, as the record of its open says (the bridge's
+ * `conv.opened`, kept across a restart): the mode a session goes on in until it is opened again.
+ * @param {any} opened
+ */
+export const openedNative = (opened) => opened?.sessionMeta?._meta?.disableBuiltInTools === true;
+
+/**
  * Decide what this turn offers the agent. Pure apart from the token: the caller applies `bridgeEffective` to the
  * turn and `pending` to its MCP-token map. `profile`: the agent's, with what drives saw of it (`readProfile`).
  * `line`: the chat's compaction line in tokens, where its turn names one (HarnessV4_Tasks A3) — a side agent's own
