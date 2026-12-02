@@ -195,7 +195,7 @@ export const walkOf = (answer) => walks.get(answer) ?? null;
  * The walk's version, in what an answer kept past the process rests on: moved with any change to how the walk reads
  * git or shapes what it answers (a test pins it to this file's source and to the cuts the routes keep).
  */
-export const WALK_VERSION = 4;
+export const WALK_VERSION = 5;
 
 /**
  * The names of the files that differ between two commits — no counts: what a mark needs.
@@ -340,11 +340,11 @@ export async function diffPatch(repo, base, head, paths, { maxLines = MAX_PATCH_
 
 /**
  * @typedef {import("../../core/types.js").RoundChange} RoundChange
- * @typedef {FileChange & { place: string, agent: string, from: string | null, also?: true, via?: "command" }} OwnFile
+ * @typedef {FileChange & { place: string, agent: string, from: string | null, to: string, also?: true, via?: "command" }} OwnFile
  *   an agent's own file in a place; `from`: the snapshot its change is read from, taken before the first round that
- *   named it (null: the empty tree); `also`: someone else changed it too, between the first round that named it and
- *   the last; `via`: its commands changed it and its calls never named it — in a place only its chat works in
- *   (HarnessV4_Git_Plan GW-D57)
+ *   named it (null: the empty tree), and `to` the one it is read to, after the last; `also`: someone else changed it
+ *   too, between the first round that named it and the last; `via`: its commands changed it and its calls never named
+ *   it — in a place only its chat works in (HarnessV4_Git_Plan GW-D57)
  * @typedef {FileChange & { place: string, agent: string, round: number | null, turn?: number }} DuringFile  a file that
  *   changed while one of an agent's commands ran: its own command's, or anyone's — Filament cannot tell
  * @typedef {object} OwnChanges
@@ -581,7 +581,7 @@ async function placeChanges(place, rows, { patch, path, maxPatchLines, alone, wh
       let also = false;
       for (let s = a; s <= b && !also; s++) also = others(s) || (s > a && !!gaps[s]?.has(f.path));
       const byCommand = !!via.get(agent)?.has(f.path);
-      files.push({ ...f, place, agent, from: steps[a].before, ...(also ? { also: /** @type {const} */ (true) } : {}), ...(byCommand ? { via: /** @type {const} */ ("command") } : {}) });
+      files.push({ ...f, place, agent, from: steps[a].before, to: steps[b].after, ...(also ? { also: /** @type {const} */ (true) } : {}), ...(byCommand ? { via: /** @type {const} */ ("command") } : {}) });
     }
   });
   unclaimed.forEach(({ st, r }, i) => {

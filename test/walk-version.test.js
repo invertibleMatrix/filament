@@ -19,6 +19,8 @@ const PINS = {
   3: "847836ca5b0b4a61f3b1441f3473dd37e20fe6e7f6effb8b7e747dc4f3953fae",
   // A folder that does not answer (an offline share) said as its own error, apart from one that is gone (x31).
   4: "25ab400c84ad7d11644baa8694c8704f89b748e451dc9755c1db0aab776b14b3",
+  // An own file names the snapshot its change is read to (`to`), where a patch reads a key's first lines (t-changes-secrets).
+  5: "94ba7b1134a3c5e32dbb12361982f0d70ecd492e9bf04ac34e48d0a28a10b6d4",
 };
 
 test("WALK_VERSION moves with the walk's source", () => {

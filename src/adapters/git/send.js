@@ -10,9 +10,10 @@
 // address is read; neither side runs a hook of the project's: a bundle carries none.
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
-import { lstat, mkdtemp, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, parse, posix, relative, resolve, sep } from "node:path";
+import { fewAtOnce } from "../../core/at-once.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf, privateKeyIn, secretFileOf } from "../../core/secret-files.js";
 import { firstLine, git, gitWithoutHooks, refNameOf, repoOf, snapshotTree } from "./snapshot.js";
 import { SKIP_LFS, gitBytes } from "./worktree.js";
@@ -36,6 +37,10 @@ export const TAKE_MS = 60 * 60_000;
 const HAVES_MAX = 20;
 /** The most a bundle's header may take before its pack: the commit it names, the one it builds on, git's own lines. */
 const HEADER_MAX = 64 * 1024;
+/** Why a file whose first lines hold a private key stays here (`keyedOf`). */
+export const KEYED = "a private key, by its first lines";
+/** Why a secret's file changed here goes as the repository's HEAD holds it: its change stays here. */
+export const SECRET_CHANGED = "a secret's file changed here: the committed one goes";
 
 /**
  * Why a file of a snapshot stays here, in words; "" where it goes: a name not in UTF-8 (`path` null), a submodule (none
@@ -52,7 +57,7 @@ export function leftOutWhy(e) {
     const at = posix.normalize(posix.join(posix.dirname(e.path), t.replace(/\\/g, "/")));
     if (!t || /^([\\/]|[A-Za-z]:)/.test(t) || at === ".." || at.startsWith("../")) return "a link out of the project's tree";
   }
-  const secret = e.tracked ? "" : secretFileOf(e.path) || (e.key ? "a private key, by its first lines" : "");
+  const secret = e.tracked ? "" : secretFileOf(e.path) || (e.key ? KEYED : "");
   if (secret) return secret;
   return (e.size ?? 0) > FILE_MAX_BYTES ? `larger than ${FILE_MAX_BYTES / 1024 ** 2} MB` : "";
 }
@@ -164,6 +169,74 @@ const keyedOf = async (pre, cwd, shas, sizes, signal = null) => {
   return keyed;
 };
 
+/**
+ * Which of a commit's files hold a private key in their first lines, read as a copy's are (`keyedOf`): `paths` as git
+ * names them from the top of `repo`, at `rev`. One past `KEY_FILE_MAX_BYTES`, or no file there (deleted), is not read.
+ * @param {string} repo @param {string} rev @param {readonly string[]} paths
+ * @returns {Promise<Map<string, string>>} each that holds one, with why (`KEYED`)
+ */
+export async function heldAt(repo, rev, paths) {
+  /** @type {Map<string, string>} */
+  const held = new Map();
+  const asked = paths.filter((p) => !p.includes("\n"));
+  if (!asked.length) return held;
+  const bc = await gitBytes(["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"], { cwd: repo, input: Buffer.from(`${asked.map((p) => `${rev}:${p}`).join("\n")}\n`) });
+  const rows = bc.out.toString("utf8").split("\n");
+  /** @type {Map<string, number>} */
+  const sizes = new Map();
+  /** @type {Map<string, string>} */
+  const blobs = new Map();
+  asked.forEach((p, i) => {
+    const [sha, type, size] = String(rows[i] ?? "").split(" ");
+    if (type === "blob" && Number(size) <= KEY_FILE_MAX_BYTES) (sizes.set(sha, Number(size)), blobs.set(p, sha));
+  });
+  const keyed = await keyedOf([], repo, [...blobs.values()], sizes);
+  for (const [p, sha] of blobs) if (keyed.has(sha)) held.set(p, KEYED);
+  return held;
+}
+
+/**
+ * The same for files on disk, `paths` from `top`: the first `KEY_HEAD_CHARS` of each of `KEY_FILE_MAX_BYTES` at most.
+ * A link is read where it leads, and held back where that is a secret's file by its name or its folder
+ * (core/secret-files.js `secretFileOf`), whatever the link's own name. One gone, or no file, is not read.
+ * @param {string} top @param {readonly string[]} paths
+ * @returns {Promise<Map<string, string>>} each held back, with why
+ */
+export async function heldOnDisk(top, paths) {
+  const whys = await fewAtOnce([...paths], async (p) => {
+    const at = join(top, p);
+    try {
+      if ((await lstat(at)).isSymbolicLink()) {
+        const why = secretFileOf(await realpath(at));
+        if (why) return why;
+      }
+      const fh = await open(at, "r");
+      try {
+        const st = await fh.stat();
+        if (!st.isFile() || st.size > KEY_FILE_MAX_BYTES) return "";
+        const head = Buffer.alloc(Math.min(st.size, KEY_HEAD_CHARS));
+        const { bytesRead } = await fh.read(head, 0, head.length, 0);
+        return privateKeyIn(head.subarray(0, bytesRead).toString("utf8")) ? KEYED : "";
+      } finally {
+        await fh.close();
+      }
+    } catch {
+      return "";
+    }
+  });
+  /** @type {Map<string, string>} */
+  const held = new Map();
+  paths.forEach((p, i) => whys[i] && held.set(p, whys[i]));
+  return held;
+}
+
+/**
+ * Whether a file a copy left out (`bundleSnapshot`'s `left`) stays here for a secret it holds — by its name or its
+ * folder, by a private key in its first lines, or as a secret's change, the committed one gone in its place —, not for
+ * its kind or its size. @param {{ path: string, why: string }} l
+ */
+export const secretLeft = (l) => !!secretFileOf(l.path) || l.why === KEYED || l.why === SECRET_CHANGED;
+
 /** Why what lies through a junction stays here, said once, by the junction. */
 const JUNCTION = "a junction: what it leads to is not sent";
 
@@ -242,7 +315,7 @@ async function leaveOut({ pre, cwd, env, at, keepSent = false, signal = null }) 
       const of = { mode: e.mode, path: e.path, size: sizes.get(e.sha), target: targets.get(e.sha), key: keyed.has(e.sha) };
       const why = leftOutWhy({ ...of, tracked: h?.sha === e.sha });
       const back = why && h && (keepSent || !leftOutWhy({ ...of, tracked: true })) ? h : null;
-      return { e, why: back ? (keepSent ? `${why}: it goes back as it was sent` : "a secret's file changed here: the committed one goes") : why, back };
+      return { e, why: back ? (keepSent ? `${why}: it goes back as it was sent` : SECRET_CHANGED) : why, back };
     })
     .filter((l) => l.why);
   const left = [...junctions.map((path) => ({ path, why: JUNCTION })), ...leaving.filter((l) => l.why !== JUNCTION).map(({ e, why }) => ({ path: e.path ?? e.raw.toString("utf8"), why }))];

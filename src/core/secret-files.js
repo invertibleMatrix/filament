@@ -83,3 +83,14 @@ export function secretFileOf(path) {
   if (SHAPE_ONLY.test(name)) return "";
   return SECRET_NAMES.test(name) || SECRET_KINDS.test(name) ? "a secret's file by its name" : "";
 }
+
+/**
+ * The line a patch Filament hands an agent names what it holds back in (app/sessions/changes-view.js `heldBack`), as a
+ * copy sent to another machine names what stays here: each file by its name and why, none of its lines.
+ * @param {readonly { name: string, why: string }[]} held
+ */
+export const heldLine = (held) =>
+  `(Filament: ${held.length === 1 ? "1 file held back for a secret it holds, none of its" : `${held.length} files held back for the secrets they hold, none of their`} lines shown here: ${held
+    .slice(0, 20)
+    .map((h) => `${h.name} (${h.why})`)
+    .join("; ")}${held.length > 20 ? `; and ${held.length - 20} more` : ""}.)`;

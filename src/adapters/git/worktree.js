@@ -3080,12 +3080,19 @@ export async function markApplied(repo, id, head) {
 }
 
 /**
- * The work as a unified diff, for a surface (cut past DIFF_BYTES, said at the end).
- * @param {string} repo @param {string} base @param {string} head
+ * What of a change is held back from the agent it is shown to, and why, asked once its files are known (app/sessions/
+ * changes-view.js `heldBack`): left out of its diff, none of its lines read.
+ * @typedef {(repo: string, head: string, files: { path: string }[]) => Promise<{ path: string, why: string }[]>} HeldOf
  */
-export async function diffTaskWork(repo, base, head) {
+
+/**
+ * The work as a unified diff, for a surface (cut past DIFF_BYTES, said at the end). `leave`: files left out of it, by
+ * their paths.
+ * @param {string} repo @param {string} base @param {string} head @param {{ leave?: readonly string[] }} [o]
+ */
+export async function diffTaskWork(repo, base, head, { leave = [] } = {}) {
   if (!base || !head || base === head) return "";
-  const d = await gitBytes(["diff", "--no-renames", "--no-color", "--no-ext-diff", base, head], { cwd: repo });
+  const d = await gitBytes(["diff", "--no-renames", "--no-color", "--no-ext-diff", base, head, ...(leave.length ? ["--", ".", ...leave.map((p) => `:(exclude,literal)${p}`)] : [])], { cwd: repo });
   if (d.code !== 0) return `[Filament: git could not show the diff (${firstLine(d.err) || `exit ${d.code}`})]`;
   return d.out.length > DIFF_BYTES ? `${d.out.subarray(0, DIFF_BYTES).toString("utf8")}\n…[Filament: the diff is cut here; the work itself is whole]` : d.out.toString("utf8");
 }
@@ -3094,15 +3101,18 @@ export async function diffTaskWork(repo, base, head) {
  * A running sub-agent's change so far (HarnessV3-TaskGraph-v2 §12, TG2-D17): its tree as it stands now, measured
  * against the worktree's base — the files, and the diff cut as a surface's is. It only reads: the commit it measures is
  * kept under no ref, so the sub-agent's refs and the capture at its exchange's end are untouched. A file written while
- * git reads it may fail the read: answered in words, and asked again.
- * @param {TaskWorktree} wt @param {{ id: string, previous?: string | null }} o  `previous`: its last capture, if any
- * @returns {Promise<{ ok: true, files: ChangedFile[], diff: string } | { ok: false, error: string }>}
+ * git reads it may fail the read: answered in words, and asked again. `held`: what of it is held back from its
+ * reader (`HeldOf`), given back with it.
+ * @param {TaskWorktree} wt @param {{ id: string, previous?: string | null, held?: HeldOf | null }} o  `previous`: its last capture, if any
+ * @returns {Promise<{ ok: true, files: ChangedFile[], diff: string, held: { path: string, why: string }[] } | { ok: false, error: string }>}
  */
-export async function taskWorkSoFar(wt, { id, previous = null }) {
+export async function taskWorkSoFar(wt, { id, previous = null, held = null }) {
   const snap = await snapshotTree(wt.dest, { name: `subagent-${id}-so-far`, previous: previous || wt.base, message: `Filament: sub-agent ${id}'s work so far`, keep: false });
   if (!snap.ok) return { ok: false, error: snap.error || "its work could not be read" };
   const head = snap.commit || previous || wt.base;
-  return { ok: true, files: await changedFiles(wt.repo, wt.base, head), diff: await diffTaskWork(wt.repo, wt.base, head) };
+  const files = await changedFiles(wt.repo, wt.base, head);
+  const back = held ? await held(wt.repo, head, files) : [];
+  return { ok: true, files, diff: await diffTaskWork(wt.repo, wt.base, head, { leave: back.map((b) => b.path) }), held: back };
 }
 
 /**

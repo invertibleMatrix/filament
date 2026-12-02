@@ -18,6 +18,7 @@ import { createRunReader, trailOfLog } from "../../core/run-work.js";
 import { newSignState, signStep } from "../../core/signs.js";
 import { estimateTokens } from "../../core/tokens.js";
 import { durationWords } from "../../core/text.js";
+import { heldLine } from "../../core/secret-files.js";
 
 /**
  * Whom a look shows, in its reader's own word (TG2-D31): a team's lead reads of its workers, the session's agent of the
@@ -416,14 +417,16 @@ export function createLooks({ now, later, seconds, lean, workers, eventsOf, wake
 /**
  * A worker's change, in the words its lead reads (`show_changes`, TG2-D17): so far while it runs, or — `reported` —
  * the change that waits to be applied. `replaced`: Filament keeps the newest one alone in the reader's conversation,
- * which the head says — never to a coding agent in the lead's seat, whose conversation is its own.
- * @param {{ id: string, role: string }} w @param {{ files: { path: string, added: number, removed: number }[], diff: string }} c
+ * which the head says — never to a coding agent in the lead's seat, whose conversation is its own. `held`: its files
+ * left out of the diff for a secret they hold, named with why (core/secret-files.js `heldLine`).
+ * @param {{ id: string, role: string }} w @param {{ files: { path: string, added: number, removed: number }[], diff: string, held?: { path: string, why: string }[] }} c
  * @param {{ reported?: boolean, replaced?: boolean }} [o]
  */
 export function patchWords(w, c, { reported = false, replaced = true } = {}) {
   const head = `${PATCH_OPEN}${w.id}, against where it started: ${count(c.files.length, "file")}${reported ? ", as it stood when it reported" : ""}.${stays(replaced)}]`;
   if (!c.files.length) return `${head}\n\n${w.role} ${w.id} ${reported ? "changed nothing in its worktree." : "has changed nothing in its worktree yet."}`;
-  return `${head}\n\n${c.files.map((f) => `- ${f.path} (+${f.added} −${f.removed})`).join("\n")}\n\n${c.diff}`;
+  const held = c.held?.length ? `\n${heldLine(c.held.map((h) => ({ name: h.path, why: h.why })))}` : "";
+  return `${head}\n\n${c.files.map((f) => `- ${f.path} (+${f.added} −${f.removed})`).join("\n")}\n\n${c.diff}${held}`;
 }
 
 /**

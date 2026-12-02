@@ -11,8 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until } from "./helpers/wait.js";
-import { CHANGE_SOURCES, changeSource, changesView } from "../src/app/sessions/changes-view.js";
+import { CHANGE_SOURCES, changeSource, changesView, heldAtHead, snapshotChangesView } from "../src/app/sessions/changes-view.js";
 import { isRev } from "../src/adapters/git/changes.js";
+import { bundleSnapshot } from "../src/adapters/git/send.js";
+import { openTaskWorktree, releaseTaskWorktree, taskWorkSoFar } from "../src/adapters/git/worktree.js";
+import { patchWords } from "../src/app/agent/looks.js";
 import { snapshotTree } from "../src/adapters/git/snapshot.js";
 import { parseSubagentCommand } from "../src/app/commands/parse.js";
 import { createSubagentRegistry } from "../src/app/agent/subagents.js";
@@ -181,6 +184,103 @@ describe("a change as a patch, read from git", () => {
     // git's own setting that untracked files are not listed stands.
     git(dir, "config", "status.showUntrackedFiles", "no");
     assert.equal((await view(dir, "uncommitted")).note, "nothing is uncommitted in the session's folder");
+  });
+});
+
+// (fails before: yes — t-changes-secrets: every source read a file git does not track whole into its patch, so a
+// project's `.env`, or a private key under a name that says nothing, went into an agent's first message, its lines
+// whole; and a secret's file the repository tracks showed its change)
+describe("what holds a secret is in no patch", () => {
+  const view = (/** @type {string} */ folder, /** @type {string} */ source) => changesView({ source, folder, turn: 0, rounds: null });
+  const KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEKEYBODY\n-----END OPENSSH PRIVATE KEY-----\n";
+  const NAMED = "a secret's file by its name";
+  const KEYED = "a private key, by its first lines";
+  /**
+   * A repository whose `.npmrc` and `.env.example` are committed, then changed beside `a.txt`; and, untracked, `.env`
+   * and a private key under a name that says nothing.
+   */
+  const secrets = () => {
+    const dir = repo("filament-chg-secret-");
+    writeFileSync(join(dir, ".npmrc"), "//registry.example.invalid/:_authToken=COMMITTED\n");
+    writeFileSync(join(dir, ".env.example"), "TOKEN=\n");
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "settings");
+    writeFileSync(join(dir, "a.txt"), "one\ntwo\n");
+    writeFileSync(join(dir, ".npmrc"), "//registry.example.invalid/:_authToken=CHANGED\n");
+    writeFileSync(join(dir, ".env.example"), "TOKEN=\nMORE=\n");
+    writeFileSync(join(dir, ".env"), "TOKEN=from-env\n");
+    mkdirSync(join(dir, "notes"));
+    writeFileSync(join(dir, "notes", "deploy.txt"), KEY);
+    return dir;
+  };
+  /**
+   * A patch of `secrets()`: none of the secrets' lines, no diff of their files; `a.txt`'s and the shape `.env.example`
+   * shows; and the files held back counted and named, each with why.
+   * @param {{ text: string, files: number, shown: number }} v @param {string[]} held  each as `path (why)`
+   */
+  const holds = (v, held) => {
+    for (const secret of ["from-env", "KEYBODY", "PRIVATE KEY", "COMMITTED", "CHANGED"]) assert.ok(!v.text.includes(secret), `${secret} — in:\n${v.text}`);
+    for (const p of [".env", ".npmrc", "notes/deploy.txt"]) assert.ok(!v.text.includes(`diff --git a/${p} b/${p}\n`), `${p} — in:\n${v.text}`);
+    for (const part of ["+two", "+++ b/.env.example", "+MORE="]) assert.ok(v.text.includes(part), `${part} — in:\n${v.text}`);
+    const line = /^\(Filament: (\d+) files held back for the secrets they hold, none of their lines shown here: (.*)\.\)$/m.exec(v.text);
+    assert.ok(line, v.text);
+    assert.deepEqual([Number(line[1]), line[2].split("; ").sort()], [held.length, [...held].sort()]);
+    assert.deepEqual([v.files, v.shown], [2 + held.length, 2], "the files held back counted, none shown");
+  };
+  // A secret's file the repository tracks is held back too: its diff is its change, which a copy sent to another
+  // machine never carries either — the copy takes it as HEAD holds it, its change left here (send.js `leaveOut`).
+  const HELD = [`.npmrc (${NAMED})`, `.env (${NAMED})`, `notes/deploy.txt (${KEYED})`];
+
+  test("uncommitted, and since a point: a secret's file by its name, tracked or not, and a key by its first lines", async () => {
+    const dir = secrets();
+    holds(await view(dir, "uncommitted"), HELD);
+    holds(await view(dir, "since:v1"), HELD);
+  });
+
+  test("a turn's, finished or running: the same, its files' first lines as its snapshot holds them", async () => {
+    const dir = secrets();
+    const head = git(dir, "rev-parse", "HEAD");
+    const s = await snapshotTree(dir, { name: "c1/3-1" });
+    /** @type {import("../src/services/memory/archive.js").RoundChange[]} */
+    const rounds = [{ place: git(dir, "rev-parse", "--show-toplevel"), round: 1, agent: "", before: head, after: String(s.commit), base: "round", own: ["a.txt", ".npmrc", ".env.example", ".env", "notes/deploy.txt"], command: false }];
+    for (const source of ["turn", "running"]) holds(await changesView({ source, folder: dir, turn: 3, rounds }), HELD);
+  });
+
+  // (fails before: yes — the patch a copy's launch hands its sub-agent named nothing its copy held back for a secret)
+  test("a copy sent to another machine: its patch names what the copy held back for a secret, in the copy's words", async () => {
+    const dir = secrets();
+    const b = await bundleSnapshot(dir, { machine: "m", project: "p" });
+    assert.ok(b.ok, b.ok ? "" : b.error);
+    if (b.dir) made.push(b.dir);
+    assert.deepEqual(b.left, [
+      { path: ".env", why: NAMED },
+      { path: ".npmrc", why: "a secret's file changed here: the committed one goes" },
+      { path: "notes/deploy.txt", why: KEYED },
+    ]);
+    holds(await snapshotChangesView({ repo: b.repo, head: b.head, commit: b.commit, left: b.left }), b.left.map((l) => `${l.path} (${l.why})`));
+  });
+
+  // (fails before: yes — show_changes handed the lead a worker's whole diff, a secret's file it made among it)
+  test("a worker's change its lead reads: what holds a secret is left out of its diff, named with why", async () => {
+    const id = "sa_5ec2e701";
+    const o = await openTaskWorktree(repo("filament-chg-worker-"), { id });
+    assert.ok(o.ok, !o.ok ? o.error : "");
+    const { wt } = o;
+    try {
+      writeFileSync(join(wt.dest, "a.txt"), "one\ntwo\n");
+      writeFileSync(join(wt.dest, ".env"), "TOKEN=from-env\n");
+      mkdirSync(join(wt.dest, "notes"));
+      writeFileSync(join(wt.dest, "notes", "deploy.txt"), KEY);
+      const so = await taskWorkSoFar(wt, { id, held: heldAtHead });
+      assert.ok(so.ok, !so.ok ? so.error : "");
+      assert.deepEqual(so.held, [{ path: ".env", why: NAMED }, { path: "notes/deploy.txt", why: KEYED }]);
+      const text = patchWords({ id, role: "builder" }, so);
+      for (const secret of ["from-env", "KEYBODY", "PRIVATE KEY"]) assert.ok(!text.includes(secret), `${secret} — in:\n${text}`);
+      assert.ok(text.includes("+++ b/a.txt") && text.includes("+two"), text);
+      assert.ok(text.endsWith(`\n(Filament: 2 files held back for the secrets they hold, none of their lines shown here: .env (${NAMED}); notes/deploy.txt (${KEYED}).)`), text);
+    } finally {
+      await releaseTaskWorktree(wt, "free");
+    }
   });
 });
 

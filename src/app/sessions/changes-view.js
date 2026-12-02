@@ -6,10 +6,13 @@
 // read from git — the last two are what the Changes pane shows as Turn and as Branch's uncommitted files
 // (ui/harness/panes/changes.js). The fourth is a range,
 // `since:<ref>`: everything from a commit, tag or branch to the folder as it stands. Read only: nothing is staged,
-// written or fetched.
+// written or fetched. What holds a secret is in no patch, of any source: named, none of its lines read (`handedPatch`).
 import { MAX_PATCH_LINES, changesSince, diffFiles, isRev, ownChangesOf, withPatches } from "../../adapters/git/changes.js";
 import { diffsOf, statusOf } from "../../adapters/git/inspect.js";
+import { heldAt, heldOnDisk, secretLeft } from "../../adapters/git/send.js";
 import { placeOf } from "../../adapters/git/snapshot.js";
+import { fewAtOnce } from "../../core/at-once.js";
+import { heldLine, secretFileOf } from "../../core/secret-files.js";
 
 /** The sources a view's `changes` takes by name. A range is the fourth: `since:<ref>` (`changeSource`). */
 export const CHANGE_SOURCES = Object.freeze(/** @type {const} */ (["running", "turn", "uncommitted"]));
@@ -25,7 +28,7 @@ const FILES_READ = 200;
  * @property {"running" | "turn" | "uncommitted" | "since"} source
  * @property {string} [ref]  a range's point, as it was named
  * @property {string} text  the patch, file after file; "" where there is none
- * @property {number} files  the files that changed
+ * @property {number} files  the files that changed, those held back among them
  * @property {number} shown  the files whose patch is in `text`
  * @property {number | null} turn  the turn whose changes they are (`running`, `turn`), else null
  * @property {string | null} note  why there is no patch, in words; null where there is one
@@ -72,6 +75,85 @@ function fitted(files) {
   return { text: parts.join("\n"), shown: files.length - named.length };
 }
 
+/** Why a change's file is held back by its name or its folder, or the one it was renamed from; "" where it is not. @param {{ path: string, oldPath?: string | null }} f */
+const heldByName = (f) => secretFileOf(f.path) || (f.oldPath ? secretFileOf(f.oldPath) : "");
+
+/**
+ * Which of a change's files Filament holds back from what it hands an agent, and why, by the rule a copy sent to
+ * another machine leaves them out by (adapters/git/send.js `leftOutWhy`): a secret's file by its name or its folder
+ * (core/secret-files.js `secretFileOf`), tracked or not — its diff is a change of it, which no copy carries: a copy
+ * takes a tracked one as the repository holds it, its change left here —; and, of the first `most` others, one whose
+ * first lines hold a private key, as `keyed` reads them (send.js `heldAt`, `heldOnDisk`). Nothing else of them is read.
+ * @template {{ path: string, oldPath?: string | null }} F
+ * @param {readonly F[]} files @param {(files: F[]) => Promise<Map<F, string>>} keyed @param {{ most?: number }} [o]
+ * @returns {Promise<Map<F, string>>}
+ */
+export async function heldBack(files, keyed, { most = Infinity } = {}) {
+  /** @type {Map<F, string>} */
+  const held = new Map();
+  /** @type {F[]} */
+  const open = [];
+  for (const f of files) {
+    const why = heldByName(f);
+    if (why) held.set(f, why);
+    else open.push(f);
+  }
+  const reading = open.slice(0, most);
+  if (reading.length) for (const [f, why] of await keyed(reading)) held.set(f, why);
+  return held;
+}
+
+/**
+ * A reader of files' first lines by their paths, as `heldBack` asks one by the files.
+ * @template {{ path: string }} F @param {(paths: string[]) => Promise<Map<string, string>>} byPath
+ * @returns {(files: F[]) => Promise<Map<F, string>>}
+ */
+export const keyedBy = (byPath) => async (files) => {
+  const got = await byPath(files.map((f) => f.path));
+  /** @type {Map<F, string>} */
+  const held = new Map();
+  for (const f of files) if (got.has(f.path)) held.set(f, String(got.get(f.path)));
+  return held;
+};
+
+/**
+ * What of a worker's change its lead is not shown (`show_changes`; adapters/git/worktree.js `HeldOf`), by `heldBack`'s
+ * rule, each file's first lines as `head`, the change's commit, holds them.
+ * @type {import("../../adapters/git/worktree.js").HeldOf}
+ */
+export const heldAtHead = async (repo, head, files) => [...(await heldBack(files, keyedBy((paths) => heldAt(repo, head, paths))))].map(([f, why]) => ({ path: f.path, why }));
+
+/**
+ * A change's patch as every source hands it on: its files held back first (`heldBack`), named with why; of the others,
+ * the first `FILES_READ` read (`read`, each source its own way) and fitted, the rest named. `held`: what of the change
+ * was held back before it was listed (a copy's secrets, which it left out). `name`: how a file is named in it.
+ * @template {{ path: string, oldPath?: string | null }} F
+ * @param {F[]} files
+ * @param {{ keyed: (files: F[]) => Promise<Map<F, string>>, read: (files: F[]) => Promise<{ path: string, patch: string }[]>, name?: (f: F) => string, held?: { name: string, why: string }[] }} o
+ * @returns {Promise<{ text: string, files: number, shown: number }>}
+ */
+async function handedPatch(files, { keyed, read, name = (f) => f.path, held = [] }) {
+  const back = await heldBack(files, keyed, { most: FILES_READ });
+  const open = files.filter((f) => !heldByName(f));
+  const reading = open.slice(0, FILES_READ).filter((f) => !back.has(f));
+  const fit = fitted([...(reading.length ? await read(reading) : []), ...open.slice(FILES_READ).map((f) => ({ path: name(f), patch: "" }))]);
+  const named = [...held, ...files.filter((f) => back.has(f)).map((f) => ({ name: name(f), why: String(back.get(f)) }))];
+  return { text: [fit.text, ...(named.length ? [heldLine(named)] : [])].filter(Boolean).join("\n"), files: files.length + held.length, shown: fit.shown };
+}
+
+/** Items by the key each gives, each group in the items' order. @template T @param {readonly T[]} items @param {(t: T) => string} keyOf */
+const groupsOf = (items, keyOf) => {
+  /** @type {Map<string, T[]>} */
+  const groups = new Map();
+  for (const t of items) {
+    const k = keyOf(t);
+    const g = groups.get(k);
+    if (g) g.push(t);
+    else groups.set(k, [t]);
+  }
+  return [...groups.values()];
+};
+
 /** A file between two commits, as `fitted` takes it. @param {import("../../adapters/git/changes.js").FileChange} x */
 const patchOf = (x) => ({ path: x.path, patch: x.binary ? `diff --git a/${x.path} b/${x.path}\nBinary file ${x.status}` : String(x.patch || "") });
 /**
@@ -108,11 +190,31 @@ export async function changesView({ source, folder, turn, rounds, alone = null }
     if (!turn) return none(now ? "no turn is running in the session now" : "the session has no finished turn yet");
     if (!rounds?.length)
       return none(now ? `turn ${turn}, running now, has recorded no change so far (it has written nothing in a round that ended, or snapshots are off)` : `turn ${turn} recorded no change (it wrote nothing, or snapshots are off)`);
-    const out = await ownChangesOf(rounds, { patch: true, alone });
+    const out = await ownChangesOf(rounds, { alone });
     if (!out.files.length && out.errors.length) return none(out.errors.map((e) => `${e.place}: ${e.error}`).join("; "));
     if (!out.files.length) return none(now ? `turn ${turn} has changed no files of its own so far` : `turn ${turn} changed no files of its own`);
     const home = (await placeOf(folder)).place;
-    const f = fitted(out.files.map((x) => ownPatchOf(x, home)));
+    const h = await handedPatch(out.files, {
+      name: (x) => (x.place === home ? x.path : `${x.place}/${x.path}`),
+      // Each file's first lines as the snapshot its change is read to holds them, a place's files of one snapshot together.
+      keyed: async (fs) => {
+        const groups = groupsOf(fs, (x) => `${x.place}\n${x.to}`);
+        const got = await fewAtOnce(groups, (xs) => heldAt(xs[0].place, xs[0].to, xs.map((x) => x.path)));
+        /** @type {Map<(typeof fs)[number], string>} */
+        const held = new Map();
+        groups.forEach((xs, i) => xs.forEach((x) => got[i].has(x.path) && held.set(x, String(got[i].get(x.path)))));
+        return held;
+      },
+      // Each span's files from one diff, as the turn's own read takes them.
+      read: async (fs) => {
+        const groups = groupsOf(fs, (x) => `${x.place}\n${x.from ?? ""}\n${x.to}`);
+        const got = await fewAtOnce(groups, (xs) => withPatches(xs[0].place, xs[0].from, xs[0].to, xs, MAX_PATCH_LINES));
+        /** @type {Map<(typeof fs)[number], { path: string, patch: string }>} */
+        const patched = new Map();
+        groups.forEach((xs, i) => xs.forEach((x, k) => patched.set(x, ownPatchOf({ ...x, ...got[i][k] }, home))));
+        return fs.map((x) => /** @type {{ path: string, patch: string }} */ (patched.get(x)));
+      },
+    });
     // What its commands changed in a folder only it works in is shown as its, and named; what else changed while its
     // commands ran, and its files outside any repository, are named: never shown as its.
     const ran = out.files.filter((x) => x.via === "command");
@@ -121,7 +223,7 @@ export async function changesView({ source, folder, turn, rounds, alone = null }
       ...(out.during.length ? [`(Filament: ${out.during.length} more file${out.during.length === 1 ? "" : "s"} changed while its commands ran — by them or by someone else, Filament cannot tell: ${listed(out.during.map((d) => d.path))}.)`] : []),
       ...(out.outside.length ? [`(Filament: it also wrote outside any repository, so with no diff: ${listed(out.outside.map((o) => o.path))}.)`] : []),
     ];
-    return { source: src, text: [f.text, ...also].join("\n"), files: out.files.length, shown: f.shown, turn, note: null };
+    return { source: src, text: [h.text, ...also].filter(Boolean).join("\n"), files: h.files, shown: h.shown, turn, note: null };
   }
   // A new folder's files each by its own name: a patch is read of each.
   const st = await statusOf(folder, { eachFile: true });
@@ -129,46 +231,53 @@ export async function changesView({ source, folder, turn, rounds, alone = null }
   // The status names each file from the repository's top, which a session's folder may sit below.
   const top = st.repo;
   const loose = (st.files || []).filter((f) => f.kind !== "ignored");
+  /** Each file's first lines as it stands in the folder. */
+  const onDisk = (/** @type {string[]} */ paths) => heldOnDisk(top, paths);
   if (ref != null) {
-    const out = await changesSince(folder, ref, { patch: true });
+    const out = await changesSince(folder, ref);
     if (!out.ok) return { ...none(out.error), ...(out.unknown ? { refused: true } : {}) };
     // A file git does not track yet was made after any commit: it is part of the range, read as an addition.
-    const fresh = loose.filter((f) => f.kind === "untracked");
-    const patches = out.files.map(patchOf);
-    const read = await diffsOf(top, fresh.slice(0, FILES_READ).map((f) => ({ path: f.path, untracked: true })));
-    read.forEach((d, i) => patches.push({ path: fresh[i].path, patch: d.patch }));
-    for (const f of fresh.slice(FILES_READ)) patches.push({ path: f.path, patch: "" });
-    if (!patches.length) return none(`nothing has changed since \`${ref}\``);
-    const fit = fitted(patches);
-    return { source: src, ref, text: fit.text, files: patches.length, shown: fit.shown, turn: null, note: null };
+    const files = [...out.files.map((f) => ({ ...f, untracked: false })), ...loose.filter((f) => f.kind === "untracked").map((f) => ({ path: f.path, oldPath: null, untracked: true }))];
+    if (!files.length) return none(`nothing has changed since \`${ref}\``);
+    const h = await handedPatch(files, {
+      keyed: keyedBy(onDisk),
+      read: async (fs) => {
+        const tracked = /** @type {import("../../adapters/git/changes.js").FileChange[]} */ (fs.filter((f) => !f.untracked));
+        const fresh = fs.filter((f) => f.untracked);
+        const [patched, added] = await Promise.all([withPatches(out.repo, out.commit, null, tracked, MAX_PATCH_LINES), diffsOf(top, fresh.map((f) => ({ path: f.path, untracked: true })))]);
+        return [...patched.map(patchOf), ...added.map((d, i) => ({ path: fresh[i].path, patch: d.patch }))];
+      },
+    });
+    return { source: src, ref, text: h.text, files: h.files, shown: h.shown, turn: null, note: null };
   }
   if (!loose.length) return none("nothing is uncommitted in the session's folder");
   // Each file against HEAD, what is staged and what is not as one diff (HarnessV4_Git_Plan GW-D30), the files read
   // together (`diffsOf`); one the status names untracked is read from the working tree at once.
-  const read = await diffsOf(top, loose.slice(0, FILES_READ).map((f) => ({ path: f.path, oldPath: f.oldPath, untracked: f.kind === "untracked" })));
-  /** @type {{ path: string, patch: string }[]} */
-  const patches = read.map((d, i) => ({ path: loose[i].path, patch: d.patch }));
-  for (const f of loose.slice(FILES_READ)) patches.push({ path: f.path, patch: "" });
-  const out = fitted(patches);
-  return { source: src, text: out.text, files: loose.length, shown: out.shown, turn: null, note: null };
+  const files = loose.map((f) => ({ path: f.path, oldPath: f.oldPath, untracked: f.kind === "untracked" }));
+  const h = await handedPatch(files, { keyed: keyedBy(onDisk), read: async (fs) => (await diffsOf(top, fs)).map((d, i) => ({ path: fs[i].path, patch: d.patch })) });
+  return { source: src, text: h.text, files: h.files, shown: h.shown, turn: null, note: null };
 }
 
 /**
  * Everything uncommitted in the session's folder as a snapshot of it holds it: the files that differ from `head`, the
  * commit HEAD was at as the snapshot was taken (null: none yet), to `commit`, the snapshot's — a copy sent to another
  * machine (adapters/git/send.js `bundleSnapshot`), what stays here left out of it, the files git did not track yet in it
- * as additions. The folder is not read: what changed in it since is in no copy, and in no patch of one.
- * @param {{ repo: string, head: string | null, commit: string }} o
+ * as additions. The folder is not read: what changed in it since is in no copy, and in no patch of one. What the copy
+ * left out for a secret it holds (`left`, `secretLeft`) is named in the patch with the copy's own why.
+ * @param {{ repo: string, head: string | null, commit: string, left?: { path: string, why: string }[] }} o
  * @returns {Promise<ChangesView>}
  */
-export async function snapshotChangesView({ repo, head, commit }) {
+export async function snapshotChangesView({ repo, head, commit, left = [] }) {
   /** @param {string} note @returns {ChangesView} */
   const none = (note) => ({ source: "uncommitted", text: "", files: 0, shown: 0, turn: null, note });
   const d = await diffFiles(repo, head, commit);
   if (!d.ok) return none(String(d.error || "git could not read the copy's change"));
-  if (!d.files.length) return none("nothing is uncommitted in the session's folder");
-  const read = await withPatches(repo, head, commit, d.files.slice(0, FILES_READ), MAX_PATCH_LINES);
-  const patches = [...read.map(patchOf), ...d.files.slice(FILES_READ).map((f) => ({ path: f.path, patch: "" }))];
-  const out = fitted(patches);
-  return { source: "uncommitted", text: out.text, files: d.files.length, shown: out.shown, turn: null, note: null };
+  const held = left.filter(secretLeft).map((l) => ({ name: l.path, why: l.why }));
+  if (!d.files.length && !held.length) return none("nothing is uncommitted in the session's folder");
+  const h = await handedPatch(d.files, {
+    keyed: keyedBy((paths) => heldAt(repo, commit, paths)),
+    read: async (fs) => (await withPatches(repo, head, commit, fs, MAX_PATCH_LINES)).map(patchOf),
+    held,
+  });
+  return { source: "uncommitted", text: h.text, files: h.files, shown: h.shown, turn: null, note: null };
 }

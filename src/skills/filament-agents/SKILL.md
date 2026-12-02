@@ -35,6 +35,8 @@ description: Filament's agents beside the main one — builder and reviewer sub-
 | `attach` | up to 8 files or pictures |
 | `machine`, `cwd`, `list_machines` | another machine (skill **filament-machines**) |
 
+- A `changes` patch, and `show_changes`, hold back what holds a secret — a secret's file by its name or folder
+  (`.env`, a key, credentials), or one whose first lines hold a private key — named with why, none of its lines.
 - A coding agent's `agent` tool waits by default (`run_in_background` false), takes no `fork`, and has `task` to tie
   a launch to a graph task.
 - **Its copy**: a git worktree under `.git/filament-worktrees`, no branch. No repository or no commit yet: it works in

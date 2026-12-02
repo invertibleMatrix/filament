@@ -1206,7 +1206,9 @@ describe("a sub-agent on another machine", () => {
     const first = wordsOf(briefed().find((c) => wordsOf(c.body?.messages?.[0]).endsWith("Look at the patch."))?.body?.messages?.[0]);
     assert.doesNotMatch(first, /edited after/, "an edit made after the snapshot");
     assert.doesNotMatch(first, /TOKEN=gizmos/, "a secret's file, held back");
-    assert.match(first, /<changes source="uncommitted" files="2">/);
+    // (fails before: yes — t-changes-secrets: the patch named nothing its copy held back for a secret, nor counted it)
+    assert.match(first, /<changes source="uncommitted" files="3">/);
+    assert.ok(first.includes("\n(Filament: 1 file held back for a secret it holds, none of its lines shown here: .env (a secret's file by its name).)\n</changes>"), first);
     assert.match(first, /\+\+\+ b\/readme\.md[\s\S]*\+edited before/);
     assert.match(first, /\+\+\+ b\/draft\.md[\s\S]*\+a draft/);
     assert.match(first, /The patch below shows the changes your task names: this copy holds them already\./);

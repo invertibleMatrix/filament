@@ -73,7 +73,7 @@ import { byCardProblem, byTeamProblem, poolName, poolNote, poolOf, poolProblem, 
 import { slotFree, slotOf, slotWords, slotsOf } from "../../core/slots.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
-import { changeSource, snapshotChangesView } from "../sessions/changes-view.js";
+import { changeSource, heldAtHead, snapshotChangesView } from "../sessions/changes-view.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
@@ -7190,7 +7190,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // uncommitted, in a copy of its own, is what its snapshot held (`snapshotChangesView`): what the folder became
       // after — while the person's yes on its card was awaited, or its parts went — is in no copy, and in no patch.
       const copied = placed.copy && handed.source === "uncommitted" ? placed.copy : null;
-      const read = copied ? await snapshotChangesView({ repo: copied.repo, head: copied.head, commit: copied.commit }) : null;
+      const read = copied ? await snapshotChangesView({ repo: copied.repo, head: copied.head, commit: copied.commit, left: copied.left }) : null;
       sa.opening = handed.source ? await openingOf(sa, prompt, { read }) : [];
       const where = remote.whereWords(placed, { changes: sa.opening.some((b) => b.kind === "changes" && b.count > 0), back: !!sa.work?.there });
       unplaced.delete(sa.id);
@@ -9036,17 +9036,19 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
   };
 
   /**
-   * A sub-agent's pending work for a surface: its files with their line counts and the diff.
-   * @param {string} id @param {string} chainId
-   * @returns {Promise<{ ok: true, files: import("../../adapters/git/worktree.js").ChangedFile[], diff: string, applied: number } | { ok: false, error: string }>}
+   * A sub-agent's pending work for a surface: its files with their line counts and the diff. `held`: what of it is held
+   * back from the agent it is shown to (worktree.js `HeldOf`), left out of the diff and given back; none for the person's.
+   * @param {string} id @param {string} chainId @param {{ held?: import("../../adapters/git/worktree.js").HeldOf | null }} [o]
+   * @returns {Promise<{ ok: true, files: import("../../adapters/git/worktree.js").ChangedFile[], diff: string, applied: number, held: { path: string, why: string }[] } | { ok: false, error: string }>}
    */
-  async function changes(id, chainId) {
+  async function changes(id, chainId, { held = null } = {}) {
     const key = String(id || "").trim().toLowerCase();
     try {
       const w = await workOf(key, String(chainId || ""));
       if (!w.ok) return w;
       const files = w.sa?.work ? w.sa.work.files : await changedFiles(w.repo, w.base, w.head);
-      return { ok: true, files, diff: await diffTaskWork(w.repo, w.base, w.head), applied: w.sa?.work?.applied.length || 0 };
+      const back = held ? await held(w.repo, w.head, files) : [];
+      return { ok: true, files, diff: await diffTaskWork(w.repo, w.base, w.head, { leave: back.map((b) => b.path) }), applied: w.sa?.work?.applied.length || 0, held: back };
     } catch (/** @type {any} */ e) {
       return { ok: false, error: `its changes could not be read (${String(e?.message || e)})` };
     }
@@ -10978,9 +10980,12 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // a coding agent in the lead's seat keeps its own (TG2-D28).
       const replaced = !liveTurnOf(sa.chainId)?.looks?.lean;
       if (sa.may === "read") return { ok: true, text: `${who.role} ${sa.id} changes nothing: it only reads.`, note: "it only reads" };
+      // What holds a secret is held back from the lead as from every patch Filament hands an agent (changes-view.js
+      // `heldAtHead`), its first lines read at the change's head.
+      const held = heldAtHead;
       if (!sa.run && sa.work) {
         if (!sa.work.files.length && sa.work.applied.length) return { ok: true, text: `The change of ${who.role} ${sa.id} is applied: it is in your folder, where your own tools read it.`, note: "applied already" };
-        const kept = await changes(sa.id, chainId);
+        const kept = await changes(sa.id, chainId, { held });
         if (!kept.ok) return { ok: false, error: kept.error };
         return { ok: true, text: patchWords(who, kept, { reported: true, replaced }), note: `${kept.files.length} file${kept.files.length === 1 ? "" : "s"}, as it reported` };
       }
@@ -10991,7 +10996,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       }
       try {
         const pw = patchOf(w.wt);
-        const c = pw ? await patchSoFar(pw, { id: sa.id, previous: w.head }) : await taskWorkSoFar(/** @type {import("../../adapters/git/worktree.js").TaskWorktree} */ (w.wt), { id: sa.id, previous: w.head });
+        const c = pw ? await patchSoFar(pw, { id: sa.id, previous: w.head, held }) : await taskWorkSoFar(/** @type {import("../../adapters/git/worktree.js").TaskWorktree} */ (w.wt), { id: sa.id, previous: w.head, held });
         if (!c.ok) return { ok: false, error: `its change could not be read just now (${c.error}) — ask again` };
         return { ok: true, text: patchWords(who, c, { replaced }), note: `${c.files.length} file${c.files.length === 1 ? "" : "s"}` };
       } catch (/** @type {any} */ e) {
