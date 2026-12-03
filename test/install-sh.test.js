@@ -272,6 +272,11 @@ describe("install.sh", { skip: !SH && "no POSIX sh on this machine (on Windows, 
       const old = await sh({ ...h.env, GLIBC: "2.27" });
       assert.equal(old.code, 1, old.out);
       assert.equal(old.err, "Filament for servers needs glibc 2.28 or newer, and this machine has 2.27: nothing was installed.\n");
+      // (fails before: yes — the outside review of 12-03: a distribution's suffix after the minor is no number to the
+      // sh's test, so the version read as not older, and the install went on)
+      const suffixed = await sh({ ...h.env, GLIBC: "2.17-326" });
+      assert.equal(suffixed.code, 1, suffixed.out);
+      assert.equal(suffixed.err, "Filament for servers needs glibc 2.28 or newer, and this machine has 2.17-326: nothing was installed.\n");
       // a PATH with nothing on it but the stand-ins: every tool missing, named
       const bare = await sh({ ...h.env, PATH: h.fake });
       assert.equal(bare.code, 1, bare.out);
@@ -297,6 +302,31 @@ describe("install.sh", { skip: !SH && "no POSIX sh on this machine (on Windows, 
       } finally {
         rmSync(h.at, { recursive: true, force: true });
       }
+    }
+  });
+
+  // (fails before: yes — the outside review of 12-03: a link at the version's folder, to a folder whose build-info.json
+  // names the tarball, passed as the build installed, and current was pointed through it)
+  test("a link at the version's folder is no build installed: it goes aside, and the release's own folder takes its place", async (t) => {
+    if (!links) return t.skip("this sh makes no real links (Git for Windows without developer mode)");
+    await release("0.8.5");
+    latest = "0.8.5";
+    const h = home();
+    try {
+      const other = join(h.at, "other");
+      mkdirSync(join(other, "bin"), { recursive: true });
+      writeFileSync(join(other, "bin", "filament"), "#!/bin/sh\necho other\n");
+      chmodSync(join(other, "bin", "filament"), 0o755);
+      writeFileSync(join(other, MARKER), `${JSON.stringify({ kind: "server", version: "0.8.5", file: tarballName("0.8.5", true, "linux-x64") }, null, 2)}\n`);
+      mkdirSync(h.data, { recursive: true });
+      assert.equal((await sh(h.env, 'cd "$HOME/.local/share/filament" && ln -s ../../../../other 0.8.5 && [ -x 0.8.5/bin/filament ]')).code, 0, "a link to the other folder");
+      const r = await sh(h.env);
+      assert.equal(r.code, 0, r.err);
+      assert.equal(lstatSync(join(h.data, "0.8.5")).isSymbolicLink(), false, "the release's own folder");
+      assert.equal(await runs(h.env), "0.8.5");
+      assert.ok(existsSync(join(other, "bin", "filament")), "the folder the link led to, untouched");
+    } finally {
+      rmSync(h.at, { recursive: true, force: true });
     }
   });
 

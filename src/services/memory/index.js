@@ -2927,11 +2927,14 @@ export class MemoryService {
     const folder = this.folder;
     const sig = this.openedWith;
     const engine = this.store;
+    const archive = this.archive;
     this.stop();
     const t0 = Date.now();
     try {
-      // The engine's process holds its database until it has ended: the backup's copies go in after that, never under it.
+      // The engine's process holds its database until it has ended, and a count of the archive's messages its own
+      // connection to the archive until it has stopped: the backup's copies go in after both, never under them.
       await (engine?.close ? engine.close() : engine?.stop?.());
+      await archive?.messagesCounted();
       const out = await this.backups.restoreFiles(dir, folder);
       // Restore replaces the live databases — a destructive act that should be durable and dated.
       const restored = Array.isArray(out) ? out.length : (out?.restored?.length ?? 0);

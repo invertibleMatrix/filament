@@ -78,11 +78,17 @@
     $i = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
     return [bool]($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint))
   }
-  # Where the junction `$p` points: its full path.
+  # Where the junction or link `$p` points: its full path. A junction holds one; a link another made may hold one from
+  # the folder it is in (1.0.0, ..\1.0.0) or from its drive's root (\filament\1.0.0), read as Windows reads it.
   function TargetOf([string]$p) {
     $t = (Get-Item -LiteralPath $p -Force).Target
     if ($t -is [array]) { $t = $t[0] }
-    return [string]$t
+    $t = [string]$t
+    if (-not $t) { return $t }
+    $from = Split-Path -Parent ([IO.Path]::GetFullPath($p))
+    if ($t -match '^[\\/](?![\\/])') { $t = [IO.Path]::GetPathRoot($from).TrimEnd('\') + $t }
+    elseif (-not [IO.Path]::IsPathRooted($t)) { $t = Join-Path $from $t }
+    return [IO.Path]::GetFullPath($t)
   }
   # The junction itself taken away, never what it points at.
   function Unlink([string]$p) { [IO.Directory]::Delete($p, $false) }

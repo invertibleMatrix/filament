@@ -222,3 +222,36 @@ test("restore: the engine's process has ended before the backup's databases go i
     assert.deepEqual(out.restored, ["archive.db"]);
     assert.equal(running, false, "its process was gone when the files were replaced");
   }));
+
+// (fails before: yes — the outside review of 12-03: memory's stop closed the archive without waiting for the count of
+// its messages, whose own connection still held the file as the backup's went in, and Windows refuses to replace a
+// file a connection holds)
+test("restore: the count of the archive's messages has ended before the backup's databases go in", () =>
+  world({}, async (w) => {
+    w.cfg.memory.backups = { folder: join(w.dir, "backups") };
+    const b = await w.svc.backup();
+    // The engine ended already, so nothing else holds the restore back; the live archive one written before its
+    // totals, its messages counted as the restore begins.
+    const engine = w.svc.store;
+    await (engine.close ? engine.close() : engine.stop());
+    w.svc.store = null;
+    const file = w.svc.archive.file;
+    w.svc.archive.close();
+    const db = new DatabaseSync(file);
+    db.exec("DROP TRIGGER IF EXISTS message_kept; DROP TRIGGER IF EXISTS message_dropped; DROP TABLE IF EXISTS message_totals;");
+    db.close();
+    const counting = new Archive({ file });
+    w.svc.archive = counting;
+    let ended = false;
+    void counting.messagesCounted().then(() => (ended = true));
+    /** @type {boolean | null} */
+    let endedThen = null;
+    const restoreFiles = w.svc.backups.restoreFiles.bind(w.svc.backups);
+    w.svc.backups.restoreFiles = (/** @type {string} */ dir, /** @type {string} */ to) => {
+      endedThen = ended;
+      return restoreFiles(dir, to);
+    };
+    const out = await w.withEngine(() => w.svc.restore(b.dir));
+    assert.deepEqual(out.restored, ["archive.db"]);
+    assert.equal(endedThen, true, "the count's connection had closed when the files were replaced");
+  }));

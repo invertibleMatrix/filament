@@ -37,6 +37,19 @@ const SHELLS = WIN
 /** A throwaway folder. @param {string} [tag] */
 const tmp = (tag = "") => mkdtempSync(join(tmpdir(), `filament-install-ps1-${tag}`));
 
+/** Whether this machine makes a link to a folder (a junction needs no right; a link, Developer Mode or an administrator). */
+const dirLinks = WIN && (() => {
+  const at = tmp("links-");
+  try {
+    symlinkSync("nothing", join(at, "link"), "dir");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+})();
+
 /** A file's SHA-512, base64, as the yml gives it. @param {string | Buffer} body */
 const sha512Of = (body) => createHash("sha512").update(body).digest("base64");
 
@@ -544,6 +557,31 @@ for (const shell of SHELLS.length ? SHELLS : [{ name: "PowerShell", file: "" }])
         assert.deepEqual(readdirSync(base).sort(), ["9.1.0", "9.2.0", "current"], "the leftover gone");
       } finally {
         rmSync(home, { recursive: true, force: true });
+      }
+    });
+
+    // (fails before: yes — the outside review of 12-03: a link another made at current, to a folder named from its own
+    // (1.0.0), was read as that name alone, and a run undone made current a junction to it from wherever PowerShell stood)
+    test("TargetOf reads where a junction or a link leads as its full path: a link's relative target from the folder it is in", { skip: !dirLinks && "this machine makes no link to a folder (Windows: neither Developer Mode nor an administrator)" }, () => {
+      const fn = /^ {2}function TargetOf\(.*?^ {2}\}$/ms.exec(readFileSync(SCRIPT, "utf8"))?.[0];
+      assert.ok(fn, "install.ps1 has its TargetOf");
+      const u = user();
+      try {
+        const to = join(u.base, "1.0.0");
+        mkdirSync(join(u.base, "sub"), { recursive: true });
+        mkdirSync(to);
+        symlinkSync(to, join(u.base, "junction"), "junction");
+        symlinkSync("1.0.0", join(u.base, "here"), "dir");
+        symlinkSync(join("..", "1.0.0"), join(u.base, "sub", "up"), "dir");
+        // From its drive's root, as written: Node's symlink would make it whole on the drive Node stands on.
+        const rooted = spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/c", "mklink", "/D", join(u.base, "rooted"), to.slice(2)], { encoding: "utf8", windowsHide: true });
+        assert.equal(rooted.status, 0, rooted.stderr);
+        const script = ["Set-StrictMode -Version 2", "$ErrorActionPreference = 'Stop'", fn, `Set-Location -LiteralPath '${u.at}'`, ...["junction", "here", "sub\\up", "rooted"].map((n) => `[Console]::Out.WriteLine((TargetOf '${join(u.base, n)}'))`)].join("\n");
+        const r = spawnSync(shell.file, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true });
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(lf(r.stdout).trim().split("\n"), [to, to, to, to]);
+      } finally {
+        rmSync(u.at, { recursive: true, force: true });
       }
     });
 

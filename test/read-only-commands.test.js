@@ -635,6 +635,13 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       no(c, why);
   });
 
+  // (fails before: yes — the outside review of 12-03: the archived chats' list, which only reads as `filament chats`
+  // does, asked as if it changed something)
+  test("Filament's own command line: the archived chats' list only reads; archiving one is judged as any change", () => {
+    for (const c of ["filament chats archived", "filament chats archived --json"]) yes(c);
+    no("filament chats archive c1", /^filament chats archive c1 is not one of its forms that only read: status, models, chats, chats archived, threads <chat>/);
+  });
+
   // (fails before: yes — Filament's command line was no program known to only read: an agent's `filament status` asked)
   test("Filament's own command line: the forms that only ask the Filament that runs — never one that changes it, prints its key or names another folder", () => {
     for (const c of ["filament status", "filament status --json", "filament models", "filament chats --json", "filament agents", "filament agents list", "filament agents limits", "filament agents limits --json", "filament keys", "filament keys list --json", "filament keys show anthropic", "filament keys show openrouter --json", "filament routes", "filament routes list", "filament routes show claude-opus-5-5", "filament threads f23ad0l2", "filament threads list f23ad0l2 --json", "filament desk", "filament desk list --json", "filament memory", "filament settings get agentLoop.permissions", "filament help", "filament help keys", "filament keys --help", "filament --version", "filament -v"]) yes(c);
@@ -655,7 +662,7 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["filament threads start f23ad0l2", /^filament threads start f23ad0l2 is not one of its forms/],
       ["filament threads", /^filament threads is not one of its forms/],
       // A chat's letters are its words, as its transcript is: read on the person's yes.
-      ["filament threads letters f23ad0l2", /^filament threads letters f23ad0l2 is not one of its forms that only read: status, models, chats, threads <chat>, desk, agents/],
+      ["filament threads letters f23ad0l2", /^filament threads letters f23ad0l2 is not one of its forms that only read: status, models, chats, chats archived, threads <chat>, desk, agents/],
       // A thread on another machine's work brought onto its branch here writes that branch: judged as any command.
       ["filament threads back f23ad0l2", /^filament threads back f23ad0l2 is not one of its forms that only read/],
       // The left bar's machines listed unasked; one moved is the person's setting, judged as any command.

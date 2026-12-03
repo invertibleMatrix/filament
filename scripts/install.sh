@@ -178,11 +178,12 @@ glibc_here() {
   case $v in [0-9]*.[0-9]*) printf '%s' "$v" ;; esac
 }
 
-# Whether the version `$1` (a glibc's, or macOS's) is older than `$2`, each major.minor (a third part is left out).
+# Whether the version `$1` (a glibc's, or macOS's) is older than `$2`, each major.minor by its digits: a third part,
+# and a distribution's suffix after a part's digits (2.17-326), are left out.
 older() {
   a=${1%%.*} b=${1#*.} c=${2%%.*} d=${2#*.}
-  b=${b%%.*} d=${d%%.*}
-  [ "$a" -lt "$c" ] || { [ "$a" -eq "$c" ] && [ "$b" -lt "$d" ]; }
+  a=${a%%[!0-9]*} b=${b%%[!0-9]*} c=${c%%[!0-9]*} d=${d%%[!0-9]*}
+  [ "${a:-0}" -lt "${c:-0}" ] || { [ "${a:-0}" -eq "${c:-0}" ] && [ "${b:-0}" -lt "${d:-0}" ]; }
 }
 
 # The glibc a build's build-info.json says it was built on (dist-server.mjs's `glibc`), or none.
@@ -197,8 +198,10 @@ glibc_built() {
   done <"$1/$MARKER"
 }
 
-# Whether the folder `$1` is the build of the tarball `$2`: its build-info.json names that file.
+# Whether the folder `$1` is the build of the tarball `$2`: a folder a run put there (a link there is none, wherever
+# it leads) whose build-info.json names that file.
 built_from() {
+  [ -d "$1" ] && [ ! -L "$1" ] || return 1
   [ -x "$1/bin/filament" ] || return 1
   [ -f "$1/$MARKER" ] || return 1
   while IFS= read -r l; do
