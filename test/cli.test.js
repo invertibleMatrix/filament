@@ -14,7 +14,7 @@ import { CliError, EXIT, busyOf, clientAt, connect, readEvents, refusalWords, wh
 import { limitOf, limitsOf, signedInWords } from "../src/cli/flows.js";
 import http from "node:http";
 import { parseArgs, runCli } from "../src/cli/main.js";
-import { valueOf } from "../src/cli/commands.js";
+import { agentVersion, updatesLine, valueOf } from "../src/cli/commands.js";
 import { askSecret } from "../src/cli/ask.js";
 import { startApp, fakeUpstream } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -590,6 +590,40 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
     assert.equal(signedInWords({ account: null }), "");
   });
 
+  test("Filament's own updates of an agent, in a line of `filament agents`, in its card's order: checking, for this Filament or the next; waiting; asked; its Update's that failed; unread; then readied for the next", () => {
+    // (fails before: yes — the command line said nothing of them)
+    const none = { checking: null, checkingFor: null, waiting: null, ahead: null, failed: null };
+    /** @param {Record<string, any> | null} u @param {string | null} [update] */
+    const say = (u, update = "0.100.0") => updatesLine({ name: "Codex", update, updates: u && { ...none, ...u } });
+    assert.equal(say({ checking: "0.100.0" }), "Codex: checking 0.100.0 before it moves to it.");
+    assert.equal(say({ waiting: { version: "0.100.0", asked: true } }), "Codex: 0.100.0 passed Filament's check: it moves to it once no turn runs on it.");
+    assert.equal(say({ ahead: { version: "0.101.0", for: "0.9.88" } }), "Codex: 0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: it moves to it under Filament 0.9.88.");
+    const failed = { version: "0.100.0", step: "mcp", why: "its model never heard the tool's answer", at: 1, again: true };
+    assert.equal(say({ failed }), "Codex: 0.100.0 didn't pass Filament's check (its model never heard the tool's answer): Filament tries it again later.");
+    assert.equal(say({ failed: { ...failed, again: false } }), "Codex: 0.100.0 didn't pass Filament's check (its model never heard the tool's answer).");
+    assert.equal(say({ failed }, "0.101.0"), null, "a failure of an older version than its Update's is past");
+    assert.equal(say({ failed, checking: "0.100.0" }), "Codex: checking 0.100.0 before it moves to it.", "checked again: the check under way alone");
+    // As its card says them: one thing under way or waiting, in the card's order, then what waits for the next Filament.
+    assert.equal(say({ failed, waiting: { version: "0.99.0", asked: false }, ahead: { version: "0.101.0", for: "0.9.88" } }), "Codex: 0.99.0 passed Filament's check: it moves to it once nobody has used it for an hour; 0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: it moves to it under Filament 0.9.88.");
+    assert.equal(say({ failed, asked: true }), "Codex: looking for a newer version.");
+    assert.equal(say({ unread: "npm answered 503" }), "Codex: Filament couldn't look for a newer version (npm answered 503).");
+    assert.deepEqual([say({}), say(null)], [null, null]);
+  });
+
+  test("an agent's version in `filament agents`: what runs, one that changed under Filament's install before its receipt's; none for one not here", () => {
+    // (fails before: yes — the list said no version)
+    assert.deepEqual(
+      [
+        agentVersion({ state: "connected", runs: "0.93.0", installed: null }),
+        agentVersion({ state: "ready", runs: null, installed: { version: "1.5.15", at: 1 }, changed: null }),
+        agentVersion({ state: "connected", runs: null, installed: { version: "1.5.15", at: 1 }, changed: { runs: "1.5.20", at: null } }),
+        agentVersion({ state: "off", runs: null, installed: null }),
+        agentVersion({ state: "missing", runs: "0.93.0" }),
+      ],
+      ["0.93.0", "1.5.15", "1.5.20", null, null],
+    );
+  });
+
   test("a coding agent's accounts: status, the list and check read each one on, a Default turned off is no sign-in missing; sign-in and sign-out name one (the owner's of 11-05)", async () => {
     const work = { upstream: "claude-code-work", name: "Claude Code · Work", label: "Work", off: false, account: { identity: { kind: "account", label: "Claude Team", plan: "team" } } };
     // A label with a space, signed out: said quoted wherever a line names it to run.
@@ -599,7 +633,12 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
       "GET /upstreams": () => ({ upstreams: [] }),
       "GET /coding-agents": () => ({
         entries: [
-          { id: "claude-code", name: "Claude Code", state: "connected", primary: "claude-code-work", upstreams: ["claude-code", "claude-code-work", "claude-code-spare"] },
+          {
+            id: "claude-code", name: "Claude Code", state: "connected", primary: "claude-code-work", upstreams: ["claude-code", "claude-code-work", "claude-code-spare"],
+            // Its version here, the one this Filament was tested with, and a check readying that one for the next Filament.
+            runs: "0.93.0", tested: "0.99.0", update: "0.100.0",
+            updates: { checking: "0.100.0", checkingFor: "0.9.88", waiting: { version: "0.99.0", asked: false }, ahead: null, failed: null },
+          },
           // Every account of it off: the agent is off itself (coding-agents.js `stateOf`).
           { id: "codex", name: "Codex", state: "off", primary: "codex", upstreams: ["codex"] },
         ],
@@ -622,11 +661,15 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
       assert.match(st, /\n {2}agents {2}: Claude Code — signed in: Work \(Claude Team · team\) · Default off · Api Key not signed in; Codex — off\n/);
       const list = await run(f.dir, ["agents"]);
       assert.equal(list.code, EXIT.ok);
-      assert.match(list.out.join("\n"), /claude-code {2}Claude Code {2}connected {2}Work \(Claude Team · team\) · Default off · Api Key not signed in\n/);
+      assert.match(list.out.join("\n"), /claude-code {2}Claude Code {2}connected {2}0\.93\.0 \(tested: 0\.99\.0\) {2}Work \(Claude Team · team\) · Default off · Api Key not signed in\n/);
+      // (fails before: yes — the list said no version, and nothing of Filament's own updates of an agent)
+      assert.match(list.out.join("\n"), /\nClaude Code: checking 0\.100\.0, which Filament 0\.9\.88 was tested with, for when that Filament runs\.\n/);
       assert.match(list.out.join("\n"), /Claude Code's accounts — --account <name> picks one for sign-in, check and sign-out:\n {2}Default {2}off — Filament does not use it\n {2}Work {5}Claude Team · team\n {2}Api Key {2}not signed in/);
       assert.doesNotMatch(list.out.join("\n"), /sign-in claude-code/, "no sign-in asked of an agent with an account on signed in");
       const listed = JSON.parse((await run(f.dir, ["agents", "--json"])).out.join("\n"));
       assert.deepEqual(listed.find((/** @type {any} */ x) => x.id === "claude-code").accounts.map((/** @type {any} */ a) => [a.label, a.off, a.signedIn]), [["Default", true, ""], ["Work", false, "Claude Team · team"], ["Api Key", false, ""]]);
+      const cc = listed.find((/** @type {any} */ x) => x.id === "claude-code");
+      assert.deepEqual([cc.version, cc.tested, cc.update, cc.updates.checkingFor], ["0.93.0", "0.99.0", "0.100.0", "0.9.88"]);
       const check = await run(f.dir, ["agents", "check", "claude-code"]);
       assert.equal(check.code, EXIT.ok, check.err.join("\n"));
       assert.deepEqual(check.out, ["Claude Code · Default is off: Filament does not use it (Settings › Coding agents turns it on).", "Claude Code · Work is signed in: Claude Team · team.", 'Claude Code · Api Key is not signed in: filament agents sign-in claude-code --account "Api Key".']);

@@ -78,12 +78,13 @@ import { failure } from "./config-change.js";
 /**
  * Where an agent's updates stand, as its card says it: the newest release it may move to (never one put back) and when
  * that was last read (`readAt`: null before any read), or why it couldn't be read; whether its Update was asked for
- * and is under way; the version installed and checked now, the one waiting to be moved to, the one waiting for the next
- * Filament (`ahead`: that one's own as it starts), the newest that failed and why (`again`: it is tried again at a later
- * look), the last move (`due`: it failed to start enough to be put back once no turn runs, and nothing refused that this
- * run) and the version it moved from (which Put back takes it back to), the last put back, the versions put back.
+ * and is under way; the version installed and checked now (`checkingFor`: the next Filament it is readied for, where it
+ * is), the one waiting to be moved to, the one waiting for the next Filament (`ahead`: that one's own as it starts), the
+ * newest that failed and why (`again`: it is tried again at a later look), the last move (`due`: it failed to start
+ * enough to be put back once no turn runs, and nothing refused that this run) and the version it moved from (which Put
+ * back takes it back to), the last put back, the versions put back.
  * @typedef {{ newest: string | null, readAt: number | null, unread: string | null, asked: boolean, checking: string | null,
- *   waiting: { version: string, asked: boolean } | null, ahead: { version: string, for: string } | null,
+ *   checkingFor: string | null, waiting: { version: string, asked: boolean } | null, ahead: { version: string, for: string } | null,
  *   failed: { version: string, step: UpdateStep, why: string, at: number, again: boolean } | null,
  *   moved: (Moved & { due: boolean }) | null, previous: string | null, putBack: PutBack | null, refused: string[] }} UpdatesView
  */
@@ -243,7 +244,10 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   }
   /** @type {Record<string, AgentState>} */
   const states = read();
-  /** An agent's version being installed and checked now, and its stop. @type {Map<string, { version: string, stop: AbortController }>} */
+  /**
+   * An agent's version being installed and checked now, the next Filament it is readied for (null: this one's), and its
+   * stop. @type {Map<string, { version: string, for: string | null, stop: AbortController }>}
+   */
   const busy = new Map();
   /** @type {ReturnType<typeof setTimeout>[]} */
   const timers = [];
@@ -547,7 +551,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
       else log("warn", `agent updates: ${id} ${take.version}${which} did not ${didNot(c.step)}: ${c.why}. Filament ${ahead} checks it again at its first look`);
     };
     const stop = new AbortController();
-    busy.set(id, { version: take.version, stop });
+    busy.set(id, { version: take.version, for: ahead, stop });
     publish(id);
     try {
       const p = installs.plan(take.installable, { scripts: false });
@@ -883,6 +887,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
       unread: s.unread?.why ?? null,
       asked: wanted.has(id),
       checking: busy.get(id)?.version ?? null,
+      checkingFor: busy.get(id)?.for ?? null,
       waiting: s.next ? { version: s.next.version, asked: s.next.asked } : null,
       ahead: s.ahead ? { version: s.ahead.version, for: s.ahead.for } : null,
       failed: f ? { version: f.version, step: f.c.step, why: f.c.why, at: f.c.at, again: f.c.transient && (f.c.filament !== filament || f.c.tries < TRIES) } : null,
@@ -909,8 +914,11 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   return {
     kept,
     of,
-    /** Whether Filament looks for updates by itself, and whether its environment keeps the switch from turning that on. */
-    auto: () => ({ on: autoOn(), held: env.FILAMENT_AGENT_UPDATES === "0" }),
+    /**
+     * Whether Filament looks for updates by itself, whether its environment keeps the switch from turning that on, and
+     * whether a look also takes a release past the tested one (Settings › Coding agents' second switch).
+     */
+    auto: () => ({ on: autoOn(), held: env.FILAMENT_AGENT_UPDATES === "0", newest: newestOn() }),
     update,
     prepare,
     /**

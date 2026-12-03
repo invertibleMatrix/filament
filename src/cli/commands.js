@@ -171,6 +171,40 @@ const need = (w, usage) => {
 };
 
 /**
+ * The version of an agent `filament agents` names: what runs, as its card reads it (one that changed under Filament's
+ * install, Antigravity's, before its receipt's). None for one not here.
+ * @param {any} e  an entry of `GET /coding-agents` (app/coding-agents.js `Entry`) @returns {string | null}
+ */
+export const agentVersion = (e) => (e.state === "missing" ? null : e.runs || e.changed?.runs || e.installed?.version || null);
+
+/**
+ * Where Filament's own updates of an agent stand, in a line, as `filament agents` says it (its card says the same in
+ * the page's words, ui/harness/lib/coding-agents.js `updatesWords`, in the same order): what is under way or waits (a
+ * version checked now, for this Filament or readied for the next; one waiting to be moved to; its Update asked for;
+ * its Update's version that didn't pass its check; its newest release unread), then one readied for the next Filament.
+ * Null where none is.
+ * @param {{ name: string, update: string | null, updates: any }} e  `updates`: app/agent-updates.js `UpdatesView`
+ * @returns {string | null}
+ */
+export const updatesLine = ({ name, update, updates: u }) => {
+  if (!u) return null;
+  const now = u.checking
+    ? u.checkingFor ? `checking ${u.checking}, which Filament ${u.checkingFor} was tested with, for when that Filament runs` : `checking ${u.checking} before it moves to it`
+    : u.waiting
+      ? `${u.waiting.version} passed Filament's check: it moves to it once ${u.waiting.asked ? "no turn runs on it" : "nobody has used it for an hour"}`
+      : u.asked
+        ? "looking for a newer version"
+        : u.failed && u.failed.version === update
+          ? `${u.failed.version} didn't pass Filament's check (${u.failed.why})${u.failed.again ? ": Filament tries it again later" : ""}`
+          : u.unread
+            ? `Filament couldn't look for a newer version (${u.unread})`
+            : "";
+  const ahead = u.ahead ? `${u.ahead.version}, which Filament ${u.ahead.for} was tested with, passed Filament's check: it moves to it under Filament ${u.ahead.for}` : "";
+  const said = [now, ahead].filter(Boolean);
+  return said.length ? `${name}: ${said.join("; ")}.` : null;
+};
+
+/**
  * Where Filament stands, in lines — the status's and setup's last word. `shown`: a person at a terminal reads it, who
  * sees a masked key's ends (`keyOf`).
  * @param {import("./client.js").Client} client @param {{ shown?: boolean }} [o]
@@ -390,7 +424,8 @@ export const COMMANDS = [
     usage: "agents [list | limits | detect | install <id> | connect <id> | off <id> | sign-in <id> | check <id> | sign-out <id> | account add|rename|on|off|remove <id>]",
     summary: "Your coding agents (Claude Code, Codex…): find them, install, connect, sign in, and their accounts",
     more: [
-      "filament agents               the coding agents on this computer, and who each is signed in as",
+      "filament agents               the coding agents on this computer: who each is signed in as, the version it runs",
+      "                              and the one this Filament was tested with, and Filament's updates of it under way",
       "filament agents limits        every account on and its plan: its fullest window, spent and until when, signed",
       "                              out, not installed here; and how many can run a turn now (Library › Accounts & limits)",
       "filament agents detect        look again for the ones installed",
@@ -419,7 +454,8 @@ export const COMMANDS = [
         const none = { accounts: [], signedIn: "", apart: [] };
         const rows = all.map((e) => {
           const { accounts, signedIn, apart } = s.agents.find((a) => a.id === e.id) || none;
-          return { id: e.id, name: e.name, state: e.state, signedIn, accounts, install: e.state === "missing" ? e.install?.line || "" : "", apart };
+          // Its version as it runs here, the one this Filament was tested with, and where Filament's own updates of it stand.
+          return { id: e.id, name: e.name, state: e.state, signedIn, accounts, install: e.state === "missing" ? e.install?.line || "" : "", version: agentVersion(e), tested: e.tested || null, update: e.update || null, updates: e.updates || null, apart };
         });
         if (json(r, rows.map(({ apart, ...x }) => x))) return;
         // The ones not installed, of the many Filament knows, in a line after the ones here.
@@ -427,8 +463,13 @@ export const COMMANDS = [
         const missing = rows.filter((x) => x.state === "missing").map((x) => x.id);
         /** The SIGNED IN column: who, the accounts off or signed out after. @param {typeof rows[number]} x */
         const who = (x) => [x.signedIn || `no — filament agents sign-in ${x.id}`, ...x.apart].join(" · ");
-        if (here.length) r.out(table([["ID", "AGENT", "STATE", "SIGNED IN"], ...here.map((x) => [x.id, x.name, x.state, x.state === "connected" ? who(x) : x.state === "ready" ? `(filament agents connect ${x.id})` : ""])]));
+        /** The VERSION column: what runs, and the version this Filament was tested with where that is another. @param {typeof rows[number]} x */
+        const ver = (x) => [x.version || "", x.tested && x.tested !== x.version ? `(tested: ${x.tested})` : ""].filter(Boolean).join(" ");
+        if (here.length) r.out(table([["ID", "AGENT", "STATE", "VERSION", "SIGNED IN"], ...here.map((x) => [x.id, x.name, x.state, ver(x), x.state === "connected" ? who(x) : x.state === "ready" ? `(filament agents connect ${x.id})` : ""])]));
         else r.out("No coding agent is installed on this computer.");
+        // Filament's own updates of each, where one is under way or waits.
+        const news = here.map(updatesLine).filter(Boolean);
+        if (news.length) r.out(`\n${news.join("\n")}`);
         // An agent with more than one account: each, by the name --account takes.
         for (const x of here.filter((y) => y.state === "connected" && y.accounts.length > 1))
           r.out(`\n${x.name}'s accounts — --account <name> picks one for sign-in, check and sign-out:\n${table(x.accounts.map((a) => [`  ${a.label}`, a.off ? "off — Filament does not use it" : a.signedIn || "not signed in"]))}`);

@@ -1472,7 +1472,8 @@ agents (`codingAgents.autoUpdate`, on by default), lets it do so by itself. Two 
 six hours, it looks at each agent. Each Filament release names the version of each agent it was tested with; where
 that is newer than the one that runs, Filament takes it at once: for Claude Code and Codex, the whole tree of packages
 that was tested (npm's `ci` from its lock), never npm's newest match. Filament never moves an agent back to an older
-version by itself. Past the tested version, only with `codingAgents.newest` on (off by default), it also takes an
+version by itself. Past the tested version, only with **Also take newer releases** on (the switch under it,
+`codingAgents.newest`, off by default; it can be turned only while the first is on), it also takes an
 agent's newest release (npm's latest, never a preview or a deprecated one; Google's feed's) once it has known it for
 two days. Either is installed beside the one that runs, in Filament's own folder (`agents/installed/<id>/<version>`),
 with no terminal and none of npm's install scripts. Filament then checks it on a
@@ -1502,9 +1503,13 @@ update` restarts Filament at once, which cuts the installs short) the new Filame
 Where a readying can't go on, the log says why: a program put back, no download for this system, another tree of that
 version waiting here, an install from the card under way, or a check it didn't pass, which the new Filament runs again.
 
-The agent's card says how it goes: the version being checked, one waiting to be moved to, one that didn't pass and why
-(it stays on the version it runs; a check that ran out of time, or an install that failed, is tried again later), and
-the last move. A version moved to that fails to start twice before its first good start is put back to the one it moved
+The agent's card says how it goes: the version being checked (for the next Filament, where Filament's own update
+readies it), one waiting to be moved to, one that didn't pass and why (it stays on the version it runs; a check that ran
+out of time, or an install that failed, is tried again later), and the last move. Its menu says the version it runs and
+the one this Filament was tested with (**Tested with this Filament**) where this computer can take that one (named for
+this system, and not put back here), which an agent to add shows beside its name too. `filament agents` says the same
+at a terminal: each agent's version, the tested one where that is another, and a line for each whose update is under
+way or waits. A version moved to that fails to start twice before its first good start is put back to the one it moved
 from, once no turn runs on it, and Filament never moves to that version again. **Put back** on the card does the same
 at your word. Its **Update** takes the same way at once: the newest release Filament may move to, checked first and
 moved to as soon as no turn runs, whatever the switch says. With the switch off, the card still reads the newest release

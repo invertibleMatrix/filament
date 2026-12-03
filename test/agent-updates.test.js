@@ -368,8 +368,12 @@ describe("what keeps the looks off, and what Filament leaves alone", () => {
     assert.equal(t.moves.length, 0, "nor a move");
     // And the card refuses its install while Filament checks a newer version.
     const dir = mkdtempSync(join(root, "card-"));
-    const agents = cardAgents(createInstalls({ dir }), { updates: { of: () => viewOf({ checking: "0.100.0" }), update: async () => {} } });
+    let view = viewOf({ checking: "0.100.0" });
+    const agents = cardAgents(createInstalls({ dir }), { updates: { of: () => view, update: async () => {} } });
     await assert.rejects(agents.install("claude-code"), /Filament is checking a newer version of Claude Code: install it once that ends/);
+    // (fails before: yes — a check readying the next Filament's program was said as this one's)
+    view = viewOf({ checking: "0.100.0", checkingFor: "0.9.88" });
+    await assert.rejects(agents.install("claude-code"), /Filament is checking a newer version of Claude Code for Filament 0\.9\.88: install it once that ends/);
   });
 
   test("an account running a program the person named themselves is left as it is", async () => {
@@ -592,7 +596,7 @@ describe("what the agent's card reads of Filament's updates (u3-card)", () => {
   test("the newest release it may move to, kept for the card and read as the page opens six hours on, whatever the switch — never under FILAMENT_AGENT_UPDATES=0; a read that fails says why", async () => {
     // (fails before: yes — the card's Update was the registry's newest, past the catalogue's hold, and none was read with the switch off)
     const t = setup({ auto: false });
-    assert.deepEqual(t.updates.auto(), { on: false, held: false });
+    assert.deepEqual(t.updates.auto(), { on: false, held: false, newest: true });
     await t.updates.readIfStale();
     assert.deepEqual(t.asked.map((a) => a.url), [LATEST_URL, DOC_URL]);
     assert.deepEqual([t.updates.of("claude-code")?.newest, t.checks.length], ["0.100.0", 0], "below the hold, and nothing installed");
@@ -606,7 +610,9 @@ describe("what the agent's card reads of Filament's updates (u3-card)", () => {
     assert.deepEqual([v?.newest, v?.unread], ["0.100.0", "npm's registry couldn't be read (it answered 503)"], "the last read stands, and why the next failed, across a restart");
     const off = setup({ env: { FILAMENT_AGENT_UPDATES: "0" } });
     await off.updates.readIfStale();
-    assert.deepEqual([off.asked, off.updates.auto(), off.updates.of("claude-code")?.readAt], [[], { on: false, held: true }, null]);
+    assert.deepEqual([off.asked, off.updates.auto(), off.updates.of("claude-code")?.readAt], [[], { on: false, held: true, newest: true }, null]);
+    // (fails before: yes — the page couldn't say the second switch)
+    assert.deepEqual(setup({ newest: false }).updates.auto(), { on: true, held: false, newest: false });
   });
 
   test("an Update is said asked for at once, while it waits its turn; a Put back never waits for an install under way", async () => {
@@ -778,6 +784,8 @@ describe("a first install from its card", () => {
     let r = await agents.install("claude-code");
     assert.deepEqual([r.installing?.version, r.installing?.line], ["0.99.0", line("0.99.0")]);
     assert.equal(agents.entry("codex")?.install?.line, installCommand(CODEX, process.platform, "0.173.0")?.line);
+    // (fails before: yes — no entry said the version this Filament was tested with)
+    assert.deepEqual(["claude-code", "codex", "antigravity-acp", "cursor"].map((id) => agents.entry(id)?.tested), ["0.99.0", "0.173.0", "1.5.17", undefined]);
     const agy = agents.entry("antigravity-acp");
     assert.deepEqual([agy?.version, agy?.install?.line], ["1.5.17", agyAt("1.5.17")[target].archive], "the tested download, not the feed's 1.5.20");
     r = await agents.install("antigravity-acp");
@@ -806,8 +814,8 @@ describe("a first install from its card", () => {
     writeFileSync(program, "agy 1.5.15");
     writeFileSync(join(dir, "antigravity-acp", "install.json"), JSON.stringify({ id: "antigravity-acp", version: "1.5.15", way: "binary", package: "x", command: program, args: [...AGY_ARGS], env: {}, at: 1 }));
     agents = cardAgents(createInstalls({ dir }), { updates, feed });
-    assert.equal(agents.entry("claude-code")?.install?.line, line(null));
-    assert.deepEqual([agents.entry("antigravity-acp")?.version, agents.entry("antigravity-acp")?.update], ["1.5.20", "1.5.20"]);
+    assert.deepEqual([agents.entry("claude-code")?.install?.line, agents.entry("claude-code")?.tested], [line(null), "0.99.0"], "here: still said");
+    assert.deepEqual([agents.entry("antigravity-acp")?.version, agents.entry("antigravity-acp")?.update, agents.entry("antigravity-acp")?.tested], ["1.5.20", "1.5.20", "1.5.17"]);
     r = await agents.install("antigravity-acp");
     assert.deepEqual([r.installing?.version, r.installing?.line], ["1.5.20", agyAt("1.5.20")[target].archive]);
   });
@@ -817,7 +825,7 @@ describe("a first install from its card", () => {
  * Where Filament's own updates of an agent stand, as `of` says it: nothing under way unless `o` says so.
  * @param {Record<string, any>} [o] @returns {import("../src/app/agent-updates.js").UpdatesView}
  */
-const viewOf = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, waiting: null, ahead: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
+const viewOf = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, checkingFor: null, waiting: null, ahead: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
 
 /**
  * Settings › Coding agents over `installs`, with nothing else of the computer's: `updates` says where Filament's own
@@ -1062,11 +1070,15 @@ describe("the version this Filament was tested with", () => {
 
   test("the next Filament's programs, readied as its update downloads: never moved to here; the next takes them as its own, installed and checked already", async () => {
     // (fails before: yes — nothing readied them: the new Filament installed and checked its own at its first look)
-    const t = setup({ newest: false });
+    /** What the card was told as each check ran: the version checked, and the Filament it readies for. @type {any[]} */
+    const told = [];
+    const t = setup({ newest: false, verdict: () => (told.push([t.updates.of("claude-code")?.checking, t.updates.of("claude-code")?.checkingFor]), { ok: true }) });
     t.state.lastUsed = t.now();
     assert.equal(t.updates.prepare("0.9.87", rawClaude("0.99.0")), true);
     await t.updates.lookAll();
     assert.deepEqual(t.checks, [{ version: "0.99.0", command: testedAt(t.dir, "0.99.0"), args: [] }]);
+    // (fails before: yes — the card said the check was this Filament's)
+    assert.deepEqual([told, t.updates.of("claude-code")?.checkingFor], [[["0.99.0", "0.9.87"]], null]);
     /** What waits here, and what waits for the next Filament. @param {typeof t} x */
     const slots = (x) => [x.updates.of("claude-code")?.waiting, x.updates.of("claude-code")?.ahead];
     assert.deepEqual(slots(t), [null, { version: "0.99.0", for: "0.9.87" }]);

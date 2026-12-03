@@ -17,7 +17,8 @@ its server tells you as it connects; `filament` stands for that line here.
    for a provider of theirs (`--from <provider id>`). Never on a command line, never in the chat.
 3. An account **Turned off** is the person's choice (its sign-in kept, no chat runs on it), never a sign-in missing:
    leave it off.
-4. Look first: `filament agents` says each agent, its state and who each account is signed in as; it changes nothing.
+4. Look first: `filament agents` says each agent, its state, who each account is signed in as, the version it runs
+   and the one this Filament was tested with, and Filament's updates of it under way; it changes nothing.
 
 ## The agents
 
@@ -52,7 +53,7 @@ its server tells you as it connects; `filament` stands for that line here.
 
 | Ask | Command | Changes nothing? |
 | --- | --- | --- |
-| The agents, each account and who it is signed in as | `filament agents [list]` (`--json`) | yes |
+| The agents, each account and who it is signed in as; each version, the tested one, updates under way | `filament agents [list]` (`--json`) | yes |
 | Each account's plan: its fullest window, spent until when, signed out, not installed here; how many can run a turn now | `filament agents limits` (`--json`) | yes |
 | Look again for the ones installed | `filament agents detect` | no |
 | Install one, in Filament's terminal | `filament agents install <id>` (`claude-code`, `codex`, `cursor`, `antigravity-acp`…) | no |
@@ -76,12 +77,13 @@ name and stays: `agents off <id>` turns it off.
    in its menu **Sign in again**, **Rename**, **Remove**, **Turn off** (the Default keeps its name and stays).
 3. **Add account** names one and signs it in at once. A sign-in by key offers **Use <provider>'s key** where Filament
    keeps one for that provider, sent without being shown (`--from <provider id>` at a terminal).
-4. The card's menu says its version and updates it, turns the agent off (accounts kept; **Turn on** brings it back),
-   links its docs, and removes one Filament installed.
+4. The card's menu says its version and the one this Filament was tested with, updates it, turns the agent off
+   (accounts kept; **Turn on** brings it back), links its docs, and removes one Filament installed.
 5. **Keep coding agents up to date** (`codingAgents.autoUpdate`, on): Filament puts the versions of Claude Code's
    adapter, Codex and Antigravity this Filament release was tested with (for npm's, the whole tested tree) in its own
    folder at once, checks each offline, and moves the agent once nobody has used it for an hour, never back to an
-   older version; newer releases only with `codingAgents.newest` on, two days after they come. Filament's own update
+   older version; newer releases only with **Also take newer releases** (`codingAgents.newest`) on, two days after
+   they come. Filament's own update
    hands the next release's list to the Filament that runs as it downloads: those install beside it, wait for that
    release apart from what the one that runs moves to (the card says so), and that release takes them as its own,
    installed and checked already. The card says how it

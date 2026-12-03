@@ -204,10 +204,11 @@ export function openInstall(id, o, io = {}) {
     const e = entry();
     const r = e?.primary ? o.accounts.rows().find((x) => x.upstream === e.primary) || null : null;
     const who = accountOf(r);
-    const key = JSON.stringify([st, e && [e.name, e.install, e.version, e.update, e.installed, e.runs, e.models, e.asking, e.modelsError], who, r?.ways.length]);
+    const key = JSON.stringify([st, e && [e.name, e.install, e.version, e.tested, e.update, e.installed, e.runs, e.models, e.asking, e.modelsError], who, r?.ways.length]);
     if (key === painted) return;
     painted = key;
-    const version = st.installing?.version || (st.updating ? updateTo : e?.version) || "";
+    // The version its Install takes: the registry's, or for one not here the one this Filament was tested with.
+    const version = st.installing?.version || (st.updating ? updateTo : e?.version || (e?.state === "missing" ? e.tested : null)) || "";
     sub.replaceChildren(`${e?.name || id}${version ? ` · ${version}` : ""}`);
     /** @type {any[]} */
     let parts = [];

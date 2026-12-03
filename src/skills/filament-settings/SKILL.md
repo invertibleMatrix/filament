@@ -55,9 +55,10 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
   plan at once is Library › **Accounts & limits**. Under Your agents, **Keep coding agents up to date**
   (`codingAgents.autoUpdate`, on; `FILAMENT_AGENT_UPDATES=0` keeps it off, and the switch can't turn it back on):
   Filament moves Claude Code's adapter, Codex and Antigravity to the versions this release was tested with, never
-  back to older ones (`codingAgents.newest`, off: newer releases too, two days after they come), each checked offline
-  before any chat uses it; Filament's own update readies the next release's as it downloads. A card's **Update**
-  does it at once; **Put back** returns the version it moved from. Skill **filament-coding-agents**.
+  back to older ones (**Also take newer releases**, `codingAgents.newest`, off: newer releases too, two days after
+  they come), each checked offline before any chat uses it; Filament's own update readies the next release's as it
+  downloads. A card's **Update** does it at once; **Put back** returns the version it moved from. Skill
+  **filament-coding-agents**.
 
 ## New chats (every chat that chose nothing; Applies to a project or a Space)
 
