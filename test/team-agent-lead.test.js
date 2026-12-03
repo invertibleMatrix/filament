@@ -1102,6 +1102,40 @@ test("a worker's report that lands after the lead's last call keeps its turn goi
   rmSync(gates, { recursive: true, force: true });
 });
 
+// (fails before: yes — the words its hook carried were turns the lead's session never saw: the wake handed the lead's own
+// turn back to it as another assistant's, from those words on, every call and result whole)
+test("a lead woken by its worker's report after Filament's words went in with its hook is handed none of its own turn again", async () => {
+  const gates = join(logs, "gates");
+  rmSync(gates, { recursive: true, force: true });
+  mkdirSync(gates);
+  const calls = join(logs, "calls.jsonl");
+  const from = hookedIn(calls).length;
+  const asked = `~mcpcall agent ${JSON.stringify(HELD)} ~queue`;
+  // The tests before send the same words: this lead's prompt is the one after theirs.
+  const sent = lines(join(logs, "prompts.jsonl")).filter((p) => String(p.text).includes(asked)).length;
+  const id = await newSession("hooker-1");
+  const { res, runId } = await turn(id, asked);
+  const first = await until(() => lines(join(logs, "prompts.jsonl")).filter((p) => String(p.text).includes(asked))[sent] || null, "the lead to work");
+  await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-start" && e.id === "q1") || null, "the lead's first step");
+  const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: "note", text: "The build on main went red.", from: "filament" } });
+  assert.equal(r.status, 200, await r.clone().text());
+  const note = String((await r.json()).message.id);
+  await until(async () => (await runEvents(runId)).some((e) => e.type === "steer-sent" && e.ids?.includes(note)) || null, "the note handed over");
+  for (const step of ["q1", "q2", "end"]) writeFileSync(join(gates, step), "");
+  await until(async () => (await runEvents(runId)).some((e) => e.type === "turn-state" && e.to === "waiting") || null, "the lead to wait for its worker");
+  release();
+  await res.text();
+  assert.deepEqual(hookedIn(calls).slice(from).filter((w) => w.includes("The build on main went red.")), ["The build on main went red."], "the note went with its hook");
+  const prompts = promptsOf(first.sessionId);
+  assert.equal(prompts.length, 2, "the developer's prompt, then the wake");
+  assert.match(String(prompts[1].text), /\("Hold until released"\)/, "the wake carries the report");
+  assert.ok(!String(prompts[1].prompt).includes("Meanwhile"), String(prompts[1].prompt));
+  const { notes } = await notesOf(runId);
+  assert.ok(notes.includes("acp: hooker woken in the same turn: 1 message from Filament"), notes.join("\n"));
+  assert.ok(!notes.some((n) => n.includes("handled elsewhere")), notes.join("\n"));
+  rmSync(gates, { recursive: true, force: true });
+});
+
 // (fails before: yes — the review of 11-10: an agent that takes no MCP server over HTTP was refused as a lead, though ACP
 // asks every agent to take one over stdio; the relay carries the team's tools to it. And the re-read's finding 17: no
 // call went through the relay, so this passed with a relay that never answered one; the fake now starts the relay and

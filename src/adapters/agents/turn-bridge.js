@@ -296,8 +296,12 @@ const ASK_IDS = new WeakMap();
  * call back rewritten (`preToolRewritten`), which the agent runs as given, asking its own approval of it after, and its
  * hook after it names (Codex 0.163: the probe's `hooks.preToolRewriteRuns`, `hooks.preToolRewriteApproval`,
  * `hooks.postToolSeesRewrite`): a person's hook that rewrites a call runs it rewritten, as the loop does.
+ * `heard`: where the turn answers the agent's hooks, Filament's words its model read from one of them, as the turn
+ * keeps them (app/agent-run.js `hooked`): the session's from then on, as the words `send` took are — the next prompt
+ * counts the history's turns of them as seen (acp/prompt.js `tookWithin`), so the next message never hands the turn
+ * back as one the session missed (a later prompt of the turn counts the turn's own whole: `ownTurnsSeen`).
  * @typedef {import("../../core/media.js").SteerImage} SteerImage
- * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork }} Steer
+ * @typedef {{ at: "live" | "next" | "queued" | "none", send: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean | "after">, interrupt?: (text: string, words?: string, images?: SteerImage[], by?: "person" | "filament") => Promise<boolean>, images?: boolean, vetoes?: true, hooks?: true, hookMost?: HookMost, atStop?: true, beforeModel?: true, endsUnhooked?: true, shellPatches?: true, rewrites?: true, prompts?: true, fork?: SteerFork, heard?: (text: string) => void }} Steer
  */
 /**
  * The most bytes of Filament's words (UTF-8) one answer of the agent's hook after a call, and of the one as its turn

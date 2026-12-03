@@ -310,6 +310,34 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.ok(rec.changes.includes("acp: 2 message(s) sent while the agent's last turn ran are in that turn: the session heard them there, so they are not handed back"), rec.changes.join("\n"));
   });
 
+  // (fails before: yes — Filament's words its hook carried were turns its session never saw: the next message handed
+  // Claude its own turn back as "another assistant's", from those words on)
+  test("Claude: Filament's words its hook after a call carried are its session's: the next message goes alone, its own turn never handed back as missed", async () => {
+    // Whole, as the test above: the words ride Filament's copy as a message of their own.
+    const id = await session("steers/haiku", { context: { carry: "plain" } });
+    const res = await turn(id, "~steerable");
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await working(runId);
+    const r = await steer(runId, { kind: "note", text: "The build on main went red.", from: "filament" });
+    assert.equal(r.status, 200, await r.clone().text());
+    await tick();
+    assert.match(await body, /heard:The build on main went red\./);
+    const hooked = lines(logs.steers).filter((c) => c.method === "hook" && c.event === "PostToolUse" && String(c.answer).includes("The build on main went red."));
+    assert.equal(hooked.length, 1, "the note went with its hook after the call");
+    const next = await turn(id, "and now the changelog");
+    const nextId = String(next.headers.get("x-filament-request-id"));
+    await next.text();
+    const sent = lines(logs.steerPrompts).at(-1);
+    assert.equal(sent.text, "and now the changelog", sent.prompt);
+    assert.ok(!sent.prompt.includes("Meanwhile"), sent.prompt);
+    const rec = await until(async () => {
+      const x = await shim.record(nextId);
+      return x?.acp?.run ? x : null;
+    }, "the next turn's record");
+    assert.ok(!rec.changes.some((/** @type {string} */ c) => c.includes("handled elsewhere")), rec.changes.join("\n"));
+  });
+
   test("Claude: a note sent to interrupt it that its turn hands back, having just ended, goes as the next message: the run's end says it unread", async () => {
     const id = await session("steers/haiku");
     const res = await turn(id, "~steerlate");

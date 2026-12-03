@@ -43,6 +43,10 @@ its server tells you as it connects; `filament` stands for that line here.
 - Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model
   name (`-xhigh`, `-fast`). A million-token window: the `[1m]` variant (`claude-code/opus[1m]`).
 - Each chat is one agent session, kept across restarts; `/sessions` and `/resume <id or words>` find one again.
+- What Filament says while an agent's turn runs (a sub-agent's report, a file someone changed) goes with its hooks
+  where its session runs Filament's (Claude Code, Codex, Antigravity), read as Filament's, not the person's. The
+  session holds those words from then on: neither the prompt that wakes it within the turn (a report it waited for)
+  nor the next message hands its turn back to it as turns it missed.
 
 ## From the command line
 

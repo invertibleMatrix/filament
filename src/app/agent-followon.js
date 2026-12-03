@@ -2,6 +2,7 @@
 // A coding agent's turn that goes on within its request (HarnessV3-ACP AC6): Filament's words to the agent as its next
 // prompt in the same session — a graph task's sub-agent that ended without its report is asked for it — and the
 // bridge's results of the prompts joined into the one turn the request records.
+import { flattenMessages, isUserTurn } from "../core/wire/flatten.js";
 
 /**
  * The request's body with the turn so far and Filament's next prompt after it. The turn so far is as the archive keeps
@@ -13,6 +14,16 @@
 export function followedBody(body, soFar, words) {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
   return { ...body, messages: [...messages, ...soFar.work, ...(soFar.final.length ? [{ role: "assistant", content: soFar.final }] : []), { role: "user", content: words }] };
+}
+
+/**
+ * How many user turns the turn so far holds in `followedBody`'s history, as the bridge counts them (`isUserTurn`): what
+ * the session took into it, Filament's words that woke it before. All of them are the session's own, which its next
+ * prompt hands back none of (acp/prompt.js `ownTurnsSeen`).
+ * @param {string} format @param {{ work: any[], final: any[] }} soFar
+ */
+export function ownTurnsOf(format, soFar) {
+  return flattenMessages(format, { messages: [...soFar.work, ...(soFar.final.length ? [{ role: "assistant", content: soFar.final }] : [])] }).filter(isUserTurn).length;
 }
 
 /** @param {number | null | undefined} a @param {number | null | undefined} b */

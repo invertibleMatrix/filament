@@ -213,6 +213,33 @@ describe("a Codex turn with Filament's hooks (s4-midturn)", () => {
     assert.ok(notesOf(await recordOf(t.runId)).some((n) => /a note of Filament's went to .+ with its next hook/.test(n)));
   });
 
+  // (fails before: yes — Filament's words its hook carried were turns its thread never saw: the next message handed Codex
+  // its own turn back as "another assistant's", from those words on)
+  test("Filament's words Codex's hook after a call carried are its thread's: the next message goes alone, its own turn never handed back as missed", async () => {
+    fresh();
+    // Whole: the words ride Filament's copy as a message of their own, which the thread's count must not read as a turn
+    // it missed.
+    const id = await session(undefined, { context: { carry: "plain" } });
+    const t = await turn(id, "~hooked");
+    await ran(t.runId);
+    const note = await steer(t.runId, { kind: "note", text: "The build on main went red.", from: "filament" });
+    await until(async () => says(await runEvents(t.runId), "steer-sent", note) || null, "the note handed over");
+    await tick();
+    done();
+    await words(t.res);
+    const from = lines(logs.calls).length;
+    const next = await turn(id, "and now the docs");
+    await words(next.res);
+    const heard = lines(logs.calls).slice(from);
+    const said = heard.filter((c) => c.method === "turn/start").map((c) => (c.params?.input || []).map((/** @type {any} */ i) => i.text || "").join(""));
+    assert.equal(said.length, 1, JSON.stringify(said));
+    assert.ok(said[0].includes("and now the docs") && !said[0].includes("Meanwhile"), said[0]);
+    // A catch-up goes into the thread as its history, before the prompt.
+    assert.deepEqual(heard.filter((c) => c.method === "thread/inject_items").map((c) => c.params?.items), [], "nothing handed over as its history");
+    const notes = notesOf(await recordOf(next.runId));
+    assert.ok(!notes.some((n) => n.includes("handled elsewhere")), notes.join("\n"));
+  });
+
   // (fails before: yes — t-hook-cap: Codex keeps of a hook's words past about 10,000 bytes their head and tail alone, the
   // whole in a file under its temp folder; its post-tool words and its stop's reason alike)
   test("Filament's words past what one answer of Codex's hooks carries whole go in pieces, each whole, with its next hooks: every word once", async () => {

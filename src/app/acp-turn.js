@@ -66,7 +66,7 @@ import { FILAMENT, lookOf, whoseStop } from "./agent/looks.js";
 import { ownArtifactsMadeLine } from "./agent/prompt.js";
 import { SHIM, workerAsker, workerNote, workerStatus, workerWords } from "./agent-worker.js";
 import { callsOf, countCalls, endedOf } from "../services/memory/outcomes.js";
-import { followedBody, joinTurns } from "./agent-followon.js";
+import { followedBody, joinTurns, ownTurnsOf } from "./agent-followon.js";
 import { followOwnCompaction } from "./sessions/agent-copy.js";
 import { compactionSettingsOf, transcriptSummary, ASSUMED_WINDOW, FORK_SUMMARY_INSTRUCTION } from "./sessions/compactor.js";
 import { sideLineMostNow, sideLineOf, summaryLead, summaryOfReply } from "./sessions/compaction.js";
@@ -1334,6 +1334,17 @@ export function createAcpTurn(deps) {
       return said || (event === "Stop" ? await stopSaid(o) : null);
     };
     /**
+     * Filament's words its model read from a hook of its own (k3), once that answer reached it: kept in Filament's copy
+     * where it read them (agent-run.js `hooked`), and the session's from then on, by the steer of the prompt the hook ran
+     * in (`Steer.heard`), as the request's history will hold them (`bodyWithDismiss`): else the next prompt reads them as
+     * turns the session missed, and hands it its own turn back from them on.
+     * @param {import("../adapters/agents/turn-bridge.js").Steer | null} steer @param {string} text @param {string | null} call
+     */
+    const readFromHook = (steer, text, call) => {
+      run.agent?.hooked(text, call);
+      steer?.heard?.(withDismiss(text, dismissOk));
+    };
+    /**
      * What keeps the agent's turn going as it would end where Filament owes it nothing else (k3): the loop's gates at its
      * turn's end (loop.js), by its Stop hook, whose block's reason its model reads as a hook's — never a prompt after its
      * turn, which it would read as the person's. One a hook and each once, in the loop's order: the person's objection
@@ -1359,13 +1370,14 @@ export function createAcpTurn(deps) {
        * @param {boolean} [sealed]
        */
       const block = (words, heard, missed = () => {}, sealed = true) => {
-        const back = backNow(steerNow, { tail: true, sealed });
+        const steer = steerNow;
+        const back = backNow(steer, { tail: true, sealed });
         // What one answer carries whole; the rest goes with the next hook (`fitHook`).
         const text = fitHook("Stop", back ? `${back.text}\n\n${words}` : words, sent);
         const went = () => {
           back?.heard("hook", []);
           heard();
-          run.agent?.hooked(text, null);
+          readFromHook(steer, text, null);
         };
         if (sent)
           void sent.then((ok) => {
@@ -1615,7 +1627,8 @@ export function createAcpTurn(deps) {
       const answer = (words) => {
         // What one answer carries whole; the rest goes with the next hook (`fitHook`).
         const going = fitHook(event, words, o.sent ?? null);
-        const kept = () => run.agent?.hooked(going, call || null);
+        const steer = steerNow;
+        const kept = () => readFromHook(steer, going, call || null);
         if (o.sent) void o.sent.then((ok) => ok && kept());
         else kept();
         return event === "Stop" ? { decision: "block", reason: going } : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: going } };
@@ -5713,8 +5726,9 @@ export function createAcpTurn(deps) {
             windowSaid: (/** @type {number} */ tokens) => deps.noteAgentWindow?.(upstream.id, windowName, tokens),
           };
           // One prompt of the turn's to the agent: a lead's workers' reports go into it as they land (AC6-4). Once it
-          // has ended there is no way into it: what comes meanwhile waits for the next one.
-          const prompt = (/** @type {any} */ b) => {
+          // has ended there is no way into it: what comes meanwhile waits for the next one. `ownTurns`: a later one's
+          // count of the turn's own user turns before its words (`ownTurnsOf`), which the session holds.
+          const prompt = (/** @type {any} */ b, ownTurns = 0) => {
             // The first carries memory's blocks for the person's words and the list of the envelopes still sealed; the rest
             // go without (EN-D6).
             // A sub-agent's turn, which no chat shows a cycle of its agent's own, waits for the background tasks its agent
@@ -5724,7 +5738,7 @@ export function createAcpTurn(deps) {
             // What the chat's copy says to dismiss is said only to an agent with the envelope tool (`dismissOk`).
             // A prompt that ended without failing reached the agent, whatever it said — but one a Force stop gave up on,
             // and one that failed, which leaves what it carried to be said again (`reachedNow`).
-            const p = orForced(bridge.run({ ...prompted, tasksHeldMs, context: firstContext || laterContext, body: bodyWithDismiss(b, dismissOk) })).then(
+            const p = orForced(bridge.run({ ...prompted, tasksHeldMs, context: firstContext || laterContext, body: bodyWithDismiss(b, dismissOk), ...(ownTurns ? { ownTurns } : {}) })).then(
               (r) => {
                 if (!forced) reachedNow();
                 return r;
@@ -5780,9 +5794,10 @@ export function createAcpTurn(deps) {
           // What the turn still owes goes to the agent as its next prompt, in the same session and run, within this
           // request (AC6-1, AC6-D4), after the turn so far; the turn is the prompts' together.
           for (let words = ownCycle ? null : await owed(result); words; words = await owed(result)) {
-            const asked = followedBody(body, run.agent?.archive() || { work: [], final: [] }, words);
+            const soFar = run.agent?.archive() || { work: [], final: [] };
+            const asked = followedBody(body, soFar, words);
             run.agent?.prompted(words);
-            const next = await prompt(asked);
+            const next = await prompt(asked, ownTurnsOf(format, soFar));
             answered.push(next);
             result = joinTurns(result, next);
           }

@@ -731,6 +731,22 @@ describe("Antigravity's hooks before its model calls and as its turn would end c
     assert.ok((await notesOf(t.runId)).some((n) => /with its hook before its next model call/.test(n)));
   });
 
+  // (fails before: yes — Filament's line its hook carried was a turn its session never saw: the next message handed agy
+  // its own turn back as "another assistant's", from that line on)
+  test("Filament's line agy's hook before its next model call carried is its session's: the next message goes alone, its own turn never handed back as missed", async () => {
+    // Whole: the line rides Filament's copy as a message of its own.
+    const id = await session({ context: { carry: "plain" } });
+    await (await turn(id, "~threefails")).said;
+    const from = mark();
+    const next = await turn(id, "and now the docs");
+    await next.said;
+    const sent = lines(logs.prompts).slice(from.prompts);
+    assert.deepEqual(sent.map((p) => p.text), ["and now the docs"], "the message alone");
+    assert.ok(!String(sent[0].prompt).includes("Meanwhile"), String(sent[0].prompt));
+    const notes = await notesOf(next.runId);
+    assert.ok(!notes.some((n) => n.includes("handled elsewhere")), notes.join("\n"));
+  });
+
   // (fails before: yes — t-coder-quiet: agy's steps with no words to the person were counted nowhere, and MT-23's line
   // never reached it)
   test("a stretch of agy's steps with no words to the person: Filament's line goes with its hook before its next model call, once, and no prompt carries it", async () => {

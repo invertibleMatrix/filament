@@ -40,7 +40,7 @@ import { grokRefusal, heldCall, refusesAtCall } from "./held-calls.js";
 import { chatKeyOf } from "../chat-servers.js";
 import { LOOP_TOOLS_OF, MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
 import { applySessionSettings, askingMode } from "./configure.js";
-import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, doorBlocks, modeAhead, modeBlocks, steerPrompt, told, unheard } from "./prompt.js";
+import { composePrompt, countTaken, DEFAULT_STEERING_PROMPT, doorBlocks, modeAhead, modeBlocks, steerPrompt, told, tookWithin, unheard } from "./prompt.js";
 import { handsOffOf, toolsOffBlocks } from "../../../core/tools-off.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
@@ -5626,7 +5626,10 @@ export class AcpBridge extends TurnBridge {
    * @param {{ upstream: any, modelId?: string | null, format: string, body: any, cwdHint?: string, headers?: Record<string, any>,
    *   onEvent?: (ev: any) => any, signal?: AbortSignal | null, force?: AbortSignal | null, mode?: string | null,
    *   conversationId?: string | null, effort?: string | null, resumeSessionId?: string | null, mcpBase?: string | null,
-   *   chain?: string | null, context?: import("../context.js").AgentContext | null, bare?: boolean, tasksHeldMs?: number }} opts
+   *   chain?: string | null, context?: import("../context.js").AgentContext | null, bare?: boolean, tasksHeldMs?: number,
+   *   ownTurns?: number }} opts
+   *   `ownTurns`: a later prompt of the request's own turn, the user turns its history holds of that turn so far
+   *   (prompt.js `ownTurnsSeen`).
    * @param {{ flat: any[], convKey: string, cwd: string, turn?: BridgeTurn | null }} at
    */
   async #runTurn(
@@ -5649,6 +5652,7 @@ export class AcpBridge extends TurnBridge {
       context = null,
       bare = false,
       tasksHeldMs = 0,
+      ownTurns = 0,
     },
     { flat, convKey, cwd, turn = null },
   ) {
@@ -6194,6 +6198,7 @@ export class AcpBridge extends TurnBridge {
       seen: seenOf(headers),
       // A harness chat's history whole, for its seed and its catch-up (HarnessV4_Tasks A7).
       whole: compactionOf(headers) != null ? () => flattenMessages(format, body, { whole: true }).slice(0, history.length) : null,
+      ownTurns,
     });
     // The agent's own command leaves the seed for the next prompt, with the rest the session is owed (the bug report's
     // L20).
@@ -6460,7 +6465,7 @@ export class AcpBridge extends TurnBridge {
           }))
         : null;
       const pictures = proc.initResult?.agentCapabilities?.promptCapabilities?.image === true ? { images: true } : {};
-      const held = this.#hooksHeldBy(conv, turn, { hooksOut: !!plan.hooksOut, hooksAt });
+      const held = this.#hooksHeldBy(conv, turn, { hooksOut: !!plan.hooksOut, hooksAt, at: userTurns });
       turn.turnHooks = held.agy;
       // A fork of the session weighs the person's note while the agent works on (k16), where its agent forks a session and
       // lets go of one (a delete or a close: no fork stays open in it), the session reads with the agent's own tools —
@@ -6763,10 +6768,11 @@ export class AcpBridge extends TurnBridge {
    * `steer`: what its steer says of them — `vetoes`, the person's objection refusing its calls; `hooks`, Filament's words
    * and the person's hooks at its hooks (acp-turn.js `wordsWait`, `callHooksOn`). `claude`: which of Claude's it holds;
    * `agy`: Antigravity's hooks folder. `hooksOut`: the person's own settings may keep Filament's hooks from it (toolset.js),
-   * so its objection waits for its ask instead. `hooksAt`: Antigravity's hooks folder for the turn.
-   * @param {any} conv @param {LiveTurn} turn @param {{ hooksOut: boolean, hooksAt: string | null }} o
+   * so its objection waits for its ask instead. `hooksAt`: Antigravity's hooks folder for the turn. `at`: the history's
+   * user turn whose prompt the turn runs, where the words its hooks carry are counted as the session's (`heard`).
+   * @param {any} conv @param {LiveTurn} turn @param {{ hooksOut: boolean, hooksAt: string | null, at: number }} o
    */
-  #hooksHeldBy(conv, turn, { hooksOut, hooksAt }) {
+  #hooksHeldBy(conv, turn, { hooksOut, hooksAt, at }) {
     const answers = typeof turn.toolsAt?.hookAnswer === "function";
     // The person's objection reaches the agent where its session was given Filament's hook before a call, which its turn
     // answers (k2): the calls its model proposed are refused with their words (app/acp-turn.js `preToolOwn`). Filament's
@@ -6788,10 +6794,14 @@ export class AcpBridge extends TurnBridge {
     // and their words reach its model as its turn goes on (`untold`). Calls it runs unasked (Antigravity's own file tools,
     // t-agy-own-edits) pass: the objection waits for its next ask, or its turn's end (acp-turn.js `owed`).
     const askVetoes = !preHooked && vetoesAtAsk(conv) && typeof turn.toolsAt?.askAnswer === "function" && !!turn.permits;
+    // What its model read from any of them the turn answers is the session's, as what its steer took is (`countTaken`):
+    // the hook after a call carries the files changed since and the chat's news where Filament's words go queued too.
+    const heard = (/** @type {string} */ text) => tookWithin(conv, at, text);
     const steer = {
       ...(preHooked || askVetoes ? { vetoes: /** @type {const} */ (true) } : {}),
       ...(claude.post && claude.stop ? { hooks: /** @type {const} */ (true), hookMost: CLAUDE_HOOK_MOST } : {}),
       ...(agy ? { hooks: /** @type {const} */ (true), hookMost: AGY_HOOK_MOST, beforeModel: /** @type {const} */ (true), atStop: /** @type {const} */ (true), endsUnhooked: /** @type {const} */ (true) } : {}),
+      ...(answers ? { heard } : {}),
     };
     return { steer, claude, agy };
   }
@@ -6890,10 +6900,12 @@ export class AcpBridge extends TurnBridge {
       const takes = (/** @type {string} */ text, /** @type {import("./prompt.js").SteerImage[]} */ images = []) => (queued && !this.#pastOwn(conv.sessionId) ? queued.send(text, images) : Promise.resolve(/** @type {const} */ (false)));
       // Its calls meet Filament's hooks as a prompt's turn's do, the person's hooks among them: the session holds them as
       // it was opened, and this turn answers them.
-      const held = this.#hooksHeldBy(conv, turn, { hooksOut: this.#hooksOutOf(conv, upstream), hooksAt: hooksFolderOf(conv.opened, this.hooksDir) });
+      // What it takes is counted at the cycle's own user turn, right after what the session saw.
+      const at = (conv.seenUserTurns ?? 0) + 1;
+      const held = this.#hooksHeldBy(conv, turn, { hooksOut: this.#hooksOutOf(conv, upstream), hooksAt: hooksFolderOf(conv.opened, this.hooksDir), at });
       turn.turnHooks = held.agy;
       /** @type {import("../turn-bridge.js").Steer} */
-      const steer = queued ? { at: "queued", send: countTaken(conv, (conv.seenUserTurns ?? 0) + 1, takes), ...held.steer } : { at: "none", send: noWayIn, ...held.steer };
+      const steer = queued ? { at: "queued", send: countTaken(conv, at, takes), ...held.steer } : { at: "none", send: noWayIn, ...held.steer };
       onEvent({ type: "session", sessionId: conv.sessionId, cwd: conv.cwd, rawMessages: true, facts: out, steer, ownCommands: ownCommands(conv) });
       // From here the turn reads the session, what it held first: nothing the agent says comes in between.
       this.turns.set(conv.sessionId, turn);

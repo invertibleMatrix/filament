@@ -544,13 +544,16 @@ describe("the session that goes on is told its place in the copy", () => {
     assert.deepEqual(fresh, { countedOn: 12 });
   });
 
-  /** The prompt a live session is sent. @param {any[]} messages @param {Record<string, any>} conv @param {{ head: number, seen: number } | null} seen */
-  const sent = (messages, conv, seen) => {
+  /**
+   * The prompt a live session is sent; `ownTurns`, a later prompt of the request's own turn's count of that turn's.
+   * @param {any[]} messages @param {Record<string, any>} conv @param {{ head: number, seen: number } | null} seen @param {number} [ownTurns]
+   */
+  const sent = (messages, conv, seen, ownTurns = 0) => {
     const flat = flattenMessages("anthropic", { messages });
     const lastIdx = flat.map((m) => m.role).lastIndexOf("user");
     /** @type {string[]} */
     const notes = [];
-    const r = composePrompt({ acp: {}, flat, history: flat.slice(0, lastIdx), last: flat[lastIdx], conv, reused: true, resumed: false, seeded: false, archSeed: null, notes, seen });
+    const r = composePrompt({ acp: {}, flat, history: flat.slice(0, lastIdx), last: flat[lastIdx], conv, reused: true, resumed: false, seeded: false, archSeed: null, notes, seen, ownTurns });
     return { ...r, notes };
   };
   // The copy after the agent compacted in the middle of turn 2: its summary, its acknowledgment, turn 2 from there on.
@@ -574,6 +577,39 @@ describe("the session that goes on is told its place in the copy", () => {
     assert.match(r.promptText, /^Meanwhile, this conversation continued with another assistant/);
     assert.match(r.promptText, /Claude Code compacted its own context during turn 2/);
     assert.match(r.promptText, /Latest user message[\s\S]*next$/);
+  });
+
+  /** A result of the agent's call `id` with Filament's words its hook after the call carried beside it. @param {string} id @param {string} words */
+  const hooked = (id, words) => ({ role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }, { type: "text", text: words }] });
+
+  // (fails before: yes — the words the agent took into its running turn were counted by their texts alone: one the count
+  // never read (a way in that registered none) made the turn's own work turns the session missed, every call and result
+  // of it handed back whole as another assistant's at the prompt that woke it)
+  test("a later prompt of the request's own turn hands the session back nothing of that turn, whatever the count of what it took read", () => {
+    // The person's message, the turn's work with Filament's words its hook carried, its answer, then Filament's words
+    // that wake it in the same session.
+    const turn = [user("do it"), model("", { id: "c1", name: "Bash", input: { command: "make" } }), hooked("c1", "[Filament: a note]"), model("Done."), user("[Filament: your scout reported]")];
+    assert.match(sent(turn, { seenUserTurns: 1 }, null).promptText, /^Meanwhile, this conversation continued with another assistant[\s\S]*\[Filament: a note\]/, "counted by its texts alone, the note read as a turn the session missed");
+    const conv = { seenUserTurns: 1 };
+    const r = sent(turn, conv, null, 1);
+    assert.equal(r.promptText, "[Filament: your scout reported]");
+    assert.deepEqual(r.notes, ["acp: 1 message(s) of this turn's own before Filament's words were not counted as the session's: they are its own, so they are not handed back"]);
+    assert.equal(conv.seenUserTurns, 2);
+    // A count that read them already: nothing to say.
+    const read = sent(turn, { seenUserTurns: 2 }, null, 1);
+    assert.deepEqual([read.promptText, read.notes], ["[Filament: your scout reported]", []]);
+  });
+
+  // (fails before: yes — the same count, where the session was owed a turn another model answered before its turn began
+  // with the agent's own command: the turn's own work went with that turn as missed)
+  test("a later prompt of a turn the session began owing turns from before it hands it those turns, and none of its own", () => {
+    // Turn 1 answered by another model; turn 2 the agent's own command, heard as typed while the session owed turn 1.
+    const turn = [user("earlier ask"), model("earlier answer"), user("/review"), model("", { id: "c1", name: "Bash", input: { command: "git diff" } }), hooked("c1", "[Filament: a note]"), model("Reviewed."), user("[Filament: your scout reported]")];
+    const conv = { seenUserTurns: 0, heard: [2] };
+    const r = sent(turn, conv, null, 1);
+    assert.match(r.promptText, /^Meanwhile, this conversation continued with another assistant[\s\S]*earlier ask[\s\S]*earlier answer[\s\S]*Latest user message:\n\n\[Filament: your scout reported\]$/);
+    assert.ok(!r.promptText.includes("a note") && !r.promptText.includes("/review"), r.promptText);
+    assert.deepEqual(conv.heard, [2, 3]);
   });
 
   test("the count: the person's turns of the request up to the newest turn that agent answered", () => {

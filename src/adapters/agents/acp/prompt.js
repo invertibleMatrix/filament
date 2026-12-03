@@ -157,6 +157,29 @@ export function seenWithin(conv, history) {
   return n;
 }
 
+/**
+ * A later prompt of the request's own turn, in the session that ran its earlier ones (app/agent-followon.js
+ * `ownTurnsOf`): the `own` user turns its history holds of that turn so far, right before its words — what the session
+ * took into the turn, the words Filament woke it with before — are the session's, whatever the count of the words it
+ * took read of them (`seenWithin`): none is ever handed back as missed. Where the session was owed turns from before
+ * the turn (its first prompt its agent's own command, the bug report's L20), those stay owed, and the turn's own are
+ * heard (`heard`). Returns how many of them the count had not read as the session's.
+ * @param {{ seenUserTurns?: number | null, heard?: number[] }} conv @param {number} userTurns @param {number} own
+ */
+export function ownTurnsSeen(conv, userTurns, own) {
+  if (!(own > 0) || conv.seenUserTurns == null || conv.seenUserTurns >= userTurns - 1) return 0;
+  const before = userTurns - 1 - own;
+  if (conv.seenUserTurns >= before) {
+    const unread = userTurns - 1 - conv.seenUserTurns;
+    conv.seenUserTurns = userTurns - 1;
+    return unread;
+  }
+  const heard = new Set(conv.heard || []);
+  const turns = Array.from({ length: own }, (_, i) => before + 1 + i).filter((n) => !heard.has(n));
+  conv.heard = [...heard, ...turns];
+  return turns.length;
+}
+
 export function transcript(history) {
   return history
     .filter((m) => m.role !== "system")
@@ -184,13 +207,15 @@ export function transcript(history) {
  * `whole`: a harness chat's history as its seed and its catch-up read it — the same messages as `history`, each call
  * with its whole input and each result whole (flatten.js `whole`, HarnessV4_Tasks A7), read only where one of them
  * needs it: what the harness composed whole reaches the agent whole. Null for an outside client's.
+ * `ownTurns`: a later prompt of the request's own turn — how many of the history's user turns right before its words
+ * are that turn's so far, the session's own (`ownTurnsSeen`).
  * @param {{ acp: any, flat: any[], history: any[], last: { text?: string }, conv: any, reused: boolean,
  *   resumed: boolean, seeded: boolean, archSeed: any, notes: string[], who?: string, composed?: number | null,
  *   context?: { update: { text: string } | null, prompt: import("../context.js").ContextBlock[] } | null,
  *   commands?: readonly (string | { name?: string })[] | null, tried?: number, seen?: { head: number, seen: number } | null,
- *   whole?: (() => any[]) | null }} o
+ *   whole?: (() => any[]) | null, ownTurns?: number }} o
  */
-export function composePrompt({ acp, flat, history, last, conv, reused, resumed, seeded, archSeed, notes, who = "acp", composed = null, context = null, commands = conv.commands, tried = 0, seen = null, whole = null }) {
+export function composePrompt({ acp, flat, history, last, conv, reused, resumed, seeded, archSeed, notes, who = "acp", composed = null, context = null, commands = conv.commands, tried = 0, seen = null, whole = null, ownTurns = 0 }) {
   /** @type {any[] | null} */
   let read = null;
   const wholeHistory = () => (whole ? (read ??= whole()) : null);
@@ -211,6 +236,9 @@ export function composePrompt({ acp, flat, history, last, conv, reused, resumed,
   // What the person said while the agent's last turn ran is in that turn, and the session heard it there.
   const within = seenWithin(conv, history);
   if (within) notes.push(`${who}: ${within} message(s) sent while the agent's last turn ran are in that turn: the session heard them there, so they are not handed back`);
+  // A later prompt of the request's own turn hands back nothing of that turn.
+  const unread = ownTurnsSeen(conv, userTurns, ownTurns);
+  if (unread) notes.push(`${who}: ${unread} message(s) of this turn's own before Filament's words were not counted as the session's: they are its own, so they are not handed back`);
   // `acp.catchUp` (default on) decides whether the agent is told about the turns it missed while this chat was
   // talking to a different model. `conv.seenUserTurns` advances either way (`told`), so switching the knob off and
   // back on later does not dump the whole backlog at once — off means "deliberately not told", not "not yet counted".

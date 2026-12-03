@@ -31,7 +31,7 @@ import { ClientToolset } from "../client-bridge.js";
 import { determineCwd, extractAttachments, findSession } from "../acp/bridge.js";
 import { filamentsDoor } from "../acp/toolset.js";
 import { modelLabels, typedName } from "../acp/negotiate.js";
-import { countTaken, doorBlocks, missedTurns, modeBlocks, recounted, seenWithin, told } from "../acp/prompt.js";
+import { countTaken, doorBlocks, missedTurns, modeBlocks, ownTurnsSeen, recounted, seenWithin, told, tookWithin } from "../acp/prompt.js";
 import { addedBlocks } from "../../../core/added-folders.js";
 import { toolsOffBlocks } from "../../../core/tools-off.js";
 import { MCP_CHANGE_BLOCK, mcpChangeNote } from "../../../core/mcp-change.js";
@@ -2200,7 +2200,7 @@ export class CodexBridge extends TurnBridge {
    */
   async #turnOn(opts, { flat, convKey, cwd, turn }, held) {
     const { upstream, modelId, format, body, cwdHint, headers = {}, signal, conversationId = null, effort = null, resumeSessionId = null } = opts;
-    const { mcpBase = null, context = null, bare = false } = opts;
+    const { mcpBase = null, context = null, bare = false, ownTurns = 0 } = opts;
     const acp = upstream.acp || {};
     this.latestAcp.set(upstream.id, acp);
     const onEvent = turn.emit;
@@ -2572,6 +2572,9 @@ export class CodexBridge extends TurnBridge {
     // What the person said while the thread's last turn ran is in that turn, and the thread heard it there.
     const within = seenWithin(conv, history);
     if (within) notes.push(`codex: ${within} message(s) sent while Codex's last turn ran are in that turn: the thread heard them there, so they are not handed back`);
+    // A later prompt of the request's own turn hands back nothing of that turn (`ownTurnsSeen`).
+    const unread = ownTurnsSeen(conv, userTurns, ownTurns);
+    if (unread) notes.push(`codex: ${unread} message(s) of this turn's own before Filament's words were not counted as the thread's: they are its own, so they are not handed back`);
     let seeded = false;
     /** @type {any[]} */
     let carry = [];
@@ -2728,7 +2731,8 @@ export class CodexBridge extends TurnBridge {
       // person's objection to its last reply goes in there (`atStop`, TE-02). A patch its model runs through its shell Codex
       // applies itself, its hooks seeing the command alone (`shellPatches`). A hook's rewrite of a call it runs as given,
       // asking its own approval of it after (`rewrites`, the probe's `hookRewrite`).
-      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true), shellPatches: /** @type {const} */ (true), rewrites: /** @type {const} */ (true) } : {};
+      // What its model read from them is the thread's, as what its steer took is (`countTaken`).
+      const hooked = hooksIn(proc.opened.get(threadId)) && typeof turn.toolsAt?.hookAnswer === "function" ? { hooks: /** @type {const} */ (true), hookMost: CODEX_HOOK_MOST, vetoes: /** @type {const} */ (true), atStop: /** @type {const} */ (true), shellPatches: /** @type {const} */ (true), rewrites: /** @type {const} */ (true), heard: (/** @type {string} */ text) => tookWithin(conv, userTurns, text) } : {};
       // A fork of the thread weighs the person's note while Codex works on (k16, MT-20), where its version forks a thread
       // and Filament's hooks reach the turn: the fork's verdict goes to Codex with them, as Filament's own words do.
       const forks = !!hooked.hooks && codexProfile(proc.version).sessions.fork ? { fork: { can: () => this.#forkable(turn), weigh: (/** @type {string} */ prompt, /** @type {AbortSignal} */ s) => this.#weighFork(turn, upstream, prompt, s) } } : {};

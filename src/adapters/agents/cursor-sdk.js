@@ -1147,6 +1147,7 @@ export class CursorSdkBridge extends TurnBridge {
       context = null,
       bare = false,
       mcpBase = null,
+      ownTurns = 0,
     },
     { flat, convKey, cwd, turn },
     held,
@@ -1539,6 +1540,8 @@ export class CursorSdkBridge extends TurnBridge {
       // A harness chat's history whole, for its seed and its catch-up (HarnessV4_Tasks A7).
       whole: base != null ? () => flattenMessages(format, body, { whole: true }).slice(0, history.length) : null,
       context: context ? { update, prompt: recall } : null,
+      // A later prompt of the request's own turn hands back nothing of that turn (`ownTurnsSeen`).
+      ownTurns,
     });
     const given = givenRecord({ opened: null, update, recall: recall.filter((b) => !heldIds.includes(b.id)), held: heldIds });
     if (given && givenSays(given)) notes.push(givenNote("sdk", given));
