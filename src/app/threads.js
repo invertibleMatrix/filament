@@ -88,7 +88,8 @@ const tooDeep = (from) =>
  *   registry: () => any,
  *   chatEffortOf: (model: string, wanted: string, asked: boolean) => { name: string, effort: string | null },
  *   postTurn: (chainId: string, body: any) => Promise<{ status: number, body: any }>,
- *   letters: { threadsAlone: (chainId: string) => number, threadStarted: (chainId: string, most: number) => boolean, threadDropped: (chainId: string) => void, send: (from: string, input: any) => { ok: boolean, text: string }, firstReply: (chainId: string, l: { subject: string, text: string }) => boolean },
+ *   letters: { threadsAlone: (chainId: string) => number, threadStarted: (chainId: string, most: number) => boolean, threadDropped: (chainId: string) => void,
+ *     notice: (from: string, l: { to: string, subject: string, text: string }) => { ok: boolean, text: string }, firstReply: (chainId: string, l: { subject: string, text: string }) => boolean },
  *   started?: (starterId: string, threadId: string) => void,
  *   remove: (chainId: string) => Promise<unknown>,
  *   dropProject?: (projectId: string) => Promise<unknown>,
@@ -236,12 +237,15 @@ export function createThreads(deps) {
     const rest = `\n\n[Filament: its reply is ${text.length.toLocaleString("en-US")} characters, more than a letter holds: this is how it begins, and the rest is in its chat (${id}).]`;
     return `${headChars(text, LETTER_CHARS - rest.length)}${rest}`;
   };
-  /** A thread's first reply, or why there is none, as a letter from it, which the link lets it write: the debt is settled. @param {string} id @param {string} text */
+  /**
+   * A thread's first reply, or why there is none, as Filament's letter from it to its starter (letters.js `notice`):
+   * never counted among its agent's letters, nor refused past them. The debt is settled. @param {string} id @param {string} text
+   */
   const notifyNow = (id, text) => {
     const o = owed.get(id);
     if (!o) return;
     owed.delete(id);
-    const sent = deps.letters.send(id, { to: o.starter, subject: `${o.title}: its first reply`, text });
+    const sent = deps.letters.notice(id, { to: o.starter, subject: `${o.title}: its first reply`, text });
     if (!sent.ok) log("warn", `threads: ${id}'s first reply did not reach ${o.starter} (${sent.text})`);
     keepStart(id, undefined);
   };
@@ -328,13 +332,13 @@ export function createThreads(deps) {
   /**
    * A thread whose call answered that it started, and whose brief was then refused — past the start's wait, or posted
    * again as Filament started —: taken back, its worktree and what its start made with it, and its starter told by
-   * letter, as it was told the thread started. @param {string} id @param {{ starter: string, title: string }} o
+   * Filament's letter (letters.js `notice`), as it was told the thread started. @param {string} id @param {{ starter: string, title: string }} o
    * @param {string} why @param {{ main: string, folder: string, branch: string } | null} tree @param {ThreadMade | null} made
    */
   const briefLost = async (id, o, why, tree, made) => {
     owed.delete(id);
     const text = `The thread "${o.title}" (${id}) did not start after all: its first turn was refused (${why}). Filament took it back${tree ? `, with its worktree and the branch ${tree.branch}` : ""}. Start it again, on another model if that was why.`;
-    const sent = deps.letters.send(id, { to: o.starter, subject: `${o.title}: it did not start`, text });
+    const sent = deps.letters.notice(id, { to: o.starter, subject: `${o.title}: it did not start`, text });
     if (!sent.ok) log("warn", `threads: ${id}'s starter was not told it did not start (${sent.text})`);
     if (tree) await Promise.resolve(deps.places?.untemplate?.(id, "its thread did not start")).catch(() => {});
     const gone = await deps.remove(id).then(
@@ -790,17 +794,14 @@ export function createThreads(deps) {
           else void briefLost(chat.id, { starter: starter.id, title }, refusalOf(r), treeKept, madeKept);
         };
         if (debt) {
-          // One cut by Filament stopping owes nothing more, as Filament starts again either: its start stays kept with no
-          // reply owed.
+          // A post cut with no answer — Filament stopping as it went, its socket dropped — may have begun its turn all
+          // the same: its reply stays owed, here as its turn lets go and kept for a restart, as one refused as Filament
+          // stops is (`restarting`).
           void posting.then(
             (r) => {
               if (r.status >= 300) late(r);
             },
-            (e) => {
-              owed.delete(chat.id);
-              keepStart(chat.id, { ...kept, notify: false });
-              log("warn", `threads: ${chat.id}'s brief turn failed (${e?.message || e})`);
-            },
+            (e) => log("warn", `threads: ${chat.id}'s brief's post was cut with no answer (${e?.message || e}); its first reply stays owed`),
           );
           debt.starting = false;
           if (debt.let) sendOwed(chat.id);

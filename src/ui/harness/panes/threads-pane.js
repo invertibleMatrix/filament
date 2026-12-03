@@ -371,10 +371,14 @@ function createPane(body, first) {
       ctx = next;
       paint();
     },
-    /** @param {readonly string[]} chains */
+    /**
+     * The feed's word on these chats' cards: each one read, or being read — its first read too, which the server may
+     * have answered from before the word —, is read again (`readCards`).
+     * @param {readonly string[]} chains
+     */
     heard(chains) {
       let any = false;
-      for (const c of chains) if (cards.has(String(c))) { cardsStale.add(String(c)); any = true; }
+      for (const c of chains) if (cards.has(String(c)) || cardsReading.has(String(c))) { cardsStale.add(String(c)); any = true; }
       if (any) paint();
     },
   };

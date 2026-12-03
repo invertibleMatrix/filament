@@ -3311,8 +3311,9 @@ export function createSidebar(host, cb, rail = null) {
       const fact = now.factOf(chain);
       const works = !!state.holders.get(chain) || atWork(chain, chat);
       const row = now.rowOf(chain);
-      // A thread on another machine: its state there (lib/threads-pane.js `thereState`).
-      const there = s?.there || null;
+      // A thread on another machine: its state there (lib/threads-pane.js `thereState`), as its row says it, else as its
+      // page's chat holds it (app.js `thereHeard`) — never its lead's folder, which its record keeps, read as its own.
+      const there = s?.there || chat?.remote || null;
       return {
         listed: !!s,
         archived: !!s?.archived,

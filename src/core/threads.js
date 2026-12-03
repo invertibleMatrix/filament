@@ -24,9 +24,10 @@ export const THREAD_LIMITS = Object.freeze({ brief: 20_000, title: 120, perMessa
 export const THREAD_BACK_MS = 60 * 60_000;
 
 /**
- * How the letters a thread of a chat on another machine keeps with that chat name it (archive.js `keepLetter`): its id
- * there at the device of theirs here, which no chat here is — never its id alone, which a chat here may hold too, whose
- * page would draw them and whose delete would take them (rt5's second read).
+ * How the letters a thread of a chat on another machine keeps with that chat name it (archive.js `keepLetter`), and
+ * those it takes from that chat as they wait for its reply (app/letters.js `fromLead`): its id there at the device of
+ * theirs here, which no chat here is — never its id alone, which a chat here may hold too, whose page would draw them,
+ * whose delete would take them (rt5's second read), and to which a reply to that chat would go.
  * @param {string} chat @param {string} device
  */
 export const leadKeyOf = (chat, device) => `${chat}@${device}`;

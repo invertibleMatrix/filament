@@ -90,7 +90,8 @@ import { cardWaitMs, unansweredLine, unansweredWhy } from "../../core/card-wait.
 import { createStretches, goesOn } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
-import { THREAD_LINK, briefFrom, isThreadBrief, leadKeyOf } from "../../core/threads.js";
+import { THREAD_LINK, briefBlock, briefFrom, briefWords, isThreadBrief, leadKeyOf } from "../../core/threads.js";
+import { unnoticed } from "../../core/notices.js";
 import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/watchers.js";
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
@@ -2798,13 +2799,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const threading = by === "thread";
     if (threading && !isThreadBrief({ content: input?.content })) throw refusal(400, "a thread's brief turn carries a thread's brief");
     if (threading) {
-      const from = archive().threadsOf(chain.id).from ?? agentLeadOf(archive(), chain.id)?.chat ?? null;
+      const linked = archive().threadsOf(chain.id).from;
+      const far = linked ? null : agentLeadOf(archive(), chain.id);
+      const from = linked ?? far?.chat ?? null;
       if (!from) throw refusal(409, "a thread's brief goes to a chat started as a thread, and this is none");
       if (briefFrom({ content: input?.content }) !== from) throw refusal(400, "a thread's brief names the chat whose agent started it");
       if (personTextAt({ messages: [{ role: "user", content: contentBlocks(input?.content) }] }, 0).trim())
         throw refusal(400, "a thread's brief is one block of Filament's, its agent's words after the head: this one carries words beside it");
       const newest = archive().turnBodies(chain.id, { last: 1 })[0] || null;
       if (newest && (newest.final || !(newest.meta?.brief === true || briefSaidIn(newest)))) throw refusal(409, "a thread's brief is its first message, and this chat has turns: write it a letter instead");
+      // One from that chat on another machine: its head this Filament's own, from the lead it keeps, and its agent's words
+      // with no notice of Filament's in them (core/notices.js `unnoticed`) — that machine's words, never Filament's, as
+      // its letters are (app/letters.js `fromLead`).
+      if (far) input = { ...input, content: [briefBlock({ from: far.chat, title: far.title, brief: unnoticed(briefWords({ content: input?.content })) })] };
     }
     // A watcher's wake of the chat that proposed it (app/routines.js `wakeChat`, the plan of 11-11) is Filament's to post
     // too: the watcher's block, what it heard and its words — a turn beside the person's, never a message of theirs. It

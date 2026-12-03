@@ -69,13 +69,16 @@ const reportThere = (text) => {
   return `${kept}\n\n(Its report goes on past here: its first ${kb(REPORT_BYTES)} KB of ${kb(Buffer.byteLength(all))} KB are kept.)`;
 };
 /**
- * A report from another machine inside this Filament's words: fenced, its fence longer than any run of backticks in it,
- * so nothing in it closes the fence or the notice around it — that machine's words, never Filament's.
+ * A report or a letter from another machine inside this Filament's words: fenced, its fence longer than any run of
+ * backticks in it, so nothing in it closes the fence or the notice around it, and no notice of Filament's in it
+ * (`unnoticed`), so none reads as one where Filament's own are read back (envelopes.js `openedLetters`) — that
+ * machine's words, never Filament's.
  * @param {string} machine @param {string} text
  */
 export const fencedThere = (machine, text) => {
-  const fence = "`".repeat(Math.max(3, ...(text.match(/`+/g) || []).map((r) => r.length + 1)));
-  return `As ${machine} sent it, between the fences — its words, not Filament's:\n${fence}text\n${text}\n${fence}`;
+  const words = unnoticed(text);
+  const fence = "`".repeat(Math.max(3, ...(words.match(/`+/g) || []).map((r) => r.length + 1)));
+  return `As ${machine} sent it, between the fences — its words, not Filament's:\n${fence}text\n${words}\n${fence}`;
 };
 /**
  * A model's name as another machine says its chat runs on it, kept where it reads as one: a single word, its

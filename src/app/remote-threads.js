@@ -133,10 +133,11 @@ const MODELS_SAID = 8;
 /**
  * A thread on another machine as its lead's pages and `filament threads` show it, by its stand-in (`standInOf`): its
  * machine, its chat there, its branch here (null where what it changes stays there), its state — a question of it
- * waits for the person there (`asks`), a turn of it runs or its work stretch goes on there (`works`), it rests, its
- * machine does not answer (`away`), it is followed no more (`ended`), or it is archived here or there —, why where it
- * is away or ended, whether any of its work came onto its branch yet (`came`: what may be left to merge), and why its
- * work last did not come onto it (`back`, null where it came or none was asked).
+ * waits for the person there (`asks`), a turn of it runs, its work stretch goes on or its first turn has not begun
+ * there yet, its brief on its way (`works`), it rests, its machine does not answer (`away`), it is followed no more
+ * (`ended`), or it is archived here or there —, why where it is away or ended, whether any of its work came onto its
+ * branch yet (`came`: what may be left to merge), and why its work last did not come onto it (`back`, null where it
+ * came or none was asked).
  * @typedef {{ machine: { id: string, name: string }, chat: string, branch: string | null, state: StandInState, why: string | null, came: boolean, back: string | null }} StandIn
  */
 /** @typedef {"asks" | "works" | "rests" | "away" | "ended" | "archived"} StandInState */
@@ -163,7 +164,7 @@ export function standInOf(rt, f, archived) {
           ? ["archived", `archived on ${machine.name}`]
           : there?.asking
             ? ["asks", null]
-            : there?.busy || there?.goesOn
+            : there?.busy || there?.goesOn || there?.began === false
               ? ["works", null]
               : ["rests", null];
   return {
@@ -998,7 +999,8 @@ export function createRemoteThreads(deps) {
      * takes threads, its models and the modes it runs), the model, what the lead keeps it to, its folder there (a copy
      * of the lead's, sent on the person's yes for a project's first copy there), then its chat there, its stand-in here,
      * and its brief, posted there as its first turn. A brief refused within REMOTE_STARTS_MS takes the start back; one
-     * refused later takes it back and tells the lead by letter, as a local thread's brief lost is told.
+     * refused later takes it back and tells the lead by letter, as a local thread's brief lost is told; one that got no
+     * answer, then or later, is settled by its follower from what that machine says (`settle`).
      * @param {RemoteStart} o @returns {Promise<import("./threads.js").ThreadStarted>}
      */
     async start(o) {
@@ -1087,22 +1089,27 @@ export function createRemoteThreads(deps) {
       follow(standIn);
       const posting = deps.remote.threadBrief(at.machine.id, chat, content);
       const early = await Promise.race([posting, wait(REMOTE_STARTS_MS).then(() => undefined)]);
-      if (early) {
+      // Refused within its wait: the start is taken back. One with no answer (status 0: that machine cut off as it was
+      // posted) may have been taken there all the same, and is settled as one not answered yet is.
+      if (early?.status) {
         await takeBack(standIn, at.machine, chat, "its brief was refused");
         throw refused(early.status >= 400 && early.status < 500 ? early.status : 502, `the thread could not start on ${name}: ${early.why}`);
       }
       if (early === null) change(standIn, { briefed: true, brief: null });
       else {
-        // Not answered yet: it counts as started, and what that machine says later settles it.
+        // Not answered yet, or with no answer: it counts as started, and what that machine says later settles it — its
+        // follower reads whether a turn of it began there, else posts its brief again (`settle`).
         change(standIn, { answered: true });
-        void posting.then(async (r) => {
+        /** @param {string} why */
+        const unheard = (why) => {
+          log("warn", `threads: ${standIn}'s brief got no answer from ${name} (${why}); its follower settles it from what that machine says`);
+          const f = followers.get(standIn);
+          if (f) f.again = true;
+        };
+        if (early) unheard(early.why);
+        else void posting.then(async (r) => {
           if (!r) return change(standIn, { briefed: true, brief: null });
-          if (!r.status) {
-            log("warn", `threads: ${standIn}'s brief got no answer from ${name} (${r.why}); its follower settles it from what that machine says`);
-            const f = followers.get(standIn);
-            if (f) f.again = true;
-            return;
-          }
+          if (!r.status) return unheard(r.why);
           await refusedLate(standIn, o.starter.id, o.title, at.machine, chat, r.why);
         }).catch((/** @type {any} */ e) => {
           log("warn", `threads: ${standIn}'s late answer from ${name} was not settled here (${e?.message || e}); its follower settles it from what that machine says`);

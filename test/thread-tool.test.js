@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { createThreads } from "../src/app/threads.js";
 import { ownWorktree, takeBack } from "../src/adapters/git/places.js";
 import { until } from "./helpers/wait.js";
-import { LETTER_CHARS, createLetters } from "../src/app/letters.js";
+import { LETTERS_ALONE, LETTER_CHARS, createLetters } from "../src/app/letters.js";
 import { THREAD_SWITCHED_OFF, THREAD_TOOL, THREAD_TOOL_THERE, folderAskOf, folderVerdict, threadAskWords, threadAtOf, threadCall, threadCtxOf } from "../src/app/agent/thread-tool.js";
 import { SEND_COPY } from "../src/app/agent/remote-agents.js";
 import { BRIEF_END, BRIEF_HEAD, THREAD_LIMITS, threadBranch } from "../src/core/threads.js";
@@ -161,8 +161,8 @@ function rig(o = {}) {
       threadStarted: letters.threadStarted,
       threadDropped: letters.threadDropped,
       firstReply: letters.firstReply,
-      send: (from, input) => {
-        const out = letters.send(from, input);
+      notice: (from, input) => {
+        const out = letters.notice(from, input);
         sent.push({ from, input, ok: out.ok, said: out.text });
         return out;
       },
@@ -694,17 +694,53 @@ describe("the thread tool", () => {
     const up = rig({ archive: stood.archive, facts: new Map([["t1", { busy: false, asking: false, last: { n: 1, text: "It stood.", why: "", failed: false, stopped: false, endedAt: 4 } }]]) });
     assert.deepEqual(up.threads.reconcile(), { back: 0, owes: 0 });
     assert.deepEqual(up.sent.map((x) => x.input.text), ["It stood."]);
-    // A post that failed past its wait owes nothing more, as Filament starts again either.
-    const broke = rig({ turn: () => new Promise((_, no) => setImmediate(() => no(new Error("the turn broke")))) });
+  });
+
+  // (fails before: yes — the outside review's Low: a brief's post cut with no answer past the start's wait dropped the
+  // reply owed, though its turn may have begun: the starter that asked for it heard nothing, then or after a restart)
+  test("a brief's post cut with no answer past the start's wait still owes its first reply: as its turn lets go, and across a restart", async () => {
+    const facts = new Map();
+    const cutOff = () => new Promise((_, no) => setImmediate(() => no(new Error("socket hang up"))));
+    const broke = rig({ facts, turn: cutOff });
     await broke.threads.start("s1", { title: "Broke", brief: "Review.", notify: true });
     await new Promise((res) => setImmediate(res));
     await new Promise((res) => setImmediate(res));
-    assert.deepEqual(broke.archive.meta.get("t1")?.threadStart, { starter: "s1", title: "Broke", notify: false, content: broke.posted[0].body.content, answered: true });
-    broke.archive.turns.set("t1", 1);
-    const after = rig({ archive: broke.archive, facts: new Map([["t1", { busy: false, asking: false, last: { n: 1, text: "", why: "the turn broke", failed: true, stopped: false, endedAt: null } }]]) });
+    assert.deepEqual(broke.archive.meta.get("t1")?.threadStart, { starter: "s1", title: "Broke", notify: true, content: broke.posted[0].body.content, answered: true }, "kept for a restart, its reply owed");
+    facts.set("t1", { busy: false, asking: false, last: { n: 1, text: "It began all the same.", why: "", failed: false, stopped: false, endedAt: 4 } });
+    broke.threads.released("t1");
+    assert.deepEqual(sentOf(broke).map((x) => x.input.text), ["It began all the same."]);
+    assert.equal(broke.archive.meta.get("t1")?.threadStart, undefined, "settled once sent");
+    // A restart finds it owed, its turn ended failed: why is sent.
+    const cut = rig({ turn: cutOff });
+    await cut.threads.start("s1", { title: "Cut", brief: "Review.", notify: true });
+    await new Promise((res) => setImmediate(res));
+    await new Promise((res) => setImmediate(res));
+    cut.archive.turns.set("t1", 1);
+    const after = rig({ archive: cut.archive, facts: new Map([["t1", { busy: false, asking: false, last: { n: 1, text: "", why: "the turn broke", failed: true, stopped: false, endedAt: null } }]]) });
     assert.deepEqual(after.threads.reconcile(), { back: 0, owes: 0 });
-    assert.deepEqual(sentOf(after), [], "the debt its failure dropped is not owed again");
-    assert.equal(broke.archive.meta.get("t1")?.threadStart, undefined, "settled");
+    assert.deepEqual(sentOf(after).map((x) => x.input.text), ["Its first turn ended with no reply (the turn broke). Open the chat to see why."]);
+    assert.equal(cut.archive.meta.get("t1")?.threadStart, undefined, "settled");
+  });
+
+  // (fails before: yes — the outside review's Medium: a thread's first reply, and word that it did not start, went as its
+  // agent's own letters, refused once that agent had sent LETTERS_ALONE, so its starter never heard them)
+  test("a thread's first reply, and word that it did not start, are Filament's: they go however many letters its agent sent, counted among none", async () => {
+    const facts = new Map();
+    const r = rig({ turn: async () => ({ status: 200, body: null }), facts });
+    await r.threads.start("s1", { title: "Advisor", brief: "Review.", notify: true });
+    r.archive.mergeMeta("t1", { letters: { alone: LETTERS_ALONE } });
+    facts.set("t1", { busy: false, asking: false, last: { n: 1, text: "Ready.", why: "", failed: false, stopped: false, endedAt: 5 } });
+    r.threads.released("t1");
+    assert.deepEqual(sentOf(r).map((x) => [x.ok, x.input.text]), [[true, "Ready."]], sentOf(r)[0]?.said);
+    assert.equal(r.archive.meta.get("t1")?.letters?.alone, LETTERS_ALONE, "counted among none of its agent's");
+    /** @type {(r: { status: number, body: any }) => void} */
+    let refuse = () => {};
+    const late = rig({ turn: () => new Promise((res) => (refuse = res)) });
+    await late.threads.start("s1", { title: "Late", brief: "Review." });
+    late.archive.mergeMeta("t1", { letters: { alone: LETTERS_ALONE } });
+    refuse({ status: 400, body: { error: "the model cannot answer" } });
+    await until(() => (late.removed.length ? true : null), "the thread taken back");
+    assert.deepEqual(sentOf(late).map((x) => [x.ok, x.input.subject]), [[true, "Late: it did not start"]], sentOf(late)[0]?.said);
   });
 
   // (fails before: yes — a stop between the chat made and its brief posted left an empty chat linked to its starter for good)

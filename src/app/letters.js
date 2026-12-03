@@ -24,7 +24,9 @@
 // `agentLead`) writes that chat by its id there, or "lead": its letters, its replies and its first reply go to an
 // outbox on its chat (`leadMail`), which that machine reads and acknowledges by number (`outbox`), and that chat's
 // letters come in from that machine (`fromLead`), each once; both ways are kept for its cards as a thread's here are.
-// That chat's id is that machine's: never read as a chat here.
+// That chat's id is that machine's: never read as a chat here. What its letters are kept, delivered and answered by
+// names it by that id at the device it came by (core/threads.js `leadKeyOf`), and its id that a chat here holds too
+// names neither.
 // The other way round, a thread this chat's agent started on another machine has a stand-in here (app/remote-threads.js):
 // its letters, read from that machine's outbox by its follower, reach the lead as the stand-in's (`fromThread`), that
 // machine's words fenced as its own and Filament's line written here, each once; the lead's letters and replies to it
@@ -561,7 +563,9 @@ export function createLetters(deps) {
     if (/^sa_[0-9a-f]+$/i.test(named)) return { ok: false, text: `Not sent: this chat has no sub-agent ${named}.` };
     const to = chatNamed(input.to);
     if (!to) return { ok: false, text: "Not sent: `to` names no chat. Give the chat's id, as its tag [title](chat:<id>) carries it." };
-    if (there && to === there.chat) return toLeadThere(from, there, input);
+    // That chat's id there, which a chat here may hold too: then it names neither, and "lead" names that chat.
+    if (there && to === there.chat)
+      return chainOf(to) ? { ok: false, text: `Not sent: ${to} is the id of ${leadThereWords(there)} and of a chat here too, so it names neither. Write your lead with to: "lead".` } : toLeadThere(from, there, input);
     if (to === from) return { ok: false, text: "Not sent: that is this chat." };
     const target = chainOf(to);
     if (!target) return { ok: false, text: `Not sent: there is no chat ${to}.` };
@@ -640,10 +644,11 @@ export function createLetters(deps) {
       log("info", `letters: chat ${from}'s agent answered letter ${id} from its sub-agent ${sa.id}`);
       return { ok: true, text: `Sent: your reply to letter ${id}, to ${agentWords(sa)}: ${readsWhen(m, "your reply")}.`, sent: { id, to: sa.id, title: sa.description || sa.id, subject, reply: false } };
     }
-    // A letter from the chat on another machine whose agent started this thread: the reply goes to the outbox, its
-    // writer's words alone — that machine signs it.
+    // A letter from the chat on another machine whose agent started this thread, which its ask names by `key` — one kept
+    // by that chat's id there alone, where no chat here holds that id or the letter is among those taken from there
+    // (`fromLead`) —: the reply goes to the outbox, its writer's words alone — that machine signs it.
     const there = agent ? null : leadThere(from);
-    if (there && asked.from === there.chat) {
+    if (there && (asked.from === there.key || (asked.from === there.chat && (!chainOf(there.chat) || readMail(from).got.includes(id))))) {
       const back = newId();
       if (!toOutbox(from, { id: back, subject, text: body, reply: false, at: now(), answers: id })) return { ok: false, text: outboxFull(there) };
       answered();
@@ -827,11 +832,13 @@ export function createLetters(deps) {
         : reply
           ? `[Filament: letter ${id}, from ${leadThereWords(lead)}, whose agent started this thread. It asks for a reply: once you have one, send it with Filament's envelope tool — answer: "${id}", text: your reply. Your reply goes back to that chat as a letter.]`
           : `[Filament: letter ${id}, from ${leadThereWords(lead)}, whose agent started this thread. It asks for no reply.]`;
-      const got = deps.registry()?.letter?.(chainId, { text: `${fencedThere(lead.machine, body)}\n\n${footer}`, from: lead.chat, description: lead.title || "a chat", sender: leadThereWords(lead), subject: wordsThere(subject, SUBJECT_CHARS) });
+      // Its writer named by `key` as it goes and as its reply waits, never by its chat's id there, which a chat here may
+      // hold too: no reply of the thread's to a chat here goes there, nor one to that machine here (`answer`).
+      const got = deps.registry()?.letter?.(chainId, { text: `${fencedThere(lead.machine, body)}\n\n${footer}`, from: lead.key, description: lead.title || "a chat", sender: leadThereWords(lead), subject: wordsThere(subject, SUBJECT_CHARS) });
       if (!got?.ok) return { ok: false, status: 503, error: "Filament is stopping: send the letter again once it is back" };
       if (reply)
         update(chainId, (r) => {
-          keepAsk(r, id, { from: lead.chat, subject, at: now() });
+          keepAsk(r, id, { from: lead.key, subject, at: now() });
         });
       updateMail(chainId, (m) => {
         m.got = withNewest(m.got, id);

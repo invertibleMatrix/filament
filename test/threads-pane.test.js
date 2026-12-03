@@ -389,6 +389,26 @@ test("the pane lists a lead's threads, a card each with its facts, its thread's 
   }
 });
 
+// (fails before: yes — the outside review's Low: the feed's word on a lead's cards that came while their first read was
+// on its way was dropped, the letter it told of missing from the card until the next word)
+test("the feed's word on a lead's cards as their first read is on its way reads them again once it answers", async () => {
+  const w = leadWorld();
+  try {
+    const first = hold();
+    const cards = w.reply.cards;
+    w.reply.cards = (path) => (path === "/sessions/L/thread-cards" && w.calls.filter((c) => c.path === path).length === 1 ? first.p : cards(path));
+    renderThreadsPane(w.body, w.ctx);
+    await settle();
+    threadCardsHeard(["L"]);
+    first.resolve({ letters: [], started: [] });
+    await settle();
+    assert.equal(w.calls.filter((c) => c.path === "/sessions/L/thread-cards").length, 2, "read again");
+    assert.equal(w.text("t-done", ".thp-letter-text"), "Docs updated: GUIDE.md and the skill.", "the letter the word told of");
+  } finally {
+    w.doc.restore();
+  }
+});
+
 // (fails before: yes — no pane answered a thread's request)
 test("Allow once posts to that thread's asks route and is let be — its turn runs inside the reply —, the card saying it went; its asks read again a moment on", async () => {
   const w = leadWorld();
@@ -878,6 +898,9 @@ test("the page wires the pane and its button: a chat-shown pane, painted with th
   assert.match(app, /if \(msg\?\.type === "there" && msg\.chainId\) thereHeard\(String\(msg\.chainId\), msg\.there \|\| null\);/);
   assert.match(app, /\n  if \(chat\) chat\.remote = there;\n  if \(chat && chat === chatOf\(state\.currentId\)\) paintThreadHead\(chat\);\n  threadsSoon\(\);\n/);
   assert.match(bar, /if \(msg\?\.type === "there" && msg\.chainId\) \{/, "the left bar's row holds it, which the pane reads");
+  // (fails before: yes — the outside review's #14: a thread on another machine not on the left bar's list was read by its
+  // record alone, Done and offered Archive while it ran or asked there) Its state there as its page's chat holds it too.
+  assert.match(bar, /\n      const there = s\?\.there \|\| chat\?\.remote \|\| null;\n/);
 });
 
 // (fails before: yes — the owner's of 12-02: the page handed the Agents tab nothing of the chat's threads)

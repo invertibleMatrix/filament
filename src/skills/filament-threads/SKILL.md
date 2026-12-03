@@ -123,11 +123,13 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 ## Letters with the lead
 
 - `envelope` with `to: "<the thread's id>"`, `subject`, `text`, and `reply: true` where you want an answer; the
-  thread writes `to` its lead's id, which its brief names. No tag needed. Each sends 20 letters at most while the
-  person says nothing (their next message in the lead counts from none again; replies are not counted), 20,000
-  characters each.
+  thread writes `to` its lead's id, which its brief names. No tag needed. A thread whose lead is on another machine
+  may write `to: "lead"`, and must where a chat on its own machine holds its lead's id too: that id then names
+  neither. Each sends 20 letters at most while the person says nothing (their next message in the lead counts from
+  none again; replies are not counted), 20,000 characters each.
 - With `notify`, its first finished reply comes as a letter once its first turn ends, never a question it stops on;
-  a longer one as its beginning. It is still owed after a restart.
+  a longer one as its beginning. It is still owed after a restart. It is Filament's letter, as word that a thread did
+  not start is: never counted among the 20, nor refused past them.
 - Resting while threads it started are at work or ask, the lead's last line says *Waiting for 2 threads. It continues
   when one of them writes.*; a letter wakes it, and the person's Stop ends the wait.
 
@@ -156,14 +158,14 @@ that lets this machine's **Agents** in (skill **filament-machines**):
 - **Detach from its lead** (the thread's right-click) makes it a chat of its own: letters stop, *Thread of …* goes, and
   it keeps its folder and branch.
 - **A thread on another machine** shows under its lead as any thread. Its Threads pane card says *On <machine>* (and
-  why where it does not answer or is out of reach), its state there (Needs you, Working, Done, Away, Out of reach,
-  Archived), its branch here, **Bring back** where it rests with a branch (what came, or why not, on the card until its
-  next turn there), **Open on <machine>** (the desktop app's, from any machine's page in it), and **Archive** where it
-  rests, is out of reach or is archived there with nothing come onto its branch, never while its machine is away; its
-  questions are answered there. Its row in the left bar says *On <machine>*, a wide bar's second line its branch and
-  its state there; in Now, at work there it stands under Working with its lead, and asking there its chat on that
-  machine stays in Needs you with its answer cards. Its own page here takes no words and Ctrl+K offers it no settings:
-  its bar says where it runs, with Open on and Bring back.
+  why where it does not answer or is out of reach), its state there (Needs you, Working — its brief on its way
+  too —, Done, Away, Out of reach, Archived), its branch here, **Bring back** where it rests with a branch (what
+  came, or why not, on the card until its next turn there), **Open on <machine>** (the desktop app's, from any
+  machine's page in it), and **Archive** where it rests, is out of reach or is archived there with nothing come onto
+  its branch, never while its machine is away; its questions are answered there. Its row in the left bar says
+  *On <machine>*, a wide bar's second line its branch and its state there; in Now, at work there it stands under
+  Working with its lead, and asking there its chat on that machine stays in Needs you with its answer cards. Its own
+  page here takes no words and Ctrl+K offers it no settings: its bar says where it runs, with Open on and Bring back.
 
 ## From a terminal
 
