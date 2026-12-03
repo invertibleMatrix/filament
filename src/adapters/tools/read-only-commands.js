@@ -20,7 +20,9 @@
 //   passes to commands may hold a secret. Each option is read as its program reads it — a value from the next word,
 //   one only joined (`-U5`, `--color=auto`), or none; where programs of one name differ (GNU's and BSD's), as the one
 //   that takes no next word — and a next word that starts with `-` is a value only where its program takes one so
-//   (`grep -e -x`): read wrong, a word passes unread that the program reads as an option or a path.
+//   (`grep -e -x`): read wrong, a word passes unread that the program reads as an option or a path. On macOS, whose
+//   programs are BSD's, a command line is read as BSD's reads it too where it reads no option after its first operand
+//   (ls, cat, head, tail, wc, du, sed, cut): every word after that operand is an operand too, a file it reads.
 //   `cd <folder>` may come first, before the commands it runs in. Joined by `&&`, then `&&` and `|` only, nothing runs
 //   if the cd fails; joined otherwise (`;`, `||`, a line break), the rest may run in the working folder, so each later
 //   command is read from both folders (AH-F2). A `cd` piped into a command does not move it.
@@ -67,8 +69,9 @@ import { holdsKept, keptWords, resolveInside } from "./fs-fence.js";
 /** A word as the program receives it, and where its unquoted glob characters stand. @typedef {{ text: string, globs: number[], quoted: boolean }} Word */
 /** Where the command stands: the working folder (and its real path), the folder a command runs in, the shell's kind,
  * the folders added to it that a read may also land in (`readsAt`), and whether it runs for another machine's agents
- * (`theirs`: fs-fence.js `keptFromAgents`), and whether its reads land anywhere (`anywhere`).
- * @typedef {{ root: string, realRoot: string, cwd: string, gitBash: boolean, reads: readonly Added[], theirs: boolean, anywhere: boolean }} Place */
+ * (`theirs`: fs-fence.js `keptFromAgents`), whether its reads land anywhere (`anywhere`), and whether its programs are
+ * BSD's (`bsd`: macOS's).
+ * @typedef {{ root: string, realRoot: string, cwd: string, gitBash: boolean, reads: readonly Added[], theirs: boolean, anywhere: boolean, bsd: boolean }} Place */
 /** A folder added to the working folder (`loop.addedFolders`, and a run that only reads its repository's worktrees), by
  * its letters and by its real path. @typedef {{ dir: string, real: string }} Added */
 /** A folder the shell searches for a program; `note` when no program may be looked for past it. @typedef {{ dir: string, note?: string }} Searched */
@@ -332,21 +335,23 @@ function operand(w, at) {
  * apart (GNU's and BSD's), it is read as the one that takes no next word. A next word that starts with `-` is a value
  * only of an option in `dashed` (`grep -e -x`), whose programs read it so, or when it is `-` alone. `count`: `-NUM` is a
  * count. A searcher's first operand is its pattern unless `patternShort` / `patternLong` gave one, or a `noPattern`
- * option says there is none.
+ * option says there is none. `stops`: BSD's program (macOS) reads no option after its first operand — its getopt stops
+ * there —, so every word after it, `--` among them, is an operand.
  * @typedef {{ flags: string, values?: string, joined?: string, long?: ReadonlySet<string>, longValues?: ReadonlySet<string>,
  *   longJoined?: ReadonlySet<string>, dashed?: ReadonlySet<string>, count?: boolean, patternShort?: string, patternLong?: string,
- *   noPattern?: ReadonlySet<string> }} Spec
+ *   noPattern?: ReadonlySet<string>, stops?: boolean }} Spec
  */
+/** A command line as `parse` reads it. @typedef {{ operands: Word[], patterned: boolean, patterns: string[], given: [string, string][] }} Parsed */
 
 /**
  * A GNU-style command line read against its program's Spec: the operands left, whether an option gave the pattern or
  * said there is none, the patterns the options gave, and every option given a value, as written (`-g`, `--glob`), with
  * it. An option it does not know refuses, and so does an unquoted glob in an option, in an option's value, or at the
- * start of an operand before `--`.
- * @param {string} prog @param {Word[]} args @param {Spec} spec
- * @returns {{ operands: Word[], patterned: boolean, patterns: string[], given: [string, string][] } | { ok: false, why: string }}
+ * start of an operand before `--`. `stops`: read as BSD's program reads it, with no option after the first operand.
+ * @param {string} prog @param {Word[]} args @param {Spec} spec @param {boolean} [stops]
+ * @returns {Parsed | { ok: false, why: string }}
  */
-function parse(prog, args, spec) {
+function parse(prog, args, spec, stops = false) {
   /** @type {Word[]} */
   const operands = [];
   let patterned = false;
@@ -370,6 +375,7 @@ function parse(prog, args, spec) {
     if (!options || t === "-" || !t.startsWith("-")) {
       if (options && w.globs[0] === 0) return no(`${prog} ${t}: a glob that starts a word can expand into an option — it goes after \`--\``);
       operands.push(w);
+      if (stops) options = false;
       continue;
     }
     if (t === "--") {
@@ -427,6 +433,25 @@ function parse(prog, args, spec) {
   return { operands, patterned, patterns, given };
 }
 
+/**
+ * `judge` on each way a program of `prog`'s name may read `args`: GNU's (`parse`), and where the programs are BSD's
+ * (macOS) and its own reads no option after its first operand (`Spec.stops`), BSD's too — every word after that operand
+ * one, whatever it starts with: `head a.txt --lines=../x` opens `--lines=../x`. GNU's may come first on a Mac's PATH, so
+ * each reading must only read.
+ * @param {string} prog @param {Word[]} args @param {Spec} spec @param {Place} at @param {(p: Parsed) => Verdict} judge
+ * @returns {Verdict}
+ */
+function eachReading(prog, args, spec, at, judge) {
+  const p = parse(prog, args, spec);
+  if (!("operands" in p)) return p;
+  const v = judge(p);
+  if (!v.ok || !at.bsd || !spec.stops) return v;
+  const bsd = parse(prog, args, spec, true);
+  if (!("operands" in bsd)) return bsd;
+  const b = judge(bsd);
+  return b.ok ? b : no(`BSD's ${prog} (macOS) reads no option after its first operand: ${b.why}`);
+}
+
 /** @param {...string} names */
 const set = (...names) => Object.freeze(new Set(names));
 
@@ -438,13 +463,14 @@ const LS = {
   long: set("all", "almost-all", "ignore-backups", "classify", "file-type", "directory", "human-readable", "si", "inode", "numeric-uid-gid", "no-group", "recursive", "reverse", "size", "literal", "hide-control-chars", "show-control-chars", "group-directories-first", "full-time", "author", "escape", "kibibytes", "color", "colour"),
   longValues: set("sort", "time", "format", "indicator-style", "quoting-style", "time-style", "block-size", "width", "tabsize", "ignore", "hide"),
   longJoined: set("color", "colour"),
+  stops: true,
 };
 /** @type {Spec} */
-const CAT = { flags: "AbeEnstTuv", long: set("show-all", "number-nonblank", "show-ends", "number", "squeeze-blank", "show-tabs", "show-nonprinting") };
+const CAT = { flags: "AbeEnstTuv", long: set("show-all", "number-nonblank", "show-ends", "number", "squeeze-blank", "show-tabs", "show-nonprinting"), stops: true };
 /** @type {Spec} head; tail the same, never -f / -F (it never ends) */
-const HEAD = { flags: "qvz", values: "nc", count: true, long: set("quiet", "silent", "verbose", "zero-terminated"), longValues: set("lines", "bytes"), dashed: set("-n", "-c", "--lines", "--bytes") };
+const HEAD = { flags: "qvz", values: "nc", count: true, long: set("quiet", "silent", "verbose", "zero-terminated"), longValues: set("lines", "bytes"), dashed: set("-n", "-c", "--lines", "--bytes"), stops: true };
 /** @type {Spec} wc without --files0-from (it reads names from a file) */
-const WC = { flags: "clmwL", long: set("bytes", "chars", "lines", "words", "max-line-length"), longValues: set("total") };
+const WC = { flags: "clmwL", long: set("bytes", "chars", "lines", "words", "max-line-length"), longValues: set("total"), stops: true };
 /** @type {Spec} du, which only sizes (no form of it writes), without -L, -H or -D (they follow links), -X / --exclude-from
  * or --files0-from (they read patterns or names from a file) */
 const DU = {
@@ -453,9 +479,10 @@ const DU = {
   long: set("null", "all", "apparent-size", "bytes", "total", "human-readable", "si", "inodes", "count-links", "no-dereference", "separate-dirs", "summarize", "one-file-system", "time"),
   longValues: set("block-size", "max-depth", "threshold", "exclude", "time-style"),
   longJoined: set("time"),
+  stops: true,
 };
 /** @type {Spec} grep without -R (follows links), -f (patterns from a file), -d / -D (what a folder or a device is read as);
- * `--context` with a value only after its `=`, as BSD's grep (macOS) takes it */
+ * `--context` with a value only after its `=`, as BSD's grep (macOS) takes it. BSD's, as GNU's, reads options anywhere */
 const GREP = {
   flags: "abcEFGhHiIlLnoPqrsTUvVwxyzZ",
   values: "eABCm",
@@ -486,12 +513,13 @@ const SED = {
   longValues: set("expression"),
   patternShort: "e",
   patternLong: "expression",
+  stops: true,
 };
 
 /** @type {Spec} cut: every form of it only prints */
-const CUT = { flags: "nsz", values: "bcdf", long: set("complement", "only-delimited", "zero-terminated"), longValues: set("bytes", "characters", "delimiter", "fields", "output-delimiter") };
+const CUT = { flags: "nsz", values: "bcdf", long: set("complement", "only-delimited", "zero-terminated"), longValues: set("bytes", "characters", "delimiter", "fields", "output-delimiter"), stops: true };
 /** @type {Spec} sort without -o / --output (it writes the file), -T (where its scratch goes), --compress-program (runs one),
- * --files0-from or --random-source (read a file) */
+ * --files0-from or --random-source (read a file). BSD's, as GNU's, reads options anywhere */
 const SORT = {
   flags: "bdfgiMhnRrVcCmsuz",
   values: "ktS",
@@ -535,15 +563,14 @@ function optionAfterOperand(args, spec) {
 const TR = { flags: "cCdst", long: set("complement", "delete", "squeeze-repeats", "truncate-set1") };
 
 /** A program whose operands are all paths. @param {string} prog @param {Spec} spec */
-const reader = (prog, spec) => (/** @type {Word[]} */ args, /** @type {Place} */ at) => {
-  const p = parse(prog, args, spec);
-  if (!("operands" in p)) return p;
-  for (const w of p.operands) {
-    const v = operand(w, at);
-    if (!v.ok) return v;
-  }
-  return YES;
-};
+const reader = (prog, spec) => (/** @type {Word[]} */ args, /** @type {Place} */ at) =>
+  eachReading(prog, args, spec, at, (p) => {
+    for (const w of p.operands) {
+      const v = operand(w, at);
+      if (!v.ok) return v;
+    }
+    return YES;
+  });
 /**
  * Whether a searcher's options make it read every file below a folder, the hidden ones too: grep's `-r`; rg's
  * `--hidden`, `-.` and a second `-u`. In doubt (a letter that may be an option's value), yes.
@@ -1063,22 +1090,23 @@ const PROGRAMS = {
     const starred = p.operands.find((w) => w.globs.length);
     return starred ? no(`tr ${starred.text}: a set with an unquoted glob — quote it`) : YES;
   },
-  // Its script is its first operand, unless `-e` gave it; each picks lines to print (`printOnly`).
+  // Its script is its first operand, unless `-e` gave it — BSD's only before that operand —; each picks lines to print
+  // (`printOnly`).
   sed(args, at) {
-    const p = parse("sed", args, SED);
-    if (!("operands" in p)) return p;
-    const [first, ...rest] = p.operands;
-    if (!p.patterned && !first) return no("sed with no script");
-    if (!p.patterned && first.globs.length) return no("sed's script has an unquoted glob — quote it");
-    for (const script of p.patterned ? p.patterns : [first.text]) {
-      const v = printOnly(script);
-      if (!v.ok) return v;
-    }
-    for (const w of p.patterned ? p.operands : rest) {
-      const v = operand(w, at);
-      if (!v.ok) return v;
-    }
-    return YES;
+    return eachReading("sed", args, SED, at, (p) => {
+      const [first, ...rest] = p.operands;
+      if (!p.patterned && !first) return no("sed with no script");
+      if (!p.patterned && first.globs.length) return no("sed's script has an unquoted glob — quote it");
+      for (const script of p.patterned ? p.patterns : [first.text]) {
+        const v = printOnly(script);
+        if (!v.ok) return v;
+      }
+      for (const w of p.patterned ? p.operands : rest) {
+        const v = operand(w, at);
+        if (!v.ok) return v;
+      }
+      return YES;
+    });
   },
   find(args, at) {
     let i = 0;
@@ -1304,12 +1332,13 @@ function lookUp(prog, dirs, at, must = false) {
  * folder the command runs in where its call names another than the working folder (Antigravity's `Cwd`), read as a
  * `cd` to it is (`runsIn`): its paths are read from there. `anywhere`: its reads may land anywhere — whether a command
  * held to reading only reads wherever it reads, which its gate judges by the mode it reads under (agent/tools.js
- * `gate`'s `held`) —, never for another machine's agents.
+ * `gate`'s `held`) —, never for another machine's agents. `platform`: the system it runs on, by Node's names (this
+ * one's): on macOS (`darwin`) its programs are BSD's, and a command line is read as BSD's reads it too (`eachReading`).
  * @param {string} command
- * @param {{ root: string, shell: import("./shell.js").Shell, env?: Record<string, string | undefined>, reads?: readonly string[], agentsDevice?: boolean, cwd?: string | null, anywhere?: boolean }} o
+ * @param {{ root: string, shell: import("./shell.js").Shell, env?: Record<string, string | undefined>, reads?: readonly string[], agentsDevice?: boolean, cwd?: string | null, anywhere?: boolean, platform?: string }} o
  * @returns {Verdict}
  */
-export function readOnlyCommand(command, { root, shell, env = {}, reads = [], agentsDevice = false, cwd = null, anywhere = false }) {
+export function readOnlyCommand(command, { root, shell, env = {}, reads = [], agentsDevice = false, cwd = null, anywhere = false, platform = process.platform }) {
   if (!BASHES.has(shell.kind)) return no(`${shell.name} is not a bash: its syntax is not read here`);
   let realRoot = "";
   try {
@@ -1327,7 +1356,7 @@ export function readOnlyCommand(command, { root, shell, env = {}, reads = [], ag
     seps[seps.length - 1] = "";
   }
   /** @type {Place} */
-  const at = { root, realRoot, cwd: resolve(root), gitBash: shell.kind === "git-bash", reads: readsAt(reads), theirs: agentsDevice, anywhere: anywhere && !agentsDevice };
+  const at = { root, realRoot, cwd: resolve(root), gitBash: shell.kind === "git-bash", reads: readsAt(reads), theirs: agentsDevice, anywhere: anywhere && !agentsDevice, bsd: platform === "darwin" };
   if (cwd) {
     const v = runsIn(cwd, at);
     if (!v.ok) return v;

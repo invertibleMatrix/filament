@@ -320,6 +320,59 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
     for (const c of ["ls -w ../outside", "ls -T ../outside", "ls -I ../outside", "grep --context x ../outside/secret.txt"]) no(c, /is outside the working folder/);
   });
 
+  /** Commands GNU's programs read as options after the first file, and BSD's (macOS) as files, sed's first its script. @type {[string, RegExp][]} */
+  const BSD_FILES = [
+    ["head a.txt --lines=../../../etc/passwd", /^BSD's head \(macOS\) reads no option after its first operand: `\.\.` after a name in --lines=\.\.\/\.\.\/\.\.\/etc\/passwd: the system resolves it through links$/],
+    ["tail a.txt -n ../outside/secret.txt", /^BSD's tail \(macOS\) reads no option after its first operand: \.\.\/outside\/secret\.txt is outside the working folder$/],
+    ["ls src --ignore ../outside", /^BSD's ls \(macOS\) reads no option after its first operand: \.\.\/outside is outside the working folder$/],
+    ["du src -d ../outside", /^BSD's du \(macOS\) reads no option after its first operand: \.\.\/outside is outside the working folder$/],
+    ["cut -f1 a.txt -d ../outside/secret.txt", /^BSD's cut \(macOS\) reads no option after its first operand: \.\.\/outside\/secret\.txt is outside the working folder$/],
+    ["sed 'w out.txt' a.txt -e 1p", /^BSD's sed \(macOS\) reads no option after its first operand: sed's script `w out\.txt` does more than pick lines to print/],
+    ["wc -l a.txt --total ../outside/secret.txt", /^BSD's wc \(macOS\) reads no option after its first operand: \.\.\/outside\/secret\.txt is outside the working folder$/],
+    // A glob after an option's `=` expands into names BSD's reads as files: with a folder `--lines=..` here, ../outside's.
+    ["head a.txt --lines=../../../outside/*", /^BSD's head \(macOS\) reads no option after its first operand: `\.\.` after a name in --lines=\.\.\/\.\.\/\.\.\/outside: the system resolves it through links$/],
+  ];
+
+  // (fails before: yes — BSD's programs (macOS) read no option after their first operand, and their first operand ends
+  // them: `head a.txt --lines=../../../etc/passwd` opens `--lines=../../../etc/passwd`, which the reader passed as an
+  // option, and `sed 'w out.txt' a.txt -e 1p` runs `w out.txt` as its script)
+  test("on macOS, every word after the first operand of BSD's ls, cat, head, tail, wc, du, sed and cut is read as an operand too: one that leaves the folder asks", () => {
+    for (const [c, why] of BSD_FILES) no(c, why, { platform: "darwin" });
+  });
+
+  // (fails before: no — it pins GNU's reading where the programs are GNU's, which read options anywhere)
+  test("on Linux and Windows (GNU's programs, Git Bash), a word after the first operand is read as an option, as before; `--` ends the options on every system", () => {
+    for (const platform of ["linux", "win32"]) for (const [c] of BSD_FILES) yes(c, { platform });
+    for (const platform of ["linux", "win32", "darwin"]) {
+      no("head -- a.txt --lines=../../../etc/passwd", /^`\.\.` after a name in --lines=\.\.\/\.\.\/\.\.\/etc\/passwd: the system resolves it through links$/, { platform });
+      no("cat a.txt -- ../outside/secret.txt", /^\.\.\/outside\/secret\.txt is outside the working folder$/, { platform });
+      for (const c of ["cat -- -n", "ls -1 -- src", "head -n 5 -- a.txt b.md"]) yes(c, { platform });
+    }
+  });
+
+  // (fails before: no — it pins what a Mac still runs unasked: options before the files, words after them that stay
+  // inside, and grep's and sort's, which read options anywhere there too)
+  test("on macOS, options before the files pass, and so do words after them that stay inside, and grep's and sort's options after them", () => {
+    for (const c of [
+      "head -n 5 a.txt b.md",
+      "tail --lines=3 a.txt",
+      "ls -la src",
+      "cat -n a.txt b.md",
+      "wc -l a.txt b.md",
+      "du -sh src",
+      "cut -d: -f1 a.txt",
+      "sed -n '1,80p' a.txt",
+      "sed -n -e 1p a.txt b.md",
+      "head a.txt -n 5",
+      "cat a.txt -n",
+      "ls src -la",
+      "ls src --ignore=*.md",
+      "grep -c foo a.txt --label ../outside",
+      "sort a.txt -r -k 2",
+    ])
+      yes(c, { platform: "darwin" });
+  });
+
   // (fails before: yes — the owner's agent_loop_test of 11-02: `sed -n '1,80p' file`, the agent's way to read part of a
   // file, asked every time)
   test("sed picking lines to print: yes; a script that writes, reads another file or runs something, -i or -f: no", () => {
