@@ -4,13 +4,14 @@
 // `agyQuotaWindows`), a bucket never touched without a reset, one switched off none; the report run by a stand-in — a
 // copy of Node that plays agy (a script it runs first, NODE_OPTIONS), or a script of agy's name —: its answer, nobody
 // signed in, an agy that has no such command, one that gives no answer or shrugs off its end; run from a name of its
-// own — a hard link of a program Filament installed in its version's folder, a copy where a link would share its
-// file, the person's own program in a folder of Filament's —, made again once agy's updater replaced it, but where
-// Google's release feed says it put Google's own release there; a group spent by either of its windows (`modelGroups`:
-// the store, a failure's cause, the command line, a turn's record); and the whole path through the app against the
-// fake agy — Check now, the account's plan's tier, an added account, an agy before 1.5.22 and nobody signed in each
-// taking the windows kept before with them, a profile kept before its report, a program Filament installed, and the
-// windows after a turn.
+// own — a copy of a program Filament installed in its version's folder, or of the person's own program in a folder of
+// Filament's —, made again once agy's updater replaced it, but where Google's release feed says it put Google's own
+// release there; what agy started left running, and a folder it holds no read's failure; a program that can't start
+// from a name of its own run where it is; a group spent by either of its windows (`modelGroups`: the store, a
+// failure's cause and its hold, the route, the command line, a turn's record); and the whole path through the app
+// against the fake agy — Check now, the account's plan's tier, an added account, an agy before 1.5.22, nobody signed in
+// and a report that names no window each taking the windows kept before with them, a profile kept before its report, a
+// program Filament installed, the windows after a turn, and a failed turn's hold.
 import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -19,7 +20,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { accountRecord, agyEveryModel, agyIdentity, agyQuotaWindows, bounds, meteredApart, modelGroups } from "../src/core/agent-limits.js";
+import { accountRecord, agyEveryModel, agyIdentity, agyQuotaWindows, bounds, modelGroups, planStop } from "../src/core/agent-limits.js";
+import { wallWords } from "../src/core/provider-cause.js";
+import { HealthBoard } from "../src/services/health.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { USAGE_ARGS, createAgyUsage } from "../src/adapters/agents/agy-usage.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
@@ -87,6 +90,7 @@ const SPENT = JSON.parse(JSON.stringify(REPORT).replace(/"remaining_fraction":[\
 const SIGNED_OUT = "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.";
 const ADDED = "Antigravity reports its plan's quota only for this computer's main Google sign-in, so an account added beside it shows none.";
 const NONE = "Antigravity's own report found no Google sign-in to read its plan's quota for.";
+const EMPTY = "Antigravity named no quota for its plan just now. It's asked again at a turn's end.";
 
 /** Whether two names are of one file. @param {string} f @param {string} g */
 const sameFile = (f, g) => {
@@ -132,10 +136,6 @@ describe("Antigravity's plan as agy reports it (core/agent-limits.js)", () => {
     assert.equal(bounds({ models: ["gemini-3.8-flash-high"] }, "gemini-3.8-flash-low"), false);
     assert.equal(bounds(/** @type {any} */ ({ id: "five_hour" }), "anything"), true);
     assert.equal(bounds(CLAUDE_GPT, null), true, "a turn whose model isn't known: every window may be its");
-    assert.equal(meteredApart({ windows: [CLAUDE_GPT, GEMINI] }, "gemini-3.8-flash-high"), true);
-    assert.equal(meteredApart({ windows: [CLAUDE_GPT] }, "gemini-3.8-flash-high"), false, "no group bounds it");
-    assert.equal(meteredApart(/** @type {any} */ ({ windows: [{ id: "five_hour" }] }), "claude-opus-4-6"), false, "a plan of one allowance");
-    assert.equal(meteredApart({ windows: [GEMINI] }, null), false);
   });
 
   // (fails before: no — the identity was built from agy's tier alone already, and the sign-in's email was never in it;
@@ -176,15 +176,22 @@ describe("agy's own report, run (adapters/agents/agy-usage.js)", () => {
    * the script's own path its script names, `STAND_IN_SELF`), that file's number, its folder, what it started —, plays
    * agy's updater where asked (the program it runs from moved aside, `STAND_IN_UPDATE` put in its place), and says what
    * `STAND_IN_SAYS` names: the report (after a notice, too), nobody signed in (after the updater's noise, too), another
-   * failure to sign in, no such command, no JSON, nothing at all, or nothing while it shrugs off its end.
+   * failure to sign in, no such command, no JSON, nothing at all, or nothing while it shrugs off its end. What it starts
+   * holds its pipes: one that ends with it (`STAND_IN_CHILD`; Node ends a child of its own with it on Windows), or one
+   * that outlives it, as agy's updater does (`STAND_IN_UPDATER`). One that loads a file beside it (`STAND_IN_BESIDE`)
+   * that isn't there ends as the system's loader ends it, before it notes anything.
    */
   const STAND_IN = `const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const { basename, dirname, join } = require("node:path");
 const env = process.env;
 const self = env.STAND_IN_SELF || process.execPath;
+if (env.STAND_IN_BESIDE && !fs.existsSync(join(dirname(self), env.STAND_IN_BESIDE))) {
+  if (process.platform !== "win32") fs.writeSync(2, "agy: error while loading shared libraries: " + env.STAND_IN_BESIDE + ": cannot open shared object file\\n");
+  process.exit(process.platform === "win32" ? -1073741515 : 127);
+}
 const args = env.STAND_IN_SELF ? process.argv.slice(2) : [basename(process.argv[1] || ""), ...process.argv.slice(2)];
-const grandchild = env.STAND_IN_CHILD ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: { PATH: env.PATH || "", SystemRoot: env.SystemRoot || "" }, stdio: "inherit" }).pid : null;
+const grandchild = env.STAND_IN_CHILD || env.STAND_IN_UPDATER ? spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: { PATH: env.PATH || "", SystemRoot: env.SystemRoot || "" }, stdio: "inherit", detached: !!env.STAND_IN_UPDATER && process.platform === "win32" }).pid : null;
 fs.appendFileSync(${JSON.stringify(runsFile)}, JSON.stringify({ args, self, ino: String(fs.statSync(self, { bigint: true }).ino), cwd: process.cwd(), off: env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null, pid: process.pid, grandchild }) + "\\n");
 if (env.STAND_IN_UPDATE) {
   fs.renameSync(self, join(dirname(self), "." + basename(self) + ".old." + process.pid + ".tmp"));
@@ -260,8 +267,8 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     mkdirSync(dirname(LINK), { recursive: true });
     linkSync(file, LINK);
   };
-  /** What a run's folder holds once the program in it is the vetted one: its name, and a copy's record of it. */
-  const MADE_ONLY = WIN ? [NAME] : [NAME, "made.json"].sort();
+  /** What a run's folder holds once the program in it is the vetted one's copy: its name, and its record of it. */
+  const MADE_ONLY = [NAME, "made.json"].sort();
 
   before(() => {
     for (const f of [PROGRAM, MINE]) {
@@ -287,8 +294,7 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     assert.deepEqual(USAGE_ARGS, ["usage", "--json"]);
     const ran = runs().at(-1);
     assert.deepEqual([ran.args, ran.off, real(ran.self), real(ran.cwd), ran.ino], [["usage", "--json"], "1", real(LINK), real(dirname(LINK)), inoOf(LINK)]);
-    if (WIN) assert.equal(inoOf(LINK), inoOf(PROGRAM), "a hard link of the vetted program");
-    else assert.notEqual(inoOf(LINK), inoOf(PROGRAM), "a copy of it, which shares no file with it");
+    assert.notEqual(inoOf(LINK), inoOf(PROGRAM), "a copy of the vetted program, which shares no file with it");
   });
 
   // (fails before: yes — any "sign in" in its errors' last 4 KB read as nobody signed in: a failure to sign in to the
@@ -343,7 +349,6 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     const ran = runs().at(-1);
     assert.deepEqual([real(ran.self), ran.ino], [real(LINK), inoOf(LINK)]);
     assert.notEqual(ran.ino, inoOf(MINE), "the vetted program ran, never the updater's");
-    if (WIN) assert.equal(inoOf(LINK), inoOf(PROGRAM));
     assert.deepEqual(readdirSync(dirname(LINK)).sort(), MADE_ONLY, "what the updater left is gone");
     assert.equal(stateOf(PROGRAM), vetted, "the vetted program as it was");
   });
@@ -397,7 +402,7 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     const ran = runs().at(-1);
     if (WIN) {
       assert.equal(dirname(dirname(ran.self)), dirname(LINK), `from a folder of its own inside: ${ran.self}`);
-      assert.equal(ran.ino, inoOf(PROGRAM));
+      assert.notEqual(ran.ino, inoOf(MINE), "the vetted program's copy, never the updater's");
     } else assert.equal(real(ran.self), real(LINK));
     await readerOf({ feed: feedOf(NOT_IT) }).read({ upstream: "agy", command: PROGRAM, env: EXE });
     assert.equal(real(runs().at(-1).self), real(LINK));
@@ -412,13 +417,13 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     /** @type {() => void} */
     let letOn = () => {};
     const on = new Promise((resolve) => (letOn = () => resolve(undefined)));
-    // A volume slow to finish a link: the first read holds there while the second comes.
+    // A volume slow to finish a copy: the first read holds there while the second comes.
     const slow = async (/** @type {string} */ from, /** @type {string} */ to) => {
       made++;
-      linkSync(from, to);
+      copyFileSync(from, to);
       await on;
     };
-    const reader = readerOf({ links: true, link: slow });
+    const reader = readerOf({ copy: slow });
     const was = runs().length;
     const first = reader.read({ upstream: "agy", command: PROGRAM, env: EXE });
     await until(() => made > 0 || null, "the first read making the program");
@@ -428,34 +433,42 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     assert.deepEqual(await Promise.all([first, second]), [{ signedIn: true, windows: READ }, { signedIn: true, windows: READ }]);
     assert.equal(made, 1, "made once");
     assert.deepEqual(runs().slice(was).map((r) => real(r.self)), [real(LINK), real(LINK)]);
-    assert.equal(inoOf(LINK), inoOf(PROGRAM));
   });
 
-  // (fails before: yes — elsewhere than on Windows the program ran from a hard link, which shares its file with the
-  // program, so what wrote to it in place wrote to the program; and where a copy was made, its record was kept in memory
-  // alone, so each start copied it again)
-  test("a copy where a link would share its file — elsewhere than on Windows —, or where the volume refuses one: kept while it is the copy made, across a restart too, made again once written over; the program it copies untouched", async () => {
+  // (fails before: no — the program was started with no wait after its name was made, so no other read's work on the
+  // folder could come between as the code stood; it holds that order now that the start is in the folder's turn: two
+  // reads at once where the name is held each run from a folder of their own, the first's never taken away first)
+  test("two reads at once where the name is held: each runs from a folder of its own, which the other never takes away before it runs", async () => {
+    await updaterPut(MINE);
+    const held = openSync(LINK, "r");
+    const was = runs().length;
+    try {
+      const reader = readerOf();
+      assert.deepEqual(await Promise.all([1, 2].map(() => reader.read({ upstream: "agy", command: PROGRAM, env: EXE }))), [{ signedIn: true, windows: READ }, { signedIn: true, windows: READ }]);
+    } finally {
+      closeSync(held);
+    }
+    assert.equal(runs().length, was + 2, "both ran");
+  });
+
+  // (fails before: yes on Windows — the name was a hard link of the program, so a write to it in place, as agy's
+  // updater's may be once it has moved the name aside and a read has made it again meanwhile, wrote the program; the
+  // copy and its record kept across a restart, elsewhere, held before too)
+  test("the name a report runs by is a copy on every system: kept while it is the copy made, across a restart too, made again once written over in place; the program it copies untouched", async () => {
     const at = join(agent, "1.5.23", "usage", SCRIPT_NAME);
     const program = readFileSync(SCRIPTED, "utf8");
-    await readerOf({ links: false }).read({ upstream: "agy", command: SCRIPTED });
+    await readerOf().read({ upstream: "agy", command: SCRIPTED });
     const ran = runs().at(-1);
     assert.deepEqual([real(ran.self), real(ran.cwd)], [real(at), real(dirname(at))], "the copy is what runs, in its folder");
     assert.equal(readFileSync(at, "utf8"), program);
-    assert.equal(sameFile(at, SCRIPTED), false, "a copy, not a link");
+    assert.equal(sameFile(at, SCRIPTED), false, "a copy, which shares no file with it");
     const made = inoOf(at);
-    await readerOf({ links: false }).read({ upstream: "agy", command: SCRIPTED });
+    await readerOf().read({ upstream: "agy", command: SCRIPTED });
     assert.equal(inoOf(at), made, "kept across a restart, by its record beside it");
     writeFileSync(at, "written over in place");
     assert.equal(readFileSync(SCRIPTED, "utf8"), program, "the program it copies untouched");
-    await readerOf({ links: false }).read({ upstream: "agy", command: SCRIPTED });
+    await readerOf().read({ upstream: "agy", command: SCRIPTED });
     assert.equal(readFileSync(at, "utf8"), program, "made again");
-    await removeDirs(dirname(at));
-    const refused = async () => {
-      throw Object.assign(new Error("not on this volume"), { code: "EXDEV" });
-    };
-    await readerOf({ links: true, link: refused }).read({ upstream: "agy", command: SCRIPTED });
-    assert.equal(readFileSync(at, "utf8"), program);
-    assert.equal(sameFile(at, SCRIPTED), false, "a copy where the volume refuses a link");
   });
 
   // (fails before: yes — the person's own agy ran as it is, so its updater replaced their program under its running ACP
@@ -474,7 +487,6 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     ran = runs().at(-1);
     assert.equal(real(ran.self), real(own));
     assert.notEqual(ran.ino, inoOf(PROGRAM), "made again from theirs");
-    if (WIN) assert.equal(ran.ino, inoOf(MINE));
     assert.equal(stateOf(MINE), theirs);
   });
 
@@ -491,6 +503,58 @@ process.exit(says === "report" || says === "notice" || says === "garbled" ? 0 : 
     assert.ok(existsSync(join(dir, "other", NAME)));
     await reader.retain([{ id: "kept" }]);
     assert.deepEqual(readdirSync(dir), ["kept"]);
+  });
+
+  // (fails before: yes on Windows — taking away the upstream's folder failed the read, in the system's own words, while
+  // what agy started ran on from it; elsewhere a folder in use is taken away all the same)
+  test("what agy starts outlives its report and is left to run; a folder of Filament's it holds stays for a later read, and fails none", async () => {
+    const reader = readerOf();
+    const own = join(dir, "updating");
+    assert.deepEqual(await reader.read({ upstream: "updating", command: MINE, env: { ...EXE, STAND_IN_UPDATER: "1" } }), { signedIn: true, windows: READ });
+    const ran = runs().at(-1);
+    try {
+      assert.equal(real(ran.cwd), real(own));
+      assert.ok(alive(ran.grandchild), "what it started runs on, from the upstream's folder");
+      assert.deepEqual(await reader.read({ upstream: "updating", command: MINE, env: EXE }), { signedIn: true, windows: READ }, "read again from that folder");
+      assert.deepEqual(await reader.read({ upstream: "updating", command: MINE_SCRIPT }), { signedIn: true, windows: READ }, "its folder run from no more, and held");
+      assert.deepEqual(await reader.read({ upstream: "updating", command: PROGRAM, env: EXE }), { signedIn: true, windows: READ }, "a program Filament installed: the same");
+      await reader.retain([{ id: "kept" }]);
+      if (WIN) assert.ok(existsSync(own), "held: it stays");
+    } finally {
+      if (alive(ran.grandchild)) process.kill(ran.grandchild);
+    }
+    await until(() => !alive(ran.grandchild) || null, "what agy started ended");
+    await until(async () => {
+      await reader.read({ upstream: "updating", command: MINE_SCRIPT });
+      return !existsSync(own) || null;
+    }, "the folder gone at a later read");
+  });
+
+  // (fails before: yes — the person's own agy ran from a copy alone, so one that loads files beside it failed every read)
+  test("a program that can't start from a name of its own — it loads a file beside it — runs where it is, at once from then on; an exit of agy's own from its name runs nothing again", async () => {
+    const bundled = join(root, "bundled", NAME);
+    mkdirSync(dirname(bundled), { recursive: true });
+    copyFileSync(process.execPath, bundled);
+    writeFileSync(join(dirname(bundled), "resources.pak"), "");
+    const env = { ...EXE, STAND_IN_BESIDE: "resources.pak" };
+    /** @type {string[]} */
+    const said = [];
+    const reader = readerOf({ log: (_level, msg) => void said.push(msg) });
+    const was = runs().length;
+    assert.deepEqual(await reader.read({ upstream: "bundled", command: bundled, env }), { signedIn: true, windows: READ });
+    assert.ok(existsSync(join(dir, "bundled", NAME)), "its name of its own was made, and tried");
+    assert.deepEqual(runs().slice(was).map((r) => real(r.self)), [real(bundled)], "it got to be agy where it is alone");
+    assert.equal(said.filter((m) => /doesn't start from a name of its own, and runs where it is/.test(m)).length, 1);
+    assert.deepEqual(await reader.read({ upstream: "bundled", command: bundled, env }), { signedIn: true, windows: READ });
+    assert.deepEqual(runs().slice(was).map((r) => real(r.self)), [real(bundled), real(bundled)], "where it is at once");
+    await until(async () => {
+      if (!existsSync(join(dir, "bundled"))) return true;
+      await reader.read({ upstream: "bundled", command: bundled, env });
+      return null;
+    }, "its folder let go of at a read");
+    const n = runs().length;
+    await assert.rejects(readerOf().read({ upstream: "bundled", command: MINE, env: { ...EXE, STAND_IN_SAYS: "network" } }), /network unreachable$/);
+    assert.equal(runs().length, n + 1, "run once, from its name");
   });
 
   // (fails before: yes — only the program a receipt named was found, by reading every receipt at each read: one an
@@ -593,6 +657,52 @@ describe("a group's window spent stops its models alone", () => {
     assert.equal(c.kind, "out");
     assert.ok(c.resets >= before + 7_840_000 && c.resets <= Date.now() + 7_840_000, "in 2 h 10 min 40 s, as agy said");
     assert.deepEqual(agentCause(new Error("Rate limited"), account, "gemini-3.8-flash-high"), { kind: "rate", resets: null });
+  });
+
+  // (fails before: yes — the review of 12-03 (2): with every group spent, a failure read the account's time, the first
+  // group's to be free, so a Gemini turn said Claude and GPT's 2 h where Gemini's weekly limit had 3 days to go)
+  test("every group spent: a failure is out until its own group is free, the agent until the first is (`planStop`)", () => {
+    const [geminiFree, othersFree] = [T0 + 3 * DAY, T0 + 2 * 3_600_000];
+    const s = createAgentAccounts({ now: () => T0, log: () => {} });
+    s.report("agy", { source: SOURCE, identity: id, windows: [spentAt(GEMINI, geminiFree), spentAt(CLAUDE_GPT_5H, othersFree)], whole: true, everyModel: true });
+    const v = /** @type {any} */ (s.view("agy"));
+    assert.deepEqual([v.spent, v.freeAt], [true, othersFree], "the agent: free as the first group is");
+    assert.deepEqual(agentCause(quota, v, "gemini-3.8-flash-high"), { kind: "out", resets: geminiFree });
+    assert.deepEqual(agentCause(quota, v, "claude-sonnet-4-6"), { kind: "out", resets: othersFree });
+    assert.deepEqual(planStop(v, "antigravity/gemini-3.8-flash-high"), { whole: true, freeAt: geminiFree, models: ["gemini-*"] });
+    assert.deepEqual(planStop(v, null), { whole: true, freeAt: othersFree, models: [] }, "no model said: the agent's");
+    const part = { spent: false, freeAt: null, windows: [{ state: "spent", models: GEMINI.models, resetsAt: geminiFree }, { state: "ok", models: CLAUDE_GPT.models, resetsAt: null }] };
+    assert.deepEqual(planStop(part, "gemini-3.8-flash-high"), { whole: false, freeAt: geminiFree, models: ["gemini-*"] });
+    assert.equal(planStop(part, "claude-sonnet-4-6"), null, "its own group has room");
+    assert.deepEqual(planStop({ spent: true, freeAt: R, windows: [{ state: "spent", resetsAt: R }] }, "claude-opus-4-6"), { whole: true, freeAt: R, models: [] }, "a plan of one allowance: the account's");
+  });
+
+  // (fails before: yes — the review of 12-03 (2): a group's allowance used up held nothing, so the route sent that
+  // group's turns to the agent first until each failed)
+  test("a group's models held: the route tries the agent last for them alone, until the group is free, a turn of one of them succeeds, or a fix", () => {
+    const h = new HealthBoard();
+    const at = Date.now();
+    h.noteWall("agy", { kind: "out", said: "quota reached", resets: at + DAY, models: ["gemini-*"] }, at);
+    assert.equal(h.wallOf("agy"), null, "the agent is not held whole");
+    assert.equal(h.wallOf("agy", at, "antigravity/gemini-3.8-flash-high")?.until, at + DAY);
+    assert.equal(h.wallOf("agy", at, "claude-sonnet-4-6"), null);
+    /** The route's order for `model` at the agent, a provider its backup. @param {string} model */
+    const order = (model) => h.order([{ upstream: "agy", upstreamModel: "{1}" }, { upstream: "zai", upstreamModel: "glm-5" }], { modelFor: (c) => (c.upstream === "agy" ? model : c.upstreamModel) }).ordered.map((c) => c.upstream);
+    assert.deepEqual(order("gemini-3.8-flash-high"), ["zai", "agy"]);
+    assert.deepEqual(order("claude-sonnet-4-6"), ["agy", "zai"]);
+    assert.match(wallWords(h.heldApart("agy")[0], "agy", at), /^agy cannot serve gemini-\* now: this account's allowance is used up \("quota reached"\) — for 24 h more, /);
+    assert.deepEqual(/** @type {any} */ (h.snapshot(at)).agy.apart.map((/** @type {any} */ w) => [w.models, w.leftMs]), [[["gemini-*"], DAY]], "the health table says it");
+    h.recordSuccess("agy", { model: "claude-sonnet-4-6" });
+    assert.equal(h.heldApart("agy").length, 1, "another group's turn says nothing of it");
+    h.recordSuccess("agy", { model: "gemini-3.8-pro" });
+    assert.deepEqual(h.heldApart("agy"), [], "one of its own served");
+    h.noteWall("agy", { kind: "out", resets: at + 1000, models: ["gemini-*"] }, at);
+    assert.deepEqual(h.heldApart("agy", at + 1000), [], "free again at its time");
+    h.noteWall("agy", { kind: "out", resets: at + DAY, models: ["gemini-*"] }, at);
+    h.liftApart("agy", ["gpt-*", "claude-*"]);
+    assert.equal(h.heldApart("agy").length, 1, "another group's fix");
+    h.liftApart("agy", ["gemini-*"]);
+    assert.deepEqual(h.heldApart("agy"), []);
   });
 
   test("a turn's record: its plan stopped it where the spent window bounds its model", () => {
@@ -784,8 +894,8 @@ describe("Antigravity's plan through the app (the fake agy, its own report)", ()
     assert.equal(reports("agyinst"), 1);
     const at = join(dirname(dirname(installed)), "usage", basename(installed));
     assert.ok(existsSync(at), "its name of its own, in its version's folder");
-    if (WIN) assert.ok(sameFile(at, installed), "a hard link of it");
-    else assert.equal(readFileSync(at, "utf8"), readFileSync(installed, "utf8"));
+    assert.equal(readFileSync(at, "utf8"), readFileSync(installed, "utf8"));
+    assert.equal(sameFile(at, installed), false, "a copy of it");
     const own = join(shim.dataDir, "agents", "usage");
     assert.equal(existsSync(join(own, "agyinst")), false);
     assert.equal(existsSync(join(own, "agy")), false, "the fake agy is a script: it runs as it is");
@@ -812,20 +922,27 @@ describe("Antigravity's plan through the app (the fake agy, its own report)", ()
     }
   });
 
-  test("an allowance used up on a model its plan meters apart holds no wall on the agent; one with no group read yet is held as agy says", async () => {
-    /** @param {string} model @param {string} chat */
-    const fail = async (model, chat) => {
-      const res = await shim.post("/v1/messages", { model, max_tokens: 100, system: `Working directory: ${projDir}`, messages: [{ role: "user", content: "~agyquota" }] }, { "x-session-id": chat });
-      await res.text();
-      assert.notEqual(res.status, 200);
-    };
-    await fail("agy/gemini-3.8-flash-high", "agy-usage-2");
-    assert.equal((await healthOf("agy"))?.wall ?? null, null, "Gemini's group is metered apart: the agent still serves the others'");
+  /** A turn on `model` that fails as agy says its plan's quota is used up. @param {string} model @param {string} chat */
+  const fail = async (model, chat) => {
+    const res = await shim.post("/v1/messages", { model, max_tokens: 100, system: `Working directory: ${projDir}`, messages: [{ role: "user", content: "~agyquota" }] }, { "x-session-id": chat });
+    await res.text();
+    assert.notEqual(res.status, 200);
+  };
+
+  // (fails before: yes — the review of 12-03 (2): an allowance used up on a model its plan meters apart held nothing, so
+  // a route kept sending that group's turns to agy until each failed)
+  test("an allowance used up on a model its plan meters apart holds that group's models alone, as agy says; one with no group read yet holds the agent", async () => {
     const before = Date.now();
+    await fail("agy/gemini-3.8-flash-high", "agy-usage-2");
+    const held = await healthOf("agy");
+    assert.equal(held?.wall ?? null, null, "Gemini's group is metered apart: the agent still serves the others'");
+    assert.deepEqual(held?.apart?.map((/** @type {any} */ w) => [w.kind, w.models]), [["out", ["gemini-*"]]], "Gemini's models held");
+    assert.ok(held.apart[0].until >= before + 7_840_000 && held.apart[0].until <= Date.now() + 7_840_000, `until agy's own word: ${held.apart[0].until - before}`);
+    const at = Date.now();
     await fail("agywork/gemini-3.8-flash-high", "agy-usage-3");
     const wall = (await healthOf("agywork"))?.wall;
     assert.equal(wall?.kind, "out", "no group read: the whole agent is held");
-    assert.ok(wall.until >= before + 7_840_000 && wall.until <= Date.now() + 7_840_000, `until agy's own word: ${wall.until - before}`);
+    assert.ok(wall.until >= at + 7_840_000 && wall.until <= Date.now() + 7_840_000, `until agy's own word: ${wall.until - at}`);
   });
 
   // (fails before: yes — the review of x105: every group spent read as room, in the Library's row and the command line)
@@ -837,6 +954,50 @@ describe("Antigravity's plan through the app (the fake agy, its own report)", ()
       assert.deepEqual(r.agent.account.windows.map((/** @type {any} */ w) => [w.id, w.state]), [["gemini-weekly", "spent"], ["gemini-5h", "spent"], ["3p-weekly", "spent"], ["3p-5h", "spent"]]);
       assert.equal(r.agent.account.spent, true, "no model of it has room");
       assert.equal(r.agent.account.freeAt, Math.min(...r.agent.account.windows.map((/** @type {any} */ w) => w.resetsAt)));
+    } finally {
+      writeFileSync(usageFile, ahead(REPORT));
+    }
+  });
+
+  // (fails before: yes — the review of 12-03 (2): with every group spent, a Gemini turn that failed held nothing, its
+  // model metered apart, so the route kept sending agy turns until each failed; and its reset was the first group's)
+  test("every group spent: a failed turn holds the whole agent until the first group is free, and its own group's models until theirs is", async () => {
+    /** A time as agy's report gives it, to the second. @param {number} t */
+    const sec = (t) => Math.floor(t / 1000) * 1000;
+    const [geminiFree, othersFree] = [sec(Date.now() + 3 * DAY), sec(Date.now() + 2 * 3_600_000)];
+    const report = JSON.parse(JSON.stringify(SPENT));
+    const [gemini, others] = report.command.data.groups;
+    for (const b of gemini.buckets) b.reset_time = new Date(geminiFree).toISOString().replace(/\.\d+Z$/, "Z");
+    for (const b of others.buckets) b.reset_time = new Date(othersFree).toISOString().replace(/\.\d+Z$/, "Z");
+    writeFileSync(usageFile, JSON.stringify(report));
+    try {
+      const r = await check("agy");
+      assert.deepEqual([r.agent.account.spent, r.agent.account.freeAt], [true, othersFree], "free again as Claude and GPT's group is");
+      await fail("agy/gemini-3.8-flash-high", "agy-usage-4");
+      const h = await healthOf("agy");
+      assert.deepEqual([h?.wall?.kind, h?.wall?.until], ["out", othersFree], "the whole agent, until the first group is free");
+      assert.deepEqual(h?.apart?.map((/** @type {any} */ w) => [w.models, w.until]), [[["gemini-*"], geminiFree]], "Gemini's models until their own group is");
+    } finally {
+      writeFileSync(usageFile, ahead(REPORT));
+    }
+  });
+
+  // (fails before: yes — the review of 12-03 (2): a report that named no window kept the windows read before, so an
+  // account read spent stayed spent)
+  test("a report that names no window — no group, or each bucket switched off — takes the windows read before with it, and says why", async () => {
+    const none = JSON.parse(JSON.stringify(REPORT));
+    none.command.data.groups = [];
+    const off = JSON.parse(JSON.stringify(REPORT));
+    for (const g of off.command.data.groups) for (const b of g.buckets) b.disabled = true;
+    try {
+      for (const report of [none, off]) {
+        writeFileSync(usageFile, ahead(SPENT));
+        assert.equal((await check("agy")).agent.account.spent, true);
+        writeFileSync(usageFile, JSON.stringify(report));
+        const r = await check("agy");
+        assert.deepEqual(r.checked, { read: false, said: EMPTY });
+        assert.deepEqual([r.agent.account.windows, r.agent.account.spent, r.agent.account.noWindows], [[], false, EMPTY]);
+      }
     } finally {
       writeFileSync(usageFile, ahead(REPORT));
     }

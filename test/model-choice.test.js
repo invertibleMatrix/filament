@@ -120,6 +120,24 @@ describe("a sub-agent's model as a person names it", () => {
     assert.equal(chosen(chooseModel("GPT Sol", "Codex", bookOf({ c, accounts: { codex: spentFor(180) } }))), "codex/gpt-5.6-sol", "the route fails over to the account it has heard nothing of");
   });
 
+  // (fails before: yes — the review of 12-03 (2): the picker read the whole account alone, so a model whose group was
+  // spent read as one that runs, and with every group spent each model said the first group's time)
+  test("a plan that meters its models apart in groups (Antigravity's): a model is used up as its own group is, free again as its group is", () => {
+    const c = cfg();
+    c.upstreams.push({ id: "agy", name: "Antigravity", type: "acp", enabled: true, acp: { command: "agy" } });
+    c.routes.unshift({ match: "antigravity/*", upstream: "agy", upstreamModel: "{1}" });
+    const list = [...rows(), row("antigravity/gemini-3.8-flash-high", "agy", { codingAgent: true }), row("antigravity/claude-sonnet-4-6", "agy", { codingAgent: true })];
+    const at = (/** @type {number} */ min) => 1_000_000 + min * 60_000;
+    const gemini = (/** @type {string} */ state) => ({ id: "gemini-weekly", models: ["gemini-*"], state, resetsAt: at(3 * 24 * 60) });
+    const others = (/** @type {string} */ state) => ({ id: "3p-5h", models: ["claude-*", "gpt-*"], state, resetsAt: at(120) });
+    const one = bookOf({ c, list, accounts: { agy: { signedOut: false, spent: false, freeAt: null, windows: [gemini("spent"), others("ok")] } } });
+    assert.equal(error(chooseModel("antigravity/gemini-3.8-flash-high", null, one)), "antigravity/gemini-3.8-flash-high can't run now: Antigravity's plan is used up for gemini-*: it is free again in 3 days");
+    assert.equal(chosen(chooseModel("antigravity/claude-sonnet-4-6", null, one)), "antigravity/claude-sonnet-4-6", "its own group has room");
+    const all = bookOf({ c, list, accounts: { agy: { signedOut: false, spent: true, freeAt: at(120), windows: [gemini("spent"), others("spent")] } } });
+    assert.equal(error(chooseModel("antigravity/gemini-3.8-flash-high", null, all)), "antigravity/gemini-3.8-flash-high can't run now: Antigravity's plan is used up: it is free again in 3 days");
+    assert.equal(error(chooseModel("antigravity/claude-sonnet-4-6", null, all)), "antigravity/claude-sonnet-4-6 can't run now: Antigravity's plan is used up: it is free again in 2 h");
+  });
+
   // (fails before: yes — `claude-code-workcredits` reached every account of Claude Code, its id holding the agent's, and
   // the first in the picker's order ran: the owner's of 11-06)
   test("an account of a coding agent named by its own id or name is that one alone; the agent's name, each of them", () => {

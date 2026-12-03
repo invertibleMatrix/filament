@@ -19,7 +19,7 @@ import { poolName } from "./core/pool.js";
 import { git, gitAbove, placeOf } from "./adapters/git/snapshot.js";
 import { isAgentUpstream, isMachineUpstream } from "./core/schema.js";
 import { prefixRouteOf } from "./core/providers.js";
-import { sameIdentity } from "./core/agent-limits.js";
+import { modelGroups, planStop, sameIdentity } from "./core/agent-limits.js";
 import { httpDestination } from "./adapters/providers/http.js";
 import { filamentDestination, forgetOffline } from "./adapters/providers/filament.js";
 import { fetchLimitsLifted } from "./adapters/providers/fetch.js";
@@ -98,7 +98,7 @@ import { createGraphNotes, graphNoteSources } from "./app/agent/graph-notes.js";
 import { createTaskNotes } from "./services/task-notes.js";
 import { createGuests } from "./app/agent-guests.js";
 import { createAcpTurn } from "./app/acp-turn.js";
-import { agentModeOf, agentSessionOf, upstreamOfModel, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
+import { agentModeOf, agentSessionOf, agentTurnModel, upstreamOfModel, upstreamsOffProblem, walledProblem, walledUntil } from "./app/engine.js";
 import { createModelBook } from "./app/model-book.js";
 import { createMcpReach } from "./app/mcp-reach.js";
 import { createSecretAsks } from "./app/secret-asks.js";
@@ -1162,8 +1162,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   config.onChange((c) => {
     const next = new Map((c.upstreams || []).map((/** @type {any} */ u) => [u.id, servesShapeOf(u)]));
     for (const [id, shape] of next) {
-      if (shape === servesShapes.get(id) || !health.wallOf(id)) continue;
+      if (shape === servesShapes.get(id) || (!health.wallOf(id) && !health.heldApart(id).length)) continue;
       health.liftWall(id);
+      health.liftApart(id);
       log("info", `health: ${id} changed in Settings — it is no longer held as one that cannot serve`);
     }
     servesShapes = next;
@@ -1182,8 +1183,16 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   });
   accounts.onChange((upstream) => {
     const v = accounts.view(upstream);
+    if (!v) return;
+    // Models held apart (an agent's plan meters them apart) go as its windows say their group has room again.
+    for (const h of health.heldApart(upstream)) {
+      const its = modelGroups(v.windows).filter((g) => g.models.some((m) => h.models?.includes(m)));
+      if (!its.length || its.some((g) => g.spent)) continue;
+      health.liftApart(upstream, h.models);
+      log("info", `health: ${upstream} said its plan's windows have room for ${h.models?.join(", ")} again — they are no longer held`);
+    }
     const w = health.wallOf(upstream);
-    if (!v || !w) return;
+    if (!w) return;
     const lifts = w.kind === "out" ? v.windows.length > 0 && !v.spent : !!w.as && !!v.identity && !v.signedOut && !sameIdentity(w.as, v.identity);
     if (!lifts) return;
     health.liftWall(upstream, w.kind);
@@ -1961,7 +1970,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     problem: subagentModelProblem,
     account: (id) => {
       const v = accounts.view(id);
-      return v ? { signedOut: !!v.signedOut, spent: !!v.spent, freeAt: v.freeAt ?? null } : null;
+      return v ? { signedOut: !!v.signedOut, spent: !!v.spent, freeAt: v.freeAt ?? null, windows: v.windows } : null;
     },
     agents: () => codingAgents.list().entries.map((e) => ({ id: e.id, name: e.name, state: e.state })),
   });
@@ -2854,10 +2863,20 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     againMs: wakeAgainMs,
   });
   /**
+   * How a coding agent's plan stops a chat's model now (core/agent-limits.js `planStop`), with the agent and the words
+   * of what is spent: the model its agent is sent, by the one rule of the plan's windows — its own group's time where
+   * the plan meters it apart. Null where it has room, or runs on no agent. @param {any} cfg @param {string} inner
+   */
+  const planStopOf = (cfg, inner) => {
+    const up = agentSessionOf(cfg, inner);
+    const stop = up ? planStop(accounts.view(up), agentTurnModel(cfg, inner)?.model) : null;
+    return stop ? { ...stop, words: `${up}'s plan is spent${stop.whole ? "" : ` for ${stop.models.join(", ")}`}` } : null;
+  };
+  /**
    * What holds a chat's model back now, for the waker's next try at a turn of Filament's that failed before any work
    * (wake.js `ended`): every upstream its route tries held as a wall, until the first lifts by itself — an out's reset or
-   * its hold's end, none for an account refused (`walledUntil`) —, or a coding agent's plan spent, until it is free
-   * again as its windows say (services/agent-accounts.js). Null where it can run. @param {string} chainId
+   * its hold's end, none for an account refused (`walledUntil`) —, or a coding agent's plan spent for it, until the model
+   * is free again as its windows say (`planStopOf`). Null where it can run. @param {string} chainId
    */
   const wakeHold = (chainId) => {
     const cfg = config.get();
@@ -2866,10 +2885,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (!inner) return null;
     const wall = walledUntil(cfg, inner, (id) => health.wallOf(id));
     if (wall) return wall;
-    const up = agentSessionOf(cfg, inner);
-    const plan = up ? accounts.view(up) : null;
+    const stop = planStopOf(cfg, inner);
     // A plan spent with no time to be free again said waits as any failure's tries do.
-    return plan?.spent && typeof plan.freeAt === "number" ? { until: plan.freeAt, why: `${up}'s plan is spent` } : null;
+    return stop && typeof stop.freeAt === "number" ? { until: stop.freeAt, why: stop.words } : null;
   };
   wakeEnded = (chainId, kept) => waker.ended(chainId, kept, kept ? null : wakeHold(chainId));
   // What held a chat's model back may lift before its time — a provider's wall goes (a success there, a fix in Settings,
@@ -2996,7 +3014,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   /**
    * Why a chat the start owes a wake now is not woken at the sweep's turn for it, though the start goes on with it, or
    * null: the account its model runs on is out of quota — a wall its provider said (an earlier wake of the sweep's may
-   * have just run into it), or a coding agent's plan spent, as its plan's windows say (services/agent-accounts.js). Its
+   * have just run into it), or a coding agent's plan spent for its model, as its plan's windows say (`planStopOf`). Its
    * timers armed again for later wake it as they come: the quota may be back by then. @param {string} chainId
    */
   const quotaSkip = (chainId) => {
@@ -3006,9 +3024,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     if (!inner) return null;
     const walled = walledProblem(cfg, inner, (id) => health.wallOf(id));
     if (walled) return `its account is out of quota (${walled})`;
-    const up = agentSessionOf(cfg, inner);
-    const plan = up ? accounts.view(up) : null;
-    return plan?.spent ? `its account is out of quota: ${up}'s plan is spent${plan.freeAt ? ` until ${new Date(plan.freeAt).toTimeString().slice(0, 5)}` : ""}` : null;
+    const stop = planStopOf(cfg, inner);
+    return stop ? `its account is out of quota: ${stop.words}${stop.freeAt ? ` until ${new Date(stop.freeAt).toTimeString().slice(0, 5)}` : ""}` : null;
   };
   /**
    * The chats Filament owes a wake as it starts (`wakeSoon`), woken one after another once the cut turns went on —

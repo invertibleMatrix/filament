@@ -46,16 +46,8 @@ export function bounds(w, model) {
 }
 
 /**
- * Whether an account's plan meters a model apart from its others (Antigravity's groups: a window of some models alone
- * bounds it): its allowance used up stops that model's group, and the agent still serves the others' — no hold on the
- * whole agent.
- * @param {{ windows?: { models?: string[] }[] } | null | undefined} account @param {string | null | undefined} model
- */
-export const meteredApart = (account, model) => !!model && (account?.windows || []).some((w) => Array.isArray(w.models) && w.models.length > 0 && bounds(w, model));
-
-/**
- * The models that stop with `model` as its allowance is used up where the account's plan meters it apart
- * (`meteredApart`): those of its windows of some models alone that bound it — the spent ones where the store says which
+ * The models that stop with `model` as its allowance is used up where the account's plan meters it apart from its others
+ * (Antigravity's groups): those of its windows of some models alone that bound it — the spent ones where the store says which
  * is spent —, each a model's id or the start of their ids ending `*`. None where a window of the whole account is spent
  * (`spent`, the store's word): every model stops with it — nor where no such window bounds it.
  * @param {{ spent?: boolean, windows?: { models?: string[], state?: string }[] } | null | undefined} account
@@ -92,6 +84,24 @@ export function modelGroups(windows) {
     const spent = its.filter((w) => w.state === "spent");
     return { models, spent: spent.length > 0, freeAt: spent.length && spent.every((w) => w.resetsAt != null) ? Math.max(...spent.map((w) => Number(w.resetsAt))) : null };
   });
+}
+
+/**
+ * Whether an account's plan stops a model now, and until when — one rule for a failure's reset, its hold and a wait for
+ * the model (`modelGroups`) —, or null where the model has room. `whole`: every model of the agent stops (the store's
+ * `spent`: a window of the whole account, or each of its groups), the agent free again at the store's `freeAt`, as its
+ * first group is. `freeAt`: when the model itself is — as the last of its own group's spent windows resets, and the
+ * account is free too —, null where one of them names no reset. `models`: those its own spent group stops with it.
+ * @param {{ spent?: boolean, freeAt?: number | null, windows?: { models?: string[], state?: string, resetsAt?: number | null }[] } | null | undefined} account
+ * @param {string | null | undefined} model
+ * @returns {{ whole: boolean, freeAt: number | null, models: string[] } | null}
+ */
+export function planStop(account, model) {
+  const whole = !!account?.spent;
+  const own = model ? modelGroups(account?.windows || []).filter((g) => g.spent && bounds(g, model)) : [];
+  if (!whole && !own.length) return null;
+  const ends = [...own.map((g) => g.freeAt), ...(whole ? [account?.freeAt ?? null] : [])];
+  return { whole, freeAt: ends.every((t) => t != null) ? Math.max(...ends.map(Number)) : null, models: [...new Set(own.flatMap((g) => g.models))] };
 }
 
 /**

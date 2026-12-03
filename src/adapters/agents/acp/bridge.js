@@ -1353,8 +1353,9 @@ export class AcpBridge extends TurnBridge {
    * windows, its whole set, and the account then a Google account on the tier agy named as its last session opened,
    * nothing more. agy reports the computer's main Google sign-in alone: an account with a folder of its own gets no
    * reading, nor does an agy older than its report; nor is there one where the report found no Google sign-in. Each is
-   * said, on its card too, in the place of the windows kept before (`#noPlan`), and stands as a reading does. The
-   * bridge's shutdown ends a report under way.
+   * said, on its card too, in the place of the windows kept before (`#noPlan`), and stands as a reading does. A report
+   * that names no window takes them too, said so, and is asked again as one that read nothing is. The bridge's shutdown
+   * ends a report under way.
    * @param {any} upstream @param {AbortSignal} signal @returns {Promise<PlanRead>}
    */
   async #agyUsage(upstream, signal) {
@@ -1384,6 +1385,12 @@ export class AcpBridge extends TurnBridge {
         return { plan: false, said: said.none, standing: true };
       }
       this.#heardWho(upstream, agyIdentity({ tier: this.#tiers.get(upstream.id) }), AGY_USAGE, null);
+      // A report that names no window — no group, or each bucket switched off — is the whole set all the same: the
+      // windows kept go with it, and whether they bound every model.
+      if (!read.windows.length) {
+        this.#noPlan(upstream, said.empty);
+        return { plan: false, said: said.empty };
+      }
       return { plan: true, windows: read.windows, extra: null, source: AGY_USAGE, whole: true, everyModel: agyEveryModel(read.windows) };
     } finally {
       this.#usageProcs.delete(report);

@@ -28,7 +28,7 @@ import { requestWasAborted } from "../services/health.js";
 import { callWaits } from "../services/call-waits.js";
 import { agentOwn, observeAgentStart, observeCountedModel } from "../services/token-calib.js";
 import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
-import { meteredApart, meteredWith } from "../core/agent-limits.js";
+import { meteredWith, planStop } from "../core/agent-limits.js";
 import { isWall, saysBalanceGone, wallWords } from "../core/provider-cause.js";
 import { worded } from "../core/failure.js";
 import { houseAuth } from "../services/house.js";
@@ -5875,15 +5875,19 @@ export function createAcpTurn(deps) {
           }
         }
         // An agent whose account cannot serve is held as such (TG2-D54): the pool skips it until its window resets, a
-        // turn there succeeds, or it is fixed. Held with whom it said it runs as: only another sign-in is a fix. An
-        // allowance used up on a model its plan meters apart (Antigravity's groups) is that group's: the agent still
-        // serves its other models, and is not held.
-        if (cause?.kind === "out" && meteredApart(account, modelId)) said.push(`health: ${upstream.id} not held: its plan meters ${modelId} apart, and its other models may still have room`);
-        else if (cause && isWall(cause)) {
-          const w = health.noteWall(upstream.id, { kind: cause.kind === "out" ? "out" : "account", said: String(failed), status: null, resets: cause.resets, as: account?.identity ?? null });
+        // turn there succeeds, or it is fixed. Held with whom it said it runs as: only another sign-in is a fix. Where its
+        // plan meters the model apart (Antigravity's groups, core/agent-limits.js `planStop`), an allowance used up holds
+        // the models that stop with it alone, until their group is free again: the agent still serves its others. With
+        // each group spent, the whole agent is held too, until the first of them is free.
+        const stop = cause?.kind === "out" ? planStop(account, modelId) : null;
+        const held = stop?.whole ? stop.models : apart;
+        /** @param {import("../core/provider-cause.js").Wall} w */
+        const heldSo = (w) => {
           said.push(`health: ${wallWords(w, upstream.id)}`);
           log("warn", `${rec.id} health: ${wallWords(w, upstream.id)}`);
-        }
+        };
+        if (cause && held.length) heldSo(health.noteWall(upstream.id, { kind: "out", said: String(failed), status: null, resets: cause.resets, as: account?.identity ?? null, models: held }));
+        if (cause && isWall(cause) && !apart.length) heldSo(health.noteWall(upstream.id, { kind: cause.kind === "out" ? "out" : "account", said: String(failed), status: null, resets: stop?.whole ? account?.freeAt ?? cause.resets : cause.resets, as: account?.identity ?? null }));
         // Nothing of the agent's came in the run's end meanwhile, or its run is held open for the next agent: the backup
         // takes it on.
         if (heldEnd || (handsOn && mayHandOn() && !stoppedNow())) {

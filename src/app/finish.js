@@ -108,7 +108,7 @@ export function createFinish({ config, usage, health, liveAborts, pushAlert, log
         );
       if (!rec.upstream) return;
       if (patch.status === "ok")
-        health.recordSuccess(rec.upstream, { ttftMs: rec.ttftMs, totalMs: rec.totalMs });
+        health.recordSuccess(rec.upstream, { ttftMs: rec.ttftMs, totalMs: rec.totalMs, model: rec.upstreamModel });
       else if (patch.status === "error" && rec.healthRecordedFor !== rec.upstream) {
         // An abort is never the upstream's fault: W8 D1 cooled a healthy provider because a cancelled compaction
         // was recorded as a retryable 502. `status: "aborted"` is the primary gate; the error-text check is a belt

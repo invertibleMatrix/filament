@@ -7,17 +7,21 @@
 // computer's main Google sign-in alone. Run outside ACP, agy starts its own updater whatever its variables say, and
 // the updater replaces the program it ran from where Google's feed names a newer one. So a program runs here from a
 // name of its own: one Filament downloaded from its version's folder (`<version>/usage/`), the person's own from a
-// folder of Filament's (`<data dir>/agents/usage/<upstream>/`) — a hard link on Windows, where the updater was seen to
-// move the program aside and a running program can't be written over; a copy elsewhere, where a link shares its file
-// with the program and so whatever writes to it. The updater may replace that name, and the next read makes it again,
-// so neither the program Filament checked nor the person's own is what it replaces — but where what it put there is
-// Google's own release, checked against Google's release feed as Filament checks its downloads, which stays and runs:
-// the updater finds itself current then, and downloads nothing more.
+// folder of Filament's (`<data dir>/agents/usage/<upstream>/`) — a copy, on Windows too: a hard link shares its file
+// with the program, and the updater moves the name aside and writes its own in its place, so a link made again there
+// meanwhile would be written through. The updater may replace that name, and the next read makes it again, so neither
+// the program Filament checked nor the person's own is what it replaces — but where what it put there is Google's own
+// release, checked against Google's release feed as Filament checks its downloads, which stays and runs: the updater
+// finds itself current then, and downloads nothing more. The updater outlives the report and is left to finish: ended,
+// its download would start over at the next read. What it holds of a folder of Filament's meanwhile stays for a later
+// read (`clear`, `letGo`), and a name it holds is run from a folder of its own (`runFrom`). A program that answers
+// nothing from a name of its own where it does where it is — one that loads files beside it — runs where it is
+// (`runOf`): its updater may replace it then, as it does when the person runs it.
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { copyFile, link, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { agyQuotaWindows, printedJson } from "../../core/agent-limits.js";
 import { killTree } from "../tools/kill-tree.js";
@@ -87,6 +91,14 @@ const sha512Of = (file) =>
       .on("end", () => resolve(hash.digest("hex")));
   });
 
+/**
+ * Whether a run that ended by itself never got to be agy: the system's loader ended it — on Windows with a status of a
+ * process that died as it loaded (0xC…: a library beside it missing), elsewhere with the loader's exit 127 or a signal
+ * nobody sent it (dyld's abort).
+ * @param {{ code: number | null }} r
+ */
+const loaderEnded = (r) => r.code === null || (WIN ? r.code >= 0xc0000000 : r.code === 127);
+
 /** Whether a file starts with `#!`: a script, whose interpreter runs it. @param {string} file */
 async function isScript(file) {
   const f = await open(file, "r");
@@ -100,19 +112,34 @@ async function isScript(file) {
 }
 
 /**
- * A program run to its end in `cwd`: its exit code (null where it was ended), what it printed and its errors — their
- * start and end where they ran long. Its stop (`signal`), its time (`waitMs`) or an answer past ANSWER_MAX ends it with
- * what it started — elsewhere than on Windows its process group, which holds the updater it starts —, and it fails
- * once that end is carried out, END_WAIT_MS later at the latest whatever it does: one that outlives its end is ended by
- * force then.
+ * What a run came to: its exit code (null where it was ended), what it printed and its errors — their start and end
+ * where they ran long.
+ * @typedef {{ code: number | null, out: string, err: string }} Ran
+ */
+
+/**
+ * A program started in `cwd` — `started` says whether it did, as soon as it does or can't — and run to its end
+ * (`done`). Its stop (`signal`), its time (`waitMs`) or an answer past ANSWER_MAX ends it with what it started —
+ * elsewhere than on Windows its process group, which holds the updater it starts —, and it fails once that end is
+ * carried out, END_WAIT_MS later at the latest whatever it does: one that outlives its end is ended by force then. One
+ * that ends by itself leaves what it started running.
  * @param {string} file @param {string[]} args @param {Record<string, string>} env @param {string} cwd @param {number} waitMs
  * @param {AbortSignal | undefined} signal
- * @returns {Promise<{ code: number | null, out: string, err: string }>}
+ * @returns {{ started: Promise<boolean>, done: Promise<Ran> }}
  */
 function ran(file, args, env, cwd, waitMs, signal) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(signal.reason);
+  /** @type {(yes: boolean) => void} */
+  let began = () => {};
+  /** @type {Promise<boolean>} */
+  const started = new Promise((resolve) => (began = resolve));
+  /** @type {Promise<Ran>} */
+  const done = new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      began(false);
+      return reject(signal.reason);
+    }
     const child = spawn(file, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !WIN });
+    child.once("spawn", () => began(true));
     /** @type {Buffer[]} */
     const out = [];
     let size = 0;
@@ -171,36 +198,48 @@ function ran(file, args, env, cwd, waitMs, signal) {
       child.stderr.destroy();
       fn();
     };
-    child.on("error", (e) => settle(() => reject(ended || new Error(`agy couldn't start (${/** @type {any} */ (e).code || e.message})`))));
+    child.on("error", (e) => {
+      began(false);
+      settle(() => reject(ended || new Error(`agy couldn't start (${/** @type {any} */ (e).code || e.message})`)));
+    });
     child.on("exit", (code) => {
       let read = false;
-      const done = () => {
+      const closed = () => {
         if (read) return;
         read = true;
         clearTimeout(wait);
         void killed.then(() => settle(() => (ended ? reject(ended) : resolve({ code, out: Buffer.concat(out).toString("utf8"), err: head === null ? err : `${head}\n…\n${err}` }))));
       };
-      const wait = setTimeout(done, CLOSE_WAIT_MS);
-      child.once("close", done);
+      const wait = setTimeout(closed, CLOSE_WAIT_MS);
+      child.once("close", closed);
     });
   });
+  // Its failure is the caller's, read once it has waited for the start.
+  done.catch(() => {});
+  return { started, done };
 }
 
 /**
  * Antigravity's report of its plan's quota, read by running agy's `usage --json` (`read`). Its programs' names of
  * their own are kept under `dir` (`<data dir>/agents/usage`) for the person's own agy, by upstream, and in a version's
  * folder for one Filament downloaded (`downloaded`, installs.js); `feed` is Google's release feed (agy-feed.js), by
- * which what agy's updater put in such a folder is known to be Google's own release. `links`: a run's program is a hard
- * link of it (Windows'), else a copy; `link`, a test's stand-in for the volume's.
+ * which what agy's updater put in such a folder is known to be Google's own release. `copy`: a test's stand-in for the
+ * volume's copy.
  * @param {{ dir: string, downloaded?: (command: string) => { program: string, folder: string } | null,
- *   feed?: ReleaseFeed | null, log?: (level: string, msg: string) => void, links?: boolean,
- *   link?: (from: string, to: string) => Promise<void> }} o
+ *   feed?: ReleaseFeed | null, log?: (level: string, msg: string) => void,
+ *   copy?: (from: string, to: string, mode: number) => Promise<void> }} o
  */
-export function createAgyUsage({ dir, downloaded = () => null, feed = null, log = () => {}, links = WIN, link: linkTo = link }) {
+export function createAgyUsage({ dir, downloaded = () => null, feed = null, log = () => {}, copy: copyTo = copyFile }) {
   /** A run's folder -> the making of its program under way, one at a time. @type {Map<string, Promise<unknown>>} */
   const making = new Map();
   /** A file's state -> its SHA-512, each file hashed once as it stands. @type {Map<string, Promise<string>>} */
   const hashes = new Map();
+  /**
+   * A program, by its path -> where a run of it got to be agy as it stood then (`state`): from a name of its own
+   * (`apart`), or only where it is (`runOf`).
+   * @type {Map<string, { state: string, apart: boolean }>}
+   */
+  const ranAs = new Map();
 
   /**
    * `fn` once the work on `folder` before it is done: two reads never make, or take away, each other's program.
@@ -274,11 +313,10 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
   };
 
   /**
-   * The name a report runs `program` by, in `folder`: the one there where it still is the program — its hard link, or
-   * the copy made of it, unchanged since (its record) — or Google's own release agy's updater put there (`googles`);
-   * else made again, a hard link where `links` (a copy where the volume refuses one), else a copy, a free clone where
-   * the volume makes one. What else is there goes, but for a file still running, which a later read takes. Where the
-   * name is held (what the updater put there still open), this read runs from a folder of its own inside.
+   * The name a report runs `program` by, in `folder`: the one there where it still is the copy made of it, unchanged
+   * since (its record), or Google's own release agy's updater put there (`googles`); else a copy made again, a free
+   * clone where the volume makes one. What else is there goes, but for a file still running, which a later read takes.
+   * Where the name is held (what the updater put there still open), this read runs from a folder of its own inside.
    * @param {string} program  the program, by its real path @param {string} folder
    * @returns {Promise<string>}
    */
@@ -289,10 +327,6 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
     await mkdir(folder, { recursive: true });
     const s = await stat(at, { bigint: true }).catch(() => null);
     if (s) {
-      if (links && s.ino !== 0n && s.dev === vetted.dev && s.ino === vetted.ino) {
-        await clear(folder, [name]);
-        return at;
-      }
       const r = await recordOf(folder);
       if (r && r.made === stateOf(s) && r.of === stateOf(vetted)) {
         await clear(folder, [name, RECORD]);
@@ -307,17 +341,7 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
     }
     await clear(folder, [name]);
     const made = `${at}.${randomBytes(4).toString("hex")}.new`;
-    let copied = !links;
-    if (links)
-      try {
-        await linkTo(program, made);
-      } catch (e) {
-        // The volume refuses it (FAT's, a share's, another volume's, a file of too many names, each in its own code);
-        // the program gone is no refusal of the volume's.
-        if (/** @type {any} */ (e)?.code === "ENOENT") throw e;
-        copied = true;
-      }
-    if (copied) await copyFile(program, made, constants.COPYFILE_FICLONE);
+    await copyTo(program, made, constants.COPYFILE_FICLONE);
     try {
       await rename(made, at);
     } catch {
@@ -326,7 +350,7 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
       await rename(made, join(apart, name));
       return join(apart, name);
     }
-    if (copied) await keepRecord(folder, { made: stateOf(await stat(at, { bigint: true })), of: stateOf(vetted) });
+    await keepRecord(folder, { made: stateOf(await stat(at, { bigint: true })), of: stateOf(vetted) });
     return at;
   };
 
@@ -346,27 +370,58 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
     return (await isScript(real).catch(() => true)) ? null : real;
   };
 
+  /** A folder no read runs from now, taken away; one held — agy's updater still running from it — stays for a later read. @param {string} folder */
+  const letGo = (folder) => inTurn(folder, () => rm(folder, { recursive: true, force: true })).catch(() => {});
+
   /**
-   * How a report runs for an upstream's command, in a folder of Filament's own: a program Filament downloaded from its
-   * version's folder, the person's own program from the upstream's folder under `dir`, a script or shim as it is (its
-   * upstream's folder no longer used then, and taken away). → the spawn's file, arguments and folder.
+   * A report run for an upstream's command (`start`), in a folder of Filament's own: a program Filament downloaded from
+   * its version's folder, the person's own program from the upstream's folder under `dir`, a script or shim as it is
+   * (its upstream's folder no longer used then, and taken away). The name is made and the program started from it in
+   * the folder's turn, so no other read takes the name away first. A program not yet seen to start from its name that
+   * never gets to be agy there — it can't start, or the system's loader ends it (`loaderEnded`) — is run where it is,
+   * once: where it gets to be agy there, the name of its own is what failed it (a program that loads files beside it),
+   * and it runs where it is from then on, while it stands as it does — its updater free to replace it there, as when the
+   * person runs it. A failure of agy's own (an exit of its own) is never run again. → what the run came to.
    * @param {string} upstream @param {string} command @param {Record<string, string>} env
+   * @param {(run: { file: string, args: string[], cwd: string }) => ReturnType<typeof ran>} start
+   * @returns {Promise<Ran>}
    */
-  const runOf = async (upstream, command, env) => {
+  const runOf = async (upstream, command, env, start) => {
     const own = ownFolder(upstream);
     const installed = downloaded(command);
     const program = installed ? installed.program : await programOf(command, env);
-    if (!program) {
-      await inTurn(own, () => rm(own, { recursive: true, force: true }));
-      await mkdir(dir, { recursive: true });
-      return { ...resolveAgentCommand(command, [...USAGE_ARGS], env), cwd: dir };
-    }
-    if (installed) await inTurn(own, () => rm(own, { recursive: true, force: true }));
     const folder = installed ? join(installed.folder, APART) : own;
-    const at = await inTurn(folder, () => runFrom(program, folder)).catch((e) => {
-      throw new Error(`the program agy reports from couldn't be made (${e?.code || e?.message || e})`);
+    const s = program ? await stat(program, { bigint: true }).catch(() => null) : null;
+    const state = s ? stateOf(s) : null;
+    const was = program ? ranAs.get(program) : undefined;
+    const asItIs = async () => {
+      await mkdir(dir, { recursive: true });
+      return start({ ...resolveAgentCommand(command, [...USAGE_ARGS], env), cwd: dir }).done;
+    };
+    if (installed) await letGo(own);
+    if (!program || (was?.state === state && !was.apart)) {
+      await letGo(folder);
+      return asItIs();
+    }
+    const run = await inTurn(folder, async () => {
+      const at = await runFrom(program, folder).catch((e) => {
+        throw new Error(`the program agy reports from couldn't be made (${e?.code || e?.message || e})`);
+      });
+      const r = start({ ...resolveAgentCommand(at, [...USAGE_ARGS], env), cwd: dirname(at) });
+      return { started: await r.started, done: r.done };
     });
-    return { ...resolveAgentCommand(at, [...USAGE_ARGS], env), cwd: dirname(at) };
+    if (!state || was?.state === state) return run.done;
+    // Filament's own end of it (its time, its stop) is no failure of the name's.
+    const apart = run.started ? await run.done : null;
+    if (apart && !loaderEnded(apart)) {
+      ranAs.set(program, { state, apart: true });
+      return apart;
+    }
+    const there = await asItIs().catch(() => null);
+    if (!there || loaderEnded(there)) return apart || run.done;
+    ranAs.set(program, { state, apart: false });
+    log("info", `agy usage: ${program} doesn't start from a name of its own, and runs where it is while it stands as it does: agy's updater may replace it there`);
+    return there;
   };
 
   return {
@@ -382,9 +437,7 @@ export function createAgyUsage({ dir, downloaded = () => null, feed = null, log 
      */
     async read({ upstream, command, env = {}, envRemove = [], waitMs = USAGE_WAIT_MS, signal }) {
       const launch = agentEnv(env, envRemove).env;
-      const run = await runOf(upstream, command, launch);
-      signal?.throwIfAborted();
-      const { code, out, err } = await ran(run.file, run.args, launch, run.cwd, waitMs, signal);
+      const { code, out, err } = await runOf(upstream, command, launch, (run) => ran(run.file, run.args, launch, run.cwd, waitMs, signal));
       if (code === 0) {
         const answer = printedJson(out);
         if (!answer) throw new Error("agy usage's answer wasn't JSON");

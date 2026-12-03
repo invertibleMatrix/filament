@@ -13,11 +13,12 @@ import { agentKey, agentName, agentTitle } from "./catalogues.js";
 import { prefixRouteOf, providerForBaseUrl } from "./providers.js";
 import { editDistance } from "./text.js";
 import { answeredAs } from "./answering-model.js";
+import { planStop } from "./agent-limits.js";
 
 /**
  * @typedef {import("./model-families.js").Family} Family
- * @typedef {{ signedOut: boolean, spent: boolean, freeAt: number | null }} AccountFacts  a coding agent's account as
- *   Filament last heard of it (services/agent-accounts.js `view`)
+ * @typedef {{ signedOut: boolean, spent: boolean, freeAt: number | null, windows?: { models?: string[], state?: string, resetsAt?: number | null }[] }} AccountFacts
+ *   a coding agent's account as Filament last heard of it (services/agent-accounts.js `view`)
  * @typedef {{ id: string, name: string, state: "connected" | "off" | "ready" | "missing" }} AgentEntry  a coding agent
  *   as Settings › Coding agents lists it (app/coding-agents.js)
  * @typedef {object} Book  what a choice reads
@@ -199,24 +200,35 @@ const inWords = (ms) => {
 
 /**
  * Why a coding agent's model cannot run now for its accounts, or null (E23-D3): every account its route tries is
- * signed out, or its plan is used up — each said, in the route's order, a used-up plan with when it is free again. An
- * account Filament has heard nothing of may serve.
+ * signed out, or its plan is used up for the model it is sent there (`planStop`: its own group's, where the plan meters
+ * it apart) — each said, in the route's order, a used-up plan with when the model is free again. An account Filament
+ * has heard nothing of may serve.
  * @param {any} cfg @param {string} id @param {Book} book
  */
 function accountProblem(cfg, id, book) {
   if (!book.account) return null;
-  const route = findRoute(cfg, parseModelSuffix(id, cfg?.rules).base) || findRoute(cfg, id);
+  const base = parseModelSuffix(id, cfg?.rules).base;
+  const route = findRoute(cfg, base) || findRoute(cfg, id);
   if (!route) return null;
   const backups = cfg?.rules?.resilience?.failover === true && Array.isArray(route.fallbacks) ? route.fallbacks : [];
-  const ids = [...new Set([route.upstream, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? f : f?.upstream))].filter(Boolean).map(String))];
-  const facts = ids.map((u) => findUpstream(cfg, u)).filter((u) => isAgentUpstream(u)).map((u) => ({ u, f: book.account?.(String(u.id)) || null }));
-  if (!facts.length || facts.some(({ f }) => !f || (!f.signedOut && !f.spent))) return null;
+  /** Each place the route tries, with the template its model is sent there by: a backup's own, or the route's. */
+  const places = [route, ...backups.map((/** @type {any} */ f) => (typeof f === "string" ? { upstream: f } : f))].filter((c) => c?.upstream);
+  const ids = [...new Set(places.map((c) => String(c.upstream)))];
+  const facts = ids
+    .map((u) => findUpstream(cfg, u))
+    .filter((u) => isAgentUpstream(u))
+    .map((u) => {
+      const f = book.account?.(String(u.id)) || null;
+      const sent = renderUpstreamModel(places.find((c) => String(c.upstream) === String(u.id))?.upstreamModel ?? route.upstreamModel, base, route.captures || []);
+      return { u, f, stop: f ? planStop(f, sent) : null };
+    });
+  if (!facts.length || facts.some(({ f, stop }) => !f || (!f.signedOut && !stop))) return null;
   const now = book.now ?? Date.now();
   return facts
-    .map(({ u, f }) =>
+    .map(({ u, f, stop }) =>
       f?.signedOut
         ? `${agentTitle(u)} is signed out: sign in on its account widget, or in Settings › Coding agents`
-        : `${agentTitle(u)}'s plan is used up${f?.freeAt ? `: it is free again ${inWords(f.freeAt - now)}` : ""}`,
+        : `${agentTitle(u)}'s plan is used up${stop && !stop.whole ? ` for ${stop.models.join(", ")}` : ""}${stop?.freeAt ? `: it is free again ${inWords(stop.freeAt - now)}` : ""}`,
     )
     .join("; ");
 }

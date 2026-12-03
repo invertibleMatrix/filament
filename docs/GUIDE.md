@@ -1382,16 +1382,22 @@ main Google sign-in alone (it takes no account folder), so only the Default acco
 beside it says it gets none, in the place of any windows it showed before. Run outside ACP, agy starts its own updater
 whatever its settings say, and the updater replaces the program it ran from. So Filament runs the report from a name
 of its own: for an agy Filament installed, beside the program in its version's folder; for your own agy, in Filament's
-data folder (`agents/usage`) — a link on Windows, a copy elsewhere. The updater may replace that name, and the next
-read makes it again, so neither the program Filament checked nor your own is ever replaced; but where what the
-updater put there is Google's own release (its SHA-512 the one Google's release feed gives, which is the program's
-own on Windows), it stays and runs, and the updater finds itself current. An agy that is a script or npm's shim runs
-as it is. The quota is read again at a turn's end and while a long one runs, about every ten minutes, and at once
-with **Check now**. Each group of models has a weekly and a 5-hour window of its own (Claude and GPT share one group,
-Gemini has its own): either window spent stops its group's models until the last spent one resets, and the other
-group's still have room. A window agy has never counted against shows no reset. Once every group is spent the account
-has none: it reads spent (red in Library › Accounts & limits, *every model group spent* in `filament agents limits`)
-until the first group has room again, and is held as any spent plan is. Where agy's report left a group out, the
+data folder (`agents/usage`) — a copy, made once and kept (about 250 MB for agy 1.5.22). The updater may replace it,
+and the next read makes it again, so neither the program Filament checked nor your own is ever replaced; but where
+what the updater put there is Google's own release (its SHA-512 the one Google's release feed gives, which is the
+program's own on Windows), it stays and runs, and the updater finds itself current. An agy that is a script or npm's
+shim runs as it is, and so does one that can't start from a copy (one that loads files kept beside it): there its
+updater may replace it, as it does when you run agy yourself. What agy's updater started may go on after the report,
+until its download ends: Filament leaves it to finish, and a folder of Filament's it still holds is cleared at a later
+read. The quota is read again at a turn's end and while a long one runs, about every ten minutes, and at once with
+**Check now**. Each group of models has a weekly and a 5-hour window of its own (Claude and GPT share one group, Gemini
+has its own): either window spent stops its group's models until the last spent one resets, and the other group's
+still have room. A window agy has never counted against shows no reset. Once every group is spent the account has
+none: it reads spent (red in Library › Accounts & limits, *every model group spent* in `filament agents limits`) until
+the first group has room again, and is held as any spent plan is. A turn that fails as its group's quota is spent
+holds that group's models alone: a route tries agy last for them until the group has room, a turn of one of them
+succeeds, or Reset or a change to its settings lets it go. With every group spent the turn holds all of agy until the
+first group has room, and the failing model's group until its own has. Where agy's report left a group out, the
 account is not called spent: that group's models may still have room. Where agy's own report finds no Google sign-in,
 its card says so in the place of the windows it showed before.
 

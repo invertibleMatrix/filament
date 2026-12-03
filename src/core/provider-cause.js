@@ -214,7 +214,9 @@ export function holdWords(ms) {
  * A provider held as one that cannot serve (services/health.js): its cause, its own words, since when, and until when
  * — an out's reset or Filament's own hold; null for an account's, which holds until it is fixed. `as`: for a coding
  * agent, whom it said it runs as when it was held — null where it had not said, or for a provider Filament calls.
- * @typedef {{ kind: "out" | "account", said: string, status: number | null, at: number, until: number | null, reset: number | null, as: import("./agent-limits.js").Identity | null }} Wall
+ * `models`: the models it holds alone, where the agent's plan meters them apart (core/agent-limits.js `planStop`): its
+ * others still serve.
+ * @typedef {{ kind: "out" | "account", said: string, status: number | null, at: number, until: number | null, reset: number | null, as: import("./agent-limits.js").Identity | null, models?: string[] }} Wall
  */
 
 /**
@@ -228,7 +230,8 @@ export function wallWords(w, provider, now = Date.now()) {
   const said = w.said ? ` ("${w.said.replace(/\s+/g, " ").trim().slice(0, 160)}")` : "";
   if (w.kind === "account") return `${provider} refuses this account or its key${said} — until it is fixed in Settings, or Reset on the Providers page`;
   const left = w.until != null ? holdWords(Math.max(0, w.until - now)) : null;
+  const what = w.models?.length ? ` ${w.models.join(", ")}` : "";
   if (saysBalanceGone(w.said))
-    return `${provider} cannot serve now: this account or its key has no balance or plan left to serve it${said} — until it is recharged or signed in with a key a plan covers; tried again ${left ? `in ${left}` : "later"}, or once a call there succeeds`;
-  return `${provider} cannot serve now: this account's allowance is used up${said} — ${left ? `for ${left} more, ` : ""}or until a call there succeeds`;
+    return `${provider} cannot serve${what} now: this account or its key has no balance or plan left to serve it${said} — until it is recharged or signed in with a key a plan covers; tried again ${left ? `in ${left}` : "later"}, or once a call there succeeds`;
+  return `${provider} cannot serve${what} now: this account's allowance is used up${said} — ${left ? `for ${left} more, ` : ""}or until a call there succeeds`;
 }

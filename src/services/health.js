@@ -3,6 +3,7 @@
 // and the state the dashboard shows as "healthy / cooling down / rate limited".
 import { estimateCost } from "../core/pricing.js";
 import { OUT_HOLD_MS } from "../core/provider-cause.js";
+import { bounds } from "../core/agent-limits.js";
 
 const RETRYABLE = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
 /** How long a ceiling learned from a 429 holds: ten minutes after the last 429 that taught it (HarnessV3-AtHome AH-F5). */
@@ -14,6 +15,8 @@ export const LEARNED_CEILING_MS = 600_000;
 export const LEARNED_HOLD_MOST_MS = 3_600_000;
 /** How long a ceiling confirmed by two refusals is kept with none since: a day, then the number set rules again. */
 export const LEARNED_KEPT_MS = 86_400_000;
+/** One key for a hold's models, whatever their order. @param {readonly string[]} models */
+const modelsKey = (models) => [...models].map(String).sort().join("\n");
 
 /**
  * The ceiling a provider showed for one of its models, and where it came from: a 429's on that model — when it was
@@ -34,7 +37,7 @@ export class HealthBoard {
   constructor({ cooldownBaseMs = 10_000, cooldownMaxMs = 300_000 } = {}) {
     this.cooldownBaseMs = cooldownBaseMs;
     this.cooldownMaxMs = cooldownMaxMs;
-    this.state = new Map(); // upstream id -> { failures, cooldownUntil, lastError, lastOkAt, ttftEma, totalEma, rateLimit, quota, learned, wall }
+    this.state = new Map(); // upstream id -> { failures, cooldownUntil, lastError, lastOkAt, ttftEma, totalEma, rateLimit, quota, learned, wall, apart }
     this.rr = new Map(); // route match -> round-robin counter
   }
   /** Who hears a provider's wall lifted before its time (`onWallLifted`). @type {Set<(id: string) => void>} */
@@ -73,6 +76,7 @@ export class HealthBoard {
         quota: null,
         learned: new Map(), // model -> Learned: the ceiling a 429 on that model taught
         wall: null, // the provider said it cannot serve this account (TG2-D54): core/provider-cause.js's Wall
+        apart: new Map(), // the models' key -> a Wall that holds those models alone, as the agent's plan meters them apart
       };
       this.state.set(id, s);
     }
@@ -88,14 +92,30 @@ export class HealthBoard {
     return s && s.cooldownUntil > now ? s.cooldownUntil - now : 0;
   }
 
-  /** @param {string} id @param {{ ttftMs?: number | null, totalMs?: number | null }} [o] */
-  recordSuccess(id, { ttftMs, totalMs } = {}) {
+  /**
+   * Its holds of models apart that `which` names go. @param {any} s @param {(w: import("../core/provider-cause.js").Wall) => boolean} which
+   * @returns {boolean} whether any went
+   */
+  #dropApart(s, which) {
+    let went = false;
+    for (const [key, w] of s.apart)
+      if (which(w)) {
+        s.apart.delete(key);
+        went = true;
+      }
+    return went;
+  }
+
+  /** @param {string} id @param {{ ttftMs?: number | null, totalMs?: number | null, model?: string | null }} [o]  `model`: the one it served */
+  recordSuccess(id, { ttftMs, totalMs, model } = {}) {
     const s = this.#s(id);
     s.failures = 0;
     s.cooldownUntil = 0;
     s.lastOkAt = Date.now();
-    // A call that succeeded there says it serves again, whatever it said before (TG2-D54).
-    const walled = !!s.wall;
+    // A call that succeeded there says it serves again, whatever it said before (TG2-D54): the models held apart with the
+    // one it served too — each, where it is not said —, never another group's.
+    const apartWent = this.#dropApart(s, (w) => bounds(w, model));
+    const walled = !!s.wall || apartWent;
     s.wall = null;
     if (s.retryAfter != null) s.retryAfter = null;
     const ema = (old, v) => (v == null ? old : old == null ? v : Math.round(old * 0.7 + v * 0.3));
@@ -262,32 +282,43 @@ export class HealthBoard {
    * The provider said it cannot serve this account (HarnessV3-TaskGraph-v2 TG2-D54): its allowance is spent (`out`) or
    * it refuses the account or its key (`account`). Held, with its words, since now: an out until its reset where it
    * said one Filament could read, else for `OUT_HOLD_MS`; an account until it is fixed. A success there, Reset, a
-   * change of the upstream and, for a coding agent, its sign-in or its window's new period lift it.
+   * change of the upstream and, for a coding agent, its sign-in or its window's new period lift it. With `models`, an
+   * out of those models alone, as a coding agent's plan meters them apart (core/agent-limits.js `planStop`): held beside
+   * the wall, its own until its own reset, and the provider still serves its others.
    * @param {string} id
-   * @param {{ kind: "out" | "account", said?: string | null, status?: number | null, resets?: number | null, as?: import("../core/agent-limits.js").Identity | null }} w
+   * @param {{ kind: "out" | "account", said?: string | null, status?: number | null, resets?: number | null, as?: import("../core/agent-limits.js").Identity | null, models?: string[] }} w
    *   `as`: for a coding agent, whom it said it runs as now — its sign-in lifts an account only where it says another
    * @param {number} [now]
    * @returns {import("../core/provider-cause.js").Wall}
    */
-  noteWall(id, { kind, said = "", status = null, resets = null, as = null }, now = Date.now()) {
+  noteWall(id, { kind, said = "", status = null, resets = null, as = null, models = [] }, now = Date.now()) {
     const s = this.#s(id);
     const reset = resets != null && resets > now ? resets : null;
-    s.wall = { kind, said: String(said || "").replace(/\s+/g, " ").trim().slice(0, 300), status: status ?? null, at: now, until: kind === "out" ? reset ?? now + OUT_HOLD_MS : null, reset, as: as ?? null };
-    return s.wall;
+    /** @type {import("../core/provider-cause.js").Wall} */
+    const w = { kind, said: String(said || "").replace(/\s+/g, " ").trim().slice(0, 300), status: status ?? null, at: now, until: kind === "out" ? reset ?? now + OUT_HOLD_MS : null, reset, as: as ?? null, ...(models.length ? { models: [...models] } : {}) };
+    if (models.length) s.apart.set(modelsKey(models), w);
+    else s.wall = w;
+    return w;
   }
   /**
-   * The provider's wall while it holds: null for none, and once an out's time is up.
-   * @param {string} id @param {number} [now] @returns {import("../core/provider-cause.js").Wall | null}
+   * The provider's wall while it holds: null for none, and once an out's time is up. With `model`, where the provider is
+   * not held whole, the hold of the models apart that bounds that model.
+   * @param {string} id @param {number} [now] @param {string | null} [model]
+   * @returns {import("../core/provider-cause.js").Wall | null}
    */
-  wallOf(id, now = Date.now()) {
+  wallOf(id, now = Date.now(), model = null) {
     const s = this.state.get(id);
-    const w = s?.wall;
-    if (!w) return null;
-    if (w.until != null && w.until <= now) {
-      s.wall = null;
-      return null;
-    }
-    return w;
+    if (!s) return null;
+    if (s.wall?.until != null && s.wall.until <= now) s.wall = null;
+    if (s.wall || !model) return s.wall;
+    return this.heldApart(id, now).find((w) => bounds(w, model)) ?? null;
+  }
+  /** The provider's holds of models apart, while each holds (`noteWall` with `models`). @param {string} id @param {number} [now] */
+  heldApart(id, now = Date.now()) {
+    const s = this.state.get(id);
+    if (!s) return [];
+    this.#dropApart(s, (w) => w.until != null && w.until <= now);
+    return [...s.apart.values()];
   }
   /** It serves again, as a fix of the developer's or its agent's own report says (TG2-D54): the wall goes. @param {string} id @param {"out" | "account"} [kind]  only a wall of this kind */
   liftWall(id, kind) {
@@ -296,14 +327,23 @@ export class HealthBoard {
     s.wall = null;
     this.#wallWent(id);
   }
+  /**
+   * Its models held apart serve again, as a fix or the agent's own report says: the hold of `models` goes — each, where
+   * none are named. @param {string} id @param {readonly string[]} [models]
+   */
+  liftApart(id, models) {
+    const s = this.state.get(id);
+    if (s && this.#dropApart(s, (w) => !models || modelsKey(w.models || []) === modelsKey(models))) this.#wallWent(id);
+  }
   reset(id) {
     const s = this.#s(id);
-    const walled = !!s.wall;
+    const walled = !!s.wall || s.apart.size > 0;
     s.failures = 0;
     s.cooldownUntil = 0;
     s.learned.clear();
     s.retryAfter = null;
     s.wall = null;
+    s.apart.clear();
     if (walled) this.#wallWent(id);
   }
 
@@ -315,12 +355,15 @@ export class HealthBoard {
   snapshot(now = Date.now()) {
     const out = {};
     for (const [id, s] of this.state) {
-      const { learned, wall: _held, ...rest } = s;
+      const { learned, wall: _held, apart: _apart, ...rest } = s;
       const wall = this.wallOf(id, now);
+      const apart = this.heldApart(id, now);
       out[id] = {
         ...rest,
         // A provider that cannot serve this account (TG2-D54), while it holds, with how long it still does (null: until fixed).
         wall: wall ? { ...wall, leftMs: wall.until != null ? wall.until - now : null } : null,
+        // Its models held apart, each while it holds: the provider serves its others.
+        ...(apart.length ? { apart: apart.map((w) => ({ ...w, leftMs: w.until != null ? w.until - now : null })) } : {}),
         ceilings: [...learned.keys()].flatMap((model) => {
           const l = this.#learned(s, model, now);
           if (!l || l.cap == null || l.liftsAt == null) return [];
@@ -342,7 +385,7 @@ export class HealthBoard {
   }
 
   // Order candidates for one request. Cooled-down and quota-exceeded upstreams go last but are still tried, and so does
-  // one that said it cannot serve this account while that holds (TG2-D54).
+  // one that said it cannot serve this account while that holds (TG2-D54), or the model it is sent there.
   /** @param {any[]} candidates @param {{ strategy?: string, routeKey?: string, cfg?: any, modelFor?: (c: any) => string }} [o] */
   order(candidates, { strategy = "in_order", routeKey = "", cfg, modelFor } = {}) {
     const now = Date.now();
@@ -350,7 +393,7 @@ export class HealthBoard {
       parked = [];
     for (const c of candidates) {
       const s = this.state.get(c.upstream);
-      const blocked = (s && s.cooldownUntil > now) || (strategy === "quota_aware" && s?.quota?.exceeded) || !!this.wallOf(c.upstream, now);
+      const blocked = (s && s.cooldownUntil > now) || (strategy === "quota_aware" && s?.quota?.exceeded) || !!this.wallOf(c.upstream, now, modelFor ? modelFor(c) : c.upstreamModel);
       (blocked ? parked : ready).push(c);
     }
     let ordered = ready;
