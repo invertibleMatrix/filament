@@ -345,7 +345,7 @@ export function keepSentSignIn(r, partition, origin, keep, now = Date.now()) {
 }
 
 /** Whether two routes are one way: its kind, its address and its pin. @param {Route} a @param {Route} b */
-const sameRoute = (a, b) => a.kind === b.kind && a.url === b.url && (/** @type {any} */ (a).fingerprint ?? null) === (/** @type {any} */ (b).fingerprint ?? null);
+export const sameRoute = (a, b) => a.kind === b.kind && a.url === b.url && (/** @type {any} */ (a).fingerprint ?? null) === (/** @type {any} */ (b).fingerprint ?? null);
 
 /**
  * Every machine the window keeps beside this computer, watched as this computer is (the owner's remote Filament of 11-06,
@@ -369,11 +369,11 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
   /**
    * id → the machine as last read, the way it is reached (null: none answered as it yet), its pick on its way, its
    * watch, its state and what it said last, its look under way and one landed that no tick has said yet, how the last
-   * call of its look failed (its status; 0: nothing answered), and the chats' marks owed it while it did not answer
-   * (chain → unread).
+   * call of its look failed (its status; 0: nothing answered), the chats' marks owed it — asked and not yet answered
+   * there (chain → unread, each chat's newest) — and their sending under way (`pay`).
    * @typedef {{ machine: Machine, route: Route | null, picking: Promise<void> | null, why: string | null, watch: ReturnType<typeof createWatch>,
    *   watched: import("./machines.js").Watched | null, last: MachineLook | null, looking: Promise<void> | null, landed: MachineLook | null, failed: number | null,
-   *   owed: Map<string, boolean>, gap: boolean, pickedAt?: number }} Kept
+   *   owed: Map<string, boolean>, paying: Promise<void> | null, gap: boolean, pickedAt?: number }} Kept
    *   `gap`: its last pick found it on a wire this app does not speak — offline at once, as the window says it;
    *   `pickedAt`: when its ways were last all asked
    * @type {Map<string, Kept>}
@@ -415,7 +415,7 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
       return had;
     }
     /** @type {Kept} */
-    const k = /** @type {any} */ ({ machine: m, route: null, picking: null, why: null, watched: null, last: null, looking: null, landed: null, failed: null, owed: new Map(), gap: false });
+    const k = /** @type {any} */ ({ machine: m, route: null, picking: null, why: null, watched: null, last: null, looking: null, landed: null, failed: null, owed: new Map(), paying: null, gap: false });
     // Its watch's calls say how the last of them failed, for its look to read; a chat's unread mark says nothing there
     // — a refusal of it, a view-only device's, is no refusal of the look under way (the review of p3-watch).
     k.watch = createWatch({
@@ -468,21 +468,30 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
     return { id: m.id, name: m.name, partition: m.partition, status: was?.status ?? "reconnecting", why: was ? was.why : k.why, refused: was?.refused ?? false, needs: was?.needs ?? 0, look: null };
   };
 
+  /**
+   * Its way asked again, cookie-less, before the sign-in goes there: kept where the machine's own id answers there now,
+   * else let go and why said. A way the machine no longer lists is asked nothing: its address may be another's now (the
+   * review of p3-watch). One a pick took meanwhile answered as it just now. → the way its calls take, or null.
+   * @param {Kept} k @returns {Promise<Route | null>}
+   */
+  async function verify(k) {
+    const listed = k.route;
+    if (listed && !k.machine.routes.some((r) => sameRoute(r, listed))) k.route = null;
+    const asked = k.route;
+    if (!asked) return null;
+    const r = await pick({ ...k.machine, routes: [asked] }).catch(() => null);
+    if (!r?.route && k.route === asked) {
+      k.route = null;
+      k.why = r?.tried.at(-1)?.why ?? k.why;
+      k.gap = !!r?.update;
+    }
+    return k.route;
+  }
+
   /** @param {Kept} k @returns {Promise<MachineLook>} */
   async function lookAt(k) {
     const m = k.machine;
-    // A way the machine no longer lists is asked nothing: its address may be another's now (the review of p3-watch).
-    const listed = k.route;
-    if (listed && !m.routes.some((r) => sameRoute(r, listed))) k.route = null;
-    if (k.route) {
-      // Its way asked again, cookie-less: the sign-in goes where the machine's own id answers now, and nowhere else.
-      const r = await pick({ ...m, routes: [k.route] }).catch(() => null);
-      if (!r?.route) {
-        k.route = null;
-        k.why = r?.tried.at(-1)?.why ?? k.why;
-        k.gap = !!r?.update;
-      }
-    }
+    await verify(k);
     const route = k.route;
     if (!route) {
       // Its first look waits for its first pick (the tick waits on it no longer than FLEET_WAIT_MS), so a machine on a wire
@@ -496,6 +505,8 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
     // A better way than its own kept (the home network back after the tailnet): its ways asked again, aside, each
     // `REPICK_MS` — its calls take that one once it answers, and keep their own where none better does.
     if (m.routes.some((r) => rankOf(r) < rankOf(route)) && now() - (k.pickedAt || 0) >= REPICK_MS) pickFor(k, { better: true });
+    // The marks owed it first, at the way asked just now: its chats are read after them, and say them.
+    await pay(k, { checked: true });
     k.failed = null;
     /** @type {Look | null} */
     let look = null;
@@ -506,10 +517,7 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
       // Rows it does not read: no answer this app can tell of.
       threw = true;
     }
-    if (look) {
-      pay(k);
-      return said(k, { answered: true, look });
-    }
+    if (look) return said(k, { answered: true, look });
     // It answers as itself and refuses this window's sign-in: revoked there, or never paired.
     const refused = !threw && (k.failed === 401 || k.failed === 403);
     if (!refused) {
@@ -521,8 +529,8 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
   }
 
   /**
-   * A chat's mark owed a machine that did not answer, for its next look that answers (`pay`): the newest for each chat,
-   * the oldest let go past `OWED_MOST`. @param {Kept} k @param {string} chain @param {boolean} unread
+   * A chat's mark owed a machine, until it is answered there (`pay`): the newest for each chat, the oldest let go past
+   * `OWED_MOST`. @param {Kept} k @param {string} chain @param {boolean} unread
    */
   const owe = (k, chain, unread) => {
     k.owed.delete(chain);
@@ -532,31 +540,64 @@ export function createFleet({ machines, cookieOf, keepSignIn = async () => {}, p
       k.owed.delete(c);
     }
   };
-  /** What a machine was owed, sent now it answers: once each, held again where it stops answering meanwhile. @param {Kept} k */
-  const pay = (k) => {
-    if (!k.owed.size) return;
-    const owed = [...k.owed];
-    k.owed.clear();
-    for (const [chain, unread] of owed) void mark(k.machine.id, chain, unread);
+  /** Whether the machine is still watched as `k`: kept, connected, not removed and kept again since. @param {Kept} k */
+  const stillWatched = (k) => kept.get(k.machine.id) === k && watchedNow().some((m) => m.id === k.machine.id);
+  /**
+   * A chat's mark sent there: → whether it is settled — taken, or refused there (a view-only device's), which is all —,
+   * and let go of where no newer one was asked meanwhile; false where its call got no answer, owed still. A mark taken
+   * off has the chats read again at the next look. @param {Kept} k @param {string} chain @param {boolean} unread
+   * @returns {Promise<boolean>}
+   */
+  const markThere = (k, chain, unread) => {
+    const settled = () => {
+      if (k.owed.get(chain) === unread) k.owed.delete(chain);
+      return true;
+    };
+    return send(k, `/sessions/${encodeURIComponent(chain)}/settings`, { method: "PATCH", body: JSON.stringify({ patch: { display: { unread } } }) }).then(
+      () => (unread || k.watch.reread(), settled()),
+      (/** @type {any} */ e) => (e?.status ? settled() : false),
+    );
   };
+  /**
+   * What a machine is owed, sent: round by round, each at its way asked again first (`verify`; `checked`, the first
+   * round's asked just now by the look that pays it) — the sign-in goes nowhere else —, each chat's newest mark once a
+   * round. Marks asked during a round go in the next, so a chat's marks land in the order asked, one at a time; a round
+   * one of whose calls got no answer ends it, the rest owed for its next look that answers. One sending a machine,
+   * whoever asks it. @param {Kept} k @param {{ checked?: boolean }} [o] @returns {Promise<void>}
+   */
+  const pay = (k, o) => {
+    if (!k.paying) k.paying = paying(k, o);
+    return k.paying;
+  };
+  /** @param {Kept} k @param {{ checked?: boolean }} [o] */
+  async function paying(k, { checked = false } = {}) {
+    try {
+      // `k.paying` stands before any round ends, so none asked meanwhile starts another.
+      await Promise.resolve();
+      for (let first = true; k.owed.size && stillWatched(k); first = false) {
+        if (!(first && checked && k.route) && !(await verify(k))) return;
+        if (!stillWatched(k)) return;
+        const sent = await Promise.all([...k.owed].map(([chain, unread]) => markThere(k, chain, unread)));
+        if (sent.includes(false)) return;
+      }
+    } finally {
+      k.paying = null;
+    }
+  }
 
   /**
    * A chat's unread mark there, set or taken off: nothing else. A view-only device's is refused there, and that is all;
-   * one removed or disconnected is written nothing. One the machine could not take — no way to it answers now, or its
-   * call got no answer — is owed it, sent at its next look that answers (the hunt on s1a: Done cleared on the desk for a
-   * machine away came back once the page was opened again). A mark taken off has the chats read again at its next look.
+   * one removed or disconnected is written nothing. It is owed the machine until it is answered there (`pay`), sent at
+   * once where a way to it answers as itself now, else at its next look that answers (the hunt on s1a: Done cleared on
+   * the desk for a machine away came back once the page was opened again). → once it is answered, or owed.
    * @param {string} id @param {string} chain @param {boolean} unread @returns {Promise<void>}
    */
   function mark(id, chain, unread) {
     const m = watchedNow().find((x) => x.id === id);
     if (!m) return Promise.resolve();
     const k = keptOf(m);
-    if (!k.route) return Promise.resolve(owe(k, chain, unread));
-    return send(k, `/sessions/${encodeURIComponent(chain)}/settings`, { method: "PATCH", body: JSON.stringify({ patch: { display: { unread } } }) }).then(
-      () => void (unread || k.watch.reread()),
-      // A refusal there is all; no answer at all is owed, unless the machine has gone meanwhile.
-      (/** @type {any} */ e) => void (!e?.status && kept.get(id) === k && owe(k, chain, unread)),
-    );
+    owe(k, chain, unread);
+    return pay(k);
   }
 
   return {

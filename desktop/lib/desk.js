@@ -10,7 +10,7 @@
 // reads, for main to tell This computer's page and to look again. Plain Node (NA-D13).
 import { randomBytes } from "node:crypto";
 import { pickRoute } from "./machines.js";
-import { deskChats, routeFetch } from "./watch.js";
+import { deskChats, routeFetch, sameRoute } from "./watch.js";
 import { ANSWER_MAX, CALL_MS, FOR, createReach } from "./reach.js";
 import { LEARN_MS } from "./learn-routes.js";
 import { bodyText } from "../../src/services/machines/client.js";
@@ -376,10 +376,11 @@ export function createDesk({ machines, cookieOf, keepSignIn, tell, pick = pickRo
     const off = () => ctl.abort();
     s.ctl.signal.addEventListener("abort", off, { once: true });
     let quiet = setTimeout(off, quietMs);
-    // Its ways read again while it stands: an address it moved to is learned with no drop first.
+    // Its ways read again while it stands, by the way it was joined by while the machine still lists it — the sign-in
+    // goes to no address that may be another's now: an address it moved to is learned with no drop first.
     const again = setInterval(() => {
       const m = machineOf(id);
-      if (m && !m.off) void Promise.resolve(learn(m, r)).catch(() => {});
+      if (m && !m.off && m.routes.some((x) => sameRoute(x, r.route))) void Promise.resolve(learn(m, r)).catch(() => {});
     }, learnMs);
     again.unref?.();
     try {

@@ -162,6 +162,30 @@ describe("the page's move (state.js `setDeskHidden`)", () => {
       }
     }));
 
+  // (fails before: yes — the outside review's: a show asked while the hide before it was written read the setting before
+  // that hide landed, wrote nothing, and the hide landing after it left the machine out)
+  test("one machine left out and listed again at once: each written in the order asked, the last one asked stands", () =>
+    withPage(async () => {
+      const srv = serve();
+      /** @type {() => void} */
+      let land = () => {};
+      const fetched = /** @type {any} */ (globalThis).fetch;
+      // The hide's write is held until the show has read the setting, as on a slow network.
+      /** @type {any} */ (globalThis).fetch = async (/** @type {string} */ url, /** @type {any} */ init) => {
+        if (init?.method === "PATCH" && srv.patches.length === 0) await new Promise((r) => (land = () => r(null)));
+        return fetched(url, init);
+      };
+      const hide = setDeskHidden({ m2: true });
+      const show = setDeskHidden({ m2: false });
+      assert.deepEqual([...deskHidden()], ["m1"], "listed again before the server answers");
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+      land();
+      assert.deepEqual(await Promise.all([hide, show]), [{ ok: true }, { ok: true }]);
+      assert.deepEqual(srv.hidden, ["m1"], "listed, as asked last");
+      assert.deepEqual(srv.patches.map((p) => p.set["ui.desk.hidden"]), [["m1", "m2"], ["m1"]], "the hide, then the show over it");
+      assert.deepEqual([...deskHidden()], ["m1"]);
+    }));
+
   // (fails before: yes — the card in Settings › Remote access and the left bar each drew the page's copy as it stood
   // when they last drew, and neither heard the other move it)
   test("what hears the configuration hears each move of the page's own, at once; a hearer that throws keeps none of the others from it; one let go hears no more", () =>

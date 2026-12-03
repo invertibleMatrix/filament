@@ -21,7 +21,7 @@ import { attachWatch, followPort, foundAt, hostOf, portOf, refusedWords } from "
 import { createSupervisor } from "./lib/supervisor.js";
 import { askedByPerson, isPress, mayGrant, openedByOwn, ownerSessionGoes, ownerSessionUrls, routeOf, serverArgs, serverEnv } from "./lib/policy.js";
 import { keepPlace, placeOf, readPlaces } from "./lib/window-state.js";
-import { swatchBitmap, trayRows, trayTip } from "./lib/tray.js";
+import { machineRowsOf, swatchBitmap, trayRows, trayTip } from "./lib/tray.js";
 import { createLog, serverTail } from "./lib/log.js";
 import { watchRenderer, RELOAD_AFTER_MS, stoppedWords } from "./lib/renderer-watch.js";
 import { SAMPLE_EVERY_MS, createMemorySampler } from "./lib/metrics.js";
@@ -808,35 +808,15 @@ async function run() {
         log: (line) => log.line(line),
         pick: pickHeld,
         check: (input) => checkMachine(input, { ssh: tunnels }),
-        // Each change of the machines kept moves the links of their chats' browsers at once (lib/machine-browser.js).
+        // Each change of the machines kept reaches all that follows them at once (`keptAnew`): the links of their chats'
+        // browsers, this Filament's agents' ways, the desk's streams, the tray and This computer's page — its colour or
+        // icon worn there too, not at the watch's next tick.
         keep: {
-          add: (m) => {
-            const got = addMachine(machinesFile, m, { log: (line) => log.line(line) });
-            machineBrowsers.sync();
-            keepAgentsWays();
-            return got;
-          },
-          remove: (id) => {
-            const went = removeMachine(machinesFile, id, { log: (line) => log.line(line) });
-            machineBrowsers.sync();
-            return went;
-          },
-          off: (id, off) => {
-            const got = setMachineOff(machinesFile, id, off, { log: (line) => log.line(line) });
-            machineBrowsers.sync();
-            return got;
-          },
-          rename: (id, name) => {
-            const got = renameMachine(machinesFile, id, name, { log: (line) => log.line(line) });
-            machineBrowsers.sync();
-            return got;
-          },
-          // Its colour or icon: the tray's rows and the desk wear it at once, not at the watch's next tick.
-          look: (id, l) => {
-            const got = setMachineLook(machinesFile, id, l, { log: (line) => log.line(line) });
-            if (got) dressedAnew();
-            return got;
-          },
+          add: (m) => keptAnew(() => addMachine(machinesFile, m, { log: (line) => log.line(line) })),
+          remove: (id) => keptAnew(() => removeMachine(machinesFile, id, { log: (line) => log.line(line) })),
+          off: (id, off) => keptAnew(() => setMachineOff(machinesFile, id, off, { log: (line) => log.line(line) })),
+          rename: (id, name) => keptAnew(() => renameMachine(machinesFile, id, name, { log: (line) => log.line(line) })),
+          look: (id, l) => keptAnew(() => setMachineLook(machinesFile, id, l, { log: (line) => log.line(line) })),
         },
         // A machine's chats' pages this app holds, drawn over its view's Browser pane.
         browserOf: (id) => machineBrowsers.pagesOf(id),
@@ -1794,6 +1774,8 @@ async function run() {
     if (!deskPage(e) || !readKept(machinesFile).some((k) => k.id === id && !k.off)) return false;
     const chains = (Array.isArray(p?.chains) ? p.chains : []).map(String).filter((c) => /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(c)).slice(0, 50);
     await Promise.all(chains.map((c) => fleet.markSeen(id, c)));
+    // Its chats read again soon, not at the next tick: the desk says them seen as they are there now.
+    lookSoon(id);
     return true;
   });
   // The desk's bridge (lib/desk.js): This computer's page acts on the other machines by the desk's operations alone, made
@@ -1808,8 +1790,7 @@ async function run() {
     changed: () => {
       if (quitting) return;
       rail?.refresh();
-      machineBrowsers.sync();
-      keepAgentsWays();
+      machinesMoved();
     },
     log: (line) => log.line(line),
   });
@@ -1896,11 +1877,46 @@ async function run() {
   };
   /** A machine's colour now, as the tray's row wears it. @param {string} id */
   const colorNow = (id) => (id === LOCAL_ID ? hereLook().color : colorOf(readKept(machinesFile).find((k) => k.id === id) ?? { id }));
-  /** A machine's colour or icon chosen: the tray and the desk dressed anew at once. */
-  const dressedAnew = () => {
-    machineRows = machineRows.map((r) => ({ ...r, color: colorNow(r.id) }));
+  /**
+   * What follows the machines kept, lined up with them — at each tick, and at once as they change (`machinesMoved`): a
+   * tunnel no machine kept goes through any more — removed from the window, or disconnected — ends; so does the link of
+   * its chats' browser, and one paired again since it was refused dials anew; each machine kept and connected has its
+   * events stream held, one removed or disconnected none (lib/desk.js).
+   */
+  const lineUp = () => {
+    const kept = readKept(machinesFile);
+    tunnels.only(kept.filter((m) => !m.off).flatMap((m) => m.routes.filter((r) => r.kind === "ssh").map((r) => String(r.url))));
+    machineBrowsers.sync();
+    desk.sync();
+  };
+  /**
+   * The machines kept changed — one added, removed, disconnected or connected again, renamed, its colour or icon chosen,
+   * its ways learned —: all that follows them lined up at once (`lineUp`), not at the watch's next tick, this Filament's
+   * agents' ways kept (lib/machine-agents.js `keepWays`), and the tray and This computer's page — the desk — told each as
+   * it stands now: one gone, gone, and what its looks said with it; one disconnected, so; one added or connected again,
+   * reconnecting until its first look.
+   */
+  const machinesMoved = () => {
+    if (quitting) return;
+    lineUp();
+    keepAgentsWays();
+    const kept = readKept(machinesFile);
+    const on = (/** @type {string} */ id) => kept.some((k) => k.id === id && !k.off);
+    for (const id of [...workingOn.keys()]) if (!on(id)) workingOn.delete(id);
+    for (const id of [...deskLooks.keys()]) if (!on(id)) deskLooks.delete(id);
+    const here = machineRows.find((r) => r.local) ?? { id: LOCAL_ID, name: LOCAL_NAME, local: true, status: localWatched().status, needs: 0 };
+    machineRows = machineRowsOf({ ...here, color: colorNow(LOCAL_ID) }, kept, { was: machineRows });
     paintTray();
     tellDesk();
+  };
+  /**
+   * A change to the machines kept made (lib/machines.js over the app's file), and told at once (`machinesMoved`): the
+   * one way every change of the window's goes. @template T @param {() => T} write @returns {T}
+   */
+  const keptAnew = (write) => {
+    const got = write();
+    machinesMoved();
+    return got;
   };
 
   let watching = false;
@@ -1912,30 +1928,20 @@ async function run() {
     if (watching || quitting) return;
     watching = true;
     try {
-      // A tunnel no machine kept goes through any more — removed from the window, or disconnected — ends; so does the
-      // link of its chats' browser, and one paired again since it was refused dials anew.
-      const kept = readKept(machinesFile);
-      tunnels.only(kept.filter((m) => !m.off).flatMap((m) => m.routes.filter((r) => r.kind === "ssh").map((r) => String(r.url))));
-      machineBrowsers.sync();
-      desk.sync();
+      lineUp();
       // This computer's while its Filament answers; every other machine's, whatever this one's does — each read on its
       // own, so neither one's failure costs the other's notes (the review of p3-watch).
       const up = !gone && !(owned && sup.now().state !== "up");
       const [w, others] = await Promise.all([up && !only ? watch.look().catch(() => null) : null, fleet.look({ only }).catch(() => [])]);
       if (quitting) return;
       if (w) needsCount = w.needs;
+      // The machines as kept now: one removed, disconnected or added while the looks were under way is said as it stands.
+      const kept = readKept(machinesFile);
       // The turns at work on each, where its look landed: a machine not read since keeps what it said last.
       for (const o of others) if (o.look) workingOn.set(o.id, o.look.works);
       for (const id of [...workingOn.keys()]) if (!kept.some((k) => k.id === id && !k.off)) workingOn.delete(id);
-      // Each machine in the window's order, in its colour; one disconnected says so and counts nothing — the fleet watches it not.
-      const rows = [
-        { id: LOCAL_ID, name: LOCAL_NAME, local: true, status: localWatched().status, needs: up ? needsCount : 0, color: colorNow(LOCAL_ID) },
-        ...kept.flatMap((k) => {
-          if (k.off) return [{ id: k.id, name: k.name, status: /** @type {const} */ ("disconnected"), refused: false, needs: 0, color: colorOf(k) }];
-          const m = others.find((o) => o.id === k.id);
-          return m ? [{ id: m.id, name: m.name, status: m.status, refused: m.refused, needs: m.needs, color: colorOf(k) }] : [];
-        }),
-      ];
+      // Each machine in the window's order, in its colour, as its look said it.
+      const rows = machineRowsOf({ id: LOCAL_ID, name: LOCAL_NAME, local: true, status: localWatched().status, needs: up ? needsCount : 0, color: colorNow(LOCAL_ID) }, kept, { said: (id) => others.find((o) => o.id === id), was: machineRows });
       if (JSON.stringify(rows) !== JSON.stringify(machineRows)) {
         machineRows = rows;
         paintTray();

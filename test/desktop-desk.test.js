@@ -682,6 +682,24 @@ test("the ways a machine says it has are learned as its stream is joined, and ag
   assert.equal(learned.length, n);
 });
 
+// (fails before: yes — the outside review's: the sign-in went with each read at the way the stream joined by, whether
+// the machine still listed that way or not — an address that may be another's now)
+test("a way the machine no longer lists: its ways are read by it no more while its stream stands", async () => {
+  /** @type {any[]} */
+  const learned = [];
+  const there = scripted();
+  let machine = kept();
+  const { desk } = deskOver(there, { machines: () => [machine], learn: async (m, r) => void learned.push(r.origin), learnMs: 20 });
+  desk.sync();
+  await until(() => learned.length >= 2, "read while it stands");
+  machine = { ...machine, routes: [{ kind: "lan", url: "https://192.0.2.10:20343", fingerprint: PRINT }] };
+  await new Promise((r) => setTimeout(r, 30));
+  const n = learned.length;
+  await new Promise((r) => setTimeout(r, 100));
+  desk.close();
+  assert.equal(learned.length, n, "nothing more read by a way it no longer lists");
+});
+
 test("close during a stream's wait to join again ends it there: no stream asked after", async () => {
   /** @type {AbortSignal[]} */
   const waiting = [];

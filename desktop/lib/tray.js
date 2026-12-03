@@ -4,7 +4,7 @@
 // notifications, updating itself, Quit; the tooltip also how many chats need you
 // (NA3b), on every machine. Plain Node (NA-D13); main.js turns the
 // rows into Electron's menu, a machine's with a dot in its colour (`swatchBitmap`).
-import { COLOR_HEX } from "./machines.js";
+import { COLOR_HEX, colorOf } from "./machines.js";
 
 /**
  * @typedef {{ id: string, label: string, enabled?: boolean, checked?: boolean, swatch?: string } | { type: "separator" }} TrayRow
@@ -42,6 +42,26 @@ const machineRow = (m) => {
   const swatch = Object.hasOwn(COLOR_HEX, String(m.color)) ? COLOR_HEX[/** @type {keyof typeof COLOR_HEX} */ (m.color)] : "";
   return { id: `machine:${m.id}`, label: `${cut(m.name, 40)}${how ? ` — ${how}` : ""}`, ...(swatch ? { swatch } : {}) };
 };
+
+/**
+ * The machines' rows — the tray's, the popover's counts, the desk's states — for the machines kept now: This computer's
+ * (`here`), then each kept, in the window's order, its name and its colour as kept. One disconnected says so and counts
+ * nothing: the fleet watches it not. Another as its look said it (`said`), else as its row stood (`was`), else
+ * reconnecting — added, or connected again, and not looked at yet.
+ * @param {MachineRow} here @param {readonly import("./machines.js").Machine[]} kept
+ * @param {{ said?: (id: string) => { status: import("./machines.js").MachineStatus, refused?: boolean, needs: number } | undefined, was?: readonly MachineRow[] }} [o]
+ * @returns {MachineRow[]}
+ */
+export function machineRowsOf(here, kept, { said = () => undefined, was = [] } = {}) {
+  return [
+    here,
+    ...kept.map((k) => {
+      if (k.off) return { id: k.id, name: k.name, status: /** @type {const} */ ("disconnected"), refused: false, needs: 0, color: colorOf(k) };
+      const m = said(k.id) ?? was.find((r) => r.id === k.id && r.status !== "disconnected");
+      return { id: k.id, name: k.name, status: m?.status ?? "reconnecting", refused: !!m?.refused, needs: m?.needs ?? 0, color: colorOf(k) };
+    }),
+  ];
+}
 
 /**
  * A colour's dot as a bitmap, for a row of the tray's or a machine's menu (Electron's `nativeImage.createFromBitmap`):

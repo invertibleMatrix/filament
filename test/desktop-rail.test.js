@@ -1175,6 +1175,28 @@ describe("the rail, run", () => {
     assert.equal(t.r.select("m-mac"), false);
   });
 
+  // (fails before: yes — the outside review's: a machine removed left its version, its update and the name it could not
+  // keep behind, so the same machine added again said it was updating, and was counted older, before it answered)
+  test("a machine removed: everything kept for it goes with it, its view or none — added again, it starts from nothing", async () => {
+    const updateThere = { look: async () => ({ words: "no answer" }), start: async (/** @type {any} */ _m, /** @type {string} */ v) => ({ ok: true, version: v }) };
+    const t = rig({ answers: { "m-box": { route: BOX.routes[1], name: null, version: "0.9.0", tried: [] } }, appVersion: "1.0.0", updateThere, confirm: async () => true });
+    await t.settle();
+    await t.r.updateAll();
+    await t.settle();
+    t.r.openPop(LOCAL_ID, { x: 800, y: 10, width: 100, height: 28 });
+    const list = () => t.railView().webContents.sent.filter((/** @type {any[]} */ x) => x[0] === "filament:rail-state").at(-1)[1].list;
+    assert.match(list(), /Workstation[^]*updating to 1\.0\.0…/, "its update under way, its view never made");
+    assert.equal(t.viewOf("persist:machine-m-box"), undefined);
+    // Removed from the window, then added again; not answering yet.
+    t.setList([localMachine(ORIGIN), MAC]);
+    t.r.refresh();
+    t.answers["m-box"] = { route: null, name: null, version: null, tried: [{ url: String(BOX.routes[1].url), why: "nothing listens" }] };
+    t.setList([localMachine(ORIGIN), BOX, MAC]);
+    t.r.refresh();
+    await t.settle();
+    assert.doesNotMatch(list(), /updating|data-update-all/, "no update of its, nor a version, until it answers");
+  });
+
   // (fails before: yes — the owner's of 11-08: no room was lent to another machine's page)
   test("the room lent to another machine's page: This computer's page's word on it at its zoom, in the machine's page's own pixels; again as a zoom moves; none in full screen", async () => {
     const t = rig({ answers: { "m-box": answered(BOX.routes[1]) }, platform: "darwin", zoom: 1.25 });
@@ -2147,9 +2169,10 @@ describe("adding a machine", () => {
     assert.equal(t.r.active(), "m-box");
     // The app's side: kept in its file; its tunnel let go; the tray says it, counting nothing; the fleet's watch skips it (lib/watch.js).
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /off: \(id, off\) => \{\n\s+const got = setMachineOff\(machinesFile, id, off, [^\n]+\n\s+machineBrowsers\.sync\(\);\n\s+return got;/);
+    assert.match(main, /off: \(id, off\) => keptAnew\(\(\) => setMachineOff\(machinesFile, id, off, [^\n]+\),\n/);
     assert.match(main, /const kept = readKept\(machinesFile\);\n\s+tunnels\.only\(kept\.filter\(\(m\) => !m\.off\)/);
-    assert.match(main, /if \(k\.off\) return \[\{ id: k\.id, name: k\.name, status: \/\*\* @type \{const\} \*\/ \("disconnected"\), refused: false, needs: 0, color: colorOf\(k\) \}\];/);
+    const tray = readFileSync(new URL("../desktop/lib/tray.js", import.meta.url), "utf8");
+    assert.match(tray, /if \(k\.off\) return \{ id: k\.id, name: k\.name, status: \/\*\* @type \{const\} \*\/ \("disconnected"\), refused: false, needs: 0, color: colorOf\(k\) \};/);
   });
 
   // (fails before: yes — the owner's of 12-02: another machine's chats were left out of the left bar from the bar alone)
@@ -2260,7 +2283,7 @@ describe("adding a machine", () => {
     assert.equal(stateOf(t.win.webContents).icon, "laptop", "This computer's chip told at once");
     // The app's side: kept in its file, the tray and the desk dressed anew at once.
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /look: \(id, l\) => \{\n\s+const got = setMachineLook\(machinesFile, id, l, [^\n]+\n\s+if \(got\) dressedAnew\(\);\n\s+return got;/);
+    assert.match(main, /look: \(id, l\) => keptAnew\(\(\) => setMachineLook\(machinesFile, id, l, [^\n]+\),\n/);
     assert.match(main, /menu: \(rows\) => Menu\.buildFromTemplate\(dressRows\(rows\)\)\.popup\(\{ window: w \}\),/, "each swatch drawn as its dot");
   });
 });
@@ -3180,22 +3203,56 @@ describe("another machine's chat shown in place", () => {
     assert.equal(lentFrame({ full: true, at: COL, width: 1440 }), null);
   });
 
-  // (fails before: yes — the leak hunt of 11-19: a page moved from chat to chat for long kept what it drew)
-  test(`after ${GUEST_MOVES} chats moved to in one page, its view made anew where it is reached — no ask again, nothing told`, async () => {
+  // (fails before: yes — the leak hunt of 11-19: a page moved from chat to chat for long kept what it drew; and the
+  // outside review's: the page made anew started from nothing, a draft its tab kept lost with the old one)
+  test(`after ${GUEST_MOVES} chats moved to in one page, its view made anew where it is reached, what its page kept for its tab with it — no ask again, nothing told`, async () => {
     const t = await desk();
     for (let i = 1; i <= GUEST_MOVES + 1; i++) t.r.showChat("m-box", `#/task/c${i}`, COL, "dark");
     await t.settle();
     const boxes = () => t.views.filter((x) => x.prefs.partition === "persist:machine-m-box");
     assert.equal(boxes().length, 1, `${GUEST_MOVES + 1} chats: one page`);
     const old = boxes()[0];
-    t.r.showChat("m-box", "#/task/next", COL, "dark");
+    old.webContents.storage = JSON.stringify({ held: "", pairs: [["filament.draft:c3", "half a thought"], ["filament.queue", "[1]"]] });
+    t.r.showChat("m-box", "#/task/next", COL, "dark", true);
+    await t.settle();
+    assert.ok(old.webContents.isolated.length > 0, "its page read first, in a world of the app's own");
     assert.equal(boxes().length, 2, "made anew");
     assert.equal(old.webContents.closed, true);
     const fresh = boxes()[1];
     assert.deepEqual(fresh.webContents.loads, [`${BOX_PAGE}?only=chat&theme=dark#/task/next`], "at the chat at once");
+    assert.deepEqual(t.r.carryFor(fresh.webContents, { url: fresh.webContents.loads[0], parent: null }), [["filament.draft:c3", "half a thought"], ["filament.queue", "[1]"]], "its draft and its queue handed to the new page");
     assert.deepEqual([fresh.visible, fresh.bounds], [true, COL]);
+    assert.ok(fresh.webContents.focused > 0, "the keys its, as asked");
     assert.deepEqual(t.told, [], "This computer's page still shows it");
     assert.equal(t.r.guest(), "m-box");
+  });
+
+  // (fails before: yes — the outside review's: files attached and not sent, which no load keeps, were lost with the page)
+  test(`after ${GUEST_MOVES} chats, a page that holds files not sent, or does not say what it kept, moves in place as before, and is made anew once it can be`, async () => {
+    const t = await desk();
+    for (let i = 1; i <= GUEST_MOVES + 1; i++) t.r.showChat("m-box", `#/task/c${i}`, COL, "dark");
+    await t.settle();
+    const boxes = () => t.views.filter((x) => x.prefs.partition === "persist:machine-m-box");
+    const old = boxes()[0];
+    old.webContents.storage = JSON.stringify({ held: "files", pairs: [["filament.draft:c3", "see the attached"]] });
+    t.r.showChat("m-box", "#/task/held", COL, "dark");
+    await t.settle();
+    assert.deepEqual([boxes().length, old.webContents.closed, old.webContents.loads.at(-1)], [1, false, `${BOX_PAGE}?only=chat&theme=dark#/task/held`], "files held: moved in place");
+    old.webContents.storage = null;
+    t.r.showChat("m-box", "#/task/unread", COL, "dark");
+    await t.settle();
+    assert.deepEqual([boxes().length, old.webContents.loads.at(-1)], [1, `${BOX_PAGE}?only=chat&theme=dark#/task/unread`], "not read: moved in place");
+    // Chats asked while it is read wait on it: the last one asked is the one shown.
+    old.webContents.storage = JSON.stringify({ held: "", pairs: [] });
+    let answer = (/** @type {any} */ _v) => {};
+    old.webContents.executeJavaScriptInIsolatedWorld = () => new Promise((r) => (answer = r));
+    t.r.showChat("m-box", "#/task/a", COL, "dark");
+    t.r.showChat("m-box", "#/task/b", COL, "dark");
+    assert.equal(old.webContents.loads.at(-1), `${BOX_PAGE}?only=chat&theme=dark#/task/unread`, "nothing loaded while it is read");
+    answer(JSON.stringify({ held: "", pairs: [["filament.draft:b", "x"]] }));
+    await t.settle();
+    assert.equal(old.webContents.closed, true);
+    assert.deepEqual(boxes()[1].webContents.loads, [`${BOX_PAGE}?only=chat&theme=dark#/task/b`]);
   });
 
   test("refused: This computer, a machine not kept or disconnected, an address none of a harness's, that machine shown whole, or the Add sheet open", async () => {

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { BLUR_CLICK_MS, CARD_ACTS, CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "../desktop/lib/card.js";
 import { alertNote, backNote, balloonOf, endedNote, FAILOVER_QUIET_MS, needsNote, noteLine, restartingNote, spaceNote, tickNote } from "../desktop/lib/notes.js";
 import { chatRoute, createFleet, createWatch, LONG_MS, OUTAGE_MS, REPICK_MS, SPACE_MS, WATCH_MS } from "../desktop/lib/watch.js";
-import { swatchBitmap, trayRows, trayTip } from "../desktop/lib/tray.js";
+import { machineRowsOf, swatchBitmap, trayRows, trayTip } from "../desktop/lib/tray.js";
 import { railRows, railState } from "../desktop/lib/rail.js";
 import { RECONNECT_MS } from "../desktop/lib/machines.js";
 import http from "node:http";
@@ -733,6 +733,130 @@ describe("every machine, watched", () => {
     assert.deepEqual(marks().slice(4), [seen("c5")], "tried once while it was kept, never again");
   });
 
+  /**
+   * A fleet over `fleetOf`'s Filaments whose chats' marks each wait on a gate the test opens (`open`, in the order asked
+   * or not) and land there as their machine keeps them (`unread`, chain → its mark); a gate opened with `false` is a
+   * mark that got no answer.
+   */
+  const gated = () => {
+    const x = fleetOf();
+    /** @type {{ chain: string, unread: boolean, go: (answered: boolean) => void }[]} */
+    const gates = [];
+    /** @type {Map<string, boolean>} */
+    const unread = new Map();
+    const fetchOf = (/** @type {any} */ route) => /** @type {any} */ (async (/** @type {string} */ url, /** @type {any} */ init) => {
+      if (init?.method !== "PATCH") return x.fetchOf(route)(url, init);
+      const chain = decodeURIComponent(/\/sessions\/([^/]+)\/settings/.exec(url)?.[1] ?? "");
+      const want = JSON.parse(init.body).patch.display.unread;
+      const answered = await new Promise((go) => gates.push({ chain, unread: want, go }));
+      if (!answered) throw new TypeError("fetch failed");
+      const r = await x.fetchOf(route)(url, init);
+      unread.set(chain, want);
+      return r;
+    });
+    const until = async (/** @type {() => boolean} */ ok) => {
+      for (let i = 0; i < 50 && !ok(); i++) await new Promise((r) => setImmediate(r));
+      assert.ok(ok(), "came");
+    };
+    return { x, fetchOf, gates, unread, until };
+  };
+
+  // (fails before: yes — the outside review's: a chat's mark went at the way its machine's last look took, never asked
+  // again, so the sign-in went to an address that no longer answered as that machine, or that it no longer listed)
+  test("a chat's mark goes with the sign-in only to a way where its machine answered as itself just now, and that it still lists; else it is owed", async () => {
+    let t = 8_000_000;
+    const x = fleetOf();
+    let list = MACHINES;
+    const fleet = createFleet({ machines: () => list, cookieOf, pick: x.pick, fetchOf: x.fetchOf, now: () => t });
+    await fleet.look();
+    await settle();
+    t += WATCH_MS;
+    await fleet.look();
+    const patches = () => x.asked.filter((a) => a.method === "PATCH").map((a) => [a.kind, a.url, a.cookie]);
+    // Its way asked again first, cookie-less: it answers as another machine now — nothing sent there.
+    x.answers["m-mac"] = false;
+    const picks = x.picked.length;
+    await fleet.markSeen("m-mac", "c1");
+    assert.deepEqual(patches(), [], "no sign-in where the machine did not answer as itself");
+    assert.deepEqual(x.picked.slice(picks), ["m-mac 1"], "its way asked again before the mark");
+    // The way it was watched at is one Studio no longer lists: nothing asked of it, nothing sent there.
+    list = [{ ...MACHINES[0], routes: [{ kind: "lan", url: "https://192.168.0.10:20343", fingerprint: `${"AB:".repeat(31)}CD` }] }, MACHINES[1]];
+    await fleet.markSeen("m-box", "c2");
+    assert.deepEqual(patches(), []);
+    // Both owed, and marked at their next looks that answer, each at the way that answered just now.
+    x.answers["m-mac"] = true;
+    for (let i = 0; i < 3; i++) {
+      t += WATCH_MS;
+      await fleet.look();
+      for (let j = 0; j < 6; j++) await settle();
+    }
+    assert.deepEqual(patches().sort((a, b) => a[1].localeCompare(b[1])), [
+      ["url", "/api/sessions/c1/settings", "__Host-filament_device=persist:machine-m-mac.1@mac.tail1234.ts.net"],
+      ["lan", "/api/sessions/c2/settings", "__Host-filament_device=persist:machine-m-box@192.168.0.10"],
+    ]);
+  });
+
+  // (fails before: yes — the outside review's: a chat's marks went at once, each on its own, so one asked after another
+  // could land before it and be undone by it; and one that got no answer was owed again over a newer one)
+  test("a chat's marks land in the order asked, however their answers come: the last one asked stands, none lost or sent again", async () => {
+    let t = 9_000_000;
+    const g = gated();
+    const fleet = createFleet({ machines: () => MACHINES, cookieOf, pick: g.x.pick, fetchOf: g.fetchOf, now: () => t });
+    await fleet.look();
+    await settle();
+    t += WATCH_MS;
+    await fleet.look();
+    // Its end marks it unread; the desk's Done cleared at once after: the second waits for the first's answer.
+    const ended = fleet.markUnread("m-mac", "c1");
+    await g.until(() => g.gates.length === 1);
+    const cleared = fleet.markSeen("m-mac", "c1");
+    for (let i = 0; i < 6; i++) await settle();
+    assert.equal(g.gates.length, 1, "one mark of a chat under way at a time");
+    g.gates[0].go(true);
+    await g.until(() => g.gates.length === 2);
+    g.gates[1].go(true);
+    await Promise.all([ended, cleared]);
+    assert.equal(g.unread.get("c1"), false, "seen, as asked last");
+    // One that gets no answer, a newer one asked meanwhile: the newer one is owed, never the older sent again over it.
+    const lost = fleet.markUnread("m-mac", "c2");
+    await g.until(() => g.gates.length === 3);
+    const after = fleet.markSeen("m-mac", "c2");
+    g.gates[2].go(false);
+    await Promise.all([lost, after]);
+    assert.equal(g.gates.length, 3, "no answer: the rest waits for its next look");
+    t += WATCH_MS;
+    const looking = fleet.look();
+    await g.until(() => g.gates.length === 4);
+    assert.deepEqual([g.gates[3].chain, g.gates[3].unread], ["c2", false], "the newest of that chat's, once");
+    g.gates[3].go(true);
+    await looking;
+    for (let i = 0; i < 6; i++) await settle();
+    assert.equal(g.unread.get("c2"), false);
+    assert.equal(g.gates.length, 4, "none sent again");
+  });
+
+  // (fails before: yes — the outside review's: Done cleared on the desk had its chats read again at its machine's next
+  // look only after the one that sent the marks)
+  test("marks owed a machine are sent at its look that answers before its chats are read, which say them", async () => {
+    let t = 10_000_000;
+    const x = fleetOf();
+    const fleet = createFleet({ machines: () => MACHINES, cookieOf, pick: x.pick, fetchOf: x.fetchOf, now: () => t });
+    await fleet.look();
+    await settle();
+    t += WATCH_MS;
+    await fleet.look();
+    const box = x.at["https://192.168.0.9:20343"];
+    box.down = true;
+    await fleet.markSeen("m-box", "c1");
+    box.down = false;
+    const from = x.asked.length;
+    t += WATCH_MS;
+    await fleet.look();
+    for (let i = 0; i < 6; i++) await settle();
+    const order = x.asked.slice(from).filter((a) => a.kind === "lan").map((a) => (a.method === "PATCH" ? "mark" : a.url.startsWith("/api/memory/sessions") ? "chats" : null)).filter(Boolean);
+    assert.deepEqual(order, ["mark", "chats"], "the mark, then its chats read in that same look");
+  });
+
   // (fails before: yes — the review of s4c: the watch said such a machine reconnecting for half a minute where the window
   // said it offline at once; and the review of s4c's hunt: its first look said it before its first pick was heard)
   test("a machine on a wire this app does not speak: offline at once, from its first look, saying which side to update, as the window says it; nothing sent there", async () => {
@@ -1194,6 +1318,41 @@ describe("every machine, watched", () => {
     // Before the tick's notification, which may end the tick early.
     const tickAt = main.indexOf("async function watchLook({ only = null } = {})");
     assert.ok(tickAt > 0 && main.indexOf("tellDesk();", tickAt) < main.indexOf("const tick = tickNote(", tickAt), "told every tick, a note or none");
+  });
+
+  // (fails before: yes — the outside review's: a machine added, removed, disconnected, connected again or renamed reached
+  // the desk's streams and This computer's page at the watch's next tick alone, up to 10 s later; one connected again
+  // was said disconnected until then)
+  test("each change of the machines kept reaches the tray, the desk's streams and This computer's page at once, by one path: each machine as it stands now", () => {
+    const here = /** @type {import("../desktop/lib/tray.js").MachineRow} */ ({ id: "local", name: "This computer", local: true, status: "online", needs: 1, color: "blue" });
+    const was = [here, { id: "m-box", name: "Studio", status: /** @type {const} */ ("online"), refused: false, needs: 2, color: "teal" }, { id: "m-mac", name: "Mac mini", status: /** @type {const} */ ("disconnected"), refused: false, needs: 0, color: "orange" }, { id: "m-gone", name: "Gone", status: /** @type {const} */ ("online"), refused: false, needs: 4, color: "green" }];
+    /** @type {import("../desktop/lib/machines.js").Machine[]} */
+    const kept = [
+      { id: "m-box", name: "Studio 2", partition: "p1", addedAt: 0, routes: [], color: "teal" },
+      { id: "m-mac", name: "Mac mini", partition: "p2", addedAt: 0, routes: [], color: "orange" },
+      { id: "m-new", name: "New", partition: "p3", addedAt: 0, routes: [], color: "pink" },
+      { id: "m-off", name: "Off", partition: "p4", addedAt: 0, routes: [], off: true, color: "green" },
+    ];
+    assert.deepEqual(machineRowsOf(here, kept, { was }), [
+      here,
+      { id: "m-box", name: "Studio 2", status: "online", refused: false, needs: 2, color: "teal" },
+      { id: "m-mac", name: "Mac mini", status: "reconnecting", refused: false, needs: 0, color: "orange" },
+      { id: "m-new", name: "New", status: "reconnecting", refused: false, needs: 0, color: "pink" },
+      { id: "m-off", name: "Off", status: "disconnected", refused: false, needs: 0, color: "green" },
+    ], "renamed as kept; connected again or added: reconnecting until its look; one removed gone; one disconnected so");
+    const said = machineRowsOf(here, kept.slice(0, 1), { said: () => ({ status: "offline", refused: true, needs: 0 }), was });
+    assert.deepEqual(said[1], { id: "m-box", name: "Studio 2", status: "offline", refused: true, needs: 0, color: "teal" }, "a look said: as it said it");
+    // main.js: every change of the window's goes one way, and that way reaches the desk and the page at once.
+    const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
+    for (const hook of ["add: (m) => keptAnew(() => addMachine(", "remove: (id) => keptAnew(() => removeMachine(", "off: (id, off) => keptAnew(() => setMachineOff(", "rename: (id, name) => keptAnew(() => renameMachine(", "look: (id, l) => keptAnew(() => setMachineLook("])
+      assert.ok(main.includes(hook), hook);
+    assert.match(main, /const keptAnew = \(write\) => \{\n\s+const got = write\(\);\n\s+machinesMoved\(\);\n\s+return got;\n\s+\};/);
+    const moved = main.slice(main.indexOf("const machinesMoved = () => {"), main.indexOf("const keptAnew = "));
+    for (const step of ["lineUp();", "keepAgentsWays();", "deskLooks.delete(id)", "machineRows = machineRowsOf(", "paintTray();", "tellDesk();"]) assert.ok(moved.includes(step), step);
+    assert.match(main, /const lineUp = \(\) => \{[^}]*machineBrowsers\.sync\(\);\n\s+desk\.sync\(\);\n\s+\};/, "the desk's streams held or let go");
+    assert.match(main, /changed: \(\) => \{\n\s+if \(quitting\) return;\n\s+rail\?\.refresh\(\);\n\s+machinesMoved\(\);/, "its ways learned too");
+    // The desk's Done cleared: that machine's chats read again soon, not at the next tick.
+    assert.match(main, /await Promise\.all\(chains\.map\(\(c\) => fleet\.markSeen\(id, c\)\)\);\n(\s+\/\/[^\n]*\n)*\s+lookSoon\(id\);\n\s+return true;/);
   });
 
   // (fails before: yes — the owner's of 11-08: the counts were a stylesheet put into the rail's page)

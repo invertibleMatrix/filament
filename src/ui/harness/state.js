@@ -370,18 +370,34 @@ const keptDeskHidden = (ids) => {
 /** How many times a move of the machines left out is tried where another write moved them between its read and its write. */
 const DESK_TRIES = 3;
 /**
+ * The page's last move of the machines left out, written or under way: each waits for the one before it, so it reads
+ * the setting as that one left it. @type {Promise<unknown>}
+ */
+let deskWriting = Promise.resolve();
+/**
  * Machines' chats put in the left bar or left out (`moves`: each machine's id, true to leave its chats out): shown at
  * once, over every read until it is answered (`deskPending`), and kept for the data folder against the configuration as
  * it stands — read first, and again where another write moved it meanwhile (409 `stale`), as src/core/desk-hidden.js
- * `moveDeskHidden` moves it for the app and the command line. It never throws: what the server refused comes back, the
- * move let go. What hears the configuration hears each step (`onConfigMoved`).
+ * `moveDeskHidden` moves it for the app and the command line. The page's moves are written in the order made, each once
+ * the one before it is answered: a machine left out and listed again at once is listed, however its writes would
+ * have landed. It never throws: what the server refused comes back, the move let go. What hears the configuration hears
+ * each step (`onConfigMoved`).
  * @param {Record<string, boolean>} moves
  * @returns {Promise<{ ok: true } | { ok: false, error: string }>}
  */
-export async function setDeskHidden(moves) {
+export function setDeskHidden(moves) {
   const mine = { ...moves };
   deskPending.push(mine);
   configMoved();
+  const written = deskWriting.then(() => writeDeskHidden(mine));
+  deskWriting = written;
+  return written;
+}
+/**
+ * One move of the page's written (`setDeskHidden`), then let go of what stands over the reads.
+ * @param {Record<string, boolean>} mine @returns {Promise<{ ok: true } | { ok: false, error: string }>}
+ */
+async function writeDeskHidden(mine) {
   /** @type {{ ok: true } | { ok: false, error: string }} */
   let got = { ok: true };
   for (let tries = 1; ; tries++) {

@@ -369,7 +369,7 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
 /**
  * @typedef {{ view: any, at: string | null, page?: string, shown: string, opening: boolean, popups: Set<any>, wanted?: { hash: string, asked: number } | null,
  *   only?: string, chat?: string, moves?: number, update?: import("./machines.js").Update | null, updating?: boolean,
- *   typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string }} RemoteView
+ *   typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string, renewing?: { keys: boolean } | null }} RemoteView
  *   `at`: the origin its page is Filament's at, null while it shows the app's own page; `page`: the harness's address
  *   it was sent to there, its hash left out; `shown`: the app's page shown, as last drawn; `popups`: the windows its
  *   pages opened, in its partition — closed with it; `wanted`: the address of its harness it opens at next, asked for
@@ -379,7 +379,8 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
  *   wire this app does not speak, and which side is to update (`updatePage`); `updating`: its own page opened all the
  *   same, at the person's Open its page — kept until it speaks this app's wire; `typed`: when the person's hand was last
  *   on it; `pressed`: when they last pressed in it — a key, a click, a touch (`openNamed`); `carry`: what its page kept for this tab where it last loaded (`loadedAt`), read as it moved, handed to its
- *   page at the next address it loads at (`carryFor`)
+ *   page at the next address it loads at (`carryFor`); `renewing`: its page read to be made anew (`renew`), and whether
+ *   the keys were asked for it meanwhile
  */
 
 /**
@@ -888,7 +889,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     // of p3-add: an opening ask's answer loaded the harness over the claim's page).
     const epoch = pairings.get(m.id) || 0;
     const r = await pick(m).catch((/** @type {any} */ e) => ({ route: null, tried: [{ url: "", why: String(e?.message || e) }] }));
-    if (pairing.has(m.id) || (pairings.get(m.id) || 0) !== epoch) return;
+    // Nor is one removed meanwhile told of: nothing of it is kept again.
+    if (pairing.has(m.id) || (pairings.get(m.id) || 0) !== epoch || !machineOf(m.id)) return;
     const tried = /** @type {Tried[]} */ (r.tried);
     // One on a wire this app does not speak is not waited on either: which side to update is said at once.
     watched.set(m.id, machineWatch(watched.get(m.id) ?? null, { answered: !!r.route, why: tried.at(-1)?.why ?? null, wrong: !r.route && (tried.some((t) => t.wrong) || !!(/** @type {any} */ (r).update)) }, now()));
@@ -1064,6 +1066,17 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     } catch {}
     closePopups(v);
   };
+  /**
+   * A machine the window no longer keeps: its view gone (`drop`), and everything kept for it — its state, the version it
+   * ran, an update of it followed, the name it could not keep —, so one added again starts from nothing. @param {string} id
+   */
+  const forget = (id) => {
+    drop(id);
+    watched.delete(id);
+    versions.delete(id);
+    updates.delete(id);
+    unkept.delete(id);
+  };
 
   /**
    * The view showing on top of the window's pages — the agent's browser page placed after them included —, that
@@ -1168,12 +1181,14 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   };
 
   /**
-   * The machines read again: one gone from the list goes from the window, its view closed — and one disconnected, its
-   * page and the windows it opened closed, so nothing of it notifies here; This computer shown where either showed.
+   * The machines read again: one gone from the list goes from the window, its view closed and everything kept for it
+   * let go (`forget`) — and one disconnected, its page and the windows it opened closed, so nothing of it notifies here;
+   * This computer shown where either showed.
    */
   const sync = () => {
     list = machines();
     const away = (/** @type {string} */ id) => !machineOf(id) || !!machineOf(id)?.off;
+    for (const id of new Set([...views.keys(), ...watched.keys(), ...versions.keys(), ...updates.keys(), ...unkept.keys()])) if (!machineOf(id)) forget(id);
     for (const id of [...views.keys()]) if (away(id)) drop(id);
     if (away(active)) active = LOCAL_ID;
   };
@@ -1271,12 +1286,50 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   }
 
   /**
+   * A view shown in place made anew where it is reached, after `GUEST_MOVES` chats: a page moved from chat to chat for
+   * long keeps what it drew (the leak hunt of 11-19). What its page kept for this tab — its drafts, its queued messages —
+   * is read first and handed to the new one's page (`carryFor`); the chats asked meanwhile wait on it, the new page
+   * opening at the last. One whose page does not say, or holds what no load keeps (files attached and not sent), moves
+   * in place instead, and is made anew at a later move. Gone, shown whole or moved to another way meanwhile: left to
+   * what did that. @param {Machine} m @param {RemoteView} v
+   */
+  const renew = async (m, v) => {
+    const { at, page } = v;
+    const asked = (v.renewing = { keys: false });
+    const read = at ? await readPage(v, at) : null;
+    v.renewing = null;
+    if (gone || views.get(m.id) !== v || !alive(v.view) || !v.only || v.at !== at || v.page !== page) return;
+    if (!read || read.held) {
+      v.wanted = null;
+      void Promise.resolve(v.view.webContents.loadURL(`${pageUrl(v)}${v.chat}`)).catch(() => {});
+      return;
+    }
+    // Its page opened all the same on a wire this app does not speak stays so (the review of s4c).
+    const { update, updating, only, chat } = v;
+    const was = watched.get(m.id);
+    // Shown in place again at once: nothing to tell This computer's page.
+    const placed = guest?.id === m.id ? guest : null;
+    if (placed) guest = null;
+    drop(m.id);
+    if (was) watched.set(m.id, was);
+    const fresh = viewOf(machineOf(m.id) ?? m);
+    Object.assign(fresh, { at, page, update: update ?? null, updating: !!updating, only, chat, carry: read.pairs });
+    if (placed && !guest) guest = placed;
+    void Promise.resolve(fresh.view.webContents.loadURL(`${pageUrl(fresh)}${chat}`)).catch(() => {});
+    log(`rail: machine ${m.id}'s page made anew after ${GUEST_MOVES} chats shown in place`);
+    layout();
+    paint();
+    if (asked.keys && guestShown()) focus();
+  };
+
+  /**
    * Another machine's chat shown in place, over This computer's column at `rect` (window units; null: out of sight until
    * placed): its view's page made to show it alone (`?only=chat&theme=`), moved to it within that page — a fragment's
    * move, no load — while it shows one already in that look, loaded anew otherwise, and made anew after `GUEST_MOVES`
-   * such moves. One not opened yet is asked and opened at it; `keys`: the keys its, while it is in sight. False for
-   * This computer, a machine the window does not keep or keeps disconnected or shows whole, or an address that is none
-   * of a harness's own. Another machine shown whole meanwhile, it waits out of sight until This computer shows again.
+   * such moves, what its page kept with it (`renew`). One not opened yet is asked and opened at it; `keys`: the keys
+   * its, while it is in sight. False for This computer, a machine the window does not keep or keeps disconnected or
+   * shows whole, or an address that is none of a harness's own. Another machine shown whole meanwhile, it waits out of
+   * sight until This computer shows again.
    * @param {string} id @param {string} hash @param {Rect | null} rect @param {"light" | "dark"} theme @param {boolean} [keys]
    */
   function showChat(id, hash, rect, theme, keys = false) {
@@ -1284,27 +1337,19 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const m = machineOf(id);
     if (!m || m.local || m.off || !shown()) return false;
     const only = `only=chat&theme=${theme === "light" ? "light" : "dark"}`;
-    let v = viewOf(m);
-    // Moved through many chats: made anew, where it is reached, so what the old page kept goes with it.
-    if (v.only === only && (v.moves || 0) >= GUEST_MOVES && v.at !== null && v.page) {
-      // Its page opened all the same on a wire this app does not speak stays so (the review of s4c).
-      const { at, page, update, updating } = v;
-      const was = watched.get(id);
-      // Shown in place again at once: nothing to tell This computer's page.
-      if (guest?.id === id) guest = null;
-      drop(id);
-      if (was) watched.set(id, was);
-      v = viewOf(m);
-      Object.assign(v, { at, page, update: update ?? null, updating: !!updating });
-      log(`rail: machine ${id}'s page made anew after ${GUEST_MOVES} chats shown in place`);
-    }
+    const v = viewOf(m);
     if (guest && guest.id !== id) unguest();
     guest = { id, rect: rect ?? null };
     const same = v.only === only;
+    const due = same && !v.renewing && (v.moves || 0) >= GUEST_MOVES && v.at !== null && !!v.page && alive(v.view);
     v.only = only;
     v.moves = same ? (v.moves || 0) + 1 : 0;
     v.chat = hash;
-    if (v.at !== null && v.page && alive(v.view)) {
+    if (due) void renew(m, v);
+    if (v.renewing) {
+      // Its page read to be made anew: the chat asked last opens as that is done, the keys its where asked.
+      v.renewing.keys ||= keys;
+    } else if (v.at !== null && v.page && alive(v.view)) {
       v.wanted = null;
       void Promise.resolve(v.view.webContents.loadURL(`${pageUrl(v)}${hash}`)).catch(() => {});
     } else {
