@@ -1921,10 +1921,11 @@ const CLAUDE = {
   // `createKeptMarks`, compaction.js `keptTurn`). One session, opened with the raw messages and the auto-compact window
   // Filament asks for (the least window it takes). Two turns, each a call and an answer; `/compact` between turns, as
   // Filament asks for it on Compact now; a third turn; then a fourth whose second answer says its request held past
-  // the window's line, so Claude Code compacts in the middle of it. Each compaction's boundary (`compact_boundary`)
-  // names the messages it kept (`preserved_messages`), read by the raw message of each (the person's words, the
-  // model's, a call, its outcome; one it sent none of is another); and each summary request is read for whether it held
-  // any of them: one that held none stands for what came before them alone.
+  // the window's line, so Claude Code compacts in the middle of it, and whose last answer says so too, so it compacts
+  // again at a fifth turn's first request. Each compaction's boundary (`compact_boundary`) names the messages it kept
+  // (`preserved_messages`), read by the raw message of each (the person's words, the model's, a call, its outcome; one
+  // it sent none of is another) and the turn it was sent in; and each summary request is read for whether it held any
+  // of them: one that held none stands for what came before them alone.
   /** @returns {Promise<Record<string, Trait>>} */
   async ownCompaction(agent) {
     const home = scratch({}, "filament-parity-claude-home-");
@@ -1934,8 +1935,9 @@ const CLAUDE = {
     const PROMPT = (/** @type {string} */ name) => `PROBE-TURN-${name}: read the files.`;
     let turn = "";
     let step = 0;
-    /** The main loop's request, by its number, whose answer says it held past the line. */
+    /** The main loop's requests, by their number, whose answers say they held past the line: in the fourth turn, and its last. */
     let over = 0;
+    let overEnd = 0;
     const stand = await claudeStandIn(
       (body, n) => {
         const named = /PROBE-TURN-(\w+)/.exec(newestIsOutcome(body) ? "" : newestWords(body));
@@ -1943,29 +1945,35 @@ const CLAUDE = {
         else if (!newestIsOutcome(body)) return [{ type: "text", text: "ok" }];
         step++;
         if (turn === "FOUR" && step === 2) over = n;
+        if (turn === "FOUR" && step === 3) overEnd = n;
         return step === 1 || (turn === "FOUR" && step === 2) ? [{ type: "tool_use", name: "Read", input: { file_path: join(cwd, `probe-${step}.txt`) } }] : [{ type: "text", text: `Done with ${turn}.` }];
       },
-      { summary: (body, k) => `<summary>PROBE-SUMMARY-${k}</summary>`, held: (body, n) => (n === over ? at + 10_000 : 1) },
+      { summary: (body, k) => `<summary>PROBE-SUMMARY-${k}</summary>`, held: (body, n) => (n === over || n === overEnd ? at + 10_000 : 1) },
     );
-    /** The boundaries it said, and each raw message it sent of its own conversation, by its uuid. */
+    /** The boundaries it said, and each raw message it sent of its own conversation, by its uuid, with the turn it was sent in. */
     /** @type {any[]} */
     const boundaries = [];
     /** @type {Map<string, any>} */
     const sent = new Map();
+    /** @type {Map<string, string>} */
+    const turnOf = new Map();
+    let running = "";
     try {
       const meta = { claudeCode: { emitRawSDKMessages: [{ type: "system", subtype: "compact_boundary" }, { type: "user" }, { type: "assistant" }], options: { settings: { autoCompactWindow: window } } } };
       const s = await open(agent, { cwd, meta, ...onClaudeStandIn(stand.base, home) });
       s.proc?.on("notification", (/** @type {string} */ method, /** @type {any} */ params) => {
         const m = method === "_claude/sdkMessage" ? params?.message : null;
         if (m?.type === "system" && m.subtype === "compact_boundary" && !m.parent_tool_use_id) boundaries.push(m.compact_metadata || {});
-        else if ((m?.type === "user" || m?.type === "assistant") && m.uuid && !m.parent_tool_use_id) sent.set(String(m.uuid), m);
+        else if ((m?.type === "user" || m?.type === "assistant") && m.uuid && !m.parent_tool_use_id) {
+          sent.set(String(m.uuid), m);
+          turnOf.set(String(m.uuid), running);
+        }
       });
       try {
-        await s.prompt(PROMPT("ONE"));
-        await s.prompt(PROMPT("TWO"));
-        await s.prompt("/compact");
-        await s.prompt(PROMPT("THREE"));
-        await s.prompt(PROMPT("FOUR"));
+        for (const name of ["ONE", "TWO", "/compact", "THREE", "FOUR", "FIVE"]) {
+          running = name;
+          await s.prompt(name.startsWith("/") ? name : PROMPT(name));
+        }
       } finally {
         await s.close();
       }
@@ -1994,9 +2002,17 @@ const CLAUDE = {
       const [between, mid] = [boundaries.findIndex((b) => b.trigger === "manual"), boundaries.findIndex((b) => b.trigger === "auto")];
       if (between < 0 || mid < 0 || stand.summaries.length !== boundaries.length)
         return { "ownCompaction.failed": { value: `${boundaries.length} boundaries, ${stand.summaries.length} summary requests, ${stand.requests.length} requests: ${seen || "no compaction said"}`, probe: "ownCompaction" } };
+      // The one at the fifth turn's first request: what it kept of the turn before, of its own and of neither.
+      const start = boundaries.findIndex((b, i) => i > mid && b.trigger === "auto");
+      const kinds = (/** @type {string[]} */ uuids, /** @type {(t: string | undefined) => boolean} */ of) => uuids.filter((u) => of(turnOf.get(u))).map(kindOf);
       return {
         "compaction.keptBetweenTurns": { value: kept[between].map(kindOf), probe: "ownCompaction", seen },
         "compaction.keptMidTurn": { value: kept[mid].map(kindOf), probe: "ownCompaction", seen: `its request said ${(at + 10_000).toLocaleString()} tokens, its window ${window.toLocaleString()}; ${seen}` },
+        "compaction.keptAtTurnStart": {
+          value: start < 0 ? null : { turnBefore: kinds(kept[start], (t) => t === "FOUR"), itsOwn: kinds(kept[start], (t) => t === "FIVE"), other: kinds(kept[start], (t) => t !== "FOUR" && t !== "FIVE") },
+          probe: "ownCompaction",
+          seen: start < 0 ? `no compaction at the fifth turn's first request; ${seen}` : seen,
+        },
         "compaction.summaryBeforeKept": { value: before.every(Boolean), probe: "ownCompaction", seen },
       };
     } finally {

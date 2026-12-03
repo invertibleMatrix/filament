@@ -303,7 +303,7 @@
         "systemPrompt"
       ],
       "probe": "init",
-      "at": "2026-12-03"
+      "at": "2026-12-04"
     },
     "files.changeNoticedMidTurn": {
       "value": false,
@@ -594,7 +594,7 @@
         "sse"
       ],
       "probe": "init",
-      "at": "2026-12-03"
+      "at": "2026-12-04"
     },
     "instructions.readAbove": {
       "value": [
@@ -613,8 +613,8 @@
         "answer"
       ],
       "probe": "ownCompaction",
-      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them",
-      "at": "2026-12-03"
+      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
     },
     "compaction.keptMidTurn": {
       "value": [
@@ -623,14 +623,31 @@
         "another"
       ],
       "probe": "ownCompaction",
-      "seen": "its request said 77,000 tokens, its window 100,000; #1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them",
-      "at": "2026-12-03"
+      "seen": "its request said 77,000 tokens, its window 100,000; #1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
     },
     "compaction.summaryBeforeKept": {
       "value": true,
       "probe": "ownCompaction",
-      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them",
-      "at": "2026-12-03"
+      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
+    },
+    "compaction.keptAtTurnStart": {
+      "value": {
+        "turnBefore": [
+          "answer"
+        ],
+        "itsOwn": [
+          "prompt"
+        ],
+        "other": [
+          "another",
+          "another"
+        ]
+      },
+      "probe": "ownCompaction",
+      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
     }
   }
 }
