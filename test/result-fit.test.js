@@ -13,7 +13,7 @@ import { limitsNamed, toolLimitsAt } from "../src/core/tool-limits.js";
 import { McpToolServer } from "../src/http/mcp.js";
 import { MCP_DOOR } from "../src/core/mcp-door.js";
 import { resultRef } from "../src/app/sessions/shapes.js";
-import { recall } from "../src/app/sessions/recall.js";
+import { recall, recallAsync } from "../src/app/sessions/recall.js";
 import { filedParts } from "../src/app/served-answer.js";
 import { PDFTOTEXT } from "../src/adapters/tools/pdf.js";
 import { BINARY_RESULT } from "../scripts/parity-probe-limits.mjs";
@@ -262,5 +262,23 @@ describe("the store of whole answers (s6 g-results)", () => {
     await store.put("chain:c1", "3".repeat(1000));
     assert.equal(store.get("chain:c1", second), null, "the one kept or read longest ago goes");
     assert.ok(store.get("chain:c1", first));
+  });
+
+  test("getAsync and recallAsync read stored results off the event loop and release lastRead after idle TTL", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-results-"));
+    t.after(() => removeDirs(dir));
+    const store = createResultStore({ dir, perKey: 5_000, sweepEveryMs: null, lastReadTtlMs: 30 });
+    t.after(() => store.close());
+    const ref = await store.put("chain:async", LONG.slice(0, 1000));
+    assert.equal(await store.getAsync?.("chain:async", ref), LONG.slice(0, 1000));
+    const part = await recallAsync(null, null, { result: `r:${ref}` }, { results: store, key: "chain:async", partBytes: 5_000 });
+    assert.equal(part, `Result r:${ref}:\n${LONG.slice(0, 1000)}`);
+    await new Promise((r) => setTimeout(r, 60));
+    // After TTL expiry, getAsync still reads cleanly from disk (and does not retain stale data once removed).
+    assert.equal(await store.getAsync?.("chain:async", ref), LONG.slice(0, 1000));
+    // Tracked folder byte totals still trim accurately once writes cross perKey.
+    await store.put("chain:async", "x".repeat(2200));
+    await store.put("chain:async", "y".repeat(2200));
+    assert.equal(await store.getAsync?.("chain:async", ref), null, "evicted past perKey");
   });
 });

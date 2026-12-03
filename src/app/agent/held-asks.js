@@ -56,6 +56,8 @@ export const SERVED_ASK = Object.freeze({
  */
 export function createHeldAsks({ now = Date.now, kind = SERVED_ASK } = {}) {
   const { tool, noun } = kind;
+  /** Most inactive chats kept in the per-chat held-ask numbering map. */
+  const CHATS_MAX = 512;
   /** @type {Map<string, ChatAsks>} */
   const chats = new Map();
 
@@ -97,7 +99,14 @@ export function createHeldAsks({ now = Date.now, kind = SERVED_ASK } = {}) {
       if (!v.ok) return { text: v.error, isError: true };
       if (!ctx.chain || !ctx.askPerson) return { text: NOBODY_TO_ASK, isError: true };
       const chat = chats.get(ctx.chain) ?? { n: 0, open: null, told: new Set() };
+      chats.delete(ctx.chain);
       chats.set(ctx.chain, chat);
+      if (chats.size > CHATS_MAX) {
+        for (const [k, v] of chats) {
+          if (chats.size <= CHATS_MAX) break;
+          if (k !== ctx.chain && !v.open) chats.delete(k);
+        }
+      }
       const open = chat.open;
       if (v.n !== null) {
         const asked = v.n >= 1 && v.n <= chat.n;

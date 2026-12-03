@@ -59,11 +59,18 @@ export function richPainter(preview) {
       box.querySelector(".diff-view, .pierre-diff")?.replaceWith(el);
     });
   };
-  if (typeof ResizeObserver !== "undefined")
-    new ResizeObserver(() => {
-      if (rich?.box.isConnected && preview.clientWidth < SPLIT_MIN_PX !== rich.unified) paint(rich.box, rich.patch, rich.path);
-    }).observe(preview);
-  return paint;
+  const ro = typeof ResizeObserver !== "undefined"
+    ? new ResizeObserver(() => {
+        if (!preview.isConnected) {
+          ro?.disconnect();
+          rich = null;
+          return;
+        }
+        if (rich?.box.isConnected && preview.clientWidth < SPLIT_MIN_PX !== rich.unified) paint(rich.box, rich.patch, rich.path);
+      })
+    : null;
+  ro?.observe(preview);
+  return Object.assign(paint, { stop: () => { ro?.disconnect(); rich = null; } });
 }
 
 /**
@@ -255,7 +262,7 @@ async function snapshotChange(runId, path, round) {
 }
 
 /** The changes kept for drawing again (V4-D219): about a long page's edit cards; the one drawn longest ago goes first. */
-export const DIFFS_KEPT = 150;
+export const DIFFS_KEPT = 100;
 /** By run, file, round and call: a read still out, or a change kept. @type {Map<string, Promise<Change>>} */
 const changes = new Map();
 /** A card's key in `changes`.

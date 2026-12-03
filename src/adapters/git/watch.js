@@ -9,7 +9,6 @@
 // minute instead; and where looked at, every minute besides, for a change the look missed. A branch that is not there
 // is said too, so one made later is heard made. Reads only: no git here writes, takes a lock, fetches what a partial
 // clone lacks or asks at a terminal. No git, no repository: said in words, never thrown.
-import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { truncateMarked } from "../../core/text.js";
@@ -45,8 +44,15 @@ export const onNetwork = (p) => /^(\\\\|\/\/)[^\\/]/.test(p);
  * at its files on a case-sensitive disk needs —; null where the folder is in none.
  * @param {string} place
  */
+/** Whether `p` exists on disk, checked asynchronously. @param {string} p */
+const pathExists = (p) =>
+  stat(p).then(
+    () => true,
+    () => false,
+  );
+
 export async function commonDirOf(place) {
-  if (!place || !existsSync(place)) return null;
+  if (!place || !(await pathExists(place))) return null;
   const r = await git([...NO_LOCKS, "rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: place });
   const dir = r.code === 0 ? r.out.split(/\r?\n/)[0] : "";
   return dir ? resolve(place, dir) : null;
@@ -74,7 +80,7 @@ async function otherCase(place, ref) {
  * @returns {Promise<{ ok: true, head: string | null } | { ok: false, error: string }>}
  */
 export async function branchHead(place, branch) {
-  if (!place || !existsSync(place)) return { ok: false, error: "the folder is gone" };
+  if (!place || !(await pathExists(place))) return { ok: false, error: "the folder is gone" };
   const ref = `refs/heads/${branch}`;
   // The refs named so, and those in a folder of that name: its own line is the one that names it whole.
   const r = await git([...NO_LOCKS, "for-each-ref", "--format=%(objectname)%1f%(refname)", ref], { cwd: place });
@@ -95,7 +101,7 @@ export async function branchHead(place, branch) {
  * @returns {Promise<number | null>}
  */
 export async function branchCameAt(place, branch, head) {
-  if (!isSha(head) || !place || !existsSync(place)) return null;
+  if (!isSha(head) || !place || !(await pathExists(place))) return null;
   const r = await git([...NO_LOCKS, "reflog", "show", `-n${REFLOG_READ}`, "--date=unix", "--format=%H%x1f%gd", `refs/heads/${branch}`], { cwd: place });
   if (r.code !== 0) return null;
   for (const l of r.out.split(/\r?\n/)) {
@@ -195,14 +201,16 @@ export async function commitsShown(place, from, to, { chars = SHOWN_CHARS, most 
   return { ok: true, text: `${truncateMarked(log.out, chars)}${past}` };
 }
 
+/** The ref paths watched for `branch` inside `common`. @param {string} common @param {string} branch */
+const refPathsOf = (common, branch) => [join(common, "refs", "heads", ...branch.split("/")), join(common, "packed-refs"), join(common, "reftable", "tables.list")];
+
 /**
  * What a branch's refs look like now in its repository's common git folder: its loose file, packed-refs and a
  * reftable's list, each by its size, its times and its file's number — "" for one not there. Read off the disk, none
  * of it held open. A move of the branch's tip changes one of them, whichever worktree made it.
- * @param {string} common @param {string} branch
+ * @param {readonly string[]} files
  */
-async function refsLook(common, branch) {
-  const files = [join(common, "refs", "heads", ...branch.split("/")), join(common, "packed-refs"), join(common, "reftable", "tables.list")];
+async function refsLook(files) {
   const looks = await Promise.all(files.map((f) => stat(f).then((s) => `${s.size}:${s.mtimeMs}:${s.ctimeMs}:${s.ino}`, () => "")));
   return looks.join("|");
 }
@@ -230,8 +238,10 @@ export function watchBranch(place, branch, { onHead, onError = () => {}, pollMs 
   let again = false;
   /** @type {"poll" | "slow" | "starting"} */
   let mode = "starting";
-  /** The repository's common git folder, while one is found. @type {string | null} */
+  /** The repository's common git folder and cached ref paths, while one is found. @type {string | null} */
   let common = null;
+  /** @type {string[] | null} */
+  let refFiles = null;
   /** What its refs looked like as its tip was last read, and when that was. */
   let looked = "";
   let readAt = 0;
@@ -268,21 +278,25 @@ export function watchBranch(place, branch, { onHead, onError = () => {}, pollMs 
 
   /** One look, and how long until the next: its refs' files looked at, its tip read where one changed or a minute passed. */
   const look = async () => {
-    if (!slow && !onNetwork(place) && !common) common = await commonDirOf(place).catch(() => null);
+    if (!slow && !onNetwork(place) && !common) {
+      common = await commonDirOf(place).catch(() => null);
+      refFiles = common ? refPathsOf(common, branch) : null;
+    }
     if (stopped) return slowMs;
-    if (!common) {
+    if (!common || !refFiles) {
       mode = "slow";
       await read();
       return slowMs;
     }
     mode = "poll";
     // Looked at before the read: a change that comes while git reads shows at the next look.
-    const now = await refsLook(common, branch);
+    const now = await refsLook(refFiles);
     if (now === looked && Date.now() - readAt < safetyMs) return pollMs;
     looked = now;
     await read();
     if (said === null) return pollMs;
     common = null;
+    refFiles = null;
     looked = "";
     mode = "slow";
     return slowMs;

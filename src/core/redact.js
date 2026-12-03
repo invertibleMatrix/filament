@@ -29,17 +29,20 @@ const GOOGLE = keyShape(String.raw`(AIza)[0-9A-Za-z_-]{20,}`);
 const GITHUB = keyShape(String.raw`(gh[pousr]_)[A-Za-z0-9]{20,}`);
 const QODER = keyShape(String.raw`((?:pt|jt|dt)-)[A-Za-z0-9_-]{12,}`);
 
+const BEARER_SECRET = /(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi;
+const BEARER_HINT = /bearer\s/i;
+
 export function redactSecrets(value) {
   const s = typeof value === "string" ? value : JSON.stringify(value);
   if (!s) return value;
-  const red = s
-    .replace(ANTHROPIC_OPENAI, "$1…")
-    .replace(GOOGLE, "$1…")
-    .replace(GITHUB, "$1…")
-    .replace(QODER, "$1…") // Qoder tokens
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi, "$1[redacted]")
-    .replace(QUOTED_SECRET, '$1[redacted]"');
-  return typeof value === "string" ? red : JSON.parse(red);
+  let red = s;
+  if (red.includes("sk-")) red = red.replace(ANTHROPIC_OPENAI, "$1…");
+  if (red.includes("AIza")) red = red.replace(GOOGLE, "$1…");
+  if (red.includes("gh")) red = red.replace(GITHUB, "$1…");
+  if (red.includes("t-")) red = red.replace(QODER, "$1…"); // Qoder tokens
+  if (red.length >= 23 && BEARER_HINT.test(red)) red = red.replace(BEARER_SECRET, "$1[redacted]");
+  if (red.includes('"') && red.includes(":")) red = red.replace(QUOTED_SECRET, '$1[redacted]"');
+  return typeof value === "string" ? red : red === s ? value : JSON.parse(red);
 }
 
 /**
@@ -50,10 +53,15 @@ export function redactSecrets(value) {
  * @param {string} text @param {string} mark
  */
 export function keyShapesMasked(text, mark) {
-  return [ANTHROPIC_OPENAI, GOOGLE, GITHUB, QODER]
-    .reduce((s, re) => s.replace(re, () => mark), text)
-    .replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi, (_, head) => head + mark)
-    .replace(QUOTED_SECRET, (_, head) => `${head}${mark}"`);
+  if (!text) return text;
+  let s = text;
+  if (s.includes("sk-")) s = s.replace(ANTHROPIC_OPENAI, () => mark);
+  if (s.includes("AIza")) s = s.replace(GOOGLE, () => mark);
+  if (s.includes("gh")) s = s.replace(GITHUB, () => mark);
+  if (s.includes("t-")) s = s.replace(QODER, () => mark);
+  if (s.length >= 23 && BEARER_HINT.test(s)) s = s.replace(BEARER_SECRET, (_, head) => head + mark);
+  if (s.includes('"') && s.includes(":")) s = s.replace(QUOTED_SECRET, (_, head) => `${head}${mark}"`);
+  return s;
 }
 
 // Finish a quoted-secret match whose closing quote never arrived, because the text was cut. Needed by callers that
@@ -143,20 +151,41 @@ export function redactorOf(patterns) {
  * @param {unknown} value @param {(text: string) => string} redact @returns {unknown | null}
  */
 export function redactedValue(value, redact) {
-  let changed = false;
   /** @param {unknown} v @returns {unknown} */
   const walk = (v) => {
-    if (typeof v === "string") {
-      const r = redact(v);
-      if (r !== v) changed = true;
-      return r;
+    if (typeof v === "string") return redact(v);
+    if (Array.isArray(v)) {
+      /** @type {unknown[] | null} */
+      let out = null;
+      for (let i = 0; i < v.length; i++) {
+        const cur = v[i];
+        const next = walk(cur);
+        if (!out && !Object.is(next, cur)) out = v.slice(0, i);
+        if (out) out.push(next);
+      }
+      return out || v;
     }
-    if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    if (v && typeof v === "object") {
+      /** @type {Record<string, unknown> | null} */
+      let out = null;
+      const rec = /** @type {Record<string, unknown>} */ (v);
+      const keys = Object.keys(rec);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const cur = rec[k];
+        const next = walk(cur);
+        if (!out && !Object.is(next, cur)) {
+          out = {};
+          for (let j = 0; j < i; j++) out[keys[j]] = rec[keys[j]];
+        }
+        if (out) out[k] = next;
+      }
+      return out || v;
+    }
     return v;
   };
   const out = walk(value);
-  return changed ? out : null;
+  return Object.is(out, value) ? null : out;
 }
 
 /** What of an MCP answer's part no model reads as words: its kind, a picture's, a sound's or a blob's bytes and their type, and its notes for the client. */
@@ -171,12 +200,41 @@ const PART_UNREAD = new Set(["type", "data", "blob", "mimeType", "annotations"])
 export function redactedResult(result, redact) {
   if (!redact || !result || typeof result !== "object") return result;
   /** @param {unknown} v @returns {unknown} */
-  const walk = (v) =>
-    typeof v === "string" ? redact(v)
-      : Array.isArray(v) ? v.map(walk)
-        : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, PART_UNREAD.has(k) ? x : walk(x)]))
-          : v;
-  const content = (Array.isArray(result.content) ? result.content : []).map(walk);
+  const walk = (v) => {
+    if (typeof v === "string") return redact(v);
+    if (Array.isArray(v)) {
+      /** @type {unknown[] | null} */
+      let out = null;
+      for (let i = 0; i < v.length; i++) {
+        const cur = v[i];
+        const next = walk(cur);
+        if (!out && !Object.is(next, cur)) out = v.slice(0, i);
+        if (out) out.push(next);
+      }
+      return out || v;
+    }
+    if (v && typeof v === "object") {
+      /** @type {Record<string, unknown> | null} */
+      let out = null;
+      const rec = /** @type {Record<string, unknown>} */ (v);
+      const keys = Object.keys(rec);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const cur = rec[k];
+        const next = PART_UNREAD.has(k) ? cur : walk(cur);
+        if (!out && !Object.is(next, cur)) {
+          out = {};
+          for (let j = 0; j < i; j++) out[keys[j]] = rec[keys[j]];
+        }
+        if (out) out[k] = next;
+      }
+      return out || v;
+    }
+    return v;
+  };
+  const hasContent = Array.isArray(result.content);
+  const content = hasContent ? walk(result.content) : [];
   const structured = result.structuredContent == null ? null : redactedValue(result.structuredContent, redact);
+  if (hasContent && content === result.content && structured == null) return result;
   return { ...result, content, ...(structured != null ? { structuredContent: structured } : {}) };
 }

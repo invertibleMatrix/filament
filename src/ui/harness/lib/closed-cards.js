@@ -18,39 +18,49 @@ const ONCE_KEY = "closedCardsOnce";
  * @param {{ get: (k: string) => string | null, set: (k: string, v: string) => void }} store
  */
 export function createClosedCards(store) {
-  /** @type {Map<string, string[]> | null} chat → its closed cards' keys (`agent:exchange`), oldest chat first */
+  /** @type {Map<string, Set<string>> | null} chat → its closed cards' keys (`agent:exchange`), oldest chat first */
   let byChat = null;
-  const load = () => {
-    if (byChat) return byChat;
-    byChat = new Map();
+  /** @param {string} key */
+  const readMap = (key) => {
+    /** @type {Map<string, Set<string>>} */
+    const out = new Map();
     try {
-      const j = JSON.parse(store.get(KEY) || "{}");
+      const j = JSON.parse(store.get(key) || "{}");
       if (j && typeof j === "object" && !Array.isArray(j))
-        for (const [chat, keys] of Object.entries(j)) if (Array.isArray(keys)) byChat.set(chat, keys.map(String));
+        for (const [chat, keys] of Object.entries(j)) if (Array.isArray(keys)) out.set(chat, new Set(keys.map(String)));
     } catch {}
-    return byChat;
+    return out;
   };
-  const save = () => store.set(KEY, JSON.stringify(Object.fromEntries(load())));
-  /** @type {Map<string, string[]> | null} chat → the cards that left it by themselves, oldest chat first */
+  /** @param {Map<string, Set<string>>} all */
+  const serializeMap = (all) => {
+    /** @type {Record<string, string[]>} */
+    const obj = {};
+    for (const [chat, keys] of all) obj[chat] = [...keys];
+    return JSON.stringify(obj);
+  };
+  const load = () => (byChat ||= readMap(KEY));
+  const save = () => store.set(KEY, serializeMap(load()));
+  /** @type {Map<string, Set<string>> | null} chat → the cards that left it by themselves, oldest chat first */
   let onceByChat = null;
-  const loadOnce = () => {
-    if (onceByChat) return onceByChat;
-    onceByChat = new Map();
-    try {
-      const j = JSON.parse(store.get(ONCE_KEY) || "{}");
-      if (j && typeof j === "object" && !Array.isArray(j))
-        for (const [chat, keys] of Object.entries(j)) if (Array.isArray(keys)) onceByChat.set(chat, keys.map(String));
-    } catch {}
-    return onceByChat;
-  };
-  /** A key put last in a chat's list of `all`, the chat moved to the end, both bounded. @param {Map<string, string[]>} all @param {string} chat @param {string} key */
+  const loadOnce = () => (onceByChat ||= readMap(ONCE_KEY));
+  /** A key put last in a chat's set of `all`, the chat moved to the end, both bounded. @param {Map<string, Set<string>>} all @param {string} chat @param {string} key */
   const putIn = (all, chat, key) => {
-    const keys = (all.get(chat) || []).filter((k) => k !== key);
-    keys.push(key);
+    const keys = all.get(chat) || new Set();
+    keys.delete(key);
+    keys.add(key);
+    while (keys.size > CLOSED_PER_CHAT_MAX) {
+      const oldest = keys.values().next().value;
+      if (oldest === undefined) break;
+      keys.delete(oldest);
+    }
     // The chat moves to the end: the chats closed in longest ago go first.
     all.delete(chat);
-    all.set(chat, keys.slice(-CLOSED_PER_CHAT_MAX));
-    while (all.size > CLOSED_CHATS_MAX) all.delete(/** @type {string} */ (all.keys().next().value));
+    all.set(chat, keys);
+    while (all.size > CLOSED_CHATS_MAX) {
+      const oldest = all.keys().next().value;
+      if (oldest === undefined) break;
+      all.delete(oldest);
+    }
   };
   /** @param {string} id @param {number} exchange */
   const keyOf = (id, exchange) => `${id}:${Number(exchange) || 0}`;
@@ -63,20 +73,25 @@ export function createClosedCards(store) {
   const standing = new Map();
   return {
     /** Whether the person closed this card in this chat. @param {string | null | undefined} chat @param {string} id @param {number} exchange */
-    has: (chat, id, exchange) => !!chat && (load().get(chat)?.includes(keyOf(id, exchange)) ?? false),
+    has: (chat, id, exchange) => !!chat && (load().get(chat)?.has(keyOf(id, exchange)) ?? false),
     /**
      * How many of a chat's closed cards are off it: one that stands all the same is no hidden card (the Hunter's of
      * 11-01). @param {string | null | undefined} chat
      */
     count(chat) {
       if (!chat) return 0;
+      const keys = load().get(chat);
+      if (!keys?.size) return 0;
       /** @type {Set<string>} */
       const up = new Set();
       for (const [row, s] of standing) {
         if (!row.isConnected) standing.delete(row);
         else if (s.chat === chat) up.add(s.key);
       }
-      return (load().get(chat) || []).filter((k) => !up.has(k)).length;
+      if (!up.size) return keys.size;
+      let n = 0;
+      for (const k of keys) if (!up.has(k)) n++;
+      return n;
     },
     /**
      * A closed card's row says whether it stands all the same, at each paint and once it has left the document.
@@ -98,17 +113,18 @@ export function createClosedCards(store) {
      * chat menu brought it back. Whether it left now. @param {string | null | undefined} chat @param {string} id @param {number} exchange
      */
     closeOnce(chat, id, exchange) {
-      if (!chat || loadOnce().get(chat)?.includes(keyOf(id, exchange))) return false;
-      putIn(loadOnce(), chat, keyOf(id, exchange));
-      store.set(ONCE_KEY, JSON.stringify(Object.fromEntries(loadOnce())));
-      putIn(load(), chat, keyOf(id, exchange));
+      const k = keyOf(id, exchange);
+      if (!chat || loadOnce().get(chat)?.has(k)) return false;
+      putIn(loadOnce(), chat, k);
+      store.set(ONCE_KEY, serializeMap(loadOnce()));
+      putIn(load(), chat, k);
       save();
       return true;
     },
     /** The chat's closed cards come back; how many did. @param {string | null | undefined} chat */
     reopen(chat) {
       if (!chat) return 0;
-      const n = load().get(chat)?.length ?? 0;
+      const n = load().get(chat)?.size ?? 0;
       if (load().delete(chat)) save();
       return n;
     },

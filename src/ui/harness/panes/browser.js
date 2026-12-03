@@ -703,7 +703,12 @@ export function renderBrowser(body, ctx) {
     if (seen()) void look();
     else unwatch();
   }, LOOK_MS);
-  const places = bridge ? setInterval(place, PLACE_MS) : setInterval(() => (stage.isConnected ? shot() : stop()), SHOT_MS);
+  const places = bridge
+    ? setInterval(() => {
+        if (!stage.isConnected) return stop();
+        if (doc.visibilityState !== "hidden") place();
+      }, PLACE_MS)
+    : setInterval(() => (stage.isConnected ? shot() : stop()), SHOT_MS);
   /** @type {any} */
   const Watch = /** @type {any} */ (globalThis).MutationObserver;
   const watch = bridge && Watch ? new Watch(() => place()) : null;

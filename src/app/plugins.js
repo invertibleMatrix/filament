@@ -107,13 +107,13 @@ function readJson(path) {
   }
 }
 
-/** The texts of the lists every model round reads — the plugins installed, their values per place —, kept while each file stands. */
-const listsKept = keptReads((text) => text);
+/** The parsed JSON of the lists every model round reads — the plugins installed, their values per place —, kept while each file stands. */
+const listsKept = keptReads((text) => JSON.parse(text.replace(/^\uFEFF/, "")));
 
-/** A list's value as `readJson` reads it, from its text kept while the file stands (`listsKept`): parsed anew, the caller's own. @param {string} path */
+/** A list's value as `readJson` reads it, kept parsed while the file stands (`listsKept`); callers must not mutate it in place. @param {string} path */
 function keptJson(path) {
   try {
-    return JSON.parse(listsKept.read(path).replace(/^﻿/, ""));
+    return listsKept.read(path);
   } catch {
     return null;
   }
@@ -1004,9 +1004,16 @@ export function createPlugins({ dataDir, sources, git = runGit, now = Date.now, 
       const p = one(id);
       if (busy.has(id)) throw refused(409, "It is being installed, checked or updated now.");
       writeAll(all().filter((x) => x.id !== id));
-      const places = valuesAll();
-      for (const v of Object.values(places)) delete v[id];
-      writeJson(valuesFile, { version: 1, places: Object.fromEntries(Object.entries(places).filter(([, v]) => Object.keys(v).length)) });
+      const places = Object.fromEntries(
+        Object.entries(valuesAll())
+          .map(([k, v]) => {
+            const rest = { ...v };
+            delete rest[id];
+            return [k, rest];
+          })
+          .filter(([, v]) => Object.keys(v).length),
+      );
+      writeJson(valuesFile, { version: 1, places });
       for (const dir of [join(installedDir, id), ...(data ? [dataOf(id)] : [])])
         if (!removeTree(dir)) log("warn", `plugins: ${dir} was not removed (a program holds a file in it); remove it by hand once it lets go`);
       log("info", `plugins: uninstalled ${id}${data ? ", its data folder too" : ""}`);

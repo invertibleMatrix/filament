@@ -12,6 +12,7 @@
 // for that server alone, and for as long as the chat's turns give it — an agent's session opens again after a restart in
 // any case (its servers are kept on no disk).
 import { createHmac, randomBytes } from "node:crypto";
+import { writeHeld } from "./events.js";
 import { sendJson } from "../app/pipeline/respond.js";
 import { createMcpPool, MCP_FAILED_WAIT_MS, MCP_PROTOCOL_VERSION } from "../adapters/tools/mcp-client.js";
 import { CONNECTOR_PATH } from "../adapters/agents/turn-bridge.js";
@@ -161,18 +162,34 @@ const declaredOf = (c, split, server) => (split ? (c?.splits?.get(split)?.get(se
 const rpcError = (code, message) => Object.assign(new Error(message), { code });
 /** An id as a key: a number and its string are two ids. @param {unknown} id */
 const idKey = (id) => JSON.stringify(id ?? null);
+/** Cached fingerprints and raw lists keyed by `conn.tools` array identity (replaced wholesale on refresh). */
+/** @type {WeakMap<object, string>} */
+const toolsPrintCache = new WeakMap();
+/** @type {WeakMap<object, any[]>} */
+const rawToolsCache = new WeakMap();
+/** @type {WeakMap<object, WeakMap<object, Map<string, import("../core/tool-shape.js").ShapedServer>>>} */
+const shapedServerCache = new WeakMap();
+/** How long an already-ended handed call nobody came back for stays in RAM while the chat is idle. */
+const ENDED_UNWAITED_MS = 15 * 60_000;
+
+/** @param {McpConnection} conn */
+const rawToolsOf = (conn) => {
+  let raw = rawToolsCache.get(conn.tools);
+  if (!raw) rawToolsCache.set(conn.tools, (raw = conn.tools.map((t) => t.raw)));
+  return raw;
+};
 /**
  * What the tools a server lists are, to tell a change of them from none: each as listed, in any order — a server that
  * lists them in another order after it started again has not changed them. @param {McpConnection} conn
  */
-const toolsPrint = (conn) =>
-  shortHash(
-    JSON.stringify(
-      conn.tools
-        .map((t) => JSON.stringify(t.raw))
-        .sort(),
-    ),
-  );
+const toolsPrint = (conn) => {
+  let print = toolsPrintCache.get(conn.tools);
+  if (print === undefined) {
+    print = shortHash(JSON.stringify(conn.tools.map((t) => JSON.stringify(t.raw)).sort()));
+    toolsPrintCache.set(conn.tools, print);
+  }
+  return print;
+};
 /**
  * A server's tools as an agent's session is served them (core/tool-shape.js `shapeServer`, s6 g-shape): shaped for its
  * program where its limits were probed, then — for an agent with a budget for its servers' tools — those its session's
@@ -183,7 +200,20 @@ const toolsPrint = (conn) =>
  * @returns {Served}
  */
 const servedOf = ({ limits, door, declared }, server, listed) => {
-  const shaped = limits ? shapeServer(limits, server, listed, { door }) : null;
+  /** @type {import("../core/tool-shape.js").ShapedServer | null} */
+  let shaped = null;
+  if (limits) {
+    let byLimits = shapedServerCache.get(listed);
+    if (!byLimits) shapedServerCache.set(listed, (byLimits = new WeakMap()));
+    let byKey = byLimits.get(limits);
+    if (!byKey) byLimits.set(limits, (byKey = new Map()));
+    const key = `${server}|${door ? 1 : 0}`;
+    shaped = byKey.get(key) ?? null;
+    if (!shaped) {
+      shaped = shapeServer(limits, server, listed, { door });
+      byKey.set(key, shaped);
+    }
+  }
   const own = shaped?.own ?? {};
   const all = shaped?.tools ?? listed;
   const ownOf = (/** @type {string} */ n) => (Object.hasOwn(own, n) ? own[n] : n);
@@ -201,7 +231,8 @@ const CANCELLED = "the agent cancelled it";
  */
 /** @param {ServerResponse} res @param {any} msg */
 const sse = (res, msg) => {
-  if (!res.writableEnded && !res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(msg)}\n\n`);
+  if (!writeHeld(res, `event: message\ndata: ${JSON.stringify(msg)}\n\n`)) return false;
+  return true;
 };
 /** The spec the door connects by: the chat's entry less what is Filament's own of it. @param {any} s @returns {McpSpec} */
 const specOf = ({ load: _loop, note: _said, ...spec }) => spec;
@@ -410,7 +441,10 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
    * stopped where they still run, and an answer nobody came for forgotten. @param {string} chat @param {DoorChat} c
    */
   const sweepRunning = (chat, c) => {
-    if (!c.busy?.()) handed.sweep(chat, c.idleMs + IDLE_MARGIN_MS, `no turn of the chat waited for it in ${Math.round(c.idleMs / 60_000)} minutes`);
+    if (!c.busy?.()) {
+      const ms = c.idleMs + IDLE_MARGIN_MS;
+      handed.sweep(chat, ms, `no turn of the chat waited for it in ${Math.round(c.idleMs / 60_000)} minutes`, { endedMs: Math.min(ms, ENDED_UNWAITED_MS) });
+    }
   };
   /** A chat whose servers are asked something: its idle clock starts again. @param {Held} h */
   const used = (h) => {
@@ -539,7 +573,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         // program leaves none out unseen.
         const conn = await reached(h);
         h.served = s.holds = toolsPrint(conn);
-        const raw = conn.tools.map((t) => t.raw);
+        const raw = rawToolsOf(conn);
         const served = servedOf(s, h.name, raw);
         s.own = served.own;
         // Named by their own names, as the person knows them, whatever the agent was given them by: those its split left
@@ -560,7 +594,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         // A name Filament gave a tool for the agent's program is called by the tool's own — found from the server's tools
         // as they stand where this session listed none (an agent back on a session of its own calls by what it held).
         const name = String(m.params?.name ?? "");
-        if (!s.own) s.own = s.limits ? servedOf({ ...s, declared: null }, h.name, conn.tools.map((t) => t.raw)).own : {};
+        if (!s.own) s.own = s.limits ? servedOf({ ...s, declared: null }, h.name, rawToolsOf(conn)).own : {};
         // Its answer leaves through the chat's redaction (k15, TL-16), read before it runs: a chat whose settings cannot
         // be read is answered nothing run.
         /** @type {((text: string) => string) | null} */
@@ -748,7 +782,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         [...c.servers.values()].filter((h) => given.has(h.name)).map(async (h) => {
           const { conn, cause } = await connOf(h).catch((/** @type {any} */ e) => ({ conn: null, cause: String(e?.message || e) }));
           if (!conn) return { server: h.name, tools: [], listed: new Set(), whole: new Set(), problem: redactSecrets(cause || "no connection") };
-          const raw = conn.tools.map((t) => t.raw);
+          const raw = rawToolsOf(conn);
           const served = servedOf({ limits: as.limits, door: as.door, declared: declaredOf(c, as.split, h.name) }, h.name, raw);
           return { server: h.name, tools: raw, listed: served.listed, whole: served.whole, problem: null };
         }),
@@ -930,7 +964,13 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
         for (const owed of s.owed) sse(res, { jsonrpc: "2.0", method: owed });
         s.owed.clear();
         // Ended by the door (`end`) before its close is heard: nothing more is written to it.
-        const ping = setInterval(() => void (res.writableEnded || res.destroyed || res.write(": ping\n\n")), pingMs);
+        const ping = setInterval(() => {
+          if (res.writableEnded || res.destroyed) return void clearInterval(ping);
+          if (!res.writableNeedDrain && !writeHeld(res, ": ping\n\n")) {
+            clearInterval(ping);
+            s.streams.delete(res);
+          }
+        }, pingMs);
         ping.unref?.();
         res.on("close", () => {
           clearInterval(ping);
@@ -983,7 +1023,10 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
       // JSON, which MCP lets a server answer any request in: one that failed leaves no session for the agent to use.
       if (streams && !initializing) {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...head });
-        const ping = setInterval(() => void (res.writableEnded || res.destroyed || res.write(": ping\n\n")), pingMs);
+        const ping = setInterval(() => {
+          if (res.writableEnded || res.destroyed) return void clearInterval(ping);
+          if (!res.writableNeedDrain && !writeHeld(res, ": ping\n\n")) clearInterval(ping);
+        }, pingMs);
         ping.unref?.();
         try {
           await Promise.all(

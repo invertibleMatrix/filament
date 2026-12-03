@@ -10382,8 +10382,10 @@ async function boot() {
   // read first: newChat rewrites the address, and a bookmarked task would be lost if it were read after.
   const initial = parseRoute(location.hash);
   // The Start's kept words come back in the folder they were typed for, not the folder used last (state.js startKept).
+  // Skip creating a throwaway Start chat when the initial deep link opens its own chat directly.
   const kept = startKept();
-  if (!chatOf(state.currentId)) newChat(kept?.cwd ? { cwd: kept.cwd } : {});
+  const opensOwnChat = initial.kind === "task" || (initial.kind === "home" && !!(initial.folder || initial.openFolder));
+  if (!opensOwnChat && !chatOf(state.currentId)) newChat(kept?.cwd ? { cwd: kept.cwd } : {});
   /** Whether the tour opened by itself, asked: the tips wait for it. @type {Promise<unknown>} */
   let tourAsked = Promise.resolve();
   booted = true;

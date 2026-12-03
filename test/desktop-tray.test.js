@@ -1413,7 +1413,7 @@ test("Windows's tray: an .ico of its own with a size for each scale, packed, rea
 // opened, and the Filament menu beside the Apple held Edit's rows, with no Quit)
 test("on a Mac the tray's menu opens at a right-click alone, and the menu bar's Filament menu is the app's own, with Quit", () => {
   const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-  assert.match(main, /trayMenu = Menu\.buildFromTemplate\(trayRows\(facts\(\)\)/);
+  assert.match(main, /const f = facts\(\);[\s\S]*?trayMenu = Menu\.buildFromTemplate\(trayRows\(f\)/);
   assert.match(main, /if \(process\.platform !== "darwin"\) tray\.setContextMenu\(trayMenu\);/, "Windows and Linux keep theirs on the icon");
   assert.match(main, /tray\.on\("right-click", \(\) => \{\n\s*if \(process\.platform === "darwin" && trayMenu\) tray\.popUpContextMenu\(trayMenu\);\n\s*\}\);/);
   assert.equal((main.match(/setContextMenu\(/g) || []).length, 1, "no other menu set on the icon");

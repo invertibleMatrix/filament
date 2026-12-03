@@ -419,7 +419,15 @@ export function restingSteps(view, progress = null) {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   /** @param {any} k */
   const turns = (k) => !!k && !k.between && TURNS.has(drawnState(k, progress));
-  return { ...view, tasks: tasks.map((t) => (t.subtasks?.length && t.state === "running" && !t.subtasks.some((/** @type {string} */ id) => turns(byId.get(id))) ? { ...t, resting: true } : t)) };
+  let changed = false;
+  const next = tasks.map((t) => {
+    if (t.subtasks?.length && t.state === "running" && !t.subtasks.some((/** @type {string} */ id) => turns(byId.get(id)))) {
+      changed = true;
+      return { ...t, resting: true };
+    }
+    return t;
+  });
+  return changed ? { ...view, tasks: next } : view;
 }
 
 /**

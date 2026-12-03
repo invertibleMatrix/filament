@@ -119,6 +119,7 @@ export function attachEventsStream(req, res, a, place = null) {
   res.write(`data: ${JSON.stringify({ type: "hello", version: VERSION })}\n\n`);
   sseClients.add(res);
   const ping = setInterval(() => writeSse(sseClients, res, ": ping\n\n"), 25000);
+  ping.unref?.();
   /** @param {any} payload @param {object} [entry] */
   const send = (payload, entry) => {
     if (!writeSse(sseClients, res, lineOf(payload, entry))) off();

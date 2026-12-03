@@ -8,9 +8,10 @@
 // read is said in words, never thrown over (AFC-96). One process writes the data folder, and its writes here are
 // synchronous, so two changes at once are one after the other. A collection keeps 64 MB at most, and an artifact's
 // collections 256 MB together.
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { keptReads } from "./kept-reads.js";
 
 /** Where an artifact keeps its data, inside its folder. */
 const DATA_DIR = "data";
@@ -105,6 +106,9 @@ export function createArtifactData({ store, log = () => {}, onChange = () => {},
       : { ok: false, status: 404, error: `there is no artifact named ${name}` };
   };
 
+  /** Parsed collection JSON files, stat-cached while each file stands; callers copy arrays/records before mutating. */
+  const collectionsKept = keptReads((text) => JSON.parse(text), { max: 256, bytes: Math.max(1 << 20, maxBytes) });
+
   /**
    * A collection's records, [] where it has none yet, or what is wrong with its file (AFC-96).
    * @param {string} dir @param {string} name @param {string} c @returns {DataRecord[] | DataRefused}
@@ -112,7 +116,7 @@ export function createArtifactData({ store, log = () => {}, onChange = () => {},
   const read = (dir, name, c) => {
     let raw;
     try {
-      raw = JSON.parse(readFileSync(join(dir, `${c}.json`), "utf8"));
+      raw = collectionsKept.read(join(dir, `${c}.json`));
     } catch (/** @type {any} */ e) {
       if (e?.code === "ENOENT") return [];
       return broken(name, c, e.message);
@@ -169,6 +173,7 @@ export function createArtifactData({ store, log = () => {}, onChange = () => {},
     try {
       writeFileSync(tmp, text, { flush: true });
       renameSync(tmp, file);
+      collectionsKept.forget(file);
     } catch (e) {
       rmSync(tmp, { force: true });
       throw e;

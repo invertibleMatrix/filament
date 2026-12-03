@@ -114,6 +114,8 @@ export function playMoves(root, layer, before, o = {}) {
   // New in Now: a chat out of its folded project rises from the folder's head. Gone from Now: one going home drops into it.
   const rises = new Map(came.filter((k) => after.get(k)?.inNow).map((k) => [k, headOf(k)]));
   const sinks = mo === "full" ? went.filter((k) => before.get(k)?.inNow).map((k) => ({ b: /** @type {Place} */ (before.get(k)), to: headOf(k) })) : [];
+  /** @type {Element[]} */
+  const bumped = [];
   for (const [k, a] of after) {
     const b = before.get(k);
     if (b) {
@@ -124,7 +126,7 @@ export function playMoves(root, layer, before, o = {}) {
     const from = rises.get(k);
     if (from) {
       carry(layer, base, mo, { ...from.from, el: null }, a, true);
-      bump(from.head);
+      bumped.push(from.head);
     } else a.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: mo === "full" ? 200 : 120, easing: "ease-out" });
   }
   for (const { b, to } of sinks) {
@@ -135,6 +137,7 @@ export function playMoves(root, layer, before, o = {}) {
     g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FLIGHT_MS, easing: "ease-in", fill: "forwards" }).finished.then(() => g.remove(), () => g.remove());
     setTimeout(() => bump(to.head), FLIGHT_MS * 0.7);
   }
+  if (bumped.length) bumpAll(bumped);
 }
 
 /**
@@ -301,10 +304,23 @@ export function barHold(host, rows, o) {
 
 /** A folded project's count ticks as a chat drops in or rises out. @param {Element} head */
 function bump(head) {
-  const n = head.querySelector(".proj-count");
-  if (!n) return;
-  n.classList.remove("lb-bump");
-  void (/** @type {HTMLElement} */ (n).offsetWidth);
-  n.classList.add("lb-bump");
-  n.addEventListener("animationend", () => n.classList.remove("lb-bump"), { once: true });
+  bumpAll([head]);
+}
+
+/** Batch count bumps so class removals, one layout flush, and class additions never interleave. @param {Element[]} heads */
+function bumpAll(heads) {
+  /** @type {HTMLElement[]} */
+  const counts = [];
+  for (const head of heads) {
+    const n = /** @type {HTMLElement | null} */ (head.querySelector(".proj-count"));
+    if (!n) continue;
+    n.classList.remove("lb-bump");
+    counts.push(n);
+  }
+  if (!counts.length) return;
+  void counts[0].offsetWidth;
+  for (const n of counts) {
+    n.classList.add("lb-bump");
+    n.addEventListener("animationend", () => n.classList.remove("lb-bump"), { once: true });
+  }
 }

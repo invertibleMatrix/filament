@@ -16,7 +16,8 @@
 // As it opens, each signed-in account whose plan reports windows and was read more than STALE_MS ago is checked once,
 // quietly (the owner's of 12-01); Check all asks every account. Built with an injected `h`, `api`, menu and dialogs, so
 // it runs on the fake DOM.
-import { h } from "../../lib/dom.js";
+import { h, morphChildren } from "../../lib/dom.js";
+import { whenPageShown } from "../lib/page-shown.js";
 import {
   accountState, checkWords, coveredWords, extraWords, fullestOf, glanceOf, hasRoom, maskEmail, notYetWords, othersOf,
   percentWords, planTag, reachedWords, readsAs, signedInUnnamed, toneOf, untilWords, whenWords, whoOf, windowName,
@@ -505,8 +506,9 @@ export function renderAccounts(body, cb, io = {}) {
     painted = key;
     const signedIn = on.some((r) => accountState(r) === "in");
     headActs.hidden = !signedIn;
+    const put = (/** @type {any[]} */ kids) => (io.h ? root.replaceChildren(...kids) : morphChildren(root, kids));
     if (!signedIn) {
-      root.replaceChildren(emptyState());
+      put([emptyState()]);
       return;
     }
     const carded = on.filter((r) => accountState(r) === "in" && r.account && (r.account.windows.some((w) => w.state !== "reset") || r.account.spent));
@@ -515,24 +517,31 @@ export function renderAccounts(body, cb, io = {}) {
     checkedAt.replaceChildren(carded.some((r) => busy.has(r.upstream)) ? "Checking…" : ages.length ? `Checked ${ago(Math.min(...ages), t)}` : "");
     checkAll.toggleAttribute?.("disabled", on.every((r) => busy.has(r.upstream)));
     addBtn.hidden = !basesOf(rows).length;
-    root.replaceChildren(
-      m("div", { class: "acl-main" },
+    put([
+      m("div", { class: "acl-main", "data-key": "main" },
         ...carded.map((r) => card(rows, r, spend.get(r.upstream) || [], t)),
         quiet.length ? m("h3", { class: "acl-h3" }, "Plans that don't report limits") : null,
         quiet.length ? m("div", { class: "acl-quiets" }, ...quiet.map((r) => quietRow(rows, r))) : null,
         offNames.length
           ? m("p", { class: "acl-off" }, `Off: ${offNames.join(", ")}. Their programs and switches stay in `, m("a", { href: routeFor("settings", { section: "agents" }) }, "Settings › Coding agents"), ".")
           : null),
-      m("aside", { class: "acl-side" }, spendingBox(on, spend), resetsBox(on, t), readingBox()));
+      m("aside", { class: "acl-side", "data-key": "side" }, spendingBox(on, spend), resetsBox(on, t), readingBox()),
+    ]);
   }
 
   body.replaceChildren(root);
   paint();
   // Each new read of the accounts or the agents is drawn while the page shows, and Now is looked at every TICK_MS; a
-  // page left lets go of all three.
+  // page left lets go of all three. While hidden, skips redundant ticks and repaints once on visibility restore.
   /** @type {(() => void)[]} */
   const offs = [];
-  const drawn = () => (root.isConnected === false ? offs.splice(0).forEach((off) => off()) : paint());
+  const paintKey = Symbol("accounts-paint");
+  const drawn = () => {
+    if (root.isConnected === false) return void offs.splice(0).forEach((off) => off());
+    whenPageShown(paintKey, () => {
+      if (root.isConnected !== false) paint();
+    });
+  };
   offs.push(keeper.listen(drawn), cb.agents.listen(drawn), every(drawn, TICK_MS));
   return { paint };
 }

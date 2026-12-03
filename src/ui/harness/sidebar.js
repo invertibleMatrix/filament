@@ -490,10 +490,10 @@ export function createSidebar(host, cb, rail = null) {
       paintYourRow();
     },
     onRows: () => cb.onNow?.(),
-    current: () => [...state.chats.values()].find((c) => c.id === state.currentId)?.chainId || null,
+    current: () => (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null),
     // No chat's row marked while a Space is on screen: its row in the bar is the mark (`atSpace`); another machine's
     // chat shown in place is marked by its row (`showingThere`).
-    marked: () => (spaceAt ? null : guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : [...state.chats.values()].find((c) => c.id === state.currentId)?.chainId || null),
+    marked: () => (spaceAt ? null : guestAt ? `m:${guestAt.machine}/chat:${guestAt.chain}` : (state.currentId ? state.chats.get(state.currentId)?.chainId || null : null)),
     // A team on the side at work is a line under the chat it works for (the Designer's answer of 10-27).
     beside: (chain) => besideOf(chain),
     // This Now decides where the bar's chats stand: here or under their project, never both.
@@ -707,13 +707,35 @@ export function createSidebar(host, cb, rail = null) {
   /** The list's chat a thread stands under, as Projects nests it. @param {any} s */
   const standsUnder = (s) => threadParent(s, (id) => listedWhole.has(id));
   /** The threads that stand under a chat, as the list last read whole links them: Now's groups. @param {string} chain */
+  /** Lazy O(1) index of `state.sessions` by id, rebuilt only when `state.sessions` array identity changes. @type {{ of: any[] | null, by: Map<string, any> }} */
+  let sessionsIndexed = { of: null, by: new Map() };
+  const sessionsIndex = () => {
+    const listNow = state.sessions || [];
+    if (sessionsIndexed.of !== listNow) {
+      /** @type {Map<string, any>} */
+      const by = new Map();
+      for (const s of listNow) if (s?.id != null) by.set(String(s.id), s);
+      sessionsIndexed = { of: listNow, by };
+    }
+    return sessionsIndexed.by;
+  };
+  /** Find an open chat on this page by its session `chainId`. @param {string} chain */
+  const chatByChain = (chain) => {
+    for (const c of state.chats.values()) if (c.chainId === chain) return c;
+    return null;
+  };
+
   const threadsStarted = (chain) => {
     if (threadsIndexed.of !== listedWhole) {
       /** @type {Map<string, string[]>} */
       const by = new Map();
       for (const s of listedWhole.values()) {
         const up = standsUnder(s);
-        if (up) by.set(up, [...(by.get(up) || []), String(s.id)]);
+        if (up) {
+          let kids = by.get(up);
+          if (!kids) by.set(up, (kids = []));
+          kids.push(String(s.id));
+        }
       }
       threadsIndexed = { of: listedWhole, by };
     }
@@ -723,8 +745,9 @@ export function createSidebar(host, cb, rail = null) {
   /** A chat as Now names it: its title, its project, its newest activity, and the threads it is of and started. @param {string} chain */
   function chatFacts(chain) {
     // While a search or the Archived view lists others, a chat at work stands in Now as the whole list last named it.
-    const s = (state.sessions || []).find((x) => x.id === chain) || listedWhole.get(chain) || null;
-    const c = [...state.chats.values()].find((x) => x.chainId === chain) || null;
+    const idx = sessionsIndex();
+    const s = idx.get(chain) || listedWhole.get(chain) || null;
+    const c = chatByChain(chain);
     // A team beside a chat is no row of the bar (team_v2_plan §5.3): Now names it by its team and the chat it works for,
     // as it names an agent's thread ("Reviewer · for opus55", the Designer's answer of 10-27).
     const beside = !s ? besideOf(chain) : null;
@@ -752,7 +775,7 @@ export function createSidebar(host, cb, rail = null) {
     // thread drawn under another chat than its own saying whose it is, as its row under Projects says it.
     const up = s ? standsUnder(s) : null;
     return { title: `${s?.fork || s?.kind === "fork" ? "⑂ " : ""}${title}`, project, where, apart, ...(from ? { from } : {}), when: rowMoment(s), unread: !!s?.unread || state.unreadChains.has(chain), ranOn,
-      ...(up ? { threadOf: up, startedBy: String(s?.threadOf || ""), ofWords: threadOfWords(s, state.sessions || []) } : {}), threads: threadsStarted(chain), ...(there ? { there } : {}) };
+      ...(up ? { threadOf: up, startedBy: String(s?.threadOf || ""), ofWords: threadOfWords(s, idx) } : {}), threads: threadsStarted(chain), ...(there ? { there } : {}) };
   }
 
   /** A row of Now opened: its chat, and a thread's thread in Sub Agents. @param {import("./lib/now.js").NowRow} r */
@@ -762,20 +785,23 @@ export function createSidebar(host, cb, rail = null) {
       cb.onSpace?.(r.space.project, r.space.name);
       return;
     }
-    const s = (state.sessions || []).find((x) => x.id === r.chain) || { id: r.chain, title: r.title, cwd: "" };
+    const s = sessionsIndex().get(r.chain) || { id: r.chain, title: r.title, cwd: "" };
     markSeen(r.chain);
     if (r.thread) { cb.onOpenThread?.(s, r.thread); return; }
-    const chat = [...state.chats.values()].find((c) => c.chainId === r.chain) || null;
+    const chat = chatByChain(r.chain);
     if (chat) cb.onSelectChat(chat.id); else cb.onOpen(s);
   }
 
+  /** Chats cleared from unread via `markSeen` since the last draw/patch, so `drawOpen()` knows to check them (e.g. thread fold). @type {Set<string>} */
+  const seenDirty = new Set();
   /** A chat seen: its unread dot goes, here and on the session. @param {string} chain */
   function markSeen(chain) {
-    state.unreadChains.delete(chain);
-    const s = (state.sessions || []).find((x) => x.id === chain);
+    if (state.unreadChains.delete(chain)) seenDirty.add(chain);
+    const s = sessionsIndex().get(chain);
     // The dot lives on the session's unread flag; clearing only the local mark let the next poll resurrect it.
     if (s?.unread) {
       s.unread = false;
+      seenDirty.add(chain);
       // A chat's mark takes nothing over (lib/api.js `taking`): seeing a chat is no act of writing it.
       api(`/sessions/${encodeURIComponent(chain)}/settings`, { method: "PATCH", body: { patch: { display: { unread: false } } }, take: false }).catch(() => {});
     }
@@ -1799,7 +1825,12 @@ export function createSidebar(host, cb, rail = null) {
     const was = JSON.stringify([...state.flows].sort());
     /** @type {Map<string, import("./lib/now.js").FlowAtWork[]>} */
     const next = new Map();
-    for (const x of list) if (x?.chainId && x.id) next.set(String(x.chainId), [...(next.get(String(x.chainId)) || []), x]);
+    for (const x of list) if (x?.chainId && x.id) {
+      const k = String(x.chainId);
+      let arr = next.get(k);
+      if (!arr) next.set(k, (arr = []));
+      arr.push(x);
+    }
     state.flows = next;
     if (JSON.stringify([...state.flows].sort()) === was) return;
     now.refresh();
@@ -2073,7 +2104,7 @@ export function createSidebar(host, cb, rail = null) {
       account,
       where,
       apart,
-      from: fromAgentsWords(s) || threadOfWords(s, state.sessions || []),
+      from: fromAgentsWords(s) || threadOfWords(s, sessionsIndex()),
       state: said,
       last: typeof s.state === "string" ? s.state : null,
     }, Date.now());
@@ -2091,7 +2122,7 @@ export function createSidebar(host, cb, rail = null) {
    * @param {any} s @param {{ timeline?: boolean }} o
    */
   function rowFacts(s, o) {
-    const chat = s.local || [...state.chats.values()].find((c) => c.chainId === s.id) || null;
+    const chat = s.local || chatByChain(s.id);
     // Not while a Space is on screen, nor another machine's chat shown in place: their row is the mark (`atSpace`, `showingThere`).
     const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;
     // The spinner serves any holder (Facade D11): a run of this page's own, or another tab's turn, a coding agent's
@@ -2154,7 +2185,7 @@ export function createSidebar(host, cb, rail = null) {
       pin: !cb.viewOnly?.(),
       label,
       step,
-      threadOf: step && !at?.deep ? "" : threadOfWords(s, state.sessions || []),
+      threadOf: step && !at?.deep ? "" : threadOfWords(s, sessionsIndex()),
       threads: foldOf(s),
       // Named by the side model a moment ago: the name writes itself in. A draw meanwhile keeps the row, its writing going
       // on; no delay is set on it, which would set the writing ahead.
@@ -2331,7 +2362,7 @@ export function createSidebar(host, cb, rail = null) {
    */
   function sideRow(x) {
     const s = x.s;
-    const chat = [...state.chats.values()].find((c) => c.chainId === s.id) || null;
+    const chat = chatByChain(s.id);
     const current = !spaceAt && !guestAt && !!chat && chat.id === state.currentId;
     // Its lead's maker's mark, as a chat's row wears its own: at work, its ring; else its lead asks you, its last turn
     // failed, or it finished.
@@ -2627,7 +2658,9 @@ export function createSidebar(host, cb, rail = null) {
 
   /** One of a project's parts that show who is at work in it (`atWorkParts`). @param {string} id @param {() => void} paint */
   function partOf(id, paint) {
-    atWorkParts.set(id, [...(atWorkParts.get(id) || []), paint]);
+    let arr = atWorkParts.get(id);
+    if (!arr) atWorkParts.set(id, (arr = []));
+    arr.push(paint);
   }
 
   /**
@@ -2706,7 +2739,7 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   /** A chat's own chat on this page, or the local row's. @param {any} s */
-  const chatFor = (s) => s.local || [...state.chats.values()].find((c) => c.chainId === s.id) || null;
+  const chatFor = (s) => s.local || chatByChain(s.id);
 
   /**
    * A folded project's marks for its chats at home that wait for you or work — Now folded, or a move waiting for the
@@ -2729,6 +2762,58 @@ export function createSidebar(host, cb, rail = null) {
 
   /** What the last draw laid out by: a draw that changes it — the grouping, Now's place, the archive — draws still. */
   let laidOut = "";
+  /** The open chat's row id at the last draw/patch, and the set of live-sending chains then, for incremental `drawOpen`. @type {string | null} */
+  let lastOpenRowId = null;
+  /** @type {Set<string>} */
+  let lastSending = new Set();
+  /** Current open chat's row id (its `chainId`, or `local:<id>` if it has turns but no session yet, else null). */
+  const openRowIdNow = () => {
+    const c = state.currentId ? state.chats.get(state.currentId) || null : null;
+    if (!c) return null;
+    if (c.chainId) return String(c.chainId);
+    return c.turns?.some((/** @type {any} */ t) => !t.past) ? `local:${c.id}` : null;
+  };
+  const snapshotOpen = () => {
+    lastOpenRowId = spaceAt || guestAt ? null : openRowIdNow();
+    lastSending = new Set(sendingChains());
+    seenDirty.clear();
+  };
+
+  /**
+   * Incremental update when the open chat, its live turn, or a click's seen mark changes: patches only the affected
+   * rows (previous open chat, new open chat, newly live/settled chains, newly seen chains) instead of rebuilding and
+   * FLIP-measuring the entire sidebar. Falls back to `draw()` when structure/local rows/spaces/Now membership changed.
+   */
+  function drawOpen() {
+    if (draws === 0 || loadFailed || drawHeld || !listRead || spaceAt || guestAt) {
+      draw();
+      return;
+    }
+    const nextOpen = openRowIdNow();
+    const nowSending = new Set(sendingChains());
+    /** @type {Set<string>} */
+    const changed = new Set(seenDirty);
+    seenDirty.clear();
+    if (lastOpenRowId && lastOpenRowId !== nextOpen) changed.add(lastOpenRowId);
+    if (nextOpen) changed.add(nextOpen);
+    for (const ch of lastSending) if (!nowSending.has(ch)) changed.add(ch);
+    for (const ch of nowSending) if (!lastSending.has(ch)) changed.add(ch);
+    // If any local-only chat has turns (a brand-new chat that isn't in `rowsDrawn` or whose row disappeared), do a full draw.
+    const curChat = state.currentId ? state.chats.get(state.currentId) || null : null;
+    if (curChat && !curChat.chainId && curChat.turns?.some((/** @type {any} */ t) => !t.past) && !rowsDrawn.has(`local:${curChat.id}`)) {
+      draw();
+      return;
+    }
+    for (const ch of changed) {
+      if (!rowsDrawn.has(ch) && !now.stands(ch)) {
+        draw();
+        return;
+      }
+    }
+    lastOpenRowId = nextOpen;
+    lastSending = nowSending;
+    patchChats(changed);
+  }
 
   /** The bar drawn anew, Now and the list together: each move between them is drawn as a flight (bar-flight.js). */
   function draw() {
@@ -2739,6 +2824,7 @@ export function createSidebar(host, cb, rail = null) {
     drawHeld = false;
     draws++;
     factsSaid.clear();
+    snapshotOpen();
     const layout = `${organizeBy}|${nowOnTop}|${showArchived}`;
     // Out of sight nothing flies: a flight's lifted copies go as it ends, and a hidden page's animations wait for frames
     // that do not come — each draw in a window kept hidden left its copies standing (bar-flight.js).
@@ -3243,7 +3329,7 @@ export function createSidebar(host, cb, rail = null) {
   }
 
   return {
-    load, draw, drawOpen: draw, loadRuns, loadHolders, cycleTask: cycleChat, placesMoved, openNext, atLibrary, atSpace, atYourSpace, paintAges,
+    load, draw, drawOpen, loadRuns, loadHolders, cycleTask: cycleChat, placesMoved, openNext, atLibrary, atSpace, atYourSpace, paintAges,
     chatsMoved,
     /**
      * Settings › Experimental's Teams switch moved: the agents' row named as it has it, and its count read again where

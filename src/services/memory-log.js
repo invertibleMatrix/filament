@@ -93,11 +93,14 @@ export function registryCensus(entries, cache) {
 }
 
 /**
- * The census now: Node's figures and V8's heap (used, committed, its limit) in MB; what the run store and the
- * registry hold in millions of characters. A part that cannot be read says so and the rest stands.
- * @param {{ runs?: { memory?: () => any } | null, subagents?: { census?: () => any } | null }} o
+ * The census now: Node's figures and V8's heap (used, committed, its limit) in MB; what the run store, the
+ * sub-agent registry, and optional server caches/stores hold. A part that cannot be read says so and the rest stands.
+ * @param {{ runs?: { memory?: () => any } | null, subagents?: { census?: () => any } | null,
+ *   usage?: { memory?: () => any } | null, sessions?: { keptTextLists?: () => number } | null,
+ *   results?: { memory?: () => any } | null, archive?: { memory?: () => any } | null,
+ *   staticFiles?: (() => { files: number, aliases: number, bytes: number }) | null }} [o]
  */
-export function censusOf({ runs = null, subagents = null } = {}) {
+export function censusOf({ runs = null, subagents = null, usage = null, sessions = null, results = null, archive = null, staticFiles = null } = {}) {
   const u = process.memoryUsage();
   const h = v8.getHeapStatistics();
   /** @type {Record<string, unknown>} */
@@ -113,6 +116,45 @@ export function censusOf({ runs = null, subagents = null } = {}) {
     if (s) out.subagents = { kept: s.kept, keptCharsM: millions(s.keptChars), running: s.running, runningCharsM: millions(s.runningChars) };
   } catch (e) {
     out.subagents = `unread: ${/** @type {any} */ (e)?.message || e}`;
+  }
+  if (usage?.memory) {
+    try {
+      const m = usage.memory();
+      if (m) out.usage = { records: m.records, offloaded: m.offloaded };
+    } catch (e) {
+      out.usage = `unread: ${/** @type {any} */ (e)?.message || e}`;
+    }
+  }
+  if (sessions?.keptTextLists) {
+    try {
+      out.sessions = { keptTexts: sessions.keptTextLists() };
+    } catch (e) {
+      out.sessions = `unread: ${/** @type {any} */ (e)?.message || e}`;
+    }
+  }
+  if (results?.memory) {
+    try {
+      const m = results.memory();
+      if (m) out.results = { folders: m.folders, diskMB: mb(m.bytes), lastReadMB: mb(m.lastReadBytes) };
+    } catch (e) {
+      out.results = `unread: ${/** @type {any} */ (e)?.message || e}`;
+    }
+  }
+  if (archive?.memory) {
+    try {
+      const m = archive.memory();
+      if (m) out.archive = m;
+    } catch (e) {
+      out.archive = `unread: ${/** @type {any} */ (e)?.message || e}`;
+    }
+  }
+  if (staticFiles) {
+    try {
+      const m = staticFiles();
+      if (m) out.static = { files: m.files, aliases: m.aliases, mb: mb(m.bytes) };
+    } catch (e) {
+      out.static = `unread: ${/** @type {any} */ (e)?.message || e}`;
+    }
   }
   return out;
 }

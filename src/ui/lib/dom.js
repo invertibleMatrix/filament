@@ -60,14 +60,18 @@ export function keepTime(root) {
   const now = globalThis.performance?.now?.();
   if (typeof now !== "number" || root?.nodeType !== 1) return;
   const wall = Date.now();
+  // Read all animations and timings before mutating any `startTime` so each write doesn't force style recalc on the next read.
+  /** @type {[any, number][]} */
+  const updates = [];
   for (const el of [...(root.hasAttribute("data-clock") ? [root] : []), ...Array.from(/** @type {any[]} */ (root.querySelectorAll("[data-clock]")))]) {
     const [since, ...names] = String(el.getAttribute("data-clock")).split(" ");
     for (const a of el.getAnimations?.({ subtree: true }) || []) {
       if (!names.includes(a.animationName)) continue;
       const start = now - (wall - Number(since)) - (Number(a.effect?.getTiming?.().delay) || 0);
-      if (a.startTime === null || Math.abs(Number(a.startTime) - start) > CLOCK_SLACK) a.startTime = start;
+      if (a.startTime === null || Math.abs(Number(a.startTime) - start) > CLOCK_SLACK) updates.push([a, start]);
     }
   }
+  for (const [a, start] of updates) a.startTime = start;
 }
 
 /** Whether the draw under way met an element on a clock (`clocked`): drawn into, come in, or moved. */

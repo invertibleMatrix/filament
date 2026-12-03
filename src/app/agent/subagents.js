@@ -10642,7 +10642,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       recall(chainId);
       const leads = leadsNow(chainId);
       const unread = reportsUnread(chainId);
-      return [...subs.values()].filter((s) => s.chainId === chainId).map((s) => publicOf(s, { leads, head, unread })).reverse();
+      /** @type {ReturnType<typeof publicOf>[]} */
+      const rows = [];
+      for (const s of subs.values()) if (s.chainId === chainId) rows.push(publicOf(s, { leads, head, unread }));
+      return rows.reverse();
     },
     /**
      * A session's sub-agents still open for its main agent, the oldest first, as a summary's "still open" says them

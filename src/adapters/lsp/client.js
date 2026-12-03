@@ -10,6 +10,7 @@
 // `settings` or empty, a capability it registers taken, an edit it asks for refused.
 import { spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { safeEnv } from "../tools/hands.js";
@@ -55,6 +56,8 @@ const CLIENT_INFO = { name: "Filament", version: "0.1" };
  * @property {(path: string) => { uri: string, mark: number }} sync  the file opened with the server, or sent again where
  *   it changed on disk, and every other file open with it sent again, or closed, where it changed or went since; `mark`:
  *   where its problems stood when its text was last sent, for `diagnostics` to wait past
+ * @property {(path: string) => Promise<{ uri: string, mark: number }>} [syncAsync]  async variant of `sync`, stating and
+ *   reading open files off the event loop
  * @property {(path: string, o?: { after?: number, waitMs?: number, settleMs?: number, signal?: AbortSignal | null }) => Promise<LspDiagnostic[] | null>} diagnostics
  *   the file's problems once the server spoke of it past `after` (a `sync`'s mark) — of the text last sent, where it
  *   names the text's version — and then fell quiet for `settleMs`, at once where it has been quiet that long; null where
@@ -88,15 +91,38 @@ export const frameMessage = (msg) => {
  * @returns {(chunk: Buffer) => void}
  */
 export function frameReader(onMessage, onBroken = () => {}) {
-  /** @type {Buffer} */
-  let buf = Buffer.alloc(0);
+  /** Pending raw chunks for the message currently being assembled (avoids O(N^2) Buffer.concat per chunk). @type {Buffer[]} */
+  let chunks = [];
+  let buffered = 0;
+  /** Total bytes needed for the current header + body once Content-Length is parsed; -1 while awaiting header end. */
+  let needed = -1;
   let broken = false;
+  const flatten = () => {
+    const merged = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, buffered);
+    chunks = [];
+    buffered = 0;
+    return merged;
+  };
+  /** Keep leftover tail detached from large slabs so completed multi-MB responses are GC-able. @param {Buffer} rem */
+  const keepRemainder = (rem) => {
+    if (!rem.length) return;
+    const copy = rem.buffer.byteLength > rem.length * 4 && rem.buffer.byteLength > 65536 ? Buffer.from(rem) : rem;
+    chunks = [copy];
+    buffered = copy.length;
+  };
   return (chunk) => {
-    if (broken) return;
-    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+    if (broken || !chunk.length) return;
+    chunks.push(chunk);
+    buffered += chunk.length;
+    if (needed >= 0 && buffered < needed) return;
+    let buf = flatten();
+    needed = -1;
     for (;;) {
       const head = buf.indexOf("\r\n\r\n");
-      if (head < 0) return;
+      if (head < 0) {
+        keepRemainder(buf);
+        return;
+      }
       const m = /content-length:\s*(\d+)/i.exec(buf.subarray(0, head).toString("ascii"));
       const start = head + 4;
       if (!m) {
@@ -106,12 +132,19 @@ export function frameReader(onMessage, onBroken = () => {}) {
       const length = Number(m[1]);
       if (length > MAX_MESSAGE_BYTES) {
         broken = true;
+        chunks = [];
+        buffered = 0;
         onBroken(`a message of ${length} bytes`);
         return;
       }
-      if (buf.length < start + length) return;
-      const body = buf.subarray(start, start + length).toString("utf8");
-      buf = buf.subarray(start + length);
+      const total = start + length;
+      if (buf.length < total) {
+        needed = total;
+        keepRemainder(buf);
+        return;
+      }
+      const body = buf.subarray(start, total).toString("utf8");
+      buf = buf.subarray(total);
       let msg;
       try {
         msg = JSON.parse(body);
@@ -119,6 +152,7 @@ export function frameReader(onMessage, onBroken = () => {}) {
         continue;
       }
       onMessage(msg);
+      if (broken) return;
     }
   };
 }
@@ -460,6 +494,57 @@ export async function startLsp(spec, { root, log = () => {}, timeoutMs = spec.st
     return { uri: was.uri, mark: was.sentAt };
   };
 
+  /** @type {NonNullable<LspServer["syncAsync"]>} */
+  const syncAsync = async (path) => {
+    const full = resolve(where, path);
+    const key = fileKey(full);
+    const others = [...open].filter(([k]) => k !== key);
+    const checked = await Promise.all(
+      others.map(async ([k, o]) => {
+        /** @type {import("node:fs").Stats | undefined} */
+        let st;
+        /** @type {string | undefined} */
+        let text;
+        try {
+          st = await stat(o.path);
+          if (st.size <= LSP_FILE_BYTES && (st.size !== o.size || st.mtimeMs !== o.mtimeMs)) text = await readFile(o.path, "utf8");
+        } catch {
+          st = undefined;
+        }
+        return { k, o, st, text };
+      }),
+    );
+    for (const { k, o, st, text } of checked) {
+      if (open.get(k) !== o) continue;
+      if (!st || st.size > LSP_FILE_BYTES) forget(k);
+      else if (text !== undefined) {
+        o.size = st.size;
+        o.mtimeMs = st.mtimeMs;
+        if (text !== o.text) change(k, o, text);
+      }
+    }
+    const st = await stat(full);
+    if (st.size > LSP_FILE_BYTES) {
+      forget(key);
+      throw new LspError(`${path} is ${Math.round(st.size / 1024)} KB, past the ${LSP_FILE_BYTES / 1024 / 1024} MB a language server is given`);
+    }
+    const text = await readFile(full, "utf8");
+    const was = open.get(key);
+    if (!was) {
+      const uri = uriOf(full);
+      notify("textDocument/didOpen", { textDocument: { uri, languageId: languageOf(spec.languages, full) || "plaintext", version: 1, text } });
+      open.set(key, { path: full, uri, text, version: 1, sentAt: seqOf(key), size: st.size, mtimeMs: st.mtimeMs });
+      while (open.size > LSP_OPEN_FILES) forget(/** @type {string} */ (open.keys().next().value));
+      return { uri, mark: seqOf(key) };
+    }
+    open.delete(key);
+    open.set(key, was);
+    was.size = st.size;
+    was.mtimeMs = st.mtimeMs;
+    if (was.text !== text) change(key, was, text);
+    return { uri: was.uri, mark: was.sentAt };
+  };
+
   /** @type {LspServer["diagnostics"]} */
   const diagnostics = (path, { after = 0, waitMs = 3000, settleMs = 300, signal = null } = {}) => {
     const key = fileKey(resolve(where, path));
@@ -540,6 +625,7 @@ export async function startLsp(spec, { root, log = () => {}, timeoutMs = spec.st
       alive: () => !exited,
       request,
       sync,
+      syncAsync,
       diagnostics,
       onExit: (fn) => {
         if (exited) fn(exitNote);

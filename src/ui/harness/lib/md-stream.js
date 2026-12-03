@@ -102,6 +102,13 @@ function inlinePlain(s) {
 
 const KW = /^(?:if|else|for|while|return|function|const|let|var|class|async|await|import|export|from|new|try|catch|throw|switch|case|break|continue|default|typeof|instanceof|in|of|void|this|super|extends|static|yield|delete|true|false|null|undefined|def|elif|pass|None|True|False|fn|mut|pub|use|mod|impl|struct|enum|match|package|func|type|interface|map|chan|go|defer|select|range)$/;
 
+const TOK_COMMENT = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/y;
+const TOK_STR = /&quot;(?:(?!&quot;).)*&quot;|'(?:\\.|[^'\\])*'|`(?:\\.|[^`])*`/y;
+const TOK_TAG = /&lt;\/?[A-Za-z][\w:-]*[^&]*&gt;/y;
+const TOK_NUM = /\d+(?:\.\d+)?/y;
+const TOK_WORD = /[A-Za-z_$][\w$]*/y;
+const IDENT_PREV = /[A-Za-z_$]/;
+
 /**
  * Paint already-escaped fence text with six classes (comment/string/number/keyword/function/tag).
  * Operates on escaped HTML so a token can never become a tag.
@@ -112,53 +119,61 @@ export function paintCode(escaped) {
   let out = "";
   let i = 0;
   const n = src.length;
+  /** @param {string} cls @param {string} s */
   const push = (cls, s) => {
     out += cls ? `<span class="tok-${cls}">${s}</span>` : s;
   };
   while (i < n) {
-    const rest = src.slice(i);
-    const line = rest.match(/^(\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$))/);
-    if (line && src[i] === "/") {
-      push("comment", line[1]);
-      i += line[1].length;
-      continue;
-    }
-    const str = rest.match(/^(&quot;(?:(?!&quot;).)*&quot;|'(?:\\.|[^'\\])*'|`(?:\\.|[^`])*`)/);
-    if (str) {
-      push("string", str[1]);
-      i += str[1].length;
-      continue;
-    }
-    if (src[i] === "&" && rest.startsWith("&lt;/")) {
-      const tag = rest.match(/^&lt;\/?[A-Za-z][\w:-]*[^&]*&gt;/);
-      if (tag) {
-        push("tag", tag[0]);
-        i += tag[0].length;
+    const ch = src.charCodeAt(i);
+    if (ch === 47 /* / */) {
+      TOK_COMMENT.lastIndex = i;
+      const line = TOK_COMMENT.exec(src);
+      if (line) {
+        push("comment", line[0]);
+        i += line[0].length;
         continue;
       }
     }
-    if (src[i] === "&" && rest.startsWith("&lt;")) {
-      const tag = rest.match(/^&lt;\/?[A-Za-z][\w:-]*[^&]*&gt;/);
-      if (tag) {
-        push("tag", tag[0]);
-        i += tag[0].length;
+    if (ch === 38 /* & */ || ch === 39 /* ' */ || ch === 96 /* ` */) {
+      TOK_STR.lastIndex = i;
+      const str = TOK_STR.exec(src);
+      if (str) {
+        push("string", str[0]);
+        i += str[0].length;
+        continue;
+      }
+      if (ch === 38 && src.startsWith("&lt;", i)) {
+        TOK_TAG.lastIndex = i;
+        const tag = TOK_TAG.exec(src);
+        if (tag) {
+          push("tag", tag[0]);
+          i += tag[0].length;
+          continue;
+        }
+      }
+    }
+    if (ch >= 48 && ch <= 57 /* 0-9 */ && (i === 0 || !IDENT_PREV.test(src[i - 1]))) {
+      TOK_NUM.lastIndex = i;
+      const num = TOK_NUM.exec(src);
+      if (num) {
+        push("number", num[0]);
+        i += num[0].length;
         continue;
       }
     }
-    const num = rest.match(/^\d+(?:\.\d+)?/);
-    if (num && (i === 0 || !/[A-Za-z_$]/.test(src[i - 1] || ""))) {
-      push("number", num[0]);
-      i += num[0].length;
-      continue;
-    }
-    const word = rest.match(/^[A-Za-z_$][\w$]*/);
-    if (word) {
-      const next = src.slice(i + word[0].length).trimStart();
-      if (KW.test(word[0])) push("keyword", word[0]);
-      else if (next.startsWith("(")) push("function", word[0]);
-      else out += word[0];
-      i += word[0].length;
-      continue;
+    if ((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95 || ch === 36) {
+      TOK_WORD.lastIndex = i;
+      const word = TOK_WORD.exec(src);
+      if (word) {
+        const w = word[0];
+        let j = i + w.length;
+        while (j < n && (src.charCodeAt(j) === 32 || src.charCodeAt(j) === 9 || src.charCodeAt(j) === 10 || src.charCodeAt(j) === 13)) j++;
+        if (KW.test(w)) push("keyword", w);
+        else if (j < n && src.charCodeAt(j) === 40 /* ( */) push("function", w);
+        else out += w;
+        i += w.length;
+        continue;
+      }
     }
     out += src[i];
     i++;
@@ -384,5 +399,15 @@ export function mdChat(src, prev) {
     plain.push(isPlain);
     html.push(hit !== undefined ? hit : isPlain ? renderPlain(b) : renderBlock(b));
   }
-  return { blocks, html, plain, out: html.join("") };
+  /** @type {string | null} */
+  let joined = null;
+  return {
+    blocks,
+    html,
+    plain,
+    // Lazy so streaming callers that consume `html[]` per block never allocate a full joined string every frame.
+    get out() {
+      return (joined ??= html.join(""));
+    },
+  };
 }

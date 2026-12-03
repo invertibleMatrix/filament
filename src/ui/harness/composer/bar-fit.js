@@ -59,12 +59,53 @@ export function foldToFit(bar, io = {}) {
   let folds = 0;
   const fit = () => {
     bar.classList.remove("is-squeezed");
-    const n = foldsNeeded((k) => {
-      set(k);
-      return fits();
-    });
-    set(n);
-    if (n === FOLDS.length && !fits()) bar.classList.add("is-squeezed");
+    const most = FOLDS.length;
+    // Start from the current fold level so steady-state resizes/mutations check 1-2 layouts instead of all 7.
+    let n;
+    if (fits()) {
+      if (folds === 0) n = 0;
+      else {
+        // Check if one fewer fold fits; if not, current `folds` is already minimal (2 checks total).
+        set(folds - 1);
+        if (!fits()) {
+          set(folds);
+          n = folds;
+        } else {
+          // Binary search minimal fitting fold in [0, folds - 1].
+          let lo = 0;
+          let hi = folds - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            set(mid);
+            if (fits()) hi = mid;
+            else lo = mid + 1;
+          }
+          set(lo);
+          n = lo;
+        }
+      }
+    } else if (folds === most) {
+      n = most;
+      bar.classList.add("is-squeezed");
+    } else {
+      // Binary search minimal fitting fold in [folds + 1, most].
+      let lo = folds + 1;
+      let hi = most;
+      let found = false;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        set(mid);
+        if (fits()) {
+          found = true;
+          hi = mid - 1;
+        } else {
+          lo = mid + 1;
+        }
+      }
+      n = found ? lo : most;
+      set(n);
+      if (!found) bar.classList.add("is-squeezed");
+    }
     return (folds = n);
   };
   const frame = "frame" in io ? io.frame : globalThis.requestAnimationFrame?.bind(globalThis);

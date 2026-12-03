@@ -69,10 +69,39 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
   const last = new Map();
   /** The app's own server: its process and the last census it posted. @type {{ pid: number, census: any, at: number } | null} */
   let server = null;
-  /** Each harness page's last census, by its process. @type {Map<number, { census: NonNullable<ReturnType<typeof pageCensusOf>>, at: number }>} */
+  /** Each harness page's last census, by its process and page id (so shared-PID popouts don't overwrite each other). @type {Map<number, Map<number, { census: NonNullable<ReturnType<typeof pageCensusOf>>, at: number }>>} */
   const pages = new Map();
   let readings = 0;
   const iso = () => new Date(now()).toISOString();
+  /** Merge censuses of all pages sharing one renderer PID: newest process-level heaps + summed elements/frames. @param {Map<number, { census: NonNullable<ReturnType<typeof pageCensusOf>>, at: number }>} byPage */
+  const mergedPage = (byPage) => {
+    /** @type {{ census: NonNullable<ReturnType<typeof pageCensusOf>>, at: number } | null} */
+    let newest = null;
+    let elements = 0;
+    let hasElements = false;
+    let frames = 0;
+    let hasFrames = false;
+    for (const entry of byPage.values()) {
+      if (!newest || entry.at >= newest.at) newest = entry;
+      if (entry.census.elements != null) {
+        elements += entry.census.elements;
+        hasElements = true;
+      }
+      if (entry.census.frames != null) {
+        frames += entry.census.frames;
+        hasFrames = true;
+      }
+    }
+    if (!newest) return null;
+    return {
+      census: {
+        ...newest.census,
+        elements: hasElements ? elements : null,
+        frames: hasFrames ? frames : null,
+      },
+      at: newest.at,
+    };
+  };
   /** A census with its age, marked stale past `CENSUS_STALE_MS`: what stopped coming. @param {object} census @param {number} at */
   const aged = (census, at) => {
     const ageS = Math.round((now() - at) / 1000);
@@ -99,14 +128,19 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
     return aged(server.census, server.at);
   };
   return {
+    /** Whether the next `sample()` call will write a log line (every `LINE_EVERY` readings, starting at tick 0). */
+    willWrite() {
+      return readings % LINE_EVERY === 0;
+    },
     sample() {
+      const writing = readings % LINE_EVERY === 0;
       /** @type {ProcessMetric[]} */
       let read;
       /** @type {NamedWindow[]} */
-      let named;
+      let named = [];
       try {
         read = metrics() || [];
-        named = windows() || [];
+        if (writing) named = windows() || [];
       } catch (e) {
         write(JSON.stringify({ at: iso(), error: `the processes could not be read: ${/** @type {any} */ (e)?.message || e}` }));
         return;
@@ -120,7 +154,8 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
       }
       for (const pid of [...last.keys()]) if (!alive.has(pid)) last.delete(pid);
       for (const pid of [...pages.keys()]) if (!alive.has(pid)) pages.delete(pid);
-      if (readings++ % LINE_EVERY !== 0) return;
+      readings += 1;
+      if (!writing) return;
       /** @type {Map<number, { names: string[], window: boolean }>} */
       const byPid = new Map();
       for (const w of named)
@@ -130,7 +165,8 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
         }
       const procs = read.map((p) => {
         const seen = last.get(p.pid);
-        const page = pages.get(p.pid);
+        const byPage = pages.get(p.pid);
+        const page = byPage ? mergedPage(byPage) : null;
         return { ...kindOf(p, byPid), pid: p.pid, mb: seen?.mb ?? 0, peakMB: seen?.peakMB ?? 0, wsMB: mbOfKB(p.memory?.workingSetSize ?? 0), ...(page ? { page: aged(page.census, page.at) } : {}) };
       });
       const total = procs.reduce((a, p) => a + p.mb, 0);
@@ -147,10 +183,14 @@ export function createMemorySampler({ metrics, windows, write, now = Date.now })
       if (!census || typeof census !== "object") return;
       server = { pid: server?.pid ?? 0, census, at: now() };
     },
-    /** What a harness page sent of itself, its process's: one that is no census keeps the last. @param {number} pid @param {unknown} raw */
-    pageHeard(pid, raw) {
+    /** What a harness page sent of itself, its process's (keyed by optional `pageId` so shared-PID popouts merge): one that is no census keeps the last. @param {number} pid @param {unknown} raw @param {number} [pageId] */
+    pageHeard(pid, raw, pageId = 0) {
       const census = pageCensusOf(raw);
-      if (census && Number(pid) > 0) pages.set(Number(pid), { census, at: now() });
+      const p = Number(pid);
+      if (!census || !(p > 0)) return;
+      let byPage = pages.get(p);
+      if (!byPage) pages.set(p, (byPage = new Map()));
+      byPage.set(Number(pageId) || 0, { census, at: now() });
     },
     /** The app's own server ended: its last line now — its exit, what was seen of it, its last census — and it is forgotten. @param {number | null} code */
     serverEnded(code) {

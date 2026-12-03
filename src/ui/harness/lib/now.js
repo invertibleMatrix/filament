@@ -908,12 +908,21 @@ function standsIn(chain, lead, held, chats) {
  */
 export function withThreads(g, o) {
   const all = [...g.needs, ...g.works, ...g.done];
+  /** Per-pass memoization of `o.chats(chain)` so nested thread walks never recompute `chatFacts` repeatedly. @type {Map<string, ChatFacts | null>} */
+  const factCache = new Map();
+  /** @param {string} chain */
+  const chats = (chain) => {
+    if (factCache.has(chain)) return factCache.get(chain) ?? null;
+    const f = o.chats(chain);
+    factCache.set(chain, f);
+    return f;
+  };
   /** @type {Map<string, string>} */
   const leads = new Map();
   /** @param {string} chain */
   const lead = (chain) => {
     let l = leads.get(chain);
-    if (l === undefined) leads.set(chain, (l = leadOf(chain, o.chats)));
+    if (l === undefined) leads.set(chain, (l = leadOf(chain, chats)));
     return l;
   };
   /** Whether a row is its group's: a thread's any, a lead's its chat's own. @param {NowRow} r @param {string} l */
@@ -926,7 +935,7 @@ export function withThreads(g, o) {
     const l = lead(r.chain);
     if (!ofGroup(r, l)) continue;
     let members = groups.get(l);
-    if (!members) groups.set(l, (members = new Set(threadsLed(l, o.chats))));
+    if (!members) groups.set(l, (members = new Set(threadsLed(l, chats))));
     if (r.chain !== l) members.add(r.chain);
   }
   for (const [l, members] of groups) if (!members.size) groups.delete(l);
@@ -937,7 +946,9 @@ export function withThreads(g, o) {
   const taken = new Set();
   for (const r of all) {
     if (!r.chain || r.space || !groups.has(lead(r.chain)) || !ofGroup(r, lead(r.chain))) continue;
-    rowsOf.set(r.chain, [...(rowsOf.get(r.chain) || []), r]);
+    let bucket = rowsOf.get(r.chain);
+    if (!bucket) rowsOf.set(r.chain, (bucket = []));
+    bucket.push(r);
     taken.add(r);
   }
   /** @type {{ needs: NowRow[], works: NowRow[], done: NowRow[] }} */
@@ -961,7 +972,7 @@ export function withThreads(g, o) {
     /** @type {ThreadNode[]} */
     const top = [];
     for (const [chain, t] of nodes) {
-      const up = standsIn(chain, l, nodes, o.chats);
+      const up = standsIn(chain, l, nodes, chats);
       (up === l ? top : /** @type {ThreadNode} */ (nodes.get(up)).kids).push(t);
     }
     /** @param {ThreadNode} a @param {ThreadNode} b */
@@ -991,9 +1002,9 @@ export function withThreads(g, o) {
           continue;
         }
         const chain = t.row.chain;
-        const f = o.chats(chain);
+        const f = chats(chain);
         const by = f?.startedBy || f?.threadOf || "";
-        const ofWords = by !== col ? f?.ofWords || threadOfWords({ threadOf: by }, [{ id: by, title: o.chats(by)?.title || null }]) : "";
+        const ofWords = by !== col ? f?.ofWords || threadOfWords({ threadOf: by }, [{ id: by, title: chats(by)?.title || null }]) : "";
         into.push({ ...t.row, stepIn: Math.min(depth, THREAD_STEPS), ...(ofWords ? { ofWords } : {}), ...(into === behind ? { behind: true } : {}) });
         lay(t.kids, depth + 1, depth < THREAD_STEPS ? chain : col, into);
       }

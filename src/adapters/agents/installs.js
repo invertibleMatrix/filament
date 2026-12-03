@@ -14,7 +14,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { open, rename, rm } from "node:fs/promises";
+import { open, readdir, readlink, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { commandLine } from "../../core/catalogues.js";
 import { getHttps } from "../../core/https-only.js";
@@ -192,6 +192,35 @@ export function linkOut(root) {
         named.set(key, file);
       }
     }
+  for (const file of named.values()) if (BigInt(file.here) < file.all) return file.name;
+  return null;
+}
+
+/**
+ * Async variant of `linkOut(root)` used during archive unpacking so large extracted trees do not block the event loop.
+ * @param {string} root @returns {Promise<string | null>}
+ */
+export async function linkOutAsync(root) {
+  const folders = [root];
+  /** @type {Map<string, { name: string, here: number, all: bigint }>} */
+  const named = new Map();
+  for (let d = folders.pop(); d; d = folders.pop()) {
+    const entries = await readdir(d, { withFileTypes: true });
+    for (const e of entries) {
+      const f = join(d, e.name);
+      if (e.isSymbolicLink()) {
+        if (!within(root, resolve(dirname(f), await readlink(f)))) return relative(root, f);
+      } else if (e.isDirectory()) folders.push(f);
+      else if (e.isFile()) {
+        const s = await stat(f, { bigint: true });
+        if (s.nlink < 2n) continue;
+        const key = `${s.dev}:${s.ino}`;
+        const file = named.get(key) || { name: relative(root, f), here: 0, all: s.nlink };
+        file.here += 1;
+        named.set(key, file);
+      }
+    }
+  }
   for (const file of named.values()) if (BigInt(file.here) < file.all) return file.name;
   return null;
 }
@@ -382,7 +411,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
         say(`Unpacking ${basename(file)}…\r\n`);
         mkdirSync(root, { recursive: true });
         await runTool(tool.file, tool.unpack(file, root), signal, "unpack", { most: outputBytes });
-        const link = linkOut(root);
+        const link = await linkOutAsync(root);
         if (link) {
           await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
           throw new Error(`the download holds ${link}, a link that leads outside its folder: nothing was installed`);
@@ -545,6 +574,13 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     return { id, version: r.version, way: r.way, package: r.package, command: r.command, args: [...r.args], env: { ...r.env }, at: Number(r.at) || 0, ...(program ? { program } : {}) };
   }
 
+  /** Check a downloaded program against an already-read receipt. @param {Receipt | null} r */
+  function changedFrom(r) {
+    if (!r?.program) return null;
+    const now = statOf(r.command);
+    return now && (now.size !== r.program.size || now.mtimeMs !== r.program.mtimeMs) ? { was: r.program, now } : null;
+  }
+
   /**
    * A program Filament downloaded that changed since it settled it: its file is another size, or was written since —
    * agy's own updater replaces it in place when it runs outside ACP (s4-probe-agy: 1.5.15 became 1.5.18), and a
@@ -553,10 +589,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
    * @param {string} id @returns {{ was: ProgramStat, now: ProgramStat } | null}
    */
   function changed(id) {
-    const r = receipt(id);
-    if (!r?.program) return null;
-    const now = statOf(r.command);
-    return now && (now.size !== r.program.size || now.mtimeMs !== r.program.mtimeMs) ? { was: r.program, now } : null;
+    return changedFrom(receipt(id));
   }
 
   /** The name of the version's folder a receipt's command is in (`1.5.15`, a version put back `1.5.15+<when>`). @param {Receipt} r */
@@ -613,11 +646,11 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
    * The folders of an agent's versions neither its receipt nor `kept` names: an update's old one, an install that failed
    * or was stopped. Kept: the folder its receipt's command is in (a version put back is in `<version>+<when>`), and an
    * update's own (`kept`).
-   * @param {string} id @returns {Promise<string[]>}  why each that stays does
+   * @param {string} id @param {Receipt | null | undefined} [known] @returns {Promise<string[]>}  why each that stays does
    */
-  async function dropOthers(id) {
+  async function dropOthers(id, known = undefined) {
     if (!isAgentId(id) || !existsSync(join(dir, id))) return [];
-    const r = receipt(id);
+    const r = known === undefined ? receipt(id) : known;
     const keep = new Set(kept(id));
     if (r) keep.add(folderOf(r));
     /** @type {string[]} */
@@ -638,9 +671,10 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     if (!existsSync(dir)) return;
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       if (!e.isDirectory() || !isAgentId(e.name)) continue;
-      const moved = receipt(e.name) ? changed(e.name) : null;
+      const r = receipt(e.name);
+      const moved = changedFrom(r);
       if (moved) log("warn", `agents: ${e.name}'s program changed since Filament installed it (${moved.was.size} bytes then, ${moved.now.size} now): its turns run on what is there`);
-      if (receipt(e.name) || kept(e.name).length) await dropOthers(e.name);
+      if (r || kept(e.name).length) await dropOthers(e.name, r);
       else await drop(join(dir, e.name));
     }
   }

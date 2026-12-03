@@ -14,7 +14,7 @@ import { createSessions } from "../src/app/sessions/service.js";
 import { sessionRoutes } from "../src/http/admin/sessions.js";
 import { createRouter } from "../src/http/router.js";
 import { Archive } from "../src/services/memory/archive.js";
-import { resolveChainSettings, resolveSettings, harnessGlobalLayer, globalLayer, spaceLayerOf, derivedFor } from "../src/services/session-settings.js";
+import { resolveChainSettings, redactorForChain, resolveSettings, harnessGlobalLayer, globalLayer, spaceLayerOf, derivedFor } from "../src/services/session-settings.js";
 import { maskAnswer } from "../src/services/mcp-servers.js";
 import { createFinish } from "../src/app/finish.js";
 import { newGoal } from "../src/services/memory/goal.js";
@@ -366,6 +366,28 @@ describe("the settings a turn resolves", () => {
     archive.setChainModel(id, "agent/other");
     assert.deepEqual(of(), reference(id));
     cfg.sessions.defaults["context.compaction.thresholdPercent"] = 70;
+  });
+
+  test("resolveChainSettings and redactorForChain reuse cached results between writes and invalidate on rollback", () => {
+    const id = chatWith(1);
+    archive.setChainSettings(id, { privacy: { redact: ["tok_[0-9]+"] } });
+    const first = resolveChainSettings(archive, cfg, id);
+    const second = resolveChainSettings(archive, cfg, id);
+    assert.equal(second, first, "warm resolution returns memoized document");
+    const r1 = redactorForChain(archive, cfg, id);
+    const r2 = redactorForChain(archive, cfg, id);
+    assert.equal(r2, r1, "compiled redactor is reused");
+    assert.equal(r1?.("a tok_42 b"), "a [redacted] b");
+    // A rolled-back transaction must not leave stale settings cached.
+    assert.throws(() =>
+      archive.transaction(() => {
+        archive.setChainSettings(id, { privacy: { redact: ["other_[0-9]+"] } });
+        assert.equal(redactorForChain(archive, cfg, id)?.("other_1"), "[redacted]");
+        throw new Error("abort tx");
+      }),
+    );
+    assert.equal(redactorForChain(archive, cfg, id)?.("a tok_42 b"), "a [redacted] b");
+    assert.equal(redactorForChain(archive, cfg, id)?.("other_1"), "other_1");
   });
 });
 

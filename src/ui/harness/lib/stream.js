@@ -28,12 +28,14 @@ export function createSseParser() {
   return {
     feed(s) {
       buf += s;
+      let pos = 0;
       let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).replace(/\r$/, "");
-        buf = buf.slice(nl + 1);
-        feedLines(line);
+      while ((nl = buf.indexOf("\n", pos)) >= 0) {
+        const end = nl > pos && buf.charCodeAt(nl - 1) === 13 ? nl - 1 : nl;
+        feedLines(buf.slice(pos, end));
+        pos = nl + 1;
       }
+      if (pos) buf = buf.slice(pos);
       const out = events.splice(0);
       return out;
     },

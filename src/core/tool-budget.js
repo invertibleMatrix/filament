@@ -16,5 +16,6 @@
  * @param {{ name: string, declared: string, description: string, schema: unknown }} tool
  */
 export function toolWeight(budget, { name, declared, description, schema }) {
-  return new TextEncoder().encode(`${budget.prefixCounted === false ? name : declared}${description}${JSON.stringify(schema ?? {})}`).length + budget.overhead;
+  const s = `${budget.prefixCounted === false ? name : declared}${description}${JSON.stringify(schema ?? {})}`;
+  return Buffer.byteLength(s, "utf8") + budget.overhead;
 }

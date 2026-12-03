@@ -2117,11 +2117,11 @@ export class MemoryBrain {
    * Where a claim's files stand now (M3-3): the worst of its anchors, or null when it has none. A claim not looked at
    * in this process and with no anchors is anchored first, as of when it was said (M3-D12). A state that moved is
    * recorded once (`#anchorMoved`).
-   * @param {any} claim @param {ReturnType<AnchorCheck["run"]>} check
+   * @param {any} claim @param {ReturnType<AnchorCheck["run"]>} check @param {any[] | null} [prefetched]
    * @returns {{ state: import("./anchors.js").AnchorState, symbol?: string } | null}
    */
-  #anchorState(claim, check) {
-    let rows = this.archive.anchors.of(claim.id);
+  #anchorState(claim, check, prefetched = null) {
+    let rows = prefetched ?? this.archive.anchors.of(claim.id);
     if (!rows.length && !this.examined.has(claim.id)) {
       this.#anchor(claim.id, { projectId: claim.project_id, text: claim.text, kind: claim.kind, saidAt: this.#saidAt(claim) });
       rows = this.archive.anchors.of(claim.id);
@@ -2152,6 +2152,12 @@ export class MemoryBrain {
    * @param {string} chainId @param {ReturnType<AnchorCheck["run"]>} check
    */
   #checkShown(chainId, check) {
+    if (typeof this.archive.anchors.rowsShownIn === "function") {
+      for (const { claim, anchors } of this.archive.anchors.rowsShownIn(chainId)) {
+        if (claim && !isRetired(claim.status)) this.#anchorState(claim, check, anchors);
+      }
+      return;
+    }
     const ids = this.archive.anchors.shownIn(chainId);
     if (!ids.length) return;
     for (const id of ids) {
@@ -3446,7 +3452,12 @@ export class MemoryBrain {
        * @param {string} block @returns {Promise<string>}
        */
       const withErrata = async (block) => {
-        await sit.fileCheck.warm(this.archive.anchors.pathsShownIn(chain.id));
+        if (typeof this.archive.anchors.rowsShownIn === "function" && typeof sit.fileCheck.warmAnchors === "function") {
+          const shown = this.archive.anchors.rowsShownIn(chain.id);
+          await sit.fileCheck.warmAnchors(shown.flatMap((x) => x.anchors));
+        } else {
+          await sit.fileCheck.warm(this.archive.anchors.pathsShownIn(chain.id));
+        }
         const { text: t, errata } = this.sayErrata(chain.id, { requestId, turnId: out.turn, check: sit.fileCheck });
         if (!errata.length) return block;
         out.tokens += est(t);
@@ -3948,25 +3959,39 @@ export class MemoryBrain {
           offGoal = 0,
           elsewhere = 0,
           kept = 0;
-        for (const q of all)
-          rows = rows.concat(
-            await this.store.recall(q, {
-              topK: Math.max(limit, 8),
-              temporalWeight: mode === "briefing" ? 0 : 0.1,
-            }),
-          );
         // By meaning too (the memory plan's c2): the engine's recall keeps a row only where it shares words with the
         // ask, so a memory in another language, or worded otherwise, never came. Its rows nearest the person's own
         // sentence (`text`; the query where none) come after the words' — from DENSE_MIN_SIM up, weighed by
         // DENSE_WEIGHT, below a row the words found — and pass every check theirs do.
         const said = String(text || query || "").replace(/\s+/g, " ").trim().slice(0, DENSE_CHARS);
-        if (said && typeof this.store.dense === "function") {
-          const near = await this.store.dense(said, { topK: Math.max(limit, 8), minSim: DENSE_MIN_SIM }).catch(() => []);
+        const topK = Math.max(limit, 8);
+        const temporalWeight = mode === "briefing" ? 0 : 0.1;
+        if (all.length === 1 && said && typeof this.store.recallAndDense === "function") {
+          const both = await this.store.recallAndDense(all[0], said, { topK, temporalWeight, minSim: DENSE_MIN_SIM });
+          rows = rows.concat(both.recall || []);
+          const near = both.dense || [];
           if (near.length) tr?.step("by meaning", { rows: near.length, best: Math.round(Math.max(...near.map((r) => Number(r.score) || 0)) * 100) / 100 });
           rows = rows.concat(near.map((r) => ({ ...r, score: (Number(r.score) || 0) * DENSE_WEIGHT })));
+        } else {
+          for (const q of all)
+            rows = rows.concat(
+              await this.store.recall(q, {
+                topK,
+                temporalWeight,
+              }),
+            );
+          if (said && typeof this.store.dense === "function") {
+            const near = await this.store.dense(said, { topK, minSim: DENSE_MIN_SIM }).catch(() => []);
+            if (near.length) tr?.step("by meaning", { rows: near.length, best: Math.round(Math.max(...near.map((r) => Number(r.score) || 0)) * 100) / 100 });
+            rows = rows.concat(near.map((r) => ({ ...r, score: (Number(r.score) || 0) * DENSE_WEIGHT })));
+          }
         }
         const top = Math.max(0, ...rows.map((r) => Number(r.score) || 0));
         topScore = rows.length ? Math.round(top * 100) / 100 : null;
+        /** @type {{ r: any, claim: any, score: number, kind: string, ref: string, fades: boolean }[]} */
+        const passing = [];
+        /** @type {string[]} */
+        const fadingRefs = [];
         for (const r of rows) {
           const score = Number(r.score) || 0;
           if (!(score >= auto.minScore || (score >= 0.05 && score >= 0.6 * top))) {
@@ -4000,12 +4025,19 @@ export class MemoryBrain {
             continue;
           }
           const ref = itemRef(claim.id);
-          const proj = claim.project_id === projectId ? 0.15 : 0;
-          const ent = entities.length && entities.some((e) => norm(claim.text).includes(norm(e))) ? 0.2 : 0;
           // Autopilot lets ignored facts fade; rules, preferences, conventions, procedures and what the user confirmed
           // never do, and explicit searches still see everything.
           const fades = auto.mode === "conservative" && mode !== "search" && !NEVER_FADES.has(kind) && claim.status !== "confirmed";
-          const never = fades ? this.archive.injections.neverUsedCount?.(ref) || 0 : 0;
+          if (fades) fadingRefs.push(ref);
+          passing.push({ r, claim, score, kind, ref, fades });
+        }
+        const neverCounts = fadingRefs.length && typeof this.archive.injections.neverUsedCounts === "function"
+          ? this.archive.injections.neverUsedCounts(fadingRefs)
+          : null;
+        for (const { r, claim, score, kind, ref, fades } of passing) {
+          const proj = claim.project_id === projectId ? 0.15 : 0;
+          const ent = entities.length && entities.some((e) => norm(claim.text).includes(norm(e))) ? 0.2 : 0;
+          const never = fades ? (neverCounts ? neverCounts.get(ref) || 0 : this.archive.injections.neverUsedCount?.(ref) || 0) : 0;
           if (never >= 3) {
             faded++;
             continue;

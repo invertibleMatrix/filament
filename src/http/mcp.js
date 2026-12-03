@@ -6,6 +6,7 @@
 // and Grep, and anything the client cannot do, run here on the same machine. Beside them, Filament's own tools for the
 // agent's session (app/agent-tools.js): memory's, and the task graph's (HarnessV3-ACP AC4-2, AC4-5).
 import { randomBytes } from "node:crypto";
+import { writeHeld } from "./events.js";
 import { readdir, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { globToRegExp } from "../core/path-glob.js";
@@ -366,6 +367,8 @@ export class McpToolServer {
    * @type {Map<string, { read: Set<string>, listed: boolean }>}
    */
   #doors = new Map();
+  /** Bounded cache of shaped tool sets from `#fitted` keyed by session shape + own-tool signature. @type {Map<string, any>} */
+  #fittedCache = new Map();
   /** @param {string} token */
   #doorBy(token) {
     const s = this.#doors.get(token) || { read: new Set(), listed: false };
@@ -471,15 +474,16 @@ export class McpToolServer {
    */
   async #streamed(res, msg, progressToken, beatMs, one) {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-    const send = (/** @type {any} */ o) => void (res.writableEnded || res.destroyed || res.write(`event: message\ndata: ${JSON.stringify(o)}\n\n`));
+    const send = (/** @type {any} */ o) => writeHeld(res, `event: message\ndata: ${JSON.stringify(o)}\n\n`);
     const progress = createProgress();
     const started = Date.now();
     let said = started;
     const tell = (/** @type {any} */ p) => {
+      if (res.writableNeedDrain) return;
       said = Date.now();
       send({ jsonrpc: "2.0", method: "notifications/progress", params: { ...p, progressToken } });
     };
-    const beat = setInterval(() => void (Date.now() - said >= beatMs - 50 && tell(progress.beat(Date.now() - started))), beatMs);
+    const beat = setInterval(() => void (!res.writableNeedDrain && Date.now() - said >= beatMs - 50 && tell(progress.beat(Date.now() - started))), beatMs);
     beat.unref?.();
     try {
       const r = await one({ ...msg, [STREAMED]: { beats: true, progress: (/** @type {any} */ p) => tell(progress.said(p)) } });
@@ -499,6 +503,18 @@ export class McpToolServer {
     return serverInstructions({ ...ctx, cli: this.cli, space: names.has(SPACE), beside: ctx.beside === true && names.has(BESIDE_TEAM), thread: ctx.thread === true && names.has(THREAD), flow: ctx.flow === true && names.has(FLOW_NAME), teams: this.tools?.teamsOn?.() !== false, background: names.has(BACKGROUND_COMMAND), comeBack: names.has(COME_BACK), secret: names.has(SECRET), asks: names.has(ASK_OWN_TOOL.name), door: this.#fitted(ctx, token).door });
   }
 
+  /**
+   * Fast check for whether the session has Filament's MCP door, avoiding `shapeServer()` on every own-tool call in
+   * `#handsBack` when any unconditional door condition holds.
+   * @param {any} ctx @param {string} [token]
+   */
+  #hasDoor(ctx, token = "") {
+    if (ctx.doorAlone === true) return true;
+    const limits = limitsNamed(ctx.shape);
+    if (!limits || limits.budget || ctx.door?.servers?.length || (token && this.#doors.get(token)?.listed === true)) return true;
+    return this.#fitted(ctx, token).door;
+  }
+
   // The session's list: Filament's own tools, and the hands where it takes them. An agent that keeps only so much of its
   // servers' tools (Antigravity: past its budget the heaviest go unseen) is given its share of the session's split
   // (`splitFor`, s6 g-agy) — the core set first, each whole —, the rest at Filament's door, which its words name.
@@ -514,30 +530,55 @@ export class McpToolServer {
     // off (k18).
     const off = new Set(ctx.handsOff || []);
     const hands = ctx.native === false ? [] : MCP_TOOLS.filter((t) => !off.has(t.name));
-    const own = [...hands, ...(this.tools ? this.tools.list(toolCtxOf(ctx)) : [])].map(loadsWhole);
+    const listedTools = this.tools ? this.tools.list(toolCtxOf(ctx)) : [];
+    const limits = limitsNamed(ctx.shape);
+    const budgeted = !!limits?.budget;
+    const knownDoor = budgeted || !limits || !!ctx.door?.servers?.length || (!!token && this.#doors.get(token)?.listed === true);
+    const declared = budgeted ? (ctx.split?.declared?.filament ?? null) : null;
+    const cacheKey = JSON.stringify([
+      ctx.shape ?? null,
+      ctx.native !== false,
+      hands.map((t) => t.name),
+      knownDoor,
+      declared,
+      listedTools.map((t) => [t.name, t.description ?? "", t.inputSchema ?? null]),
+    ]);
+    const hit = this.#fittedCache.get(cacheKey);
+    if (hit) {
+      this.#fittedCache.delete(cacheKey);
+      this.#fittedCache.set(cacheKey, hit);
+      return hit;
+    }
+    const own = [...hands, ...listedTools].map(loadsWhole);
     // Shaped for the agent's program where a probe measured it (core/tool-shape.js, s6 g-shape): a name it takes, the
     // schema keywords its model never reads said in words, and words past its cap as their head and the door's place for
     // the rest (s6 g-door).
-    const limits = limitsNamed(ctx.shape);
     const core = [...CORE_TOOLS, ...hands.map((t) => t.name)];
-    const ownShaped = limits ? shapeServer(limits, "filament", own, { core }) : null;
+    // Only shape `own` alone when `knownDoor` is false (so we need to check whether shaping itself requires the door);
+    // otherwise go straight to shaping `whole` once instead of running `shapeServer()` twice.
+    const ownShaped = !knownDoor && limits ? shapeServer(limits, "filament", own, { core }) : null;
     // The door is the session's where the chat's servers reach it through Filament's (`ctx.door`), its split leaves some
     // of its tools to it, or Filament's own need it: a tool its program could be given no name of, or words it reads only
     // in part — or may, where no probe measured its program, which could leave any of them out or cut them unseen. Once
     // its list held it, it stays the session's: Filament's own words change as the person saves agents, and the agent
     // holds its list. An agent with a budget always has it: it is how the rest is reached (`splitFor`).
-    const budgeted = !!limits?.budget;
-    const door = budgeted || !limits || !!ctx.door?.servers?.length || (!!ownShaped && (ownShaped.door.length > 0 || ownShaped.cut.length > 0)) || (!!token && this.#doors.get(token)?.listed === true);
+    const door = knownDoor || (!!ownShaped && (ownShaped.door.length > 0 || ownShaped.cut.length > 0));
     const whole = door ? [...own, loadsWhole(DOOR_SERVED)] : own;
     const shaped = door && limits ? shapeServer(limits, "filament", whole, { core }) : ownShaped;
     const ownOf = (/** @type {string} */ n) => (shaped && Object.hasOwn(shaped.own, n) ? shaped.own[n] : n);
     // Its share of the split, where the session has one: none made (the agent opened past the bridge), its core set and
     // door alone, so its program leaves none out unseen.
-    const mine = budgeted ? new Set(ctx.split?.declared?.filament ?? [MCP_DOOR, ...core]) : null;
+    const mine = budgeted ? new Set(declared ?? [MCP_DOOR, ...core]) : null;
     const all = shaped ? shaped.tools : whole;
     const listed = mine ? all.filter((t) => mine.has(ownOf(t.name))) : all;
     const left = mine ? all.filter((t) => !mine.has(ownOf(t.name))).map((t) => ownOf(t.name)) : [];
-    return { whole, listed, own: shaped?.own ?? {}, shaped, door, left, core };
+    const result = { whole, listed, own: shaped?.own ?? {}, shaped, door, left, core };
+    this.#fittedCache.set(cacheKey, result);
+    if (this.#fittedCache.size > 64) {
+      const oldest = this.#fittedCache.keys().next().value;
+      if (oldest !== undefined) this.#fittedCache.delete(oldest);
+    }
+    return result;
   }
   /**
    * A session's split of its agent's budget for its servers' tools (core/tool-shape.js `shapeTools`, s6 g-agy), made for
@@ -744,7 +785,7 @@ export class McpToolServer {
     const chat = handedChatOf(at);
     if (!over || !chat || typeof this.connectors?.callOwn !== "function") return null;
     const { handBackMs } = this.#clockOf(ctx, sink);
-    return handBackMs != null && Number.isFinite(handBackMs) && this.#fitted(at, token).door ? { chat, over, handBackMs } : null;
+    return handBackMs != null && Number.isFinite(handBackMs) && this.#hasDoor(at, token) ? { chat, over, handBackMs } : null;
   }
 
   /**

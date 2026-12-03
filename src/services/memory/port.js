@@ -153,7 +153,12 @@ export function memoryHandle(service, { role, project = null, chain = null, turn
       if (!here) return "";
       const b = brain();
       const check = b.anchorCheck.run();
-      await check.warm(b.archive.anchors.pathsShownIn(here));
+      if (typeof b.archive.anchors.rowsShownIn === "function") {
+        const shown = b.archive.anchors.rowsShownIn(here);
+        await check.warmAnchors(shown.flatMap((x) => x.anchors));
+      } else {
+        await check.warm(b.archive.anchors.pathsShownIn(here));
+      }
       return b.sayErrata(here, { check }).text;
     },
     /**

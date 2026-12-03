@@ -349,7 +349,7 @@ export function createThreadArchive(deps) {
      */
     async plan(id) {
       const chainId = String(id || "");
-      if (!deps.archive().getChain(chainId)) throw refused(404, "no such session");
+      if (!(deps.archive().hasChain ? deps.archive().hasChain(chainId) : deps.archive().getChain(chainId))) throw refused(404, "no such session");
       const under = threadsUnder(chainId).filter((t) => !archivedOf(t));
       const places = new Map();
       const lists = new Map();
@@ -367,7 +367,7 @@ export function createThreadArchive(deps) {
      */
     async archive(id, { threads = false } = {}) {
       const chainId = String(id || "");
-      if (!deps.archive().getChain(chainId)) throw refused(404, "no such session");
+      if (!(deps.archive().hasChain ? deps.archive().hasChain(chainId) : deps.archive().getChain(chainId))) throw refused(404, "no such session");
       const ids = [chainId, ...(threads ? threadsUnder(chainId).filter((t) => !archivedOf(t)) : [])];
       /** @type {string[]} */
       const archived = [];
@@ -404,7 +404,7 @@ export function createThreadArchive(deps) {
      */
     async detach(id) {
       const chainId = String(id || "");
-      if (!deps.archive().getChain(chainId)) throw refused(404, "no such session");
+      if (!(deps.archive().hasChain ? deps.archive().hasChain(chainId) : deps.archive().getChain(chainId))) throw refused(404, "no such session");
       const done = deps.unlink(chainId);
       // `noThread`: told apart from a 409 of a chat another tab writes in, which a command line reads as busy.
       if (!done) throw refused(409, "this chat is no thread: it has no lead to detach from", { noThread: true });

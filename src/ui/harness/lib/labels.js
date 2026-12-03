@@ -1403,7 +1403,9 @@ export function sideChatsUnder(rows, marks) {
     /** @type {keyof typeof SIDE_ROW_WORDS} */
     const st = marks.paused.has(s.id) ? "asks" : marks.running.has(s.id) ? "works" : marks.errored.has(s.id) || marks.stopped?.has(s.id) ? "stopped" : "done";
     if ((st === "done" || st === "stopped") && timelineBucket(s.when) !== "Today") continue;
-    out.set(main, [...(out.get(main) || []), { s, name: String(s.beside.name || s.title || "A team"), state: st, words: SIDE_ROW_WORDS[st] }]);
+    let bucket = out.get(main);
+    if (!bucket) out.set(main, (bucket = []));
+    bucket.push({ s, name: String(s.beside.name || s.title || "A team"), state: st, words: SIDE_ROW_WORDS[st] });
   }
   const live = (/** @type {{ state: string }} */ x) => (x.state === "asks" || x.state === "works" ? 1 : 0);
   for (const [main, list] of out) out.set(main, list.sort((a, b) => live(b) - live(a) || String(b.s.when || "").localeCompare(String(a.s.when || ""))).slice(0, SIDE_ROWS_MOST));
@@ -2598,7 +2600,9 @@ export function threadsNested(rows) {
   for (const r of rows) {
     if (!nests(r)) { top.push(r); continue; }
     const from = /** @type {string} */ (parentOf(r));
-    under.set(from, [...(under.get(from) || []), r]);
+    let kids = under.get(from);
+    if (!kids) under.set(from, (kids = []));
+    kids.push(r);
   }
   return { top, under };
 }
@@ -2608,11 +2612,12 @@ export function threadsNested(rows) {
  * flow", that chat named as the list names it — one archived, as the sessions list's `threadOfName` names it —; "" for a
  * chat that is no thread.
  * @param {{ threadOf?: string | null, threadOfName?: string | null } | null | undefined} s
- * @param {{ id: string, title?: string | null, preview?: string | null }[]} sessions
+ * @param {{ id: string, title?: string | null, preview?: string | null }[] | Map<string, { id: string, title?: string | null, preview?: string | null }>} sessions
  */
 export function threadOfWords(s, sessions) {
   if (!s?.threadOf) return "";
-  const from = (sessions || []).find((x) => String(x.id) === String(s.threadOf));
+  const id = String(s.threadOf);
+  const from = sessions instanceof Map ? sessions.get(id) : (sessions || []).find((x) => String(x.id) === id);
   return `Thread of ${from?.title || from?.preview || s.threadOfName || "another chat"}`;
 }
 

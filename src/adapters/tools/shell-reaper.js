@@ -83,12 +83,30 @@ function main() {
   let report = "";
   // A shell's end, as seen here: Filament's word of it may never come (its last lines unsent as it ended). A process
   // group with nothing left in it is let go: nothing of it is to end, and its id may be given to another.
-  const look = setInterval(() => {
-    for (const e of listed.values())
-      if (e.group) {
-        if (!alive(-e.group)) listed.delete(e.key);
-      } else if (e.pid && e.ended == null && !alive(e.pid)) e.ended = Date.now();
-  }, LOOK_MS);
+  // The timer runs only while at least one listed command still needs liveness checks, keeping idle wakeups at zero.
+  /** @type {ReturnType<typeof setInterval> | null} */
+  let look = null;
+  const needsLook = () => {
+    for (const e of listed.values()) if (e.group || (e.pid && e.ended == null)) return true;
+    return false;
+  };
+  const stopLook = () => {
+    if (!look) return;
+    clearInterval(look);
+    look = null;
+  };
+  const syncLook = () => {
+    if (needsLook()) {
+      if (look) return;
+      look = setInterval(() => {
+        for (const e of listed.values())
+          if (e.group) {
+            if (!alive(-e.group)) listed.delete(e.key);
+          } else if (e.pid && e.ended == null && !alive(e.pid)) e.ended = Date.now();
+        if (!needsLook()) stopLook();
+      }, LOOK_MS);
+    } else stopLook();
+  };
   const lines = createInterface({ input: process.stdin });
   lines.on("line", (line) => {
     /** @type {any} */
@@ -98,16 +116,21 @@ function main() {
     } catch {
       return;
     }
-    if (m?.add && typeof m.add.key === "string") listed.set(m.add.key, m.add);
-    else if (typeof m?.drop === "string") listed.delete(m.drop);
-    else if (typeof m?.report === "string") report = m.report;
+    if (m?.add && typeof m.add.key === "string") {
+      listed.set(m.add.key, m.add);
+      syncLook();
+    } else if (typeof m?.drop === "string") {
+      listed.delete(m.drop);
+      syncLook();
+    } else if (typeof m?.report === "string") report = m.report;
     else if (typeof m?.ended === "string" && listed.has(m.ended)) {
       const e = /** @type {Listed} */ (listed.get(m.ended));
       e.ended = Math.min(e.ended ?? Infinity, Number(m.at) || Date.now());
+      syncLook();
     }
   });
   lines.on("close", () => {
-    clearInterval(look);
+    stopLook();
     const endedAt = Date.now();
     const all = [...listed.values()];
     void reap(all, endedAt)

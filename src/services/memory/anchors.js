@@ -6,7 +6,7 @@
 //
 // Pure of the archive: the brain stores the rows (`archive.anchors`) and decides what each state does.
 import { statSync, readFileSync } from "node:fs";
-import { stat as statAsync } from "node:fs/promises";
+import { readFile as readFileAsync, stat as statAsync } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { isAbsolute, join, resolve } from "node:path";
 import { sameFolder, withinFolder } from "./values.js";
@@ -160,6 +160,66 @@ export function anchorsFor(text, root, { saidAt = null } = {}) {
   return out;
 }
 
+/** Async equivalent of `gitHead` so anchor creation can avoid blocking the event loop. @param {string} root */
+export async function gitHeadAsync(root) {
+  try {
+    let git = join(root, ".git");
+    const st = await statAhead(git);
+    if (!st) return null;
+    if (st.isFile()) {
+      const m = /^gitdir:\s*(.+)$/m.exec(await readFileAsync(git, "utf8"));
+      if (!m) return null;
+      git = resolve(root, m[1].trim());
+    }
+    const head = (await readFileAsync(join(git, "HEAD"), "utf8")).trim();
+    const ref = /^ref:\s*(.+)$/.exec(head)?.[1];
+    if (!ref) return /^[0-9a-f]{40}$/.test(head) ? head : null;
+    const loose = await readFileAsync(join(git, ref), "utf8").then((s) => s.trim(), () => null);
+    if (loose) return loose;
+    const packed = await readFileAsync(join(git, "packed-refs"), "utf8").catch(() => "");
+    return new RegExp(`^([0-9a-f]{40}) ${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").exec(packed)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Async equivalent of `anchorsFor`: stats and hashes anchored files off the event loop. @param {string} text @param {string} root @param {{ saidAt?: number | null }} [o] @returns {Promise<Anchor[]>} */
+export async function anchorsForAsync(text, root, { saidAt = null } = {}) {
+  if (!root) return [];
+  const symbols = namedSymbols(text);
+  /** @type {Anchor[]} */
+  const out = [];
+  /** @type {string | null | undefined} */
+  let head;
+  for (const name of namedPaths(text)) {
+    if (out.length >= MAX_ANCHORS) break;
+    const path = isAbsolute(name) ? resolve(name) : resolve(root, name.replace(/[\\/]+/g, "/"));
+    if (!withinFolder(path, root) || sameFolder(path, root) || out.some((a) => a.path === path)) continue;
+    const st = await statAhead(path);
+    if (!st || !(st.isFile() || st.isDirectory())) continue;
+    if (head === undefined) head = await gitHeadAsync(root);
+    if (st.isDirectory()) {
+      out.push({ path, name, kind: /** @type {const} */ ("folder"), hash: null, size: null, mtime: null, head, symbols: [], state: /** @type {AnchorState} */ ("ok") });
+      continue;
+    }
+    const after = saidAt != null && st.mtimeMs > saidAt + SAME_MOMENT_MS;
+    const body = st.size <= HASH_LIMIT ? await readFileAsync(path).catch(() => null) : null;
+    const content = body ? body.toString("utf8") : "";
+    out.push({
+      path,
+      name,
+      kind: /** @type {const} */ ("file"),
+      hash: body && !after ? sha1(body) : null,
+      size: after ? null : st.size,
+      mtime: after ? null : Math.round(st.mtimeMs),
+      head,
+      symbols: body ? symbols.filter((s) => holdsSymbol(content, s)) : [],
+      state: /** @type {AnchorState} */ (after ? "changed" : "ok"),
+    });
+  }
+  return out;
+}
+
 /**
  * Checks anchors against the files, one `stat` per path per check run and a re-hash only when the size or mtime moved;
  * a file's hash and text are kept by path, size and mtime, so a changed file is read once, not on every recall.
@@ -170,12 +230,15 @@ export class AnchorCheck {
   /**
    * A fresh run: stats are taken again (one per path per run). `warm(paths)` takes those it has not taken yet off the
    * event loop, a few at a time, so the checks that follow read them rather than each taking one on the loop: what a
-   * check reads of a path is its first stat in the run either way.
+   * check reads of a path is its first stat in the run either way. `warmAnchors(anchors)` additionally pre-reads and
+   * hashes changed files off the event loop so `check()` hits memory instead of calling `readFileSync`.
    * @returns {AnchorCheckRun}
    */
   run() {
     /** @type {Map<string, import("node:fs").Stats | null>} */
     const stats = new Map();
+    /** Run-local text cache for larger (>256 KB, <=1 MB) changed files warmed asynchronously so `check()` never falls back to `readFileSync`. @type {Map<string, string>} */
+    const warmedTexts = new Map();
     const stat = (/** @type {string} */ p) => {
       if (!stats.has(p)) stats.set(p, statOf(p));
       return stats.get(p) ?? null;
@@ -193,6 +256,40 @@ export class AnchorCheck {
       };
       await Promise.all(Array.from({ length: Math.min(WARM_AT_ONCE, left.length) }, one));
     };
+    /** @param {readonly Pick<Anchor, "path" | "kind" | "hash" | "size" | "mtime" | "symbols">[]} anchors */
+    const warmAnchors = async (anchors) => {
+      if (!anchors?.length) return;
+      await warm(anchors.map((a) => a.path));
+      /** @type {Map<string, { path: string, st: import("node:fs").Stats, needText: boolean }>} */
+      const toRead = new Map();
+      for (const a of anchors) {
+        if (a.kind === "folder") continue;
+        const st = stats.get(a.path);
+        if (!st?.isFile() || st.size > HASH_LIMIT) continue;
+        const same = a.size != null && st.size === a.size && Math.round(st.mtimeMs) === a.mtime;
+        if (same) continue;
+        const key = `${a.path}\0${st.size}\0${Math.round(st.mtimeMs)}`;
+        const cached = this.#reads.get(key);
+        const needText = !!(a.symbols && a.symbols.length);
+        if (cached && (!needText || cached.text !== null || warmedTexts.has(key))) continue;
+        const prev = toRead.get(key);
+        toRead.set(key, { path: a.path, st, needText: needText || !!prev?.needText });
+      }
+      if (!toRead.size) return;
+      const list = [...toRead.entries()];
+      let next = 0;
+      const one = async () => {
+        while (next < list.length) {
+          const [key, item] = list[next++];
+          const body = await readFileAsync(item.path).catch(() => null);
+          if (!body) continue;
+          const text = body.length <= 256 * 1024 ? body.toString("utf8") : null;
+          if (text === null && item.needText) warmedTexts.set(key, body.toString("utf8"));
+          this.#storeRead(key, { hash: sha1(body), text });
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(WARM_AT_ONCE, list.length) }, one));
+    };
     /** @type {(a: Pick<Anchor, "path" | "kind" | "hash" | "size" | "mtime" | "symbols">) => { state: AnchorState, symbol?: string }} */
     const check = (a) => {
       const st = stat(a.path);
@@ -204,11 +301,22 @@ export class AnchorCheck {
       const now = this.#read(a.path, st);
       if (!now) return { state: "gone" };
       if (a.hash && now.hash === a.hash) return { state: "ok" };
-      const body = now.text ?? readFileSync(a.path, "utf8");
-      const lost = (a.symbols || []).find((s) => !holdsSymbol(body, s));
+      if (!a.symbols?.length) return { state: "changed" };
+      const key = `${a.path}\0${st.size}\0${Math.round(st.mtimeMs)}`;
+      const body = now.text ?? warmedTexts.get(key) ?? readFileSync(a.path, "utf8");
+      const lost = a.symbols.find((s) => !holdsSymbol(body, s));
       return lost ? { state: "symbol", symbol: lost } : { state: "changed" };
     };
-    return Object.assign(check, { warm });
+    return Object.assign(check, { warm, warmAnchors });
+  }
+  /** @param {string} key @param {{ hash: string, text: string | null }} r */
+  #storeRead(key, r) {
+    this.#reads.delete(key);
+    this.#reads.set(key, r);
+    if (this.#reads.size > 64) {
+      const oldest = this.#reads.keys().next().value;
+      if (oldest !== undefined) this.#reads.delete(oldest);
+    }
   }
   /** @param {string} path @param {import("node:fs").Stats} st */
   #read(path, st) {
@@ -226,16 +334,15 @@ export class AnchorCheck {
       return null;
     }
     r = { hash: sha1(body), text: body.length <= 256 * 1024 ? body.toString("utf8") : null };
-    this.#reads.set(key, r);
-    if (this.#reads.size > 64) this.#reads.delete(/** @type {string} */ (this.#reads.keys().next().value));
+    this.#storeRead(key, r);
     return r;
   }
 }
 
 /**
- * A check run (`AnchorCheck.run`): an anchor's state now, and `warm`, which takes ahead the stats of paths it will
- * check.
- * @typedef {((a: Pick<Anchor, "path" | "kind" | "hash" | "size" | "mtime" | "symbols">) => { state: AnchorState, symbol?: string }) & { warm: (paths: readonly string[]) => Promise<void> }} AnchorCheckRun
+ * A check run (`AnchorCheck.run`): an anchor's state now, `warm`, which takes ahead the stats of paths it will
+ * check, and `warmAnchors`, which also hashes changed files off the event loop.
+ * @typedef {((a: Pick<Anchor, "path" | "kind" | "hash" | "size" | "mtime" | "symbols">) => { state: AnchorState, symbol?: string }) & { warm: (paths: readonly string[]) => Promise<void>, warmAnchors: (anchors: readonly Pick<Anchor, "path" | "kind" | "hash" | "size" | "mtime" | "symbols">[]) => Promise<void> }} AnchorCheckRun
  */
 
 /** The worst of some anchor states: a hold (gone, symbol) over a change over none. @param {{ state: AnchorState, symbol?: string }[]} states */

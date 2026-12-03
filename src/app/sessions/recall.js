@@ -169,6 +169,23 @@ export function recall(archive, chainId, input = {}, { results = null, key = nul
   return recallList(archive, chainId, { before }) ?? JSON.stringify({ error: before != null ? `no turn before ${before} in this session` : "no turns in this session yet" });
 }
 
+/**
+ * Async variant of `recall()` for async tool handlers: reads kept results via `results.getAsync` so large stored
+ * answers never block the event loop. Falls back to `recall()` for turns, lists, or sync stores.
+ * @param {any} archive @param {string | null} chainId @param {{ turn?: any, result?: any, pointer?: any, before?: any, from?: any }} input
+ * @param {{ results?: { get: (key: string, ref: string) => string | null, getAsync?: (key: string, ref: string) => Promise<string | null> } | null, key?: string | null, partBytes?: number | null }} [o]
+ */
+export async function recallAsync(archive, chainId, input = {}, { results = null, key = null, partBytes = null } = {}) {
+  const p = input?.pointer != null ? parsePointer(String(input.pointer)) : null;
+  const turn = input?.turn ?? (p && "turn" in p ? p.turn : undefined);
+  const result = input?.result ?? (p && "result" in p ? p.result : undefined);
+  const kept = results && key ? results : null;
+  if (kept && result != null && result !== "" && (turn == null || turn === "")) {
+    return recallPartAsync(archive, chainId, String(result), input?.from, { results: kept, key, partBytes });
+  }
+  return recall(archive, chainId, input, { results, key, partBytes });
+}
+
 /** The most chats a fork's lineage is read back through. */
 const MOST_FORKS = 32;
 
@@ -189,6 +206,22 @@ function keptUnder(archive, key) {
 }
 
 /**
+ * Format a recalled result part from either the result store (`kept`) or archive (`r`).
+ * @param {string} result @param {string} ref @param {any} from @param {string | null} kept
+ * @param {{ text: string, turn: number, tool: string, chars: number, error: boolean } | null} r
+ * @param {number | null} partBytes
+ */
+function formatRecalledPart(result, ref, from, kept, r, partBytes) {
+  const text = kept ?? r?.text;
+  if (text == null) return JSON.stringify({ error: `no archived result ${result.replace(/^r:/i, "r:")} in this session (pointers are r: plus eight hex digits, as written in the history)` });
+  const head = r ? `Result of ${r.tool || "tool"} in turn ${r.turn}${r.error ? " (error)" : ""}:\n` : `Result r:${ref}:\n`;
+  const budget = partBytes ?? RECALL_RESULT_CHARS;
+  const at = from == null || from === "" ? 0 : Number(from);
+  if (at === 0 && Buffer.byteLength(head) + Buffer.byteLength(text) <= budget) return `${head}${text}`;
+  return `${head}${partOf(text, at, budget - Buffer.byteLength(head), ref).text}`;
+}
+
+/**
  * A result by its pointer, whole where it fits `partBytes` (RECALL_RESULT_CHARS where the reader has none), else the
  * part from `from`: Filament's whole copy for the conversation (or a chat it was forked from) first, then the chat's
  * record. Its header names it,
@@ -203,13 +236,27 @@ function recallPart(archive, chainId, result, from, { results, key, partBytes })
   let kept = null;
   if (results && key && /^[0-9a-f]{8}$/.test(ref)) for (const k of keptUnder(archive, key)) if ((kept = results.get(k, ref)) != null) break;
   const r = kept == null && archive && chainId ? recallResult(archive, chainId, ref) : null;
-  const text = kept ?? r?.text;
-  if (text == null) return JSON.stringify({ error: `no archived result ${result.replace(/^r:/i, "r:")} in this session (pointers are r: plus eight hex digits, as written in the history)` });
-  const head = r ? `Result of ${r.tool || "tool"} in turn ${r.turn}${r.error ? " (error)" : ""}:\n` : `Result r:${ref}:\n`;
-  const budget = partBytes ?? RECALL_RESULT_CHARS;
-  const at = from == null || from === "" ? 0 : Number(from);
-  if (at === 0 && Buffer.byteLength(head) + Buffer.byteLength(text) <= budget) return `${head}${text}`;
-  return `${head}${partOf(text, at, budget - Buffer.byteLength(head), ref).text}`;
+  return formatRecalledPart(result, ref, from, kept, r, partBytes);
+}
+
+/**
+ * Async variant of `recallPart` using `results.getAsync` when available.
+ * @param {any} archive @param {string | null} chainId @param {string} result @param {any} from
+ * @param {{ results: { get: (key: string, ref: string) => string | null, getAsync?: (key: string, ref: string) => Promise<string | null> } | null, key: string | null, partBytes: number | null }} o
+ */
+async function recallPartAsync(archive, chainId, result, from, { results, key, partBytes }) {
+  const ref = result.trim().replace(/^r:/i, "").toLowerCase();
+  if (from != null && from !== "" && !(Number.isInteger(Number(from)) && Number(from) >= 0)) return JSON.stringify({ error: "from is the character of the result to read on from: 0 or more" });
+  /** @type {string | null} */
+  let kept = null;
+  if (results && key && /^[0-9a-f]{8}$/.test(ref)) {
+    for (const k of keptUnder(archive, key)) {
+      kept = typeof results.getAsync === "function" ? await results.getAsync(k, ref) : results.get(k, ref);
+      if (kept != null) break;
+    }
+  }
+  const r = kept == null && archive && chainId ? recallResult(archive, chainId, ref) : null;
+  return formatRecalledPart(result, ref, from, kept, r, partBytes);
 }
 
 /**

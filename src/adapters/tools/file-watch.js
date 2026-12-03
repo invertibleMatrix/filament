@@ -118,7 +118,7 @@ export async function walkFiles(place, { under = "", match, skip = [], max = WAL
   let over = false;
   /** @param {string} dir @param {string} rel  its path from the root, "" for the root @param {Entry[]} list */
   const walk = async (dir, rel, list) => {
-    const sorted = [...list].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const sorted = list.length <= 1 ? list : [...list].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     /** @type {{ path: string, full: string }[]} */
     const here = [];
     for (const e of sorted) {
@@ -153,7 +153,14 @@ export async function walkFiles(place, { under = "", match, skip = [], max = WAL
 /** A walk's files, by path. @param {Map<string, FileLook>} files @returns {FileMoved[]} */
 const byPath = (files) => [...files].map(([path, f]) => ({ path, size: f.size, mtimeMs: f.mtimeMs })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 /** Whether two walks saw the same files, each as it was. @param {Map<string, FileLook>} a @param {Map<string, FileLook>} b */
-const sameFiles = (a, b) => a.size === b.size && [...a].every(([path, f]) => b.get(path)?.size === f.size && b.get(path)?.mtimeMs === f.mtimeMs);
+const sameFiles = (a, b) => {
+  if (a.size !== b.size) return false;
+  for (const [path, f] of a) {
+    const other = b.get(path);
+    if (!other || other.size !== f.size || other.mtimeMs !== f.mtimeMs) return false;
+  }
+  return true;
+};
 
 /**
  * A folder watched: `onMoved` hears its first look that went well, and after it each batch of what moved, once still
@@ -308,8 +315,12 @@ export function watchFolder(place, { under = "", match, skip = [], settleMs, sin
     // may only have come inside them — told where it was written since.
     const capped = toldOver || seen.over;
     const was = told;
-    const added = byPath(files).filter((f) => !was.has(f.path) && (!capped || f.mtimeMs > toldAt));
-    const changed = byPath(files).filter((f) => was.has(f.path) && (was.get(f.path)?.size !== f.size || was.get(f.path)?.mtimeMs !== f.mtimeMs));
+    const sortedFiles = byPath(files);
+    const added = sortedFiles.filter((f) => !was.has(f.path) && (!capped || f.mtimeMs > toldAt));
+    const changed = sortedFiles.filter((f) => {
+      const prev = was.get(f.path);
+      return prev !== undefined && (prev.size !== f.size || prev.mtimeMs !== f.mtimeMs);
+    });
     const removed = capped ? [] : byPath(was).filter((f) => !files.has(f.path)).map((f) => ({ ...f, gone: went.get(f.path) ?? { from: toldAt, to: ended } }));
     told = files;
     toldAt = began;

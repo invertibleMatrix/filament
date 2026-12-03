@@ -21,7 +21,7 @@ import { followRun } from "./lib/api.js";
 import { REPLAY_MAX_MS, REPLAY_QUIET_MS } from "./lib/replay-hold.js";
 import { onBus } from "./lib/bus.js";
 import { oneBehind } from "./lib/one-behind.js";
-import { whenPageShown } from "./lib/page-shown.js";
+import { pageShown, whenPageShown } from "./lib/page-shown.js";
 import { alignOnto, letGoOfLog, formatWorkedFor, outputCutWords, subagentViewFact, turnStateWords, STEER_FROM_WORDS } from "./lib/labels.js";
 import { mdChat } from "./lib/md-stream.js";
 import { ICONS } from "./lib/icons.js";
@@ -954,7 +954,19 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
    */
   const lookWhenShown = () => void whenPageShown(lookShown, () => { if (!closed) void load(); });
   let sending = false;
-  const tick = setInterval(() => paintHead(), 1000);
+  /** Live 1 s timer while this thread is running (stopped once settled so idle viewers hold zero timers). @type {ReturnType<typeof setInterval> | null} */
+  let tick = null;
+  const syncTick = () => {
+    const need = !closed && running();
+    if (need && !tick) {
+      tick = setInterval(() => {
+        if (pageShown()) paintHead();
+      }, 1000);
+    } else if (!need && tick) {
+      clearInterval(tick);
+      tick = null;
+    }
+  };
   const offBus = onBus((msg) => {
     if (msg?.type === "subagent" && msg.id === id) lookWhenShown();
     // Its progress as the feed carries it while it runs (HarnessV3-Views V3), between the reads of it whole: what its
@@ -1040,7 +1052,10 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   const close = () => {
     closed = true;
     scroller = null;
-    clearInterval(tick);
+    if (tick) {
+      clearInterval(tick);
+      tick = null;
+    }
     unfollow();
     if (retry) clearTimeout(retry);
     if (previewLater) clearTimeout(previewLater);
@@ -1144,6 +1159,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     paintAsk();
     paintHeld();
     for (const v of views) v.tick();
+    syncTick();
   }
 
   /**
@@ -1584,11 +1600,24 @@ export function guestConversation({ id, toast, follow = followRun }) {
     };
   };
 
+  /** Live 1 s timer while this guest thread is running (stopped once settled). @type {ReturnType<typeof setInterval> | null} */
+  let tick = null;
+  const syncGuestTick = (/** @type {boolean} */ live) => {
+    if (live && !tick) {
+      tick = setInterval(() => {
+        if (pageShown()) paintHead();
+      }, 1000);
+    } else if (!live && tick) {
+      clearInterval(tick);
+      tick = null;
+    }
+  };
   let whyKey = "";
   const paintHead = () => {
     const f = thread.facts();
     if (!f.known) return;
     const running = f.status === "running";
+    syncGuestTick(running);
     title.textContent = f.description || "Agent";
     // Drawn again every second: its facts and its clock in place.
     morphChildren(meta, [`${guestOwner(f.of)}'s own`, f.agent, f.model, f.tokens ? `${fmt.k(f.tokens)} tokens` : "", f.toolCalls ? `${f.toolCalls} call${f.toolCalls === 1 ? "" : "s"}` : ""].filter(Boolean).map((t) => h("span", {}, t)));
@@ -1634,8 +1663,6 @@ export function guestConversation({ id, toast, follow = followRun }) {
     paintHead();
   };
 
-  const tick = setInterval(paintHead, 1000);
-
   return {
     head,
     body,
@@ -1656,12 +1683,16 @@ export function guestConversation({ id, toast, follow = followRun }) {
       // The run's whole word is in, and it told of no such agent: its record is gone, or names none here.
       follower.promise.then(() => {
         if (!thread.facts().known) body.replaceChildren(h("div", { class: "sav-empty" }, missing ? GUEST_GONE : GUEST_UNTOLD));
+        syncGuestTick(false);
       });
     },
     close() {
       // Its box is let go of with it: another thread scrolls in it next.
       scroller = null;
-      clearInterval(tick);
+      if (tick) {
+        clearInterval(tick);
+        tick = null;
+      }
       unfollow();
       follower?.stop();
       view?.stop();

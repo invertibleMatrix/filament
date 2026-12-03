@@ -248,6 +248,66 @@ export function createRichBox({ placeholder = "", label = "Message" } = {}) {
     place();
   };
   /**
+   * Whether anything after `(container, offset)` inside `el` contributes non-empty text under `textOfNodes(..., true)`
+   * semantics, walked in place without cloning DOM nodes via `Range.cloneContents()`.
+   * @param {Node} container @param {number} offset @returns {boolean}
+   */
+  const tailHasText = (container, offset) => {
+    /** @type {Array<{ kind: "text", data: string } | { kind: "node", node: Node }>} */
+    const parts = [];
+    if (container.nodeType === 3) {
+      const rest = String(/** @type {Text} */ (container).data).slice(offset).replace(/\u00a0/g, " ");
+      if (rest) parts.push({ kind: "text", data: rest });
+    } else {
+      const kids = container.childNodes;
+      for (let i = offset; i < kids.length; i++) parts.push({ kind: "node", node: kids[i] });
+    }
+    /** @type {Node | null} */
+    let cur = container;
+    for (; cur && cur !== el; cur = cur.parentNode) {
+      let sib = cur.nextSibling;
+      while (sib) {
+        parts.push({ kind: "node", node: sib });
+        sib = sib.nextSibling;
+      }
+    }
+    if (!parts.length) return false;
+    let out = "";
+    let afterBlock = false;
+    /** @param {string} s @param {boolean} [starts] */
+    const add = (s, starts = !!s) => {
+      if (afterBlock && starts && out && !out.endsWith("\n")) out += "\n";
+      if (starts) afterBlock = false;
+      out += s;
+      return out.length > 0;
+    };
+    for (let i = 0; i < parts.length; i++) {
+      const last = i === parts.length - 1;
+      const p = parts[i];
+      if (p.kind === "text") {
+        const s = last && p.data.endsWith("\n") ? p.data.slice(0, -1) : p.data;
+        if (add(s, !!p.data)) return true;
+      } else {
+        const n = p.node;
+        if (n.nodeType === 3) {
+          const words = String(/** @type {Text} */ (n).data).replace(/\u00a0/g, " ");
+          if (add(last && words.endsWith("\n") ? words.slice(0, -1) : words, !!words)) return true;
+        } else if (n.nodeType === 1) {
+          const e = /** @type {Element} */ (n);
+          if (e.getAttribute("data-tag")) return true;
+          if (e.tagName === "BR") {
+            if (add(last ? "" : "\n", true)) return true;
+          } else if (BLOCK.test(e.tagName)) {
+            if (out && !out.endsWith("\n")) return true;
+            if (textOfNodes(e.childNodes)) return true;
+            afterBlock = true;
+          } else if (add(textOfNodes(e.childNodes, last))) return true;
+        }
+      }
+    }
+    return out.length > 0;
+  };
+  /**
    * Whether nothing of the text follows the page's selection in the box — its last line break at most, or a last new
    * line that shows none — and then the selection taken on to the box's end, so that words put there replace what lies
    * after them too. @returns {boolean}
@@ -256,10 +316,7 @@ export function createRichBox({ placeholder = "", label = "Message" } = {}) {
     const s = doc.getSelection?.();
     if (!s || !s.rangeCount || !s.anchorNode || !el.contains(s.anchorNode)) return false;
     const r = s.getRangeAt(0);
-    const rest = doc.createRange();
-    rest.setStart(r.endContainer, r.endOffset);
-    rest.setEnd(el, el.childNodes.length);
-    if (textOfNodes(rest.cloneContents().childNodes)) return false;
+    if (tailHasText(r.endContainer, r.endOffset)) return false;
     s.setBaseAndExtent(r.startContainer, r.startOffset, el, el.childNodes.length);
     return true;
   };

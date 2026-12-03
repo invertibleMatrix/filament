@@ -4,11 +4,12 @@
 // steering experiment — decided before the session is opened, and explained on the record after it, so the notes
 // claim only what the agent was really given.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentArgs, agentKey, agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
+import { scriptNode } from "../agent-process.js";
 import { agentSkills } from "./agent-skills.js";
 import { grokOffNamed, refusesAtCall } from "./held-calls.js";
 import { heldAtStart, heldWanted } from "./own-agents.js";
@@ -40,12 +41,16 @@ const relayAway = () => (process.env.FILAMENT_MCP_RELAY === "off" ? "is off here
  * review of 11-10). A chat's server at Filament's MCP door goes so too, under its own name (`relayGiven`).
  * @param {string} url @param {{ name?: string, execPath?: string, electron?: boolean }} [o]
  */
-export const relayServer = (url, { name = "filament", execPath = process.execPath, electron = !!process.versions.electron } = {}) => ({
-  name,
-  command: execPath,
-  args: [RELAY_SCRIPT],
-  env: [{ name: RELAY_ADDRESS_VAR, value: url }, ...(electron ? [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }] : [])],
-});
+export const relayServer = (url, { name = "filament", execPath, electron } = {}) => {
+  const cmd = execPath ?? scriptNode() ?? process.execPath;
+  const asElectron = electron ?? (cmd === process.execPath && !!process.versions.electron);
+  return {
+    name,
+    command: cmd,
+    args: [RELAY_SCRIPT],
+    env: [{ name: RELAY_ADDRESS_VAR, value: url }, ...(asElectron ? [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }] : [])],
+  };
+};
 /**
  * A chat's server at Filament's MCP door as an agent that takes MCP over stdio alone is given it (chat-servers.js
  * `serversFor`): the relay to its address, under its own name.
@@ -372,6 +377,29 @@ export function withSettingsHeaders(meta, own, atDoor = false) {
   const next = own != null ? { ...settings, env: { [CLAUDE_HEADERS_VAR]: atDoor ? withAddsNothing(own) : own } } : settings;
   return { ...meta, _meta: { ...meta._meta, claudeCode: { ...meta._meta.claudeCode, options: { ...options, settings: next } } } };
 }
+/** Parsed Claude Code JSON files (`settings.json`, `settings.local.json`, `installed_plugins.json`), kept while each stands. @type {Map<string, { key: string, value: any }>} */
+const claudeJsonCache = new Map();
+const CLAUDE_JSON_RACY_MS = 3_000;
+/** Read a Claude Code JSON file via the stat cache unless a test injected a custom `read`. @param {string} file @param {((file: string) => string) | undefined} read */
+function readClaudeJson(file, read) {
+  if (read) return JSON.parse(read(file));
+  const st = statSync(file);
+  const key = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+  const hit = claudeJsonCache.get(file);
+  if (hit && hit.key === key) {
+    claudeJsonCache.delete(file);
+    claudeJsonCache.set(file, hit);
+    return hit.value;
+  }
+  const value = JSON.parse(readFileSync(file, "utf8"));
+  claudeJsonCache.delete(file);
+  if (st.size <= 1 << 20 && Math.max(st.mtimeMs, st.ctimeMs) <= Date.now() - CLAUDE_JSON_RACY_MS) {
+    claudeJsonCache.set(file, { key, value });
+    if (claudeJsonCache.size > 64) claudeJsonCache.delete(/** @type {string} */ (claudeJsonCache.keys().next().value));
+  }
+  return value;
+}
+
 /**
  * A variable the person's own Claude Code settings set (`env.<name>`), which Claude Code lays over its process's
  * variables: the session folder's local settings over its project's over the person's own (CLAUDE_CONFIG_DIR, else
@@ -380,12 +408,12 @@ export function withSettingsHeaders(meta, own, atDoor = false) {
  * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string }} [o]
  * @returns {string | null}
  */
-export function claudeSettingsVar(name, { cwd = null, env = process.env, read = (file) => readFileSync(file, "utf8") } = {}) {
+export function claudeSettingsVar(name, { cwd = null, env = process.env, read } = {}) {
   const user = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const files = [...(cwd ? [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json")] : []), join(user, "settings.json")];
   for (const file of files) {
     try {
-      const v = JSON.parse(read(file))?.env?.[name];
+      const v = readClaudeJson(file, read)?.env?.[name];
       if (typeof v === "string") return v;
     } catch {}
   }
@@ -409,7 +437,7 @@ export const claudeSettingsHeaders = (o = {}) => claudeSettingsVar(CLAUDE_HEADER
  * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string, platform?: string, user?: boolean }} [o]
  * @returns {Record<string, string>}
  */
-export function claudeLiftsSet({ cwd = null, env = process.env, read = (file) => readFileSync(file, "utf8"), platform = process.platform, user = true } = {}) {
+export function claudeLiftsSet({ cwd = null, env = process.env, read, platform = process.platform, user = true } = {}) {
   const home = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const files = [...(cwd ? [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json")] : []), ...(user ? [join(home, "settings.json")] : []), claudeManagedSettings(platform)];
   /** @type {Record<string, string>} */
@@ -417,7 +445,7 @@ export function claudeLiftsSet({ cwd = null, env = process.env, read = (file) =>
   for (const file of files) {
     let vars;
     try {
-      vars = JSON.parse(read(file))?.env;
+      vars = readClaudeJson(file, read)?.env;
     } catch {
       continue;
     }
@@ -555,7 +583,7 @@ const hookUrlNamed = (url, pattern) => {
  * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string, platform?: string }} [o]
  * @returns {(url: string) => string | null}
  */
-export function claudeHooksRefused({ cwd = null, env = process.env, read = (file) => readFileSync(file, "utf8"), platform = process.platform } = {}) {
+export function claudeHooksRefused({ cwd = null, env = process.env, read, platform = process.platform } = {}) {
   const user = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const managed = claudeManagedSettings(platform);
   const files = [...(cwd ? [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json")] : []), join(user, "settings.json"), managed];
@@ -565,7 +593,7 @@ export function claudeHooksRefused({ cwd = null, env = process.env, read = (file
     const said = [];
     for (const file of files) {
       try {
-        const s = JSON.parse(read(file));
+        const s = readClaudeJson(file, read);
         if (s && typeof s === "object") said.push({ file, s });
       } catch {}
     }
@@ -594,7 +622,7 @@ export function claudeHooksRefused({ cwd = null, env = process.env, read = (file
  * @param {{ cwd?: string | null, env?: Record<string, string | undefined>, read?: (file: string) => string, platform?: string, user?: boolean }} [o]
  * @returns {{ on: string[], hooks: boolean }}
  */
-export function claudePluginsOn({ cwd = null, env = process.env, read = (file) => readFileSync(file, "utf8"), platform = process.platform, user = true } = {}) {
+export function claudePluginsOn({ cwd = null, env = process.env, read, platform = process.platform, user = true } = {}) {
   const home = env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
   const managed = claudeManagedSettings(platform);
   const files = [...(user ? [join(home, "settings.json")] : []), ...(cwd ? [join(cwd, ".claude", "settings.json"), join(cwd, ".claude", "settings.local.json")] : []), managed];
@@ -605,7 +633,7 @@ export function claudePluginsOn({ cwd = null, env = process.env, read = (file) =
     /** @type {any} */
     let s;
     try {
-      s = JSON.parse(read(file));
+      s = readClaudeJson(file, read);
     } catch {
       continue;
     }
@@ -619,7 +647,7 @@ export function claudePluginsOn({ cwd = null, env = process.env, read = (file) =
   /** @type {any} */
   let installed;
   try {
-    installed = JSON.parse(read(join(home, "plugins", "installed_plugins.json")))?.plugins;
+    installed = readClaudeJson(join(home, "plugins", "installed_plugins.json"), read)?.plugins;
   } catch {
     return { on: [], hooks };
   }

@@ -390,11 +390,15 @@ export function packageVersion(cmd, pkg) {
 /** @typedef {{ resolve: (v: any) => void, reject: (e: any) => void, timer: any, method: string }} Pending */
 
 export class RpcProcess extends EventEmitter {
+  /** Initial `agentEnv` result cached between construction and first `start()`. @type {{ env: Record<string, string>, removed: string[] } | null} */
+  #initialEnv = null;
   /** @param {RpcOptions} o */
   constructor({ command, args = [], env, envRemove = [], cwd, log = () => {}, name = "agent", jsonrpc = true }) {
     super();
     // Found as the environment it starts with finds it (`start`).
-    this.spec = resolveAgentCommand(command, args, agentEnv(env, envRemove).env);
+    const built = agentEnv(env, envRemove);
+    this.spec = resolveAgentCommand(command, args, built.env);
+    this.#initialEnv = built;
     this.env = env || {};
     this.envRemove = envRemove || [];
     /** Inherited variables withheld at start(), for the turn record. @type {string[]} */
@@ -453,7 +457,8 @@ export class RpcProcess extends EventEmitter {
   }
 
   start() {
-    const { env, removed } = agentEnv(this.env, this.envRemove);
+    const { env, removed } = this.#initialEnv || agentEnv(this.env, this.envRemove);
+    this.#initialEnv = null;
     this.scrubbed = removed;
     const child = spawn(this.spec.file, this.spec.args, { cwd: this.cwd || undefined, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     this.child = child;

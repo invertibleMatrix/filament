@@ -535,29 +535,97 @@ export function createComposer(host, cb) {
   };
 
   /**
-   * The characters of a chat's turns before its newest, kept per read of its turns (a read makes the list anew): they
-   * are done and stay as they are, so a key counts the newest turn and the draft alone.
-   * @type {WeakMap<any[], { length: number, chars: number }>}
+   * The characters of a chat's turns before its newest, kept per read of its turns (a read makes the list anew), plus
+   * an O(1) incremental count of the newest turn so keystrokes never rescan all streaming blocks.
+   * @type {WeakMap<any[], { length: number, done: number, lastTurn: any, lastBlocks: number, lastTailLen: number, lastUserLen: number, lastChars: number }>}
    */
   const doneChars = new WeakMap();
   /** @param {any} t */
   const charsOf = (t) => (t.userText || "").length + (t.blocks || []).reduce((/** @type {number} */ m, /** @type {any} */ b) => m + (b.text || "").length, 0);
   /** @param {any[]} turns */
   const turnsChars = (turns) => {
+    const n = turns.length;
+    if (!n) return 0;
+    const last = turns[n - 1];
+    const blocks = last?.blocks || [];
+    const lastBlocks = blocks.length;
+    const lastTailLen = lastBlocks ? (blocks[lastBlocks - 1]?.text || "").length : 0;
+    const lastUserLen = (last?.userText || "").length;
     const kept = doneChars.get(turns);
-    const done = kept && kept.length === turns.length ? kept.chars : turns.slice(0, -1).reduce((n, t) => n + charsOf(t), 0);
-    if (!kept || kept.length !== turns.length) doneChars.set(turns, { length: turns.length, chars: done });
-    return done + (turns.length ? charsOf(turns[turns.length - 1]) : 0);
+    if (kept && kept.length === n) {
+      if (kept.lastTurn === last && kept.lastBlocks === lastBlocks && kept.lastUserLen === lastUserLen) {
+        if (kept.lastTailLen !== lastTailLen) {
+          kept.lastChars += lastTailLen - kept.lastTailLen;
+          kept.lastTailLen = lastTailLen;
+        }
+        return kept.done + kept.lastChars;
+      }
+      const lastChars = charsOf(last);
+      kept.lastTurn = last;
+      kept.lastBlocks = lastBlocks;
+      kept.lastTailLen = lastTailLen;
+      kept.lastUserLen = lastUserLen;
+      kept.lastChars = lastChars;
+      return kept.done + lastChars;
+    }
+    let done = 0;
+    for (let i = 0; i < n - 1; i++) done += charsOf(turns[i]);
+    const lastChars = charsOf(last);
+    doneChars.set(turns, { length: n, done, lastTurn: last, lastBlocks, lastTailLen, lastUserLen, lastChars });
+    return done + lastChars;
   };
 
+  /** Pending debounced `sessionStorage` draft write while typing; flushed on send, chat switch, or page hide. */
+  const DRAFT_SAVE_MS = 150;
+  /** @type {{ chat: any, text: string, timer: ReturnType<typeof setTimeout> } | null} */
+  let pendingDraft = null;
+  const flushDraftSave = () => {
+    if (!pendingDraft) return;
+    const d = pendingDraft;
+    pendingDraft = null;
+    clearTimeout(d.timer);
+    saveDraft(d.chat, d.text);
+  };
+  /** @param {any} c @param {string} text @param {boolean} defer */
+  const persistDraft = (c, text, defer) => {
+    if (!c) return;
+    if (pendingDraft && pendingDraft.chat !== c) flushDraftSave();
+    if (!defer) {
+      if (pendingDraft) {
+        clearTimeout(pendingDraft.timer);
+        pendingDraft = null;
+      }
+      saveDraft(c, text);
+      return;
+    }
+    // Keep in-memory Start words immediately consistent for draftFor(c); debounce the sync sessionStorage write.
+    if (!c.chainId) c.startWords = text;
+    if (pendingDraft) clearTimeout(pendingDraft.timer);
+    pendingDraft = {
+      chat: c,
+      text,
+      timer: setTimeout(() => {
+        if (!pendingDraft) return;
+        const d = pendingDraft;
+        pendingDraft = null;
+        saveDraft(d.chat, d.text);
+      }, DRAFT_SAVE_MS),
+    };
+  };
+  window.addEventListener?.("pagehide", flushDraftSave);
+  document.addEventListener?.("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushDraftSave();
+  });
+
   // The box's height is its words' own, up to its max-height (harness.css, aqua.css): no key measures it.
-  const refresh = () => {
+  /** @param {boolean} [deferSave] */
+  const refresh = (deferSave = false) => {
     // A panel over a word the box no longer holds at the caret — the box emptied by a send, set by the page — closes:
     // Enter then sends or makes its line, never picks a row of it (the Hunter's of 10-28).
     if (!/(?:^|\s)[/@#$][^\s]*$/.test(ta.value.slice(0, ta.selectionStart ?? ta.value.length))) slash.close();
     const c = cb.getChat();
     if (c) {
-      saveDraft(c, ta.value);
+      persistDraft(c, ta.value, deferSave);
       saveDraftFiles(c, atts.list());
     }
     const chars = (c ? turnsChars(c.turns) : 0) + ta.value.length;
@@ -774,7 +842,7 @@ export function createComposer(host, cb) {
   ta.addEventListener("input", (e) => {
     // Typed here while another window writes the session: the person is here, and it follows them (setReadOnly).
     if (readOnly && !viewOnly && e.isTrusted) cb.onTakeOver?.();
-    refresh();
+    refresh(true);
     const at = ta.selectionStart ?? ta.value.length;
     const upTo = ta.value.slice(0, at);
     const token = /(?:^|\s)([/@#$])([^\s]*)$/.exec(upTo);
@@ -1273,7 +1341,7 @@ export function createComposer(host, cb) {
 
   return {
     setLive,
-    meter: refresh,
+    meter: () => refresh(false),
     /** The widget slots the app mounts the layout into (Step 4 D8). */
     slots: { bar: barSlot, strip: stripSlot, meters: metersSlot },
     /** Where the dock's decisions stand, over the box. */
@@ -1524,7 +1592,7 @@ export function createComposer(host, cb) {
      * never go with another's send. Without them, the files in the box stay.
      * @param {string} text @param {any[]} [files]
      */
-    setDraft(text, files) { ta.value = text || ""; if (files) atts.handOver(files); slash.close(); refresh(); },
+    setDraft(text, files) { flushDraftSave(); ta.value = text || ""; if (files) atts.handOver(files); slash.close(); refresh(false); },
     /**
      * A message taken back from the running turn to change (HarnessV4_Tasks C34), or one a card stopped (its Not now):
      * its words and pictures in the box, before what the box held, the caret at the end of its words — with no words of

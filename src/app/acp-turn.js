@@ -206,7 +206,7 @@ export function asOneMessage(format, body) {
   const flat = flattenMessages(format, body);
   const brief = flat.filter((m) => m.role === "system").map((m) => m.text || "").join("\n\n").trim();
   const words = flat.filter((m) => m.role === "user").at(-1)?.text || "";
-  const { system: _brief, ...rest } = structuredClone(body);
+  const { system: _brief, ...rest } = body || {};
   return { ...rest, messages: [{ role: "user", content: [brief, OWN_CALL_WORDS, words].filter(Boolean).join("\n\n") }] };
 }
 
@@ -647,7 +647,7 @@ export function createAcpTurn(deps) {
       (rec.priorChanges ||= []).push(`acp: mode ${modeOverride} not taken from its model's name (${body.model}): the turn is held to reading, and in that mode its agent asks nobody`);
       modeOverride = null;
     }
-    body = ownCall ? asOneMessage(format, body) : structuredClone(body);
+    if (ownCall) body = asOneMessage(format, body);
     // The chat moved to another place since its last turn (HarnessV4_Git_Plan GW-D72): its agent, in a new session in
     // the new folder, hears where it works now with this prompt, until a turn runs to its end. Its moves alone are read
     // of the chat's meta, at every turn.
@@ -675,10 +675,12 @@ export function createAcpTurn(deps) {
     // `toolsAt.ownPlugins`), a turn that opens one by what it will read now. A chat's own turn keeps it on the chat for its
     // print and its skill tool (`meta.agentPlugins`). This turn's alone: a request handed to its next candidate
     // (`failedEarly`) goes as it came.
+    /** The environment the agent starts with, built once for plugin detection and instruction reading. */
+    const launchEnv = agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env;
     /** @type {import("./agent-plugins.js").OwnPlugins | null} */
     let ownPlugins = null;
     if (mem?.sit?.composed && mem.sit.settings && !ownCall && readsOwnPlugins(upstream)) {
-      const own = bridge.pluginsHeld?.({ upstream, format, body, cwdHint: host?.workdir || inboundHeaders["x-filament-cwd"], conversationId }) ?? agentOwnPlugins(upstream, { cwd: workCwd, fenced });
+      const own = bridge.pluginsHeld?.({ upstream, format, body, cwdHint: host?.workdir || inboundHeaders["x-filament-cwd"], conversationId }) ?? agentOwnPlugins(upstream, { cwd: workCwd, fenced, env: launchEnv });
       ownPlugins = own;
       const given = withoutPlugins(mem.sit.settings, own);
       if (given.left.length) {
@@ -703,8 +705,6 @@ export function createAcpTurn(deps) {
     // The chat's instruction files (k5): the ones its agent's own program does not read, from the folder it works in. Another
     // machine's agents' chat is told none of the person's own by Filament, as on the loop's fenced path (what an agent's
     // own program reads of them there: instructions.js `ownReads`).
-    /** The environment the agent starts with, and what it starts with it. */
-    const launchEnv = agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env;
     const agentReads = ownReads(agentOwnInstructions(upstream, launchEnv), { fenced });
     const instrDoc = mem?.sit?.composed && !ownCall && workCwd && mem?.sit?.settings ? (fenced ? { ...mem.sit.settings, instructions: { ...mem.sit.settings.instructions, userFiles: [] } } : mem.sit.settings) : null;
     const agentInstructions = instrDoc ? instructionsBlock(instrDoc, workCwd, { own: agentReads }) : null;

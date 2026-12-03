@@ -291,8 +291,10 @@
  * @typedef {{
  *   put: (key: string, text: string) => Promise<string>,
  *   get: (key: string, ref: string) => string | null,
+ *   getAsync?: (key: string, ref: string) => Promise<string | null>,
  *   putFile: (key: string, bytes: Uint8Array, ext: string) => Promise<string>,
  *   filed: (key: string, path: string) => boolean,
+ *   memory?: () => { folders: number, bytes: number, lastReadBytes: number },
  *   sweep: () => Promise<void>,
  *   close: () => void,
  * }} ResultStore

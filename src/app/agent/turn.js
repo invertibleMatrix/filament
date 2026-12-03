@@ -786,7 +786,7 @@ export function createAgentLoopTurn(deps) {
     // A park its session no longer holds — the person went on with a coding agent, or a rewind took its turn away — is
     // let go: this message answers nothing.
     const archiveOf = /** @type {any} */ (memory).archive || null;
-    const parked = host ? null : parks.take(pendKey, (asked) => !sessionChain || !archiveOf?.getChain || archiveOf.getChain(sessionChain)?.meta?.paused?.requestId === asked);
+    const parked = host ? null : parks.take(pendKey, (asked) => !sessionChain || (!archiveOf?.metaOf && !archiveOf?.getChain) || (archiveOf.metaOf ? archiveOf.metaOf(sessionChain, ["paused"])?.paused?.requestId : archiveOf.getChain(sessionChain)?.meta?.paused?.requestId) === asked);
     const modeSwitch = String(inboundHeaders["x-filament-mode-switch"] || "") === "1";
     // A waiting permission runs on the person's press alone (the owner's rule: nothing reads their words for a yes) — the
     // harness's card says it by a house header a client cannot send, 1 for Allow and 0 for Deny, whose words never run
@@ -866,7 +866,7 @@ export function createAgentLoopTurn(deps) {
     // answers to, and the pause waits again.
     if (resume && sessionChain && archiveOf?.mergeMeta) {
       try {
-        const stored = archiveOf.getChain(sessionChain)?.meta?.paused;
+        const stored = archiveOf.metaOf ? archiveOf.metaOf(sessionChain, ["paused"])?.paused : archiveOf.getChain(sessionChain)?.meta?.paused;
         if (stored) archiveOf.mergeMeta(sessionChain, { paused: { ...stored, answeredBy: rec.id } });
       } catch (/** @type {any} */ e) {
         log("warn", `${rec.id} the answered pause was not marked: ${e.message}`);

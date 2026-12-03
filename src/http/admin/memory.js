@@ -364,7 +364,7 @@ export function memoryRoutes(a) {
       }),
     ],
     // Where memory's engine stands (AH-D2): the harness reads it once and then follows the events feed's `engine`.
-    ["GET", "/memory/engine", guard((r) => sendJson(r.res, 200, memory.engineNow()))],
+    ["GET", "/memory/engine", guard((r) => send(r.res, 200, memory.engineNow()))],
     // The engine restarted by the person, who sees it hung (HarnessV4_Tasks U1): no call of its has a clock. 409 with
     // why where there is none to restart.
     [
@@ -599,15 +599,15 @@ export function memoryRoutes(a) {
           if (/^no such session/.test(e?.message)) return sendJson(r.res, 404, { error: "no such session" });
           throw e;
         }
-        if (listed) return sendJson(r.res, 200, { chainId: t.chainId, turns: turnsChanged(t.rounds) });
+        if (listed) return send(r.res, 200, { chainId: t.chainId, turns: turnsChanged(t.rounds) });
         const cwd = q.get("cwd") || t.cwd;
         const folder = cwd ? (await placeOf(cwd)).place : null;
         const tree = t.tree ? { ref: t.tree.snapshotRef, turn: t.tree.turn, round: t.tree.round ?? null, at: t.tree.at ?? null, ...(t.tree.unheld ? { unheld: t.tree.unheld } : {}) } : null;
         const head = { chainId: t.chainId, turn: chat ? null : turn, folder, tree };
-        if (q.get("head") === "1") return sendJson(r.res, 200, head);
+        if (q.get("head") === "1") return send(r.res, 200, head);
         if (!t.rounds.length) {
           const note = !chat && turn > t.turns ? `this session has ${t.turns} turn(s)` : `${chat ? "this chat" : "this turn"} recorded no change of its own (nothing written, or agentLoop.treeSnapshots off)`;
-          return sendJson(r.res, 200, { ...head, files: [], totals: { files: 0, added: 0, removed: 0 }, during: [], outside: [], places: [], errors: [], note });
+          return send(r.res, 200, { ...head, files: [], totals: { files: 0, added: 0, removed: 0 }, during: [], outside: [], places: [], errors: [], note });
         }
         // The places only this chat works in, where what its commands changed is its own (GW-D57).
         const alone = memory.placesAlone ? memory.placesAlone(t.chainId, t.rounds.map((x) => x.place)) : null;
@@ -630,7 +630,7 @@ export function memoryRoutes(a) {
           if (!Number.isInteger(take) || take < 1 || take > TURN_MATCH_MOST) return sendJson(r.res, 400, { error: `take is required with match: 1 to ${TURN_MATCH_MOST}` });
           const words = String(q.get("match")).trim();
           const o = await whole();
-          return sendJson(r.res, 200, { ...head, files: changesMatching(o.files, folder, words, take), errors: o.errors, match: { q: words, take } });
+          return send(r.res, 200, { ...head, files: changesMatching(o.files, folder, words, take), errors: o.errors, match: { q: words, take } });
         }
         const first = Number(q.get("first"));
         const locale = q.get("locale") || "";
@@ -652,7 +652,7 @@ export function memoryRoutes(a) {
           : kept && first <= TURN_FIRST_MOST
             ? await turnFirsts.get(key, basis, `${query}\n${first}\n${locale}`, cut, keep)
             : treeFirst(await whole(), first, locale);
-        return sendJson(r.res, 200, { ...head, ...out });
+        return send(r.res, 200, { ...head, ...out });
       }),
     ],
     // The chat's outputs (HarnessV4_Four_Plan E20, FO-D30): the files its agents wrote that git does not show —
@@ -666,10 +666,10 @@ export function memoryRoutes(a) {
         try {
           t = memory.roundsOf(r.params.id);
         } catch (/** @type {any} */ e) {
-          if (/^no such session/.test(e?.message)) return sendJson(r.res, 404, { error: "no such session" });
+          if (/^no such session/.test(e?.message)) return send(r.res, 404, { error: "no such session" });
           throw e;
         }
-        return sendJson(r.res, 200, { chainId: t.chainId, ...(await outputsOf(t.rounds)) });
+        return send(r.res, 200, { chainId: t.chainId, ...(await outputsOf(t.rounds)) });
       }),
     ],
     [

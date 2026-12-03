@@ -104,12 +104,31 @@ export function readLogReach(logPath) {
 const RESTORE_CHUNK = 256 * 1024;
 const RESTORE_SCAN_CAP = MAX_LOG_BYTES + 16 * 1024 * 1024;
 
+/** Heavy request/response fields that can be offloaded to disk once persisted to JSONL and lazy-loaded in `detail()`. */
+const OFFLOAD_FIELDS = ["inboundBody", "shapedBody", "shapedHeaders", "translation"];
+
+/**
+ * Strip heavy bodies/headers/translation from a finished record once its exact JSONL byte range is durable on disk.
+ * `memoryTrace` stays resident because it is small and read directly by `MemoryService.benchmark()`.
+ * @param {any} rec @param {{ path: string, offset: number, bytes: number }} disk
+ */
+function offloadRecord(rec, disk) {
+  if (!rec || rec.status === "pending" || rec._offloaded) return;
+  const any = OFFLOAD_FIELDS.some((k) => rec[k] !== undefined);
+  if (!any) return;
+  rec._hasBodies = !!(rec.inboundBody || rec.shapedBody || rec._hasBodies);
+  rec._hasTranslation = !!(rec.translation || rec._hasTranslation);
+  rec._disk = disk;
+  rec._offloaded = true;
+  for (const k of OFFLOAD_FIELDS) delete rec[k];
+}
+
 // Newest-first JSONL tail without loading the whole file. Reads from EOF in `chunkBytes` windows, stitches the
 // one line that straddles each boundary, and stops once `keep` records parse (or the scan cap is hit). W3.2: the
 // previous restore allocated min(size, 66 MB) in one Buffer even when keepLastRequests was 500 small rows.
 export function readLastJsonlRecords(
   path,
-  { keep = 500, chunkBytes = RESTORE_CHUNK, maxScanBytes = RESTORE_SCAN_CAP } = {},
+  { keep = 500, chunkBytes = RESTORE_CHUNK, maxScanBytes = RESTORE_SCAN_CAP, withDisk = false } = {},
 ) {
   let size = 0;
   try {
@@ -126,7 +145,8 @@ export function readLastJsonlRecords(
   let pos = size,
     bytesRead = 0,
     buf = Buffer.alloc(0);
-  const take = (slice) => {
+  /** @param {Buffer} slice @param {number} offset */
+  const take = (slice, offset) => {
     if (!slice.length) return;
     const line = slice[slice.length - 1] === 0x0d ? slice.subarray(0, slice.length - 1) : slice;
     if (!line.length) return;
@@ -134,6 +154,7 @@ export function readLastJsonlRecords(
       const r = JSON.parse(line.toString("utf8"));
       if (r && r.id && r.ts) {
         if (r.status === "pending") r.status = "aborted";
+        if (withDisk) r._disk = { path, offset, bytes: slice.length };
         newestFirst.push(r);
       }
     } catch {
@@ -162,11 +183,11 @@ export function readLastJsonlRecords(
       buf = buf.length ? Buffer.concat([piece, buf], n + buf.length) : piece;
       let nl;
       while (newestFirst.length < want && (nl = buf.lastIndexOf(0x0a)) >= 0) {
-        take(buf.subarray(nl + 1));
+        take(buf.subarray(nl + 1), pos + nl + 1);
         buf = buf.subarray(0, nl);
       }
     }
-    if (pos === 0 && buf.length && newestFirst.length < want) take(buf);
+    if (pos === 0 && buf.length && newestFirst.length < want) take(buf, 0);
   } finally {
     closeSync(fd);
   }
@@ -369,13 +390,14 @@ export class UsageStore extends EventEmitter {
       let have = 0;
       for (const path of logGenerationFiles(at).reverse()) {
         if (have >= keep) break;
-        const { records } = readLastJsonlRecords(path, { keep: keep - have });
+        const { records } = readLastJsonlRecords(path, { keep: keep - have, withDisk: true });
         parts.unshift(records);
         have += records.length;
       }
       for (const r of parts.flat()) {
         r._t0 = performance.now() - (r.totalMs || 0);
         r.restored = true;
+        if (r._disk) offloadRecord(r, r._disk);
         this.records.push(r);
         this.byId.set(r.id, r);
       }
@@ -658,16 +680,64 @@ export class UsageStore extends EventEmitter {
       ...rest,
       source: recordSource(rec),
       phase: rec.status === "pending" ? (rec.ttftMs == null ? "pending" : "streaming") : undefined,
-      hasBodies: !!(inboundBody || shapedBody),
-      hasTranslation: !!translation,
+      hasBodies: !!(inboundBody || shapedBody || rec._hasBodies),
+      hasTranslation: !!(translation || rec._hasTranslation),
       hasMemoryTrace: memoryTrace ? true : undefined,
     };
+  }
+
+  /** Read back offloaded fields for `rec` from its persisted JSONL slice (including rotated generations at the same offset). @param {any} rec */
+  #readOffloaded(rec) {
+    const disk = rec._disk;
+    if (!disk || !(disk.bytes > 0)) return null;
+    const base = disk.path.replace(/\.\d+$/, "");
+    /** @type {string[]} */
+    const candidates = [disk.path];
+    for (let i = 1; i <= LOG_GENERATIONS; i++) {
+      const g = `${base}.${i}`;
+      if (g !== disk.path) candidates.push(g);
+    }
+    for (const file of candidates) {
+      let fd = -1;
+      try {
+        fd = openSync(file, "r");
+        const buf = Buffer.allocUnsafe(disk.bytes);
+        let got = 0;
+        while (got < disk.bytes) {
+          const k = readSync(fd, buf, got, disk.bytes - got, disk.offset + got);
+          if (!k) break;
+          got += k;
+        }
+        if (got < disk.bytes) continue;
+        const parsed = JSON.parse(buf.toString("utf8").trim());
+        if (parsed && parsed.id === rec.id) return parsed;
+      } catch {
+        // Not in this generation or rotated out.
+      } finally {
+        if (fd >= 0) closeSync(fd);
+      }
+    }
+    return null;
   }
 
   detail(id) {
     const rec = this.byId.get(id);
     if (!rec) return null;
-    return { ...stripPrivate(rec), source: recordSource(rec) };
+    const base = stripPrivate(rec);
+    if (rec._offloaded && rec._disk) {
+      const full = this.#readOffloaded(rec);
+      if (full) {
+        for (const k of OFFLOAD_FIELDS) if (full[k] !== undefined) base[k] = full[k];
+      }
+    }
+    return { ...base, source: recordSource(rec) };
+  }
+
+  /** Resident usage ring metrics for `services/memory-log.js` census. */
+  memory() {
+    let offloaded = 0;
+    for (const r of this.records) if (r._offloaded) offloaded++;
+    return { records: this.records.length, offloaded };
   }
 
   // `scope` decides which records a view sees: "client" (the default), "memory" (Filament's own calls) or "all" (the
@@ -1048,7 +1118,7 @@ export class UsageStore extends EventEmitter {
       this.#refused = file;
       return;
     }
-    const line = JSON.stringify(stripPrivate(rec)) + "\n";
+    const buf = Buffer.from(JSON.stringify(stripPrivate(rec)) + "\n", "utf8");
     this.#writes = (this.#writes || Promise.resolve())
       .then(async () => {
         // Once, not per request: mkdir is a syscall and this chain runs for every logged request. Kept inside the chain
@@ -1058,15 +1128,22 @@ export class UsageStore extends EventEmitter {
           await mkdir(dirname(path), { recursive: true });
           this.#dirMade = dirname(path);
         }
+        let offset = 0;
         try {
           // A full log another program holds open stays as it is, its generations with it, and takes this record; the
           // next append tries the rotation again. One that rotated may have let the oldest file go: the reach is read again.
           const st = await stat(path);
-          if (st.size > MAX_LOG_BYTES && (await rotateLog(path))) this.#reach = null;
+          if (st.size > MAX_LOG_BYTES && (await rotateLog(path))) {
+            this.#reach = null;
+            offset = 0;
+          } else {
+            offset = st.size;
+          }
         } catch {}
-        await appendFile(path, line);
+        await appendFile(path, buf);
+        if (this.byId.get(rec.id) === rec) offloadRecord(rec, { path, offset, bytes: buf.length });
         if (this.#reach) {
-          this.#reach.bytes += Buffer.byteLength(line);
+          this.#reach.bytes += buf.length;
           if (!this.#reach.files) this.#reach = null; // the first write made the first file
         }
       })

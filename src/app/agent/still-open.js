@@ -1074,7 +1074,7 @@ function alsoOpenSaid(rows, { skip = new Set(), said = new Set() } = {}) {
  * (server.js, from the registry and the graph); `more`: what its folder holds (`OpenMore`), read by `refresh` and kept
  * `MORE_KEPT_MS`.
  * @param {{ registry?: OpenRegistry | null,
- *   archive?: () => { metaOf: (chainId: string, keys: readonly string[]) => Record<string, any> | null, mergeMeta: (chainId: string, patch: Record<string, any>) => any, getCompactions: (chainId: string) => any[], getChain?: (chainId: string) => any } | null,
+ *   archive?: () => { metaOf: (chainId: string, keys: readonly string[]) => Record<string, any> | null, mergeMeta: (chainId: string, patch: Record<string, any>) => any, getCompactions: (chainId: string) => any[], hasChain?: (chainId: string) => boolean, chainHead?: (chainId: string) => any, getChain?: (chainId: string) => any } | null,
  *   tasks?: (chainId: string, agentSession: string) => readonly OwnTask[], theirs?: (chainId: string, agentSession: string | null) => TheirTasks | null,
  *   changes?: (chainId: string) => readonly OpenChange[], more?: ((chainId: string) => Promise<OpenMore | null>) | null, now?: () => number }} o
  */
@@ -1200,12 +1200,12 @@ export function createStillOpen({ registry = null, archive = () => null, tasks =
         const sa = registry?.get?.(String(x.by));
         return !registry?.get || (!!sa && sa.chainId === chain && sa.status === "running");
       }
-      return x.from === chain || !a?.getChain || !!a.getChain(String(x.from));
+      return x.from === chain || (a?.hasChain ? a.hasChain(String(x.from)) : !a?.getChain || !!a.getChain(String(x.from)));
     };
     return Object.entries(asks)
       .filter(([, x]) => x && (mine === null ? !x.for : x.for === mine) && reached(x))
       .map(([id, x]) => {
-        const title = String(a?.getChain?.(String(x.from))?.title || "untitled");
+        const title = String((a?.chainHead ? a.chainHead(String(x.from)) : a?.getChain?.(String(x.from)))?.title || "untitled");
         const task = x.by ? oneLine(String(/** @type {any} */ (registry?.get?.(String(x.by)))?.description || ""), 60) : "";
         return {
           id,

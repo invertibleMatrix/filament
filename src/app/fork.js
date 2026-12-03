@@ -30,7 +30,7 @@ export async function forkSession({ memory }, chainId, { atTurn, worktree = fals
       ...fork,
       tree: { ...tree, worktree: null, note: `turn ${atTurn} has no working-tree snapshot (the loop wrote nothing under it, or the folder has no git); the conversation is forked, the files are not` },
     };
-  const project = memory.archive?.getProject?.(memory.archive.getChain(fork.chainId)?.project_id);
+  const project = memory.archive?.getProject?.((memory.archive.chainHead ? memory.archive.chainHead(fork.chainId) : memory.archive.getChain(fork.chainId))?.project_id);
   const folder = project?.cwd;
   if (!folder)
     return { ...fork, tree: { ...tree, worktree: null, note: "the session's project has no folder on record, so there is nowhere to check the snapshot out from" } };

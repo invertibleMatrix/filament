@@ -11,8 +11,29 @@ import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } fr
 import { join, resolve } from "node:path";
 import { listedLine, parseSkillFile } from "../../../core/skill-file.js";
 
+/** How near a read a file's last change may be and its stat still stand for it (past FAT's 2 s coarse clock). */
+const RACY_MS = 3_000;
+/** @param {import("node:fs").Stats} st */
+const statKey = (st) => `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`;
+/** @param {import("node:fs").Stats} st @param {number} at */
+const statStands = (st, at) => Math.max(st.mtimeMs, st.ctimeMs) <= at - RACY_MS;
+
 /** The first bytes of a SKILL.md read for its front matter; the whole file where its front matter runs past them. */
 const HEAD_BYTES = 16_384;
+const DIR_CACHE_MAX = 128;
+const SKILL_CACHE_MAX = 512;
+
+/** Cached sorted folder listings, keyed by folder path and directory stat while it stands. @type {Map<string, { key: string, names: string[] }>} */
+const dirCache = new Map();
+/** Cached parsed SKILL.md front-matter fields, keyed by file path and stat while it stands. @type {Map<string, { key: string, parsed: { name: string, description: string } | null }>} */
+const skillCache = new Map();
+
+/** @template V @param {Map<string, V>} map @param {string} k @param {V} v @param {number} max */
+function cachePut(map, k, v, max) {
+  map.delete(k);
+  map.set(k, v);
+  if (map.size > max) map.delete(/** @type {string} */ (map.keys().next().value));
+}
 
 /** A file's front matter, from its first bytes, or the whole file where it runs past them. @param {string} path */
 function frontOf(path) {
@@ -27,8 +48,67 @@ function frontOf(path) {
   } finally {
     closeSync(fd);
   }
-  const start = head.replace(/^﻿/, "");
+  const start = head.replace(/^\uFEFF/, "");
   return !whole && /^---\r?\n/.test(start) && !/^---\r?\n[\s\S]*?\r?\n---/.test(start) ? readFileSync(path, "utf8") : head;
+}
+
+/** Sorted entry names of `folder`, stat-cached while the folder stands. @param {string} folder @returns {string[] | null} */
+function folderNames(folder) {
+  let st;
+  try {
+    st = statSync(folder);
+  } catch {
+    return null;
+  }
+  if (!st.isDirectory()) return null;
+  const key = statKey(st);
+  const hit = dirCache.get(folder);
+  if (hit && hit.key === key) {
+    cachePut(dirCache, folder, hit, DIR_CACHE_MAX);
+    return hit.names;
+  }
+  let names;
+  try {
+    names = readdirSync(folder).sort();
+  } catch {
+    return null;
+  }
+  if (statStands(st, Date.now())) cachePut(dirCache, folder, { key, names }, DIR_CACHE_MAX);
+  else dirCache.delete(folder);
+  return names;
+}
+
+/** Front-matter name and description of a SKILL.md, stat-cached while the file stands; null if missing or lacking front matter. @param {string} path @param {string} entry */
+function parsedSkill(path, entry) {
+  let st;
+  try {
+    st = statSync(path);
+  } catch {
+    return null;
+  }
+  if (!st.isFile()) return null;
+  const key = statKey(st);
+  const hit = skillCache.get(path);
+  if (hit && hit.key === key) {
+    cachePut(skillCache, path, hit, SKILL_CACHE_MAX);
+    return hit.parsed;
+  }
+  let text = "";
+  try {
+    text = frontOf(path);
+  } catch {
+    return null;
+  }
+  let parsed = null;
+  if (/^\uFEFF?---\r?\n/.test(text)) {
+    const { meta } = parseSkillFile(text);
+    const named = Array.isArray(meta.name) ? meta.name[0] : meta.name;
+    const said = Array.isArray(meta.description) ? meta.description.join(", ") : meta.description;
+    parsed = { name: String(named || entry).trim(), description: String(said ?? "").trim() };
+  }
+  if (statStands(st, Date.now())) cachePut(skillCache, path, { key, parsed }, SKILL_CACHE_MAX);
+  else skillCache.delete(path);
+  return parsed;
 }
 
 /**
@@ -67,28 +147,14 @@ export function agentSkills(limits, at) {
   /** @type {{ name: string, path: string, bytes: number }[]} */
   const skills = [];
   for (const folder of skillFolders(kept.folders, at)) {
-    /** @type {string[]} */
-    let names = [];
-    try {
-      names = readdirSync(folder);
-    } catch {
-      continue;
-    }
-    for (const entry of names.sort()) {
+    const names = folderNames(folder);
+    if (!names) continue;
+    for (const entry of names) {
       const path = join(folder, entry, "SKILL.md");
-      let text = "";
-      try {
-        if (!statSync(path).isFile()) continue;
-        text = frontOf(path);
-      } catch {
-        continue;
-      }
-      if (!/^﻿?---\r?\n/.test(text)) continue;
-      const { meta } = parseSkillFile(text);
-      const named = Array.isArray(meta.name) ? meta.name[0] : meta.name;
-      const said = Array.isArray(meta.description) ? meta.description.join(", ") : meta.description;
-      const name = String(named || entry).trim();
-      skills.push({ name, path, bytes: Buffer.byteLength(listedLine(kept.line, { name, path, description: String(said ?? "").trim() })) + kept.perLine });
+      const parsed = parsedSkill(path, entry);
+      if (!parsed) continue;
+      const { name, description } = parsed;
+      skills.push({ name, path, bytes: Buffer.byteLength(listedLine(kept.line, { name, path, description })) + kept.perLine });
     }
   }
   return { skills, bytes: skills.reduce((n, s) => n + s.bytes, 0) };

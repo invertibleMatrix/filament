@@ -20,7 +20,7 @@
 // the person's chats there open in this app (lib/machine-browser.js), off until switched on (`setMachineBrowser`). Each
 // machine, This computer too, wears a colour and an icon (`colorOf`, `iconOf`, the remote desk of 11-22): chosen in its
 // ⋯ (`setMachineLook`), else a colour its id picks and a desktop's icon. Plain Node (NA-D13).
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { pinnedFetch } from "../../src/cli/pinned.js";
 import { onThisMachine } from "../../src/cli/remotes.js";
@@ -159,28 +159,67 @@ function keptOf(m) {
   return { id, name, routes: /** @type {Route[]} */ (routes), partition: keptPartition(id, m.partition), addedAt: Number.isFinite(m.addedAt) ? Number(m.addedAt) : null, ...(m.off === true ? { off: /** @type {const} */ (true) } : {}), ...(m.browser === true ? { browser: /** @type {const} */ (true) } : {}), ...(color ? { color } : {}), ...(icon ? { icon } : {}) };
 }
 
+/** Stat-keyed cache of parsed machines.json contents so hot SSE frames and pollers avoid re-reading and parsing disk. @type {Map<string, { sig: string, top: { machines: any[], [k: string]: unknown } | null, kept: Machine[], here: { color?: string, icon?: string } }>} */
+const machinesCache = new Map();
+
+/** Stat signature of `file`, or "" if absent. @param {string} file */
+function fileSig(file) {
+  try {
+    const st = statSync(file);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Read and cache `file`'s parsed JSON, validated `kept` list, and `here` look, keyed by `(mtimeMs, size)`.
+ * @param {string} file
+ */
+function cachedMachines(file) {
+  const sig = fileSig(file);
+  const hit = machinesCache.get(file);
+  if (hit && hit.sig === sig) return hit;
+  /** @type {{ machines: any[], [k: string]: unknown } | null} */
+  let top;
+  if (!sig) top = { machines: [] };
+  else {
+    try {
+      const v = JSON.parse(readFileSync(file, "utf8"));
+      top = Array.isArray(v?.machines) ? v : null;
+    } catch {
+      top = null;
+    }
+  }
+  /** @type {Machine[]} */
+  const kept = [];
+  for (const m of top?.machines || []) {
+    const k = keptOf(m);
+    if (k && !kept.some((x) => x.id === k.id)) kept.push(k);
+  }
+  const entry = { sig, top, kept, here: lookOf(top?.here) };
+  machinesCache.set(file, entry);
+  if (machinesCache.size > 32) {
+    const oldest = machinesCache.keys().next().value;
+    if (oldest !== undefined) machinesCache.delete(oldest);
+  }
+  return entry;
+}
+
 /**
  * The file as written, or `null` where a file is there and does not read as a list of machines — a hand edit's stray
  * comma, a newer app's shape: never taken for none, so a write sets it aside first (`keep`). None there: no machine.
  * @param {string} file @returns {{ machines: any[], [k: string]: unknown } | null}
  */
 function fileOf(file) {
-  if (!existsSync(file)) return { machines: [] };
-  try {
-    const v = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(v?.machines) ? v : null;
-  } catch {
-    return null;
-  }
+  return cachedMachines(file).top;
 }
-/** The file's entries as written, or `null` where it does not read (`fileOf`). @param {string} file @returns {any[] | null} */
-const entriesOf = (file) => fileOf(file)?.machines ?? null;
 
 /**
  * This computer's colour and icon, kept beside the machines (`here`) — it is never kept as one —: those chosen, none
  * where none was. @param {string} file @returns {{ color?: string, icon?: string }}
  */
-export const readHere = (file) => lookOf(fileOf(file)?.here);
+export const readHere = (file) => ({ ...cachedMachines(file).here });
 /** A look as written, as this app reads it: the colour and icon that are its own. @param {any} h @returns {{ color?: string, icon?: string }} */
 const lookOf = (h) => {
   const color = oneOf(h?.color, MACHINE_COLORS);
@@ -202,13 +241,7 @@ export const localMachine = (origin) => ({ id: LOCAL_ID, name: LOCAL_NAME, route
  * @returns {Machine[]}
  */
 export function readKept(file) {
-  /** @type {Machine[]} */
-  const out = [];
-  for (const m of entriesOf(file) || []) {
-    const k = keptOf(m);
-    if (k && !out.some((x) => x.id === k.id)) out.push(k);
-  }
-  return out;
+  return cachedMachines(file).kept.map((m) => ({ ...m, routes: m.routes.map((r) => ({ ...r })) }));
 }
 
 /**
@@ -264,6 +297,7 @@ function keep(file, list, { now = Date.now(), log = () => {} } = {}, here) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.tmp`, JSON.stringify({ ...beside, machines, ...(h && typeof h === "object" && Object.keys(h).length ? { here: h } : {}) }, null, 2), { flush: true });
   renameSync(`${file}.tmp`, file);
+  machinesCache.delete(file);
 }
 
 /**

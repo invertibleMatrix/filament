@@ -138,7 +138,9 @@ function tree(procs) {
   for (const p of procs) {
     const parent = by.get(p.ppid);
     if (!parent || p.pid === p.ppid || p.startedAt < parent.startedAt) continue;
-    kids.set(p.ppid, [...(kids.get(p.ppid) || []), p]);
+    let list = kids.get(p.ppid);
+    if (!list) kids.set(p.ppid, (list = []));
+    list.push(p);
   }
   /**
    * Every process under `pid`, each once and before what runs under it, its console hosts aside (`consoleHost`).
@@ -199,7 +201,11 @@ const SPAWN_SLACK_MS = 50;
 export function orphansOf(table, shells, endedAt) {
   /** @type {Map<number, typeof table>} */
   const byParent = new Map();
-  for (const r of table) byParent.set(r.ppid, [...(byParent.get(r.ppid) || []), r]);
+  for (const r of table) {
+    let list = byParent.get(r.ppid);
+    if (!list) byParent.set(r.ppid, (list = []));
+    list.push(r);
+  }
   /** @type {Set<number>} */
   const out = new Set();
   /** @param {(typeof table)[number]} r */
@@ -354,7 +360,23 @@ export async function leftRunning({ was, alone, platform = process.platform, log
   const ended = [];
   /** @type {Left[]} */
   const left = [];
-  for (const b of still) ((await end(b.pid, { platform, procs })) ? ended : left).push(b);
+  if (platform === "win32" && end === endTree && still.length > 1) {
+    const byPid = new Map(procs.map((p) => [p.pid, p]));
+    const roots = still.map((b) => {
+      const seen = byPid.get(b.pid);
+      return { pid: b.pid, ...(seen ? { notAfter: seen.startedAt + 1 } : {}) };
+    });
+    const kill = await endWindowsTrees(roots, { waitMs: TASKKILL_MS });
+    if (kill.through && !kill.why) {
+      ended.push(...still);
+    } else {
+      const after = await list({ platform, log, waitMs });
+      const alive = after.length ? new Set(stillRunning(after, was).map((x) => x.pid)) : null;
+      for (const b of still) (alive && !alive.has(b.pid) ? ended : left).push(b);
+    }
+  } else {
+    for (const b of still) ((await end(b.pid, { platform, procs })) ? ended : left).push(b);
+  }
   return { ended, left, alone };
 }
 

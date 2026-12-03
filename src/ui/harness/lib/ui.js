@@ -534,34 +534,46 @@ export function tooltip(el, o) {
   let tipRef = null;
   /** @type {any} */
   let watch = 0;
+  let offWatch = () => {};
   const hide = () => {
     if (watch) { window.clearInterval(watch); watch = 0; }
+    offWatch();
+    offWatch = () => {};
     if (tipRef) { tipRef.remove(); tipRef = null; }
     if (tipShown === self) tipShown = null;
   };
   const self = { hide };
+  const check = () => {
+    if (!el.isConnected || !el.matches(":hover")) hide();
+  };
   const show = () => {
     tipShown?.hide();
     if (!document.contains(el) || overlayStack.some((x) => x.el?.classList?.contains("zc-menu"))) return;
+    // Read anchor rect BEFORE appending the tooltip so we avoid an extra forced layout.
+    const r = el.getBoundingClientRect();
     const kbd = typeof o.kbd === "function" ? o.kbd() : o.kbd;
     const tip = /** @type {HTMLElement} */ (h("div", { class: "zc-tooltip", role: "tooltip" },
       h("span", { class: "zc-tooltip-title" }, typeof o.title === "function" ? o.title() : o.title),
       kbd ? h("span", { class: "zc-kbd" }, kbd) : null));
     tipRef = tip;
     document.body.append(tip);
-    const r = el.getBoundingClientRect();
     const w = tip.offsetWidth;
+    const th = tip.offsetHeight;
     let left = r.left + r.width / 2 - w / 2;
     if (left < 8) left = 8;
     if (left + w > window.innerWidth - 8) left = window.innerWidth - w - 8;
-    let top = r.top - tip.offsetHeight - 2;
+    let top = r.top - th - 2;
     if (top < 8) top = r.bottom + 2;
     tip.style.left = `${Math.round(left)}px`;
     tip.style.top = `${Math.round(top)}px`;
     tipShown = self;
-    watch = window.setInterval(() => {
-      if (!el.isConnected || !el.matches(":hover")) hide();
-    }, 250);
+    document.addEventListener("pointermove", check, { passive: true });
+    document.addEventListener("scroll", check, true);
+    offWatch = () => {
+      document.removeEventListener("pointermove", check);
+      document.removeEventListener("scroll", check, true);
+    };
+    watch = window.setInterval(check, 1000);
   };
   el.addEventListener("pointerenter", show);
   el.addEventListener("pointerleave", hide);
@@ -576,7 +588,7 @@ const CARD_GAP = 8;
 
 /**
  * The hover card on the page, or the row one waits to show for: its row, the card once shown, its rest's timer and the
- * watch that takes it away. One at a time, as a tooltip is — a card and a tooltip neither. @type {{ row: Element, card: HTMLElement | null, timer: any, watch: any } | null}
+ * watch that takes it away. One at a time, as a tooltip is — a card and a tooltip neither. @type {{ row: Element, card: HTMLElement | null, timer: any, watch: any, off?: () => void } | null}
  */
 let cardAt = null;
 const hideCard = () => {
@@ -585,6 +597,7 @@ const hideCard = () => {
   cardAt = null;
   if (c.timer) window.clearTimeout(c.timer);
   if (c.watch) window.clearInterval(c.watch);
+  c.off?.();
   c.card?.remove();
   if (tipShown === cardTip) tipShown = null;
 };
@@ -609,10 +622,11 @@ export function hoverCard(el, o) {
     const card = o.build();
     if (!card) return hideCard();
     if (tipShown && tipShown !== cardTip) tipShown.hide();
-    document.body.append(card);
+    // Read anchor rects BEFORE appending the card so we avoid an extra forced layout.
     const r = row.getBoundingClientRect();
     const beside = o.beside?.(row)?.getBoundingClientRect();
     const bar = beside && beside.width ? beside : r;
+    document.body.append(card);
     const w = card.offsetWidth;
     const ch = card.offsetHeight;
     // Beside the bar; where the window has no room there, over the bar's own edge.
@@ -625,9 +639,16 @@ export function hoverCard(el, o) {
     card.style.top = `${Math.round(top)}px`;
     cardAt.card = card;
     tipShown = cardTip;
-    cardAt.watch = window.setInterval(() => {
+    const check = () => {
       if (!row.isConnected || !row.matches(":hover")) hideCard();
-    }, 250);
+    };
+    document.addEventListener("pointermove", check, { passive: true });
+    document.addEventListener("scroll", check, true);
+    cardAt.off = () => {
+      document.removeEventListener("pointermove", check);
+      document.removeEventListener("scroll", check, true);
+    };
+    cardAt.watch = window.setInterval(check, 1000);
   };
   on(el, "pointerover", (/** @type {PointerEvent} */ e) => {
     const row = /** @type {Element} */ (e.currentTarget);

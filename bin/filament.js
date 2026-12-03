@@ -5,9 +5,7 @@
 import "../src/adapters/tools/own-programs.js";
 import { readFileSync } from "node:fs";
 import { spawn } from "node:child_process";
-import { resolveDataDir, loadConfig, portOption } from "../src/config.js";
-import { frontDoorUrl } from "../src/app/readiness.js";
-import { dropElectronVars } from "../src/adapters/agents/agent-process.js";
+import { resolveDataDir, portOption } from "../src/services/config/paths.js";
 
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const args = process.argv.slice(2);
@@ -62,11 +60,12 @@ else {
   const cmd = first || "start";
   if (cmd === "print-key") {
     // The key whole only to a person at a terminal who asks: an agent's run of it, or a log, gets it masked.
+    const { loadConfig } = await import("../src/config.js");
     const { config } = loadConfig(dataDir);
     const k = config.server.inboundKeys[0] || "";
     console.log(!k ? "(no key configured)" : has("--reveal") && process.stdout.isTTY ? k : `${k.length > 12 ? `${k.slice(0, 4)}…${k.slice(-4)}` : "…"} (--reveal at a terminal prints it whole)`);
   }
-  else if (cmd === "where") { const { file } = loadConfig(dataDir); console.log(`data dir:    ${dataDir}\nconfig file: ${file}`); }
+  else if (cmd === "where") { const { loadConfig } = await import("../src/config.js"); const { file } = loadConfig(dataDir); console.log(`data dir:    ${dataDir}\nconfig file: ${file}`); }
   else if (cmd === "doctor") { const { runDoctor, formatDoctor } = await import("../src/doctor.js"); const report = await runDoctor({ dataDir, turn: has("--turn"), agentFilter: opt("--agent") || null }); console.log(formatDoctor(report)); process.exitCode = report.summary.fail ? 1 : 0; }
   else if (cmd === "start") await start(dataDir);
   else {
@@ -117,8 +116,12 @@ async function start(dataDir) {
     void import("../src/cli/service.js").then((s) => s.raiseStopLimit(dataDir)).then((lines) => lines.forEach((l) => console.log(l)), (e) => console.error(`Filament: its unit's stop limit was not looked at (${e?.message || e})`));
   // What an Electron program sets for itself — the desktop app, or a VS Code or Cursor terminal Filament was started from —
   // goes the same way: a program Filament runs would start as plain Node by it (HarnessV3-Native NA-D5).
+  const [{ dropElectronVars }, { frontDoorUrl }, { createApp }] = await Promise.all([
+    import("../src/adapters/agents/agent-process.js"),
+    import("../src/app/readiness.js"),
+    import("../src/server.js"),
+  ]);
   dropElectronVars(process.env);
-  const { createApp } = await import("../src/server.js");
   // A config that does not read fails here, before anything listens: said in one line, as a start that fails is, so the
   // desktop app's "could not start" shows the cause and not a stack (HarnessV3-Native NA2).
   /** @type {ReturnType<typeof createApp>} */

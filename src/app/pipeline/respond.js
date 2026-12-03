@@ -2,14 +2,19 @@
 // Writing a reply to the client's socket: a JSON body, the head of an event stream — once, a candidate's stream going
 // on under the head a coding agent before it opened —, a failure whichever way the head went, and the whole of a reply
 // Filament authored itself (a chat command's answer, a housekeeping title) in the client's wire format, streamed or not.
+import { gzipSync } from "node:zlib";
 import { jsonToSse } from "../../core/wire/sse.js";
 import { streamError } from "../../core/wire/errors.js";
 
 /** @typedef {import("../../core/types.js").WireFormat} WireFormat */
 /** @typedef {import("node:http").ServerResponse} ServerResponse */
 
+/** Minimum JSON payload size (bytes) worth gzipping when the caller accepts gzip. */
+const COMPRESS_MIN_BYTES = 16_384;
+
 /**
  * A JSON reply. A no-op once the response has ended: some helper already answered (the JSON body parser's 400).
+ * Compresses large payloads (>= 16 KB) with fast level-1 gzip when the client advertises `Accept-Encoding: gzip`.
  * @param {ServerResponse} res
  * @param {number} status
  * @param {unknown} obj
@@ -18,9 +23,29 @@ import { streamError } from "../../core/wire/errors.js";
 export function sendJson(res, status, obj, extra = {}) {
   if (res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(obj);
+  const rawLen = Buffer.byteLength(body);
+  const req = /** @type {any} */ (res).req;
+  const hasEnc = Object.keys(extra).some((k) => k.toLowerCase() === "content-encoding");
+  if (rawLen >= COMPRESS_MIN_BYTES && !hasEnc && req?.method !== "HEAD" && /\bgzip\b/i.test(String(req?.headers?.["accept-encoding"] || ""))) {
+    const gz = gzipSync(body, { level: 1 });
+    if (gz.length < rawLen) {
+      const varyKey = Object.keys(extra).find((k) => k.toLowerCase() === "vary");
+      const prevVary = varyKey ? String(extra[varyKey]) : "";
+      const vary = prevVary ? (/\baccept-encoding\b/i.test(prevVary) ? prevVary : `${prevVary}, Accept-Encoding`) : "Accept-Encoding";
+      res.writeHead(status, {
+        "content-type": "application/json; charset=utf-8",
+        ...extra,
+        "content-encoding": "gzip",
+        vary,
+        "content-length": gz.length,
+      });
+      res.end(gz);
+      return;
+    }
+  }
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(body),
+    "content-length": rawLen,
     ...extra,
   });
   res.end(body);
