@@ -1395,6 +1395,9 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       // refused in the loop's words for a yes the rules or the mode overrule now (loop.js `answered`).
       const who = by === "lead" ? "its lead" : "the person";
       const yes = by === "lead" ? "Not run: your lead said yes, but" : "Not run: the developer said yes, but";
+      // A yes to writes the gate asks about as outside the chat's folder lets each past the fence, that write alone
+      // (A2b), as the loop's own does (loop.js `outsideYes`): only where every write of the request is one.
+      let past = calls.some((c) => c.name === "write" || c.name === "edit");
       for (const c of calls) {
         const hit = ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null);
         if (hit?.verdict === "deny")
@@ -1405,16 +1408,18 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
           const text = c.name === BROWSER || by === "lead" ? String(g.text || readOnlyRefusal(c.name, { why })).replace(/^Not run: /, `${yes} `) : readOnlyRefusal(c.name, { yes: true, why });
           return { verdict: "refuse", mode, notes, how: `${who} said yes, but this session is read-only now`, why: "this session's read-only mode", text };
         }
+        if ((c.name === "write" || c.name === "edit") && !(g.verdict === "ask" && "outside" in g && g.outside)) past = false;
       }
+      const outside = past ? { outside: /** @type {const} */ (true) } : {};
       // It counts towards nothing: the project's always-allow is learned from the person's yes alone.
-      if (by === "lead") return { verdict: "run", mode, notes, how: "ran: its lead allowed it" };
+      if (by === "lead") return { verdict: "run", mode, notes, how: "ran: its lead allowed it", ...outside };
       // Nor a yes to an agent that offered only its always (the bug hunt of 5d57bbe8a): its card offers none of the
       // project's, which could never stop it asking (`judge`'s `always` asks whatever was learned), and the agent keeps
       // the grant itself.
-      if (always) return { verdict: "run", mode, notes, how: "ran: the person allowed it, as the agent's always" };
+      if (always) return { verdict: "run", mode, notes, how: "ran: the person allowed it, as the agent's always", ...outside };
       // Nor a yes to a request a review rule asked for (SG-D13): its card offers no Always allow, so its yes counts towards
       // none — five force-pushes allowed would otherwise offer every `git push`.
-      if (calls.some((c) => ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null)?.verdict === "review")) return { verdict: "run", mode, notes, how: "ran: the person allowed it, with a second look" };
+      if (calls.some((c) => ruleFor(rules, c.name, c.input, placeOf(c, root), c.called ?? null)?.verdict === "review")) return { verdict: "run", mode, notes, how: "ran: the person allowed it, with a second look", ...outside };
       // One yes counts once for each shape it covers: five edits of .js files in one request are one approval of
       // editing .js files, not five (the bug report's L11). A yes to a command in a shell that may be any counts towards
       // none: nothing learned lifts one (`liftable`).
@@ -1426,7 +1431,7 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       const offers = (learned ? [...once.values()].map((c) => learned.recordAllow(c.name, c.input)) : [])
         .filter((l) => l?.offered)
         .map((l) => ({ tool: String(l.shape.tool), shape: String(l.shape.shape), text: String(l.shape.text), count: Number(l.count), itemId: l.offered.id }));
-      return { verdict: "run", mode, notes, how: "ran: the person allowed it", ...(offers.length ? { offers } : {}) };
+      return { verdict: "run", mode, notes, how: "ran: the person allowed it", ...outside, ...(offers.length ? { offers } : {}) };
     },
     onlyReads(calls, root) {
       const read = readsOnly(root);

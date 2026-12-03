@@ -8,9 +8,10 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   applyTaskWork, captureTaskWork, fetchLfsFile, openCheckTree, openTaskWorktree, releaseTaskWorktree, resetLane, reviveTaskWorktree,
 } from "../src/adapters/git/worktree.js";
@@ -205,5 +206,49 @@ test("a pointer to a file past the read's cap is refused before anything is fetc
   assert.match(notes, /^\s+1\tversion https:\/\/git-lfs\.github\.com\/spec\/v1$/m, "not an LFS file to git: read as the text it is");
   const plain = String(await runHand("read", { path: "asset.bin" }, { root: o.wt.workdir }));
   assert.match(plain, /^\s+1\tversion https:\/\/git-lfs\.github\.com\/spec\/v1$/m, "a read with no fetchLfs is as it was");
+  await releaseTaskWorktree(o.wt, "parked");
+});
+
+// (fails before: yes — the fetched file was written by its name, through whatever stood on its way by then: its folder
+// swapped for a link out as the write opened it had the file outside written)
+test("a fetched LFS file is written only where the read found its pointer: its folder swapped for a link out as it is written leads nothing out", async () => {
+  const { dir } = lfsRepo();
+  mkdirSync(join(dir, "assets"));
+  writeFileSync(join(dir, "assets", "asset.bin"), CONTENT);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-qm", "assets");
+  const o = await openTaskWorktree(dir, { id: "sa_lfs7" });
+  assert.ok(o.ok, !o.ok ? o.error : "");
+  const out = mkdtempSync(join(tmpdir(), "filament-lfs-out-"));
+  made.push(out);
+  writeFileSync(join(out, "asset.bin"), "old outside\n");
+  const assets = join(o.wt.dest, "assets");
+  const fsp = fs.promises;
+  const real = { open: fsp.open, writeFile: fsp.writeFile };
+  let swapped = false;
+  /** The copy's assets folder swapped for a link to the folder outside, as the fetched file is first opened to write. @param {unknown} p @param {unknown} flags */
+  const writing = (p, flags) => {
+    if (swapped || basename(String(p)) !== "asset.bin" || !/[wa+]/.test(String(flags ?? "r"))) return;
+    swapped = true;
+    renameSync(assets, `${assets}-away`);
+    symlinkSync(out, assets, process.platform === "win32" ? "junction" : "dir");
+  };
+  fsp.open = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any} */ flags, /** @type {any[]} */ ...a) => (writing(p, flags), real.open(p, flags, ...a)));
+  fsp.writeFile = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any} */ d, /** @type {any} */ how) => (writing(p, (typeof how === "object" && how?.flag) || "w"), real.writeFile(p, d, how)));
+  syncBuiltinESMExports();
+  /** @type {any} */
+  let got;
+  try {
+    const fetchLfs = (/** @type {string} */ abs) => fetchLfsFile(o.wt.dest, abs);
+    got = await runHand("read", { path: "assets/asset.bin" }, { root: o.wt.workdir, fetchLfs }).catch((/** @type {any} */ e) => e);
+  } finally {
+    Object.assign(fsp, real);
+    syncBuiltinESMExports();
+  }
+  assert.equal(swapped, true, "the folder was swapped as the file was written");
+  assert.equal(read(join(out, "asset.bin")), "old outside\n", "the file outside as it was");
+  assert.match(String(got?.message), /could not fetch the file it stands for \(the copy would not take it \(.*(?:through a link|changed as Filament opened it)/);
+  unlinkSync(assets);
+  renameSync(`${assets}-away`, assets);
   await releaseTaskWorktree(o.wt, "parked");
 });

@@ -4918,11 +4918,12 @@ export class AcpBridge extends TurnBridge {
           });
           return null;
         }
-        await this.permitLocal(turn, upstream, "edit", params.path, { chat: this.#inChat(params.sessionId) });
+        const fence = await this.permitLocal(turn, upstream, "edit", params.path, { chat: this.#inChat(params.sessionId) });
         await widen(params.path);
         served();
+        const wrote = await this.hands.writeTextFile(params, fence);
         note(`acp: Filament wrote ${params.path} for the agent`);
-        return this.hands.writeTextFile(params);
+        return wrote;
       }
       case "terminal/create": {
         const id = `term_${randomBytes(4).toString("hex")}`;

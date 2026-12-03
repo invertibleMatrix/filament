@@ -63,7 +63,7 @@
 import { accessSync, closeSync, constants, existsSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { holdsKept, keptWords, resolveInside } from "./fs-fence.js";
+import { holdsKept, keptWords, landsAt, resolveInside } from "./fs-fence.js";
 
 /** @typedef {{ ok: true } | { ok: false, why: string }} Verdict */
 /** A word as the program receives it, and where its unquoted glob characters stand. @typedef {{ text: string, globs: number[], quoted: boolean }} Word */
@@ -250,22 +250,36 @@ export const within = (child, parent) => {
 };
 
 /**
- * Whether the agent could write in `dir`: it is the working folder or inside it, by its letters or by its real path —
- * its own, or its nearest existing parent's, where a folder made later would land.
- * @param {string} dir @param {{ root: string, realRoot: string }} at
+ * The working folder of each place a command is read from, where it lands as `reaches` resolves what it is asked of:
+ * looked for once. @type {WeakMap<object, string | null>}
+ */
+const tops = new WeakMap();
+/** Whether anything stands at `p`, a link to nothing too; one that cannot be looked at may. @param {string} p */
+const standsAt = (p) => {
+  try {
+    return !!lstatSync(p, { throwIfNoEntry: false });
+  } catch (/** @type {any} */ e) {
+    return e?.code !== "ENOTDIR";
+  }
+};
+/**
+ * Whether the agent could write in `dir`: it is the working folder or inside it, by its letters or where it lands as
+ * the fence finds it (fs-fence.js `landsAt`) — through its deepest part that is there, and through a link to nothing yet
+ * on its way, where a folder made later would land. One whose landing cannot be told counts as one it could.
+ * @param {string} dir @param {{ root: string }} at
  */
 export function reaches(dir, at) {
   const d = resolve(dir);
   if (within(d, resolve(at.root))) return true;
-  for (let p = d; ; p = dirname(p)) {
-    if (existsSync(p))
-      try {
-        return within(realpathSync(p), at.realRoot);
-      } catch {
-        return true;
-      }
-    if (dirname(p) === p) return false;
-  }
+  // Both sides resolved alike: the working folder's real path link by link keeps a short name the system's spells long.
+  if (!tops.has(at)) tops.set(at, landsAt(resolve(at.root)));
+  const top = tops.get(at);
+  // The parts not there are passed by a look each, unresolved: a folder made below the deepest part that stands lands
+  // where it does. The PATH and a shell's profile name many folders that are not there.
+  let there = d;
+  while (dirname(there) !== there && !standsAt(there)) there = dirname(there);
+  const landed = landsAt(there);
+  return landed === null || top == null || within(join(landed, relative(there, d)), top);
 }
 
 /**

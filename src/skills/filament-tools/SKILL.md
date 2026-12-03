@@ -62,6 +62,9 @@ folder from its last commit), unless it may only read, its folder is named, or n
   anything unknown (`ANTHROPIC_API_KEY`, `GITHUB_TOKEN`). A coding agent's own shell is its own.
 - The file hands stay inside the chat's folder (and folders added to it); a write outside asks in Edit automatically
   and Ask before changes. Under Full access the fence is off. `bash` is not fenced: it runs with the person's rights.
+  A coding agent's writes, edits and deletes through Filament (its MCP server's Write and Edit, ACP's file writes,
+  Cursor's Write, Edit and Delete) keep to the same fence. A path through a link in the folder that leads out of it is
+  refused, a yes included: name the place it leads to, which asks. Deleting the link itself takes only the link.
   A file change inside a repository's `.git` asks even in Edit automatically and Full access, and is never remembered.
 - Commands that only read run unasked in every mode; a `$` variable makes one ask.
 - A key the agent needs (a provider's, a coding agent's sign-in, a Space app's secret): `secret` puts up a card where

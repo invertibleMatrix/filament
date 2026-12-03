@@ -3,9 +3,13 @@
 // Lexical containment AND real-path containment (a symlink or junction inside the root must not lead outside it),
 // case-insensitive on Windows. A path that does not exist yet is checked where it lands: through its deepest part that
 // is there, and through a link to nothing yet on its way — its last part's too, where a write makes the file it names.
+// A write goes where the fence found its file as it opens it (`writeInside`), never through a link put on its way since;
+// a delete takes away the name where its folder lands, never following the name itself (`removeInside`).
 // Inside it, what another machine's agents never read (`keptFromAgents`): a repository's own `.git` and a credentials
 // folder, by the path's names and where the filesystem resolves it — one rule for every door their reads go through.
-import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpath as realpathByLinks, realpathSync, statSync } from "node:fs";
+import { lstat, mkdir, open, readlink, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
 import { basename, resolve, dirname, join, parse, relative, sep } from "node:path";
 import { credentialFolderOf } from "../../core/secret-files.js";
 
@@ -68,6 +72,21 @@ const realOf = (p) => {
     return realpathSync(p);
   }
 };
+/** `realOf`, asked off the thread: fs/promises' realpath is the system's own. @param {string} p @returns {Promise<string>} */
+const realOfOff = async (p) => {
+  try {
+    return (await realpath(p)).replace(LONG_PREFIX, "");
+  } catch (/** @type {any} */ e) {
+    if (e?.code === "ENOENT" || e?.code === "ENOTDIR" || e?.code === "ELOOP") throw e;
+    return new Promise((done, failed) => realpathByLinks(p, (err, at) => (err ? failed(err) : done(at))));
+  }
+};
+
+/** A look at the disk the walk to where a path lands asks (`landingSteps`): its real path, its own stat, a link's target. @typedef {"real" | "lstat" | "readlink"} DiskQuestion */
+/** The disk's answers on the thread. @type {Record<DiskQuestion, (p: string) => any>} */
+const ON_THREAD = { real: realOf, lstat: (p) => lstatSync(p), readlink: (p) => readlinkSync(p) };
+/** The disk's answers off the thread. @type {Record<DiskQuestion, (p: string) => Promise<any>>} */
+const OFF_THREAD = { real: realOfOff, lstat: (p) => lstat(p), readlink: (p) => readlink(p) };
 
 /**
  * Where a link's target `to` leads, read from its folder `from` where the filesystem resolves it; `spelled`, that folder
@@ -87,10 +106,12 @@ const linkLeads = (to, from, spelled) => {
  * Where a path lands as the filesystem opens or makes it: through its deepest part that is there (`realOf`), and on
  * through a link to nothing yet on its way — its last part's too, which a write makes where the link leads —, the link
  * read from its own folder (`linkLeads`). As written where none of it is there; null where its links lead on past
- * LINK_HOPS, or where Windows could read one from another folder.
- * @param {string} abs @returns {string | null}
+ * LINK_HOPS, where Windows could read one from another folder, or where a part below a drive's root is not gone and no
+ * link, yet its real path cannot be read. Each look at the disk is a question its driver answers, on the thread
+ * (`landsAt`) or off it (`landsAtOff`): one walk for both.
+ * @param {string} abs @returns {Generator<[DiskQuestion, string], string | null, any>}
  */
-const landsAt = (abs) => {
+function* landingSteps(abs) {
   let path = abs;
   for (let hops = 0; hops <= LINK_HOPS; hops++) {
     /** @type {string[]} */
@@ -99,26 +120,76 @@ const landsAt = (abs) => {
     let to = "";
     for (;;) {
       try {
-        return join(realOf(probe), ...rest);
+        return join(yield ["real", probe], ...rest);
       } catch {}
-      // Not there, or a link to nothing (or round a loop), which the walk follows rather than passes.
+      // Not there — passed, up to the folder it would be made in —, or a link to nothing (or round a loop), which the
+      // walk follows rather than passes.
+      /** @type {import("node:fs").Stats | null} */
+      let st = null;
+      let gone = false;
       try {
-        to = readlinkSync(probe);
-        break;
-      } catch {}
+        st = yield ["lstat", probe];
+      } catch (/** @type {any} */ e) {
+        gone = e?.code === "ENOENT" || e?.code === "ENOTDIR";
+      }
+      if (!gone) {
+        if (st?.isSymbolicLink()) {
+          try {
+            to = yield ["readlink", probe];
+          } catch {
+            return null;
+          }
+          break;
+        }
+        if (dirname(probe) !== probe) return null;
+      }
       if (dirname(probe) === probe) return path;
       rest.unshift(basename(probe));
       probe = dirname(probe);
     }
     let from = dirname(probe);
     try {
-      from = realOf(from);
+      from = yield ["real", from];
     } catch {}
     const leads = linkLeads(to, from, dirname(probe));
     if (leads === null) return null;
     path = join(leads, ...rest);
   }
   return null;
+}
+
+/** Where a path lands (`landingSteps`), the disk asked on the thread: the fence's own look. @param {string} abs @returns {string | null} */
+export const landsAt = (abs) => {
+  const steps = landingSteps(abs);
+  for (let step = steps.next(); ; ) {
+    if (step.done) return step.value;
+    const [ask, p] = step.value;
+    /** @type {{ answer: any } | { failed: unknown }} */
+    let got;
+    try {
+      got = { answer: ON_THREAD[ask](p) };
+    } catch (e) {
+      got = { failed: e };
+    }
+    step = "failed" in got ? steps.throw(got.failed) : steps.next(got.answer);
+  }
+};
+
+/** Where a path lands (`landingSteps`), the disk asked off the thread. @param {string} abs @returns {Promise<string | null>} */
+export const landsAtOff = async (abs) => {
+  const steps = landingSteps(abs);
+  for (let step = steps.next(); ; ) {
+    if (step.done) return step.value;
+    const [ask, p] = step.value;
+    /** @type {{ answer: any } | { failed: unknown }} */
+    let got;
+    try {
+      got = { answer: await OFF_THREAD[ask](p) };
+    } catch (e) {
+      got = { failed: e };
+    }
+    step = "failed" in got ? steps.throw(got.failed) : steps.next(got.answer);
+  }
 };
 
 /**
@@ -327,12 +398,23 @@ export function resolveInside(root, p, o = {}) {
 }
 
 /**
- * `resolveInside`'s judgement: the path as named, and where it lands (`landsAt`) — as named, unfenced.
+ * Where the name `abs` stands, itself never followed: its folder where it lands (`landsAt`), and the name in it — what a
+ * delete takes away. A drive's root is its own. @param {string} abs @returns {string | null}
+ */
+const entryAt = (abs) => {
+  if (dirname(abs) === abs) return landsAt(abs);
+  const folder = landsAt(dirname(abs));
+  return folder === null ? null : join(folder, basename(abs));
+};
+
+/**
+ * `resolveInside`'s judgement: the path as named, and where it lands (`landsAt`) — as named, unfenced. `entry`: where
+ * the name itself stands (`entryAt`), for a delete.
  * @param {string | null | undefined} root @param {unknown} p
- * @param {{ fenced?: boolean, reads?: readonly string[], theirs?: boolean }} [o]
+ * @param {{ fenced?: boolean, reads?: readonly string[], theirs?: boolean, entry?: boolean }} [o]
  * @returns {{ abs: string, real: string }}
  */
-function judged(root, p, { fenced = true, reads = [], theirs = false } = {}) {
+function judged(root, p, { fenced = true, reads = [], theirs = false, entry = false } = {}) {
   if (!root) throw new HandError("no folder is configured for this session's file tools");
   const rootAbs = resolve(root);
   if (!existsSync(rootAbs)) throw new HandError(`the hands root does not exist: ${root}`);
@@ -349,8 +431,8 @@ function judged(root, p, { fenced = true, reads = [], theirs = false } = {}) {
   // A path outside is refused by its words, before the disk is asked: a drive or a share that is not there is never
   // looked for.
   if (!bases.some(lexically)) throw new HandError(`"${p}" resolves outside the allowed task folder${reads.length ? " and the folders added to it" : ""}`);
-  const real = landsAt(abs);
-  if (real === null) throw new HandError(`"${p}" leads through links Filament cannot follow to their end, which may reach outside the allowed task folder`);
+  const real = entry ? entryAt(abs) : landsAt(abs);
+  if (real === null) throw new HandError(`"${p}" leads through links or folders Filament cannot follow to their end, which may reach outside the allowed task folder`);
   /** @param {string} base */
   const really = (base) => {
     const at = existsSync(base) ? landsAt(resolve(base)) : null;
@@ -363,27 +445,156 @@ function judged(root, p, { fenced = true, reads = [], theirs = false } = {}) {
   return { abs, real };
 }
 
-/** A write's open where the last part of its path is no link: fs's "w", and on POSIX through no link put there since. */
-const NO_LINK_LAST = constants.O_NOFOLLOW ? constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW : "w";
+/** How many times a write starts again where a file came to stand at its name as it made it. */
+const WRITE_TRIES = 3;
+/** Whether two looks saw one file: its volume and its index there, as bigints (an index on Windows passes 2^53). @param {import("node:fs").BigIntStats} a @param {import("node:fs").BigIntStats} b */
+const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
+/** @param {unknown} p */
+const changedWords = (p) => `"${p}" changed as Filament opened it to write (a link or another file came on its way), so nothing was written through it`;
 
 /**
- * Where and how a write opens the file `p` names inside `root` (fs's `flag`), judged again as it is about to
- * (`resolveInside`): a write that waited for its turn lands where the fence finds it does now, never through a link put
- * on its way meanwhile. A last part that is a link is opened where the link leads, judged, not through the link, which
- * could be turned elsewhere since; the last part it opens is no link, and on POSIX it opens as none (O_NOFOLLOW), so a
- * link put there after this look fails the write. Windows has no such flag: a link put on the way between this look and
- * the open is followed. Unfenced (Full Access), as named, as fs's "w".
- * @param {string | null | undefined} root @param {unknown} p @param {{ fenced?: boolean }} [o]
- * @returns {{ path: string, flag: string | number }}
+ * A file the fence opened where it judged it (`openInside`): its stat as opened, and its bytes read and written through
+ * the one handle, by position, never by its name again.
+ * @typedef {{ stat: import("node:fs").BigIntStats, read(): Promise<Buffer>, write(data: string | Uint8Array): Promise<void>, close(): Promise<void> }} FencedFile
  */
-export function writeTarget(root, p, { fenced = true } = {}) {
-  const { abs, real } = judged(root, p, { fenced });
-  if (!fenced) return { path: abs, flag: "w" };
-  let link = false;
+/** @param {import("node:fs/promises").FileHandle} fh @param {import("node:fs").BigIntStats} stat @returns {FencedFile} */
+const handled = (fh, stat) => ({
+  stat,
+  read: async () => {
+    /** @type {Buffer[]} */
+    const parts = [];
+    for (let at = 0; ; ) {
+      const buf = Buffer.alloc(Math.max(Number(stat.size) - at, 65536));
+      const { bytesRead } = await fh.read(buf, 0, buf.length, at);
+      if (!bytesRead) return Buffer.concat(parts);
+      parts.push(buf.subarray(0, bytesRead));
+      at += bytesRead;
+    }
+  },
+  write: async (data) => {
+    const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+    await fh.truncate(0);
+    for (let at = 0; at < bytes.length; ) at += (await fh.write(bytes, at, bytes.length - at, at)).bytesWritten;
+  },
+  close: () => fh.close(),
+});
+
+/**
+ * The file `p` names inside `root`, opened to read and write where the fence judged it (`resolveInside`), and found
+ * there as it opened: the file at the judged place before the open is the handle's, the path judged again after it
+ * lands at the same place, and the file standing there then is still the handle's. A link or another file put on its way
+ * in between refuses in words (a HandError); null where no file is there. Unfenced (Full Access), as named.
+ * @param {string | null | undefined} root @param {unknown} p @param {{ fenced?: boolean }} [o]
+ * @returns {Promise<FencedFile | null>}
+ */
+export async function openInside(root, p, { fenced = true } = {}) {
+  const { real } = judged(root, p, { fenced });
+  // Where the fence judged, no link stands on the way: what is there is the file or nothing.
+  const was = fenced ? lstatSync(real, { bigint: true, throwIfNoEntry: false }) : undefined;
+  if (fenced && !was?.isFile()) return null;
+  /** @type {import("node:fs/promises").FileHandle} */
+  let fh;
   try {
-    link = !!lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink();
-  } catch {}
-  return { path: link ? real : abs, flag: NO_LINK_LAST };
+    fh = await open(real, "r+");
+  } catch (/** @type {any} */ e) {
+    if (e?.code === "ENOENT" || e?.code === "ENOTDIR" || e?.code === "EISDIR") return null;
+    throw e;
+  }
+  try {
+    const st = await fh.stat({ bigint: true });
+    if (!st.isFile()) {
+      await fh.close();
+      return null;
+    }
+    if (was) {
+      const again = normCase(judged(root, p).real) === normCase(real);
+      const now = lstatSync(real, { bigint: true, throwIfNoEntry: false });
+      if (!sameFile(was, st) || !again || !now || !sameFile(now, st)) throw new HandError(changedWords(p));
+    }
+    return handled(fh, st);
+  } catch (e) {
+    await fh.close();
+    throw e;
+  }
+}
+
+/**
+ * A file not there yet made at `p` inside `root`, holding `data`, where the fence judged it: made under a name of its
+ * own beside it that nothing else holds (a link at the name itself is followed by an exclusive create on Windows), found
+ * there, moved onto the name while it is open (Windows keeps a folder holding an open file from moving), found there
+ * again with the path judged to the same place, and only then written. False where a file came to stand at the name meanwhile;
+ * a link put on its way refuses in words (a HandError), and the made file is taken away where it is not in place.
+ * @param {string | null | undefined} root @param {unknown} p @param {string | Uint8Array} data @returns {Promise<boolean>}
+ */
+async function madeInside(root, p, data) {
+  await mkdir(dirname(judged(root, p).real), { recursive: true });
+  const { real } = judged(root, p);
+  const there = lstatSync(real, { throwIfNoEntry: false });
+  if (there && !there.isFile() && !there.isSymbolicLink()) throw new HandError(there.isDirectory() ? `"${p}" is a folder, not a file` : `"${p}" is not a regular file`);
+  if (there) return false;
+  const made = `${real}.${randomBytes(4).toString("hex")}.tmp`;
+  const fh = await open(made, "wx");
+  let placed = false;
+  try {
+    /** Whether the made file stands at `at` and `p` is judged where it was. @param {string} at */
+    const inPlace = async (at) => {
+      const st = await fh.stat({ bigint: true });
+      const again = normCase(judged(root, p).real) === normCase(real);
+      const now = lstatSync(at, { bigint: true, throwIfNoEntry: false });
+      return again && !!now && sameFile(now, st);
+    };
+    if (!(await inPlace(made))) throw new HandError(changedWords(p));
+    if (lstatSync(real, { throwIfNoEntry: false })) return false;
+    try {
+      await rename(made, real);
+    } catch (e) {
+      if (lstatSync(real, { throwIfNoEntry: false })) return false;
+      throw e;
+    }
+    placed = true;
+    if (!(await inPlace(real))) throw new HandError(changedWords(p));
+    await handled(fh, await fh.stat({ bigint: true })).write(data);
+    return true;
+  } finally {
+    await fh.close();
+    if (!placed) await unlink(made).catch(() => {});
+  }
+}
+
+/**
+ * `data` written to the file `p` names inside `root`, only where the fence judged it: a file that is there through its
+ * one handle (`openInside`), one not there yet made in place (`madeInside`). A write that waited for its turn lands
+ * where the fence finds it does now, never through a link put on its way meanwhile. Unfenced (Full Access), as named.
+ * @param {string | null | undefined} root @param {unknown} p @param {string | Uint8Array} data @param {{ fenced?: boolean }} [o]
+ */
+export async function writeInside(root, p, data, { fenced = true } = {}) {
+  if (!fenced) {
+    const { abs } = judged(root, p, { fenced });
+    await mkdir(dirname(abs), { recursive: true });
+    return writeFile(abs, data, "utf8");
+  }
+  for (let tries = 0; tries < WRITE_TRIES; tries++) {
+    const file = await openInside(root, p);
+    if (file)
+      try {
+        return await file.write(data);
+      } finally {
+        await file.close();
+      }
+    if (await madeInside(root, p, data)) return;
+  }
+  throw new HandError(`"${p}" kept changing as Filament wrote it (a file came to stand at its name each time), so nothing was written`);
+}
+
+/**
+ * The file `p` names inside `root` taken away, only where the fence judged it: the name where its folder lands, itself
+ * never followed (`entryAt`) — a link in the folder goes and what it leads to stays, and a file through a link out of
+ * the folder is refused in words (a HandError). Taken away at the place judged, with nothing awaited between the look
+ * and the unlink. Unfenced (Full Access), as named.
+ * @param {string | null | undefined} root @param {unknown} p @param {{ fenced?: boolean }} [o]
+ */
+export async function removeInside(root, p, { fenced = true } = {}) {
+  await unlink(judged(root, p, { fenced, entry: true }).real);
 }
 
 /** How deep `markdownUnder` reads a folder's subfolders, how many files it lists at most, how many entries it looks at. */

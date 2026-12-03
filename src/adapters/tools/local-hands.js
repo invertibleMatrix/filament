@@ -1,15 +1,24 @@
 // @ts-check
 // Filament's own hands: file and terminal services for an agent that delegates them (Qoder) when the
-// chat client has no matching tools of its own. Same machine, same user as the agent would use itself; the
-// upstream's permission policy decides what is allowed. Output is capped and truncated from the start, as the
-// ACP specification asks.
-import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { dirname, parse } from "node:path";
+// chat client has no matching tools of its own. Same machine, same user as the agent would use itself; a harness
+// chat's switch, else the upstream's permission policy, decides what is allowed, and a write, an edit or a delete the
+// switch judged keeps to the chat's folder as the loop's own write does (`Fence`). Output is capped and truncated from
+// the start, as the ACP specification asks.
+import { readFile } from "node:fs/promises";
+import { parse, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { SHELL, cmdLine, startCommand, terminalSpawn, withEnv } from "./shell.js";
 import { runHand, safeEnv } from "./hands.js";
 import { inFileTurn } from "./file-turn.js";
+import { removeInside, writeInside } from "./fs-fence.js";
 import { killTree } from "./kill-tree.js";
+
+/**
+ * Where a write, an edit or a delete Filament makes for an agent may land, as the chat's switch judged it
+ * (agents/turn-bridge.js `permitLocal`): `root`, the chat's folder, and whether the fence holds it there (`fenced`), as
+ * the loop's own hands.
+ * @typedef {{ root: string, fenced: boolean }} Fence
+ */
 
 export class LocalHands {
   /** @param {{ log?: (level: string, msg: string) => void, shell?: import("./shell.js").Shell }} [o]  `shell`: the one a command line runs in, the `bash` tool's */
@@ -41,14 +50,17 @@ export class LocalHands {
     return { content: text };
   }
 
-  async writeTextFile({ path, content }) {
+  /**
+   * `content` written to the file at `path`, in its turn (file-turn.js) as the hands' write and edit of it go. With a
+   * `fence`, it lands where the loop's write would (fs-fence.js `writeInside`): read from the chat's folder, and never
+   * through a link out of it, nor one put on its way as it waited; with none, as named.
+   * @param {{ path: string, content?: unknown }} a @param {Fence | null} [fence]
+   */
+  async writeTextFile({ path, content }, fence = null) {
     if (!path) throw Object.assign(new Error("path is required"), { code: -32602 });
+    const abs = resolve(fence?.root ?? "", path);
     try {
-      // In the file's turn (file-turn.js), as the hands' write and edit of it go.
-      await inFileTurn(path, async () => {
-        await mkdir(dirname(path), { recursive: true });
-        await writeFile(path, String(content ?? ""), "utf8");
-      });
+      await inFileTurn(abs, () => writeInside(fence?.root ?? parse(abs).root, abs, String(content ?? ""), { fenced: !!fence?.fenced }));
     } catch (/** @type {any} */ e) {
       throw Object.assign(new Error(`cannot write ${path}: ${e.code || e.message}`), { code: -32000 });
     }
@@ -60,11 +72,24 @@ export class LocalHands {
    * a BOM included, and kept so, and a file that is not UTF-8 refused untouched. The MCP server's Edit and the Cursor
    * SDK's read and wrote the raw text, so an edit with LF lines missed a CRLF file, and a file in another encoding was
    * rewritten everywhere (fable51's list). `edits` in either spelling the hand reads; the result is the hand's words.
-   * @param {{ path: string, edits: any[] }} a
+   * With a `fence`, held where the loop's edit is (fs-fence.js `openInside`); with none, as named.
+   * @param {{ path: string, edits: any[] }} a @param {Fence | null} [fence]
    */
-  async editTextFile({ path, edits }) {
+  async editTextFile({ path, edits }, fence = null) {
     if (!path) throw Object.assign(new Error("path is required"), { code: -32602 });
-    return runHand("edit", { path, edits }, { root: parse(path).root, fenced: false });
+    return runHand("edit", { path, edits }, fence ?? { root: parse(path).root, fenced: false });
+  }
+
+  /**
+   * The file at `path` deleted, in its turn (file-turn.js) as the hands' write and edit of it go. With a `fence`, as a
+   * write is held (fs-fence.js `removeInside`): read from the chat's folder, the name itself never followed — a link in
+   * it goes and what it leads to stays —, and a file through a link out of it refused; with none, as named.
+   * @param {{ path: string }} a @param {Fence | null} [fence]
+   */
+  async deleteFile({ path }, fence = null) {
+    if (!path) throw Object.assign(new Error("path is required"), { code: -32602 });
+    const abs = resolve(fence?.root ?? "", path);
+    await inFileTurn(abs, () => removeInside(fence?.root ?? parse(abs).root, abs, { fenced: !!fence?.fenced }));
   }
 
   // Starts the command and returns at once; `term` is filled in as output arrives and when the process exits. With

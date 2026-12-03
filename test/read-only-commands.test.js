@@ -604,19 +604,33 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
     yes("rg foo", { env: path });
     const fsMod = /** @type {any} */ (fs);
     const real = fsMod.realpathSync;
-    fsMod.realpathSync = Object.assign(
-      (/** @type {any} */ p, /** @type {any} */ o) => {
-        if (String(p).toLowerCase() === odd.toLowerCase()) throw Object.assign(new Error(`EACCES: permission denied, realpath '${p}'`), { code: "EACCES" });
-        return real(p, o);
-      },
-      { native: real.native },
-    );
+    /** @param {(p: any, o: any) => string} resolve */
+    const unread = (resolve) => (/** @type {any} */ p, /** @type {any} */ o) => {
+      if (String(p).toLowerCase() === odd.toLowerCase()) throw Object.assign(new Error(`EACCES: permission denied, realpath '${p}'`), { code: "EACCES" });
+      return resolve(p, o);
+    };
+    // Neither way of resolving it can: the system's own (`native`), nor link by link.
+    fsMod.realpathSync = Object.assign(unread(real), { native: unread(real.native) });
     syncBuiltinESMExports();
     try {
       no("rg foo", /^the PATH searches .*odd \(/, { env: path });
     } finally {
       fsMod.realpathSync = real;
       syncBuiltinESMExports();
+    }
+  });
+
+  // (fails before: yes — the walk up from a PATH folder that is not there passed a link to nothing as a folder not made
+  // yet, and judged it by the folder above it, outside: a PATH folder linked to one not made yet inside passed)
+  test("a PATH folder that is a link to a folder not made yet inside the working folder counts as one the agent could write to", () => {
+    // In a folder of its own: rmSync leaves a link to nothing standing on Windows.
+    const box = mkdtempSync(join(tmpdir(), "filament-roc-later-"));
+    try {
+      const later = join(box, "later");
+      symlinkSync(join(root, "not-yet"), later, "junction");
+      no("rg foo", /^the PATH searches .*later \(inside the working folder\) before it finds rg$/, { env: { PATH: [later, bin].join(WIN ? ";" : ":") } });
+    } finally {
+      rmSync(box, { recursive: true, force: true });
     }
   });
 

@@ -335,8 +335,9 @@ const ASK_IDS = new WeakMap();
  * allow it, so what would run asks, and its card says the grant stays with the agent. `text`: a refusal in the words
  * Filament's own loop gives its model for it ("Not run: …"), where the loop says one. `told`: the turn tells its agent
  * a refusal's words itself, by a note of Filament's (a worker's fence, `onStray`; its plan held, `onHeld`), so nothing
- * else need carry them.
- * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, text?: string, told?: true, tool?: string,
+ * else need carry them. `outside`: a yes to writes the gate asked about as outside the chat's folder, which lets each
+ * past the fence (A2b).
+ * @typedef {{ verdict: "run" | "refuse" | "ask", mode: string, how: string, notes: string[], why?: string, text?: string, told?: true, tool?: string, outside?: true,
  *   question?: string, command?: string, reason?: string, changes?: import("../../core/types.js").FileChange[],
  *   changesLeft?: number, offer?: { itemId: number, tool: string, shape: string }, review?: string, always?: true,
  *   keeps?: { hand: "bash" | "powershell", folder: string, commands: string[] },
@@ -1514,12 +1515,13 @@ export class TurnBridge {
    *   `onAsk`: told as the card goes up, with it; `hears`: the agent hears the answer's words itself (a pre-tool hook
    *   holds the ask, k2), so nobody need tell it them after (agent-worker.js `workerAsker`) — till the hook hands the
    *   card on (asks.js `cardHandedOver`)
-   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, text?: string, words?: string, asked?: boolean, by?: "lead", told?: true }>}
+   * @returns {Promise<{ outcome: "run" | "refused" | "declined" | "cancelled", mode: string, why?: string, text?: string, words?: string, asked?: boolean, outside?: true, by?: "lead", told?: true }>}
    *   `asked`: it ran on the person's yes — or, `by: "lead"`, on a worker's lead's, as `declined` is its lead's no with
-   *   `by: "lead"`; `text`: a refusal in the words Filament's own loop gives its model for it, where there are any — the
-   *   switch's (`Judgement`'s), or what a no of nobody's said instead (a sub-agent's: `unattendedAsk`); `words`: what
-   *   the person, or the lead, said with their no; `told`: the turn tells its agent why itself, by a note of its own
-   *   (the switch's `Judgement`, or its asker's answer)
+   *   `by: "lead"`; `outside`: that yes was to writes outside the chat's folder (`Judgement`'s); `text`: a refusal
+   *   in the words Filament's own loop gives its model for it, where there are any — the switch's (`Judgement`'s), or
+   *   what a no of nobody's said instead (a sub-agent's: `unattendedAsk`); `words`: what the person, or the lead, said
+   *   with their no; `told`: the turn tells its agent why itself, by a note of its own (the switch's `Judgement`, or
+   *   its asker's answer)
    */
   async judged(turn, calls, { agent, what, call, signal = null, always = false, onAsk = null, hears = false }) {
     const permits = /** @type {Permits} */ (turn.permits);
@@ -1586,7 +1588,7 @@ export class TurnBridge {
       say({ type: "permission-offer", tool: o.tool, shape: o.shape, count: o.count, itemId: o.itemId });
       say({ type: "note", text: `permission: an always-allow for "${o.text}" was offered (memory item ${o.itemId}, inferred)` });
     }
-    return yes.verdict === "run" ? { outcome: "run", mode: yes.mode, asked: true, ...(byLead ? { by: /** @type {const} */ ("lead") } : {}) } : refused(yes);
+    return yes.verdict === "run" ? { outcome: "run", mode: yes.mode, asked: true, ...(yes.outside ? { outside: /** @type {const} */ (true) } : {}), ...(byLead ? { by: /** @type {const} */ ("lead") } : {}) } : refused(yes);
   }
   /**
    * Permission for one of Filament's own tools that acts for the agent in a harness chat — the browser
@@ -1693,8 +1695,11 @@ export class TurnBridge {
    * harness session the switch judges it as the loop's call (HarnessV3-ACP AC3-2); otherwise the upstream's policy.
    * `chat`: the agent's session is a harness chat's. With no turn of it running, nothing stands for the person's switch
    * and the upstream's policy is not theirs, so Filament does nothing for the agent (the bug report's P1).
+   * → where the switch judged it, the fence Filament's hands keep its write, edit or delete to, as the loop's own write
+   * (agent/turn.js `runHandFn`): the chat's folder, held to it but in Full access or on a yes to a change outside it
+   * (A2b); null where the upstream's policy judged it, which knows no folder.
    * @param {LiveTurn | null | undefined} turn @param {any} upstream @param {string} kind @param {string} title
-   * @param {{ chat?: boolean }} [o]
+   * @param {{ chat?: boolean }} [o] @returns {Promise<import("../tools/local-hands.js").Fence | null>}
    */
   async permitLocal(turn, upstream, kind, title, { chat = false } = {}) {
     if (chat && (!turn || turn.done))
@@ -1709,7 +1714,7 @@ export class TurnBridge {
     const calls = loopCalls({ kind, title }, upstream.id);
     if (turn?.permits && !turn.done && Array.isArray(calls)) {
       const j = await this.judged(turn, calls, { agent: agentName, what: `have Filament ${describeToolCall({ kind, title })}`, call: null });
-      if (j.outcome === "run") return;
+      if (j.outcome === "run") return { root: String(turn.conv?.cwd || ""), fenced: j.mode !== "auto" && !j.outside };
       throw Object.assign(new Error(j.outcome === "refused" ? `refused: ${j.why} refused it` : j.outcome === "declined" ? "refused by the user" : "the question was not answered"), { code: -32000 });
     }
     // A read is no question `ask` puts to you, as the agent's own reads never are: it goes by allow-once, unsaid. A word
@@ -1724,7 +1729,7 @@ export class TurnBridge {
           parse: (t) => ClientToolset.parseAskAnswer(t, options, question, turn.clientTools.askShown(options)),
         });
         if (id !== "allow") throw new Error("refused by the user");
-        return;
+        return null;
       } catch (/** @type {any} */ e) {
         throw Object.assign(new Error(`refused: ${e.message}`), { code: -32000 });
       }
@@ -1738,6 +1743,7 @@ export class TurnBridge {
     // Allowed once as the agent's own requests are when nobody can be asked, and said as theirs are (the bug
     // report's P2).
     if (asks && turn && !turn.done) noteUnanswerable(turn);
+    return null;
   }
   // Time out actions the client never answered; forget turns that ended long ago.
   sweepTurns(now = Date.now()) {

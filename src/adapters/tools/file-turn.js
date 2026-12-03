@@ -6,30 +6,22 @@
 // too, and a read's bytes are never a write's half made. The disk's waits are each call's own, off the server's thread.
 // Filament's looks for what changed never wait for a turn: they pass over a file one has under way (`busy`). In this
 // process alone: a command, an agent's own tools and the developer write the file without it.
-import { realpath } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
+import { landsAtOff } from "./fs-fence.js";
 
 /** @param {string} p */
 const fold = (p) => (process.platform === "win32" ? p.toLowerCase() : p);
 
 /**
- * A file as its turn keys it: where the filesystem resolves it (`realpath`: a junction or a link on its way at what it
- * opens, and on Windows a short name at its long one), through its deepest part that is there — a file not yet made
- * keys as its folder's real path and its name —, and as resolved where no part of it resolves; case-folded on Windows.
- * Never rejects. @param {string} abs @returns {Promise<string>}
+ * A file as its turn keys it: where it lands as the fence finds it (fs-fence.js `landsAtOff`: a junction or a link on its
+ * way at what it opens, and on Windows a short name at its long one) — a file not yet made keys as its folder's real
+ * path and its name, and one named through a link to nothing yet as where the link leads, which a write makes —, and as
+ * resolved where it lands nowhere the fence can follow; case-folded on Windows. Never rejects.
+ * @param {string} abs @returns {Promise<string>}
  */
 const keyOf = async (abs) => {
   const at = resolve(abs);
-  /** @type {string[]} */
-  const rest = [];
-  for (let probe = at; ; probe = dirname(probe)) {
-    try {
-      return fold(join((await realpath(probe)).replace(/^\\\\\?\\(?=[A-Za-z]:)/, ""), ...rest));
-    } catch {
-      if (dirname(probe) === probe) return fold(at);
-      rest.unshift(basename(probe));
-    }
-  }
+  return fold((await landsAtOff(at)) ?? at);
 };
 
 /**

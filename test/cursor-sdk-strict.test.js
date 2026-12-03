@@ -11,7 +11,7 @@
 import "./helpers/clean-env.js";
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -293,6 +293,79 @@ test("Filament's hands as Cursor's custom tools answer through the chat's redact
     const none = lines().filter((e) => e.event === "bash" && e.agentId === refused.sessionId).at(-1);
     assert.equal(none.result, "Not run: Filament could not read this chat's settings now, so it cannot keep its secrets out of the answer.");
     assert.equal(existsSync(join(c.dir, "made.txt")), false, "nothing was run");
+  } finally {
+    c.bridge.shutdown();
+  }
+});
+
+/** A link at `at` to the folder `to`, a junction on Windows. @param {string} to @param {string} at */
+const linkTo = (to, at) => symlinkSync(to, at, process.platform === "win32" ? "junction" : "dir");
+
+// (fails before: yes — Cursor's Write and Edit on Filament's hands went where the path led, through a link in the
+// chat's folder to a folder outside it, where the loop's own write and edit are refused)
+test("Cursor's Write and Edit on Filament's hands keep to the chat's folder as the loop's own do: through a link in it that leads out, refused in Edit, the folder outside untouched", async () => {
+  const c = chatOn("link-out");
+  const away = mkdtempSync(join(top, "away-"));
+  writeFileSync(join(away, "kept.txt"), "as it was\n");
+  linkTo(away, join(c.dir, "out"));
+  let n = 0;
+  /** What the agent's call of Filament's `name` answered, in a conversation of its own. @param {string} name @param {any} input */
+  const call = async (name, input) => (await c.run(`~ctool ${name} ${JSON.stringify(input)}`, `link-out-${++n}`)).text;
+  try {
+    c.set("edit");
+    assert.match(await call("Write", { path: "out/leak.txt", content: "leaked\n" }), /ctool:Error: cannot write .*out[\\/]leak\.txt: ".*out[\\/]leak\.txt" reaches outside the allowed task folder through a link/);
+    assert.match(await call("Edit", { path: "out/kept.txt", old_string: "as it was", new_string: "changed" }), /ctool:Error: ".*out[\\/]kept\.txt" reaches outside the allowed task folder through a link/);
+    assert.deepEqual([existsSync(join(away, "leak.txt")), readFileSync(join(away, "kept.txt"), "utf8")], [false, "as it was\n"]);
+    assert.match(await call("Write", { path: "own.txt", content: "made\n" }), /ctool:Wrote /);
+    assert.equal(readFileSync(join(c.dir, "own.txt"), "utf8"), "made\n", "a write inside goes as before");
+  } finally {
+    c.bridge.shutdown();
+  }
+});
+
+/**
+ * What the agent's call of Filament's Delete answered, in a conversation of its own.
+ * @param {ReturnType<typeof chatOn>} c @param {string} path @param {string} conv @param {any} [more]
+ */
+const deleted = async (c, path, conv, more = {}) => (await c.run(`~ctool Delete ${JSON.stringify({ path })}`, conv, more)).text;
+
+// (fails before: yes — Cursor's Delete on Filament's hands unlinked where the path led: through a link in the chat's
+// folder, the file outside it went)
+test("Cursor's Delete on Filament's hands keeps to the chat's folder as a write does: through a link in it that leads out, refused in Edit, the file outside kept; the link itself, or a file inside, goes", async () => {
+  const c = chatOn("delete-out");
+  const away = mkdtempSync(join(top, "away-"));
+  writeFileSync(join(away, "kept.txt"), "as it was\n");
+  writeFileSync(join(c.dir, "own.txt"), "mine\n");
+  linkTo(away, join(c.dir, "out"));
+  try {
+    c.set("edit");
+    assert.match(await deleted(c, "out/kept.txt", "delete-out-1"), /ctool:Error: ".*out[\\/]kept\.txt" reaches outside the allowed task folder through a link/);
+    assert.equal(readFileSync(join(away, "kept.txt"), "utf8"), "as it was\n", "the file outside kept");
+    assert.match(await deleted(c, "own.txt", "delete-out-2"), /ctool:Deleted /);
+    assert.match(await deleted(c, "out", "delete-out-3"), /ctool:Deleted /);
+    assert.deepEqual([existsSync(join(c.dir, "own.txt")), existsSync(join(c.dir, "out")), readFileSync(join(away, "kept.txt"), "utf8")], [false, false, "as it was\n"], "the link went, and what it led to stayed");
+  } finally {
+    c.bridge.shutdown();
+  }
+});
+
+// (fails before: no — a guard: a fence that held every delete refused both, where a write there is made)
+test("Cursor's Delete in Full access, or on the person's yes to a file outside the chat's folder, takes the file away as a write there is made", async () => {
+  const c = chatOn("delete-free");
+  const away = mkdtempSync(join(top, "away-"));
+  writeFileSync(join(away, "free.txt"), "x\n");
+  writeFileSync(join(away, "asked.txt"), "x\n");
+  linkTo(away, join(c.dir, "out"));
+  /** @type {string[]} */
+  const asked = [];
+  const allow = async (/** @type {any} */ form) => (asked.push(JSON.stringify(form)), { outcome: "answered", answers: { permission: { chosen: ["allow"] } } });
+  try {
+    c.set("auto");
+    assert.match(await deleted(c, "out/free.txt", "delete-free-1"), /ctool:Deleted /);
+    c.set("edit");
+    assert.match(await deleted(c, join(away, "asked.txt"), "delete-free-2", { asker: allow }), /ctool:Deleted /);
+    assert.deepEqual([existsSync(join(away, "free.txt")), existsSync(join(away, "asked.txt"))], [false, false]);
+    assert.deepEqual([asked.length, /outside this chat's folder/.test(asked[0])], [1, true], "the outside one was asked, and only it");
   } finally {
     c.bridge.shutdown();
   }

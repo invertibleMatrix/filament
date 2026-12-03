@@ -1122,7 +1122,7 @@ export class McpToolServer {
         const path = abs(args.file_path); if (!path) throw new Error("file_path is required");
         try {
           if (turn && tools.has("write")) { sink.via = "client"; said = await this.#widened(path); await this.bridge.askClient(turn, { kind: "write", call: tools.buildWrite({ path, content: String(args.content ?? "") }), parse: (t, isErr) => { if (isErr) throw new Error(t.slice(0, 300) || "the client could not write the file"); return t; } }); return `Wrote ${path}${said}`; }
-          sink.via = "filament"; await this.bridge.permitLocal(turn, ctx.upstream, "edit", path, { chat: ctx.chat === true }); said = await this.#widened(path); await this.hands.writeTextFile({ path, content: String(args.content ?? "") }); return `Wrote ${path}${said}`;
+          sink.via = "filament"; const fence = await this.bridge.permitLocal(turn, ctx.upstream, "edit", path, { chat: ctx.chat === true }); said = await this.#widened(path); await this.hands.writeTextFile({ path, content: String(args.content ?? "") }, fence); return `Wrote ${path}${said}`;
         } catch (e) { throw toldIn(e, said); }
       }
       case "Edit": {
@@ -1130,9 +1130,9 @@ export class McpToolServer {
         const told = (/** @type {any} */ r) => (said ? `${r}${said}` : r);
         try {
           if (turn && tools.has("edit")) { sink.via = "client"; said = await this.#widened(path); const n = tools.nameFor("edit"); return told(await this.bridge.askClient(turn, { kind: "edit", call: { name: n, input: { file_path: path, old_string: oldS, new_string: newS, ...(args.replace_all ? { replace_all: true } : {}) } }, parse: (t, isErr) => { if (isErr) throw new Error(t.slice(0, 300) || "the client could not edit the file"); return t || `Edited ${path}`; } })); }
-          sink.via = "filament"; await this.bridge.permitLocal(turn, ctx.upstream, "edit", path, { chat: ctx.chat === true });
+          sink.via = "filament"; const fence = await this.bridge.permitLocal(turn, ctx.upstream, "edit", path, { chat: ctx.chat === true });
           said = await this.#widened(path);
-          return told(await this.hands.editTextFile({ path, edits: [{ old_string: oldS, new_string: newS, replace_all: args.replace_all === true }] }));
+          return told(await this.hands.editTextFile({ path, edits: [{ old_string: oldS, new_string: newS, replace_all: args.replace_all === true }] }, fence));
         } catch (e) { throw toldIn(e, said); }
       }
       case "Bash": {

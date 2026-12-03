@@ -15,12 +15,12 @@ import {
   rmSync,
   createWriteStream,
 } from "node:fs";
-import { mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { spawn, execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
-import { join, resolve, dirname, relative, sep, isAbsolute } from "node:path";
+import { join, resolve, relative, sep, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
 import { Worker } from "node:worker_threads";
 import { Script, createContext } from "node:vm";
@@ -37,7 +37,7 @@ const GREP_MAX_LINE = 500;
 const GREP_MAX_MATCHES = 100;
 const MAX_FILE_BYTES = 10 * 1024 * 1024; // read/edit refuse bigger files before loading them: the proxy must not OOM on a model's whim
 
-import { HandError, filamentBelow, keptBelow, keptFolders, resolveInside, writeTarget } from "./fs-fence.js";
+import { HandError, filamentBelow, keptBelow, keptFolders, openInside, resolveInside, writeInside } from "./fs-fence.js";
 import { busy, inFileTurn } from "./file-turn.js";
 import { globToRegExp } from "../../core/path-glob.js";
 import { keptOut } from "../../core/read-rules.js";
@@ -993,11 +993,9 @@ const opWrite = (input, root, opts = {}) => {
           throw new HandError(`${input.path} changed since you last read it (a command, the developer or another process wrote it): read it again before you overwrite it.`);
       }
     }
-    await mkdir(dirname(abs), { recursive: true });
     const content = String(input.content ?? "");
     // Judged again as it is written: a link put on its way while the write waited for its turn leads it nowhere.
-    const to = writeTarget(root, input.path, { fenced: opts.fenced });
-    await writeFile(to.path, content, { encoding: "utf8", flag: to.flag });
+    await writeInside(root, input.path, content, { fenced: opts.fenced });
     const bytes = Buffer.from(content, "utf8");
     sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
     return `Successfully wrote to ${input.path} (${Buffer.byteLength(content)} bytes)`;
@@ -1007,34 +1005,35 @@ const opWrite = (input, root, opts = {}) => {
 const opEdit = (input, root, opts = {}) => {
   const abs = resolveInside(root, input.path, { fenced: opts.fenced });
   // Read, changed and written in the file's turn (file-turn.js): agents side by side (sub-agents, other chats) editing
-  // one file each see the other's edit whole.
-  return inFileTurn(abs, () => editFile(input, root, abs, opts));
+  // one file each see the other's edit whole. Opened where the fence finds it as it opens, and read and written through
+  // that one handle (fs-fence.js `openInside`): a link put on its way while the edit waited for its turn leads it nowhere.
+  return inFileTurn(abs, async () => {
+    const file = await openInside(root, input.path, { fenced: opts.fenced });
+    if (!file) throw new HandError(`no such file: ${input.path}`);
+    try {
+      return await editFile(input, file, abs, opts);
+    } finally {
+      await file.close();
+    }
+  });
 };
 /**
- * An edit's read, change and write of the file at `abs`, `input.path` from `root`, in its turn: its write judged again
- * as it writes (fs-fence.js `writeTarget`).
- * @param {any} input @param {string} root @param {string} abs @param {{ seen?: Sightings | null, fenced?: boolean }} opts
+ * An edit's read, change and write of `file`, the file at `abs`, in its turn.
+ * @param {any} input @param {import("./fs-fence.js").FencedFile} file @param {string} abs @param {{ seen?: Sightings | null }} opts
  */
-const editFile = async (input, root, abs, opts) => {
-  // One look serves both checks.
-  /** @type {import("node:fs").Stats | null} */
-  let st = null;
-  try {
-    st = await stat(abs);
-  } catch {}
-  if (!st?.isFile()) throw new HandError(`no such file: ${input.path}`);
-  if (st.size > MAX_FILE_BYTES)
+const editFile = async (input, file, abs, opts) => {
+  const size = Number(file.stat.size);
+  if (size > MAX_FILE_BYTES)
     throw new HandError(
-      `${input.path} is too large to edit in one call (${Math.round(st.size / 1048576)} MB)`,
+      `${input.path} is too large to edit in one call (${Math.round(size / 1048576)} MB)`,
     );
   const { edits, words } = shimEdits(input.edits);
-  const raw = editableText(await readFile(abs), input.path);
+  const raw = editableText(await file.read(), input.path);
   // A notebook is edited within its cells' sources, as read shows them, and written back as the notebook it was.
   if (isNotebookPath(input.path) && parseNotebook(raw)) {
     const got = editNotebook(raw, edits, { path: String(input.path), old: words.old, all: words.all }, withoutReadPrefix);
     if ("error" in got) throw new HandError(got.error);
-    const to = writeTarget(root, input.path, { fenced: opts.fenced });
-    await writeFile(to.path, got.text, { encoding: "utf8", flag: to.flag });
+    await file.write(got.text);
     const bytes = Buffer.from(got.text, "utf8");
     sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
     return `Successfully replaced ${got.replaced} block${got.replaced === 1 ? "" : "s"} in ${input.path} (cell${got.cells.length === 1 ? "" : "s"} ${got.cells.join(", ")})`;
@@ -1154,8 +1153,7 @@ const editFile = async (input, root, abs, opts) => {
       out = lines.join("\n");
     }
   }
-  const to = writeTarget(root, input.path, { fenced: opts.fenced });
-  await writeFile(to.path, bom + out, { encoding: "utf8", flag: to.flag });
+  await file.write(bom + out);
   const bytes = Buffer.from(bom + out, "utf8");
   sawFile(opts.seen, abs, bytes, await stampWritten(opts.seen, abs, bytes));
   return `Successfully replaced ${replaced} block${replaced === 1 ? "" : "s"} in ${input.path}`;

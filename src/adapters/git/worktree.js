@@ -21,7 +21,7 @@
 // never thrown.
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { lstat, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, readFile, rm, stat } from "node:fs/promises";
 import { availableParallelism, homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { buildCaches, cowSupport, makeClone } from "./cow.js";
@@ -30,6 +30,7 @@ import { SPARSE_CONFIG, bigRepo, checkoutSparse, coneOf, coneTooWide, narrowest,
 import { execFileOffThread } from "./spawn-pool.js";
 import { keepOrphanPatches, letGoPatch } from "./patch.js";
 import { CHECKOUT_RESET, worktreeRecords, worktreeRecordsUnless } from "./worktree-records.js";
+import { writeInside } from "../tools/fs-fence.js";
 
 export const TASK_REF_PREFIX = "refs/filament/subagents/";
 /** The worktrees' home inside the repository's (common) git folder: the places list leaves them out (GWC-42). */
@@ -1455,7 +1456,7 @@ export async function fetchLfsFile(dest, abs) {
   const rel = relative(dest, abs);
   if (!rel || rel.startsWith("..") || isAbsolute(rel)) return { ok: false, lfs: false, error: "" };
   const path = rel.replace(/\\/g, "/");
-  return fetchLfsAt(dest, path, abs, async () => {
+  return fetchLfsAt(dest, path, abs, dest, async () => {
     const at = await gitBytes(["rev-parse", "--verify", "-q", `HEAD:${path}`], { cwd: dest });
     return at.code === 0 ? at.out.toString("utf8").trim() : "";
   });
@@ -1463,11 +1464,13 @@ export async function fetchLfsFile(dest, abs) {
 /**
  * `fetchLfsFile`'s fetch, wherever the pointer stands — a copy, or a patch workspace's overlay (patch.js
  * `fetchPatchLfs`): `cwd`, where git reads the repository and what its attributes say of `path`, the file's path from
- * the repository's top; `blobOf`, its pointer's blob as the commit it was laid out from has it ("" where it has none).
- * @param {string} cwd @param {string} path @param {string} abs @param {() => Promise<string>} blobOf
+ * the repository's top; `top`, the folder the file is in, which its writes land only inside, through no link put on
+ * their way (fs-fence.js `writeInside`); `blobOf`, its pointer's blob as the commit it was laid out from has it ("" where
+ * it has none).
+ * @param {string} cwd @param {string} path @param {string} abs @param {string} top @param {() => Promise<string>} blobOf
  * @returns {Promise<{ ok: true } | { ok: false, lfs: boolean, error: string }>}
  */
-export async function fetchLfsAt(cwd, path, abs, blobOf) {
+export async function fetchLfsAt(cwd, path, abs, top, blobOf) {
   const attr = await gitBytes(["check-attr", "-z", "filter", "--", path], { cwd });
   if (attr.code !== 0 || attr.out.toString("utf8").split("\0")[2] !== "lfs") return { ok: false, lfs: false, error: "" };
   /** @type {Buffer} */
@@ -1485,13 +1488,13 @@ export async function fetchLfsAt(cwd, path, abs, blobOf) {
   if (got.code !== 0) return { ok: false, lfs: true, error: firstLine(got.err) || `git cat-file exited ${got.code}` };
   if (got.out.equals(pointer)) return { ok: false, lfs: true, error: "no LFS filter smudged it: git-lfs is not installed here, or not set up for this repository (git lfs install)" };
   try {
-    await writeFile(abs, got.out);
+    await writeInside(top, abs, got.out);
   } catch (/** @type {any} */ e) {
     return { ok: false, lfs: true, error: `the copy would not take it (${e?.code || e?.message})` };
   }
   const back = await gitBytes(["hash-object", `--path=${path}`, "--", abs], { cwd });
   if (back.code === 0 && back.out.toString("utf8").trim() === blob) return { ok: true };
-  await writeFile(abs, pointer).catch(() => {});
+  await writeInside(top, abs, pointer).catch(() => {});
   return { ok: false, lfs: true, error: "git here would not store the fetched file as its pointer again (no LFS clean filter), so the pointer stays" };
 }
 

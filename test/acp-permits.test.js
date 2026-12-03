@@ -523,6 +523,45 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
     assert.equal(readFileSync(join(projDir, "out.txt"), "utf8"), "hello from agent");
   });
 
+  /**
+   * A harness session on a model in a folder of its own under the roots, its switch at `mode`.
+   * @param {string} folder @param {string} model @param {string} mode
+   */
+  const sessionIn = async (folder, model, mode) => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: folder, model, preset: "plain", settings: { loop: { permissions: mode } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+
+  // (fails before: yes — Filament wrote for the agent where the path led, through a link in the chat's folder to a
+  // folder outside it, where the loop's own write is refused)
+  test("Filament's own write for the agent keeps to the chat's folder as the loop's does: through a link in it that leads out, refused in Edit, nothing written there", async () => {
+    const folder = join(root, "linked-project");
+    const away = join(root, "linked-away");
+    mkdirSync(folder);
+    mkdirSync(away);
+    symlinkSync(away, join(folder, "out"), process.platform === "win32" ? "junction" : "dir");
+    const id = await sessionIn(folder, "hands/fake-a", "edit");
+    const t = await turn(id, "~writeat out/leak.txt");
+    assert.match(await words(t.res), /writeerr:.*out[\\/]leak\.txt" reaches outside the allowed task folder through a link/);
+    assert.equal(existsSync(join(away, "leak.txt")), false, "nothing written outside the folder");
+    const inside = await turn(id, "~writeat kept.txt");
+    assert.match(await words(inside.res), /wrote/);
+    assert.equal(readFileSync(join(folder, "kept.txt"), "utf8"), "written at a path\n", "a write inside goes as before");
+  });
+
+  // (fails before: no — a guard: a fence that held every write Filament makes for the agent refused this one too)
+  test("the person's yes to Filament's own write outside the chat's folder still writes it there, that write alone", async () => {
+    const folder = join(root, "asked-project");
+    mkdirSync(folder);
+    const t = await turn(await sessionIn(folder, "hands/fake-a", "edit"), "~writeat ../asked-outside.txt");
+    const ask = await asked(t.runId);
+    assert.deepEqual([ask.form.judged.tool, /outside this chat's folder/.test(ask.question)], ["edit", true], ask.question);
+    await permit(t.runId, "allow");
+    assert.match(await words(t.res), /wrote/);
+    assert.equal(readFileSync(join(root, "asked-outside.txt"), "utf8"), "written at a path\n");
+  });
+
   /** A repository of five folders' files, committed, and a sparse copy of it that holds pkg/a. @param {string} name @param {string} id */
   const sparseCopy = async (name, id) => {
     const repo = join(root, name);

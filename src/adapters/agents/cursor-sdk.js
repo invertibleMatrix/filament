@@ -15,7 +15,6 @@ import { join, dirname, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { TurnBridge, LiveTurn, WRITING_REFUSAL, atDoor, mcpAddress, withJudged } from "./turn-bridge.js";
 import { TASKKILL_MS, killTree } from "../tools/kill-tree.js";
-import { inFileTurn } from "../tools/file-turn.js";
 import { ClientToolset } from "./client-bridge.js";
 import { determineCwd, extractImages, findSession } from "./acp/bridge.js";
 import { widenFor } from "../git/worktree.js";
@@ -2264,9 +2263,9 @@ export class CursorSdkBridge extends TurnBridge {
               });
               return `Wrote ${path}${said}`;
             }
-            await this.permitLocal(live(), upstream, "edit", path, judged);
+            const fence = await this.permitLocal(live(), upstream, "edit", path, judged);
             said = await widened(path);
-            await this.hands.writeTextFile({ path, content: text(a.content) });
+            await this.hands.writeTextFile({ path, content: text(a.content) }, fence);
             return `Wrote ${path}${said}`;
           } catch (e) {
             return err(e, said);
@@ -2317,13 +2316,16 @@ export class CursorSdkBridge extends TurnBridge {
                 ) + said
               );
             }
-            await this.permitLocal(live(), upstream, "edit", path, judged);
+            const fence = await this.permitLocal(live(), upstream, "edit", path, judged);
             said = await widened(path);
             return (
-              (await this.hands.editTextFile({
-                path,
-                edits: [{ old_string: oldS, new_string: newS, replace_all: a.replace_all === true }],
-              })) + said
+              (await this.hands.editTextFile(
+                {
+                  path,
+                  edits: [{ old_string: oldS, new_string: newS, replace_all: a.replace_all === true }],
+                },
+                fence,
+              )) + said
             );
           } catch (e) {
             return err(e, said);
@@ -2419,10 +2421,8 @@ export class CursorSdkBridge extends TurnBridge {
               });
               return `Deleted ${path}`;
             }
-            await this.permitLocal(live(), upstream, "delete", path, judged);
-            const { unlink } = await import("node:fs/promises");
-            // In the file's turn (file-turn.js), as Filament's writes and reads of it go.
-            await inFileTurn(path, () => unlink(path));
+            const fence = await this.permitLocal(live(), upstream, "delete", path, judged);
+            await this.hands.deleteFile({ path }, fence);
             return `Deleted ${path}`;
           } catch (e) {
             return err(e);

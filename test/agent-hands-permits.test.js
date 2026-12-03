@@ -6,10 +6,11 @@
 // once is said, as the agent's own requests are.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TurnBridge } from "../src/adapters/agents/turn-bridge.js";
+import { createAgentPermits } from "../src/app/agent-permits.js";
 import { McpToolServer } from "../src/http/mcp.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -129,6 +130,32 @@ test("Read on Filament's hands is judged as Write is: refused for a harness chat
   assert.deepEqual(read, [], "Filament's hands read nothing");
   ctx.upstream = upstream;
   assert.match((await mcpCall(srv, "Read", { file_path: file })).result.content[0].text, /a note/);
+});
+
+// (fails before: yes — the MCP server's Write and Edit went where the path led, through a link in the chat's folder
+// to a folder outside it, where the loop's own write and edit are refused)
+test("the MCP server's Write and Edit keep to the chat's folder as the loop's own do: through a link in it that leads out, refused in Edit, the folder outside untouched", async () => {
+  const folder = join(dir, "linked");
+  const away = join(dir, "away");
+  mkdirSync(folder);
+  mkdirSync(away);
+  writeFileSync(join(away, "kept.txt"), "as it was\n");
+  writeFileSync(join(folder, "own.txt"), "as it was\n");
+  symlinkSync(away, join(folder, "out"), process.platform === "win32" ? "junction" : "dir");
+  // A turn of the harness chat, its switch at Edit, judged as the chat's own agent's calls are.
+  const turn = { done: false, conv: { cwd: folder }, clientTools: { has: () => false }, emit: () => {}, sayer: () => () => {}, permits: createAgentPermits({ rules: [], modeNow: () => "edit", learned: null }) };
+  const ctx = { turn, cwd: folder, upstream, native: true, chat: true };
+  const srv = new McpToolServer({ bridge: Object.assign(new TurnBridge(), { contextForMcpToken: () => ({ ...ctx, settled: async () => ctx }) }) });
+  const refused = /^Error: cannot write .*out[\\/]leak\.txt: ".*out[\\/]leak\.txt" reaches outside the allowed task folder through a link$/;
+  const wrote = (await mcpCall(srv, "Write", { file_path: join(folder, "out", "leak.txt"), content: "leaked\n" })).result;
+  assert.deepEqual([wrote.isError, refused.test(wrote.content[0].text)], [true, true], wrote.content[0].text);
+  const edited = (await mcpCall(srv, "Edit", { file_path: join(folder, "out", "kept.txt"), old_string: "as it was", new_string: "changed" })).result;
+  assert.deepEqual([edited.isError, /reaches outside the allowed task folder through a link$/.test(edited.content[0].text)], [true, true], edited.content[0].text);
+  assert.deepEqual([existsSync(join(away, "leak.txt")), readFileSync(join(away, "kept.txt"), "utf8")], [false, "as it was\n"]);
+  // Inside the folder both go as before.
+  assert.equal((await mcpCall(srv, "Write", { file_path: join(folder, "new.txt"), content: "made\n" })).result.content[0].text, `Wrote ${join(folder, "new.txt")}`);
+  assert.equal((await mcpCall(srv, "Edit", { file_path: join(folder, "own.txt"), old_string: "as it was", new_string: "changed" })).result.content[0].text, `Successfully replaced 1 block in ${join(folder, "own.txt")}`);
+  assert.deepEqual([readFileSync(join(folder, "new.txt"), "utf8"), readFileSync(join(folder, "own.txt"), "utf8")], ["made\n", "changed\n"]);
 });
 
 // (fails before: yes — Filament's own hands were allowed once with nothing said)

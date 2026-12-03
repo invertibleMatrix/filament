@@ -296,7 +296,7 @@ export async function copyUpMany(ws, rels, entries, { signal = null } = {}) {
 export async function fetchPatchLfs(ws, abs) {
   const rel = relOf(ws, abs);
   if (!rel) return { ok: false, lfs: false, error: "" };
-  return fetchLfsAt(ws.repo, rel, abs, async () => (await entriesOf(ws, [rel])).get(rel)?.sha || "");
+  return fetchLfsAt(ws.repo, rel, abs, ws.dest, async () => (await entriesOf(ws, [rel])).get(rel)?.sha || "");
 }
 
 /**

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs, { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, existsSync, symlinkSync } from "node:fs";
+import fs, { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, existsSync, symlinkSync, renameSync, unlinkSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -323,30 +323,86 @@ test("sandbox: a write and an edit are judged again as they write: a link put in
     }
   }));
 
-// (fails before: yes — the write opened its file through whatever stood there as it opened it) Between the fence's last
-// look and the open, a link put in the file's place is never followed where the system can say so.
-test("sandbox: a write opens its file through no link put in its place after the fence's last look", { skip: process.platform === "win32" ? "Windows has no O_NOFOLLOW: a link put there in that moment is followed (fs-fence.js writeTarget)" : !fileLinks && NO_FILE_LINKS }, () =>
+// (fails before: yes — the fence looked once more before the write, and the write then opened its file by its path,
+// through whatever stood on it by then: a folder swapped for a link out as the file was opened, for the open alone too,
+// had the file outside written, a new file made there, and on Windows a link put at a new file's name had it made where
+// the link leads)
+test("sandbox: a write and an edit go only where the fence found their file: a folder swapped for a link out as the file is opened, or a link put at a new file's name, leads nothing out", () =>
   besideOut(async (work, out) => {
-    const file = join(work, "late.txt");
-    writeFileSync(file, "old");
-    writeFileSync(join(out, "late.txt"), "old outside");
     const fsp = fs.promises;
-    const real = fsp.writeFile;
-    fsp.writeFile = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any} */ d, /** @type {any} */ o) => {
-      if (p === file) {
-        rmSync(file);
-        symlinkSync(join(out, "late.txt"), file, "file");
+    const real = { open: fsp.open, writeFile: fsp.writeFile };
+    /**
+     * What befalls a path under each key as a write opens its file there, once; what it answers is done once the open is.
+     * @type {Map<string, () => (void | (() => void))>}
+     */
+    const befalls = new Map();
+    const opening = (/** @type {any} */ p) => {
+      /** @type {(() => void)[]} */
+      const after = [];
+      for (const [at, then] of befalls)
+        if (String(p).startsWith(at)) {
+          befalls.delete(at);
+          const back = then();
+          if (back) after.push(back);
+        }
+      return () => after.forEach((f) => f());
+    };
+    /** @param {any} p @param {() => Promise<any>} go */
+    const opened = async (p, go) => {
+      const done = opening(p);
+      try {
+        return await go();
+      } finally {
+        done();
       }
-      return real(p, d, o);
-    });
+    };
+    fsp.open = /** @type {any} */ ((/** @type {any} */ p, /** @type {any[]} */ ...a) => opened(p, () => real.open(p, ...a)));
+    fsp.writeFile = /** @type {any} */ ((/** @type {any} */ p, /** @type {any[]} */ ...a) => opened(p, () => real.writeFile(p, ...a)));
     syncBuiltinESMExports();
+    /** The folder `name` in the working folder swapped for a link to its namesake outside. @param {string} name */
+    const linkedOut = (name) => () => {
+      renameSync(join(work, name), join(work, `${name}-away`));
+      symlinkSync(join(out, name), join(work, name), "junction");
+    };
+    /** The same for the open alone: the folder is back as it was for the fence's next look. @param {string} name */
+    const linkedOutAWhile = (name) => () => {
+      linkedOut(name)();
+      return () => {
+        unlinkSync(join(work, name));
+        renameSync(join(work, `${name}-away`), join(work, name));
+      };
+    };
     try {
-      await assert.rejects(runHand("write", { path: "late.txt", content: "new" }, { root: work }));
+      for (const { name, op, back } of [
+        { name: "write", op: "write", back: false },
+        { name: "edit", op: "edit", back: false },
+        { name: "write-back", op: "write", back: true },
+        { name: "edit-back", op: "edit", back: true },
+      ]) {
+        mkdirSync(join(work, name));
+        writeFileSync(join(work, name, "f.txt"), "old");
+        mkdirSync(join(out, name));
+        writeFileSync(join(out, name, "f.txt"), "old outside");
+        befalls.set(join(work, name), back ? linkedOutAWhile(name) : linkedOut(name));
+        const input = op === "write" ? { path: `${name}/f.txt`, content: "new" } : { path: `${name}/f.txt`, edits: [{ oldText: "old", newText: "new" }] };
+        await assert.rejects(runHand(op, input, { root: work }), back ? /changed as Filament opened it to write/ : /through a link/, name);
+        assert.equal(readFileSync(join(out, name, "f.txt"), "utf8"), "old outside", `${name}: the file outside as it was`);
+        if (back) assert.equal(readFileSync(join(work, name, "f.txt"), "utf8"), "old", `${name}: the file inside as it was, the one opened not being it`);
+      }
+      // A file not made yet: its folder swapped as it is made.
+      mkdirSync(join(work, "made"));
+      mkdirSync(join(out, "made"));
+      befalls.set(join(work, "made"), linkedOut("made"));
+      await assert.rejects(runHand("write", { path: "made/n.txt", content: "new" }, { root: work }));
+      assert.deepEqual(fs.readdirSync(join(out, "made")), [], "nothing made outside");
+      // A link to nothing outside put at a new file's name as it is made.
+      befalls.set(join(work, "late.txt"), () => symlinkSync(join(out, "late.txt"), join(work, "late.txt"), "junction"));
+      await assert.rejects(runHand("write", { path: "late.txt", content: "new" }, { root: work }), /through a link/);
+      assert.equal(existsSync(join(out, "late.txt")), false, "nothing made where the link leads");
     } finally {
-      fsp.writeFile = real;
+      Object.assign(fsp, real);
       syncBuiltinESMExports();
     }
-    assert.equal(readFileSync(join(out, "late.txt"), "utf8"), "old outside");
   }));
 
 test("a caller's budget: every hand cuts itself inside it — whole lines, a notice naming the next step — so no later slice takes the notice", async () => {

@@ -7,7 +7,7 @@
 // and bytes are each one step, so no other call changes what a call looked at, and a read never has a write half made.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import fs, { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +15,8 @@ import { runHand, disposeSpills, changedSightings, sightFile } from "../src/adap
 import { LocalHands } from "../src/adapters/tools/local-hands.js";
 import { gate, removeDirs, scaledMs, until } from "./helpers/wait.js";
 
-const dir = mkdtempSync(join(tmpdir(), "filament-file-turn-"));
+// Where the filesystem has it: the hands write a file where the fence finds it lands, by that path.
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "filament-file-turn-")));
 after(async () => {
   disposeSpills();
   await removeDirs(dir);
@@ -26,6 +27,53 @@ const HOLD_MS = 1000;
 /** The timer set as a write is held. */
 const TIMER_MS = 20;
 const fsp = fs.promises;
+/** Whether this machine makes a link to a file: Windows does with Developer Mode or for an administrator. */
+const fileLinks = (() => {
+  // In a folder of its own: rmSync leaves a link to nothing standing on Windows.
+  const at = mkdtempSync(join(tmpdir(), "filament-file-turn-link-"));
+  try {
+    symlinkSync(join(at, "nothing"), join(at, "link"), "file");
+    return true;
+  } catch {
+    return false;
+  } finally {
+    rmSync(at, { recursive: true, force: true });
+  }
+})();
+
+/**
+ * The writes and reads of files made off the thread, each through `write` or `read` by the file it is of:
+ * fs.promises' writeFile and readFile, and a write or a read through a handle fs.promises' open gave (the hands' write
+ * and edit, fs-fence.js `writeInside`). A file made new is written under a name of its own beside it first
+ * (`<name>.<8 hex>.tmp`), told by the name it is made for. Each makes its step itself (`go`). Undone by the answer.
+ * @param {{ write?: (path: string, data: any, go: () => Promise<any>) => Promise<any>, read?: (path: string, go: () => Promise<any>) => Promise<any> }} o
+ * @returns {() => void}
+ */
+const throughDisk = ({ write = (_p, _d, go) => go(), read = (_p, go) => go() }) => {
+  const real = { writeFile: fsp.writeFile, readFile: fsp.readFile, open: fsp.open };
+  fsp.writeFile = /** @type {any} */ ((/** @type {any} */ p, /** @type {any} */ d, /** @type {any[]} */ ...a) => write(String(p), d, () => real.writeFile(p, d, ...a)));
+  fsp.readFile = /** @type {any} */ ((/** @type {any} */ p, /** @type {any[]} */ ...a) => read(String(p), () => real.readFile(p, ...a)));
+  fsp.open = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any[]} */ ...a) => {
+    const h = /** @type {any} */ (await real.open(p, ...a));
+    const named = String(p).replace(/\.[0-9a-f]{8}\.tmp$/, "");
+    const [writeSome, readSome] = [h.write, h.read];
+    // A write through a handle is told the bytes it writes (its buffer from `offset`, `length` of them), and answers as
+    // the handle does, whatever `write` answers.
+    h.write = async (/** @type {any} */ d, /** @type {number} */ offset = 0, /** @type {number} */ length = d.length - offset, /** @type {any[]} */ ...b) => {
+      /** @type {any} */
+      let wrote;
+      await write(named, Buffer.from(d).subarray(offset, offset + length), async () => (wrote = await writeSome.call(h, d, offset, length, ...b)));
+      return wrote;
+    };
+    h.read = (/** @type {any[]} */ ...b) => read(named, () => readSome.apply(h, b));
+    return h;
+  });
+  syncBuiltinESMExports();
+  return () => {
+    Object.assign(fsp, real);
+    syncBuiltinESMExports();
+  };
+};
 
 /**
  * A busy disk for the files `held` picks. The first write of one is held, both ways a hand may make it: off the thread
@@ -36,7 +84,7 @@ const fsp = fs.promises;
  * @param {(path: string) => boolean} held @param {{ onHold?: () => void, emptyFirst?: boolean, holdRead?: boolean }} [o]
  */
 const busyDisk = (held, { onHold = () => {}, emptyFirst = false, holdRead = false } = {}) => {
-  const real = { writeFileSync: fs.writeFileSync, writeFile: fsp.writeFile, readFile: fsp.readFile };
+  const real = { writeFileSync: fs.writeFileSync, writeFile: fsp.writeFile };
   const open = gate();
   const state = { held: false, asked: 0, reads: 0, landed: /** @type {string[]} */ ([]) };
   const picked = (/** @type {any} */ p) => typeof p === "string" && held(p);
@@ -52,29 +100,31 @@ const busyDisk = (held, { onHold = () => {}, emptyFirst = false, holdRead = fals
     real.writeFileSync(p, d, ...a);
     if (picked(p)) state.landed.push(String(d));
   });
-  fsp.writeFile = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any} */ d, /** @type {any[]} */ ...a) => {
-    if (picked(p)) {
-      state.asked++;
-      if (!holdRead && !state.held) {
-        state.held = true;
-        onHold();
-        if (emptyFirst) await real.writeFile(p, "");
-        await open.promise;
+  const undo = throughDisk({
+    write: async (p, d, go) => {
+      if (picked(p)) {
+        state.asked++;
+        if (!holdRead && !state.held) {
+          state.held = true;
+          onHold();
+          if (emptyFirst) await real.writeFile(p, "");
+          await open.promise;
+        }
       }
-    }
-    await real.writeFile(p, d, ...a);
-    if (picked(p)) state.landed.push(String(d));
-  });
-  fsp.readFile = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any[]} */ ...a) => {
-    if (picked(p)) {
-      state.reads++;
-      if (holdRead && !state.held) {
-        state.held = true;
-        onHold();
-        await open.promise;
+      await go();
+      if (picked(p)) state.landed.push(String(d));
+    },
+    read: async (p, go) => {
+      if (picked(p)) {
+        state.reads++;
+        if (holdRead && !state.held) {
+          state.held = true;
+          onHold();
+          await open.promise;
+        }
       }
-    }
-    return real.readFile(p, ...a);
+      return go();
+    },
   });
   syncBuiltinESMExports();
   return {
@@ -83,8 +133,7 @@ const busyDisk = (held, { onHold = () => {}, emptyFirst = false, holdRead = fals
     undo() {
       open.open();
       fs.writeFileSync = real.writeFileSync;
-      Object.assign(fsp, { writeFile: real.writeFile, readFile: real.readFile });
-      syncBuiltinESMExports();
+      undo();
     },
   };
 };
@@ -352,6 +401,27 @@ test("a file not yet made is keyed by its folder's real path: two writes of it, 
   assert.equal(readFileSync(join(real, "n.txt"), "utf8"), "second\n");
 });
 
+// (fails before: yes — a write through a link to nothing yet was keyed by the link's own name, and the write of the file
+// it leads to by that file's: that write went ahead of the held one through the link, which then landed over it)
+test("a write through a link to nothing yet and one of the file it leads to are one file's: both land, in order", { skip: !fileLinks && "this machine makes no link to a file (Windows: neither Developer Mode nor an administrator)" }, async () => {
+  const file = join(dir, "led-to.txt");
+  symlinkSync(file, join(dir, "leads.txt"), "file");
+  const disk = busyDisk((p) => p === file || p === join(dir, "leads.txt"));
+  try {
+    const one = runHand("write", { path: "leads.txt", content: "first\n" }, { root: dir });
+    await until(() => disk.state.held, "the write through the link under way");
+    const two = runHand("write", { path: "led-to.txt", content: "second\n" }, { root: dir });
+    // Where nothing keeps it out, the other write lands meanwhile: it is given the moment to.
+    await awhile(() => disk.state.landed.length > 0, 300);
+    disk.release();
+    await Promise.all([one, two]);
+    assert.deepEqual(disk.state.landed, ["first\n", "second\n"]);
+  } finally {
+    disk.undo();
+  }
+  assert.equal(readFileSync(file, "utf8"), "second\n");
+});
+
 // (fails before: yes — the sighting a write or an edit left took the file's size and time after it, whatever wrote
 // them: another writer's text, landed between the write and that look, stood in the sighting beside the bytes the
 // agent wrote, and its next write went over that text)
@@ -364,27 +434,29 @@ test("a write's or an edit's sighting is kept only where the file is the length 
     writeFileSync(file, "old\n");
     const seen = new Map();
     await runHand("read", { path: input.path }, { root: dir, seen });
-    const real = { writeFile: fsp.writeFile, stat: fsp.stat };
+    const realStat = fsp.stat;
     let wrote = false;
     let other = false;
     // Another writer, outside Filament, changes the file once the call's write has landed, before its look at it.
-    fsp.writeFile = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any} */ d, /** @type {any[]} */ ...a) => {
-      await real.writeFile(p, d, ...a);
-      if (p === file) wrote = true;
+    const undo = throughDisk({
+      write: async (p, _d, go) => {
+        await go();
+        if (p === file) wrote = true;
+      },
     });
     fsp.stat = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any[]} */ ...a) => {
       if (p === file && wrote && !other) {
         other = true;
         writeFileSync(file, "another writer's text\n");
       }
-      return real.stat(p, ...a);
+      return realStat(p, ...a);
     });
     syncBuiltinESMExports();
     try {
       assert.match(String(await runHand(name, input, { root: dir, seen })), /^Successfully /, name);
     } finally {
-      Object.assign(fsp, real);
-      syncBuiltinESMExports();
+      fsp.stat = realStat;
+      undo();
     }
     assert.equal(other, true, `${name}: the other writer came between`);
     await assert.rejects(runHand("write", { path: input.path, content: "again\n" }, { root: dir, seen }), /read it first/, name);
@@ -408,15 +480,16 @@ test("a change check passes over a file Filament is writing: no half-written tex
   const open = gate();
   let midway = false;
   // The write held with its first half on the disk, as a disk holds a write it has begun.
-  fsp.writeFile = /** @type {any} */ (async (/** @type {any} */ p, /** @type {any} */ d, /** @type {any[]} */ ...a) => {
-    if (p === file && !midway) {
-      midway = true;
-      await real(p, String(d).slice(0, 8));
-      await open.promise;
-    }
-    return real(p, d, ...a);
+  const undo = throughDisk({
+    write: async (p, d, go) => {
+      if (p === file && !midway) {
+        midway = true;
+        await real(p, String(d).slice(0, 8));
+        await open.promise;
+      }
+      return go();
+    },
   });
-  syncBuiltinESMExports();
   try {
     const write = runHand("write", { path: "watched.txt", content: full }, { root: dir, seen: writer });
     await until(() => midway && readFileSync(file, "utf8") === full.slice(0, 8), "half the write on the disk");
@@ -427,8 +500,7 @@ test("a change check passes over a file Filament is writing: no half-written tex
     assert.equal(await write, `Successfully wrote to watched.txt (${full.length} bytes)`);
   } finally {
     open.open();
-    fsp.writeFile = real;
-    syncBuiltinESMExports();
+    undo();
   }
   // Once it has landed, as today: the writer's own write moved its sighting, so it is told nothing; the other agent is
   // told the change, the write's whole text.
