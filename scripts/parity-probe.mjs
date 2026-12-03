@@ -2765,9 +2765,9 @@ const systemMessageOf = (content) => (content.match(/<SYSTEM_MESSAGE>\s*((?:(?!<
 /**
  * A stand-in on this machine for Gemini's API, which agy calls where it signs in with an API key and its settings name
  * Gemini its model's provider (`GOOGLE_GEMINI_BASE_URL`, read in agy 1.5.15): each request kept whole and answered with
- * `reply`'s parts as the model's whole reply (a text alone: the text), streamed as the API streams it. No model is
- * called, nothing of the person's plan spent.
- * @param {string | ((body: any, n: number) => any[])} reply  the parts answering the `n`th request
+ * `reply`'s parts as the model's whole reply (a text alone: the text), streamed as the API streams it, once they come.
+ * No model is called, nothing of the person's plan spent.
+ * @param {string | ((body: any, n: number) => any[] | Promise<any[]>)} reply  the parts answering the `n`th request
  */
 async function geminiStandIn(reply) {
   /** @type {any[]} */
@@ -2775,7 +2775,7 @@ async function geminiStandIn(reply) {
   const server = createServer((req, res) => {
     let raw = "";
     req.on("data", (d) => (raw += d));
-    req.on("end", () => {
+    req.on("end", async () => {
       const url = String(req.url || "");
       if (req.method !== "POST" || !/:(streamGenerateContent|generateContent)\b/.test(url)) {
         res.writeHead(404);
@@ -2789,7 +2789,7 @@ async function geminiStandIn(reply) {
       /** @type {any[]} */
       let parts;
       try {
-        parts = typeof reply === "string" ? [{ text: reply }] : reply(body, requests.length);
+        parts = typeof reply === "string" ? [{ text: reply }] : await reply(body, requests.length);
       } catch (/** @type {any} */ e) {
         // The probe's own fault ends the turn as the model's words, and is said.
         say(`the stand-in could not answer request ${requests.length}: ${e?.message || e}`);
@@ -4043,6 +4043,358 @@ const AGY = {
       drop(cwd);
       drop(own);
       drop(notes);
+    }
+  },
+  // A session whose events run two hooks folders, as one two chats went on in runs both chats' (bridge.js `#homeOf`),
+  // and the calls of agy's own sub-agent (its `invoke_subagent`): in which order agy runs the two folders' hooks, how it
+  // takes their answers to one model call's PreInvocation (`injectSteps`) and to one Stop (`continue`), one folder's
+  // beside the other's `{}`; and which folders of its process run before a call of its sub-agent's, naming which session
+  // (`conversationId`) and which folders (`workspacePaths`). Hooks of the probe's own in each folder answer what the
+  // probe queues before each turn; the model is the stand-in for Gemini's API.
+  async agyFolders(agent) {
+    const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    // The probe's hook, at each event: what it was handed kept as `<event>-<when>-<pid>.json` with when it began, what
+    // it answered and when: the first of `<event>.queue` (a JSON list, taken off it), else PreToolUse's allow, else `{}`.
+    // Before a call of the tool `hold.json` names, it holds until a hook in one of its folders was handed a call of
+    // `until` of another session's (15 s at most), and keeps how long it held and whether that came; `holding` says it
+    // holds.
+    const HOOK = `const fs=require("fs"),path=require("path");let raw="";process.stdin.on("data",d=>raw+=d);process.stdin.on("end",async()=>{const at=Date.now();const p=JSON.parse(raw||"{}");const ev=String(p.hookEventName||"none");const dir=path.join(__dirname,"..","seen");fs.mkdirSync(dir,{recursive:true});let out=ev==="PreToolUse"?{decision:"allow"}:{};const q=path.join(dir,ev+".queue");if(fs.existsSync(q)){const all=JSON.parse(fs.readFileSync(q,"utf8"));if(all.length){out=all.shift();fs.writeFileSync(q,JSON.stringify(all));}}let held=null;const h=path.join(dir,"hold.json");if(ev==="PreToolUse"&&fs.existsSync(h)){const w=JSON.parse(fs.readFileSync(h,"utf8"));if(p.toolCall&&p.toolCall.name===w.tool){fs.writeFileSync(path.join(dir,"holding"),"");const came=()=>w.dirs.some(d=>fs.readdirSync(d).some(f=>{if(!f.startsWith("PreToolUse-")||!f.endsWith(".json"))return false;try{const r=JSON.parse(fs.readFileSync(path.join(d,f),"utf8"));return r.payload&&r.payload.toolCall&&r.payload.toolCall.name===w.until&&r.payload.conversationId!==p.conversationId}catch{return false}}));while(!came()&&Date.now()-at<15000)await new Promise(r=>setTimeout(r,100));held={ms:Date.now()-at,came:came()};}}fs.writeFileSync(path.join(dir,ev+"-"+at+"-"+process.pid+".json"),JSON.stringify({at,done:Date.now(),payload:p,answer:out,held}));process.stdout.write(JSON.stringify(out));});`;
+    /** @type {string[]} */
+    const folders = [];
+    /** A folder of the probe's own with its hook at every event of agy's that answers. */
+    const hookFolder = () => {
+      const at = workFolder({}, "filament-parity-agy-folders-");
+      folders.push(at);
+      mkdirSync(join(at, ".agents"), { recursive: true });
+      mkdirSync(join(at, "seen"), { recursive: true });
+      writeFileSync(join(at, ".agents", "hook.cjs"), HOOK);
+      const handler = { type: "command", command: `"${process.execPath}" hook.cjs`, timeout: 60 };
+      writeFileSync(join(at, ".agents", "hooks.json"), JSON.stringify({ probe: { PreToolUse: [{ matcher: "*", hooks: [handler] }], PreInvocation: [handler], Stop: [handler] } }));
+      return at;
+    };
+    /** What each folder's hook answers next, by event: every event of every folder queued afresh. @param {Record<string, Record<string, any[]>>} plan */
+    const queue = (plan) => {
+      for (const at of folders) for (const ev of ["PreToolUse", "PreInvocation", "Stop"]) writeFileSync(join(at, "seen", `${ev}.queue`), JSON.stringify(plan[at]?.[ev] || []));
+    };
+    /** What the hook in `at` was handed at `event`, in the order they began. @param {string} at @param {string} event @returns {{ at: number, done: number, payload: any, answer: any, held: { ms: number, came: boolean } | null }[]} */
+    const handed = (at, event) =>
+      readdirSync(join(at, "seen"))
+        .filter((f) => f.startsWith(`${event}-`) && f.endsWith(".json"))
+        .map((f) => JSON.parse(readFileSync(join(at, "seen", f), "utf8")))
+        .sort((a, b) => a.at - b.at);
+    const inject = (/** @type {string} */ words) => ({ injectSteps: [{ systemMessage: { systemMessage: words } }] });
+    const goOn = (/** @type {string} */ words) => ({ decision: "continue", reason: words });
+    /** The system prompt of the session that called agy's sub-agent, as its first request held it. @type {string | null} */
+    let parentSystem = null;
+    /** The sub-agent's requests, and the sub-agent tool's declaration as its parent was offered it. @type {any[]} */
+    const subRequests = [];
+    /** @type {any} */
+    let subDecl = null;
+    /** What the parent's call of the sub-agent gave back. @type {string | null} */
+    let subOutcome = null;
+    /** The sections of the parent's system prompt that name its sub-agents. */
+    let subTypes = "";
+    /** What each write_file of a `write-` turn gave back, by the turn. @type {Record<string, string | null>} */
+    const writeOutcomes = {};
+    /** Whether the parent reads a file after its sub-agent's launch, its hook holding that read until the sub-agent's write came (phase 2). */
+    let readAfterLaunch = false;
+    /** The folder whose hook holds that read, which says so there (`holding`). */
+    let holdAt = "";
+    /** What the parent's read gave back. @type {string | null} */
+    let readOutcome = null;
+    /** When the parent's model said its last words while its sub-agent worked. @type {number | null} */
+    let parentDoneAt = null;
+    /** When the sub-agent said its last words: SUB_LAST_MS after its parent's model said its own, so its parent's prompt may be answered first. @type {number | null} */
+    let subDoneAt = null;
+    const SUB_LAST_MS = 3000;
+    /** When the parent's prompt was answered (phase 2). */
+    let answeredAt = 0;
+    /** The parent's model calls after that: when, and whether its request held the sub-agent's last words. @type {{ at: number, heard: boolean }[]} */
+    const parentAfter = [];
+    const stand = await geminiStandIn((body) => {
+      const all = JSON.stringify(body.contents || []);
+      const system = geminiSystemOf(body);
+      const contents = Array.isArray(body.contents) ? body.contents : [];
+      const lastCall = contents.map((/** @type {any} */ c) => (c?.parts || []).some((/** @type {any} */ p) => p?.functionCall)).lastIndexOf(true);
+      const lastAsk = contents.map((/** @type {any} */ c) => c?.role === "user" && JSON.stringify(c).includes("PROBE-CALL-")).lastIndexOf(true);
+      const lastCalled = lastCall < 0 ? "" : String((contents[lastCall].parts || []).findLast((/** @type {any} */ p) => p?.functionCall)?.functionCall?.name || "");
+      // The sub-agent's own turn: its task's words, under another system prompt than its parent's, or without the
+      // parent's asks; a call of write_file once its parent's own call holds at its hook (`holding`), so it comes
+      // meanwhile, a command, then words once its parent's model said its own and SUB_LAST_MS more, so its parent's
+      // prompt could be answered first (10 s at most for each).
+      if (all.includes("PROBE-SUBTASK") && geminiToolsOf(body).length && (system !== parentSystem || !all.includes("PROBE-CALL-"))) {
+        subRequests.push(body);
+        // After its write, a command, which agy asks about (`subAsks`).
+        if (geminiOutcomesOf(body).length === 1) {
+          const decl = geminiDeclOf(body, "run_command");
+          if (!decl) throw new Error("agy offered its sub-agent no run_command");
+          return [{ functionCall: { name: "run_command", args: argsFor(decl, [[/command/i, process.platform === "win32" ? "Write-Output probe" : "echo probe"], [/cwd|dir/i, cwd], [/safe/i, false], [/wait/i, 2000]]) } }];
+        }
+        const done = geminiOutcomesOf(body).length > 1;
+        return (async () => {
+          const until = Date.now() + 10_000;
+          const ready = () => (done ? parentDoneAt !== null : !!holdAt && existsSync(join(holdAt, "holding")));
+          while (!ready() && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+          if (done) {
+            await new Promise((r) => setTimeout(r, SUB_LAST_MS));
+            subDoneAt ??= Date.now();
+            return [{ text: "PROBE-SUB-DONE" }];
+          }
+          const decl = geminiDeclOf(body, "write_file");
+          if (!decl) throw new Error("agy offered its sub-agent no write_file");
+          return [{ functionCall: { name: "write_file", args: argsFor(decl, [[/^(target_?file|file_?path|absolute_?path|path)$/i, join(cwd, "parity-probe-sub.txt")], [/^(code_?content|content|text)$/i, "probe\n"]]) } }];
+        })();
+      }
+      if (!system.includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+      const label = all.match(/PROBE-CALL-[\w-]+/g)?.pop()?.slice("PROBE-CALL-".length) || "";
+      if (JSON.stringify(contents.at(-1) || {}).includes("PROBE-GO-")) return [{ text: "PROBE-AFTER-STOP" }];
+      if (label === "sub" && lastCall < lastAsk) {
+        parentSystem ??= system;
+        subTypes = sectionsOf(system).filter((n) => /agent/i.test(n)).map((n) => system.slice(system.indexOf(`<${n}>`), system.indexOf(`</${n}>`) + n.length + 3)).join("\n");
+        subDecl = geminiDeclOf(body, "invoke_subagent");
+        if (!subDecl) throw new Error(`agy offered its model no invoke_subagent (it offered ${geminiToolsOf(body).join(", ")})`);
+        // Its `self`, which runs with its parent's tools (its system prompt's `<subagents>`: `research` reads alone), in
+        // its parent's workspace.
+        const args = argsFor(subDecl, [[/^TypeName$/, "self"], [/^Role$/, "Probe File Writer"], [/^Model$/, "inherit"], [/^Workspace$/, "inherit"], [/prompt|task|instruction/i, "PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done."]]);
+        // A choice the schema lists is given its first.
+        const schema = subDecl.parametersJsonSchema || subDecl.parameters || {};
+        for (const [name, p] of Object.entries(schema.properties || {})) if (name in args && Array.isArray(/** @type {any} */ (p)?.enum) && !/** @type {any} */ (p).enum.includes(args[name])) args[name] = /** @type {any} */ (p).enum[0];
+        return [{ functionCall: { name: "invoke_subagent", args } }];
+      }
+      if (label === "sub" && subDoneAt !== null) parentAfter.push({ at: Date.now(), heard: all.includes("PROBE-SUB-DONE") });
+      if (label === "sub" && lastCalled === "invoke_subagent") {
+        subOutcome = geminiOutcomesOf(body).at(-1) ?? null;
+        // A call of the parent's own while its sub-agent works, its hook held until the sub-agent's write came.
+        const read = readAfterLaunch ? geminiDeclOf(body, "read_file") : null;
+        if (read) return [{ functionCall: { name: "read_file", args: argsFor(read, [[/^(target_?file|file_?path|absolute_?path|path)$/i, join(cwd, "README.md")]]) } }];
+      }
+      if (label === "sub" && lastCalled === "read_file") readOutcome ??= geminiOutcomesOf(body).at(-1) ?? null;
+      if (label === "sub" && subDoneAt === null) parentDoneAt ??= Date.now();
+      // A call of write_file whose two folders' hooks answer it each their own way, then words.
+      if (label.startsWith("write-") && lastCall < lastAsk) {
+        const decl = geminiDeclOf(body, "write_file");
+        if (!decl) throw new Error("agy offered its model no write_file");
+        return [{ functionCall: { name: "write_file", args: argsFor(decl, [[/^(target_?file|file_?path|absolute_?path|path)$/i, join(cwd, `parity-probe-${label}.txt`)], [/^(code_?content|content|text)$/i, "probe\n"]]) } }];
+      }
+      if (label.startsWith("write-")) writeOutcomes[label] = geminiOutcomesOf(body).at(-1) ?? null;
+      return [{ text: "PROBE-DONE" }];
+    });
+    /** @type {string[]} */
+    const homes = [];
+    /** The requests of a turn of the session's own, as its model was asked them. @param {number} from */
+    const ownSince = (from) => stand.requests.slice(from).filter((r) => geminiSystemOf(r).includes("<user_information>") && !subRequests.includes(r));
+    /** Whether any of `requests` holds `words`. @param {any[]} requests @param {string} words */
+    const reached = (requests, words) => requests.some((r) => JSON.stringify(r.contents || []).includes(words));
+    try {
+      // 1. One session, two folders: each folder's answer to one model call, both, one beside `{}`, and to one Stop.
+      const fa = hookFolder();
+      const fb = hookFolder();
+      const s = await agyOnStandIn({ ...agent, mode: "default" }, stand.base, homes, { cwd, params: { additionalDirectories: [fa, fb] } });
+      /** @type {Record<string, any[]>} */
+      const turns = {};
+      try {
+        /** @param {string} label @param {Record<string, Record<string, any[]>>} plan */
+        const turn = async (label, plan) => {
+          queue(plan);
+          const from = stand.requests.length;
+          await s.prompt(`PROBE-CALL-${label}`).catch(() => null);
+          turns[label] = ownSince(from);
+        };
+        await turn("both", { [fa]: { PreInvocation: [inject("PROBE-INJECT-A1")] }, [fb]: { PreInvocation: [inject("PROBE-INJECT-B1")] } });
+        await turn("a-alone", { [fa]: { PreInvocation: [inject("PROBE-INJECT-A2")] } });
+        await turn("b-alone", { [fb]: { PreInvocation: [inject("PROBE-INJECT-B3")] } });
+        await turn("stop-a", { [fa]: { Stop: [goOn("PROBE-GO-A")] } });
+        await turn("stop-b", { [fb]: { Stop: [goOn("PROBE-GO-B")] } });
+        // One call, the two folders answering it apart: an allow beside a refusal, either way round, and beside `{}`.
+        await turn("write-deny-b", { [fb]: { PreToolUse: [{ decision: "deny", reason: "PROBE-DENY-B" }] } });
+        await turn("write-deny-a", { [fa]: { PreToolUse: [{ decision: "deny", reason: "PROBE-DENY-A" }] } });
+        await turn("write-bare-b", { [fb]: { PreToolUse: [{}] } });
+      } finally {
+        await s.close();
+      }
+      const wrote = (/** @type {string} */ label) => existsSync(join(cwd, `parity-probe-${label}.txt`));
+      const preA = handed(fa, "PreInvocation");
+      const preB = handed(fb, "PreInvocation");
+      const sid = String(/** @type {any} */ (s).sessionId);
+      // Which folder's hook ran first at each model call, by the time each began, paired by the order they ran in.
+      const firsts = preA.map((h, i) => (preB[i] ? (h.at < preB[i].at ? "a" : h.at > preB[i].at ? "b" : "together") : "a alone"));
+      const gaps = preA.map((h, i) => (preB[i] ? Math.abs(h.at - preB[i].at) : null));
+      const both = ["PROBE-INJECT-A1", "PROBE-INJECT-B1"].filter((w) => reached(turns.both, w));
+      const stops = { a: reached(turns["stop-a"], "PROBE-GO-A"), b: reached(turns["stop-b"], "PROBE-GO-B") };
+
+      // 2. Two sessions on one process of agy's, each with a folder of its own (as a folder left given to a process the
+      // chat went on from): the first's turn calls agy's sub-agent, whose call of write_file runs which folders' hooks,
+      // naming which session and folders.
+      const fp = hookFolder();
+      const fq = hookFolder();
+      queue({});
+      const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
+      const home = scratch({ [`${agyAppDir(agent)}/settings.json`]: JSON.stringify({ modelProvider: "gemini" }) }, "filament-parity-agy-home-");
+      homes.push(home);
+      const proc = new AcpProcess({
+        command: agent.command,
+        args: [...agent.args, "--gemini-dir", home, "--disable-telemetry"],
+        env: { ...envOf(agent), ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key", GOOGLE_GEMINI_BASE_URL: stand.base },
+        cwd,
+        log: () => {},
+      });
+      proc.start();
+      /** @type {any} */
+      let parentAnswer = null;
+      /** @type {Record<string, string>} */
+      const ids = {};
+      /** What the parent's ACP stream said, and when each came. @type {any[]} */
+      const parentUpdates = [];
+      /** @type {number[]} */
+      const parentAt = [];
+      /** What agy asked of its client: the session and call each named. @type {{ sessionId: string, toolCallId: string, title: string }[]} */
+      const asks = [];
+      // The parent's read after the launch holds at its folder's hook until the sub-agent's write came to a hook.
+      readAfterLaunch = true;
+      holdAt = join(fp, "seen");
+      writeFileSync(join(holdAt, "hold.json"), JSON.stringify({ tool: "read_file", until: "write_file", dirs: [holdAt, join(fq, "seen")] }));
+      try {
+        const p = await sessionOn(proc, { ...agent, mode: "default" }, {
+          cwd,
+          auth: "gemini-api-key",
+          params: { additionalDirectories: [fp] },
+          onUpdate: (u) => {
+            parentUpdates.push(u);
+            parentAt.push(Date.now());
+          },
+        });
+        // Its asks, whichever session's: the process's one answerer, the last a session registered.
+        const q = await sessionOn(proc, { ...agent, mode: "default" }, {
+          cwd,
+          auth: "gemini-api-key",
+          params: { additionalDirectories: [fq] },
+          onPermission: (/** @type {any} */ x) => {
+            asks.push({ sessionId: String(x?.sessionId ?? ""), toolCallId: String(x?.toolCall?.toolCallId ?? ""), title: String(x?.toolCall?.title ?? "") });
+            return ALLOW;
+          },
+        });
+        Object.assign(ids, { p: String(p.sessionId), q: String(q.sessionId) });
+        parentAnswer = await p.prompt("PROBE-CALL-sub").catch((/** @type {any} */ e) => ({ error: String(e?.message || e) }));
+        answeredAt = Date.now();
+        // A sub-agent that runs on after its parent's call answered: its calls come meanwhile; then whether its end
+        // wakes its parent's model.
+        const until = Date.now() + 20_000;
+        while (subDoneAt === null && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
+        const woken = Date.now() + 8_000;
+        while (!parentAfter.length && Date.now() < woken) await new Promise((r) => setTimeout(r, 200));
+        await new Promise((r) => setTimeout(r, 1500));
+      } finally {
+        await ended(proc);
+      }
+      const subWrite = (/** @type {string} */ at) => handed(at, "PreToolUse").filter((h) => h.payload?.toolCall?.name === "write_file");
+      const subPre = { p: subWrite(fp), q: subWrite(fq) };
+      const subAll = [...subPre.p, ...subPre.q];
+      const subId = String(subAll[0]?.payload?.conversationId ?? "");
+      const subInvocations = { p: handed(fp, "PreInvocation"), q: handed(fq, "PreInvocation") };
+      const named = (/** @type {any} */ h) => {
+        const c = String(h.payload?.conversationId ?? "");
+        return c === ids.p ? "the parent's" : c === ids.q ? "the other session's" : c ? "a session of its own" : "none";
+      };
+      /** This machine's folders of the run, by the names its traits give them. */
+      const places = /** @type {[string, string][]} */ ([[cwd, "<cwd>"], [fa, "<a>"], [fb, "<b>"], [fp, "<p>"], [fq, "<q>"], ...homes.map((h) => [h, "<home>"])]);
+      /** A folder's name in the traits. @param {string} path */
+      const labelOf = (path) => places.find(([at]) => relative(path, at) === "")?.[1] ?? "<other>";
+      const pathsOf = (/** @type {any} */ h) => (Array.isArray(h.payload?.workspacePaths) ? h.payload.workspacePaths : []).map((x) => labelOf(String(x)));
+      /** Words with this machine's folders and the run's ids named as the traits name them: as written, in JSON, as a file URL. @param {string} t */
+      const hide = (t) => {
+        let out = t;
+        for (const [at, name] of places) for (const form of [at, JSON.stringify(at).slice(1, -1), `file:///${at.replaceAll("\\", "/")}`]) out = out.replaceAll(form, name);
+        for (const [id, name] of /** @type {[string, string][]} */ ([[ids.p, "<parent>"], [ids.q, "<other>"], [subId, "<sub>"]])) if (id) out = out.replaceAll(id, name);
+        return out;
+      };
+      const schema = subDecl?.parametersJsonSchema || subDecl?.parameters || {};
+      /** What agy said it created, read from the parent's call's outcome. @type {any} */
+      const created = (() => {
+        try {
+          const text = String(JSON.parse(subOutcome || "{}").output || "");
+          return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+        } catch {
+          return null;
+        }
+      })();
+      /** Where in the parent's ACP stream the sub-agent's id stands, by update kind and field. */
+      const idSaid = subId
+        ? parentUpdates.flatMap((u) => Object.entries(u).filter(([, v]) => JSON.stringify(v ?? null).includes(subId)).map(([k]) => `${u.sessionUpdate}.${k}`))
+        : [];
+      const invokeUpdates = parentUpdates.filter((u) => JSON.stringify(u).includes("invoke_subagent") || (subId && JSON.stringify(u).includes(subId)));
+      /** A call's first hook, and the parent's stream's word of it by the hook's id, with when each came. @param {any} hook */
+      const callSaid = (hook) => {
+        const id = String(hook?.payload?.toolCall?.id ?? "");
+        const i = id ? parentUpdates.findIndex((u) => u.sessionUpdate === "tool_call" && (u.toolCallId === id || u.toolCallId === `${hook.payload.conversationId}:${id}`)) : -1;
+        return { id, streamId: i < 0 ? null : String(parentUpdates[i].toolCallId), streamAt: i < 0 ? null : parentAt[i], hookAt: hook?.at ?? null };
+      };
+      const sub = callSaid([...subAll].sort((a, b) => a.at - b.at)[0]);
+      const ownRead = callSaid(handed(fp, "PreToolUse").filter((h) => h.payload?.toolCall?.name === "read_file" && h.payload?.conversationId === ids.p)[0]);
+      const heldRead = handed(fp, "PreToolUse").find((h) => h.held)?.held ?? null;
+      /** Which came first, the stream's word of a call or its hook, and how far apart. @param {ReturnType<typeof callSaid>} c */
+      const order = (c) => (c.streamAt == null || c.hookAt == null ? "not both seen" : `the stream ${c.streamAt <= c.hookAt ? `${c.hookAt - c.streamAt} ms before` : `${c.streamAt - c.hookAt} ms after`} the hook began`);
+      const after = parentUpdates.filter((_, i) => parentAt[i] > answeredAt).map((u) => String(u.sessionUpdate));
+      return {
+        "hooks.foldersOrder": { value: firsts, probe: "agyFolders", seen: `at each of ${preA.length} model call(s), which folder's PreInvocation hook began first (the folders opened in the order a, b); their starts apart by ${gaps.join(", ")} ms` },
+        "hooks.injectStepsBoth": { value: both, probe: "agyFolders", seen: `both folders answered one model call with steps of their own: the model was handed ${both.join(" and ") || "neither"}` },
+        "hooks.injectStepsBesideEmpty": { value: reached(turns["a-alone"], "PROBE-INJECT-A2") && reached(turns["b-alone"], "PROBE-INJECT-B3"), probe: "agyFolders", seen: `one folder's steps beside the other's {}: a's ${reached(turns["a-alone"], "PROBE-INJECT-A2") ? "reached" : "did not reach"} the model, b's ${reached(turns["b-alone"], "PROBE-INJECT-B3") ? "reached" : "did not reach"} it` },
+        "hooks.stopContinueBesideEmpty": { value: stops.a && stops.b, probe: "agyFolders", seen: `one folder's Stop continue beside the other's {}: a's ${stops.a ? "kept the turn going" : "did not"}, b's ${stops.b ? "kept it going" : "did not"}; the session's ${handed(fa, "Stop").length} and ${handed(fb, "Stop").length} Stop hooks` },
+        "hooks.twoFoldersSameSession": { value: [...preA, ...preB].every((h) => h.payload?.conversationId === sid), probe: "agyFolders", seen: `${preA.length + preB.length} PreInvocation hooks, naming ${[...new Set([...preA, ...preB].map((h) => (h.payload?.conversationId === sid ? "the session" : String(h.payload?.conversationId))))].join(", ")}` },
+        "subagents.invokeArgs": {
+          value: Object.keys(schema.properties || {}),
+          probe: "agyFolders",
+          seen: hide(JSON.stringify({ description: String(subDecl?.description || "").slice(0, 1200), required: schema.required ?? [], properties: Object.fromEntries(Object.entries(schema.properties || {}).map(([k, v]) => [k, { type: /** @type {any} */ (v)?.type, enum: /** @type {any} */ (v)?.enum, description: String(/** @type {any} */ (v)?.description || "").slice(0, 400) }])) })).slice(0, 4000),
+        },
+        "hooks.callAllowBesideDeny": { value: wrote("write-deny-b") || wrote("write-deny-a"), probe: "agyFolders", seen: `a write allowed by one folder's hook and refused by the other's: ${wrote("write-deny-b") ? "written" : "not written"} where b refused (its model handed ${hide(String(writeOutcomes["write-deny-b"] ?? "nothing")).slice(0, 200)}), ${wrote("write-deny-a") ? "written" : "not written"} where a refused (${hide(String(writeOutcomes["write-deny-a"] ?? "nothing")).slice(0, 200)})` },
+        "hooks.callAllowBesideBare": { value: wrote("write-bare-b"), probe: "agyFolders", seen: `a write allowed by a's hook beside b's {}: ${wrote("write-bare-b") ? "written" : "not written"}; its model handed ${hide(String(writeOutcomes["write-bare-b"] ?? "nothing")).slice(0, 200)}` },
+        "subagents.invokeCreated": { value: created ? { conversationId: !!created.conversationId && created.conversationId === subId, workspaces: (created.workspaceUris || []).map((/** @type {string} */ u) => labelOf(fileURLToPath(u))) } : null, probe: "agyFolders", seen: hide(`its parent's call of invoke_subagent gave ${subOutcome ?? "nothing"}`).slice(0, 700) },
+        "subagents.typesSaid": { value: [...subTypes.matchAll(/^- ([\w-]+):/gm)].map((m) => m[1]), probe: "agyFolders", seen: hide(subTypes).slice(0, 4000) },
+        "subagents.callIdForms": {
+          value: !sub.streamId ? "unseen" : sub.streamId === sub.id ? "same" : sub.streamId === `${subId}:${sub.id}` ? "prefixed" : "other",
+          probe: "agyFolders",
+          seen: hide(`the sub-agent's write_file: its hook named the call ${sub.id || "(none)"}, the parent's stream ${sub.streamId ?? "(nothing)"}; the parent's own read_file: its hook ${ownRead.id || "(none)"}, the stream ${ownRead.streamId ?? "(nothing)"}`),
+        },
+        "subagents.askNames": (() => {
+          const hook = [...handed(fp, "PreToolUse"), ...handed(fq, "PreToolUse")].find((h) => h.payload?.toolCall?.name === "run_command" && h.payload?.conversationId === subId);
+          const id = String(hook?.payload?.toolCall?.id ?? "");
+          const ask = asks.find((a) => id && a.toolCallId.endsWith(id));
+          return {
+            value: ask ? { session: ask.sessionId === ids.p ? "the parent's" : ask.sessionId === subId ? "its own" : "another", call: ask.toolCallId === id ? "the hook's id" : ask.toolCallId === `${subId}:${id}` ? "prefixed" : "other" } : null,
+            probe: "agyFolders",
+            seen: hide(`the sub-agent's run_command: its hook named the call ${id || "(no hook)"}; agy asked ${asks.length} time(s): ${JSON.stringify(asks)}`).slice(0, 800),
+          };
+        })(),
+        "subagents.callSaidBeforeHook": { value: { sub: sub.streamAt != null && sub.hookAt != null ? sub.streamAt <= sub.hookAt : null, own: ownRead.streamAt != null && ownRead.hookAt != null ? ownRead.streamAt <= ownRead.hookAt : null }, probe: "agyFolders", seen: `the sub-agent's write_file: ${order(sub)}; the parent's own read_file: ${order(ownRead)}` },
+        "hooks.subagentWhileHeld": { value: heldRead ? heldRead.came : null, probe: "agyFolders", seen: heldRead ? `the parent's read_file held at its folder's hook ${heldRead.ms} ms, until ${heldRead.came ? "the sub-agent's write_file came to a hook" : "15 s passed without the sub-agent's write_file at a hook"}; the read gave ${hide(String(readOutcome ?? "nothing")).slice(0, 200)}` : "the parent's read_file came to no hook of the probe's that held" },
+        "subagents.promptWaitsForSub": ((from) => ({
+          value: { answeredAfterSub: !!subDoneAt && answeredAt >= subDoneAt, parentWoken: parentAfter.some((x) => x.heard), streamAfter: [...new Set(after)] },
+          probe: "agyFolders",
+          seen:
+            from !== null
+              ? `from the parent's model's last words while its sub-agent worked: the sub-agent's last words at +${subDoneAt === null ? "never" : subDoneAt - from} ms (held ${SUB_LAST_MS} ms), the parent's model called again at ${parentAfter.map((x) => `+${x.at - from} ms${x.heard ? " holding the sub-agent's words" : ""}`).join(", ") || "never"}, its prompt answered at +${answeredAt - from} ms; its stream said ${after.length} update(s) after that (${[...new Set(after)].join(", ") || "none"})`
+              : "the parent's model said no last words while its sub-agent worked",
+        }))(parentDoneAt),
+        "hooks.rootConversationId": {
+          value: Object.fromEntries(
+            ["PreToolUse", "PreInvocation", "Stop"].map((ev) => [
+              ev,
+              [...new Set([...handed(fp, ev), ...handed(fq, ev)].map((h) => `${named(h)} → ${h.payload?.rootConversationId === undefined ? "none" : h.payload.rootConversationId === ids.p ? "the parent's" : h.payload.rootConversationId === ids.q ? "the other session's" : h.payload.rootConversationId === h.payload.conversationId ? "its own" : "another"}`))].sort(),
+            ]),
+          ),
+          probe: "agyFolders",
+          seen: "each hook of phase 2 by the session it names (conversationId) and the root it names (rootConversationId)",
+        },
+        "hooks.subagentHanded": { value: Object.keys([...subAll].sort((a, b) => a.at - b.at)[0]?.payload ?? {}).sort(), probe: "agyFolders", seen: hide(JSON.stringify([...subAll].sort((a, b) => a.at - b.at)[0]?.payload ?? null)).slice(0, 1500) },
+        "hooks.subagentFolders": { value: { p: subPre.p.length, q: subPre.q.length }, probe: "agyFolders", seen: `before the sub-agent's write_file: the parent's folder's hook ran ${subPre.p.length} time(s), the other session's ${subPre.q.length}; ${subRequests.length} request(s) of the sub-agent's; the parent's turn ended ${hide(JSON.stringify(parentAnswer)).slice(0, 200)}` },
+        "hooks.subagentNamesSession": { value: [...new Set(subAll.map(named))], probe: "agyFolders", seen: `its hooks named ${[...new Set(subAll.map(named))].join(", ") || "nothing (no hook ran)"}; its model calls' PreInvocation hooks named ${[...new Set([...subInvocations.p, ...subInvocations.q].map(named))].join(", ")}` },
+        "hooks.subagentWorkspace": { value: [...new Set(subAll.map((h) => JSON.stringify(pathsOf(h))))].map((x) => JSON.parse(x)), probe: "agyFolders", seen: `its hooks' workspacePaths, by the folders they name; the parent's own hooks' ${[...new Set(subInvocations.p.filter((h) => h.payload?.conversationId === ids.p).map((h) => JSON.stringify(pathsOf(h))))].join("; ") || "none"}` },
+        "subagents.idInStream": { value: idSaid, probe: "agyFolders", seen: hide(`the parent's ACP updates of its call: ${JSON.stringify(invokeUpdates).slice(0, 1500)}`).slice(0, 1600) },
+      };
+    } finally {
+      stand.close();
+      for (const h of homes) drop(h);
+      for (const f of folders) drop(f);
+      drop(cwd);
     }
   },
   // What agy's hooks after a call, before each model call and as its turn would end can carry to its model, and when they

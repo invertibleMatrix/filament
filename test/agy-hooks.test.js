@@ -906,7 +906,7 @@ describe("two chats in one Antigravity session: each call is judged once", () =>
   const root = mkdtempSync(join(tmpdir(), "filament-agy-shared-hooks-"));
   const projDir = join(root, "project");
   const logs = { seen: join(root, "agy-seen.jsonl"), calls: join(root, "agy-calls.jsonl") };
-  const UPSTREAMS = ["agycli", "agyheard", "agyleft", "agynew"];
+  const UPSTREAMS = ["agycli", "agyheard", "agyleft", "agynew", "agysub", "agysubask", "agysubnested", "agysuborphan"];
   /** A file of the project's, by its whole path: a session resumed by its id works where its agent lists it. */
   const readme = join(projDir, "readme.txt");
   before(async () => {
@@ -1013,6 +1013,111 @@ describe("two chats in one Antigravity session: each call is judged once", () =>
     const seenFrom = lines(logs.seen).length;
     assert.match(await (await turn(two, `~agyfile read ${readme}`)).said, /^agyfile: read .*readme\.txt: the readme$/);
     assert.deepEqual(preTool(seenFrom).map((h) => JSON.parse(h.out)), [{ decision: "allow" }, { decision: "allow" }], "both chats' folders ran before it, each allowed");
+  });
+
+  // (fails before: yes — the sub-agent's hooks named a conversation no chat holds, so each folder's own chat answered
+  // them: the chat that went on elsewhere, idle, answered {}, which agy takes as a refusal, and the write was refused)
+  test("a call of agy's own sub-agent is judged by the turn that launched it, through the folder of a chat that went on elsewhere too", async () => {
+    const one = await session("auto", "agysub");
+    await (await turn(one, "hello")).said;
+    const two = await session("auto", "agysub");
+    await (await turn(two, "hello there")).said;
+    const set = await shim.api(`/api/sessions/${encodeURIComponent(one)}/settings`, { method: "PATCH", body: { patch: { model: { name: "agysub/gemini-3.8-flash-high#sess_old2" } } } });
+    assert.equal(set.status, 200, await set.clone().text());
+    await (await turn(one, "on another")).said;
+    const seenFrom = lines(logs.seen).length;
+    const t = await turn(two, `~agysub ${join(projDir, "sub-wrote.txt")} from the sub-agent`);
+    assert.match(await t.said, /agysub: wrote .*sub-wrote\.txt/);
+    assert.equal(readFileSync(join(projDir, "sub-wrote.txt"), "utf8"), "from the sub-agent");
+    const subs = lines(logs.seen)
+      .slice(seenFrom)
+      .filter((l) => l.what === "agy hook" && /-sub\d+$/.test(String(l.sessionId)));
+    assert.deepEqual(
+      subs.filter((h) => h.event === "PreToolUse").map((h) => JSON.parse(h.out)),
+      [{ decision: "allow" }, { decision: "allow" }],
+      "both chats' folders ran before the sub-agent's write, each answered by the turn that launched it",
+    );
+    assert.deepEqual(
+      subs.filter((h) => h.event !== "PreToolUse").map((h) => [h.event, JSON.parse(h.out)]),
+      [
+        ["PreInvocation", {}],
+        ["PreInvocation", {}],
+        ["Stop", {}],
+        ["Stop", {}],
+      ],
+      "its model call carries nothing of the turn's, and its end keeps nothing going",
+    );
+    const own = lines(logs.seen)
+      .slice(seenFrom)
+      .filter((l) => l.what === "agy hook" && l.event === "PreInvocation" && !/-sub\d+$/.test(String(l.sessionId)));
+    assert.equal((await recordOf(t.runId)).acp?.hooks?.PreInvocation, own.length / 2, "the turn heard its own model calls, not its sub-agent's");
+  });
+
+  // (fails before: yes — the hook judged the sub-agent's call by the id its hook names, and agy's ask names it after
+  // the sub-agent's conversation, so the ask met the chat's rules and its switch again: a second card)
+  test("a call of agy's own sub-agent in an Ask chat puts up one card, which its ask takes", async () => {
+    const id = await session("ask", "agysubask");
+    await (await turn(id, "hello")).said;
+    const t = await turn(id, `~agysub ${join(projDir, "sub-asked.txt")} asked once`);
+    // Every card the turn puts up is allowed as it comes, until its reply.
+    /** @type {Set<string>} */
+    const cards = new Set();
+    let ended = false;
+    const said = t.said.finally(() => (ended = true));
+    while (!ended) {
+      for (const ask of (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "ask" && !cards.has(e.id))) {
+        cards.add(ask.id);
+        const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { permission: { chosen: ["allow"] } } } });
+        assert.equal(r.status, 200, await r.clone().text());
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.match(await said, /agysub: wrote .*sub-asked\.txt/);
+    assert.equal(readFileSync(join(projDir, "sub-asked.txt"), "utf8"), "asked once");
+    assert.equal(cards.size, 1, "one card");
+  });
+
+  /**
+   * A turn of an Ask chat whose cards are each allowed as they come, until its reply: the reply and the cards.
+   * @param {string} id @param {string} content
+   */
+  const allowing = async (id, content) => {
+    const t = await turn(id, content);
+    /** @type {Set<string>} */
+    const cards = new Set();
+    let ended = false;
+    const said = t.said.finally(() => (ended = true));
+    while (!ended) {
+      for (const ask of (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "ask" && !cards.has(e.id))) {
+        cards.add(ask.id);
+        const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { permission: { chosen: ["allow"] } } } });
+        assert.equal(r.status, 200, await r.clone().text());
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return { said: await said, cards };
+  };
+
+  // (fails before: yes — a sub-agent's hook whose root named its own sub-agent reached no chat's session, and was
+  // refused as a call nobody judged)
+  test("a call of a sub-agent that agy's own sub-agent launched is judged by the chat at the top, with one card", async () => {
+    const id = await session("ask", "agysubnested");
+    await (await turn(id, "hello")).said;
+    const { said, cards } = await allowing(id, `~agysub ${join(projDir, "sub-nested.txt")} ~nested two down`);
+    assert.match(said, /agysub: wrote .*sub-nested\.txt/);
+    assert.equal(readFileSync(join(projDir, "sub-nested.txt"), "utf8"), "two down");
+    assert.equal(cards.size, 1, "one card");
+  });
+
+  // (fails before: yes — a sub-agent's hook whose root no chat here holds went to the folder's own chat, whose turn
+  // judged it as its own call: a card for a call of another session's)
+  test("a call of a sub-agent whose session no chat here holds is judged by no chat's turn: refused, no card", async () => {
+    const id = await session("ask", "agysuborphan");
+    await (await turn(id, "hello")).said;
+    const { said, cards } = await allowing(id, `~agysub ${join(projDir, "sub-orphan.txt")} ~orphan nobody's`);
+    assert.match(said, /agysub: refused: .*Filament could not judge this call/);
+    assert.equal(existsSync(join(projDir, "sub-orphan.txt")), false, "not written");
+    assert.equal(cards.size, 0, "no card");
   });
 
   // (fails before: yes — the chat let go of left its folder running there, posting to an address no conversation held,

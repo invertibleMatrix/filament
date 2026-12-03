@@ -148,19 +148,35 @@ export function pruneAgyHooks(root, keep) {
 }
 
 /**
+ * The id of the call agy's hook before it names, as agy's ACP stream says that call: the hook's own (`toolCall.id`) for
+ * a call of the session's own; for a call of its own sub-agent's, whose hook names the sub-agent's conversation
+ * (`conversationId`) beside the session that launched it (`rootConversationId`), that id after the sub-agent's
+ * conversation and a colon, as the session's stream says it (probed offline on agy 1.5.22: scripts/parity-probe.mjs
+ * `agyFolders`, traits `hooks.rootConversationId`, `subagents.callIdForms`). "" for a hook that names no call.
+ * @param {any} payload
+ */
+export function agyCallId(payload) {
+  const id = String(payload?.toolCall?.id || "");
+  const of = payload?.conversationId;
+  const root = payload?.rootConversationId;
+  return id && typeof of === "string" && of && typeof root === "string" && root && of !== root ? `${of}:${id}` : id;
+}
+
+/**
  * The tool call agy's hook before it names (its payload's `toolCall`: `id`, `name`, `args`), as an ACP tool call the
  * session's switch reads (turn-bridge.js `loopCalls`), so its card shows what the call does: a command (run_command,
  * its command line), a file written whole or added to (write_file: `Path`, `Content`, `Append`), a text in a file
- * replaced (edit_file: `Target`, `Replacement`), a file read (read_file), a web search (search_web). Null for a tool
- * Filament's switch does not read from its hook — its tasks, messages, timer, questions and sub-agents, and its MCP
- * servers' tools, which it asks about itself (`permission`).
+ * replaced (edit_file: `Target`, `Replacement`), a file read (read_file), a web search (search_web). Its id is the one
+ * agy's stream says it by (`agyCallId`), so its card is the call's. Null for a tool Filament's switch does not read
+ * from its hook — its tasks, messages, timer, questions and sub-agents, and its MCP servers' tools, which it asks about
+ * itself (`permission`).
  * @param {any} payload
  * @returns {{ toolCallId: string, name: string, kind: string, title: string, rawInput: any, locations: { path: string }[], content: any[] } | null}
  */
 export function agyHookCall(payload) {
   const t = payload?.toolCall;
   const name = String(t?.name || "");
-  const id = String(t?.id || "");
+  const id = agyCallId(payload);
   if (!name || !id) return null;
   /** @type {any} */
   const args = t.args && typeof t.args === "object" && !Array.isArray(t.args) ? t.args : {};

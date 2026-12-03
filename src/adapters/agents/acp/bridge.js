@@ -15,7 +15,7 @@ import { terminalLine } from "../../tools/shell.js";
 import { fromAgentPlan, fromCursorPlan, fromCursorQuestion, fromElicitation, fromGrokQuestion, handOverCard, toCursorPlan, toCursorQuestion, toElicitation, toGrokQuestion, toPermission } from "../asks.js";
 import { claudeCall } from "../../../core/plugin-hooks.js";
 import { CLAUDE_HOOK_EVENTS, CLAUDE_READS, LiveTurn, TurnBridge, WEIGH_READ_REFUSED, WEIGH_REFUSAL, WRITING_REFUSAL, alwaysOf, askedWhat, askingPolicy, describeToolCall, choosePermission, hookAddress, isPolicy, loopCalls, mcpAddress, noteUnanswerable, optionFor, policyRefused, preToolDecision } from "../turn-bridge.js";
-import { agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, quietAgyHooks, writeAgyHooks } from "./agy-hooks.js";
+import { agyCallId, agyFileOf, agyHookCall, agyHooksFolder, agyOwnArtifact, insideOf, pruneAgyHooks, quietAgyHooks, writeAgyHooks } from "./agy-hooks.js";
 import { grokAskAddress, grokAskFolder, withoutOwnAsk, writeGrokAsk } from "./grok-ask.js";
 import { GROK_SHELL, grokShell } from "./grok-shell.js";
 import { AGY_ALLOW, agyDeny } from "./agy-hook-relay.js";
@@ -2636,8 +2636,9 @@ export class AcpBridge extends TurnBridge {
    * What the first of Antigravity's hooks of one event of the turn's was answered (`#agyHookAnswer`), by the turn: agy
    * runs every hooks folder its process holds at each event (the probe's `hooks.sessionsShareHooks`), each chat's that
    * went on in the session among them (`#homeOf`), each handed the same payload, and each reaches the turn on the
-   * session it names (`#hookAt`). A call's by the session and the call's id, which every hook before it is handed
-   * (`toolCall.id`, the id its ask carries too: the probe's `hooks.sameCallId`), with the call it names (`same`); a
+   * session it names, or on the one that launched the sub-agent it names (`#hookAt`). A call's by the session and the
+   * call's id, which every hook before it is handed (`toolCall.id`, the id its ask carries too: the probe's
+   * `hooks.sameCallId`; a sub-agent's as the stream says it, `agyCallId`), with the call it names (`same`); a
    * model call's or a turn's end's by the session, the newest of them, with the payload it came with, as agy runs one of
    * them at a time.
    * @type {WeakMap<LiveTurn, Map<string, { answer: Promise<object>, same: string }>>}
@@ -4474,26 +4475,57 @@ export class AcpBridge extends TurnBridge {
    * every hooks folder it was given at each event of any of its sessions (the catalogue's `sessionsShareProcess`): each
    * hook names the session whose event it is (`conversationId`, the probe's `hooks.callNamesItsSession`), and the turn
    * on that session answers it, with the conversation it is of; where none runs, the conversation that holds the
-   * session, which no turn answers. A chat's folder runs in each process it was given to (`hooksGiven`): beside another
-   * chat's in a session two chats went on in, and there still once it goes on elsewhere (`#homeOf`); those events are
-   * the session's, never this chat's turn's. Only a session in a process the folder was given to is reached through it.
-   * Null, the folder's own conversation's (`own`): a hook that names a session of `own`'s, or names none, or one no
-   * conversation here holds (agy's own sub-agent's, which its chat's turn reads).
+   * session, which no turn answers. A hook of agy's own sub-agent names the sub-agent's conversation, which no
+   * conversation here holds, and the session whose turn launched it (`rootConversationId`, the probe's
+   * `hooks.rootConversationId`), whose turn answers it: agy runs the sub-agent's calls in that session's process, every
+   * folder of it at each, while the session's prompt waits for the sub-agent's end (`subagents.promptWaitsForSub`), so
+   * the chat that launched it judges them, never another chat whose folder runs there. The root each sub-agent's hook
+   * named is kept (`#agyRootOf`), so one a sub-agent launched reaches the session at the top whichever of them its hook
+   * names. A chat's folder runs in each process it was given to (`hooksGiven`): beside another chat's in a session two
+   * chats went on in, and there still once it goes on elsewhere (`#homeOf`); those events are the session's, never this
+   * chat's turn's. Only a session in a process the folder was given to is reached through it: a hook that reaches its
+   * session through a folder its process was not given, or a sub-agent's whose session no conversation here holds (its
+   * chat let go of while it ran), is answered by no turn, in `own`'s conversation. Null, the folder's own
+   * conversation's (`own`): a hook that names a session of `own`'s, or names none, or one no conversation here holds —
+   * the session its turn opens, before its record says so.
    * @param {string} folder @param {string} upstreamId @param {any} own @param {any} payload
    * @returns {import("../../../core/ports.js").McpContext | null}
    */
   #hookAt(folder, upstreamId, own, payload) {
-    const sid = payload?.conversationId;
-    if (typeof sid !== "string" || !sid) return null;
-    const holds = (/** @type {any} */ x) => !!x && x.upstreamId === upstreamId && x.sessionId === sid;
-    const live = this.turns.get(sid);
-    const its = live ? this.convs.get(live.convKey) : null;
-    const at = [its, ...this.convs.values()].find(holds);
-    if (!at || at === own) return null;
-    const turn = live && its === at ? live : null;
-    if (!(turn?.proc ?? this.#liveProc(at))?.hooksGiven?.has(folder)) return null;
-    return this.#mcpAt(at, String(at.mcpToken || ""), turn);
+    const named = payload?.conversationId;
+    if (typeof named !== "string" || !named) return null;
+    /** The conversation that holds session `sid`, with the turn on it where one runs. @param {string} sid */
+    const holderOf = (sid) => {
+      const live = this.turns.get(sid);
+      const its = live ? this.convs.get(live.convKey) : null;
+      const conv = [its, ...this.convs.values()].find((x) => !!x && x.upstreamId === upstreamId && x.sessionId === sid);
+      return conv ? { conv, turn: live && its === conv ? live : null } : null;
+    };
+    const root = payload?.rootConversationId;
+    let at = holderOf(named);
+    const sub = !at && typeof root === "string" && !!root && root !== named;
+    if (sub) {
+      this.#agyRootOf.set(named, root);
+      if (this.#agyRootOf.size > MAX_SUBAGENT_SESSIONS) this.#agyRootOf.delete(/** @type {string} */ (this.#agyRootOf.keys().next().value));
+      let top = root;
+      for (let i = 0; i < 16 && this.#agyRootOf.has(top); i++) top = /** @type {string} */ (this.#agyRootOf.get(top));
+      at = holderOf(top);
+    }
+    /** Answered by no turn: `own`'s conversation as it stands between its turns. */
+    const nobody = () => (own ? this.#mcpAt(own, String(own.mcpToken || ""), null) : null);
+    if (!at) return sub ? nobody() : null;
+    if (at.conv === own) return null;
+    if (!(at.turn?.proc ?? this.#liveProc(at.conv))?.hooksGiven?.has(folder)) return nobody();
+    return this.#mcpAt(at.conv, String(at.conv.mcpToken || ""), at.turn);
   }
+  /**
+   * The root each of agy's own sub-agents' hooks named (`rootConversationId`), by the sub-agent's conversation
+   * (`#hookAt`): a sub-agent's launched by a sub-agent names one of them, or the session at the top. Kept apart from
+   * `#childOf`, whose sessions' updates reach their parent's turn: a sub-agent's conversation that a chat goes on in
+   * later (`#id`) is that chat's own.
+   * @type {Map<string, string>}
+   */
+  #agyRootOf = new Map();
   /**
    * The folders of Filament's hooks a session is opened with in process `p` (`hooksGiven`): agy runs each at every event
    * of any of its sessions for as long as it holds it, so a hook through one reaches a session there alone (`#hookAt`).
@@ -4753,7 +4785,7 @@ export class AcpBridge extends TurnBridge {
     const event = payload.hookEventName;
     if (event !== "PreToolUse" && event !== "PreInvocation" && event !== "Stop") return {};
     const call = event === "PreToolUse";
-    const id = String(payload.toolCall?.id || "");
+    const id = agyCallId(payload);
     const key = call ? (id ? `call ${payload.conversationId} ${id}` : "") : `turn ${payload.conversationId}`;
     const same = JSON.stringify(call ? (payload.toolCall ?? null) : payload);
     const answered = this.#agyAnswered.get(live) ?? new Map();
@@ -4781,7 +4813,8 @@ export class AcpBridge extends TurnBridge {
     const read = !!tc && Array.isArray(calls);
     const file = read ? agyFileOf(payload) : null;
     if (file && this.hooksDir && payload.toolCall?.name !== "read_file" && insideOf(this.hooksDir, file)) return agyDeny(`Not run: ${file} is in Filament's own folder of hooks, which judges your calls; no call may change it.`);
-    const id = String(payload.toolCall?.id || "");
+    // By the id agy's stream and its ask say the call by, a call of its sub-agent's among them (`agyCallId`).
+    const id = agyCallId(payload);
     const own = live.toolsAt?.hookAnswer;
     if (typeof own === "function") {
       // One the switch does not read from the hook goes to them by agy's own name: the person's objection refuses it, as

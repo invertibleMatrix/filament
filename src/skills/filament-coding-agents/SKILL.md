@@ -98,7 +98,9 @@ name and stays: `agents off <id>` turns it off.
   But one session lives in one process: a chat that resumes a session another chat holds (`/resume`, `#id`) goes on in
   that chat's process, as two copies of one session would each save over the other's turns; one that cannot be resumed
   there, or names nothing, leaves the chat in its own session where it lives, or a new one in a process of its own.
-  Each call there is judged once, by the turn on the session it runs in, whichever chat's hooks agy ran.
+  Each call there is judged once, by the turn on the session it runs in, whichever chat's hooks agy ran. A call of
+  agy's own sub-agent (its `invoke_subagent`) is judged by the chat whose turn launched it, which waits for its end,
+  with one card where it asks.
 - **Cursor through its SDK** (`cursor-sdk/<model>`): Settings › Experimental › **Cursor through its SDK**
   (`experimental.cursorSdk`), `npm install -g @cursor/sdk` (or the card's Install), the console's Settings › Templates
   › **Cursor through the official SDK**, a Cursor API key, **Test**. `cursor/…` needs none of this.

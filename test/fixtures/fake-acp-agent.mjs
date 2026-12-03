@@ -681,15 +681,21 @@ const agyHookRun = ({ at, hook }, payload) =>
     });
     child.stdin.end(JSON.stringify(payload));
   });
-/** What each of agy's hooks is handed of its session, beside its event's own. @param {string} sessionId @param {any} s */
-const agyHookBase = (sessionId, s) => ({ artifactDirectoryPath: agyBrainOf(sessionId), conversationId: sessionId, cwd: s.cwd, lastUserInput: s.agyLastInput ?? "", workspacePaths: [s.cwd, ...(s.dirs || [])] });
+/**
+ * What each of agy's hooks is handed of its conversation, beside its event's own: the session's, or that of its own
+ * sub-agent's (`~agysub`), which names the session that launched it as its root, as agy 1.5.22's do (the probe's
+ * `hooks.rootConversationId`). @param {string} sessionId  its conversation @param {any} s  the session
+ * @param {string} [root]  the session, for a sub-agent's
+ */
+const agyHookBase = (sessionId, s, root = sessionId) => ({ artifactDirectoryPath: agyBrainOf(sessionId), conversationId: sessionId, cwd: s.cwd, lastUserInput: s.agyLastInput ?? "", rootConversationId: root, workspacePaths: [s.cwd, ...(s.dirs || [])] });
 /**
  * What agy's hooks before a call say of it: null where it runs, else the words its model reads of it.
- * @param {string} sessionId @param {any} s  the session @param {string} name @param {any} args @param {string} id
+ * @param {string} sessionId  its conversation @param {any} s  the session @param {string} name @param {any} args
+ * @param {string} id  its id as its hook names it @param {string} [root]  the session, for a call of its sub-agent's
  * @returns {Promise<string | null>}
  */
-async function agyHookRefusal(sessionId, s, name, args, id) {
-  const payload = { ...agyHookBase(sessionId, s), hookEventName: "PreToolUse", stepIdx: 1, toolCall: { args, id, name } };
+async function agyHookRefusal(sessionId, s, name, args, id, root = sessionId) {
+  const payload = { ...agyHookBase(sessionId, s, root), hookEventName: "PreToolUse", stepIdx: 1, toolCall: { args, id, name } };
   for (const h of agyHooksFor(s, "PreToolUse", name)) {
     const ran = await agyHookRun(h, payload);
     seen("agy hook", sessionId, { event: "PreToolUse", tool: name, id, code: ran.code, out: ran.out.trim() });
@@ -2455,6 +2461,74 @@ async function handle(m) {
       notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: done.startsWith("failed") ? "failed" : "completed" });
       await agyStepped();
       agySays(sessionId, `agyfile: ${done}`);
+      return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+    }
+    // `~agysub <path> [words]`: agy's model launches its own sub-agent (its invoke_subagent, the session's own call, its
+    // hooks first), which writes the words to the file, as agy 1.5.22 runs one, probed offline (scripts/parity-probe.mjs
+    // `agyFolders`): the sub-agent is a conversation of its own (`<session>-sub<n>`), whose hooks — before its model
+    // call, then before its write_file — name it, and the session as their root (`rootConversationId`); its call comes
+    // on the session's stream after them, by its id after the sub-agent's and a colon (`subagents.callIdForms`,
+    // `subagents.callSaidBeforeHook`), and is asked about on the session, by that id (`subagents.askNames`); its hooks
+    // as its turn ends after. The session's prompt is answered once the sub-agent ended (`subagents.promptWaitsForSub`),
+    // saying what came of its write (`agysub: wrote …`, `agysub: refused: …`). `~nested` in the words: the write is a
+    // sub-agent's that the sub-agent launched, its hooks naming that sub-agent as their root; `~orphan`: the
+    // sub-agent's hooks name a root no session of the fake's is (`<session>-gone`).
+    const agySub = agySteers ? /~agysub\s+(\S+)(?:[ \t]+([^\n]*))?$/im.exec(text) : null;
+    if (agySub) {
+      const [, rel] = agySub;
+      const nested = /~nested\b/.test(agySub[2] || "");
+      const orphan = /~orphan\b/.test(agySub[2] || "");
+      const words = (agySub[2] || "").replace(/~nested\b|~orphan\b/g, "").trim() || "written by agy's sub-agent";
+      const path = /^([a-z]:[\\/]|\/)/i.test(rel) ? rel : join(s.cwd, rel);
+      const n = (s.agySubs = (s.agySubs || 0) + 1);
+      const launch = { Prompt: `Write ${rel}`, Role: "File Writer", TypeName: "self" };
+      const tc = { toolCallId: `call_agysub${n}`, status: "pending", kind: "other", title: "Run invoke_subagent", rawInput: launch };
+      notify(sessionId, { sessionUpdate: "tool_call", ...tc });
+      const launchSaid = agyHooks ? await agyHookRefusal(sessionId, s, "invoke_subagent", launch, tc.toolCallId) : null;
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: tc.toolCallId, status: launchSaid ? "failed" : "completed" });
+      if (launchSaid) {
+        await agyStepped();
+        agySays(sessionId, `agysub: not launched: ${launchSaid}`);
+        return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
+      }
+      const top = orphan ? `${sessionId}-gone` : sessionId;
+      /** A sub-agent's hooks at one event that is no call's. @param {string} of @param {string} root @param {object} event */
+      const subHooks = async (of, root, event) => {
+        if (!agyHooks) return;
+        const name = /** @type {any} */ (event).hookEventName;
+        for (const h of agyHooksFor(s, name)) {
+          const ran = await agyHookRun(h, { ...agyHookBase(of, s, root), ...event });
+          seen("agy hook", of, { event: name, code: ran.code, out: ran.out.trim() });
+        }
+      };
+      // Its model call after a step of its own, which would be handed what a turn owes.
+      const first = `${sessionId}-sub${n}`;
+      await subHooks(first, top, { hookEventName: "PreInvocation", invocationNum: 1, initialNumSteps: 1 });
+      // Nested: the first launches one of its own, whose hooks name the first as their root.
+      const sub = nested ? `${first}-sub` : first;
+      const root = nested ? first : top;
+      if (nested) await subHooks(sub, root, { hookEventName: "PreInvocation", invocationNum: 1, initialNumSteps: 1 });
+      const args = { Path: path, Content: words, Overwrite: true };
+      const id = `call_subfile${n}`;
+      const hookSaid = agyHooks ? await agyHookRefusal(sub, s, "write_file", args, id, root) : null;
+      const said = { toolCallId: `${sub}:${id}`, status: "pending", kind: "edit", title: `File ${rel}`, rawInput: args, locations: [{ path }] };
+      notify(sessionId, { sessionUpdate: "tool_call", ...said });
+      let done = hookSaid ? `refused: ${hookSaid}` : "";
+      if (!done) {
+        const r = await askClient("session/request_permission", { sessionId, toolCall: said, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] });
+        if (r?.outcome?.optionId !== "allow") done = "refused at its ask";
+      }
+      if (!done)
+        try {
+          writeFileSync(path, words);
+          done = `wrote ${rel}`;
+        } catch (e) {
+          done = `failed: ${e.message}`;
+        }
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: said.toolCallId, status: done.startsWith("wrote") ? "completed" : "failed" });
+      await subHooks(sub, root, { hookEventName: "Stop", continuationActive: false, error: "", executionNum: 0, fullyIdle: true, terminationReason: "NO_TOOL_CALL" });
+      await agyStepped();
+      agySays(sessionId, `agysub: ${done}`);
       return reply({ stopReason: "end_turn", usage: agySpent(100, 10) });
     }
     // `~agymcp <server>_<tool>`: agy's model calls a tool of an MCP server's, as agy 1.5 calls one (read live on

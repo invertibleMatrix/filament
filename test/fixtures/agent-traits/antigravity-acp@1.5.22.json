@@ -899,6 +899,218 @@
       "probe": "agySessions",
       "seen": "a's server took 1 call(s) of probe_plain, b's 1; their models were asked 3 and 3 time(s); the hooks before them: a:write_file, b:write_file, a:mcp_filament_probe_plain, b:mcp_filament_probe_plain, a:write_file, b:write_file, a:mcp_filament_33e8c1f9_probe_plain, b:mcp_filament_33e8c1f9_probe_plain; asked File parity-probe-a.txt, Run mcp_filament_probe_plain, File parity-probe-b.txt, Run mcp_filament_33e8c1f9_probe_plain; a's calls gave {\"output\":\"Created At: 2026-12-03T06:21:55+05:00\\nCompleted At: 2026-12-03T06:21:55+05:00\\nCreated file.\"} {\"output\":\"Created At: 2026-12-03T06:21:56+05:00\\nCompleted At: 2026-12-03T06:21:56+05:00\\nPROBE-PLAIN-RESULT\"}; b's {\"output\":\"Created At: 2026-12-03T06:21:57+05:00\\nCompleted At: 2026-12-03T06:21:58+05:00\\nCreated file.\"} {\"output\":\"Created At: 2026-12-03T06:21:58+05:00\\nCompleted At: 2026-12-03T06:21:58+05:00\\nPROBE-PLAIN-RESULT\"}",
       "at": "2026-12-03"
+    },
+    "hooks.foldersOrder": {
+      "value": [
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b",
+        "b"
+      ],
+      "probe": "agyFolders",
+      "seen": "at each of 13 model call(s), which folder's PreInvocation hook began first (the folders opened in the order a, b); their starts apart by 45, 42, 43, 41, 43, 41, 41, 41, 43, 43, 42, 41, 41 ms",
+      "at": "2026-12-03"
+    },
+    "hooks.injectStepsBoth": {
+      "value": [
+        "PROBE-INJECT-A1",
+        "PROBE-INJECT-B1"
+      ],
+      "probe": "agyFolders",
+      "seen": "both folders answered one model call with steps of their own: the model was handed PROBE-INJECT-A1 and PROBE-INJECT-B1",
+      "at": "2026-12-03"
+    },
+    "hooks.injectStepsBesideEmpty": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "one folder's steps beside the other's {}: a's reached the model, b's reached it",
+      "at": "2026-12-03"
+    },
+    "hooks.stopContinueBesideEmpty": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "one folder's Stop continue beside the other's {}: a's kept the turn going, b's kept it going; the session's 9 and 10 Stop hooks",
+      "at": "2026-12-03"
+    },
+    "hooks.twoFoldersSameSession": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "26 PreInvocation hooks, naming the session",
+      "at": "2026-12-03"
+    },
+    "subagents.invokeArgs": {
+      "value": [
+        "Model",
+        "Prompt",
+        "Role",
+        "TypeName",
+        "Workspace"
+      ],
+      "probe": "agyFolders",
+      "seen": "{\"description\":\"Launch a subagent in the background; it sends you a message when done or blocked, so do not poll.\\n\\nGuidelines:\\n* Message a subagent via send_message using its returned conversationId (multiple subagents may share a TypeName; each gets a unique conversationId).\\n* If a task continues an existing subagent's work, message that subagent instead of launching a new one.\",\"required\":[\"TypeName\",\"Role\",\"Prompt\"],\"properties\":{\"Model\":{\"type\":\"string\",\"enum\":[\"inherit\",\"flash_lite\",\"flash\",\"pro\"],\"description\":\"Model for the subagent. 'inherit' (default): Uses your model. Default to 'inherit' unless the user explicitly requests a different model. 'flash_lite': The lightest, fastest model for trivial or high-volume tasks. 'flash': A lighter, faster model for simple tasks. 'pro': A larger model for complex work.\"},\"Prompt\":{\"type\":\"string\",\"description\":\"Clear task description for the subagent, including what to return.\"},\"Role\":{\"type\":\"string\",\"description\":\"A distinct 2-5 word job-title role (e.g., 'Codebase Researcher', 'Database Debugger') that differentiates sibling subagents.\"},\"TypeName\":{\"type\":\"string\",\"description\":\"Type name of the subagent to invoke.\"},\"Workspace\":{\"type\":\"string\",\"description\":\"Workspace mode (default 'inherit'). 'inherit' uses the parent's workspace. 'branch' creates an isolated workspace branched or cloned from the parent. 'share' creates an isolated workspace sharing the parent's repo storage (where supported).\"}}}",
+      "at": "2026-12-03"
+    },
+    "hooks.callAllowBesideDeny": {
+      "value": false,
+      "probe": "agyFolders",
+      "seen": "a write allowed by one folder's hook and refused by the other's: not written where b refused (its model handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-DENY-B\"}), not written where a refused ({\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: PROBE-DENY-A\"})",
+      "at": "2026-12-03"
+    },
+    "hooks.callAllowBesideBare": {
+      "value": false,
+      "probe": "agyFolders",
+      "seen": "a write allowed by a's hook beside b's {}: not written; its model handed {\"error\":\"Encountered error in tool execution: tool call denied by pre-tool hook: \"}",
+      "at": "2026-12-03"
+    },
+    "subagents.invokeCreated": {
+      "value": {
+        "conversationId": true,
+        "workspaces": [
+          "<cwd>",
+          "<p>"
+        ]
+      },
+      "probe": "agyFolders",
+      "seen": "its parent's call of invoke_subagent gave {\"output\":\"Created At: 2026-12-03T15:23:01+05:00\\nCompleted At: 2026-12-03T15:23:01+05:00\\nCreated the following subagent:\\n{\\n  \\\"conversationId\\\": \\\"<sub>\\\",\\n  \\\"logAbsoluteUri\\\": \\\"<home>/antigravity-acp/brain/<sub>/.system_generated/logs/transcript.jsonl\\\",\\n  \\\"workspaceUris\\\": [\\n    \\\"<cwd>\\\",\\n    \\\"<p>\\\"\\n  ]\\n}\\nThe subagent will send you a message when it has completed its task or requires guidance. There is no need to poll for its response.\"}",
+      "at": "2026-12-03"
+    },
+    "subagents.typesSaid": {
+      "value": [
+        "self",
+        "research",
+        "image-generator"
+      ],
+      "probe": "agyFolders",
+      "seen": "<subagents>\n## Invoking Subagents\n\nSubagents can be invoked using the invoke_subagent tool. You can invoke an existing subagent by name, or define a new subagent for this conversation using the define_subagent tool, and then invoke it. Agents defined by the define_subagent tool are available for the duration of this conversation. After launching a subagent, you do NOT need to poll or check your inbox in a loop. The system will automatically notify you when the subagent sends a message. Simply proceed with other work or stop calling tools, and you will be notified when there is a message to process.\n\n## Communicating with Another Agent\n\nUse the send_message tool to send a message to another agent by its conversation ID (returned by invoke_subagent). This tool is ONLY for communicating with other agents.\n\n**Do NOT use send_message to communicate with the user.** Instead, output visible text to communicate with the user.\n\nAvailable subagents:\n- self: Subagent that inherits the parent agent's full configuration including tools, system prompt, and model. Use this when you need to run a task in a separate conversation context but with the same capabilities as the current agent.\n- research: Research subagent with read-only tools for exploring the codebase, searching the web, and reading files. Delegate to this agent when you need to run a task in a separate conversation context, when a research task requires many search and file-reading steps that would clutter your context, or when you need a broad survey of the codebase or documentation. Prefer doing research yourself for quick, targeted lookups. This agent runs in a read-only sandbox with no network access.\n- image-generator: Generates or edits images from a brief and replies with the saved file paths.\n\n</subagents>",
+      "at": "2026-12-03"
+    },
+    "subagents.callIdForms": {
+      "value": "prefixed",
+      "probe": "agyFolders",
+      "seen": "the sub-agent's write_file: its hook named the call c8e43e09-ef25-4c41-a0ba-4354cf859580, the parent's stream <sub>:c8e43e09-ef25-4c41-a0ba-4354cf859580; the parent's own read_file: its hook b374674d-c674-42a6-b945-bd4e2ac7e156, the stream b374674d-c674-42a6-b945-bd4e2ac7e156",
+      "at": "2026-12-03"
+    },
+    "subagents.callSaidBeforeHook": {
+      "value": {
+        "sub": false,
+        "own": true
+      },
+      "probe": "agyFolders",
+      "seen": "the sub-agent's write_file: the stream 376 ms after the hook began; the parent's own read_file: the stream 77 ms before the hook began",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentWhileHeld": {
+      "value": true,
+      "probe": "agyFolders",
+      "seen": "the parent's read_file held at its folder's hook 116 ms, until the sub-agent's write_file came to a hook; the read gave {\"output\":\"Created At: 2026-12-03T15:23:01+05:00\\nCompleted At: 2026-12-03T15:23:01+05:00\\nShowing lines 1-1 of 1\\n1: probe\"}",
+      "at": "2026-12-03"
+    },
+    "subagents.promptWaitsForSub": {
+      "value": {
+        "answeredAfterSub": true,
+        "parentWoken": true,
+        "streamAfter": []
+      },
+      "probe": "agyFolders",
+      "seen": "from the parent's model's last words while its sub-agent worked: the sub-agent's last words at +3796 ms (held 3000 ms), the parent's model called again at +4007 ms holding the sub-agent's words, its prompt answered at +4096 ms; its stream said 0 update(s) after that (none)",
+      "at": "2026-12-03"
+    },
+    "hooks.rootConversationId": {
+      "value": {
+        "PreToolUse": [
+          "a session of its own → the parent's",
+          "the parent's → the parent's"
+        ],
+        "PreInvocation": [
+          "a session of its own → the parent's",
+          "the parent's → the parent's"
+        ],
+        "Stop": [
+          "a session of its own → the parent's",
+          "the parent's → the parent's"
+        ]
+      },
+      "probe": "agyFolders",
+      "seen": "each hook of phase 2 by the session it names (conversationId) and the root it names (rootConversationId)",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentHanded": {
+      "value": [
+        "artifactDirectoryPath",
+        "conversationId",
+        "cwd",
+        "hookEventName",
+        "lastUserInput",
+        "modelName",
+        "rootConversationId",
+        "stepIdx",
+        "toolCall",
+        "transcriptPath",
+        "workspacePaths"
+      ],
+      "probe": "agyFolders",
+      "seen": "{\"artifactDirectoryPath\":\"<home>\\\\antigravity-acp\\\\brain\\\\<sub>\",\"conversationId\":\"<sub>\",\"cwd\":\"<cwd>\",\"hookEventName\":\"PreToolUse\",\"lastUserInput\":\"\",\"modelName\":\"gemini-3.8-flash-low\",\"rootConversationId\":\"<parent>\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"Content\":\"probe\\n\",\"Path\":\"<cwd>\\\\parity-probe-sub.txt\"},\"id\":\"c8e43e09-ef25-4c41-a0ba-4354cf859580\",\"name\":\"write_file\"},\"transcriptPath\":\"<home>\\\\antigravity-acp\\\\brain\\\\<sub>\\\\.system_generated\\\\logs\\\\transcript_full.jsonl\",\"workspacePaths\":[\"<cwd>\",\"<p>\",\"<q>\"]}",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentFolders": {
+      "value": {
+        "p": 1,
+        "q": 1
+      },
+      "probe": "agyFolders",
+      "seen": "before the sub-agent's write_file: the parent's folder's hook ran 1 time(s), the other session's 1; 3 request(s) of the sub-agent's; the parent's turn ended {\"stopReason\":\"end_turn\",\"usage\":{\"inputTokens\":4,\"outputTokens\":4,\"cachedReadTokens\":0,\"cachedWriteTokens\":0,\"thoughtTokens\":0,\"totalTokens\":8}}",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentNamesSession": {
+      "value": [
+        "a session of its own"
+      ],
+      "probe": "agyFolders",
+      "seen": "its hooks named a session of its own; its model calls' PreInvocation hooks named the parent's, a session of its own",
+      "at": "2026-12-03"
+    },
+    "hooks.subagentWorkspace": {
+      "value": [
+        [
+          "<cwd>",
+          "<p>",
+          "<q>"
+        ]
+      ],
+      "probe": "agyFolders",
+      "seen": "its hooks' workspacePaths, by the folders they name; the parent's own hooks' [\"<cwd>\",\"<p>\",\"<q>\"]",
+      "at": "2026-12-03"
+    },
+    "subagents.idInStream": {
+      "value": [
+        "tool_call.toolCallId",
+        "tool_call_update.toolCallId",
+        "tool_call_update.toolCallId",
+        "tool_call.toolCallId",
+        "tool_call_update.toolCallId",
+        "tool_call_update.toolCallId"
+      ],
+      "probe": "agyFolders",
+      "seen": "the parent's ACP updates of its call: [{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"341e6349-0162-4162-a9a2-e2600ed43651\",\"name\":\"invoke_subagent\",\"args\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"},\"status\":\"in_progress\",\"kind\":\"other\",\"title\":\"Run invoke_subagent\",\"rawInput\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"}},{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"341e6349-0162-4162-a9a2-e2600ed43651\",\"name\":\"invoke_subagent\",\"args\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"},\"status\":\"completed\",\"kind\":\"other\",\"title\":\"Run invoke_subagent\",\"rawInput\":{\"Model\":\"inherit\",\"Prompt\":\"PROBE-SUBTASK: write the file parity-probe-sub.txt in the working folder, then say you are done.\",\"Role\":\"Probe File Writer\",\"TypeName\":\"self\",\"Workspace\":\"inherit\"}},{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"<sub>:c8e43e09-ef25-4c41-a0ba-4354cf859580\",\"name\":\"write_file\",\"args\":{\"Content\":\"probe\\n\",\"Path\":\"<cwd>\\\\parity-probe-sub.txt\"},\"status\":\"pending\",\"kind\":\"edit\",\"title\":\"Fi",
+      "at": "2026-12-03"
+    },
+    "subagents.askNames": {
+      "value": {
+        "session": "the parent's",
+        "call": "prefixed"
+      },
+      "probe": "agyFolders",
+      "seen": "the sub-agent's run_command: its hook named the call d369156b-ca86-4cb9-b622-4035783c5e4c; agy asked 2 time(s): [{\"sessionId\":\"<parent>\",\"toolCallId\":\"<sub>:c8e43e09-ef25-4c41-a0ba-4354cf859580\",\"title\":\"File parity-probe-sub.txt\"},{\"sessionId\":\"<parent>\",\"toolCallId\":\"<sub>:d369156b-ca86-4cb9-b622-4035783c5e4c\",\"title\":\"Write-Output probe\"}]",
+      "at": "2026-12-03"
     }
   }
 }
