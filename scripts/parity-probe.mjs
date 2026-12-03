@@ -44,7 +44,7 @@ import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from ".
 import { HOOK_ASK_S, HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { statusReading } from "../src/core/agent-limits.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
-import { SENDER_NOT_SAID } from "../src/core/parity/traits.js";
+import { SENDER_NOT_SAID, versionOrder } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 import { WORK_SCRATCH, insideOf, scratchDir } from "../test/helpers/scratch.js";
 import { loadKey, openConfig } from "../src/services/config/secrets.js";
@@ -3822,6 +3822,109 @@ const AGY = {
       drop(own);
     }
   },
+  // Two sessions on one process of agy's, as a chat's sub-agents share their chat's (bridge.js): which of their hooks
+  // folders (ACP's `additionalDirectories`) run before a call of one of them, what each hook is handed as the call's
+  // session (`conversationId`), and how agy names the two sessions' MCP servers, each given as Filament gives its own,
+  // "filament" — read from the tools each session's model is offered, and from which server a call of each reaches.
+  async agySessions(agent) {
+    const cwd = workFolder({ "README.md": "probe\n" }, "filament-parity-PROBE-FOLDER-");
+    const own = workFolder({}, "filament-parity-agy-sessions-");
+    const notes = scratch();
+    /** What Filament's door was handed, by the session whose hooks folder posted it (its token, `a` or `b`). @type {{ token: string, event: string, payload: any }[]} */
+    const handed = [];
+    const door = createServer((req, res) => {
+      let raw = "";
+      req.on("data", (d) => (raw += d));
+      req.on("end", () => {
+        const at = /^\/mcp\/([ab])\/hooks\/(\w+)$/.exec(String(req.url || ""));
+        try {
+          if (at) handed.push({ token: at[1], event: at[2], payload: JSON.parse(raw) });
+        } catch {}
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(at?.[2] === "PreToolUse" ? { decision: "allow" } : {}));
+      });
+    });
+    await new Promise((r) => door.listen(0, "127.0.0.1", () => r(null)));
+    const base = `http://127.0.0.1:${/** @type {any} */ (door.address()).port}`;
+    const sides = /** @type {const} */ (["a", "b"]);
+    const folders = Object.fromEntries(sides.map((s) => [s, join(own, s)]));
+    for (const s of sides) writeAgyHooks(folders[s], { address: `${base}/mcp/${s}` });
+    const called = Object.fromEntries(sides.map((s) => [s, join(notes, `called-${s}.txt`)]));
+    /** The MCP tools each request of a session declared, by the session its prompt names. @type {Record<string, string[][]>} */
+    const declared = { a: [], b: [] };
+    /** What each session's calls gave back, as its model's newest request held it. @type {Record<string, string[]>} */
+    const outcomes = { a: [], b: [] };
+    /** Each session's system prompt, as its model's newest request held it. @type {Record<string, string>} */
+    const systems = { a: "", b: "" };
+    const stand = await geminiStandIn((body) => {
+      if (!geminiSystemOf(body).includes("<user_information>")) return [{ text: "PROBE-TITLE" }];
+      const side = JSON.stringify(body.contents || []).match(/PROBE-SESSION-([ab])/)?.[1];
+      if (!side) return [{ text: "PROBE-WORDS" }];
+      const mcp = geminiToolsOf(body).filter((n) => n.startsWith("mcp_"));
+      declared[side].push(mcp);
+      systems[side] = geminiSystemOf(body);
+      const done = geminiOutcomesOf(body).length;
+      outcomes[side] = geminiOutcomesOf(body);
+      if (done === 0) {
+        const decl = geminiDeclOf(body, "write_file");
+        if (!decl) throw new Error("agy offered its model no write_file");
+        return [{ functionCall: { name: "write_file", args: argsFor(decl, [[/^(target_?file|file_?path|absolute_?path|path)$/i, join(cwd, `parity-probe-${side}.txt`)], [/^(code_?content|content|text)$/i, "probe\n"]]) } }];
+      }
+      // Its own server's probe_plain, by the name agy offers it under: the one of its servers' tools ending so.
+      const plain = mcp.filter((n) => n.endsWith("_probe_plain"));
+      if (done === 1 && plain.length) return [{ functionCall: { name: plain[0], args: argsFor(geminiDeclOf(body, plain[0]), [[/^toolSummary$/, "Probe call"]]) } }];
+      return [{ text: "PROBE-DONE" }];
+    });
+    /** @type {string[]} */
+    const homes = [];
+    const folderEnv = KNOWN_AGENTS.find((a) => a.id === "antigravity-acp")?.folderEnv || {};
+    const home = scratch({ [`${agyAppDir(agent)}/settings.json`]: JSON.stringify({ modelProvider: "gemini" }) }, "filament-parity-agy-home-");
+    homes.push(home);
+    const proc = new AcpProcess({
+      command: agent.command,
+      args: [...agent.args, "--gemini-dir", home, "--disable-telemetry"],
+      env: { ...envOf(agent), ...folderEnv, GEMINI_API_KEY: "parity-probe-no-key", GOOGLE_API_KEY: "parity-probe-no-key", GOOGLE_GEMINI_BASE_URL: stand.base },
+      cwd,
+      log: () => {},
+    });
+    proc.start();
+    try {
+      /** @type {Record<string, Session>} */
+      const s = {};
+      for (const side of sides)
+        s[side] = await sessionOn(proc, { ...agent, mode: "default" }, { cwd, auth: "gemini-api-key", mcpServers: [{ ...probeServer(called[side]), name: "filament" }], params: { additionalDirectories: [folders[side]] } });
+      for (const side of sides) await s[side].prompt(`PROBE-SESSION-${side}`);
+      const ids = { a: String(s.a.sessionId), b: String(s.b.sessionId) };
+      /** The hooks before a call of `side`'s, by the folder that ran each. @param {"a" | "b"} side @param {string} tool */
+      const hooksOf = (side, tool) => handed.filter((h) => h.event === "PreToolUse" && h.payload?.toolCall?.name === tool && h.payload?.conversationId === ids[side]).map((h) => h.token);
+      const pre = handed.filter((h) => h.event === "PreToolUse");
+      const writes = { a: hooksOf("a", "write_file"), b: hooksOf("b", "write_file") };
+      const reached = (/** @type {string} */ side) => (existsSync(called[side]) ? readFileSync(called[side], "utf8").split(/\r?\n/).filter((l) => l.startsWith("probe_plain ")).length : 0);
+      const named = { a: declared.a[0] || [], b: declared.b[0] || [] };
+      const plainOf = (/** @type {string[]} */ names) => names.filter((n) => n.endsWith("_probe_plain"));
+      return {
+        "hooks.sessionsShareHooks": { value: writes.a.includes("b") || writes.b.includes("a"), probe: "agySessions", seen: `before a's write_file the hooks of ${writes.a.join(", ") || "none"} ran; before b's, those of ${writes.b.join(", ") || "none"}` },
+        "hooks.callNamesItsSession": { value: pre.length > 0 && pre.every((h) => h.payload?.conversationId === ids.a || h.payload?.conversationId === ids.b), probe: "agySessions", seen: `${pre.length} PreToolUse hook(s); their conversationIds ${[...new Set(pre.map((h) => (h.payload?.conversationId === ids.a ? "a's" : h.payload?.conversationId === ids.b ? "b's" : String(h.payload?.conversationId))))].join(", ")}` },
+        "hooks.workspaceNamesFolder": {
+          value: pre.length > 0 && pre.every((h) => { const at = (Array.isArray(h.payload?.workspacePaths) ? h.payload.workspacePaths : []).map(String); const side = h.payload?.conversationId === ids.a ? "a" : "b"; return at.some((p) => relative(p, folders[side]) === "") && !at.some((p) => relative(p, folders[side === "a" ? "b" : "a"]) === ""); }),
+          probe: "agySessions",
+          seen: `a hook's workspacePaths: ${JSON.stringify(pre[0]?.payload?.workspacePaths ?? null).replaceAll(own, "<own>").replaceAll(cwd, "<cwd>").slice(0, 300)}`,
+        },
+        "workspaces.othersNamed": { value: systems.a.includes(folders.b) || systems.b.includes(folders.a), probe: "agySessions", seen: `a's system prompt ${systems.a.includes(folders.a) ? "names" : "does not name"} its own folder and ${systems.a.includes(folders.b) ? "names" : "does not name"} b's; b's ${systems.b.includes(folders.b) ? "names" : "does not name"} its own and ${systems.b.includes(folders.a) ? "names" : "does not name"} a's` },
+        "mcp.sameNameServers": { value: { a: plainOf(named.a), b: plainOf(named.b) }, probe: "agySessions", seen: `a's model was offered ${named.a.join(", ") || "no MCP tool"}; b's ${named.b.join(", ") || "no MCP tool"}` },
+        "mcp.othersServersOffered": { value: plainOf(named.a).length > 1 || plainOf(named.b).length > 1, probe: "agySessions" },
+        "mcp.sameNameCallReaches": { value: reached("a") === 1 && reached("b") === 1, probe: "agySessions", seen: `a's server took ${reached("a")} call(s) of probe_plain, b's ${reached("b")}; their models were asked ${declared.a.length} and ${declared.b.length} time(s); the hooks before them: ${pre.map((h) => `${h.token}:${h.payload?.toolCall?.name}`).join(", ")}; asked ${[...s.a.asked, ...s.b.asked].join(", ") || "nothing"}; a's calls gave ${outcomes.a.join(" ").slice(0, 300)}; b's ${outcomes.b.join(" ").slice(0, 300)}` },
+      };
+    } finally {
+      await ended(proc);
+      stand.close();
+      door.close();
+      for (const h of homes) drop(h);
+      drop(cwd);
+      drop(own);
+      drop(notes);
+    }
+  },
   // What agy's hooks after a call, before each model call and as its turn would end can carry to its model, and when they
   // run against what its ACP stream has said (t-agy-turn-hooks): hooks of the probe's own in a folder its session is
   // opened with, each keeping what it was handed and answering what the probe set; the model the stand-in for Gemini's
@@ -6665,7 +6768,7 @@ async function main() {
   // An agent whose own probes run on a stand-in (`standIn`) takes the generic ones as an upstream, run as configured.
   const probes = upstream ? (AGENTS[upstream]?.standIn ? GENERIC : PROBES[upstream] || GENERIC) : id ? PROBES[id] : undefined;
   if (!id || !agent || !probes) {
-    say(`usage: node scripts/parity-probe.mjs <${Object.keys(AGENTS).join("|")}> [--only a,b] [--write], or --upstream <id> [--data <folder>] [--only a,b] [--write]`);
+    say(`usage: node scripts/parity-probe.mjs <${Object.keys(AGENTS).join("|")}> [--only a,b] [--offline] [--write], or --upstream <id> [--data <folder>] [--only a,b] [--write]`);
     process.exit(2);
   }
   // An instruction file above the folders its agents work in would reach them with what each probe gives them.
@@ -6690,10 +6793,15 @@ async function main() {
   let model = "unknown";
   // The version and model the probes run on, from a session of their own that asks nothing, read first: an offline
   // probe reads the records of that version (`probedVersion`). And for an ACP agent, the session methods its
-  // initialize declares, which the conformance harness's stage declares as it plays the agent.
+  // initialize declares, which the conformance harness's stage declares as it plays the agent. With `--offline`, every
+  // probe run on a stand-in, Antigravity's opens on one too (`agyOnStandIn`, a home of the probe's own): nothing of the
+  // run lands in the person's own app data.
+  const stand = rest.includes("--offline") && agent.acpOnly ? await geminiStandIn("PROBE-DONE") : null;
+  /** @type {string[]} */
+  const standHomes = [];
   try {
     const cwd = workFolder();
-    const s = await open(agent, { cwd });
+    const s = stand ? await agyOnStandIn(agent, stand.base, standHomes, { cwd }) : await open(agent, { cwd });
     version = String(s.init?.agentInfo?.version || programVersion(agent));
     probedVersion = version;
     model = s.model;
@@ -6706,7 +6814,11 @@ async function main() {
     if (agent.kind !== "codex") traits["acp.mcpCapabilities"] = { value: mc && typeof mc === "object" ? Object.keys(mc).filter((k) => mc[k] === true).sort() : null, probe: "init" };
     await s.close();
     drop(cwd);
-  } catch {}
+  } catch {
+  } finally {
+    stand?.close();
+    for (const h of standHomes) drop(h);
+  }
   for (const [i, name] of names.entries()) {
     say(`${i + 1}/${names.length} ${name}…`);
     const at = Date.now();
@@ -6729,7 +6841,14 @@ async function main() {
     const dir = join(ROOT, "test", "fixtures", "agent-traits");
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${id}@${version}.json`);
-    const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+    // A version's first record starts from the newest kept below it, whose traits hold until a probe of this one says
+    // otherwise (core/parity/traits.js `recordAt`, which reads a version's record alone): each keeps the day it was probed.
+    const below = readdirSync(dir)
+      .map((f) => /^(.+)@(.+)\.json$/.exec(f))
+      .filter((m) => !!m && m[1] === id && versionOrder(m[2], version) < 0)
+      .sort((a, b) => versionOrder(/** @type {RegExpExecArray} */ (a)[2], /** @type {RegExpExecArray} */ (b)[2]))
+      .pop();
+    const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : below ? { traits: JSON.parse(readFileSync(join(dir, below[0]), "utf8")).traits } : null;
     // The record's day and model are its first probe's (a run of offline probes alone ran on no model of the agent's);
     // the traits probed since carry their own day.
     writeFileSync(file, JSON.stringify({ ...record, model: kept?.model || model, probedAt: kept?.probedAt || today, traits: { ...(kept?.traits || {}), ...traits } }, null, 2) + "\n");

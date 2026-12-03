@@ -71,6 +71,73 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
           "liftedBy": null
         }
       }
+    },
+    {
+      "version": "1.5.22",
+      "limits": {
+        "names": {
+          "max": 64,
+          "prefix": "mcp_<server>_",
+          "past": "left out",
+          "chars": {
+            ".": "left out",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": null,
+          "deferredMax": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "schema": {
+          "drops": [],
+          "wholeUpTo": 56863,
+          "past": "left out",
+          "liftedBy": null
+        },
+        "deferral": null,
+        "budget": {
+          "bytes": 59552,
+          "overhead": 3,
+          "sharedWithSkills": true,
+          "prefixCounted": false,
+          "skills": {
+            "folders": [
+              "<workspace>/.agents/skills",
+              "<workspace>/.agent/skills",
+              "<added folder>/.agents/skills",
+              "<added folder>/.agent/skills",
+              "<gemini-dir>/config/skills",
+              "<gemini-dir>/skills",
+              "<gemini-dir>/<app-data-dir>/skills",
+              "<gemini-dir>/<app-data-dir>/builtin/skills"
+            ],
+            "line": "- <name> (<path>): <description>",
+            "perLine": 7
+          }
+        },
+        "results": {
+          "wholeUpTo": 10313,
+          "past": "saved to a file",
+          "liftedBy": null
+        },
+        "binary": {
+          "image": "inline",
+          "audio": "dropped",
+          "pdf": "inline",
+          "blob": "file"
+        },
+        "calls": {
+          "silentMs": 180000,
+          "progressMs": 180000,
+          "asksProgress": true,
+          "progressHolds": false,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
     }
   ],
   "claude-code": [

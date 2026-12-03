@@ -447,7 +447,7 @@ test("TL-15 says which of a sub-agent's own tools stand because no config of the
   const agy = traitsOf("antigravity-acp");
   assert.deepEqual(startProbes(/** @type {any} */ ({}))["TL-15"].test?.(seen, { agent: "antigravity", record: agy }), {
     met: false,
-    why: "none of Filament's; its own stand: ask_question, invoke_subagent, run_workflow: a probe saw no config of antigravity-acp@1.5.15's hold back its own ask, subagents",
+    why: `none of Filament's; its own stand: ask_question, invoke_subagent, run_workflow: a probe saw no config of antigravity-acp@${agy?.version}'s hold back its own ask, subagents`,
   });
 });
 
@@ -513,7 +513,7 @@ test("MT-20 names a mid-task fork out of reach where the agent's program declare
   const said = [{ step: "mt-20", boundary: /** @type {const} */ ("prompt"), text: "Read the docs folder too." }];
   assert.deepEqual(judge(mt20, probe, said, { agent: "antigravity", record: agy }), {
     result: "not met",
-    why: "never sent: out of reach — antigravity-acp@1.5.15 declares no session fork (its session capabilities: additionalDirectories, close, list, load, resume), so no fork can weigh the note beside its turn, which takes it as the person's words",
+    why: `never sent: out of reach — antigravity-acp@${agy?.version} declares no session fork (its session capabilities: additionalDirectories, close, list, load, resume), so no fork can weigh the note beside its turn, which takes it as the person's words`,
   });
   // A fork's letter that arrived is met, whatever the capabilities say.
   const letter = [{ step: "mt-20", boundary: /** @type {const} */ ("tool-answer"), text: "[Filament: While you worked, the person wrote …]" }];
