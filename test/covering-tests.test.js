@@ -76,6 +76,28 @@ test("a test covers what it names, reads or walks, what its helpers do for it, a
   assert.deepEqual(NOT_COVERING, ["test/parity/harness.test.js"]);
 });
 
+// (fails before: yes — a test that imported a module through the old path kept for it (src/memory-brain.js, re-exports
+// alone) covered nothing of it: a change of services/memory/brain.js never ran memory-service.test.js)
+test("a test that names a file of re-exports alone covers what it opens onto, through a door to a door; a module with code of its own beside a re-export opens onto nothing", () => {
+  const root = project({
+    "src/services/mem/brain.js": "export const brain = 1;\n",
+    "src/services/mem/index.js": "export const index = 1;\n",
+    "src/memory-brain.js": '// @ts-check\n// Moved to services/mem/brain.js.\nexport * from "./services/mem/brain.js";\n',
+    "src/old-brain.js": 'export { brain as old } from "./memory-brain.js";\n',
+    "src/memory-service.js": 'export * from "./services/mem/index.js";\nexport const own = 2;\n',
+    "test/door.test.js": 'import { brain } from "../src/memory-brain.js";\n',
+    "test/two.test.js": 'import { old } from "../src/old-brain.js";\n',
+    "test/own.test.js": 'import { own } from "../src/memory-service.js";\n',
+  });
+  const run = (/** @type {string[]} */ changed) => Object.fromEntries(coveringTests(changed, { root }));
+  assert.deepEqual(run(["src/services/mem/brain.js"]), {
+    "test/door.test.js": ["src/services/mem/brain.js (named as src/memory-brain.js)"],
+    "test/two.test.js": ["src/services/mem/brain.js (named as src/old-brain.js)"],
+  });
+  assert.deepEqual(run(["src/services/mem/index.js"]), {}, "a module of its own is no door");
+  assert.deepEqual(run(["src/memory-brain.js"]), { "test/door.test.js": ["src/memory-brain.js (named)"], "test/two.test.js": ["src/memory-brain.js (named as src/old-brain.js)"] });
+});
+
 // (fails before: yes — a test's own folder, or one it sits in, was never a folder it walked, nor one a literal or a
 // glob's pattern names: walks-own, by-url, lists and globs were not listed for other.test.js, nor lists and from-cwd
 // for src/ui/a.js, nor globs for docs/guide.md)

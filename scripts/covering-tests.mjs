@@ -2,7 +2,8 @@
 // `npm run test:covering`: the test files that cover a change, for a change's covering run (the typecheck and those
 // files, not the whole suite). A test covers a file it names (an import, a file it reads, its own words on what it
 // tests: by its path's end, or by its bare name — 86f502a15's covering run missed left-bar.test.js, which reads
-// sidebar.js as src("sidebar.js")), or a folder it walks (ratchets.test.js, every source file's map row), whether the
+// sidebar.js as src("sidebar.js"); a file of re-exports alone it names, as src/memory-brain.js, names what that opens
+// onto), or a folder it walks (ratchets.test.js, every source file's map row), whether the
 // test does it or the helpers, fixtures and scripts it starts from test/ and scripts/ — their code, not their comments.
 // A path a helper exports (`FAKE_ACP_AGENT`) is covered only by the tests that name it, and one a file builds on it
 // (`join(FIXTURES, "golden", "expected")`) is the file's own. Its own folder, or one it sits in, is where its paths
@@ -160,6 +161,10 @@ const ownPlaces = (root, dir, places) =>
   [...places].filter((p) => existsSync(p) && p !== dir && !(dir + sep).startsWith(p.endsWith(sep) ? p : p + sep)).map((p) => repoPath(root, p)).filter((p) => p && !p.startsWith(".."));
 /** A path written from where it is read: ./ or ../ ahead. */
 const RELATIVE = /^\.\.?[\/\\]/;
+/** One re-export of a file from here: `export * from`, `export * as x from`, `export { a, b as c } from`. */
+const REEXPORT = /export\s+(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s+(["'])(\.\.?\/[^"'\n]+)\1\s*;?/g;
+/** Code that is re-exports and nothing else: a door to the files it names. */
+const DOOR = new RegExp(`^(?:\\s*${REEXPORT.source})+\\s*$`);
 /** A named path with forward slashes, without a leading / (an address the page is served at, /ui/harness/app.js). @param {string} p */
 const stripped = (p) => p.replace(/\\/g, "/").replace(/^\/+/, "");
 
@@ -583,6 +588,26 @@ export function coveringTests(changed, { root = ROOT } = {}) {
   };
   /** Whether a named path is `file`: its whole path, its path's end, or its bare name. @param {string} name @param {string} file */
   const isFile = (name, file) => file === name || (name.includes("/") ? file.endsWith(`/${name}`) : file.slice(file.lastIndexOf("/") + 1) === name);
+  /** @type {Map<string, string[]>} */
+  const opened = new Map();
+  /**
+   * What a named file opens onto: one whose code is re-exports alone (`export * from "./services/memory/brain.js"`, a
+   * module moved with its old path kept) stands for each file it re-exports, and through a door to a door, for both; a
+   * test that names it uses what they hold. Any other file, none. @param {string} f @returns {string[]}
+   */
+  const doorTo = (f) => {
+    let out = opened.get(f);
+    if (out) return out;
+    opened.set(f, (out = []));
+    if (!CODE.test(f) || f.startsWith("test/") || !existsSync(join(root, f))) return out;
+    const code = codeOf(textOf(f));
+    if (!DOOR.test(code)) return out;
+    for (const m of code.matchAll(REEXPORT)) {
+      const to = repoPath(root, resolve(dirname(join(root, f)), m[2]));
+      for (const t of [to, ...doorTo(to)]) if (!out.includes(t)) out.push(t);
+    }
+    return out;
+  };
   /**
    * What a file the test reaches names for it: its own names, and those of each of its exports a file of the test's
    * names. @param {string} g @param {readonly string[]} closure @returns {Names[]}
@@ -648,6 +673,8 @@ export function coveringTests(changed, { root = ROOT } = {}) {
       const how = each
         .map(([by, all]) => {
           if (all.some((n) => [...n.named].some((name) => isFile(name, file)) || n.places.includes(file))) return `${file} (named${by})`;
+          const door = all.flatMap((n) => [...n.named]).find((name) => doorTo(name).includes(file));
+          if (door) return `${file} (named as ${door}${by})`;
           if (all.some((n) => n.places.some((p) => file.startsWith(`${p}/`)))) return `${file} (walked${by})`;
           const held = heldIn(file, all);
           return held ? `${file} (its words in ${held}${by})` : "";

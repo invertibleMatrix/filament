@@ -849,8 +849,12 @@ test("projects, lineage graph, turn detail, injection items and the project filt
 test("the rewrite is conditional: a base query that already finds enough skips the model call; the load budget caps a request", async () => {
   const r1 = req(["seed the bun installer facts"], { cwd: "C:\\condrw", headers: { ...CC_UA, "x-session-id": "cr-1" } });
   const sit1 = svc.situate(r1); const prep1 = await svc.prepare(sit1, { requestId: "cr1" });
-  svc.archive.items.add({ projectId: sit1.project.id, chainId: prep1.chain, turnId: prep1.turn, kind: "fact", text: "bun installer run scripts live in package.json", status: "confirmed", importance: 0.8 });
-  svc.archive.items.add({ projectId: sit1.project.id, chainId: prep1.chain, turnId: prep1.turn, kind: "convention", text: "bun installer errors go to the tray log", status: "confirmed", importance: 0.7 });
+  // Kept by another session of the project once this one's briefing was built: a turn's lookup leaves out what its
+  // own session learned, and what its briefing holds.
+  const r0 = req(["work on the tray beside it"], { cwd: "C:\\condrw", headers: { ...CC_UA, "x-session-id": "cr-0" } });
+  const prep0 = await svc.prepare(svc.situate(r0), { requestId: "cr0" });
+  svc.archive.items.add({ projectId: sit1.project.id, chainId: prep0.chain, turnId: prep0.turn, kind: "fact", text: "bun installer run scripts live in package.json", status: "confirmed", importance: 0.8 });
+  svc.archive.items.add({ projectId: sit1.project.id, chainId: prep0.chain, turnId: prep0.turn, kind: "convention", text: "bun installer errors go to the tray log", status: "confirmed", importance: 0.7 });
   const prev = svc.brain.callModel; let calls = 0; const orig = svc.brain.callModel; svc.brain.callModel = async (...a) => { calls++; return orig(...a); };
   cfg.memory.autopilot.rewrite = true;
   try {
