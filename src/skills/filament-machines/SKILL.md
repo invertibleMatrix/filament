@@ -141,7 +141,9 @@ On each machine, Settings › Remote access › Machines › the other machine's
   refused in every mode; their agent may read, by its path, only the one file Filament kept for that conversation (a
   part of a Filament tool's answer its program cannot take, such as an image or a sound). Their read, search and `lsp`
   calls, where Filament judges them, never reach a credential folder or a repository's `.git`, and an `lsp` answer
-  leaves out places there.
+  leaves out places there. Credential folders hold keys, a cloud's or a forge's tokens, a keyring, a browser's profile,
+  and each coding agent's sign-in, as Filament's catalogue of agents names its folder (`~/.claude`, `~/.codex`,
+  `~/.cursor`, `~/.grok`, `~/.gemini`, `~/.copilot`, `~/.qoder`, `~/.config/glm-acp-agent`…).
 - **Without asking**: `auto` runs their work unasked, and such a command can do whatever the person's account there
   can. **Coding agents**: their chats run on that machine's coding agents and sign-ins; Codex's sandbox and Cursor's
   own tools read without asking, as far as the person's account can, and so does Claude Code inside its folder. Codex

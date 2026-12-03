@@ -42,6 +42,8 @@
  *   account of its own is a folder of its own (HarnessV3-ACP AC3-7)
  * @property {string[]} [signIn]  the command that signs it in, run in a terminal where the agent names no way of its
  *   own (HarnessV3-ACP AC3-7)
+ * @property {SignInFolders} signInFolders  where its program keeps its sign-in, as its makers' code or documentation
+ *   says: credentials folders (core/secret-files.js `CREDENTIAL_FOLDERS`)
  * @property {boolean} [cancelKeepsWork]  a turn it cancels keeps what it did, as a drive saw (HarnessV3-ACP, AC3's
  *   drive C6): what is typed while it works can go in at its next step, as the prompt that carries the turn on (AC-D6)
  * @property {string} [thinkingDisplayFrom]  a version of its adapter whose Claude Code was seen taking how it shows its
@@ -137,6 +139,17 @@
  *   native mode, its standing context says how to keep a replacement's (`agentOwnEditTrims`)
  */
 /**
+ * Where an agent's program keeps its sign-in — its token, its OAuth file, its key —, as its makers' code or
+ * documentation says, beside its system's keychain where it uses one: what no door of another machine's agents reads
+ * and no copy sent to another machine takes (core/secret-files.js `CREDENTIAL_FOLDERS`).
+ * @typedef {object} SignInFolders
+ * @property {string[]} folders  each from the home folder (`~/`, its names apart by `/`): where it keeps it unless its
+ *   variable (`home`) names another
+ * @property {string[]} [projects]  the names of those that a project's own settings folder for it takes too (`.claude`:
+ *   its settings, commands and agents), which a copy sent takes but for a secret's file by its name
+ * @property {string} [none]  why it keeps its sign-in in no folder, where `folders` is empty
+ */
+/**
  * @typedef {object} OwnContext
  * @property {boolean} [care]  care with actions: what is hard to undo, git's safe ways (the probe's `careWithActions`)
  * @property {boolean} [environment]  the environment whole: date, system, model and the folder's git state
@@ -197,6 +210,11 @@ export const KNOWN_AGENTS = [
       "Effort and speed are part of Cursor's model ids (…-xhigh, …-fast). Modes: agent, plan, ask. Signs in with `agent login`, or as whoever is signed in to the Cursor editor. Cursor's CLI can hand its `agent` command to Grok Build (`cursor-agent update --channel grok`), and Grok Build's installer takes that name too: this connection runs Cursor's own build either way, and Grok Build is an entry of its own.",
     login: "agent login",
     signIn: ["agent", "login"],
+    // Its tokens, where its system's keychain does not hold them, as Cursor's staff said on its forum: auth.json in
+    // ~/.cursor on macOS (forum.cursor.com/t/167325), in ${XDG_CONFIG_HOME:-~/.config}/cursor on Linux
+    // (forum.cursor.com/t/173376). Where on Windows: none found in its docs or its forum. A project's .cursor holds its
+    // rules and hooks.
+    signInFolders: { folders: ["~/.cursor", "~/.config/cursor"], projects: [".cursor"] },
     status: { cmd: "agent", args: ["status", "--format", "json"], parse: "cursor" },
     cancelKeepsWork: true,
     // Probed on 2026.09.10-fd3934a: CLAUDE.md, CLAUDE.local.md and AGENTS.md, alone or together.
@@ -248,6 +266,10 @@ export const KNOWN_AGENTS = [
     login: "grok login",
     signIn: ["grok", "login"],
     home: "GROK_HOME",
+    // Its tokens in auth.json, its MCP servers' in mcp_credentials.json, in its folder (Grok Build's authentication
+    // guide, github.com/xai-org/grok-build: docs/user-guide/02-authentication.md). A project's .grok/config.toml holds
+    // its MCP servers, plugins and permission rules (docs.grok.com/build/settings).
+    signInFolders: { folders: ["~/.grok"], projects: [".grok"] },
     // Read offline on 1.0.96 (the request its model was sent): care with actions; of the environment its folder, date and
     // system, not its model or git.
     ownContext: { care: true, environment: false },
@@ -291,6 +313,10 @@ export const KNOWN_AGENTS = [
       "Uses your Qoder login (`qodercli login`) and credits. Models: efficient, lite, qwen3.8-max… (see the agent's list). Modes: default, acceptEdits, auto, dontAsk, yolo.",
     login: "qodercli login",
     signIn: ["qodercli", "login"],
+    // Its sign-in in its folder (QODER_CONFIG_DIR, else ~/.qoder: docs.qoder.com/cli/authentication), as read in
+    // qodercli 1.1.104's bundle: qoder-cli-credentials.json and its .keychain-salt, oauth_creds.json,
+    // mcp-oauth-tokens.json. A project's .qoder holds its settings (the bundle's project folder).
+    signInFolders: { folders: ["~/.qoder"], projects: [".qoder"] },
     status: { cmd: "qodercli", args: ["status", "-o", "json"], parse: "qoder" },
     account: "Your Qoder account and credits",
     guide: {
@@ -311,6 +337,8 @@ export const KNOWN_AGENTS = [
     modelSelection: "session",
     login: "log in inside the Qoder CN desktop app (qoder.cn), or run: QODERCLI_SITE=cn qodercli login",
     signIn: ["qodercli", "login"],
+    // Its sign-in in ~/.qoder-cn, the China site's folder in qodercli 1.1.104's bundle, as Qoder's is in ~/.qoder.
+    signInFolders: { folders: ["~/.qoder-cn"] },
     status: { cmd: "qodercli", args: ["status", "-o", "json"], parse: "qoder" },
     modeAliases: {
       agent: ["yolo", "auto", "acceptEdits"],
@@ -358,6 +386,8 @@ export const KNOWN_AGENTS = [
     // agy 1.5 keeps every folder's Google sign-in in one entry of the system's keyring, unless it takes itself to run
     // over SSH: then in the folder, where an added account's must be to be its own.
     folderEnv: { SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0" },
+    // That folder: its `--gemini-dir`, ~/.gemini where none is named (acp/toolset.js `skillPlaces`).
+    signInFolders: { folders: ["~/.gemini"] },
     folderSignIn: ["agy", "acp", "--app-data-dir", "antigravity-acp", "--login"],
     folderPages: ["oauth-personal", "oauth-business"],
     ownEnv: { AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
@@ -410,6 +440,10 @@ export const KNOWN_AGENTS = [
     login: "claude auth login",
     signIn: ["claude", "auth", "login"],
     home: "CLAUDE_CONFIG_DIR",
+    // Its sign-in in .credentials.json in its folder (on macOS where its keychain takes none), and the Anthropic profiles
+    // it reads, in ~/.config/anthropic, on Windows %APPDATA%\Anthropic (code.claude.com/docs/en/iam, Credential
+    // management). A project's .claude holds its settings, commands and agents.
+    signInFolders: { folders: ["~/.claude", "~/.config/anthropic", "~/AppData/Roaming/Anthropic"], projects: [".claude"] },
     // Probed on 0.93.0: CLAUDE.md, CLAUDE.local.md and .claude/rules, not AGENTS.md even alone; as Claude Code's
     // documentation says, the CLAUDE.md and CLAUDE.local.md of each folder above, its account folder's CLAUDE.md, and the
     // files any of them imports. It reads them once a process, and again after it compacts: its program keeps what it read
@@ -455,6 +489,9 @@ export const KNOWN_AGENTS = [
     login: "codex login",
     signIn: ["codex", "login"],
     home: "CODEX_HOME",
+    // Its sign-in in auth.json in its folder, where its system's credential store does not hold it
+    // (learn.chatgpt.com/docs/auth).
+    signInFolders: { folders: ["~/.codex"] },
     // Probed on 0.163.0: AGENTS.md alone; as Codex's documentation says, the AGENTS.md of each folder from its
     // repository's top down, and its account folder's.
     ownInstructions: { files: ["AGENTS.md"], up: ["AGENTS.md"], home: { folder: "~/.codex", files: ["AGENTS.md"] } },
@@ -482,7 +519,7 @@ export const KNOWN_AGENTS = [
  * An agent ACP's registry offers, which Filament ships no entry of, as the parity probe saw its program
  * (scripts/parity-probe.mjs `--upstream`, kept in test/fixtures/agent-traits): `program` its name as `agentKey` reads
  * it, and only those of a known agent's traits the probe shows.
- * @typedef {Pick<KnownAgent, "ownInstructions" | "ownContext" | "servedAsk" | "ownAsk" | "ownArtifacts" | "ownWakes"> &
+ * @typedef {Pick<KnownAgent, "ownInstructions" | "ownContext" | "servedAsk" | "ownAsk" | "ownArtifacts" | "ownWakes" | "signInFolders"> &
  *   { id: string, program: string }} ProbedAgent
  */
 /**
@@ -501,6 +538,9 @@ export const PROBED_AGENTS = Object.freeze([
     ownContext: { care: true, environment: false },
     // No question tool of its own, so Filament's ask is served it.
     servedAsk: true,
+    // The key `glm-acp-agent --setup` writes, credentials.json in ${XDG_CONFIG_HOME:-~/.config}/glm-acp-agent (its
+    // README, and dist/llm/credentials.js of 1.17.1).
+    signInFolders: { folders: ["~/.config/glm-acp-agent"] },
   },
   {
     // GitHub Copilot CLI, probed offline on 1.0.114 (scripts/parity-probe.mjs `COPILOT`).
@@ -511,6 +551,9 @@ export const PROBED_AGENTS = Object.freeze([
     ownContext: { care: false, environment: true, dateChange: true },
     // Its ask_user is never offered over ACP (its ACP sessions declare no host that answers it), so Filament's ask is served it.
     servedAsk: true,
+    // Its token in its system's keychain, else in config.json in its folder, COPILOT_HOME's, else ~/.copilot (GitHub's
+    // docs: copilot-cli/set-up-copilot-cli/authenticate-copilot-cli, copilot-cli-reference/cli-config-dir-reference).
+    signInFolders: { folders: ["~/.copilot"] },
   },
 ]);
 
@@ -530,6 +573,8 @@ export const CURSOR_SDK = {
   install: { npm: "@cursor/sdk" },
   mark: "cursor",
   docs: "https://www.npmjs.com/package/@cursor/sdk",
+  /** @type {SignInFolders} */
+  signInFolders: { folders: [], none: "each account is a key Cursor makes, kept in Filament's own settings" },
 };
 /**
  * The coding agents Settings → Coding agents offers before ACP's registry's, in its order (HarnessV3-ACP AC3-8), Cursor's
@@ -604,12 +649,30 @@ export const RETIRED_AGENTS = Object.freeze({
 });
 /**
  * Each retired agent as the catalogue knew it, so what an install seeded for it (`agentUpstream`, `agentRoute`) can be
- * told from what a person set on it since (services/config/store.js `retiredHolds`).
- * @type {Readonly<Record<string, Pick<KnownAgent, "id" | "name" | "prefix" | "command" | "args" | "mode" | "modeAliases">>>}
+ * told from what a person set on it since (services/config/store.js `retiredHolds`), and where it keeps its sign-in
+ * (`signInFolders`), which stays on the person's computer after Filament drives it no more.
+ * @type {Readonly<Record<string, Pick<KnownAgent, "id" | "name" | "prefix" | "command" | "args" | "mode" | "modeAliases" | "signInFolders">>>}
  */
 export const RETIRED_SEEDS = Object.freeze({
-  gemini: { id: "gemini", name: "Gemini CLI (agent via ACP)", prefix: "gemini", command: "gemini", args: ["--acp"], mode: "yolo", modeAliases: { agent: ["yolo", "autoEdit"], plan: ["plan"], ask: ["plan", "default"] } },
+  gemini: {
+    id: "gemini",
+    name: "Gemini CLI (agent via ACP)",
+    prefix: "gemini",
+    command: "gemini",
+    args: ["--acp"],
+    mode: "yolo",
+    modeAliases: { agent: ["yolo", "autoEdit"], plan: ["plan"], ask: ["plan", "default"] },
+    // Its sign-in in oauth_creds.json in ~/.gemini (gemini-cli's packages/core/src/config/storage.ts
+    // `getOAuthCredsPath`); a project's .gemini/settings.json holds its settings (its docs/reference/configuration.md).
+    signInFolders: { folders: ["~/.gemini"], projects: [".gemini"] },
+  },
 });
+/**
+ * Every agent the catalogue names, each with where it keeps its sign-in (`signInFolders`): the known agents, Cursor's
+ * SDK, the registry's agents probed and the retired ones. core/secret-files.js `CREDENTIAL_FOLDERS` holds each folder.
+ * @type {readonly { id: string, signInFolders: SignInFolders }[]}
+ */
+export const AGENT_SIGN_INS = Object.freeze([...KNOWN_AGENTS, CURSOR_SDK, ...PROBED_AGENTS, ...Object.values(RETIRED_SEEDS)]);
 /**
  * The upstream an entry of the catalogue connects as (HarnessV3-ACP AC3-8): a known agent's as detection makes it;
  * Cursor's SDK route with no key yet, its account signed in next.

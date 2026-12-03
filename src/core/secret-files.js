@@ -4,20 +4,27 @@
 // (adapters/git/send.js, the remote plan's cp-send) with those folders, where its repository does not track them. By
 // names — and by a private key's header (`privateKeyIn`) in the first lines of a file, which its caller reads: nothing
 // is read here.
+import { AGENT_SIGN_INS } from "./catalogues.js";
+
+/** The coding agents' sign-in folders, as the catalogue declares them (`~/.config/cursor`), each once, as their names. */
+const AGENT_FOLDERS = [...new Set(AGENT_SIGN_INS.flatMap((a) => a.signInFolders.folders).map((f) => f.replace(/^~\//, "").toLowerCase()))].map((f) => f.split("/"));
 
 /**
  * The folders that hold what signs the person in elsewhere — keys, tokens, a cloud's or a coding agent's credentials, a
  * keyring, a browser's cookies —, each as the names of its path from a home folder (or from AppData, Library). `.netrc`,
  * `.npmrc`, `.git-credentials`, `.pypirc` and `.vault-token` are files in the home folder itself, which the fence refuses
- * whole; in a project they are `secretFileOf`'s.
+ * whole; in a project they are `secretFileOf`'s. The coding agents' are each the catalogue's (core/catalogues.js
+ * `signInFolders`), declared beside the agent.
  */
 export const CREDENTIAL_FOLDERS = Object.freeze([
   // Keys, and the clouds' and clusters' sign-ins: Google Cloud's and Docker's on Windows under AppData's Roaming (the
   // f-fence2 hunt's).
   [".ssh"], [".gnupg"], [".password-store"], [".aws"], [".azure"], [".config", "gcloud"], ["appdata", "roaming", "gcloud"], [".kube"], [".docker"],
   ["appdata", "roaming", "docker"], ["appdata", "roaming", "docker desktop"], [".terraform.d"], [".oci"], [".config", "doctl"],
-  // The coding agents' and the forges' tokens: GitHub's CLI on Windows keeps its own under AppData's Roaming.
-  [".claude"], [".codex"], [".config", "gh"], ["appdata", "roaming", "github cli"], ["appdata", "roaming", "gh"], [".config", "git"], [".config", "configstore"],
+  // The coding agents' sign-ins.
+  ...AGENT_FOLDERS,
+  // The forges' tokens: GitHub's CLI on Windows keeps its own under AppData's Roaming.
+  [".config", "gh"], ["appdata", "roaming", "github cli"], ["appdata", "roaming", "gh"], [".config", "git"], [".config", "configstore"],
   // The package registries' tokens.
   [".gem"], [".cargo"], [".m2"], [".gradle"], ["appdata", "roaming", "nuget"],
   // The hosts' command lines.
@@ -62,11 +69,12 @@ const PRIVATE_KEY = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/;
  */
 export const privateKeyIn = (head) => PRIVATE_KEY.test(String(head ?? ""));
 /**
- * The credentials folders that, in a project, hold its settings rather than a sign-in: Claude Code's (its commands,
- * agents, settings) and Cargo's (`config.toml`). Their secrets' files are held back by their names (`credentials.toml`,
- * `.credentials.json`, the person's own `settings.local.json`), and any other credentials folder in them as anywhere.
+ * The credentials folders that, in a project, hold its settings rather than a sign-in: a coding agent's, as the catalogue
+ * says (`signInFolders.projects`: Claude Code's commands, agents and settings, Cursor's rules and hooks), and Cargo's
+ * (`config.toml`). Their secrets' files are held back by their names (`credentials.toml`, `.credentials.json`,
+ * `auth.json`, the person's own `settings.local.json`), and any other credentials folder in them as anywhere.
  */
-const PROJECT_SETTINGS = new Set([".claude", ".cargo"]);
+const PROJECT_SETTINGS = new Set([".cargo", ...AGENT_SIGN_INS.flatMap((a) => a.signInFolders.projects || []).map((p) => p.toLowerCase())]);
 
 /**
  * Why a file of a project is held back from a copy sent to another machine, by its path's names, in words; "" where it
