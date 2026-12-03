@@ -1420,6 +1420,7 @@ describe("Settings → Coding agents one step at a time, over stand-ins (app/cod
       installs: /** @type {any} */ ({
         all: () => [...s.receipts.values()],
         plan,
+        stage: () => {},
         found: (/** @type {any} */ p) => (s.found.has(p.id) ? process.execPath : null),
         receipt: (/** @type {string} */ id) => s.receipts.get(id) || null,
         changed: (/** @type {string} */ id) => s.changed.get(id) || null,

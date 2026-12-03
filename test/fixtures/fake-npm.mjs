@@ -4,11 +4,15 @@
 // and the package's one command runs the fake ACP agent, with this Node: its script in `dist/`, under a package.json of
 // the build's own without a name, as a package's build often is. Without --prefix it installs into
 // FAKE_NPM_PREFIX, the test's folder on the PATH, as npm's global folder. It says what it does as npm does, a little
-// at a time.
+// at a time. `ci [--prefix <folder>]`: the tree the folder's package-lock.json holds (the one it runs in where none is
+// named), installed into its `node_modules` as npm's `ci` does
+// — refused where the lock's top doesn't ask for what package.json does, as npm refuses it —, each package that names
+// a command at the top given it in `node_modules/.bin` (npm's local shim on Windows, a link elsewhere), which runs the
+// fake ACP agent.
 // FAKE_NPM_BIN: the command's name (the package's name without its scope otherwise). FAKE_NPM_FAIL: it says npm's 404
 // and ends with code 1. FAKE_NPM_WAIT: it waits, its install half done, until it's stopped. FAKE_NPM_LOG: a JSONL file
 // each run appends its arguments and the variables an install reads to.
-import { appendFileSync, chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -19,8 +23,63 @@ const say = (/** @type {string} */ s) => process.stdout.write(`${s}\r\n`);
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 if (process.env.FAKE_NPM_LOG) appendFileSync(process.env.FAKE_NPM_LOG, `${JSON.stringify({ argv, cwd: process.cwd(), pid: process.pid })}\n`);
 
+if (argv[0] === "ci") {
+  const cwd = argv.includes("--prefix") ? argv[argv.indexOf("--prefix") + 1] : process.cwd();
+  /** @type {any} */
+  let manifest;
+  /** @type {any} */
+  let lock;
+  try {
+    manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+    lock = JSON.parse(readFileSync(join(cwd, "package-lock.json"), "utf8"));
+  } catch {
+    say("npm ERR! The `npm ci` command can only install with an existing package-lock.json");
+    process.exit(1);
+  }
+  if (!(lock.lockfileVersion >= 2) || JSON.stringify(lock.packages?.[""]?.dependencies || {}) !== JSON.stringify(manifest.dependencies || {})) {
+    say("npm ERR! `npm ci` can only install packages when your package.json and package-lock.json are in sync.");
+    process.exit(1);
+  }
+  const folders = Object.keys(lock.packages).filter(Boolean);
+  say(`npm http fetch GET 200 ${lock.packages[folders[0]]?.resolved || "https://registry.npmjs.org/"} 12ms`);
+  await sleep(150);
+  if (process.env.FAKE_NPM_FAIL) {
+    say(`npm ERR! code E404`);
+    say(`npm ERR! 404 Not Found - GET ${lock.packages[folders[0]]?.resolved || "https://registry.npmjs.org/"} - Not found`);
+    process.exit(1);
+  }
+  if (process.env.FAKE_NPM_WAIT) {
+    say("npm http fetch GET 200 https://registry.npmjs.org/ (waiting)");
+    setInterval(() => {}, 60_000);
+    await new Promise(() => {});
+  }
+  for (const folder of folders) {
+    const e = lock.packages[folder];
+    const at = join(cwd, ...folder.split("/"));
+    const name = e.name || folder.split("node_modules/").at(-1);
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "package.json"), JSON.stringify({ name, version: e.version, type: "module", ...(e.bin ? { bin: e.bin } : {}) }, null, 2));
+    if (folder.split("node_modules/").length !== 2 || !e.bin) continue;
+    const bin = join(cwd, "node_modules", ".bin");
+    mkdirSync(bin, { recursive: true });
+    for (const [cmd, rel] of Object.entries(e.bin)) {
+      const script = join(at, rel);
+      mkdirSync(dirname(script), { recursive: true });
+      writeFileSync(script, `#!${process.execPath}\nimport ${JSON.stringify(pathToFileURL(AGENT).href)};\n`);
+      if (win) writeFileSync(join(bin, `${cmd}.cmd`), `@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\nnode  "%dp0%\\..\\${name.replace(/\//g, "\\")}\\${String(rel).replace(/\//g, "\\")}" %*\r\n`);
+      else {
+        chmodSync(script, 0o755);
+        symlinkSync(script, join(bin, cmd));
+      }
+    }
+  }
+  await sleep(100);
+  say(`added ${folders.length} packages in 0.3s`);
+  process.exit(0);
+}
+
 if (argv[0] !== "install" || !(argv.includes("--global") || argv.includes("-g"))) {
-  say(`npm ERR! the stand-in installs with install --global only, not: ${argv.join(" ")}`);
+  say(`npm ERR! the stand-in installs with install --global or ci only, not: ${argv.join(" ")}`);
   process.exit(1);
 }
 const at = argv.indexOf("--prefix");

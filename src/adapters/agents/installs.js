@@ -1,7 +1,8 @@
 // @ts-check
 // The coding agents Filament installs from ACP's registry (HarnessV3-ACP AC3-8): each at the registry's exact version,
 // in a folder of its own, `<data dir>/agents/installed/<id>/<version>`, so Filament can update and remove it end to
-// end. An npm package goes in with npm's prefix there, a Python one with uv's tool folders there, a program to download
+// end. An npm package goes in with npm's prefix there (a tested tree, with npm's `ci` from its lock), a Python one with
+// uv's tool folders there, a program to download
 // unpacked into `program` there. What an install left is its receipt, `<id>/install.json`: the version, the command
 // that starts the agent (its full path), and the registry's arguments and environment for it. The install itself runs
 // in a terminal the person sees (the app's, or one of their own where none opens here; a program's download is the
@@ -26,14 +27,17 @@ import { isAgentId, platformTarget } from "./registry.js";
 /**
  * A version of an agent as an install is planned from: a registry agent's entry, or an agent of the catalogue's npm
  * package at a version of it (app/agent-updates.js), which goes into Filament's own folder as a registry agent's does.
- * @typedef {Pick<RegistryAgent, "id" | "version" | "npx" | "uvx" | "binary">} Installable
+ * `lock`: the package's whole tree as a Filament release tested it (tested.js), which it installs exactly.
+ * @typedef {Pick<RegistryAgent, "id" | "version" | "npx" | "uvx" | "binary"> & { lock?: Record<string, import("./tested.js").LockEntry> }} Installable
  */
 /**
  * An install as planned: the agent and its version, the way, the folder, the installer with its arguments and the
  * variables it runs with, the line a person would type (a program's: its download's address); how the agent starts
- * once installed (`start`); and, for a program, its download for this computer (`program`).
+ * once installed (`start`); for a program, its download for this computer (`program`); for an npm package's tested
+ * tree, that tree (`lock`), which `stage` writes into the folder for npm's `ci` to install.
  * @typedef {{ id: string, version: string, way: "npx" | "uvx" | "binary", package: string, folder: string, argv: string[],
- *   env: Record<string, string>, line: string, start: { args: string[], env: Record<string, string> }, program?: ProgramWay }} InstallPlan
+ *   env: Record<string, string>, line: string, start: { args: string[], env: Record<string, string> }, program?: ProgramWay,
+ *   lock?: Record<string, import("./tested.js").LockEntry> }} InstallPlan
  */
 /**
  * What an install left: the agent's version, how it was installed (a program's `package` is its download's address),
@@ -235,12 +239,19 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
    * `again`: the version installed already goes in again (its program gone, or changed under it), into a folder of its
    * own beside the one its receipt names (`<version>+<when>`), as an update does: a download that fails or is stopped
    * leaves the program there as it was, and its processes run on from it until the install settles. `scripts: false`:
-   * npm runs none of the packages' own install scripts — an update Filament makes by itself, which no one watches.
+   * npm runs none of the packages' own install scripts — an update Filament makes by itself, which no one watches. An
+   * npm package with its tested tree (`lock`, tested.js) installs that tree exactly, with npm's `ci` in its folder, which
+   * checks each tarball against the integrity the tree names; never with the packages' scripts, as it was tested.
    * @param {Installable} agent @param {{ again?: boolean, scripts?: boolean }} [o] @returns {InstallPlan | null}
    */
   function plan(agent, { again = false, scripts = true } = {}) {
     if (!isAgentId(agent.id)) return null;
     const folder = join(dir, agent.id, again ? `${agent.version}+${now().toString(36)}` : agent.version);
+    if (agent.npx && agent.lock) {
+      // Its folder named, so the line a person runs in a shell of their own installs there, wherever they stand.
+      const argv = ["npm", "ci", "--prefix", folder, "--ignore-scripts", "--no-audit", "--no-fund"];
+      return { id: agent.id, version: agent.version, way: "npx", package: agent.npx.name, folder, argv, env: {}, line: commandLine(argv, {}, platform), start: { args: agent.npx.args, env: agent.npx.env }, lock: agent.lock };
+    }
     if (agent.npx) {
       const argv = ["npm", "install", "--global", ...(scripts ? [] : ["--ignore-scripts"]), "--prefix", folder, `${agent.npx.name}@${agent.npx.version}`];
       return { id: agent.id, version: agent.version, way: "npx", package: agent.npx.name, folder, argv, env: {}, line: commandLine(argv, {}, platform), start: { args: agent.npx.args, env: agent.npx.env } };
@@ -385,9 +396,28 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     say(`Installed: ${command}\r\n`);
   }
 
-  /** Where npm put the package's command: its `bin`, read from the package it installed. @param {InstallPlan} p */
+  /**
+   * A tested tree's install made ready (`plan`'s `lock`): its folder, and in it the package.json that asks for the
+   * package at its version and the package-lock.json that holds the tree, which npm's `ci` installs. Nothing for any
+   * other plan.
+   * @param {InstallPlan} p
+   */
+  function stage(p) {
+    if (!p.lock) return;
+    mkdirSync(p.folder, { recursive: true });
+    const name = `filament-agent-${p.id}`;
+    const top = { name, version: "0.0.0", dependencies: { [p.package]: p.version } };
+    writeFileSync(join(p.folder, "package.json"), JSON.stringify({ ...top, private: true }, null, 2));
+    writeFileSync(join(p.folder, "package-lock.json"), JSON.stringify({ name, version: "0.0.0", lockfileVersion: 3, requires: true, packages: { "": top, ...p.lock } }, null, 2));
+  }
+
+  /**
+   * Where npm put the package's command: its `bin`, read from the package it installed — under the folder's own
+   * `node_modules` for a tested tree (`lock`), else under npm's prefix there.
+   * @param {InstallPlan} p
+   */
   function npmCommand(p) {
-    const root = win ? join(p.folder, "node_modules", p.package) : join(p.folder, "lib", "node_modules", p.package);
+    const root = win || p.lock ? join(p.folder, "node_modules", p.package) : join(p.folder, "lib", "node_modules", p.package);
     /** @type {any} */
     let manifest;
     try {
@@ -397,7 +427,8 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     }
     const name = npmCommandName(p.id, p.package, manifest?.bin);
     if (!name) throw new Error(`${p.package} names no command Filament can tell is the agent's`);
-    const command = win ? join(p.folder, `${name}.cmd`) : join(p.folder, "bin", name);
+    const bin = p.lock ? join(p.folder, "node_modules", ".bin") : win ? p.folder : join(p.folder, "bin");
+    const command = join(bin, win ? `${name}.cmd` : name);
     if (!existsSync(command)) throw new Error(`the install ended, but ${p.package}'s command ${name} isn't where npm puts it`);
     return command;
   }
@@ -431,6 +462,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     if (p.way === "binary") await download(p, io);
     else {
       mkdirSync(p.folder, { recursive: true });
+      stage(p);
       const env = agentEnv(p.env).env;
       const run = resolveAgentCommand(p.argv[0], p.argv.slice(1), env);
       io.say(`${p.line}\r\n`);
@@ -613,5 +645,5 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     }
   }
 
-  return { plan, download, installQuietly, commandOf, settle, putReceipt, found, receipt, receiptFrom, folderOf, downloaded, changed, all, remove, dropOthers, sweep };
+  return { plan, stage, download, installQuietly, commandOf, settle, putReceipt, found, receipt, receiptFrom, folderOf, downloaded, changed, all, remove, dropOthers, sweep };
 }

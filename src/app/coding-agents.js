@@ -593,6 +593,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
       if (e.installed && !e.gone && newerVersion(e.installed.version, p.version))
         throw failure(400, `${e.name} ${e.installed.version} is installed, newer than the ${p.version} its source names now: nothing to install`);
       mkdirSync(p.folder, { recursive: true });
+      installs.stage(p);
       /** @type {string | null} */
       let why = null;
       spec = {
