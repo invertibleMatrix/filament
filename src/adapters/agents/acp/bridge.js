@@ -1902,8 +1902,8 @@ export class AcpBridge extends TurnBridge {
    * on in it (`getProcess`): one session, one process. The process another conversation holds it open in, whatever it
    * was started with; the one `own` holds it open in, where it was started as `own`'s turn would start one (`fits`) and
    * holds no other conversation's session — else `own` takes it to one of its own, leaving the others theirs; else the
-   * one it was last sent to, so started and holding no session: opening it, or idle since it was let go of. Null for
-   * none: `own`'s own process.
+   * one it was last sent to, so started and holding no other session: opening it, or idle since it was let go of. Null
+   * for none: `own`'s own process.
    * @param {string} upstreamId @param {string} own @param {string} sid @param {(p: any) => boolean} fits
    * @returns {any}
    */
@@ -1919,17 +1919,28 @@ export class AcpBridge extends TurnBridge {
       if (p && k !== own) return p;
       mine ||= p;
     }
-    if (mine && fits(mine) && !this.#holding(mine, (k) => k !== own)) return mine;
+    if (mine && fits(mine) && !this.#holding(mine, (k) => k !== own, sid)) return mine;
     const sent = this.#sentTo.get(sid);
-    return sent && live(sent.key) === sent && fits(sent) && !this.#holding(sent, () => true) ? sent : null;
+    return sent && live(sent.key) === sent && fits(sent) && !this.#holding(sent, () => true, sid) ? sent : null;
   }
   /**
-   * Whether a conversation `whose` takes holds a session open in `p`, by its record, the process alive or not.
-   * @param {any} p @param {(k: string) => boolean} whose
+   * Whether a conversation `whose` takes holds a session open in `p`, by its record, the process alive or not, or has a
+   * turn opening one there that its record does not say yet (`#opening`). One that holds or opens `sid` there, the
+   * session asked about, shares it: it does not count.
+   * @param {any} p @param {(k: string) => boolean} whose @param {string | null} [sid]
    */
-  #holding(p, whose) {
-    return !!p && [...this.convs].some(([k, c]) => c.procKey === p.key && whose(k));
+  #holding(p, whose, sid = null) {
+    if (!p) return false;
+    const other = (/** @type {string | null | undefined} */ s) => sid == null || s !== sid;
+    return [...this.convs].some(([k, c]) => c.procKey === p.key && whose(k) && other(c.sessionId)) || [...this.#opening].some(([k, o]) => o.p.key === p.key && whose(k) && other(o.sid));
   }
+  /**
+   * The process each conversation's turn was given, and the session it was given it for (null for a new one), from
+   * `getProcess` until its session is established, of an agent whose sessions in one process share what each holds: a
+   * turn opening a session is a holder before its record says so, so no other conversation's opens beside it meanwhile.
+   * @type {Map<string, { p: any, sid: string | null }>}
+   */
+  #opening = new Map();
   /**
    * The session a turn of conversation `convKey` goes on in, as `#establish` opens it, which the turn's process is
    * chosen for (`getProcess`): the one a `#id` names where it names another than the record the turn keeps — one a
@@ -2074,16 +2085,17 @@ export class AcpBridge extends TurnBridge {
   /**
    * The upstream's agent process for the model, its handshake done: the one running, or one started. A turn asking
    * (`turn`) runs on it from now, before the handshake and its session open, and keeps to it to its end, a second
-   * attempt of it included, even once it is let go of (the bug report's H11). `held`: what of its agent's own the turn
-   * wants held back (own-agents.js `heldWanted`), so an agent that takes that switch only as it starts runs in a process
-   * started without them. The turn's conversation, or `conv` where no turn asks (`#openAgain`, an attach), runs in a
-   * process of its own where its agent's sessions in one process share what each holds (the catalogue's
-   * `sessionsShareProcess`): agy runs every session's hooks before any one's calls, and names every session's folders in
-   * each one's system prompt. But one session lives in one process, whose copy alone its turns go on from and save: the
-   * session the conversation goes on in — its record's, or `session` where it goes on in another (`#goesOnIn`: a `#id`,
-   * the one from before a compaction undone; an attach), null where it opens a new one — opens where it is (`#homeOf`),
-   * and any other in a process of its own that holds no other conversation's session. A caller that names no
-   * conversation (a sign-in) has the upstream's.
+   * attempt of it included, even once it is let go of (the bug report's H11), save where its session is another than the
+   * one the process was chosen for (`turn.procFor`), which opens in a home of its own (`#establish`). `held`: what of
+   * its agent's own the turn wants held back (own-agents.js `heldWanted`), so an agent that takes that switch only as it
+   * starts runs in a process started without them. The turn's conversation, or `conv` where no turn asks (`#openAgain`,
+   * an attach), runs in a process of its own where its agent's sessions in one process share what each holds (the
+   * catalogue's `sessionsShareProcess`): agy runs every session's hooks before any one's calls, and names every
+   * session's folders in each one's system prompt. But one session lives in one process, whose copy alone its turns go
+   * on from and save: the session the conversation goes on in — its record's, or `session` where it goes on in another
+   * (`#goesOnIn`: a `#id`, the one from before a compaction undone; an attach), null where it opens a new one — opens
+   * where it is (`#homeOf`), and any other in a process of its own that holds no other conversation's session. A caller
+   * that names no conversation (a sign-in) has the upstream's.
    * @param {any} upstream @param {string | null | undefined} modelId
    * @param {{ full?: boolean, held?: import("./own-agents.js").HeldWants | null, turn?: LiveTurn | null, conv?: string | null, session?: string | null, signal?: AbortSignal | null }} [o]
    */
@@ -2095,14 +2107,17 @@ export class AcpBridge extends TurnBridge {
     const starting = (proc) => {
       if (turn && !proc.initResult) turn.emit({ type: "step", step: "starting" });
     };
+    const own = confirmedOf(upstream).sessionsShareProcess ? (turn?.convKey ?? conv) : null;
     if (turn?.proc && !turn.proc.exited) {
+      // A second attempt opens its session there again, as the first did (`#opening`): one other than the process was
+      // chosen for is chosen a home of its own as it opens (`#establish`).
+      if (own) this.#opening.set(own, { p: turn.proc, sid: turn.procFor ?? null });
       starting(turn.proc);
       await turn.proc.initialize(waiting);
       return turn.proc;
     }
     // The process the turn's chat has its session open in: a model it was started naming keeps it (`#customModel`).
     const at = turn ? (this.convs.get(turn.convKey)?.procKey ?? null) : null;
-    const own = confirmedOf(upstream).sessionsShareProcess ? (turn?.convKey ?? conv) : null;
     const sid = own ? (session === undefined ? (this.convs.get(own)?.sessionId ?? null) : session) : null;
     /** Whether `own`'s turn would start `q` as the one of its own it is (`#homeOf`). @param {any} q */
     const fits = (q) => q.key === this.#procKey(upstream, modelId, full, held, at, q.convKey, q.convNth);
@@ -2111,12 +2126,16 @@ export class AcpBridge extends TurnBridge {
     // another conversation went on in `own`'s session is left to it once `own` goes on in another (`#homeOf`).
     let nth = 0;
     let key = this.#procKey(upstream, modelId, full, held, at, own);
-    while (!p && own && this.#holding(this.procs.get(key), (k) => k !== own)) key = this.#procKey(upstream, modelId, full, held, at, own, ++nth);
+    while (!p && own && this.#holding(this.procs.get(key), (k) => k !== own, sid)) key = this.#procKey(upstream, modelId, full, held, at, own, ++nth);
     p ||= this.procs.get(key);
     if (p && !p.exited) {
       if (sid) this.#sentTo.set(sid, p);
       p.lastUsed = Date.now();
       if (turn) turn.proc = p;
+      if (turn && own) {
+        turn.procFor = sid;
+        this.#opening.set(own, { p, sid });
+      }
       starting(p);
       await p.initialize(waiting);
       return p;
@@ -2496,6 +2515,10 @@ export class AcpBridge extends TurnBridge {
     this.procs.set(key, p);
     if (sid) this.#sentTo.set(sid, p);
     if (turn) turn.proc = p;
+    if (turn && own) {
+      turn.procFor = sid;
+      this.#opening.set(own, { p, sid });
+    }
     starting(p);
     this.log("info", `[acp] started ${p.spec.resolved} ${args.join(" ")}`);
     /** @type {any} */
@@ -3699,7 +3722,9 @@ export class AcpBridge extends TurnBridge {
           },
           again: (o) => this.#runTurn({ ...opts, onEvent: turn.emit, ...o }, "body" in o ? { ...at, flat: flattenMessages(opts.format, o.body) } : at),
         }),
-      );
+      )
+      // A turn that ended before its session was established opens nothing more (`#opening`).
+      .finally(() => this.#opening.delete(convKey));
     this.turnQueues.set(convKey, mine);
     return this.trackTurn(turn, mine, () => {
       if (this.turnQueues.get(convKey) === mine) this.turnQueues.delete(convKey);
@@ -5272,10 +5297,29 @@ export class AcpBridge extends TurnBridge {
     bare = false,
     signal = /** @type {AbortSignal | null} */ (null),
     hooksAt = /** @type {string | null} */ (null),
+    homeFor = /** @type {((sessionId: string | null) => Promise<any>) | null} */ (null),
+    chosenFor = /** @type {string | null} */ (null),
   }) {
     let conv = this.convs.get(convKey);
     // Its agent's sessions in one process share what each holds (`getProcess`): one session is opened in one process.
     const shares = confirmedOf(upstream).sessionsShareProcess;
+    /**
+     * One session lives in one process, beside no other conversation's (`getProcess`): the turn's process was chosen for
+     * the session it was to go on in (`chosenFor`, null for a new one). Where it goes on in another — the chat's own, as
+     * one a `#id` named could not be opened or was found nowhere; a new one, as its own could not be opened again or was
+     * let go of — that one is chosen its own home as it opens (`homeFor`, `#homeOf`): the process it is open in, another
+     * chat's included, else one of the chat's own that holds no other chat's session. Null `homeFor` where its agent's
+     * sessions share no process.
+     * @param {string | null} sid
+     */
+    const home = async (sid) => {
+      if (!homeFor || sid === chosenFor) return;
+      const was = { key: proc.key, sid: chosenFor };
+      chosenFor = sid;
+      proc = await homeFor(sid);
+      if (proc.key !== was.key)
+        notes.push(`acp: ${sid ? `session ${sid.slice(0, 8)} goes on` : "the new session opens"} in the process chosen for it, not in the one chosen for ${was.sid ? `session ${was.sid.slice(0, 8)}` : "a new session"} as the turn began`);
+    };
     // Filament's hooks folder for Antigravity, among `sessionMeta`'s folders (`hooksAt`), which every open carries. A
     // session opened before without it takes it as it is opened again anyway — a restart, another model —: its agent's
     // system prompt names one folder more from then (probed offline on agy 1.5.15: a resume or a load that adds a
@@ -5358,10 +5402,10 @@ export class AcpBridge extends TurnBridge {
       } else if (step.gone.length) conv.before = null;
       for (const c of step.gone) this.#leave(c, proc);
     }
-    // One session lives in one process (`getProcess`): where the turn's process was chosen for another session than the
-    // one it goes on in — a `#id` its agent has none of, or could not open —, a session another conversation holds open
-    // in another process is not opened here as well, as each copy would save over the other's turns: the chat lets it
-    // go, and this turn starts a new one from Filament's copy of the conversation.
+    if (conv && !resumed) await home(conv.sessionId);
+    // One session lives in one process (`getProcess`): one another conversation opened in another process since this
+    // turn's was chosen for it is not opened here as well, as each copy would save over the other's turns: the chat
+    // lets it go, and this turn starts a new one from Filament's copy of the conversation.
     if (conv && conv.procKey !== proc.key && shares && this.#openElsewhere(convKey, upstream.id, conv.sessionId, proc)) {
       notes.push(`acp: session ${conv.sessionId.slice(0, 8)} is open for another chat in another ${agentTitle(upstream)} process, where it goes on: this chat lets it go, and this turn starts a new session from Filament's copy of the conversation`);
       this.convs.delete(convKey);
@@ -5370,7 +5414,9 @@ export class AcpBridge extends TurnBridge {
     }
     const lost = conv?.lost || null;
     let kept = false;
-    if (conv && (conv.procKey !== proc.key || reopen || lost)) {
+    // One a `#id` just resumed opened with what this turn gives it: what changed since the chat's session opened is not
+    // its to open again for.
+    if (conv && !resumed && (conv.procKey !== proc.key || reopen || lost)) {
       // model switched, or Filament restarted: reopen the same session in this agent process, and let go of it in the
       // process it was in (AC0-4). Whether it has the task graph, or whether the agent leads its team, flipped since the
       // session opened (AC4-5, AC6-3), or its chat's compaction line is no longer the one it was opened with
@@ -5435,6 +5481,7 @@ export class AcpBridge extends TurnBridge {
     } else if (conv) reused = true;
     let created = false;
     if (!conv) {
+      await home(null);
       onEvent({ type: "step", step: "opening" });
       const res = await this.newSession(proc, upstream, "session/new", { cwd, mcpServers, ...sessionMeta }, { signal });
       offeredNow = true;
@@ -5472,7 +5519,7 @@ export class AcpBridge extends TurnBridge {
     const seed = seeded ? (archSeed ? `, seeded from Filament's archive (${archSeed.turns} turn${archSeed.turns === 1 ? "" : "s"})` : `, seeded with ${owed.length} earlier messages`) : "";
     if (created) notes.push(`acp: new session ${conv.sessionId.slice(0, 8)}${seed}`);
     else if (!resumed) notes.push(`acp: session ${conv.sessionId.slice(0, 8)} reused (turn ${conv.turns + 1})${seed}`);
-    return { conv, reused, seeded, resumed, archSeed, offeredNow, kept, hooksAdded, cwd, composed: seeded && base != null ? base : null, commandsWas };
+    return { conv, reused, seeded, resumed, archSeed, offeredNow, kept, hooksAdded, cwd, composed: seeded && base != null ? base : null, commandsWas, proc };
   }
 
   /**
@@ -5614,7 +5661,7 @@ export class AcpBridge extends TurnBridge {
     // goes on in (`#goesOnIn`): a `#id`'s, as named here, is the one it resumes (`#establish`).
     const goesOn = confirmedOf(upstream).sessionsShareProcess ? this.#goesOnIn({ convKey, upstream, base: compactionOf(headers, upstream.id), resumeSessionId }) : undefined;
     const named = goesOn && resumeSessionId ? goesOn : null;
-    const proc = await this.getProcess(upstream, modelId, { full: fullBridge, held: heldWants, turn, session: goesOn, signal }).catch((e) => {
+    let proc = await this.getProcess(upstream, modelId, { full: fullBridge, held: heldWants, turn, session: goesOn, signal }).catch((e) => {
       if (!signal?.aborted) throw e;
       notes.push(`acp: ${e.message}`);
       return null;
@@ -5747,7 +5794,10 @@ export class AcpBridge extends TurnBridge {
           .map(([, , name]) => name);
     const flipped = switched.length > 0;
     const chatMoved = !!prior && (String(prior.toolsMcp || "") !== mcpKey || String(prior.toolsDirs || "") !== dirsKey);
-    const canReopen = !!prior && prior.procKey === proc.key && (can.sessions.resume || can.sessions.load);
+    // The process the chat's session goes on in: the turn's, or its own where the turn's was chosen for another session a
+    // `#id` names, should that one not open (`#establish` keeps it where it lives), so what changed reaches it there.
+    const priorAt = prior?.procKey && named && named !== prior.sessionId ? prior.procKey : proc.key;
+    const canReopen = !!prior && prior.procKey === priorAt && (can.sessions.resume || can.sessions.load);
     const toolsFlip = flipped && canReopen;
     const chatReopen = chatMoved && canReopen;
     // The chat's compaction line (HarnessV4_Tasks A3), which a harness turn names beside its chat's newest compaction
@@ -5806,7 +5856,7 @@ export class AcpBridge extends TurnBridge {
     // chat's servers and folders; said once for each change, and again for a change made again. Filament's tools never
     // reach an agent that takes no MCP server over HTTP, so a switch of them moves nothing there.
     const kept = [flipped && plan.mcpOk && `Filament's tools for it (${switched.join(", ")})`, chatMoved && "the chat's own MCP servers or added folders"].filter(Boolean);
-    if (prior && kept.length && !canReopen && prior.procKey === proc.key) {
+    if (prior && kept.length && !canReopen && prior.procKey === priorAt) {
       const told = JSON.stringify([kept, mcpKey, dirsKey]);
       // A file tool of Filament's switched off since is refused when called all the same (http/mcp.js, k18).
       const refused = switched.includes("Filament's file tools") ? handsOffNow.split(",").filter((n) => n && !String(prior.toolsHandsOff || "").split(",").includes(n)) : [];
@@ -5819,7 +5869,7 @@ export class AcpBridge extends TurnBridge {
     // Two lines that ask the same window (both under the least Claude Code takes) are one to it.
     const was = prior?.line ?? null;
     const sameWindow = (was == null ? null : claudeCompactWindow(was).window) === plan.compactWindow;
-    const lineMoved = !!prior && can.compactWindow && prior.procKey === proc.key && (can.sessions.resume || can.sessions.load) && !sameWindow;
+    const lineMoved = !!prior && can.compactWindow && prior.procKey === priorAt && (can.sessions.resume || can.sessions.load) && !sameWindow;
     // The options its adapter takes, as the session was last opened and as this turn gives them: a newer Filament's
     // that no switch above moved (the owner's list of 11-08) reach a session opened again outside a turn too, as after a
     // restart its agent's own compaction opens it with what its record kept (`#openAgain`).
@@ -5943,6 +5993,21 @@ export class AcpBridge extends TurnBridge {
       bare,
       signal,
       hooksAt,
+      // The home of a session other than the one the turn's process was chosen for, chosen as the turn's process was. The
+      // one it leaves, let go of while the turn ran on it (`letGo`), ends once nothing runs on it, as at a turn's end.
+      homeFor:
+        goesOn === undefined
+          ? null
+          : async (sid) => {
+              const left = turn.proc;
+              turn.proc = null;
+              try {
+                return await this.getProcess(upstream, modelId, { full: fullBridge, held: heldWants, turn, session: sid, signal });
+              } finally {
+                if (left?.retire && !left.exited && !this.runsOn(left)) left.kill();
+              }
+            },
+      chosenFor: turn.procFor ?? null,
     }).catch((e) => {
       // A stop while the session waited for another chat's turn on it (the bug report's H9), or as it opened: the turn
       // ends there.
@@ -5953,6 +6018,11 @@ export class AcpBridge extends TurnBridge {
     if (!established)
       return { tools: [], stopReason: "cancelled", sessionId: prior?.sessionId ?? null, reused: false, seeded: false, resumed: false, cwd, notes, structured, bridge: turn.bridgeEffective ?? null, steering: false };
     let { conv, reused, seeded, resumed, archSeed, offeredNow, kept: keptPrompt, cwd: cwdNow, composed, commandsWas } = established;
+    // The process its session opened in, where that is another than the one first chosen (`homeFor`): its record says
+    // it from here (`#opening`).
+    proc = established.proc;
+    turn.proc = proc;
+    this.#opening.delete(convKey);
     cwd = cwdNow;
     turn.sessionId = conv.sessionId;
     turn.conv = conv;

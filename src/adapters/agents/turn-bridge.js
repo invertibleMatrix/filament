@@ -460,6 +460,12 @@ export class LiveTurn {
      * @type {any}
      */
     this.proc = null;
+    /**
+     * The session its process was chosen for, where its agent's sessions in one process share what each holds (the ACP
+     * bridge's `getProcess`): null for a new one; undefined where none was chosen so.
+     * @type {string | null | undefined}
+     */
+    this.procFor = undefined;
     /** @type {ClientAction | null} */
     this.planAction = null;
     /** @type {string | null} */
