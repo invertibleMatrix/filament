@@ -23,6 +23,7 @@ import { KNOWN_AGENTS, agentTitle, catalogueUpstream } from "../src/core/catalog
 import { createInstalls } from "../src/adapters/agents/installs.js";
 import { NPM_REGISTRY, newestRelease } from "../src/adapters/agents/npm-versions.js";
 import { platformTarget } from "../src/adapters/agents/registry.js";
+import { readTested } from "../src/adapters/agents/tested.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
 import { createAgyFeed, withAgyFeed } from "../src/adapters/agents/agy-feed.js";
@@ -69,17 +70,19 @@ after(() => {
  * An updater over a folder of its own, with Settings › Coding agents' entry for one agent (its account running
  * `command`), npm's registry and Google's bucket stood in for by a fetch that keeps what it was asked (`gate`: npm's
  * answer waits for it), and a check that passes or fails as `verdict` says. `make` starts another Filament on the same
- * folder. `registry`: the registry read, in place of one that lists `feed` as it stands.
+ * folder. `registry`: the registry read, in place of one that lists `feed` as it stands. `newest`: the second switch,
+ * on unless said (the tests of a newer release past the tested one); `tested`: the agents' programs this Filament was
+ * tested with (none unless said, whatever the build's own set names), `state.tested` from then on.
  * @param {{ id?: string, runs?: string, installed?: string | null, command?: string, latest?: string, feed?: any[],
- *   files?: Record<string, Buffer>, verdict?: (v: string) => any, auto?: boolean, env?: Record<string, string>,
- *   gate?: Promise<void>, registry?: any }} [o]
+ *   files?: Record<string, Buffer>, verdict?: (v: string) => any, auto?: boolean, newest?: boolean, env?: Record<string, string>,
+ *   gate?: Promise<void>, registry?: any, tested?: import("../src/adapters/agents/tested.js").TestedSet }} [o]
  */
-function setup({ id = "claude-code", runs = "0.93.0", installed = null, command = "claude-agent-acp", latest = "0.113.0", feed = [], files = {}, verdict = () => ({ ok: true }), auto = true, env = {}, gate = Promise.resolve(), registry = null } = {}) {
+function setup({ id = "claude-code", runs = "0.93.0", installed = null, command = "claude-agent-acp", latest = "0.113.0", feed = [], files = {}, verdict = () => ({ ok: true }), auto = true, newest = true, env = {}, gate = Promise.resolve(), registry = null, tested = { agents: {} } } = {}) {
   const dir = mkdtempSync(join(root, "agents-"));
   /** @type {ReturnType<typeof createAgentUpdates>} */
   let updates;
-  const cfg = { codingAgents: { autoUpdate: auto }, upstreams: [{ id, type: id === "codex" ? "codex" : "acp", acp: { command } }] };
-  const state = { runs, installed, latest, running: false, lastUsed: 0, installing: false, verdict, failMove: false, failBack: false, was: "", npmDown: false };
+  const cfg = { codingAgents: { autoUpdate: auto, newest }, upstreams: [{ id, type: id === "codex" ? "codex" : "acp", acp: { command } }] };
+  const state = { runs, installed, latest, running: false, lastUsed: 0, installing: false, verdict, failMove: false, failBack: false, was: "", npmDown: false, tested };
   /** @type {{ id: string, version: string, command: string }[]} */
   const moves = [];
   /** @type {{ id: string, receipt: string | null, from: string | null, upstreams: any }[]} */
@@ -140,6 +143,7 @@ function setup({ id = "claude-code", runs = "0.93.0", installed = null, command 
         return { version: o.version, ms: 1, ...state.verdict(o.version) };
       }),
       fetch: /** @type {any} */ (get),
+      tested: () => state.tested,
       filament,
       publish: () => {},
       log: () => {},
@@ -831,5 +835,144 @@ describe("a start of an agent's program, as its bridge hears it", () => {
       acp.shutdown();
       codex.shutdown();
     }
+  });
+});
+
+describe("the version this Filament was tested with", () => {
+  const SHA = (/** @type {string} */ c) => `sha512-${c.repeat(86)}==`;
+  /**
+   * Claude's adapter at `version` as a release's set names it, its tree read as Filament reads one; `c`, its tarball's
+   * integrity by a letter: another letter, another program of the same version.
+   * @param {string} version @param {string} [c]
+   */
+  const testedClaude = (version, c = "A") =>
+    readTested({
+      agents: {
+        "claude-code": {
+          version,
+          at: "2026-12-03",
+          npm: {
+            package: CLAUDE_PKG,
+            lock: {
+              [`node_modules/${CLAUDE_PKG}`]: { version, resolved: `${NPM_REGISTRY}/${CLAUDE_PKG}/-/claude-agent-acp-${version}.tgz`, integrity: SHA(c), dependencies: { zod: "^4.6.0" }, bin: { "claude-agent-acp": "dist/index.js" } },
+              "node_modules/zod": { version: "4.6.7", resolved: `${NPM_REGISTRY}/zod/-/zod-4.6.7.tgz`, integrity: SHA("B") },
+            },
+          },
+        },
+      },
+    });
+  /** Where npm's `ci` puts Claude's adapter's command in a tested version's folder. @param {string} dir @param {string} version */
+  const testedAt = (dir, version) => join(dir, "installed", "claude-code", version, "node_modules", ".bin", win ? "claude-agent-acp.cmd" : "claude-agent-acp");
+
+  test("taken at the first look, its tested tree, checked and moved at a quiet hour; with the second switch off, nothing past it", async () => {
+    // (fails before: yes — the updater took npm's newest release, two days after it first saw it, and never the version
+    // a Filament release was tested with)
+    const t = setup({ newest: false, tested: testedClaude("0.99.0") });
+    await t.updates.lookAll();
+    assert.deepEqual(t.checks, [{ version: "0.99.0", command: testedAt(t.dir, "0.99.0"), args: [] }], "no two days' wait: it was tested");
+    assert.deepEqual(t.updates.of("claude-code")?.waiting, { version: "0.99.0", asked: false });
+    t.advance(QUIET_MS);
+    await t.updates.moveWaiting();
+    assert.deepEqual(t.moves, [{ id: "claude-code", version: "0.99.0", command: testedAt(t.dir, "0.99.0") }]);
+    t.advance(2 * SETTLE_MS);
+    await t.updates.lookAll();
+    t.advance(SETTLE_MS);
+    await t.updates.lookAll();
+    assert.equal(t.checks.length, 1, "npm's 0.100.0, known two days and more, isn't taken with the second switch off");
+    assert.equal(t.updates.of("claude-code")?.newest, "0.100.0", "the card still offers it");
+  });
+
+  test("with the second switch on, a newer release past the tested one comes once known two days; never an older one", async () => {
+    // (fails before: yes — as above)
+    const t = setup({ tested: testedClaude("0.99.0") });
+    await t.updates.lookAll();
+    assert.deepEqual(t.checks.map((c) => c.version), ["0.99.0"], "the tested one now; npm's newest only first seen");
+    t.advance(QUIET_MS);
+    await t.updates.moveWaiting();
+    t.advance(SETTLE_MS);
+    await t.updates.lookAll();
+    assert.deepEqual(t.checks.map((c) => [c.version, c.command]), [["0.99.0", testedAt(t.dir, "0.99.0")], ["0.100.0", claudeAt(t.dir, "0.100.0")]]);
+    // An agent past the tested version stays where it is: Filament never moves one back by itself.
+    const past = setup({ runs: "0.100.0", newest: false, tested: testedClaude("0.99.0") });
+    await past.updates.lookAll();
+    assert.deepEqual(past.checks, []);
+  });
+
+  test("taken even where npm's newest can't be read; an agent put back from it is never moved to it again", async () => {
+    // (fails before: yes — as above)
+    const t = setup({ newest: false, tested: testedClaude("0.99.0") });
+    t.state.npmDown = true;
+    await t.updates.lookAll();
+    assert.deepEqual(t.checks.map((c) => c.version), ["0.99.0"]);
+    assert.match(String(t.updates.of("claude-code")?.unread), /503/, "the card says why npm's newest couldn't be read");
+    t.advance(QUIET_MS);
+    await t.updates.moveWaiting();
+    await t.updates.putBack("claude-code");
+    assert.deepEqual(t.updates.of("claude-code")?.refused, ["0.99.0"]);
+    t.advance(LOOK_EVERY_MS);
+    await t.updates.lookAll();
+    assert.equal(t.checks.length, 1, "put back: never taken again");
+  });
+
+  test("a tested version waiting survives a restart, kept by its hash; another release's program of the same version is checked again", async () => {
+    // (fails before: yes — the review of tv-lock: what waited was read back without its tree, so its move looked for
+    // npm's global layout and failed)
+    const t = setup({ newest: false, tested: testedClaude("0.99.0") });
+    t.state.lastUsed = t.now();
+    await t.updates.lookAll();
+    const kept = JSON.parse(readFileSync(join(t.dir, "updates.json"), "utf8")).agents["claude-code"].next;
+    assert.deepEqual(Object.keys(kept).sort(), ["asked", "tested", "version"], "its hash, not its tree");
+    t.make();
+    assert.deepEqual(t.updates.of("claude-code")?.waiting, { version: "0.99.0", asked: false });
+    t.advance(QUIET_MS);
+    await t.updates.moveWaiting();
+    assert.deepEqual(t.moves.map((m) => m.command), [testedAt(t.dir, "0.99.0")], "moved to the tree it installed");
+    // Another set naming another program of the same version: what waited isn't it.
+    const u = setup({ newest: false, tested: testedClaude("0.99.0") });
+    u.state.lastUsed = u.now();
+    await u.updates.lookAll();
+    u.state.tested = testedClaude("0.99.0", "Z");
+    u.make();
+    assert.equal(u.updates.of("claude-code")?.waiting, null);
+    await u.updates.lookAll();
+    assert.deepEqual(u.checks.map((c) => c.version), ["0.99.0", "0.99.0"], "installed and checked again, as this Filament's set names it");
+  });
+
+  test("the card's Update waiting is the person's: a look of Filament's own leaves it, and takes the tested tree where the card names the tested version", async () => {
+    // (fails before: yes — the review of tv-updater: a look after the card's Update installed the older tested version
+    // over the one the person asked for, and the Update itself installed npm's own tree of the tested version)
+    const t = setup({ newest: false, tested: testedClaude("0.99.0") });
+    t.state.running = true;
+    await t.updates.update("claude-code");
+    assert.deepEqual(t.updates.of("claude-code")?.waiting, { version: "0.100.0", asked: true });
+    t.advance(LOOK_EVERY_MS);
+    await t.updates.lookAll();
+    assert.deepEqual(t.checks.map((c) => c.version), ["0.100.0"], "nothing installed over it");
+    assert.deepEqual(t.updates.of("claude-code")?.waiting, { version: "0.100.0", asked: true });
+    const same = setup({ newest: false, tested: testedClaude("0.100.0") });
+    await same.updates.update("claude-code");
+    assert.deepEqual(same.checks.map((c) => c.command), [testedAt(same.dir, "0.100.0")], "the tested tree, not npm's");
+  });
+
+  test("a version waiting from npm's newest gives way to the tested tree of the same version; one whose install fails leaves nothing waiting", async () => {
+    // (fails before: yes — the same review: the tested tree went into the folder of the one waiting, which stayed
+    // waiting on a folder the failed install had emptied)
+    const t = setup();
+    t.state.running = true;
+    await t.lookSettled();
+    assert.deepEqual(t.updates.of("claude-code")?.waiting, { version: "0.100.0", asked: false });
+    t.state.tested = testedClaude("0.100.0");
+    process.env.FAKE_NPM_FAIL = "1";
+    try {
+      t.advance(LOOK_EVERY_MS);
+      await t.updates.lookAll();
+    } finally {
+      delete process.env.FAKE_NPM_FAIL;
+    }
+    assert.equal(t.updates.of("claude-code")?.waiting, null, "nothing waits on the emptied folder");
+    t.advance(LOOK_EVERY_MS);
+    await t.updates.lookAll();
+    assert.deepEqual(t.checks.map((c) => c.command), [claudeAt(t.dir, "0.100.0"), testedAt(t.dir, "0.100.0")]);
+    assert.deepEqual(t.updates.of("claude-code")?.waiting, { version: "0.100.0", asked: false });
   });
 });

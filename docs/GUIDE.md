@@ -1469,9 +1469,13 @@ you said no, **Refused** when the permission policy did, and the card names the 
 Filament updates the programs of the three agents it can check on its own: Claude Code's ACP adapter and Codex (npm's
 packages) and Antigravity (Google's feed). **Keep coding agents up to date**, under Your agents in Settings → Coding
 agents (`codingAgents.autoUpdate`, on by default), lets it do so by itself. Two minutes after Filament starts and every
-six hours, it looks for each agent's newest release: npm's latest, never a preview or a deprecated one. A release
-Filament has known for two days is installed beside the one that runs, in Filament's own folder
-(`agents/installed/<id>/<version>`), with no terminal and none of npm's install scripts. Filament then checks it on a
+six hours, it looks at each agent. Each Filament release names the version of each agent it was tested with; where
+that is newer than the one that runs, Filament takes it at once: for Claude Code and Codex, the whole tree of packages
+that was tested (npm's `ci` from its lock), never npm's newest match. Filament never moves an agent back to an older
+version by itself. Past the tested version, only with `codingAgents.newest` on (off by default), it also takes an
+agent's newest release (npm's latest, never a preview or a deprecated one; Google's feed's) once it has known it for
+two days. Either is installed beside the one that runs, in Filament's own folder (`agents/installed/<id>/<version>`),
+with no terminal and none of npm's install scripts. Filament then checks it on a
 stand-in model of its own, offline: it starts, opens a session, uses a tool of Filament's and answers. For Claude
 Code's adapter it also checks that a session left idle stays uncompacted when Filament asks: from 0.101 the adapter
 compacts an idle chat by itself an hour into a pause, which spends your plan unasked and changes the chat behind

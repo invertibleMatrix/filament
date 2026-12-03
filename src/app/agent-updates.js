@@ -2,10 +2,12 @@
 // Vetted updates of the coding agents' programs (u3): Filament keeps up to date by itself the programs of the agents it
 // can check offline — Claude Code's ACP adapter and Codex, npm's packages, in Filament's own folder (the install the
 // person made for the whole computer stays theirs), and Antigravity, from Google's feed. Two minutes after the start
-// and every six hours, while Settings › Coding agents' switch is on (`codingAgents.autoUpdate`), it looks for a newer
-// release than the one each agent runs — npm's latest below the catalogue's `updateHold`, the feed's —; one it has
-// known for two days (`SETTLE_MS`: a bad release is mostly found and pulled by then) it installs aside with no terminal
-// and none of npm's install scripts, checks on a stand-in model (adapters/agents/vet/check.js), and moves the agent's
+// and every six hours, while Settings › Coding agents' switch is on (`codingAgents.autoUpdate`), it looks at each
+// agent: the version this Filament release was tested with (adapters/agents/tested.js), where it is newer than the one
+// the agent runs, it takes at once, its whole tested tree; past it, only with the second switch on
+// (`codingAgents.newest`), a newer release — npm's latest below the catalogue's `updateHold`, the feed's — once it has
+// known it for two days (`SETTLE_MS`: a bad release is mostly found and pulled by then). Either it installs aside with
+// no terminal and none of npm's install scripts, checks on a stand-in model (adapters/agents/vet/check.js), and moves the agent's
 // accounts to once it passed, no turn runs on the agent and nobody has used it for an hour, so no chat's prompt cache is
 // lost to the move. Asked on the agent's card (`update`), it takes the same way at once and moves as soon as no turn
 // runs; the newest release it may move to is the card's Update, read again as the page opens where it is six hours old,
@@ -23,6 +25,7 @@ import { isHttps } from "../core/https-only.js";
 import { cut } from "../core/text.js";
 import { newerVersion } from "../core/util.js";
 import { newestRelease } from "../adapters/agents/npm-versions.js";
+import { ownTested, testedHash, testedInstallable } from "../adapters/agents/tested.js";
 import { CHECKED, STEP_WORDS } from "../adapters/agents/vet/check.js";
 import { failure } from "./config-change.js";
 
@@ -57,11 +60,12 @@ import { failure } from "./config-change.js";
 /**
  * An agent as the updater keeps it: the newest release it may move to as last read (none: null), and when (`newest`),
  * or why the last read failed (`unread`); when each release was first seen as the newest; its versions checked; the one
- * that passed, waiting to be moved to (`next`: how it installs, and whether the person asked for it); what the last
- * move moved from, and the move; the last put back; the versions put back, never moved to again.
+ * that passed, waiting to be moved to (`next`: how it installs, whether the person asked for it, and for a release's
+ * tested program the hash that names it, `tested`, by which it is read back from that set); what the last move moved
+ * from, and the move; the last put back; the versions put back, never moved to again.
  * @typedef {{ newest: { version: string | null, at: number } | null, unread: { why: string, at: number } | null,
  *   seen: Record<string, number>, checked: Record<string, Checked>,
- *   next: { version: string, installable: Installable, asked: boolean } | null,
+ *   next: { version: string, installable: Installable, asked: boolean, tested?: string } | null,
  *   previous: Previous | null, moved: Moved | null, putBack: PutBack | null, refused: string[] }} AgentState
  */
 /**
@@ -133,10 +137,12 @@ export function movable(a, ups, own) {
 
 /**
  * An agent's state as `updates.json` keeps it, checked; an empty one where it isn't one. A version waiting that passed
- * under another Filament waits no more: it is checked again by this one.
- * @param {import("../core/catalogues.js").KnownAgent} a @param {any} raw @param {string} filament @returns {AgentState}
+ * under another Filament waits no more: it is checked again by this one. One that is a release's tested program is kept
+ * by its hash alone (`tested`), its tree read back from this Filament's set (`t`), where that names the same program.
+ * @param {import("../core/catalogues.js").KnownAgent} a @param {any} raw @param {string} filament
+ * @param {import("../adapters/agents/tested.js").TestedAgent | null} t @returns {AgentState}
  */
-function stateFrom(a, raw, filament) {
+function stateFrom(a, raw, filament, t) {
   /** @type {AgentState} */
   const s = { newest: null, unread: null, seen: {}, checked: {}, next: null, previous: null, moved: null, putBack: null, refused: [] };
   if (!raw || typeof raw !== "object") return s;
@@ -152,9 +158,10 @@ function stateFrom(a, raw, filament) {
       s.checked[v] = { ok: false, step: c.step, why: c.why, transient: c.transient === true, tries: Math.max(1, Number(c.tries) || 1), at, filament: c.filament };
   }
   const n = raw.next;
-  const installable = n && RELEASE.test(n.version) ? installableOf(a, n.version, n.installable) : null;
+  const tested = typeof n?.tested === "string" ? n.tested : null;
+  const installable = !n || !RELEASE.test(n.version) ? null : tested ? (t && t.version === n.version && testedHash(t) === tested ? testedInstallable(t) : null) : installableOf(a, n.version, n.installable);
   const passed = installable ? s.checked[n.version] : null;
-  if (installable && passed?.ok && passed.filament === filament) s.next = { version: n.version, installable, asked: n.asked === true };
+  if (installable && passed?.ok && passed.filament === filament) s.next = { version: n.version, installable, asked: n.asked === true, ...(tested ? { tested } : {}) };
   const p = raw.previous;
   if (p && RELEASE.test(p.version) && p.upstreams && typeof p.upstreams === "object")
     s.previous = { version: p.version, receipt: p.receipt?.id === a.id && typeof p.receipt.command === "string" ? p.receipt : null, upstreams: p.upstreams };
@@ -179,6 +186,7 @@ function stateFrom(a, raw, filament) {
  *     moveBack: (id: string, back: { receipt: Receipt | null, from: Receipt, upstreams: Previous["upstreams"] }) => Promise<void> },
  *   check: typeof import("../adapters/agents/vet/check.js").checkProgram,
  *   fetch?: typeof fetch,
+ *   tested?: () => import("../adapters/agents/tested.js").TestedSet,
  *   filament: string,
  *   publish: (id: string) => void,
  *   log: (level: string, msg: string) => void,
@@ -186,14 +194,31 @@ function stateFrom(a, raw, filament) {
  *   now?: () => number,
  * }} o
  *   `dir`: `<data dir>/agents`; `agents`: Settings › Coding agents' entries, whether one installs from its card now, and
- *   the move of an agent's accounts (app/coding-agents.js); `check`: the offline check; `filament`: this Filament's
+ *   the move of an agent's accounts (app/coding-agents.js); `check`: the offline check; `tested`: the agents' programs
+ *   this Filament was tested with (its build's own set); `filament`: this Filament's
  *   version, which a check is kept under; `publish`: an agent's updates changed (its card hears it); `env`: Filament's
  *   environment, whose `FILAMENT_AGENT_UPDATES=0` keeps the looks off whatever the switch says (the test runner's does)
  */
-export function createAgentUpdates({ dir, config, destinationFor, installs, registry, agents, check, fetch: get = globalThis.fetch, filament, publish, log, env = process.env, now = Date.now }) {
+export function createAgentUpdates({ dir, config, destinationFor, installs, registry, agents, check, fetch: get = globalThis.fetch, tested = ownTested, filament, publish, log, env = process.env, now = Date.now }) {
   const file = join(dir, "updates.json");
   /** When this Filament started: a chat used before it may hold a prompt cache still, which its records may not say. */
   const startedAt = now();
+  /** Whether this Filament's own set was said in the log as unreadable: said once, its agents then updated as having none. */
+  let testedUnread = false;
+  /**
+   * The program this Filament was tested with for agent `id`, or null: none named, or a set that can't be read (a
+   * build's fault, said once in the log).
+   * @param {string} id
+   */
+  function testedOf(id) {
+    try {
+      return tested().agents[id] || null;
+    } catch (err) {
+      if (!testedUnread) log("warn", `agent updates: ${words(err)}: the agents are updated as if it named none`);
+      testedUnread = true;
+      return null;
+    }
+  }
   /** @type {Record<string, AgentState>} */
   const states = read();
   /** An agent's version being installed and checked now, and its stop. @type {Map<string, { version: string, stop: AbortController }>} */
@@ -224,14 +249,16 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     const out = {};
     for (const id of Object.keys(CHECKED)) {
       const a = KNOWN_AGENTS.find((x) => x.id === id);
-      if (a) out[id] = stateFrom(a, j?.agents?.[id], filament);
+      if (a) out[id] = stateFrom(a, j?.agents?.[id], filament, testedOf(id));
     }
     return out;
   }
   function save() {
+    // A tested program waiting is kept by its hash: its tree is the set's, read back from it (`stateFrom`).
+    const kept = Object.fromEntries(Object.entries(states).map(([id, s]) => [id, s.next?.tested ? { ...s, next: { version: s.next.version, asked: s.next.asked, tested: s.next.tested } } : s]));
     try {
       mkdirSync(dir, { recursive: true });
-      writeFileSync(`${file}.tmp`, JSON.stringify({ agents: states }, null, 2), { flush: true });
+      writeFileSync(`${file}.tmp`, JSON.stringify({ agents: kept }, null, 2), { flush: true });
       renameSync(`${file}.tmp`, file);
     } catch (err) {
       log("warn", `agent updates: ${file} could not be written (${words(err)})`);
@@ -251,6 +278,20 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   }
   /** Whether Filament looks for updates by itself: Settings › Coding agents' switch, unless its environment says no. */
   const autoOn = () => env.FILAMENT_AGENT_UPDATES !== "0" && config.get().codingAgents?.autoUpdate !== false;
+  /** Whether a look also takes a release past the tested one (Settings › Coding agents' second switch). */
+  const newestOn = () => config.get().codingAgents?.newest === true;
+  /**
+   * The program this Filament was tested with for agent `id`, where it is newer than the version it runs and never put
+   * back, as it installs on this computer: none where the set names none for it, or no download for this system.
+   * @param {string} id @param {string} runs
+   * @returns {{ version: string, installable: Installable, tested: string } | null}
+   */
+  function testedNewer(id, runs) {
+    const t = testedOf(id);
+    if (!t || !newerVersion(t.version, runs) || states[id]?.refused.includes(t.version)) return null;
+    const installable = testedInstallable(t);
+    return installable ? { version: t.version, installable, tested: testedHash(t) } : null;
+  }
 
   /**
    * The folders of an agent's versions an update keeps (installs' `kept`): the one being installed, the one waiting,
@@ -366,29 +407,47 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   }
 
   /**
-   * An agent looked at: a newer release than it runs, known for `SETTLE_MS`, never one put back and not one that
-   * failed under this Filament — unless that may pass at another try, or the person asked — is installed aside and
-   * checked; one that passes waits to be moved to. Asked, a release is taken however new.
+   * An agent looked at. The version this Filament was tested with, where it is newer than the one the agent runs, is
+   * taken at once; past it, with the second switch on (`newestOn`), a newer release known for `SETTLE_MS` — the newer of
+   * the two where both are. Never one put back, and not one that failed under this Filament, unless that may pass at
+   * another try or the person asked. What is taken is installed aside and checked; one that passes waits to be moved
+   * to. Asked, the newest release is taken however new. npm's or the feed's newest that can't be read stops a look only
+   * where no tested version goes on without it.
    * @param {string} id @param {boolean} asked
    */
   async function look(id, asked) {
     const first = standing(id);
     if (!first) return;
-    const found = await readNewest(id, first.a);
+    /** @type {{ version: string, installable: Installable } | null} */
+    let found = null;
+    try {
+      found = await readNewest(id, first.a);
+    } catch (err) {
+      if (asked || !testedNewer(id, first.runs)) throw err;
+      log("warn", `agent updates: ${id}'s newest release could not be read (${words(err)}); the version this Filament was tested with goes on`);
+    }
     // As it stands now: a move may have ended while npm or the feed was read. From here to the install's start nothing
     // waits, so no move comes between.
     const st = standing(id);
     const s = states[id];
-    if (stopped || !st || !found || !newerVersion(found.version, st.runs) || s.refused.includes(found.version)) return;
+    if (stopped || !st) return;
+    const newer = found && newerVersion(found.version, st.runs) && !s.refused.includes(found.version) ? found : null;
     // The version Filament's receipt names already: its copy is there, and accounts not on it are their card's.
-    if (installs.receipt(id)?.version === found.version) return;
-    if (!(found.version in s.seen)) {
-      s.seen[found.version] = now();
+    if (newer && installs.receipt(id)?.version !== newer.version && !(newer.version in s.seen)) {
+      s.seen[newer.version] = now();
       newestKept(s.seen);
       save();
     }
-    if (!asked && now() - s.seen[found.version] < SETTLE_MS) return;
-    if (s.next?.version === found.version) {
+    const mine = testedNewer(id, st.runs);
+    const settled = newer && (asked || (newestOn() && now() - (s.seen[newer.version] ?? now()) >= SETTLE_MS)) ? newer : null;
+    // The newer of the two; the tested tree where both name one version, the card's Update too. Asked, the newest alone.
+    /** @type {{ version: string, installable: Installable, tested: string | null } | null} */
+    const take = settled && (!mine || newerVersion(settled.version, mine.version)) ? { ...settled, tested: null } : asked && !settled ? null : mine;
+    if (!take || installs.receipt(id)?.version === take.version) return;
+    // What waits stays where a look of Filament's own would take less: the version the person asked for, or a newer one.
+    if (!asked && s.next && (s.next.asked || newerVersion(s.next.version, take.version))) return;
+    // The same program waiting already: asked, it is the person's now.
+    if (s.next?.version === take.version && (asked || !take.tested || s.next.tested === take.tested)) {
       if (asked && !s.next.asked) {
         s.next.asked = true;
         save();
@@ -396,17 +455,23 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
       }
       return;
     }
-    const was = s.checked[found.version];
+    const was = s.checked[take.version];
     if (was && !was.ok && was.filament === filament && !asked && (!was.transient || was.tries >= TRIES)) return;
     // Never beside an install from its card: both write its folders, and each deletes those it doesn't keep.
     if (agents.installing(id)) return;
+    // The tested tree of a version waiting from npm's or the feed's newest goes into the same folder: what waits there is
+    // forgotten first, so an install that fails half way leaves nothing waiting on a folder it emptied.
+    if (s.next?.version === take.version) {
+      s.next = null;
+      save();
+    }
     const stop = new AbortController();
-    busy.set(id, { version: found.version, stop });
+    busy.set(id, { version: take.version, stop });
     publish(id);
     try {
-      const p = installs.plan(found.installable, { scripts: false });
-      if (!p) return record(id, found.version, { ok: false, step: "install", why: "Filament has no way to install it on this computer", transient: false });
-      log("info", `agent updates: ${id} ${found.version} installs beside ${st.runs}, to be checked`);
+      const p = installs.plan(take.installable, { scripts: false });
+      if (!p) return record(id, take.version, { ok: false, step: "install", why: "Filament has no way to install it on this computer", transient: false });
+      log("info", `agent updates: ${id} ${take.version}${take.tested ? ", the version this Filament was tested with," : ""} installs beside ${st.runs}, to be checked`);
       const limit = AbortSignal.timeout(INSTALL_MS);
       /** @type {string} */
       let command;
@@ -414,19 +479,19 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
         command = await installs.installQuietly(p, { say: () => {}, signal: AbortSignal.any([stop.signal, limit]) });
       } catch (err) {
         if (stop.signal.aborted) return;
-        return record(id, found.version, { ok: false, step: "install", why: limit.aborted ? `the install took longer than ${INSTALL_MS / 60_000} minutes` : words(err), transient: true });
+        return record(id, take.version, { ok: false, step: "install", why: limit.aborted ? `the install took longer than ${INSTALL_MS / 60_000} minutes` : words(err), transient: true });
       }
       /** @type {import("../adapters/agents/vet/check.js").CheckResult} */
       let r;
       try {
-        r = await check({ id, command, args: [...st.a.args], version: found.version, signal: stop.signal, log });
+        r = await check({ id, command, args: [...st.a.args], version: take.version, signal: stop.signal, log });
       } catch (err) {
         if (stop.signal.aborted) return;
         throw err;
       }
-      if (!r.ok) return record(id, found.version, { ok: false, step: r.step, why: r.why, transient: r.slow });
-      record(id, found.version, { ok: true });
-      s.next = { version: found.version, installable: found.installable, asked: asked || !!s.next?.asked };
+      if (!r.ok) return record(id, take.version, { ok: false, step: r.step, why: r.why, transient: r.slow });
+      record(id, take.version, { ok: true });
+      s.next = { version: take.version, installable: take.installable, asked: asked || !!s.next?.asked, ...(take.tested ? { tested: take.tested } : {}) };
     } finally {
       busy.delete(id);
       save();

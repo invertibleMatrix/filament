@@ -78,10 +78,12 @@ name and stays: `agents off <id>` turns it off.
    keeps one for that provider, sent without being shown (`--from <provider id>` at a terminal).
 4. The card's menu says its version and updates it, turns the agent off (accounts kept; **Turn on** brings it back),
    links its docs, and removes one Filament installed.
-5. **Keep coding agents up to date** (`codingAgents.autoUpdate`, on): Filament puts new releases of Claude Code's
-   adapter, Codex and Antigravity in its own folder, checks each offline, and moves the agent once nobody has used it
-   for an hour; the card says how it goes, with **Put back**, and a version that fails to start twice goes back by
-   itself. **Update** does it at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off.
+5. **Keep coding agents up to date** (`codingAgents.autoUpdate`, on): Filament puts the versions of Claude Code's
+   adapter, Codex and Antigravity this Filament release was tested with (for npm's, the whole tested tree) in its own
+   folder at once, checks each offline, and moves the agent once nobody has used it for an hour, never back to an
+   older version; newer releases only with `codingAgents.newest` on, two days after they come. The card says how it
+   goes, with **Put back**, and a version that fails to start twice goes back by itself. **Update** takes the newest
+   at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off.
 
 - **Antigravity** (`antigravity/<model>`): **Install** on its card (Google's agy CLI, checked by SHA-512);
   **Update** then **Refresh** for a new model. Sign in with Google, Gemini Enterprise, a Gemini API

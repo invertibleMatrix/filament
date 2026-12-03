@@ -19,7 +19,8 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
 5. **Filament** pages hold Filament's own configuration; `filament settings set <path> <value>` sets the same fields
    (server, agentLoop, observability, alerts, memory, ui, telemetry, experimental, the request rules the console's
    Rules page sets (`rules.resilience.failover`, `rules.cache.ttl`…, never `rules.headers.set`), and
-   `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`, `codingAgents.autoUpdate`);
+   `sessions.resumeAfterRestart`, `sessions.idleWakeMinutes`, `sessions.commitTrailer`, `codingAgents.autoUpdate`,
+   `codingAgents.newest`);
    `filament settings get <path>` reads any.
 6. A change that lets agents do more (a looser mode, a root folder, a way in) is refused from a shell while the
    desktop app runs: it is the person's press on the page. A key is never a word on a command line: typed as stars,
@@ -53,8 +54,9 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
   or install, each account (**Turn off**, **Turn on**) with its plan's meters, models with Agents at once; every
   plan at once is Library › **Accounts & limits**. Under Your agents, **Keep coding agents up to date**
   (`codingAgents.autoUpdate`, on; `FILAMENT_AGENT_UPDATES=0` keeps it off, and the switch can't turn it back on):
-  Filament updates Claude Code's adapter, Codex and Antigravity by itself, each new version checked offline before any
-  chat uses it. A card's **Update** does it at once; **Put back** returns the version it moved from. Skill
+  Filament moves Claude Code's adapter, Codex and Antigravity to the versions this release was tested with, never
+  back to older ones (`codingAgents.newest`, off: newer releases too, two days after they come), each checked offline
+  before any chat uses it. A card's **Update** does it at once; **Put back** returns the version it moved from. Skill
   **filament-coding-agents**.
 
 ## New chats (every chat that chose nothing; Applies to a project or a Space)
