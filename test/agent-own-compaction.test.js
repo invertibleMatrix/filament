@@ -13,9 +13,9 @@ import { FIXTURES, FAKE_ACP_AGENT, startApp, fakeUpstream, anthropicReply } from
 import { removeDirs, until } from "./helpers/wait.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
-import { COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
+import { COMPACTED_WORDS, COMPACTION_HEADER } from "../src/adapters/agents/compactions.js";
 import { ownInstruction } from "../src/app/sessions/compactor.js";
-import { agentHeld } from "../src/app/sessions/agent-line.js";
+import { agentHeld, agentSpent } from "../src/app/sessions/agent-line.js";
 import { openWords } from "../src/app/agent/still-open.js";
 
 /** The first message after the agent's own compaction, with nothing open: recall's list of the turns named (the owner's of 11-08). */
@@ -61,6 +61,50 @@ describe("what the agent is told, and the words for it", () => {
     assert.deepEqual(agentHeld({ ...o, compactions: [own] }), { held: 18_000, window: 200_000, estimated: false, endedAt: 3000 });
     assert.deepEqual(agentHeld({ ...o, compactions: [{ ...own, detail: { before: 180_000 } }] }), { held: 0, window: 200_000, estimated: false, endedAt: 3000, unsaid: true }, "an after it did not say: unsaid, nothing counted until its next turn");
     assert.equal(agentHeld({ ...o, compactions: [own, { created_at: 3500, method: "summary" }] }), null);
+  });
+
+  // (fails before: yes — the owner's of 12-03: nothing told a session that can go on no further from one that goes on)
+  test("a session that can go on no further: its own compaction left it past the line, or a try of it failed with its context full", () => {
+    const turn = { n: 1, startedAt: 1000, endedAt: 2000, meta: { facts: { upstream: "ag", context: { held: 180_000, window: 200_000, source: "agent" } } } };
+    const o = { turns: [turn], upstream: "ag", window: null, compaction: { thresholdPercent: 85 } };
+    const own = { created_at: 3000, method: "own", detail: { before: 180_000, after: 175_000 } };
+    assert.deepEqual(agentSpent({ ...o, compactions: [own] }), { why: "own", held: 175_000, usable: 170_000, tried: false });
+    assert.equal(agentSpent({ ...o, compactions: [{ ...own, detail: { before: 180_000, after: 18_000 } }] }), null, "room made");
+    assert.equal(agentSpent({ ...o, compactions: [{ ...own, detail: { before: 180_000 } }] }), null, "an after it did not say");
+    assert.equal(agentSpent({ ...o, compactions: [] }), null, "past the line, its own compaction still to come");
+    const full = { n: 2, startedAt: 2500, meta: { failed: { at: 2600 }, facts: { upstream: "ag", full: true, context: { held: 199_000, window: 200_000, source: "agent" } } } };
+    assert.deepEqual(agentSpent({ ...o, turns: [turn, full], compactions: [] }), { why: "full", turn: 2, tried: false });
+    assert.equal(agentSpent({ ...o, turns: [turn, full], compactions: [{ created_at: 3000, method: "summary" }] }), null, "Filament compacted since: its next turn starts fresh from that");
+    assert.equal(agentSpent({ ...o, turns: [turn, full], compactions: [{ ...own, detail: { before: 199_000, after: 18_000 } }] }), null, "the agent made room since");
+    assert.equal(agentSpent({ ...o, turns: [turn, full], upstream: "other", compactions: [] }), null, "another agent's turn");
+    // (fails before: yes — the review of the first round: a try that did no work is no turn the model reads, so a prompt
+    // refused at once for its size went unseen, and one that switched away and back went on in the spent session)
+    const refused = { n: 2, startedAt: 2500, meta: { failed: { at: 2510 }, facts: { upstream: "ag", full: true } } };
+    assert.deepEqual(agentSpent({ ...o, tried: [turn, refused], compactions: [] }), { why: "full", turn: 2, tried: false }, "refused at once, before any work");
+    const retry = { n: 3, startedAt: 4000, meta: { failed: { at: 4010 }, facts: { upstream: "ag", error: "transport" } } };
+    assert.deepEqual(agentSpent({ ...o, tried: [turn, refused, retry], compactions: [] }), { why: "full", turn: 2, tried: true }, "a try since let it go, and counted nothing");
+    assert.deepEqual(agentSpent({ ...o, compactions: [own], tried: [turn, retry] }), { why: "own", held: 175_000, usable: 170_000, tried: true });
+    const counted = { n: 3, startedAt: 4000, endedAt: 4500, meta: { facts: { upstream: "ag", context: { held: 20_000, window: 200_000, source: "agent" } } } };
+    assert.equal(agentSpent({ ...o, turns: [turn, full, counted], compactions: [] }), null, "a turn of a fresh session counted since");
+    const other = { n: 3, startedAt: 4000, endedAt: 4500, meta: { facts: { upstream: "m" } } };
+    assert.deepEqual(agentSpent({ ...o, turns: [turn, other], compactions: [own] }), { why: "own", held: 175_000, usable: 170_000, tried: false }, "the chat moved to another model since");
+    assert.deepEqual(agentSpent({ ...o, turns: [turn, full, other], compactions: [] }), { why: "full", turn: 2, tried: false });
+    assert.equal(agentSpent({ ...o, turns: [turn, other], compactions: [{ ...own, created_at: 5000 }] }), null, "a compaction made after the chat moved is none of this session's");
+    const reported = { n: 3, startedAt: 2800, endedAt: 2900, meta: { own: true, facts: { upstream: "cx" } } };
+    assert.deepEqual(agentSpent({ ...o, turns: [turn, reported], compactions: [own] }), { why: "own", held: 175_000, usable: 170_000, tried: false }, "another agent's own turn reporting back moves nothing");
+    // (fails before: yes — the review of the second round: a try on another engine that failed at once cut the session's
+    // compactions short, so its own compaction was missed where `agentHeld` read it, and the card came back)
+    const elsewhere = { n: 2, startedAt: 2000, meta: { failed: { at: 2010 }, facts: { upstream: "m", error: "not signed in" } } };
+    assert.deepEqual(agentSpent({ ...o, tried: [turn, elsewhere], compactions: [own] }), { why: "own", held: 175_000, usable: 170_000, tried: false });
+    assert.equal(agentHeld({ ...o, compactions: [own] })?.held, 175_000, "what the gate's line reads too");
+    // (fails before: yes — a Retry goes on in its row, which keeps its first start: what was made between the tries read
+    // as made since, and the fresh session the Retry ran in was let go again)
+    const retried = { ...turn, endedAt: 5000, meta: { lastStart: 4000, facts: { upstream: "ag", context: { held: 30_000, window: 200_000, source: "agent" } } } };
+    assert.equal(agentSpent({ ...o, turns: [retried], compactions: [own] }), null, "compacted before the Retry began");
+    assert.equal(agentHeld({ ...o, turns: [retried], compactions: [own] })?.held, 30_000);
+    // (fails before: yes — the agent's own turn, which no send began, read as a try that let the spent session go)
+    const woke = { n: 3, startedAt: 4000, meta: { own: { by: "ag" }, failed: { at: 4010 }, facts: { upstream: "ag" } } };
+    assert.deepEqual(agentSpent({ ...o, tried: [turn, refused, woke], compactions: [] }), { why: "full", turn: 2, tried: false });
   });
 
   test("the page's: the boundary, its figures, and a message waiting for it", () => {
@@ -447,13 +491,15 @@ describe("through the app", () => {
         cfg.upstreams = [
           agent("own"),
           agent("ownfails", { FAKE_ACP_OWN_COMPACT: "fail" }),
+          agent("ownkeeps", { FAKE_ACP_OWN_COMPACT: "keeps" }),
+          agent("ownbare", { FAKE_ACP_OWN_COMPACT: "keeps", FAKE_ACP_COMPACT_FORM: "tool" }),
           agent("owngate", { FAKE_ACP_OWN_COMPACT_GATE: gate }),
           agent("plain", { FAKE_ACP_CLAUDE: "", FAKE_ACP_OWN_COMPACT: "" }),
           { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [CODEX], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
         cfg.routes = [
-          ...["own", "ownfails", "owngate", "plain", "cx"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
+          ...["own", "ownfails", "ownkeeps", "ownbare", "owngate", "plain", "cx"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
           { match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
@@ -704,6 +750,162 @@ describe("through the app", () => {
     assert.deepEqual([named.status, (await named.json()).error], [502, "the agent's own compaction failed: Not enough messages to compact"], "a way named for this once: no other");
     const chosen = await (await compact(id, {})).json();
     assert.match(chosen.note, /^compaction: turns 1–4 summarized on request by m-1.* — the agent's own compaction failed: Not enough messages to compact, so Filament made room on its copy instead$/, chosen.note);
+  });
+
+  // (fails before: yes — the owner's of 12-03: Claude Code's own compaction kept its context past the line, which Filament
+  // took for what the session holds, so every message asked to make room again, and the agent's own way was refused as
+  // made already: the card came back at every send)
+  test("an own compaction that leaves the session past the line: the next message lets that session go and starts a fresh one from Filament's copy, asking nothing", async () => {
+    const id = await open("ownkeeps/fake-a", { mode: "ask" });
+    const known = new Set(calls("ownkeeps").map((c) => c.sessionId));
+    await say(id, "one ~holds 1000");
+    await say(id, "two ~holds 180000");
+    const asks = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "three", stream: false } });
+    assert.deepEqual([asks.status, (await asks.json()).needsCompaction], [409, true], "past the line, the card asks");
+    const done = await (await compact(id, { way: "own" })).json();
+    assert.deepEqual([done.compaction.detail?.before, done.compaction.detail?.after], [180_000, 175_000], JSON.stringify(done).slice(0, 300));
+    // The page's: what the agent holds is weighed no more, its next turn starting afresh from Filament's copy.
+    const preview = await json(`${at(id)}/compose?dry=1&compaction=1`);
+    assert.deepEqual([preview.current.compactedSince, preview.current.agentHeld, preview.compaction.agent.weighed, preview.compaction.agent.over], [true, null, false, false]);
+    const again = await compact(id, { way: "own" });
+    assert.deepEqual([again.status, (await again.json()).error], [409, "nothing to compact: the agent compacted its own context after turn 2, and no turn has finished since; it still holds 175,000 tokens, past the 170,000-token compaction line, so your next message starts a fresh agent session from Filament's copy"]);
+    const [spent] = calls("ownkeeps").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId);
+    const fork = calls("ownkeeps").find((c) => c.method === "session/fork" && !known.has(c.sessionId))?.sessionId;
+    const { rec } = await say(id, "three");
+    const fresh = calls("ownkeeps").filter((c) => c.method === "session/new" && !known.has(c.sessionId) && c.sessionId !== spent).map((c) => c.sessionId);
+    assert.equal(fresh.length, 1, "one fresh session");
+    assert.equal(prompts("ownkeeps").at(-1)?.sessionId, fresh[0]);
+    // Filament's copy, which starts from the summary the agent handed over.
+    const seed = String(prompts("ownkeeps").at(-1)?.text);
+    assert.ok(seed.startsWith(`${COMPACTED_WORDS}:\n\n### User\n[ownkeeps compacted its own context: its summary below stands for turns 1–2.`) && seed.includes("\nKept: "), seed.slice(0, 400));
+    assert.ok(seed.endsWith("\n---\nLatest user message:\n\nthree"), seed.slice(-200));
+    assert.deepEqual(composed(rec), ["compose: agent: ownkeeps compacted its own context and still holds 175,000 tokens, past the 170,000-token compaction line, so this turn starts a fresh agent session from Filament's copy of the chat, earlier turns carried as Words (context.carry)"], (rec.changes || []).join("\n"));
+    await until(() => calls("ownkeeps").some((c) => c.method === "session/close" && c.sessionId === spent), "the spent session let go");
+    await until(() => calls("ownkeeps").some((c) => c.method === "session/delete" && c.sessionId === fork), "and the fork kept from before its compaction");
+    // The fresh session is the chat's from then: what it holds is weighed again.
+    const next = await json(`${at(id)}/compose?dry=1&compaction=1`);
+    assert.deepEqual([next.current.compactedSince, next.compaction.agent.weighed], [false, true]);
+  });
+
+  // (fails before: yes — the turn went on in the session its own compaction had left past the line)
+  test("at the line, an own compaction that leaves the session past it: the turn lets that session go and starts a fresh one from Filament's copy", async () => {
+    const id = await open("ownkeeps/fake-a", { agent: "own" });
+    const known = new Set(calls("ownkeeps").map((c) => c.sessionId));
+    await say(id, "one ~holds 1000");
+    await say(id, "two ~holds 180000");
+    const { rec } = await say(id, "three");
+    assert.deepEqual(composed(rec), [
+      "compose: compaction: turns 1–2 compacted at the compaction line by the agent itself (ownkeeps/fake-a), in its own session — 180,000 → 175,000 tokens; Filament's copy of the chat starts from its summary",
+      "compose: agent: the agent's context holds 180,000 of its 200,000-token window, past the 170,000-token compaction line — the agent's own compaction (context.compaction.agent: own); its own compaction left it holding 175,000 tokens, past the line still, so that session is let go and this turn starts a fresh agent session from Filament's copy",
+    ], (rec.changes || []).join("\n"));
+    const made = calls("ownkeeps").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId);
+    assert.equal(made.length, 2, "the session it compacted, then a fresh one");
+    assert.equal(prompts("ownkeeps").at(-1)?.sessionId, made[1]);
+    assert.ok(String(prompts("ownkeeps").at(-1)?.text).includes("Kept: "), "its summary is where the copy starts");
+    await until(() => calls("ownkeeps").some((c) => c.method === "session/close" && c.sessionId === made[0]), "the compacted session let go");
+  });
+
+  // (fails before: yes — the review of the first round: the copy a fresh session started from was never weighed, so one
+  // that kept every turn, the agent having handed no summary over, went out past the line)
+  test("at the line, an own compaction that leaves the session past it and hands no summary over: Filament makes room on its copy, and the fresh session starts from that", async () => {
+    // Filament's copy kept in step after each turn (`follow`) would summarize it in the background meanwhile: off, the
+    // turn's own weighing of it is all that makes room.
+    const id = await open("ownbare/fake-a", { agent: "own", thresholdPercent: 20, follow: false });
+    const known = new Set(calls("ownbare").map((c) => c.sessionId));
+    const long = Array.from({ length: 30_000 }, (_, i) => `word${i}`).join(" ");
+    await say(id, `one ~holds 1000 ${long}`);
+    await say(id, "two ~holds 180000");
+    const { rec } = await say(id, "three");
+    const said = composed(rec);
+    assert.equal(said.length, 3, said.join("\n"));
+    assert.match(said[0], /^compose: compaction: turns 1–2 compacted at the compaction line by the agent itself \(ownbare\/fake-a\), in its own session — 180,000 → 175,000 tokens; it handed no summary over/, said[0]);
+    assert.match(said[1], /^compose: compaction: .* by m-1/, said[1]);
+    assert.equal(said[2], "compose: agent: the agent's context holds 180,000 of its 200,000-token window, past the 40,000-token compaction line — the agent's own compaction (context.compaction.agent: own); its own compaction left it holding 175,000 tokens, past the line still, so that session is let go and this turn starts a fresh agent session from Filament's copy, which was past the line too, so Filament made room on it first");
+    assert.deepEqual(rows(id).map((/** @type {any} */ c) => c.method), ["own", "summary"]);
+    const made = calls("ownbare").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId);
+    assert.equal(made.length, 2, "the session it compacted, then a fresh one");
+    const seed = String(prompts("ownbare").at(-1)?.text);
+    assert.equal(prompts("ownbare").at(-1)?.sessionId, made[1]);
+    assert.ok(seed.includes(SUMMARY) && !seed.includes("word29999"), seed.slice(0, 400));
+    await until(() => calls("ownbare").some((c) => c.method === "session/close" && c.sessionId === made[0]), "the compacted session let go");
+  });
+
+  // (fails before: yes — the session a turn filled was weighed by the count it failed at, so the next message asked to
+  // make room, and the agent's own way would compact a session that takes no prompt more)
+  test("a turn that fails with the agent's context full: the next message lets that session go and starts a fresh one from Filament's copy, asking nothing", async () => {
+    const id = await open("own/fake-a", { mode: "ask" });
+    await say(id, "one");
+    const failed = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "two ~fullonce fills", stream: false } });
+    assert.notEqual(failed.status, 200, await failed.text());
+    const tr = await json(`${at(id)}/transcript`);
+    assert.deepEqual([tr.turns.at(-1)?.n, tr.turns.at(-1)?.facts?.full, tr.turns.at(-1)?.facts?.needsRoom], [2, true, true], JSON.stringify(tr.turns.at(-1)?.facts));
+    assert.deepEqual((await json(`${at(id)}/compose?dry=1`)).current.freshStart, { why: "full" }, "the meter weighs Filament's copy");
+    const known = new Set(calls("own").map((c) => c.sessionId));
+    const full = prompts("own").findLast((p) => /~fullonce fills/.test(String(p.text)))?.sessionId;
+    assert.ok(full, "the session the turn filled");
+    const { rec } = await say(id, "three");
+    const fresh = calls("own").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId);
+    assert.equal(fresh.length, 1, "one fresh session");
+    assert.equal(prompts("own").at(-1)?.sessionId, fresh[0]);
+    assert.match(String(prompts("own").at(-1)?.text), /two ~fullonce fills[\s\S]*half read[\s\S]*\n---\nLatest user message:\n\nthree$/, "the failed turn, with its work, is in the copy it starts from");
+    assert.deepEqual(composed(rec), ["compose: agent: own's context filled up in turn 2, so this turn starts a fresh agent session from Filament's copy of the chat, earlier turns carried as Words (context.carry)"], (rec.changes || []).join("\n"));
+    await until(() => calls("own").some((c) => c.method === "session/close" && c.sessionId === full), "the full session let go");
+  });
+
+  // (fails before: yes — the review of the first round: a prompt refused at once for its size did no work, so no turn
+  // the model reads said the session was full, and the next message went into it again)
+  test("a prompt refused at once for its size: the next message starts a fresh session all the same", async () => {
+    const id = await open("own/fake-a", { mode: "ask" });
+    await say(id, "one");
+    const full = prompts("own").at(-1)?.sessionId;
+    const failed = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "two ~fullnow atonce", stream: false } });
+    assert.notEqual(failed.status, 200, await failed.text());
+    assert.equal((await json(`${at(id)}/transcript`)).turns.at(-1)?.facts?.full, true);
+    const known = new Set(calls("own").map((c) => c.sessionId));
+    const { rec } = await say(id, "three");
+    const fresh = calls("own").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId);
+    assert.deepEqual([fresh.length, prompts("own").at(-1)?.sessionId], [1, fresh[0]], "one fresh session, which took the message");
+    assert.deepEqual(composed(rec), ["compose: agent: own's context filled up in turn 2, so this turn starts a fresh agent session from Filament's copy of the chat, earlier turns carried as Words (context.carry)"], (rec.changes || []).join("\n"));
+    await until(() => calls("own").some((c) => c.method === "session/close" && c.sessionId === full), "the full session let go");
+  });
+
+  // (fails before: yes — the review of the first round: the fresh session a try opened, which failed before any work,
+  // was let go again at the next message, the full turn still the newest the model reads)
+  test("after a full turn, a fresh try that fails before any work: the next message goes on in the session that try opened", async () => {
+    const id = await open("own/fake-a", { mode: "ask" });
+    await say(id, "one");
+    const failed = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "two ~fullonce retry", stream: false } });
+    assert.notEqual(failed.status, 200, await failed.text());
+    const known = new Set(calls("own").map((c) => c.sessionId));
+    const refused = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "three ~rpcrefuse", stream: false } });
+    assert.notEqual(refused.status, 200, await refused.text());
+    const [opened] = calls("own").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId);
+    assert.ok(opened, "the try opened a fresh session");
+    const { rec } = await say(id, "four");
+    assert.deepEqual(calls("own").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId), [opened], "no other");
+    assert.equal(prompts("own").at(-1)?.sessionId, opened);
+    assert.ok(!calls("own").some((c) => c.method === "session/close" && c.sessionId === opened), "never let go");
+    assert.deepEqual(composed(rec), [], "the try that let the full session go said so");
+  });
+
+  // (fails before: yes — the review of the first round: back on the agent after another model, the bridge's session was
+  // still up, so the chat went on in the one the agent had filled)
+  test("a full session, the chat moved to another model and back: the agent starts a fresh session, never the full one", async () => {
+    const id = await open("own/fake-a", { mode: "ask" });
+    await say(id, "one");
+    const failed = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "two ~fullonce away", stream: false } });
+    assert.notEqual(failed.status, 200, await failed.text());
+    const full = prompts("own").findLast((p) => /~fullonce away/.test(String(p.text)))?.sessionId;
+    const away = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "three", stream: false, settingsPatch: { model: { name: "m-1" } }, sendAsIs: true } });
+    assert.equal(away.status, 200, await away.clone().text());
+    const known = new Set(calls("own").map((c) => c.sessionId));
+    const back = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "four", stream: false, settingsPatch: { model: { name: "own/fake-a" } }, sendAsIs: true } });
+    assert.equal(back.status, 200, await back.clone().text());
+    const fresh = calls("own").filter((c) => c.method === "session/new" && !known.has(c.sessionId)).map((c) => c.sessionId);
+    assert.deepEqual([fresh.length, prompts("own").at(-1)?.sessionId], [1, fresh[0]], "one fresh session, which took the message");
+    assert.ok(String(prompts("own").at(-1)?.text).endsWith("four"), String(prompts("own").at(-1)?.text).slice(-200));
+    assert.deepEqual(composed(await shim.record(String(back.headers.get("x-filament-request-id")))).slice(0, 1), ["compose: agent: another model answered last, so this turn starts a fresh agent session from Filament's copy of the chat, earlier turns carried as Words (context.carry)"]);
+    await until(() => calls("own").some((c) => c.method === "session/close" && c.sessionId === full), "the full session let go");
   });
 
   test("a way the session cannot take now is refused, saying why", async () => {

@@ -294,10 +294,11 @@ export function factsAfterCompaction(current) {
 }
 
 /**
- * What the meter reads after a switch into a coding agent that holds none of the chat (HarnessV4_Tasks U3-10): the
- * composition its next turn starts a fresh agent session from — the compose preview's `current`, marked `freshStart`
- * by the server — an estimate, in the window of the model in force. The newest turn's count is what the engine that
- * answered last held, in its own window, and says nothing of this agent. Null where nothing was switched.
+ * What the meter reads after a switch into a coding agent that holds none of the chat (HarnessV4_Tasks U3-10), or after
+ * a turn that filled the agent's context (`full`, the owner's of 12-03): the composition its next turn starts a fresh
+ * agent session from — the compose preview's `current`, marked `freshStart` by the server — an estimate, in the window
+ * of the model in force. The newest turn's count is what the engine that answered last held, in its own window, or what
+ * the session the chat lets go held, and says nothing of the next. Null where neither happened.
  * @param {any} current  the compose preview's `current`
  */
 export function factsOfFreshStart(current) {
@@ -554,11 +555,13 @@ export function contextWidget(ctx, io = {}) {
   const agentNote = (l, f) => {
     if (!l.rec && l.facts?.unsaid) return { note: "The agent compacted its context and didn't say what it holds now — it counts again at its next turn.", how: "" };
     if (!f.known) return { note: "The agent counts its context after its first model call.", how: "" };
-    // After a switch (U3-10): the figure is Filament's copy, which the agent's fresh session starts from.
+    // After a switch (U3-10), or a turn that filled the agent's context (the owner's of 12-03): the figure is Filament's
+    // copy, which the agent's fresh session starts from.
     if (!l.rec && l.facts?.freshStart) {
       const who = String(ctx.accounts?.session?.()?.agentName || "the agent");
       const carry = nameIn(CARRY_WORDS, String(ctx.view()?.settings?.effective?.context?.carry || "plain"));
-      return { note: `An estimate: another model answered last, so ${who} holds none of this chat yet. Its next turn starts a fresh session from Filament's copy, earlier turns carried as ${carry}; it adds its own prompt and tools.`, how: "" };
+      const why = l.facts.freshStart === "full" ? `${who}'s context filled up, so that session can go on no further` : `another model answered last, so ${who} holds none of this chat yet`;
+      return { note: `An estimate: ${why}. Its next turn starts a fresh session from Filament's copy, earlier turns carried as ${carry}; it adds its own prompt and tools.`, how: "" };
     }
     if (!l.rec && l.facts?.afterCompaction)
       return {

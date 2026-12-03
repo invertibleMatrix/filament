@@ -356,6 +356,16 @@ test("after a switch into an agent (U3-10): the note says whose figure it is —
   assert.ok(textOf(q.draw()).includes("so the agent holds none of this chat yet. Its next turn starts a fresh session from Filament's copy, earlier turns carried as Whole;"), textOf(q.draw()));
 });
 
+// (fails before: yes — the owner's of 12-03: every fresh start said another model had answered last)
+test("after a turn that filled the agent's context: the note says so, and that its next turn starts afresh from Filament's copy", () => {
+  const facts = { held: 42_000, context: { window: 400_000, usable: 340_000, verdict: null, source: null, estimated: true }, freshStart: "full" };
+  const p = popover({ agent: true, name: "Codex", window: 400_000, live: { facts } });
+  /** @type {any} */ (p.view.settings).effective = { context: { carry: "fold" } };
+  const text = textOf(p.draw());
+  assert.ok(text.includes("An estimate: Codex's context filled up, so that session can go on no further. Its next turn starts a fresh session from Filament's copy, earlier turns carried as Folded; it adds its own prompt and tools."), text);
+  assert.ok(!text.includes("another model answered last"), text);
+});
+
 // (fails before: yes — the popover seen in a browser on 10-11, HarnessV4_Tasks U3 (V4-D211 to V4-D214): the band the
 // line may take was hatched at rest and read as data; the line's figure sat at the bar's left end, far from its thumb,
 // and the window was said a third time at its right; "≈" stood twice; an agent with nothing counted showed a dash; how

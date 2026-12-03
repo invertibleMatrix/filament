@@ -240,7 +240,8 @@ describe("agents at work: the profile kept, failures by kind, sessions let go of
       const h = await health("ground");
       assert.deepEqual([h.coolingDown, h.cooldownLeftMs], [false, 0], `${kind}: no cooldown`);
       const rec = app.usage.list(1)[0];
-      assert.deepEqual(rec.failure, { kind, retryable: false }, kind);
+      // A prompt too long says the agent's context is full: the chat's next turn lets that session go (agentSpent).
+      assert.deepEqual(rec.failure, { kind, retryable: false, ...(kind === "overflow" ? { full: true } : {}) }, kind);
       assert.ok((rec.changes || []).includes(`acp: ground failed (${kind}: not retryable as sent; no cooldown)`), JSON.stringify(rec.changes));
     }
   });

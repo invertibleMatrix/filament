@@ -50,20 +50,95 @@ function saidBy(t) {
  * @returns {AgentHeld | null}
  */
 export function agentHeld({ turns, compactions, upstream, window }) {
-  const last = turns.findLast((t) => (!t.meta?.cutOff && !t.meta?.failed) || saidBy(t).held > 0);
+  return heldOf({ turns, compactions, upstream, window })?.at ?? null;
+}
+
+/**
+ * What the agent's context holds as a turn starts (`agentHeld`), with the agent's own compaction it reads that from,
+ * where it does (`own`).
+ * @param {{ turns: readonly any[], compactions: readonly any[], upstream: string, window: number | null }} o
+ * @returns {{ at: AgentHeld, own: any } | null}
+ */
+function heldOf({ turns, compactions, upstream, window }) {
+  const last = turns.findLast(counts);
   const said = last ? saidBy(last) : null;
   if (!last || !said || said.upstream !== upstream || said.held <= 0) return null;
   const since = sessionsSince(last, compactions);
   if (since.some((c) => c.method !== "own")) return null;
   const at = { held: said.held, window: said.named || window || said.carried || null, estimated: said.estimated, endedAt: said.endedAt };
   const own = since.at(-1);
-  if (!own) return at;
+  if (!own) return { at, own: null };
   const after = Number(own.detail?.after) || 0;
-  return { ...at, held: after, estimated: false, endedAt: Number(own.created_at) || 0, ...(after ? {} : { unsaid: true }) };
+  return { at: { ...at, held: after, estimated: false, endedAt: Number(own.created_at) || 0, ...(after ? {} : { unsaid: true }) }, own };
 }
 
-/** The compactions since a turn started that an agent's session answers to: not one written for Filament's copy alone. @param {any} t @param {readonly any[]} compactions */
-const sessionsSince = (t, compactions) => compactions.filter((c) => Number(c.created_at) > (Number(t.startedAt) || 0) && !ofCopyAlone(c));
+/**
+ * Why the agent's session of the chat can go on no further, where it cannot (the owner's of 12-03: the card that asks
+ * to make room came back at every message, its Compact and send refused as done already): the agent compacted its own
+ * context since its newest turn and says it still holds the session's line or more (`own`), so a message sent into it
+ * is past the line again and its own compaction has nothing new to compact until a turn finishes; or a try of it since
+ * its newest turn the model reads failed with its context full (`full`: the agent refused a prompt for its size,
+ * `facts.full` — a try that did no work too, which the turns the model reads leave out), and nothing compacted it since.
+ * Either way the chat's next turn on the agent starts a fresh session from Filament's copy, which starts from the
+ * agent's own summary where it handed one over, and is weighed at the composition's line as any fresh start is.
+ *
+ * Judged of the session as the chat left it — from its newest turn that counted (`counts`), with what was compacted
+ * before another engine's turn that counted began after that — so a chat that moved to another model and back finds it
+ * spent still, and a try that failed counting nothing, with work or without, leaves what the spent session was said to
+ * hold the newest word on it. Any try that failed full spends it: one prompt too long for a session with room may stay
+ * in the agent's own history, and a session kept would refuse every message after it. `tried`: a try of the agent's
+ * began after what spent it (`startOf`), and so let that session go as it started (service.js), so the session its
+ * bridge may hold now is that try's fresh one, to go on in. Null where the session goes on, or where nothing of this
+ * agent's is there to judge.
+ * @param {{ turns: readonly any[], tried?: readonly any[], compactions: readonly any[], upstream: string, window: number | null, compaction: any }} o
+ *   `turns`: those the model reads (`modelTurnsOf`); `tried`: the chat's every turn, as the archive keeps them;
+ *   `compaction`: the document's `context.compaction` section
+ * @returns {{ why: "own", held: number, usable: number, tried: boolean } | { why: "full", turn: number, tried: boolean } | null}
+ */
+export function agentSpent({ turns, tried = turns, compactions, upstream, window, compaction }) {
+  // Never another agent's own turn reporting back (AC3-9), a command Filament answered, or a rewound turn.
+  const apart = (/** @type {any} */ t) => !!t.meta?.command || !!t.meta?.rewound || (!!t.meta?.own && upstreamOf(t) !== upstream);
+  const mine = (/** @type {any} */ t) => upstreamOf(t) === upstream;
+  const read = turns.filter((t) => !apart(t));
+  const tries = tried.filter((t) => !apart(t));
+  /**
+   * What compacted its session after a turn of it: what was made before another engine's turn that counted began after
+   * that one — where `agentHeld` stops reading this agent, so the two never disagree. @param {any} t
+   */
+  const rowsAfter = (t) => {
+    const away = read.find((x) => x.n > t.n && counts(x) && upstreamOf(x) != null && !mine(x));
+    return away ? compactions.filter((c) => Number(c.created_at) < startOf(away)) : compactions;
+  };
+  /** Whether a try of the person's or Filament's began after `at`: never the agent's own turn, which no send began. @param {number} at */
+  const triedSince = (at) => tries.some((t) => mine(t) && !t.meta?.own && startOf(t) > at);
+  const last = read.findLastIndex((t) => mine(t) && counts(t));
+  const full = tries.findLast((t) => mine(t) && t.meta?.facts?.full === true && (last < 0 || t.n >= read[last].n));
+  if (full && !sessionsSince(full, rowsAfter(full)).length) return { why: "full", turn: Number(full.n), tried: triedSince(startOf(full)) };
+  if (last < 0) return null;
+  const held = heldOf({ turns: read.slice(0, last + 1), compactions: rowsAfter(read[last]), upstream, window });
+  const line = held?.own && !held.at.unsaid ? agentLine(held.at, compaction) : null;
+  return held && line?.over ? { why: "own", held: held.at.held, usable: line.usable, tried: triedSince(Number(held.own.created_at) || 0) } : null;
+}
+
+/** The agent a turn ran on, as its record says, or its run log for one a restart cut off; null where neither does. @param {any} t */
+const upstreamOf = (t) => t.meta?.facts?.upstream ?? t.meta?.cut?.held?.upstream ?? null;
+
+/**
+ * Whether a turn is the newest word on what its agent's session holds: one that finished, or one a restart cut off or
+ * that failed whose count was kept. One that failed with none said nothing of it, its work Filament's words alone or not.
+ * @param {any} t
+ */
+const counts = (t) => (!t.meta?.cutOff && !t.meta?.failed) || saidBy(t).held > 0;
+
+/**
+ * When a turn last started: its first start, or that of a try that went on in its row since (`meta.lastStart`: a failed
+ * try's Retry, a restart's resume), as the archive's `lastStartedAt` reads it — what was made between the tries is
+ * behind it. @param {any} t
+ */
+const startOf = (t) => Math.max(Number(t.startedAt) || 0, Number(t.meta?.lastStart) || 0);
+
+/** The compactions since a turn last started that an agent's session answers to: not one written for Filament's copy alone. @param {any} t @param {readonly any[]} compactions */
+const sessionsSince = (t, compactions) => compactions.filter((c) => Number(c.created_at) > startOf(t) && !ofCopyAlone(c));
 
 /**
  * Whether the agent's next session starts from a compaction of Filament's: the chat's newest turn ran on this agent,

@@ -126,12 +126,16 @@ Its request's pill in the console's Traffic names the kind:
 | `auth` | Not signed in, or the account cannot be used now | `filament agents sign-in <id>`, or another account |
 | `limit` | A rate limit, an overloaded provider, a plan's window spent | Wait, **Use a reset credit**, or another account or model |
 | `refusal` | The request as sent was refused (a model it does not have) | Another model; read its words |
-| `overflow` | The chat no longer fits its context, or the answer ran past its output limit | Compact (`/compact`) |
+| `overflow` | The chat no longer fits its context, or the answer ran past its output limit | Send again (below), or Compact (`/compact`) |
 | `timeout` | Its provider did not answer it in time | Send again |
 | `transport` | Its process died, its pipe broke, or its provider failed | Send again; `filament doctor --agent <id>` |
 
 - **Not signed in**: `filament agents sign-in <id>`; `filament agents check <id>` reads it again after a sign-in in
   another terminal. Codex "not logged in": `codex login`, or the sign-in above.
+- **Its context filled up** ("Prompt is too long", Codex's context window exceeded), or its own compaction left it past
+  the chat's line: that session can go on no further, so the agent's next turn lets it go and starts a fresh one from
+  Filament's copy (which starts from the agent's summary), asking nothing, after a switch away and back too; where the
+  copy is past the line, Filament makes room on it first. The turn's record says why. `/new` lets a session go by hand.
 - **It works in the home folder**: no project folder reached it; start the chat in a folder.
 - **A new model is missing**: **Refresh** on its card; for Antigravity **Update** first.
 

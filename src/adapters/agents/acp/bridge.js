@@ -963,12 +963,24 @@ export class AcpBridge extends TurnBridge {
     const c = this.convs.get(key);
     return c ? c.raw || [] : null;
   }
+  /**
+   * A conversation let go of: its session closed where its agent closes one, what it held between turns with it, and the
+   * sessions it kept from before its compactions (`before`, AC5-1), as a refused one's go — an undo has nothing to go
+   * back to once the chat lets its session go. A fork its own compaction kept for Undo (`made`) is deleted through the
+   * process that holds the conversation, while one does; else only what it held between turns goes.
+   * @param {string} key
+   */
   forgetConversation(key) {
     const c = this.convs.get(key);
     if (!this.convs.delete(key)) return false;
     this.convs.save();
     this.#closeSession(c.procKey, c.sessionId);
-    if (!this.#sessionKept(c.sessionId)) this.#forgetBetween(c.sessionId, { proc: c.procKey ? this.procs.get(c.procKey) : null, chat: c });
+    const proc = c.procKey ? this.procs.get(c.procKey) : null;
+    if (!this.#sessionKept(c.sessionId)) this.#forgetBetween(c.sessionId, { proc, chat: c });
+    for (let b = c.before; b; b = b.before) {
+      if (!b.made || (proc && !proc.exited)) void this.#leave(b, proc);
+      else this.#forgetBetween(b.sessionId);
+    }
     return true;
   }
   // The handshake, and what the agent declared in it kept as its profile (HarnessV3-ACP AC0-1), with what drives saw:

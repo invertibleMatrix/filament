@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { ProfileStore, authenticateMethod, readProfile, takesHttpMcp } from "../src/adapters/agents/acp/profile.js";
 import { ACP_SCHEMA } from "../src/adapters/agents/acp/schema-pin.js";
 import { missingFields, missingNote } from "../src/adapters/agents/acp/schema.js";
-import { classifyFailure, overflowSaid } from "../src/adapters/agents/acp/failures.js";
+import { classifyFailure, contextFull, overflowSaid } from "../src/adapters/agents/acp/failures.js";
 import { supportsRows } from "../src/ui/lib/agent-profile.js";
 import { confirmedOf } from "../src/core/catalogues.js";
 import { versionFrom } from "../src/core/util.js";
@@ -423,6 +423,22 @@ describe("a failure's kind (AC0-3)", () => {
     assert.deepEqual(overflowSaid(new Error("the context window is 1_000_000 tokens")), { max: 1000000, counted: null });
     assert.deepEqual(overflowSaid(rpc("Prompt is too long")), { max: null, counted: null });
     assert.deepEqual(overflowSaid(null), { max: null, counted: null });
+  });
+
+  // (fails before: yes — the owner's of 12-03: an overflow was one kind, a reply cut at its output's limit and a context
+  // that takes no prompt more alike)
+  test("an overflow that says the agent's context is full, apart from a reply cut at its output's limit", () => {
+    const rpc = (/** @type {any} */ data, message = "Internal error") => Object.assign(new Error(message), { code: -32603, data });
+    assert.equal(contextFull(rpc({ details: "Prompt is too long: 212000 tokens > 200000 maximum" })), true);
+    assert.equal(contextFull(new Error("Internal error: Prompt is too long")), true);
+    assert.equal(contextFull(rpc({ errorKind: "invalid_request", details: "The input token count (1048580) exceeds the maximum number of tokens allowed (1048576)" })), true);
+    assert.equal(contextFull(rpc({ errorKind: "contextWindowExceeded" })), true, "Codex's");
+    assert.equal(contextFull(rpc({ errorKind: "max_output_tokens" })), false, "the reply's limit: the session has room to go on");
+    assert.equal(contextFull(rpc({ errorKind: "rate_limit" })), false);
+    assert.equal(contextFull(null), false);
+    // Claude Code's own compaction refilling the context names the window too: it compacted, and takes a prompt still.
+    const thrash = "Autocompact is thrashing: the context refilled to the limit within 3 turns of the previous compact, 3 times in a row. A file being read or a tool output is likely too large for the context window.";
+    assert.deepEqual([classifyFailure(new Error(thrash)).kind, contextFull(new Error(thrash))], ["overflow", false]);
   });
 
   // (fails before: yes — every failure cooled the agent down, and none told the client what to do)

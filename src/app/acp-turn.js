@@ -27,7 +27,7 @@ import { detectHousekeeping, makeTitle, makeSummary } from "./housekeeping.js";
 import { requestWasAborted } from "../services/health.js";
 import { callWaits } from "../services/call-waits.js";
 import { agentOwn, observeAgentStart, observeCountedModel } from "../services/token-calib.js";
-import { agentCause, classifyFailure, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
+import { agentCause, classifyFailure, contextFull, saysPlanRefused, saysSignedOut, thrashWords } from "../adapters/agents/acp/failures.js";
 import { meteredWith, planStop } from "../core/agent-limits.js";
 import { isWall, saysBalanceGone, wallWords } from "../core/provider-cause.js";
 import { worded } from "../core/failure.js";
@@ -5925,7 +5925,8 @@ export function createAcpTurn(deps) {
         if (otherSaid) rec.changes.push(otherSaid);
         // One whose account is signed in but whose plan or credit refused it says so (`signedIn`): its banner keeps its
         // own words, not the sign-in's (the review of 11-19).
-        if (failure) rec.failure = { kind: failure.kind, retryable: failure.retryable, ...(failure.kind === "auth" && saysPlanRefused(e) ? { signedIn: true } : {}) };
+        // An overflow that says the agent's context is full (`full`): the chat's next turn lets that session go.
+        if (failure) rec.failure = { kind: failure.kind, retryable: failure.retryable, ...(failure.kind === "auth" && saysPlanRefused(e) ? { signedIn: true } : {}), ...(failure.kind === "overflow" && contextFull(e) ? { full: true } : {}) };
         // What the agent's context held (`heldAt`): the record says it as a finished turn's does, and the session's line
         // is read against it.
         if (Number(heldAt?.used) > 0)

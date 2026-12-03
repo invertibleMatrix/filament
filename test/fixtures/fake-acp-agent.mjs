@@ -249,7 +249,8 @@ function costSoFar(s, usd) {
 // The agent's own compaction asked for (AC5-5), under FAKE_ACP_OWN_COMPACT: each session publishes `compact` as
 // Claude's adapter does, and a prompt of `/compact [what to keep]` compacts the session as the adapter says a manual
 // one (`compacting`, below) — the session then holding a summary of what it heard (FAKE_ACP_CALLS: `own compact`, with
-// what it was told to keep). `fail`: it fails as the adapter says one ("Not enough messages to compact.").
+// what it was told to keep). `fail`: it fails as the adapter says one ("Not enough messages to compact."); `keeps`: it
+// compacts 180,000 tokens to 175,000.
 // FAKE_ACP_OWN_COMPACT_GATE: a file it waits for before it compacts, a session/cancel meanwhile ending the prompt
 // cancelled.
 // How Claude's adapter says its compaction (AC2-1, AC5-7), each of the SDK's raw messages first (the adapter forwards
@@ -1267,7 +1268,9 @@ async function handle(m) {
         own.end({ error: "Not enough messages to compact." });
         return reply({ stopReason: "end_turn" });
       }
-      own.end({ pre: 120000, post: 18000, ms: 31000, summary: `Kept: ${s.prompts.slice(0, -1).join(" | ")}${told ? ` (keeping ${told})` : ""}` });
+      // `keeps`: one that makes next to no room, as Claude Code's keeps whole what came after the person's newest message.
+      const keeps = process.env.FAKE_ACP_OWN_COMPACT === "keeps";
+      own.end({ pre: keeps ? 180000 : 120000, post: keeps ? 175000 : 18000, ms: 31000, summary: `Kept: ${s.prompts.slice(0, -1).join(" | ")}${told ? ` (keeping ${told})` : ""}` });
       s.prompts = [`[compacted${told ? ` keeping ${told}` : ""}: ${s.prompts.slice(0, -1).join(" | ")}]`];
       return reply({ stopReason: "end_turn", usage: { inputTokens: 30, outputTokens: 900, cachedReadTokens: 119000, cachedWriteTokens: 0, totalTokens: 119930 } });
     }
@@ -3272,6 +3275,24 @@ async function handle(m) {
       failedOnce.add(`lose:${lose[1]}`);
       sessions.delete(sessionId);
       return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: The Claude Agent process exited unexpectedly. Please start a new session." } });
+    }
+    // `~fullonce <word>`: the first prompt of this process with the word does a call, then its context is full (199,000
+    // of its 200,000-token window) and the prompt fails as Claude's adapter fails one its own compaction could make no
+    // room for; every later one with it (a fresh session's seed that carries that turn) is answered.
+    const fullOnce = /~fullonce (\w+)/i.exec(text);
+    if (fullOnce && !failedOnce.has(`full:${fullOnce[1]}`)) {
+      failedOnce.add(`full:${fullOnce[1]}`);
+      notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "full1", title: "Read src/app.js", kind: "read", status: "in_progress" });
+      notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: "full1", status: "completed" });
+      notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "half read" } });
+      notify(sessionId, { sessionUpdate: "usage_update", used: 199000, size: 200000 });
+      return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: Prompt is too long" } });
+    }
+    // `~fullnow <word>`: so, at once — no call, no word, no count —, as a session too full to take the prompt at all.
+    const fullNow = /~fullnow (\w+)/i.exec(text);
+    if (fullNow && !failedOnce.has(`full:${fullNow[1]}`)) {
+      failedOnce.add(`full:${fullNow[1]}`);
+      return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: Prompt is too long" } });
     }
     if (/~rpcrefuse\b/i.test(text)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "invalid_request", details: "the request was refused as sent" } } });
     if (/~overflow\b/i.test(text)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "Prompt is too long: 212000 tokens > 200000 maximum" } } });

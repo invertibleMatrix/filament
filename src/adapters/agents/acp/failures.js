@@ -113,6 +113,20 @@ export function overflowSaid(e) {
 const THRASH = /autocompact is thrashing/i;
 
 /**
+ * Whether an agent's failure says its context is full: what its session holds, with the prompt sent, is more than its
+ * window takes ("Prompt is too long", Gemini's input token count, Codex's `contextWindowExceeded`), so the session takes
+ * no prompt more (the owner's of 12-03). Not a reply cut at its output's limit (`max_output_tokens`), an overflow too,
+ * whose session has room to go on; nor Claude Code's own compaction refilling the context time after time (`THRASH`),
+ * which names the context window too: it compacted, and its session takes the next prompt.
+ * @param {any} e
+ */
+export function contextFull(e) {
+  const words = `${e?.message || ""} ${typeof e?.data?.details === "string" ? e.data.details : ""}`;
+  if (THRASH.test(words)) return false;
+  return OVERFLOW.test(words) || errorKindOf(e, (k) => k === "contextWindowExceeded") === "contextWindowExceeded";
+}
+
+/**
  * A coding agent that stopped because the context it compacted filled up again within a few turns, time after time
  * (the owner's of 11-10, Fable52: Claude Code, handed a line of 80,000 tokens, 40% of its 200K window, compacted three
  * times in three turns and failed, telling the person to /clear, which no chat of Filament's has): Filament's words,

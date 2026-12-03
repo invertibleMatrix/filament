@@ -109,6 +109,7 @@ export function turnFacts({ calls, model = null, tokens, held = null, startedAt 
     errorDetail: null,
     limit: null,
     needsRoom: null,
+    full: null,
     signIn: null,
     agentSession: null,
     changes: [],

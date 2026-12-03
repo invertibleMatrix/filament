@@ -11,7 +11,7 @@ import { isAgentUpstream } from "../../core/schema.js";
 import { nameIn, CARRY_WORDS } from "../../core/context-words.js";
 import { engineFor, engineProblemFor, codingAgentOf, agentModeOf, agentSessionOf, harnessRunsLoop, upstreamsOffProblem } from "../engine.js";
 import { COMPACTION_HEADER, EARLIER_TRY_HEADER, LINE_HEADER, SEEN_HEADER, STANDS_ON_HEADER, standsOn, standsOnHeader } from "../../adapters/agents/compactions.js";
-import { agentHeld, agentLine, agentWay, endedAtOf, hadSession, heldWords, namedWindow, ownShareOf, seedRoom, seenBy, startsFromOurs } from "./agent-line.js";
+import { agentHeld, agentLine, agentSpent, agentWay, endedAtOf, hadSession, heldWords, namedWindow, ownShareOf, seedRoom, seenBy, startsFromOurs } from "./agent-line.js";
 import { REWIND_WAYS, planFiles, putBack, putForward, rewindNote, roundsFrom } from "./rewind.js";
 import { resolveRange } from "../hunt-range.js";
 import { isRangeBlock } from "../../core/hunt-range.js";
@@ -1448,7 +1448,8 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const agentUp = agentSessionOf(cfg, inner);
       const lostTo = lostBy(chain.meta, agentUp, all, turns);
       const w = measuredCompose(chain, eff, { seed: seedOf(eff, settings, agentUp, lostTo ? lostFormOf(settings, eff) : null), newUser: { role: "user", content: [{ type: "text", text: "" }] }, model: name, calib: inner, window, fixed: await fixedOf(chain, eff) });
-      const at = agentUp && !lostTo ? agentHeld({ turns, compactions, upstream: agentUp, window }) : null;
+      const spent = agentUp ? agentSpent({ turns, tried: all, compactions, upstream: agentUp, window, compaction: eff.context?.compaction }) : null;
+      const at = agentUp && !lostTo && !spent ? agentHeld({ turns, compactions, upstream: agentUp, window }) : null;
       const p = await compactor.plan({ chain, doc: eff, turns: adaptForCompose(turns, eff, chain, compactions), compactions, sessionModel: inner, window: at?.window ?? window, measure: w.measure, root: loopRootOf(chain), ...(at ? { held: at.held } : {}) });
       // One no writer could make is not offered either — the compactor would refuse it at the press; the agent's own
       // summary needs no writer of Filament's, as compact's selfCan reads it.
@@ -3131,12 +3132,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const lastSeen = Number(seen.at(-1)?.n) || 0;
       const rewoundAway = !!ref && !typedCommand && all.some((t) => !!t.meta?.rewound && t.n > lastSeen && t.meta?.facts?.upstream === agentUp);
       if (rewoundAway && agentSelf?.holds(ref)) agentSelf.forget(ref);
+      // A session the agent can go on no further in (`agentSpent`, the owner's of 12-03): its own compaction left it past
+      // the line, or a try of it failed with its context full. This turn starts a fresh one from Filament's copy, asking
+      // nothing: what the agent holds is weighed no more, and the copy is weighed at the composition's line as any fresh
+      // start's is — a card would offer ways the session cannot take. The spent session is let go of as the turn goes
+      // out (`letsGo`, below), unless a try since let it go already: the session there now is that try's fresh one.
+      const spent = !!ref && !typedCommand ? agentSpent({ turns: seen, tried: all, compactions, upstream: String(agentUp), window, compaction: eff.context?.compaction }) : null;
+      const letsGo = !!spent && !spent.tried;
       // A switch into the agent: another engine answered last (HarnessV3-ACP AC-R1). Not where a turn of this agent's that
       // failed after doing work, or that a restart cut off, came since (`madeAlready`): that turn was the switch, and the
       // chat goes on from it. This agent's own turn since is no such turn — the chat went on elsewhere, and the session
       // it ran in missed that (the review of cb2d2d1f0: it went on with none of it handed over).
       const madeAlready = !!movedRow && seen.some((t) => t.n > movedRow.n && !t.meta?.own && !t.meta?.refused && t.meta?.facts?.upstream === agentUp);
-      const none = !!ref && !typedCommand && (rewoundAway || ((lastUp === agentUp || madeAlready) && !fromOurs && agentSelf?.holds(ref) === false));
+      const none = !!ref && !typedCommand && (rewoundAway || ((lastUp === agentUp || madeAlready) && !fromOurs && !spent && agentSelf?.holds(ref) === false));
       // The chat's last turn on this agent was refused by the model's provider: the bridge lets that session go, and this
       // turn starts a new one from the composition, which leaves the refused turn out. Nothing was lost to ask about.
       const lastTurnDone = done.at(-1);
@@ -3146,12 +3154,12 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // sessions are by folder, and the question names the move.
       const movedTo = lost ? movedSince(chain.meta, done.at(-1)?.n) : null;
       const switchedIn = !!agentUp && !typedCommand && !madeAlready && !!lastUp && lastUp !== agentUp;
-      const at = agentUp && !typedCommand && !none && !switchedIn ? agentHeld({ turns: seen, compactions, upstream: agentUp, window }) : null;
+      const at = agentUp && !typedCommand && !none && !switchedIn && !spent ? agentHeld({ turns: seen, compactions, upstream: agentUp, window }) : null;
       const agentAt = at ? agentLine(at, eff.context?.compaction) : null;
       // The turn starts a fresh agent session from this composition: a switch into the agent, a chat the agent keeps no
-      // session of, or one Filament compacted the chat under since its last turn (AC5-1). The composition is what the
-      // agent will hold, so its line is the agent's line then.
-      const seeds = switchedIn || none || (!at && fromOurs);
+      // session of, one Filament compacted the chat under since its last turn (AC5-1), or one the agent can go on no
+      // further in. The composition is what the agent will hold, so its line is the agent's line then.
+      const seeds = switchedIn || none || (!at && fromOurs) || !!spent;
       const agentName = agentUp ? agentTitle(findUpstream(cfg, agentUp) || { id: agentUp }) : "";
       // The switch (HarnessV4_Tasks A7): another login of the same agent (`agentKey`) is an account switch, where the
       // turns since the newest compaction go whole — what the session on the other account held, every call one of the
@@ -3180,8 +3188,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // first — carries the card's answer where one came, else the session's own (the review of 8bcb358fc).
       const form = switchedIn ? chosenForm || switchForm : lost || lostTo ? chosenForm || lostForm : seeds ? chosenForm : null;
       // Back on an agent whose session of the chat is still up (the bridge's, by upstream, folder and the newest
-      // compaction): it goes on in it, handed the turns it missed in that form — not a fresh one.
-      const resumes = switchedIn && !!ref && agentSelf?.holds(ref) === true;
+      // compaction): it goes on in it, handed the turns it missed in that form — not a fresh one. Not one it can go on no
+      // further in, which the turn lets go of (`letsGo`).
+      const resumes = switchedIn && !!ref && !letsGo && agentSelf?.holds(ref) === true;
       /** Why the turn starts a fresh agent session from the composition, where it does. */
       const freshWhy = accountSwitch
         ? `you switched to ${agentName} from ${agentTitle(/** @type {any} */ (fromUp))}, another account of the same agent`
@@ -3191,6 +3200,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           ? `you rewound turns ${agentName} answered`
         : refusedLast
           ? `${agentName} refused the chat's last turn`
+        : spent?.why === "own"
+          ? `${agentName} compacted its own context and still holds ${spent.held.toLocaleString()} tokens, past the ${spent.usable.toLocaleString()}-token compaction line`
+        : spent
+          ? `${agentName}'s context filled up in turn ${spent.turn}`
         : lost
           ? movedTo
             ? `the chat moved to ${movedTo}, where ${agentName} has no session of it yet`
@@ -3541,6 +3554,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       let agentFailed = null;
       /** The person let Filament's summary go (Send without it): no failure of the compaction's, their word. */
       let skipped = false;
+      /** The agent's own compaction at the line, where it left the agent's context past the line still. */
+      /** @type {Awaited<ReturnType<typeof compactor.own>> & { ok: true } | null} */
+      let leftPast = null;
       if ((agentUp ? !!agentAt?.over || (seeds && c.report.overLine) || updateFold : c.report.overLine) && !typedCommand && !asks) {
         // Said while it runs (decision 1 of the codebase pass): a summary can take minutes, and until the request is
         // sent the page has no run to draw — the holder's phase is what tells it, and any tab following the session.
@@ -3559,6 +3575,18 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             if (!compacted.ok && compacted.status !== 409 && !live.cancel.signal.aborted) {
               agentFailed = compacted.error;
               compacted = null;
+            } else if (compacted.ok && agentAt && Number(compacted.after) >= agentAt.usable) {
+              // It left the agent's context past the line still (the owner's of 12-03: Claude Code's keeps whole what came
+              // after the person's newest message): that session can go on no further (`agentSpent`). It is let go of as
+              // the turn goes out (below), and this turn starts a fresh one from Filament's copy, which starts from the
+              // summary the agent handed over — weighed at the composition's line as any fresh start is, and made room on
+              // by Filament's methods where it is past it still (an agent that handed none over leaves the turns whole).
+              leftPast = compacted;
+              compactions = compactionsOf(chain.id);
+              turnsNow = modelTurns(chain.id);
+              adapted = adaptForCompose(historyOf(turnsNow), eff, chain, compactions, { loop: !agentUp });
+              c = await composeWith.compose(adapted, compactions);
+              if (c.report.overLine) compacted = null;
             }
           }
           if (!compacted) {
@@ -3570,16 +3598,19 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
             const skip = live.skip.signal;
             saying(method, method !== "fold");
             const progress = compactionJob(chain.id, updateFold ? "resume" : "line");
+            // What the agent holds weighs the session, but where its own compaction left it past the line: the copy a
+            // fresh session starts from is what is weighed then, as for any fresh start.
+            const held = leftPast ? null : at;
             try {
               /** @type {Parameters<typeof compactor.run>[0]} */
               const ours = {
-                chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: at?.window ?? window, measure: composeWith.measure, trigger: updateFold ? "resume" : "line", signal: live.cancel.signal, root: loopRootOf(chain),
-                skip, fallback: !at, job: progress.job, onStep: progress.onStep,
-                ...(at ? { held: at.held, orFold: true } : {}),
+                chain, doc: eff, turns: adapted, compactions, sessionModel: inner, window: (leftPast ? null : at?.window) ?? window, measure: composeWith.measure, trigger: updateFold ? "resume" : "line", signal: live.cancel.signal, root: loopRootOf(chain),
+                skip, fallback: !held, job: progress.job, onStep: progress.onStep,
+                ...(held ? { held: held.held, orFold: true } : {}),
                 ...(updateFold ? { method } : {}),
               };
               const self = agentFailed ? null : agentWay?.writer || null;
-              compacted = await compactor.run({ ...ours, self, fallback: !at && !self });
+              compacted = await compactor.run({ ...ours, self, fallback: !held && !self });
               if (self && !compacted.ok && !live.cancel.signal.aborted && !skip.aborted) {
                 agentFailed = compacted.error;
                 compacted = await compactor.run(ours);
@@ -3613,28 +3644,36 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
           adapted = adaptForCompose(historyOf(turnsNow), eff, chain, compactions, { loop: !agentUp });
           c = await composeWith.compose(adapted, compactions);
           clock.mark("recompose");
+          if (leftPast && leftPast !== compacted) c.report.notes.push(leftPast.note);
           c.report.notes.push(compacted.note);
+          /** What the agent's own compaction left, where it left the session past the line. */
+          const left = leftPast ? `its own compaction left it holding ${Number(leftPast.after).toLocaleString()} tokens, past the line still, so that session is let go and this turn starts a fresh agent session from Filament's copy${leftPast !== compacted ? ", which was past the line too, so Filament made room on it first" : ""}` : "";
           if (updateFold) c.report.notes.push(`agent: what ${agentName} is given ahead changed (${print?.changes.join("; ")}), so going on with the turn a restart cut off, Filament folded the earlier turns as Instant fold does: this turn starts a fresh agent session from the fold, which reads it all anew`);
           else if (at && agentAt && room)
-            c.report.notes.push(`agent: ${heldWords(at, agentAt.usable)} — ${agentFailed ? `${agentFailed}, so Filament made room on its copy instead` : room.way.why}; ${compacted.method === "own" ? "this turn goes on in the session it compacted" : "this turn starts a fresh agent session from the compaction"}`);
+            c.report.notes.push(`agent: ${heldWords(at, agentAt.usable)} — ${agentFailed ? `${agentFailed}, so Filament made room on its copy instead` : room.way.why}; ${left || (compacted.method === "own" ? "this turn goes on in the session it compacted" : "this turn starts a fresh agent session from the compaction")}`);
           else if (seeds) c.report.notes.push(`agent: ${freshWhy}, so this turn starts a fresh agent session from the composition — it was past the line, so Filament made room on its copy first`);
-        } else
+        } else {
+          if (leftPast) c.report.notes.push(leftPast.note);
           c.report.notes.push(
             updateFold
               ? `agent: what ${agentName} is given ahead changed (${print?.changes.join("; ")}), and the fold that would answer it could not run (${compacted.error}): going on with the turn a restart cut off, it goes on in its session as it is, as Send as it is does`
+              : leftPast
+              ? `compaction skipped: ${compacted.error} — the agent's own compaction left its session past the line, so that session is let go and this turn starts a fresh agent session from Filament's copy as it is`
               : at
               ? `compaction skipped: ${agentFailed ? `${agentFailed}, and on Filament's copy: ` : ""}${compacted.error} — the agent goes on as it is, and compacts by itself at its own line`
               : `compaction skipped: ${compacted.error} — the request went out at the line`,
           );
+        }
       }
       // Stopped while it composed (a compaction summary can take minutes): nothing was sent, and nothing is frozen,
       // recorded or counted as a failed compaction.
       if (live.cancel.signal.aborted) throw refusal(409, "the turn was stopped from the harness before it was sent to the model");
-      // A switch into a coding agent, or a chat the agent keeps no session of, said on the turn where it happens
-      // (HarnessV4_Tasks U3-7, UX-12; C26): its fresh session starts from Filament's copy, the earlier turns in the form
-      // the session chose (`context.carry`). One that made room first, or stops below for want of it, has its own
-      // words; one that starts from Filament's compaction is said by the agent's bridge.
-      if ((switchedIn || none || (seeds && fromOurs && (!!chosenForm || !!lostTo))) && !compacted && !c.report.needsCompaction) {
+      // A switch into a coding agent, a chat the agent keeps no session of, or one it can go on no further in (`letsGo`:
+      // where a try since let it go, that try said so), said on the turn where it happens (HarnessV4_Tasks U3-7, UX-12;
+      // C26): its fresh session starts from Filament's copy, the earlier turns in the form the session chose
+      // (`context.carry`). One that made room first, or stops below for want of it, has its own words; one that starts
+      // from Filament's compaction is said by the agent's bridge.
+      if ((switchedIn || none || letsGo || (seeds && fromOurs && (!!chosenForm || !!lostTo))) && !compacted && !c.report.needsCompaction) {
         // Where a switch's form came from (HarnessV4_Tasks A7): the card's answer, an account switch — on the same model or
         // another (G7, the hunt of 11-08: the note named context.carry for Whole on another model) —, or the session's choice.
         // A lost session's: the card's answer, the session's choice, else the same agent on the same model (11-06); a
@@ -3656,14 +3695,14 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // of compacting by itself or sending a request the provider must refuse; nothing was sent, nothing frozen. A
       // command Filament answers goes on: it sends the provider nothing, and it may be how the developer makes room. A
       // coding agent's session was judged at the agent's line above: the agent never reads this composition whole — but
-      // where the turn starts it fresh, when the composition is its seed (`seeds`).
-      if (c.report.needsCompaction && !typedCommand && (!agentUp || seeds)) {
+      // where the turn starts it fresh, when the composition is its seed (`seeds`, `leftPast`).
+      if (c.report.needsCompaction && !typedCommand && (!agentUp || seeds || !!leftPast)) {
         const whole = c.report.sentTokens + c.report.fixedTokens;
         const parts = c.report.fixedTokens ? ` (its prompt and tools ≈${c.report.fixedTokens.toLocaleString()}, the history ≈${c.report.sentTokens.toLocaleString()})` : "";
         // A fresh agent session says whose copy is weighed and why it is read whole: the meter's figure is what the
         // agent that answered last held of its own context, and says nothing of this one. An estimate, said so.
-        const weighs = seeds
-          ? `${freshWhy}, so this turn starts a fresh agent session from Filament's copy of the chat, which weighs ≈${whole.toLocaleString()}${parts} of the agent's ${c.report.window.toLocaleString()}-token window`
+        const weighs = seeds || leftPast
+          ? `${leftPast ? `${agentName}'s own compaction left its context past the line still` : freshWhy}, so this turn starts a fresh agent session from Filament's copy of the chat, which weighs ≈${whole.toLocaleString()}${parts} of the agent's ${c.report.window.toLocaleString()}-token window`
           : `${c.report.fixedTokens ? `the request weighs ${whole.toLocaleString()}${parts}` : `the history weighs ${whole.toLocaleString()}`} of the ${c.report.window.toLocaleString()}-token window`;
         const why = `${weighs}, ${whole >= c.report.usable ? `past the ${c.report.usable.toLocaleString()}-token compaction line` : `leaving under the 1,024-token reply floor`}`;
         // A switch's form goes back with the question (`carry`, HarnessV4_Tasks A7): the answer sends it again, so the
@@ -3671,11 +3710,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // session's, picked on its card or its own (the review of 8bcb358fc).
         throw refusal(409, `${why} — choose how to make room and send again (Compact and send)${asks ? ", or set context.compaction.mode to auto" : ""}`, { needsCompaction: true, why, sentTokens: whole, usable: c.report.usable, window: c.report.window, estimated: true, reads, cache, ...((switchedIn || lost) && form ? { carry: form } : {}) });
       }
+      // The session the agent can go on no further in is let go of as the turn goes out (`letsGo`, `leftPast`), past every
+      // question of the send's that could stop it first: a message stopped there leaves that session as it was, the fork
+      // its own compaction kept with it, for an Undo. The bridge then opens a fresh one from this composition; one the
+      // pipeline still turns away (the agent cooling down) finds the next message starting afresh all the same.
+      if ((letsGo || !!leftPast) && ref) agentSelf?.forget(ref);
       /**
        * The compactions this turn makes, in the order made — at its line, again for a seed its coding agent refused for
        * its size, in the middle of it for room in the whole chat — for its record, its stamp and its answer.
        */
-      const stamps = compacted?.ok ? [madeStamp(compacted)] : [];
+      const stamps = [...(leftPast && leftPast !== compacted ? [madeStamp(leftPast)] : []), ...(compacted?.ok ? [madeStamp(compacted)] : [])];
       // The question the loop's turn paused on goes unanswered: the person went on with a coding agent. Its park ends
       // here, said once — on the turn that asked, where the transcript draws it, and on this turn's record — and that
       // turn is over: what waited on its question goes (`questionOver`).
@@ -3706,10 +3750,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // the loop's sends it as it stands, with the newest compaction it stands on — not a message that answers a turn
       // at work, which goes on with what that turn was sent. A coding agent's session reads it only as it opens — a
       // fresh one, or one Filament compacted; never one the chat goes back to (`resumes`), nor the agent's own
-      // compaction, which keeps its session — or keeps what it had where the person said Send as it is: its print is
-      // kept then, and where it kept none yet. A restart's resume that answered the update's question (`updateFold`)
-      // keeps it as either answer does.
-      const opens = (seeds && !resumes) || (!!compacted?.ok && compacted.method !== "own");
+      // compaction, which keeps its session unless it left it past the line (`leftPast`) — or keeps what it had where
+      // the person said Send as it is: its print is kept then, and where it kept none yet. A restart's resume that
+      // answered the update's question (`updateFold`) keeps it as either answer does.
+      const opens = (seeds && !resumes) || (!!compacted?.ok && compacted.method !== "own") || !!leftPast;
       const printGoes = agentUp ? opens || input?.sendAsIs === true || updateFold || !print?.was : !answering;
       // Kept with the compaction the chat stands on as it sends: a compaction at the send, the newer one.
       const head = compacted?.ok && Number(compacted.id) > 0 ? Number(compacted.id) : print?.newest;
@@ -5404,7 +5448,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     /** The turn's facts, without an earlier try's failure while a newer one runs (`tryingAgain`). @param {any} t */
     const factsNow = (t) => {
       const f = t.meta?.facts || null;
-      return f && tryingAgain(t) ? { ...f, error: null, errorDetail: null, limit: null, needsRoom: null, signIn: null } : f;
+      return f && tryingAgain(t) ? { ...f, error: null, errorDetail: null, limit: null, needsRoom: null, full: null, signIn: null } : f;
     };
     // Who began each turn, as the one reader reads it (`turnByOf`): the marks the page draws by are of it.
     const marked = bySince();
@@ -5777,15 +5821,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const inner = parseAgentModel(modelName)?.model || modelName;
     const compactions = compactionsOf(chain.id);
     const head = compactionHead(compactions);
-    // Under the head already: Filament's summary, or the one the agent handed over as it compacted its own context —
-    // said apart (`extra.covered`), where a card's Compact and send, or a switch's handoff, has what it asked for
-    // already: its room made by a press whose send was refused (the hunt of 11-09).
-    if (!completed.some((t) => t.n > (head ? Number(head.to_turn) : 0)))
-      throw refusal(409, !head ? "nothing to compact: the session has no completed turns"
-        : ownWriter(head) ? `nothing to compact: the agent compacted its own context after turn ${head.to_turn}, and no turn has finished since`
-          : `nothing to compact: every completed turn is already under the summary of turns ${head.from_turn}–${head.to_turn}`, head ? { covered: true } : {});
     const window = (inner && sessionWindowFor(cfg, inner, eff.model?.window).tokens) || null;
     const agentUp = agentSessionOf(cfg, inner);
+    // A session the agent can go on no further in (`agentSpent`): the chat's next turn starts a fresh one from Filament's
+    // copy, so what the agent holds is weighed no more, and room is made on the copy.
+    const spent = agentUp ? agentSpent({ turns: completed, tried: all, compactions, upstream: agentUp, window, compaction: eff.context?.compaction }) : null;
+    // Under the head already: Filament's summary, or the one the agent handed over as it compacted its own context —
+    // said apart (`extra.covered`), where a card's Compact and send, or a switch's handoff, has what it asked for
+    // already: its room made by a press whose send was refused (the hunt of 11-09). One that left the agent's context
+    // past the line says the next message starts afresh.
+    if (!completed.some((t) => t.n > (head ? Number(head.to_turn) : 0)))
+      throw refusal(409, !head ? "nothing to compact: the session has no completed turns"
+        : ownWriter(head)
+          ? `nothing to compact: the agent compacted its own context after turn ${head.to_turn}, and no turn has finished since${spent?.why === "own" ? `; it still holds ${spent.held.toLocaleString()} tokens, past the ${spent.usable.toLocaleString()}-token compaction line, so your next message starts a fresh agent session from Filament's copy` : ""}`
+          : `nothing to compact: every completed turn is already under the summary of turns ${head.from_turn}–${head.to_turn}`, head ? { covered: true } : {});
     // A session the agent lost to a move or a rewind holds nothing the chat goes on in: its next turn starts a fresh one,
     // the turns whole, and the composition is weighed so (the hunt of carry-move) — as at a turn's start (`none`).
     const lostTo = lostBy(chain.meta, agentUp, all, completed);
@@ -5795,7 +5844,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // Filament on its copy if the agent can't, unless the way was named for this once. A method named for this once is
     // Filament's, on its copy.
     if (way != null && !agentUp) throw refusal(400, "way is for a coding agent's session");
-    const at = agentUp && !lostTo ? agentHeld({ turns: completed, compactions, upstream: agentUp, window }) : null;
+    const at = agentUp && !lostTo && !spent ? agentHeld({ turns: completed, compactions, upstream: agentUp, window }) : null;
     const ref = agentUp ? { upstream: agentUp, chainId: chain.id, cwd: cwdOf(chain), base: basesOf(compactions, completed).of(agentUp) } : null;
     const room = ref && method == null && (at || way) ? agentRoom(eff, at, ref, inner, /** @type {any} */ (way)) : null;
     // Ours is always there: Filament's copy, by the method named or the session's (the bug report's L29).
@@ -5863,7 +5912,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // it (so it opens without a re-read), and — nothing has been sent since — Undo.
       // The agent compacted its own session and handed no summary over: the copy's is written after it (C29).
       const copyWriter = made.method === "own" && !made.chars ? await followCopy(chain, { claimed: true }) : null;
-      const said = copyWriter?.model ? `${made.note}; ${copyWriter.model} now writes one for the copy, in the background` : copyWriter?.small ? `${made.note}; no summary is written for the copy yet: ${copyWriter.small}` : made.note;
+      // Its own compaction that left it past the line still: the next message starts a fresh agent session from Filament's
+      // copy, said now, as the send will judge it (`agentSpent`).
+      const left = made.method === "own" && agentUp ? agentSpent({ turns: completed, tried: all, compactions: compactionsOf(chain.id), upstream: agentUp, window, compaction: eff.context?.compaction }) : null;
+      const past = left?.why === "own" ? `; it still holds ${left.held.toLocaleString()} tokens, past the ${left.usable.toLocaleString()}-token compaction line, so your next message starts a fresh agent session from Filament's copy` : "";
+      const said = `${copyWriter?.model ? `${made.note}; ${copyWriter.model} now writes one for the copy, in the background` : copyWriter?.small ? `${made.note}; no summary is written for the copy yet: ${copyWriter.small}` : made.note}${past}`;
       const note = agentFailed ? `${said} — ${agentFailed}, so Filament made room on its copy instead` : said;
       return { ok: true, compaction: done, note, learning: made.learning, boundary: { type: "compaction", id: made.id, afterTurn: made.toTurn, fromTurn: made.fromTurn, toTurn: made.toTurn, kind: made.kind, method: made.method, chars: made.chars, detail, undoable: true, ...boundaryText(row?.text) } };
     } finally {
@@ -6790,7 +6843,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const compactedSince = compactions.some((c) => Number(c.created_at) > lastStart && !ofCopyAlone(c));
     // A coding agent's session is weighed by what the agent holds (HarnessV3-ACP AC5-3).
     const agentUp = agentSessionOf(cfg, inner);
-    const at = agentUp && !pending ? agentHeld({ turns: completed, compactions, upstream: agentUp, window }) : null;
+    // A session the agent can go on no further in (`agentSpent`): its next turn starts a fresh one from the composition.
+    const spent = agentUp && !pending ? agentSpent({ turns: completed, tried: all, compactions, upstream: agentUp, window, compaction: eff.context?.compaction }) : null;
+    const at = agentUp && !pending && !spent ? agentHeld({ turns: completed, compactions, upstream: agentUp, window }) : null;
     const lastAnswered = completed.at(-1)?.meta?.facts?.upstream || null;
     const current = {
       // A fresh session after a move or a rewind carries the turns whole (the hunt of carry-move).
@@ -6800,9 +6855,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       // (null where it named nothing after it); after one of Filament's, null — its next turn starts a fresh agent
       // session from the composition (`whole`).
       ...(agentUp && compactedSince ? { agentHeld: at ? { held: at.unsaid ? null : at.held, window: at.window } : null } : {}),
+      // A try of it failed with its context full (`agentSpent`): the count it failed at is of a session the chat lets go.
+      // One its own compaction left past the line reads as after one of Filament's (`agentHeld` null above).
+      ...(spent?.why === "full" ? { freshStart: { why: "full" } } : {}),
       // A switch into the agent (HarnessV4_Tasks U3-10): another engine answered last, so the session's agent holds
       // none of the chat — its next turn starts a fresh session from the composition (`whole`), the turn's own test
-      // (`switchedIn`). The newest turn's count is the other engine's, in its window, and says nothing of this one.
+      // (`switchedIn`), and says so first, as the turn does. The newest turn's count is the other engine's, in its window,
+      // and says nothing of this one.
       ...(agentUp && !pending && !at && lastAnswered && lastAnswered !== agentUp ? { freshStart: { why: "switch" } } : {}),
       // What the chat sends ahead of its history changed since it last sent it (the owner's of 11-06), where the next
       // message asks of it: the question on, and an agent's session going on (a fresh one reads it all anew). The

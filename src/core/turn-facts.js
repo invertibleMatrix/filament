@@ -251,6 +251,7 @@ export function foldTurnFacts(prev, rec, { own = false, round = false } = {}) {
         errorDetail: null,
         limit: null,
         needsRoom: null,
+        full: null,
         signIn: null,
         agentSession: null,
         changes: [],
@@ -275,6 +276,9 @@ export function foldTurnFacts(prev, rec, { own = false, round = false } = {}) {
       f.limit = rec.status === "error" ? planLimit(rec) : null;
       // Or where a coding agent refused it for its size (HarnessV4_Tasks C26): the banner offers the ways to make room.
       f.needsRoom = rec.status === "error" && rec.failure?.kind === "overflow" ? true : null;
+      // Of those, one that said its context is full (`failure.full`): that session takes no prompt more, and the chat's
+      // next turn starts a fresh one (app/sessions/agent-line.js `agentSpent`).
+      f.full = rec.status === "error" && rec.failure?.full === true ? true : null;
       // Or where its agent's login refused it (HarnessV3-ACP AC3-7): the account the banner's Sign in signs in. Not
       // where someone is signed in and the account's plan or credit refused it (`signedIn`, the review of 11-19).
       f.signIn = rec.status === "error" && rec.failure?.kind === "auth" && !rec.failure.signedIn && rec.upstream ? { upstream: rec.upstream } : null;
