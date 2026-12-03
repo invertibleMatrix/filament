@@ -14,14 +14,15 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import http from "node:http";
 import net from "node:net";
 import { tmpdir, userInfo } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { writeListening } from "../src/cli/listening.js";
+import { processRuns, writeListening } from "../src/cli/listening.js";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
-import { LABEL, launcherOf, plistArgs, runService, startUnit, tools, unitText, unitWords } from "../src/cli/service.js";
+import { LABEL, launcherOf, plistArgs, plistText, runService, startUnit, tools, unitText, unitWords } from "../src/cli/service.js";
 import { TASK, argWord, readTaskXml, runnerOf, serviceFiles, taskOf, taskXml } from "../src/cli/service-task.js";
+import { STOP_WAIT_MS } from "../src/core/stop-limits.js";
 import { restartWords } from "../src/ui/harness/settings/about.js";
 import { removeDirs } from "./helpers/wait.js";
 
@@ -256,8 +257,9 @@ describe("filament service, on a Linux server with systemd's user manager", () =
     if (!WIN) assert.equal(exec, `${process.execPath} ${join(ROOT, "bin", "filament.js")} start --data-dir ${m.data}`);
     const path = [join(m.home, ".local", "bin"), dirname(process.execPath), m.bin, ...SYSTEM_PATH].join(":");
     assert.ok(lines.includes(`Environment=${q(`PATH=${path}`)}`), unit);
-    for (const l of ["[Unit]", "Description=Filament", "[Service]", "Environment=FILAMENT_SUPERVISOR=systemd", "Restart=always", "RestartSec=3", "KillMode=mixed", "KillSignal=SIGTERM", "TimeoutStopSec=60", "[Install]", "WantedBy=default.target"])
+    for (const l of ["[Unit]", "Description=Filament", "[Service]", "Environment=FILAMENT_SUPERVISOR=systemd", "Restart=always", "RestartSec=3", "KillMode=mixed", "KillSignal=SIGTERM", "[Install]", "WantedBy=default.target"])
       assert.ok(lines.includes(l), `${l}\n${unit}`);
+    assert.match(unit, /^TimeoutStopSec=\d+$/m, "how long: its own test's");
     assert.ok(lines.indexOf("[Unit]") < lines.indexOf("[Service]") && lines.indexOf("[Service]") < lines.indexOf("[Install]"), unit);
     assert.match(r.out, /It runs this checkout, with this Node/);
     assert.match(r.out, new RegExp(`Filament 9\\.9\\.9 runs at ${m.url.replace(/\./g, "\\.")} under systemd: started as ada logs in, and again 3 s after it ends by itself\\.`), "lingering off: never said as started at boot");
@@ -906,6 +908,58 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     assert.deepEqual(m.stops().slice(-2), [{ ifIdle: true }, {}], "--force asks it to stop now");
   });
 
+  // (fails before: yes — the stop looked once at what the runner ran, between its starts: the Filament it started just
+  // after was never asked to stop — on Windows cut with its runner past the stop's limit, on a Mac left running)
+  test("a stop asked as its runner starts Filament: the Filament it starts then is asked to stop too, and nothing of the data folder's runs after", async () => {
+    m.set({ xml: taskXml({ argv: [process.execPath, "filament.js"], dataDir: m.data, user: "ada" }), enabled: true });
+    // A runner between its starts, which starts Filament as the stop comes — marked after its own look at the stop file.
+    const runner = join(m.dir, "late-runner.cjs");
+    const files = serviceFiles(m.data);
+    writeFileSync(
+      runner,
+      [
+        'const fs = require("fs");',
+        'const { spawn } = require("child_process");',
+        `const [runner, stop, filament, data] = ${JSON.stringify([files.runner, files.stop, join(m.dir, "fake-filament.cjs"), m.data])};`,
+        "fs.mkdirSync(require('path').dirname(runner), { recursive: true });",
+        "fs.writeFileSync(runner, JSON.stringify({ pid: process.pid, server: 0, starts: 1 }));",
+        "const look = setInterval(() => {",
+        "  if (!fs.existsSync(stop)) return;",
+        "  clearInterval(look);",
+        '  const child = spawn(process.execPath, [filament, "start", "--data-dir", data], { stdio: "ignore", env: { ...process.env, FILAMENT_SUPERVISOR: "service" } });',
+        "  child.once('spawn', () => fs.writeFileSync(runner, JSON.stringify({ pid: process.pid, server: child.pid, starts: 2 })));",
+        "  child.once('exit', () => (fs.rmSync(runner, { force: true }), process.exit(0)));",
+        "}, 10);",
+        "",
+      ].join("\n"),
+    );
+    const late = spawn(process.execPath, [runner], { stdio: "ignore" });
+    /** @type {number | undefined} */
+    let server;
+    try {
+      await new Promise((r) => setTimeout(r, 50));
+      for (const end = Date.now() + 10_000; Date.now() < end && runnerOf(m.data)?.pid !== late.pid; ) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(runnerOf(m.data)?.server, 0, "between its starts");
+      const said = /** @type {string[]} */ ([]);
+      const done = runService({ words: ["uninstall"], flags: { force: true }, dataDir: m.data, term: /** @type {any} */ ({}), out: (s) => said.push(s), err: () => {}, write: () => {} });
+      for (const end = Date.now() + 10_000; Date.now() < end && !server; ) {
+        server = runnerOf(m.data)?.server || undefined;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      assert.ok(server, "its runner started Filament as the stop came");
+      await done;
+      assert.ok(!processRuns(server), "the Filament it started then ended");
+      assert.ok(m.stops().some((b) => b && !b.ifIdle), "asked to stop");
+      assert.equal(said.join("\n"), `Removed ${TASK}: Filament is stopped, and starts no more at boot or after a crash. filament start runs it by hand.`);
+    } finally {
+      for (const pid of [server, late.pid])
+        if (pid)
+          try {
+            process.kill(pid);
+          } catch {}
+    }
+  });
+
   test("uninstall: stopped once idle, the task deleted and its task.xml removed; again, nothing installed is said", async () => {
     assert.equal((await m.run(["service", "install"])).code, EXIT.ok);
     m.calls();
@@ -1175,7 +1229,7 @@ describe("filament service, on a Mac host with launchd", () => {
     assert.deepEqual(plistArgs(text), [process.execPath, join(ROOT, "bin", "filament.js"), "--data-dir", m.data, "service", "run"]);
     assert.match(text, /<key>RunAtLoad<\/key>\n {2}<true\/>/);
     assert.match(text, /<key>KeepAlive<\/key>\n {2}<dict>\n {4}<key>SuccessfulExit<\/key>\n {4}<false\/>/, "started again where it fails, never where it ends as asked");
-    assert.match(text, /<key>ExitTimeOut<\/key>\n {2}<integer>90<\/integer>/);
+    assert.match(text, /<key>ExitTimeOut<\/key>\n {2}<integer>\d+<\/integer>/, "how long: its own test's");
     assert.match(text, /<key>PATH<\/key>\n {4}<string>[^<]*:\/opt\/homebrew\/bin:\/opt\/homebrew\/sbin:/);
     assert.ok(text.includes(`<key>StandardOutPath</key>\n  <string>${serviceFiles(m.data).runnerLog}</string>`));
     assert.doesNotMatch(text, /UserName/);
@@ -1232,11 +1286,14 @@ describe("filament service, on a Mac host with launchd", () => {
     const j = JSON.parse((await m.run(["service", "status", "--json"])).out);
     const exec = [process.execPath, join(ROOT, "bin", "filament.js"), "--data-dir", m.data, "service", "run"].map(shWord).join(" ");
     // (fails before: yes — status said no line, and the desk's setup over SSH had none to offer)
-    const atBoot = (/** @type {string} */ out) => (({ linger, bootLine }) => ({ linger, bootLine }))(JSON.parse(out));
-    const bootLine = `sudo launchctl bootout system/${LABEL} 2>/dev/null; sudo install -m 644 -o root -g wheel ${shWord(serviceFiles(m.data).daemon)} ${shWord(daemon)} && sudo launchctl bootstrap system ${shWord(daemon)}`;
+    // (fails before: yes — the desk's setup ran the line it said: the plist it installs is said apart, for the desk to
+    // make its own line of)
+    const atBoot = (/** @type {string} */ out) => (({ linger, bootLine, bootPlist }) => ({ linger, bootLine, bootPlist }))(JSON.parse(out));
+    const bootPlist = serviceFiles(m.data).daemon;
+    const bootLine = `sudo launchctl bootout system/${LABEL} 2>/dev/null; sudo install -m 644 -o root -g wheel ${shWord(bootPlist)} ${shWord(daemon)} && sudo launchctl bootstrap system ${shWord(daemon)}`;
     assert.deepEqual(
       { ...j, journal: j.journal.length > 0 },
-      { installed: true, unit: agent, active: "active", enabled: "enabled", execStart: exec, dataDir: m.data, linger: false, bootLine, filament: { version: "9.9.9", url: `http://127.0.0.1:${m.port}`, supervisor: "service" }, journal: true, journalError: null },
+      { installed: true, unit: agent, active: "active", enabled: "enabled", execStart: exec, dataDir: m.data, linger: false, bootLine, bootPlist, filament: { version: "9.9.9", url: `http://127.0.0.1:${m.port}`, supervisor: "service" }, journal: true, journalError: null },
     );
     const words = await m.run(["service", "status"]);
     assert.equal(words.code, EXIT.ok, words.err);
@@ -1249,7 +1306,7 @@ describe("filament service, on a Mac host with launchd", () => {
     m.set({ disabled: false });
     // its LaunchDaemon, as the sudo line installs it
     writeFileSync(daemon, readFileSync(serviceFiles(m.data).daemon));
-    assert.deepEqual(atBoot((await m.run(["service", "status", "--json"])).out), { linger: true, bootLine: null });
+    assert.deepEqual(atBoot((await m.run(["service", "status", "--json"])).out), { linger: true, bootLine: null, bootPlist: null });
     assert.match((await m.run(["service", "status"])).out, /\n {2}at boot {2}: yes — its LaunchDaemon \(/);
     const again = await m.run(["service", "install"]);
     assert.equal(again.code, EXIT.ok, `${again.out}\n${again.err}`);
@@ -1257,7 +1314,7 @@ describe("filament service, on a Mac host with launchd", () => {
     // one another install wrote: the line that replaces it
     writeFileSync(daemon, "<plist>another</plist>\n");
     assert.match((await m.run(["service", "install"])).out, /Its LaunchDaemon \(.+\) is not the one written now: to start this one at boot, run: sudo launchctl bootout system\/com\.filamentdev\.server 2>\/dev\/null; sudo install /);
-    assert.deepEqual(atBoot((await m.run(["service", "status", "--json"])).out), { linger: true, bootLine }, "another's: the line that replaces it");
+    assert.deepEqual(atBoot((await m.run(["service", "status", "--json"])).out), { linger: true, bootLine, bootPlist }, "another's: the line that replaces it, and its plist");
   });
 
   test("filament stop, start and restart under launchd: stop refused while a turn runs, its stop taken back; else asked once idle, and its runner parks — launchd asked nothing; start takes the stop back and the same runner starts Filament; restart's Filament started again by it; with no runner, start kickstarts the LaunchAgent", async () => {
@@ -1370,6 +1427,53 @@ test("the unit's words as systemd reads them: quoted where a space is, % and $ d
   assert.equal(exec, '"/opt/my filament/bin/filament" start --data-dir /srv/100%%/$$HOME --port 20555');
   assert.deepEqual(unitWords(exec), ["/opt/my filament/bin/filament", "start", "--data-dir", "/srv/100%/$HOME", "--port", "20555"]);
   assert.match(unit, /^Environment="PATH=[^"\n]*:\/opt\/my filament\/node\/bin:/m);
+});
+
+// (fails before: yes — a line break in a path ended the unit's line there, and the rest of the path was a line of the
+// unit's own: `ExecStartPre=` of whoever named the folder; the task's XML and a plist took it, and a NUL, as they came)
+test("a path a service's file cannot hold — a line break, a NUL, another control character — is refused in words, never written; a tab is held", () => {
+  const unit = (/** @type {Partial<Parameters<typeof unitText>[0]>} */ o) => unitText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: "/srv/data", ...o });
+  const plist = (/** @type {Partial<Parameters<typeof plistText>[0]>} */ o) => plistText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: "/srv/data", ...o });
+  const task = (/** @type {Partial<Parameters<typeof taskXml>[0]>} */ o) => taskXml({ argv: ["C:\\filament\\node\\node.exe", "C:\\filament\\bin\\filament.js"], dataDir: "D:\\data", user: "HOST\\ada", ...o });
+  const refused = { code: EXIT.usage, message: /cannot hold .*: it holds a control character \(a line break, say\)/ };
+  assert.throws(() => unit({ dataDir: "/srv/data\nExecStartPre=/bin/sh -c id" }), refused);
+  for (const bad of ["/srv/a\rb", "/srv/a\0b", "/srv/a\x1bb"]) {
+    assert.throws(() => unit({ dataDir: bad }), refused, JSON.stringify(bad));
+    assert.throws(() => plist({ dataDir: bad }), refused, JSON.stringify(bad));
+    assert.throws(() => task({ dataDir: bad }), refused, JSON.stringify(bad));
+  }
+  assert.throws(() => unit({ argv: ["/opt/fil\nament/bin/filament"] }), refused, "where Filament is");
+  assert.throws(() => plist({ user: "ada\n<key>Evil</key>" }), refused, "the user a LaunchDaemon runs as");
+  assert.throws(() => task({ argv: ["C:\\f\r\n\\node.exe", "f.js"] }), refused);
+  assert.deepEqual(unitWords(/^ExecStart=(.*)$/m.exec(unit({ dataDir: "/srv/a\tb" }))?.[1] || ""), ["/opt/filament/bin/filament", "start", "--data-dir", "/srv/a\tb"]);
+  assert.deepEqual(plistArgs(plist({ dataDir: "/srv/a\tb" })).slice(-3), ["/srv/a\tb", "service", "run"]);
+});
+
+// (fails before: yes — an entry of this shell's PATH that held a line break went into the unit's Environment= line whole:
+// the rest of it was a line of the unit's own)
+test("the unit's PATH leaves out an entry this shell's PATH or the manager's holds with a control character: noise, never refused", () => {
+  const was = process.env.PATH;
+  process.env.PATH = ["/opt/tools/bin", "/opt/noise\nExecStartPre=/bin/sh -c id", "/opt/bell\x07"].join(delimiter);
+  try {
+    const text = unitText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: "/srv/data", env: { HOME: "/home/ada", PATH: "/usr/bin:/snap/x\r:/snap/bin" } });
+    assert.doesNotMatch(text, /^ExecStartPre=/m, text);
+    const path = /^Environment=(.*PATH=.*)$/m.exec(text)?.[1] || "";
+    assert.deepEqual(unitWords(path)[0].slice("PATH=".length).split(":").slice(0, 4), [join("/home/ada", ".local", "bin"), "/opt/filament/node/bin", "/opt/tools/bin", "/usr/bin"]);
+    assert.doesNotMatch(path, /noise|bell|\/snap\/x/);
+    assert.match(plistText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: "/srv/data" }), /<key>PATH<\/key>\n {4}<string>[^<\n]*\/opt\/tools\/bin:[^<\n]*<\/string>/);
+  } finally {
+    process.env.PATH = was;
+  }
+});
+
+// (fails before: yes — systemd killed Filament 60 s into its stop and launchd 90 s in, where its stop may take 85 s, or
+// 125 s on Windows (core/stop-limits.js): what it was ending then lived on, cut)
+test("each service gives Filament's stop its longest, and more, before it kills what is left: systemd's TimeoutStopSec, launchd's ExitTimeOut", () => {
+  const unit = unitText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: "/srv/data" });
+  const stopSec = Number(/^TimeoutStopSec=(\d+)$/m.exec(unit)?.[1]);
+  assert.ok(stopSec * 1000 > STOP_WAIT_MS, unit);
+  const exit = Number(/<key>ExitTimeOut<\/key>\n {2}<integer>(\d+)<\/integer>/.exec(plistText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: "/srv/data" }))?.[1]);
+  assert.ok(exit >= stopSec, `launchd's ExitTimeOut ${exit} s, systemd's ${stopSec} s`);
 });
 
 test("what the unit runs: the installed Filament by its stable path (current), known by its layout wherever XDG_DATA_HOME put it; a server build elsewhere, its own launcher; a checkout, its Node and bin/filament.js", async () => {

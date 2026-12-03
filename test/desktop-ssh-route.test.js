@@ -6,10 +6,12 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FILAMENT_PORT, LOCAL_PORTS, RETRY_MAX_MS, RETRY_MS, aliasOf, createTunnels, freePort, listSsh, localOf, sshArgs, sshAsked, sshCli, sshWords, staleOf } from "../desktop/lib/ssh-route.js";
+import { FILAMENT_PORT, LOCAL_PORTS, RETRY_MAX_MS, RETRY_MS, aliasOf, createTunnels, freePort, listSsh, localOf, sshArgs, sshAsked, sshCli, sshHostOf, sshOwn, sshWords, staleOf } from "../desktop/lib/ssh-route.js";
+import { batchArgs, sshTerminal } from "../desktop/lib/ssh-exec.js";
 import { MACHINES_FILE, addMachine, pickRoute, readKept, routeOf } from "../desktop/lib/machines.js";
 import { checkMachine } from "../desktop/lib/add-machine.js";
 
@@ -36,13 +38,31 @@ describe("the address", () => {
     assert.match(/** @type {any} */ (sshAsked("ssh://box:70000")).words, /^70000 is no port/);
   });
 
-  test("ssh runs with no shell, no terminal, in batch mode, its forward on loopback alone, the alias after --", () => {
+  // (fails before: yes — the setup over SSH refused ssh://<alias>:<port> and `ssh <alias>`, which the Add sheet takes)
+  test("the SSH host a setup is asked for, read alike wherever it is typed: an ssh:// address's, Filament's port after it left, or `ssh <alias>`'s, or the alias as it is; the Add sheet's field, which takes https too, names one bare only with its user", () => {
+    for (const [text, host] of [["ssh://me@box", "me@box"], ["ssh://me@box:20300", "me@box"], [" SSH://me@box:20310/ ", "me@box"], ["ssh build-box", "build-box"], ["me@box", "me@box"], ["build-box", "build-box"], ["ssh://-oProxyCommand=x", ""], ["-oProxyCommand=x", ""], ["ssh://box:70000", ""], ["box:20300", ""], ["https://192.168.0.9:20343", ""], ["", ""], [null, ""]])
+      assert.equal(sshHostOf(text), host, String(text));
+    const field = ["ssh://me@box", "ssh://me@box:20300", "ssh build-box", "me@box", "https://192.168.0.9:20343", "box", "192.168.0.9", "ssh://-oProxyCommand=x", ""].map((l) => sshHostOf(l, { user: true }));
+    assert.deepEqual(field, ["me@box", "me@box", "build-box", "me@box", "", "", "", "", ""]);
+  });
+
+  test("ssh runs with no shell, no terminal, in batch mode, the options every ssh here takes, its forward on loopback alone, the alias after --", () => {
+    assert.deepEqual(sshOwn(), [
+      "-o", "StrictHostKeyChecking=yes",
+      "-o", "ControlMaster=no",
+      "-o", "ControlPath=none",
+      "-o", "RemoteCommand=none",
+      "-o", "ForwardAgent=no",
+      "-o", "ForwardX11=no",
+      "-o", "Tunnel=no",
+      "-o", "PermitLocalCommand=no",
+    ]);
+    assert.equal(sshOwn({ hostKey: "ask" })[1], "StrictHostKeyChecking=ask");
     assert.deepEqual(sshArgs("filtest", 20300, 5555), [
       "-N", "-T",
       "-o", "BatchMode=yes",
       "-o", "ExitOnForwardFailure=yes",
-      "-o", "ControlMaster=no",
-      "-o", "ControlPath=none",
+      ...sshOwn(),
       "-o", "ServerAliveInterval=15",
       "-o", "ServerAliveCountMax=3",
       "-o", "ConnectTimeout=10",
@@ -52,6 +72,64 @@ describe("the address", () => {
     assert.equal(sshCli({ platform: "win32", env: { SystemRoot: "D:\\Win" }, exists: () => true }), "D:\\Win\\System32\\OpenSSH\\ssh.exe");
     assert.equal(sshCli({ platform: "win32", env: {}, exists: () => false }), "ssh");
     assert.equal(sshCli({ platform: "darwin", env: {}, exists: () => true }), "ssh");
+  });
+
+  // What this computer's own ssh would use for each ssh this app starts, against an SSH config of the test's own (-F:
+  // never yours): `ssh -G` says it and connects nowhere.
+  const cli = sshCli();
+  const hasSsh = spawnSync(cli, ["-V"], { stdio: "ignore", windowsHide: true }).status === 0;
+  // (fails before: yes — the tunnel took that config's agent and X11 forwarding, tun device, remote command and
+  // LocalCommand, and a host key it did not know under its StrictHostKeyChecking no; a batch run and a terminal its
+  // LocalCommand)
+  test("every ssh this app starts takes none of your SSH config's agent, X11 or tun forwarding, remote command, shared master or local command, and never a host key unasked — the tunnel its own forward, the others none", { skip: hasSsh ? false : "no ssh on this computer" }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-ssh-g-"));
+    try {
+      const config = join(dir, "config");
+      writeFileSync(
+        config,
+        [
+          "Host filtest",
+          "  HostName 127.0.0.1",
+          "  ForwardAgent yes",
+          "  ForwardX11 yes",
+          "  PermitLocalCommand yes",
+          "  LocalCommand echo ran-here",
+          "  StrictHostKeyChecking no",
+          `  UserKnownHostsFile ${join(dir, "known_hosts").replace(/\\/g, "/")}`,
+          "  Tunnel point-to-point",
+          "  ControlMaster auto",
+          `  ControlPath ${join(dir, "cm-%h").replace(/\\/g, "/")}`,
+          "  RemoteCommand echo hi",
+          "  LocalForward 8080 localhost:80",
+          "  RemoteForward 9090 localhost:22",
+          "  DynamicForward 1080",
+          "",
+        ].join("\n"),
+      );
+      /** What ssh would use for `args` — the words up to the alias —, a list of values by option. @param {string[]} args */
+      const uses = (args) => {
+        const r = spawnSync(cli, ["-G", "-F", config, ...args.slice(0, args.indexOf("--") + 2)], { encoding: "utf8", windowsHide: true });
+        assert.equal(r.status, 0, r.stderr);
+        /** @type {Record<string, string[]>} */
+        const o = {};
+        for (const l of r.stdout.split(/\r?\n/)) {
+          const m = /^(\S+) (.*)$/.exec(l);
+          if (m) (o[m[1]] ??= []).push(m[2]);
+        }
+        return o;
+      };
+      const runs = { tunnel: uses(sshArgs("filtest", 20300, 45555)), batch: uses(batchArgs("filtest", "true")), terminal: uses(sshTerminal("filtest", null).args) };
+      for (const [k, o] of Object.entries(runs)) {
+        const said = { agent: o.forwardagent, x11: o.forwardx11, local: o.permitlocalcommand, tun: o.tunnel, master: o.controlmaster, remote: o.remotecommand, hostKey: o.stricthostkeychecking };
+        assert.deepEqual(said, { agent: ["no"], x11: ["no"], local: ["no"], tun: ["false"], master: ["false"], remote: undefined, hostKey: [k === "terminal" ? "ask" : "true"] }, k);
+      }
+      assert.deepEqual(runs.tunnel.batchmode, ["yes"]);
+      assert.deepEqual(runs.batch.batchmode, ["yes"]);
+      assert.ok(runs.tunnel.localforward?.includes("[127.0.0.1]:45555 [127.0.0.1]:20300"), "the tunnel's own forward stands");
+      for (const k of /** @type {const} */ (["batch", "terminal"])) assert.deepEqual([runs[k].localforward, runs[k].remoteforward, runs[k].dynamicforward], [undefined, undefined, undefined], `${k}: none of the config's forwards`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("what ssh said, in words", () => {
@@ -587,4 +665,6 @@ test("the app holds the tunnels: the rail's pick, the tray's watch and the Add s
   assert.match(main, /async function watchLook\(\{ only = null \} = \{\}\) \{[\s\S]{0,300}const kept = readKept\(machinesFile\);\n\s+tunnels\.only\(kept\.filter\(\(m\) => !m\.off\)\.flatMap\(\(m\) => m\.routes\.filter\(\(r\) => r\.kind === "ssh"\)\.map\(\(r\) => String\(r\.url\)\)\)\);/);
   assert.match(main, /quitting = true;\s+tunnels\.close\(\);/);
   assert.match(main, /app\.on\("will-quit", \(\) => tunnels\.close\(\)\);/);
+  // The Add sheet's Set it up over SSH: the host its address names, read as the setup reads one.
+  assert.match(main, /ipcMain\.on\("filament:rail-ssh-setup", \(e, link\) => \{[\s\S]{0,400}"filament:ssh-setup-open", \{ alias: sshHostOf\(String\(link \?\? ""\)\.slice\(0, 300\), \{ user: true \}\) \}\);/);
 });

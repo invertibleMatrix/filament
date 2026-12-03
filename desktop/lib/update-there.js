@@ -3,9 +3,10 @@
 // Asked of that machine's own Filament (http/admin/update.js `/api/update`) at the best of its ways that answers as it —
 // one on a wire this app does not speak too: the update is how it comes to speak it —, with the sign-in its partition
 // holds, as the fleet's calls go (watch.js `send`). A Filament from before that route is updated over SSH where the
-// machine is kept with an SSH way — `filament update` there, as install.sh installed it —, else told to be, in words.
+// machine is kept with an SSH way — `filament update` there, as install.sh installed it, or on a Windows host as
+// install.ps1 did —, else told to be, in words.
 import { aliasOf } from "./ssh-route.js";
-import { runSsh } from "./ssh-exec.js";
+import { jsonIn, psQuote, runEither, runSsh } from "./ssh-exec.js";
 import { pickRoute } from "./machines.js";
 import { routeFetch } from "./watch.js";
 import { isNewer } from "../../src/services/updates.js";
@@ -23,6 +24,19 @@ const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
  */
 export const updateScript = (version) =>
   `case \${XDG_DATA_HOME:-} in /*) d=$XDG_DATA_HOME ;; *) d=$HOME/.local/share ;; esac; f="$d/filament/current/bin/filament"; [ -x "$f" ] || f="$HOME/.local/bin/filament"; [ -x "$f" ] || f=filament; exec "$f" update --version ${version} --json`;
+
+/**
+ * What the SSH way runs on a Windows host, by its PowerShell: `filament update --version <v> --json`, the one install.ps1
+ * installed — its current version's launcher in the user's own folder —, else the one on its PATH.
+ * @param {string} version  one `VERSION` takes
+ */
+export const updatePs = (version) =>
+  [
+    "$f = Join-Path $env:LOCALAPPDATA 'filament\\current\\bin\\filament.cmd'",
+    "if (-not (Test-Path -LiteralPath $f)) { $f = 'filament' }",
+    `& $f update --version ${psQuote(version)} --json`,
+    "exit $LASTEXITCODE",
+  ].join("\n");
 
 /**
  * @typedef {import("./machines.js").Machine} Machine
@@ -78,20 +92,18 @@ export function createUpdateThere({ pick = pickRoute, cookieOf, fetchOf = routeF
       ? `${m.name} did not let this window in (HTTP ${a.status}): pair it again (its ⋯ in the machines menu, Remove, then Add a machine).`
       : String(a.body?.error || `${m.name} answered HTTP ${a.status}`);
   /**
-   * `filament update --version <v> --json` over SSH, as install.sh installed it there, for a Filament from before the
+   * `filament update --version <v> --json` over SSH, as install.sh installed it there — by sh, else, a Windows host's
+   * shell running none, as install.ps1 did, by its PowerShell (ssh-exec.js `runEither`) —, for a Filament from before the
    * route: done once its service's Filament restarted on it; refused while a turn runs there, the update kept — asked again
    * once it ends, the version installed restarts on —; else said as it stands (`installed`: the version is there, and
-   * the Filament that runs did not restart on it). @param {Machine} m @param {string} alias @param {string} version
+   * the Filament that runs did not restart on it). Its --json read from the line it starts at: a login's words may come
+   * first. @param {Machine} m @param {string} alias @param {string} version
    * @returns {Promise<UpdateStart>}
    */
   const overSsh = async (m, alias, version) => {
     log(`update: ${m.id}'s Filament has no update route; filament update over ssh ${alias}`);
-    const run = await ssh(alias, { script: updateScript(version) }, { timeoutMs: SSH_UPDATE_MS });
-    /** @type {any} */
-    let report = null;
-    try {
-      report = JSON.parse(String(run.stdout || ""));
-    } catch {}
+    const run = await runEither(alias, { sh: updateScript(version), powershell: updatePs(version) }, { timeoutMs: SSH_UPDATE_MS }, ssh);
+    const report = jsonIn(run.stdout, "{");
     // Restarted by its service: systemd's, or the runner's of a Windows host's scheduled task or a Mac's launchd ("service").
     if (run.code === 0 && (report?.restart === "systemd" || report?.restart === "service")) return { ok: true, version, ssh: true };
     if (run.code === 0)

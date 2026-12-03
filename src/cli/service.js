@@ -10,18 +10,19 @@
 // once its LaunchDaemon is installed (one sudo line, said); stopped, the runner stays parked, so start, stop and
 // restart go through its stop file alone, the LaunchDaemon's too, with no root.
 import { spawn } from "node:child_process";
-import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir, userInfo } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { isCheckout, portOption } from "../services/config/store.js";
 import { CliError, EXIT, clientAt, connect, whereFilament } from "./client.js";
-import { listeningUrl } from "./listening.js";
+import { listeningUrl, writeWhole } from "./listening.js";
 import { ownerHeaders } from "../services/owner.js";
 import { pause } from "./flows.js";
 import { STOP_WAIT_MS } from "../core/stop-limits.js";
-import { AGAIN_MS, SUPERVISOR as TASK_SUPERVISOR, TASK, argWord, askStop, logTail, readTaskXml, runRunner, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml, writeWhole } from "./service-task.js";
+import { AGAIN_MS, CONTROL, SUPERVISOR as TASK_SUPERVISOR, TASK, argWord, askStop, fitFor, logTail, readTaskXml, runRunner, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml } from "./service-task.js";
 
 /** launchd's label for Filament's job on a Mac: its LaunchAgent's, and its LaunchDaemon's. */
 export const LABEL = "com.filamentdev.server";
@@ -33,11 +34,11 @@ export const UNIT = "filament";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 /**
- * How long systemd lets a stop take before it kills what is left: Filament ends what is in flight (up to 20 s), then
- * closes its agents, shells and stores, each bounded (src/server.js `stop`) — under a minute at worst on Linux, where a
- * background command's stop is a moment (on Windows it scans for what Git Bash forked: core/stop-limits.js).
+ * How long systemd lets a stop take before it kills what is left, and launchd its runner's: Filament's stop at its
+ * longest, with room to spare (core/stop-limits.js STOP_WAIT_MS), and 10 s more — a kill sooner cuts what its stop was
+ * ending.
  */
-const STOP_SEC = 60;
+const STOP_SEC = Math.ceil(STOP_WAIT_MS / 1000) + 10;
 
 /** The folders a PATH holds at least: systemd's own for a user's service. */
 const SYSTEM_PATH = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"];
@@ -261,8 +262,8 @@ async function loadAgent(dom, dataDir, signal) {
   return true;
 }
 
-/** Text as a plist's string. @param {string} s */
-const plistString = (s) => `<string>${s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</string>`;
+/** Text as a plist's string: refused where it holds a control character (service-task.js `fitFor`). @param {string} s */
+const plistString = (s) => `<string>${fitFor(s, "launchd's plist").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</string>`;
 
 /**
  * The LaunchAgent's plist, or with `user` the LaunchDaemon's, which runs as them at boot: launchd runs the runner —
@@ -423,8 +424,11 @@ export function launcherOf(root = ROOT, { moved = false } = {}) {
   };
 }
 
-/** A word of a unit's line in quotes, where it holds a space, a quote, a backslash or a semicolon. @param {string} s */
-const quoted = (s) => (!s || /[\s"'\\;]/.test(s) ? `"${s.replace(/[\\"]/g, "\\$&")}"` : s);
+/**
+ * A word of a unit's line in quotes, where it holds a space, a quote, a backslash or a semicolon; refused where it holds
+ * a control character, which no quote keeps on its line (service-task.js `fitFor`). @param {string} s
+ */
+const quoted = (s) => (fitFor(s, "systemd's unit"), !s || /[\s"'\\;]/.test(s) ? `"${s.replace(/[\\"]/g, "\\$&")}"` : s);
 /** A word of ExecStart as systemd reads it back: `%` (a specifier) and `$` (a variable) doubled. @param {string} w */
 export const execWord = (w) => quoted(w.replace(/%/g, "%%").replace(/\$/g, "$$$$"));
 /** An Environment= assignment as systemd reads it back: `%` doubled; `$` means nothing there. @param {string} w */
@@ -466,11 +470,12 @@ export function unitWords(line) {
  * The unit's PATH, which takes the place of the manager's: ~/.local/bin (where install.sh puts `filament`, and many a
  * tool its own) in the manager's HOME, the folder Filament's Node is in (an npm there installs coding agents that need
  * it), then this shell's PATH — what finds a coding agent here finds it there too —, the manager's own PATH (what its
- * environment.d adds, /snap/bin) and systemd's folders.
+ * environment.d adds, /snap/bin) and systemd's folders. An entry that holds a control character, which no unit's line
+ * nor plist holds, is left out: a PATH's noise, never a folder the service needs.
  * @param {string} nodeBin @param {Record<string, string | undefined>} env  the manager's environment
  */
 const pathFor = (nodeBin, env) =>
-  [...new Set([join(env.HOME || home(), ".local", "bin"), nodeBin, ...String(process.env.PATH || "").split(delimiter), ...String(env.PATH || "").split(":"), ...SYSTEM_PATH].filter(Boolean))].join(":");
+  [...new Set([join(env.HOME || home(), ".local", "bin"), nodeBin, ...String(process.env.PATH || "").split(delimiter), ...String(env.PATH || "").split(":"), ...SYSTEM_PATH].filter((d) => d && !CONTROL.test(d)))].join(":");
 
 /**
  * The unit's text. It starts Filament with the data folder always — the manager's environment is not this shell's:
@@ -587,20 +592,31 @@ const runnerActive = (run) => (!run ? "inactive" : run.server ? "active" : run.p
 /**
  * The runner (Windows' task's, or a Mac's LaunchAgent's) told to `verb` the data folder's Filament, as systemctl is told
  * on Linux. start: the task run where no runner runs — on a Mac, the LaunchAgent kickstarted, or loaded where launchd
- * has it not. stop: the stop file left, the Filament that still runs asked to stop (its turns get what a stop gives
- * them), and the runner waited for to end (a Mac's to park); what is left after the stop's limit is ended. restart: the
+ * has it not. stop: the stop file left, each Filament the runner runs while it is waited for asked to stop (its turns
+ * get what a stop gives them) — one it started as the stop came too —, and the runner waited for to end (a Mac's to
+ * park); what is left after the stop's limit is ended. restart: the
  * stop file taken back, the Filament that runs asked to stop, and the runner starts it again. Each start waited for
  * until the runner runs a Filament other than `old`, so a look that follows sees it start or end.
  * @param {"start" | "stop" | "restart"} verb @param {string} dataDir @param {AbortSignal} [signal] @param {number | null} [old]
  */
 async function taskAct(verb, dataDir, signal, old = null) {
-  const url = whereFilament(dataDir).url;
-  /** The Filament that runs asked to stop, and waited for: ended by force past the stop's limit. @param {number} pid */
+  /**
+   * The Filament that runs asked to stop, and waited for: ended by force past the stop's limit. One that does not answer
+   * yet — just started, before it listens — is asked again until it does.
+   * @param {number} pid
+   */
   const end = async (pid) => {
-    await ownClient(url, null, dataDir)
-      .post("/shutdown", {})
-      .catch(() => {});
-    for (const until = Date.now() + tools.stopMs; Date.now() < until && runnerOf(dataDir)?.server === pid; ) await pause(250, signal);
+    let asked = false;
+    for (const until = Date.now() + tools.stopMs; Date.now() < until && runnerOf(dataDir)?.server === pid; await pause(250, signal)) {
+      if (asked) continue;
+      const url = whereFilament(dataDir).url;
+      asked = await ownClient(url, null, dataDir)
+        .post("/shutdown", {})
+        .then(
+          () => true,
+          (/** @type {any} */ e) => e?.status != null,
+        );
+    }
     if (runnerOf(dataDir)?.server === pid) {
       try {
         process.kill(pid);
@@ -609,19 +625,25 @@ async function taskAct(verb, dataDir, signal, old = null) {
   };
   if (verb === "stop") {
     askStop(dataDir);
-    const run = runnerOf(dataDir);
-    if (!run) return;
-    if (run.server) await end(run.server);
+    if (!runnerOf(dataDir)) return;
     // A Mac's runner parks: launchd would start one that ended again.
     const going = () => (onMac() ? runnerOf(dataDir)?.parked === false : !!runnerOf(dataDir));
-    for (const until = Date.now() + tools.stopMs; Date.now() < until && going(); ) await pause(250, signal);
-    if (onMac()) return;
-    const left = runnerOf(dataDir);
-    if (left) {
-      try {
-        process.kill(left.pid);
-      } catch {}
+    // runner.json read at each look: a Filament the runner started as the stop came is in it only after the first. The
+    // stop stands meanwhile — a runner that starts takes back one asked before it.
+    for (const until = Date.now() + tools.stopMs; Date.now() < until && going(); ) {
+      if (!existsSync(serviceFiles(dataDir).stop)) askStop(dataDir);
+      const server = runnerOf(dataDir)?.server;
+      if (server) await end(server);
+      else await pause(250, signal);
     }
+    if (onMac()) return;
+    // What is left, ended: its Filament, then the runner.
+    const left = runnerOf(dataDir);
+    for (const pid of [left?.server, left?.pid])
+      if (pid)
+        try {
+          process.kill(pid);
+        } catch {}
     return;
   }
   unaskStop(dataDir);
@@ -749,17 +771,26 @@ const notUp = (ended) =>
  * --force: `systemctl --user stop|restart filament` at once — SIGTERM, and what is in flight gets up to 20 s.
  * `version`: the one a restart is to bring up (filament update's, which `current` points at now) — another that answers
  * in its place is refused in words, its `another` that version: the unit starts a Filament `current` does not lead to.
+ * `between`: what a restart does once its Filament has ended and before it starts again (filament update's, on the data
+ * folder): the service is stopped, that done, then started, so nothing starts meanwhile.
  * @param {import("./commands.js").Run} r @param {import("./client.js").Client} client @param {"stop" | "restart"} verb
- * @param {string} [version]
+ * @param {string} [version] @param {() => void | Promise<void>} [between]
  */
-export async function underSystemd(r, client, verb, version) {
+export async function underSystemd(r, client, verb, version, between) {
   const win = byRunner();
   const tool = onWindows() ? "schtasks.exe" : onMac() ? "launchctl" : "systemctl";
   if (!onPath(tool)) throw new CliError(`${serviceWho()} runs this Filament, and there is no ${tool} here to ${verb} it with.`, EXIT.failed);
   const dataDir = String(client.state?.dataDir || r.dataDir);
   // The runner's Filament before: its start after this one is the one waited for (systemctl waits by itself).
   const before = win ? await mainPid(r.signal, dataDir) : null;
-  if (r.flags.force === true) await act(verb, dataDir, r.signal, before);
+  /** The service told to `how` its Filament: with `between`, a start or a restart is a stop, that, then a start. @param {"start" | "stop" | "restart"} how */
+  const tell = async (how) => {
+    if (!between || how === "stop") return act(how, dataDir, r.signal, before);
+    await act("stop", dataDir, r.signal, before);
+    await between();
+    await act("start", dataDir, r.signal, before);
+  };
+  if (r.flags.force === true) await tell(verb);
   else {
     // The task's runner starts Filament again as it ends unless a stop was asked: asked first, taken back where refused.
     if (win && verb === "stop") askStop(dataDir);
@@ -772,7 +803,7 @@ export async function underSystemd(r, client, verb, version) {
       throw e;
     }
     // Idle, and its stop hung: restarted as --force would (SIGTERM), where a start would leave it running.
-    await act(verb === "stop" ? "stop" : ended ? "start" : "restart", dataDir, r.signal, before);
+    await tell(verb === "stop" ? "stop" : ended ? "start" : "restart");
   }
   if (verb === "stop")
     return void r.out(
@@ -1198,6 +1229,8 @@ async function installAgent(r) {
   const file = agentFile();
   const launcher = launcherOf(ROOT);
   const text = plistText({ ...launcher, dataDir, port });
+  const user = userOf({});
+  const daemonText = plistText({ ...launcher, dataDir, port, user });
   const was = textOf(file);
   const running = await clearWay(r, dataDir, port);
   const dom = await domainOf(r.signal);
@@ -1206,9 +1239,8 @@ async function installAgent(r) {
     mkdirSync(dirname(file), { recursive: true });
     writeWhole(file, text);
   }
-  const user = userOf({});
   mkdirSync(f.dir, { recursive: true });
-  writeWhole(f.daemon, plistText({ ...launcher, dataDir, port, user }));
+  writeWhole(f.daemon, daemonText);
   r.out(`Wrote ${file}${was === null ? "" : was === text ? " (as it was)" : " (in place of the one there)"}. It runs ${launcher.words}; its data folder is ${dataDir}${port != null ? `, its port ${port}` : ""}.`);
   const ran = runnerOf(dataDir);
   const stale = !!ran && ran.since < writtenAt(file);
@@ -1289,6 +1321,7 @@ async function statusAgent(r) {
   const answers = text !== null ? await connect(dataDir, { timeoutMs: 1500 }).catch(() => null) : null;
   const boot = existsSync(daemonFile());
   const copy = serviceFiles(dataDir).daemon;
+  const bootWanted = text !== null && existsSync(copy) && textOf(daemonFile()) !== textOf(copy);
   const s = {
     installed: text !== null,
     unit: file,
@@ -1298,9 +1331,10 @@ async function statusAgent(r) {
     dataDir: text !== null ? dataDir : null,
     // Its LaunchDaemon starts it at boot, with no one logged in: what lingering is on Linux.
     linger: text !== null ? boot : null,
-    // The sudo line that installs the LaunchDaemon its install wrote, where the one installed is none or another: the
-    // desk's setup over SSH offers it.
-    bootLine: text !== null && existsSync(copy) && textOf(daemonFile()) !== textOf(copy) ? daemonLine(copy) : null,
+    // The sudo line that installs the LaunchDaemon its install wrote, where the one installed is none or another, and
+    // that plist: the desk's setup over SSH makes its own line from the path, never runs this one.
+    bootLine: bootWanted ? daemonLine(copy) : null,
+    bootPlist: bootWanted ? copy : null,
     filament: answers ? { version: answers.version, url: answers.url, supervisor: answers.state?.supervisor ?? null } : null,
     journal: text !== null ? logTail(dataDir, 20) : [],
     journalError: null,
@@ -1341,23 +1375,35 @@ async function logsTask(r) {
     }
   };
   let { size: at, ino } = look();
+  // A character a read ends inside of is said whole with the next.
+  const words = new StringDecoder("utf8");
   try {
     for (;;) {
       await pause(500, r.signal);
-      const now = look();
-      const size = now.size;
-      // Set aside as server.log.1 and begun again: read from its start.
-      if (now.ino !== ino || size < at) (at = 0), (ino = now.ino);
-      if (size === at) continue;
-      const fd = openSync(file, "r");
+      // The file opened is the one read, by its own size: one set aside and begun again meanwhile is never read at the
+      // other's place, and one not begun again yet is none for now.
+      /** @type {number} */
+      let fd;
       try {
-        const b = Buffer.alloc(size - at);
-        readSync(fd, b, 0, b.length, at);
-        r.write(b.toString("utf8"));
+        fd = openSync(file, "r");
+      } catch (/** @type {any} */ e) {
+        if (e?.code === "ENOENT") continue;
+        throw e;
+      }
+      try {
+        const now = fstatSync(fd);
+        // Set aside as server.log.1 and begun again: read from its start.
+        if (now.ino !== ino || now.size < at) (at = 0), (ino = now.ino);
+        while (at < now.size) {
+          const b = Buffer.alloc(now.size - at);
+          const n = readSync(fd, b, 0, b.length, at);
+          if (!n) break;
+          r.write(words.write(b.subarray(0, n)));
+          at += n;
+        }
       } finally {
         closeSync(fd);
       }
-      at = size;
     }
   } catch (/** @type {any} */ e) {
     if (e?.code === EXIT.interrupted) return EXIT.ok;

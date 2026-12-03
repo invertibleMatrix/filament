@@ -2625,7 +2625,7 @@ test("a machine's page's bridges: its chip's state, its press, its colours, and 
 
 describe("the app's page", () => {
   const src = readFileSync(new URL("../desktop/rail-page.js", import.meta.url), "utf8");
-  /** @returns {{ popPlace: Function, drawRail: Function, hearRail: Function, addFlow: Function, paintSheet: Function, hearSheet: Function, drawPeers: Function, peerLook: Function, peerPick: Function, sshHostOf: Function }} */
+  /** @returns {{ popPlace: Function, drawRail: Function, hearRail: Function, addFlow: Function, paintSheet: Function, hearSheet: Function, drawPeers: Function, peerLook: Function, peerPick: Function }} */
   const load = () => {
     const box = { module: { exports: {} } };
     vm.runInNewContext(src, box);
@@ -2825,29 +2825,26 @@ describe("the app's page", () => {
     assert.match(els["add-who-kept"].textContent, /^It is in this window already: pairing again/);
   });
 
-  test("Set it up over SSH: This computer's setup sheet asked for, with the SSH host the field names — none for an address that is no SSH host; not while a step runs", async () => {
-    const { addFlow, sshHostOf } = load();
-    assert.deepEqual(
-      ["ssh://me@box", "ssh://me@box:20300", "ssh build-box", "me@box", "https://192.168.0.9:20343", "box", "ssh://-oProxyCommand=x", ""].map((l) => sshHostOf(l)),
-      ["me@box", "me@box", "build-box", "me@box", "", "", "", ""],
-    );
+  // The host it names is the app's to read, as the setup reads one (lib/ssh-route.js `sshHostOf`, its test there).
+  test("Set it up over SSH: This computer's setup sheet asked for, with the address the field holds; not while a step runs", async () => {
+    const { addFlow } = load();
     /** @type {string[]} */
     const asked = [];
     /** @type {() => void} */
     let release = () => {};
     const flow = addFlow({ add: () => new Promise((r) => (release = () => r({ ok: false, words: "no" }))), closeAdd: () => {}, setupOverSsh: (/** @type {string} */ a) => asked.push(a) }, () => {});
     flow.reset();
-    flow.edit("ssh://me@box", "");
+    flow.edit(" ssh://me@box:20300 ", "");
     flow.setup();
-    assert.deepEqual(asked, ["me@box"]);
+    assert.deepEqual(asked, ["ssh://me@box:20300"]);
     const p = flow.go();
     flow.setup();
-    assert.deepEqual(asked, ["me@box"], "not while Continue asks");
+    assert.deepEqual(asked, ["ssh://me@box:20300"], "not while Continue asks");
     release();
     await p;
     flow.edit("192.168.0.9", "");
     flow.setup();
-    assert.deepEqual(asked, ["me@box", ""], "the sheet opens empty");
+    assert.deepEqual(asked, ["ssh://me@box:20300", "192.168.0.9"], "the app reads it: no SSH host, the sheet opens empty");
   });
 
   // (fails before: yes — Enter accepted a fingerprint unread, an answer after Cancel painted the new sheet, Pair named no machine)

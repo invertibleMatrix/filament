@@ -48,7 +48,7 @@ import { createUpdateThere } from "./lib/update-there.js";
 import { createSetupOverSsh } from "./lib/setup-over-ssh.js";
 import { DESK_KEYS } from "../src/ui/harness/lib/chat-only.js";
 import { checkMachine } from "./lib/add-machine.js";
-import { createTunnels } from "./lib/ssh-route.js";
+import { createTunnels, sshHostOf } from "./lib/ssh-route.js";
 import { createMachineAgents } from "./lib/machine-agents.js";
 import { createDesk } from "./lib/desk.js";
 import { createRouteLearner } from "./lib/learn-routes.js";
@@ -569,13 +569,14 @@ async function run() {
   ipcMain.handle("filament:rail-add", (e, input) => (rail?.hears(e.sender, e.senderFrame?.url) ? rail.add(input) : { ok: false, words: "Not the rail's page." }));
   ipcMain.handle("filament:rail-tailnet", (e) => (rail?.hears(e.sender, e.senderFrame?.url) ? rail.tailnet() : { found: [], words: "Not the rail's page." }));
   // The Add sheet's Set up Filament over SSH: the sheet closed, This computer shown, and its page's setup sheet opened
-  // with the SSH host typed there (src/ui/harness/ssh-setup.js).
-  ipcMain.on("filament:rail-ssh-setup", (e, alias) => {
+  // with the SSH host the address typed there names — an ssh:// one's, or user@host; none for an https address —
+  // (src/ui/harness/ssh-setup.js).
+  ipcMain.on("filament:rail-ssh-setup", (e, link) => {
     if (!rail?.hears(e.sender, e.senderFrame?.url)) return;
     rail.closeAdd();
     rail.select(LOCAL_ID);
     const w = windows.get("harness");
-    if (w && !w.isDestroyed() && paneHears(true, w.webContents.getURL(), origin)) w.webContents.send("filament:ssh-setup-open", { alias: String(alias ?? "").slice(0, 300) });
+    if (w && !w.isDestroyed() && paneHears(true, w.webContents.getURL(), origin)) w.webContents.send("filament:ssh-setup-open", { alias: sshHostOf(String(link ?? "").slice(0, 300), { user: true }) });
   });
   /** The panes in windows of their own (BS4), by the tab each shows. @type {Map<string, BrowserWindow>} */
   const popped = new Map();

@@ -16,8 +16,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { FILAMENT_PORT, aliasOf } from "./ssh-route.js";
-import { probeSsh, psQuote, runSsh, shQuote, sshTerminal } from "./ssh-exec.js";
+import { FILAMENT_PORT, sshHostOf } from "./ssh-route.js";
+import { jsonIn, probeSsh, psQuote, runSsh, shQuote, sshTerminal } from "./ssh-exec.js";
 import { PAIR_MS, PAIR_PS, PAIR_SCRIPT } from "./add-machine.js";
 import { isNewer, serverFeed } from "../../src/services/updates.js";
 
@@ -47,8 +47,29 @@ const FILAMENT = '"$HOME/.local/bin/filament"';
 const PS_FILAMENT = "$f = Join-Path $env:LOCALAPPDATA 'filament\\current\\bin\\filament.cmd'";
 /** A release's version, as install.sh takes one. */
 const VERSION = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
-/** A coding agent's id, as `filament agents connect` takes one. */
-const AGENT_ID = /^[\w.-]{1,64}$/;
+/** A coding agent's id, as `filament agents connect` takes one: never a `-` first, which its command line reads as an option. */
+const AGENT_ID = /^\w[\w.-]{0,63}$/;
+/** launchd's label for Filament's job on a Mac (src/cli/service.js `LABEL`). */
+const MAC_LABEL = "com.filamentdev.server";
+/** Filament's LaunchDaemon on a Mac, where launchd loads it at boot. */
+const MAC_DAEMON = `/Library/LaunchDaemons/${MAC_LABEL}.plist`;
+
+/**
+ * The LaunchDaemon's plist a Mac's service install wrote beside its runner's files, as this app puts it in a command:
+ * an absolute path ending in the data folder's `service/com.filamentdev.server.plist`, no part of it `.` or `..`, and
+ * nothing in it a shell reads but a space; else null. @param {unknown} path
+ */
+export const daemonCopyOf = (path) => {
+  const p = typeof path === "string" ? path : "";
+  return p.length <= 1024 && /^(?:\/[\w@%+=:,. -]+)+$/.test(p) && p.endsWith(`/service/${MAC_LABEL}.plist`) && !p.split("/").some((x) => x === "." || x === "..") ? p : null;
+};
+
+/**
+ * The sudo line that installs a Mac's LaunchDaemon from the plist its service install wrote (`daemonCopyOf`), as
+ * src/cli/service.js `daemonLine` says it: made here of fixed words and that path, quoted — what the machine says is
+ * data, never a command run there. @param {string} copy
+ */
+export const daemonLine = (copy) => `sudo launchctl bootout system/${MAC_LABEL} 2>/dev/null; sudo install -m 644 -o root -g wheel ${shQuote(copy)} ${MAC_DAEMON} && sudo launchctl bootstrap system ${MAC_DAEMON}`;
 
 /** The steps, in their order: each asked on its own (`run`). */
 export const STEPS = Object.freeze([
@@ -87,17 +108,6 @@ const lastLine = (s) =>
     .map((l) => l.trim())
     .filter(Boolean)
     .at(-1) || "";
-/** The JSON a command printed, from the line it starts at: a login's own words may come first. @param {string} out @param {"{" | "["} open */
-const jsonIn = (out, open) => {
-  const s = String(out || "");
-  const at = s.startsWith(open) ? 0 : s.indexOf(`\n${open}`) + 1;
-  if (!at && !s.startsWith(open)) return null;
-  try {
-    return JSON.parse(s.slice(at));
-  } catch {
-    return null;
-  }
-};
 /** Names said as a list: "a", "a and b", "a, b and c". @param {string[]} names */
 const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
@@ -145,8 +155,10 @@ const PS_ADMIN = "[bool]((whoami /groups) -match 'S-1-5-32-544')";
 /**
  * What adds a public key on a Windows host, by its PowerShell: an administrator's to
  * %ProgramData%\ssh\administrators_authorized_keys, the file Windows' OpenSSH reads for them, its access then
- * Administrators' and SYSTEM's alone (by their SIDs) as OpenSSH requires; another user's to .ssh\authorized_keys in
- * their profile. Once and on a line of its own; a write that fails ends it with code 1 and its words.
+ * Administrators' and SYSTEM's alone (by their SIDs) as OpenSSH requires — no %ProgramData%\ssh, where that server keeps
+ * its host keys and settings, is another server's sign-in, said and nothing made —; another user's to
+ * .ssh\authorized_keys in their profile. Once and on a line of its own; a write that fails ends it with code 1 and its
+ * words.
  * @param {string} key @param {string} [admin]  whether its user is an administrator, as PowerShell says it
  */
 export const keyPs = (key, admin = PS_ADMIN) =>
@@ -155,7 +167,11 @@ export const keyPs = (key, admin = PS_ADMIN) =>
     "try {",
     `  $k = ${psQuote(key)}`,
     `  $admin = ${admin}`,
-    "  if ($admin) { $f = Join-Path $env:ProgramData 'ssh\\administrators_authorized_keys' }",
+    "  if ($admin) {",
+    "    $d = Join-Path $env:ProgramData 'ssh'",
+    "    if (-not (Test-Path -LiteralPath $d -PathType Container)) { throw \"$d is not there: Windows' OpenSSH server keeps its host keys and settings there, so another SSH server lets you in: add this computer's key where that one reads keys\" }",
+    "    $f = Join-Path $d 'administrators_authorized_keys'",
+    "  }",
     "  else { $d = Join-Path $env:USERPROFILE '.ssh'; New-Item -ItemType Directory -Force -Path $d | Out-Null; $f = Join-Path $d 'authorized_keys' }",
     "  $t = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { '' }",
     "  if (-not (($t -split '\\r?\\n') -ccontains $k)) {",
@@ -435,7 +451,7 @@ export function createSetupOverSsh({ ssh = runSsh, probe = (a) => probeSsh(a), c
    * Filament run as a service there, started at boot: on Linux by systemd, its user unit installed and running,
    * lingering turned on as its user may, else its sudo line said; on a Windows host by Task Scheduler, its task
    * (\Filament\Filament) installed and its runner running Filament, at boot with no one logged in; on a Mac by launchd,
-   * its LaunchAgent loaded and its runner running Filament, and the sudo line of its LaunchDaemon said (`bootLine`),
+   * its LaunchAgent loaded and its runner running Filament, and the sudo line of its LaunchDaemon said (`daemonLine`),
    * which starts it at boot with no one logged in.
    * @param {string} a @returns {Promise<StepResult>}
    */
@@ -463,22 +479,22 @@ export function createSetupOverSsh({ ssh = runSsh, probe = (a) => probeSsh(a), c
     }
     if (kit.system === "mac") {
       const v = st.filament?.version ? `Filament ${st.filament.version}` : "Filament";
-      // Its LaunchDaemon none, or not the one its install wrote: its sudo line, as `filament service status` says it —
-      // said on every run until it is in.
-      const line = typeof st.bootLine === "string" && st.bootLine ? st.bootLine : null;
+      // Its LaunchDaemon none, or not the one its install wrote, as `filament service status` says it: its sudo line,
+      // made here from the plist that install wrote (`bootPlist`; a Filament from before it says `bootLine` alone, its
+      // plist in its data folder's service folder) — said on every run until it is in. Its own line is never run.
+      const wanted = (typeof st.bootPlist === "string" && st.bootPlist) || (typeof st.bootLine === "string" && st.bootLine);
+      const copy = !wanted ? null : daemonCopyOf(st.bootPlist !== undefined ? st.bootPlist : `${st.dataDir}/service/${MAC_LABEL}.plist`);
+      const line = copy ? daemonLine(copy) : null;
+      const words =
+        st.linger === true
+          ? "Its LaunchDaemon there is not the one its service install wrote now. To start that one at boot:"
+          : "Filament starts as its user logs in at the Mac, not at boot. To start it at boot with no one logged in (its LaunchDaemon, which runs as its user):";
       /** @type {StepLine[]} */
-      const also = line
-        ? [
-            {
-              words:
-                st.linger === true
-                  ? "Its LaunchDaemon there is not the one its service install wrote now. To start that one at boot:"
-                  : "Filament starts as its user logs in at the Mac, not at boot. To start it at boot with no one logged in (its LaunchDaemon, which runs as its user):",
-              line,
-              terminal: term(a, { script: line }, `At boot on ${a}`),
-            },
-          ]
-        : [];
+      const also = !wanted
+        ? []
+        : line
+          ? [{ words, line, terminal: term(a, { script: line }, `At boot on ${a}`) }]
+          : [{ words: `${words.replace(/:$/, ",")} filament service install there says its sudo line, yours to run there: the path of the plist it wrote is not one this app puts in a command.`, line: null, terminal: null }];
       return { step: "service", state: stood ? "skipped" : "done", words: `${v} runs there under launchd (its LaunchAgent), started ${st.linger === true ? "at boot" : "as its user logs in at the Mac"}, and again after a crash.`, ...(also.length ? { also } : {}) };
     }
     let changed = !stood;
@@ -529,7 +545,7 @@ export function createSetupOverSsh({ ssh = runSsh, probe = (a) => probeSsh(a), c
     const failed = [];
     for (const x of connect) {
       log(`setup over ssh: filament agents connect ${x.id} on ${a}`);
-      const r = await sh(a, kit, kit.filament(`agents connect ${kit.quote(String(x.id))}`), CONNECT_MS + 60_000);
+      const r = await sh(a, kit, kit.filament(`agents connect -- ${kit.quote(String(x.id))}`), CONNECT_MS + 60_000);
       if (r.code === 0) connected.push(String(x.name || x.id));
       else failed.push(`${x.name || x.id} (${lastLine(r.stderr) || r.why || `code ${r.code}`})`);
     }
@@ -744,13 +760,14 @@ export function createSetupOverSsh({ ssh = runSsh, probe = (a) => probeSsh(a), c
 
   return {
     /**
-     * One step of the setup of the machine at `alias`. `latest`: the install takes the newest release, not this app's.
+     * One step of the setup of the machine at `alias` — user@host, a Host of your SSH config, or an ssh:// address
+     * (ssh-route.js `sshHostOf`). `latest`: the install takes the newest release, not this app's.
      * @param {{ alias?: unknown, step?: unknown, latest?: unknown }} input @returns {Promise<StepResult>}
      */
     async run(input) {
       const step = String(input?.step || "");
       if (!STEP_IDS.has(step)) return { step, state: "failed", words: `No setup step "${step.slice(0, 40)}".` };
-      const a = aliasOf(String(input?.alias ?? "").trim().replace(/^ssh:\/\//i, ""));
+      const a = sshHostOf(input?.alias);
       if (!a) return { step, state: "failed", words: `"${String(input?.alias ?? "").slice(0, 80)}" is no SSH host: user@host, or a Host of your SSH config.` };
       if (busy.has(a)) return { step, state: "failed", words: `A step of ${a}'s setup is under way already — one a sheet closed meanwhile asked goes on until it ends: Retry once it has.` };
       busy.add(a);

@@ -4,11 +4,27 @@
 // and its version — and takes it away as it stops. `filament status` and every command that asks the server reads it,
 // so a port picked at start (`--port 0`) or changed since is found, never guessed from the config. A file whose process
 // is gone (Filament was killed) is no Filament.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** The file's name, in the data folder. */
 export const LISTENING_FILE = "listening.json";
+
+/**
+ * A file written whole: beside it first and on the disk, then renamed over it, so a read meanwhile (the CLI's, filament
+ * update's) never finds it cut short, nor a crash (x92). Written in place where the rename is refused.
+ * @param {string} file @param {string} text
+ */
+export const writeWhole = (file, text) => {
+  const part = `${file}.${process.pid}.part`;
+  try {
+    writeFileSync(part, text, { flush: true });
+    renameSync(part, file);
+  } catch {
+    rmSync(part, { force: true });
+    writeFileSync(file, text, { flush: true });
+  }
+};
 
 /**
  * What the file says. `url`: where this machine reaches it — a wildcard host is 127.0.0.1, an IPv6 address bracketed.
@@ -25,13 +41,13 @@ export function listeningUrl(host, port) {
 }
 
 /**
- * Write it, as the server listens. What fails is the caller's to log: a Filament that cannot write it still serves.
+ * Write it, whole, as the server listens. What fails is the caller's to log: a Filament that cannot write it still serves.
  * @param {string} dataDir @param {Omit<Listening, "url">} o
  */
 export function writeListening(dataDir, o) {
   /** @type {Listening} */
   const row = { url: listeningUrl(o.host, o.port), ...o };
-  writeFileSync(join(dataDir, LISTENING_FILE), `${JSON.stringify(row, null, 2)}\n`);
+  writeWhole(join(dataDir, LISTENING_FILE), `${JSON.stringify(row, null, 2)}\n`);
   return row;
 }
 
@@ -92,38 +108,61 @@ const lockOf = (file) => {
 
 /**
  * Take the data folder's start lock for this process, before anything in the folder is opened: a second Filament on one
- * folder raced the first on its files while the first opened memory, before either listened. A lock whose process is
- * gone (killed, crashed) is taken over; one just made, its words not yet written, is read again a moment later first.
- * A folder that takes no lock file (read-only, say) starts unlocked: its own start says what fails there.
+ * folder raced the first on its files while the first opened memory, before either listened (`takeLock`).
  * @param {string} dataDir
  * @param {{ pid?: number, alive?: (pid: number) => boolean, now?: () => number, pause?: (ms: number) => void }} [o]
- * @returns {{ ok: true, release: () => void } | { ok: false, pid: number, startedAt: number | null, file: string }}
  */
-export function takeStartLock(dataDir, { pid = process.pid, alive = processRuns, now = Date.now, pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) } = {}) {
-  const file = join(dataDir, START_LOCK);
-  const release = () => {
-    if (lockOf(file)?.pid === pid) rmSync(file, { force: true });
-  };
+export function takeStartLock(dataDir, o = {}) {
   try {
     mkdirSync(dataDir, { recursive: true });
   } catch {}
+  return takeLock(join(dataDir, START_LOCK), o);
+}
+
+/**
+ * A lock file taken for this process: made only where none is, and on the disk at once, as a file renamed is (`row`,
+ * its words — the pid and when, or a caller's own that say the pid). A lock whose process is gone (killed, crashed) is taken over; one just made, its words not yet
+ * written, is read again a moment later first. One taken over is moved aside before it goes, and judged again there:
+ * another process's that took it over first is put back, never removed in its place — two that found the same gone
+ * lock never both hold it. A folder that takes no lock file (read-only, say) is unlocked: what fails there says itself.
+ * @param {string} file
+ * @param {{ pid?: number, alive?: (pid: number) => boolean, now?: () => number, pause?: (ms: number) => void, row?: { pid: number } & Record<string, any> }} [o]
+ * @returns {{ ok: true, release: () => void } | { ok: false, pid: number, startedAt: number | null, file: string }}
+ */
+export function takeLock(file, { pid = process.pid, alive = processRuns, now = Date.now, pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms), row } = {}) {
+  const release = () => {
+    if (lockOf(file)?.pid === pid) rmSync(file, { force: true });
+  };
+  /** The lock at `at`, where another process that runs holds it: read again a moment later where its words are not yet written. @param {string} at */
+  const heldAt = (at) => {
+    let held = lockOf(at);
+    for (let looks = 0; !held && looks < 5 && existsSync(at); looks++) {
+      pause(100);
+      held = lockOf(at);
+    }
+    return held && held.pid !== pid && alive(held.pid) ? held : null;
+  };
   for (let tries = 0; tries < 4; tries++) {
     try {
-      writeFileSync(file, `${JSON.stringify({ pid, startedAt: now() })}\n`, { flag: "wx" });
+      writeFileSync(file, `${JSON.stringify(row || { pid, startedAt: now() })}\n`, { flag: "wx", flush: true });
       return { ok: true, release };
     } catch (/** @type {any} */ e) {
       if (e?.code !== "EEXIST") return { ok: true, release: () => {} };
     }
-    let held = lockOf(file);
-    for (let looks = 0; !held && looks < 5 && existsSync(file); looks++) {
-      pause(100);
-      held = lockOf(file);
-    }
-    if (held && held.pid !== pid && alive(held.pid)) return { ok: false, pid: held.pid, startedAt: held.startedAt, file };
+    const held = heldAt(file);
+    if (held) return { ok: false, pid: held.pid, startedAt: held.startedAt, file };
     // Its process gone, never a lock, or this very process's (a pid used again): taken over.
+    const aside = `${file}.${pid}.gone`;
     try {
-      rmSync(file, { force: true });
-    } catch {}
+      renameSync(file, aside);
+    } catch {
+      continue;
+    }
+    if (heldAt(aside))
+      try {
+        copyFileSync(aside, file, constants.COPYFILE_EXCL);
+      } catch {}
+    rmSync(aside, { force: true });
   }
   const held = lockOf(file);
   return { ok: false, pid: held?.pid ?? 0, startedAt: held?.startedAt ?? null, file };

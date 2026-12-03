@@ -43,10 +43,10 @@ test("the sheet's steps are the app's, in its order", () => {
   assert.deepEqual(SETUP_STEPS, STEPS);
 });
 
-test("Set up: each step asked in turn for the host typed — ssh:// taken off —, each said as it went; every one gone, the machine paired is said", async () => {
+test("Set up: each step asked in turn for the host as typed — the app reads it, an ssh:// address with a port too —, each said as it went; every one gone, the machine paired is said", async () => {
   const t = rig();
-  await t.flow.start("ssh://me@box");
-  assert.deepEqual(t.asked, STEPS.map((s) => ({ alias: "me@box", step: s.id })));
+  await t.flow.start(" ssh://me@box:20300 ");
+  assert.deepEqual(t.asked, STEPS.map((s) => ({ alias: "ssh://me@box:20300", step: s.id })));
   const v = t.last();
   assert.deepEqual(v.rows.map((/** @type {any} */ r) => [r.id, r.state, r.words]), STEPS.map((s) => [s.id, "done", `${s.id} done`]));
   assert.deepEqual([v.running, v.ended, v.machine], [false, "set", { id: "m-box", name: "Box" }]);

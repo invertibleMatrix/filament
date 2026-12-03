@@ -13,7 +13,8 @@ import { PassThrough } from "node:stream";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BEGAN, ENDED, KILL_GRACE_MS, OUTPUT_MAX, PROBE_PS, PROBE_SH, PS_LINE_MAX, SCRIPT_MAX, batchArgs, clixmlWords, commandOf, execWords, platformOf, probeSsh, psQuote, runEither, runSsh, shQuote, sshTerminal } from "../desktop/lib/ssh-exec.js";
+import { BEGAN, ENDED, KILL_GRACE_MS, OUTPUT_MAX, PROBE_PS, PROBE_SH, PS_LINE_MAX, SCRIPT_MAX, batchArgs, clixmlWords, commandOf, execWords, jsonIn, platformOf, probeSsh, psQuote, runEither, runSsh, shQuote, sshTerminal } from "../desktop/lib/ssh-exec.js";
+import { sshOwn } from "../desktop/lib/ssh-route.js";
 
 /** What a marked script for sh says around its command: that it began, then the command in a shell of its own, then its end and code — each with the run's mark. @param {string} m */
 const shHead = (m) => `printf '%s\\n' ${BEGAN}-${m} >&2\n(\n`;
@@ -26,7 +27,8 @@ const scriptOf = (line) => {
   assert.ok(m, `a command line for sh: ${line.slice(0, 120)}`);
   return Buffer.from(m[1], "base64").toString("utf8");
 };
-const OWN = ["-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", "-o", "RemoteCommand=none", "-o", "ForwardAgent=no", "-o", "ForwardX11=no"];
+/** A terminal's options: every ssh's (ssh-route.js `sshOwn`), the host key asked, and none of the config's forwards. */
+const ASKS = [...sshOwn({ hostKey: "ask" }), "-o", "ClearAllForwardings=yes"];
 
 describe("ssh's words", () => {
   // (fails before: yes — the desk ran no command over SSH: ssh-route.js held tunnels alone)
@@ -34,9 +36,9 @@ describe("ssh's words", () => {
     assert.deepEqual(batchArgs("me@box", "uname"), [
       "-T",
       "-o", "BatchMode=yes",
-      "-o", "StrictHostKeyChecking=yes",
+      ...sshOwn(),
       "-o", "LogLevel=ERROR",
-      ...OWN,
+      "-o", "ClearAllForwardings=yes",
       "-o", "ConnectTimeout=10",
       "-o", "ServerAliveInterval=15",
       "-o", "ServerAliveCountMax=3",
@@ -67,6 +69,14 @@ describe("ssh's words", () => {
     assert.throws(() => commandOf({ script: "x".repeat(PS_LINE_MAX), shell: "powershell" }), /kept to 8000 characters/, "nor does a Windows host's cmd");
   });
 
+  // (fails before: no — the setup's own reader, shared now with every SSH reader of a command's JSON)
+  test("the JSON a command there printed, read from the line it starts at: a login's banner before it is not its", () => {
+    assert.deepEqual(jsonIn('Welcome to box!\r\nLast login: today\r\n{\r\n  "restart": "systemd"\r\n}\r\n', "{"), { restart: "systemd" });
+    assert.deepEqual(jsonIn("[1]", "["), [1]);
+    assert.equal(jsonIn("no JSON here", "{"), null);
+    assert.equal(jsonIn("{ cut sho", "{"), null);
+  });
+
   // Each shell here reads the line as a login shell there does (`<shell> -c <line>`), and the sh it starts runs it.
   const shells = ["sh", "dash", "bash", "zsh", "fish", "csh", "tcsh"].filter((s) => spawnSync(s, ["-c", "exit 0"], { stdio: "ignore", windowsHide: true }).status === 0);
   const decodes = shells.includes("sh") && spawnSync("sh", ["-c", "command -v base64"], { stdio: "ignore", windowsHide: true }).status === 0;
@@ -85,7 +95,7 @@ describe("ssh's words", () => {
 
   test("a terminal for what the person answers: -t, the host key asked with its fingerprint shown — never accepted unasked —, the command, else exit; the line a person types", () => {
     const t = sshTerminal("me@box", null, { cli: () => "ssh" });
-    assert.deepEqual(t, { file: "ssh", args: ["-t", "-o", "StrictHostKeyChecking=ask", ...OWN, "--", "me@box", "exit"], line: "ssh -t me@box exit" });
+    assert.deepEqual(t, { file: "ssh", args: ["-t", ...ASKS, "--", "me@box", "exit"], line: "ssh -t me@box exit" });
     assert.equal(t.args.some((a) => /accept-new|StrictHostKeyChecking=no|BatchMode/i.test(a)), false);
     const linger = sshTerminal("box", { argv: ["sudo", "loginctl", "enable-linger", "me"] }, { cli: () => "ssh" });
     assert.equal(scriptOf(linger.args.at(-1) || ""), "'sudo' 'loginctl' 'enable-linger' 'me'");
@@ -400,7 +410,7 @@ else fail("unknown command " + script + "\n", 127);
     });
     assert.deepEqual([met.code, met.stdout], [0, "Linux\n"]);
     assert.equal(asked.length, 1);
-    assert.deepEqual([asked[0].file, asked[0].args, asked[0].ask, asked[0].line], ["ssh", ["-t", "-o", "StrictHostKeyChecking=ask", ...OWN, "--", "newbox", "exit"], "host-key", "ssh -t newbox exit"]);
+    assert.deepEqual([asked[0].file, asked[0].args, asked[0].ask, asked[0].line], ["ssh", ["-t", ...ASKS, "--", "newbox", "exit"], "host-key", "ssh -t newbox exit"]);
     assert.match(asked[0].why, /host key yet/);
     rmSync(join(dir, "met"));
     // Refused in the terminal (it ended otherwise): the refusal stands, the command not run again.

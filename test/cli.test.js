@@ -6,6 +6,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LISTENING_FILE, START_LOCK, STARTED_ALREADY, listeningUrl, readListening, removeListening, takeStartLock, writeListening } from "../src/cli/listening.js";
@@ -67,6 +68,57 @@ describe("where Filament listens", () => {
       rmSync(file);
       writeFileSync(file, `${JSON.stringify({ pid: 30, startedAt: 1 })}\n`);
       assert.ok(takeStartLock(dir, { pid: 30, alive: () => true }).ok, "one with this very process's pid is a gone one's, its pid used again");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — two starts that found the same gone lock each removed what was there: the second removed the lock
+  // the first had just taken over, and took it too, so both started on the folder)
+  test("the start lock: a gone one's lock that another start takes over first is never removed in its place — the late one is refused, the first's lock stands", () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-cli-lock-race-"));
+    const file = join(dir, START_LOCK);
+    try {
+      writeFileSync(file, `${JSON.stringify({ pid: 10, startedAt: 1 })}\n`);
+      // 10 is gone. As the late start (30) looks at it, the first start (20) takes it over: it removes it and takes its own.
+      let looked = false;
+      const alive = (/** @type {number} */ p) => {
+        if (p === 10 && !looked) {
+          looked = true;
+          rmSync(file);
+          writeFileSync(file, `${JSON.stringify({ pid: 20, startedAt: 2 })}\n`, { flag: "wx" });
+        }
+        return p === 20;
+      };
+      assert.deepEqual(takeStartLock(dir, { pid: 30, alive, pause: () => {} }), { ok: false, pid: 20, startedAt: 2, file });
+      assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { pid: 20, startedAt: 2 }, "the first's lock stands");
+      assert.deepEqual(readdirSync(dir), [START_LOCK], "nothing left beside it");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — listening.json was written in place: a read meanwhile found it cut short, and took Filament for
+  // none)
+  test("listening.json is written whole: beside it first, then renamed over it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-cli-listen-whole-"));
+    try {
+      writeListening(dir, { host: "127.0.0.1", port: 20301, pid: process.pid, version: "9.9.9", startedAt: 1 });
+      const fs = createRequire(import.meta.url)("node:fs");
+      const own = fs.writeFileSync;
+      /** @type {string[]} */
+      const wrote = [];
+      fs.writeFileSync = (/** @type {any} */ f, /** @type {any} */ ...rest) => (wrote.push(String(f)), own(f, ...rest));
+      syncBuiltinESMExports();
+      try {
+        writeListening(dir, { host: "127.0.0.1", port: 20302, pid: process.pid, version: "9.9.9", startedAt: 2 });
+      } finally {
+        fs.writeFileSync = own;
+        syncBuiltinESMExports();
+      }
+      assert.ok(wrote.length > 0 && !wrote.includes(join(dir, LISTENING_FILE)), `never written in place: ${wrote.join(", ")}`);
+      assert.equal(readListening(dir)?.port, 20302);
+      assert.deepEqual(readdirSync(dir), [LISTENING_FILE], "nothing left beside it");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

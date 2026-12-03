@@ -3,10 +3,12 @@
 // `ssh -N -L 127.0.0.1:<local>:127.0.0.1:<port> -- <alias>` — and the machine's Filament is at http://127.0.0.1:<local>,
 // a caller on its own loopback there, as sshd hands it on: ssh's own sign-in is the pairing, no code made. The alias is
 // one of your SSH config's or [user@]host, never an option (a `-` first, a space, a quote: refused), and ssh runs in
-// batch mode — your keys and agent alone, never a password or a host key asked —, its own process, never a connection
-// your SSH config shares (ControlMaster), so what it cannot do is said in words: a host key not known yet, a key refused,
-// a name not found. Each machine's tunnel keeps its local port across starts (the route's url) — picked below the
-// dynamic range, where the system's own ports and reserved ranges are —, so its harness's own storage, by origin, stays.
+// batch mode — your keys and agent alone, never a password or a host key asked —, with the options every ssh this app
+// starts takes whatever that config says (`sshOwn`): host keys checked strictly, its own process, never a connection
+// your SSH config shares (ControlMaster), no agent, X11 or tun forwarding, no command of that config's run here; so what
+// it cannot do is said in words: a host key not known yet, a key refused, a name not found. Each machine's tunnel keeps
+// its local port across starts (the route's url) — picked below the dynamic range, where the system's own ports and
+// reserved ranges are —, so its harness's own storage, by origin, stays.
 // The tunnel stays up while the machine is kept, is started again when it drops — a sleep, a network change — at the
 // next look, waits longer after each failure in a row, and ends with the app; an ssh an earlier run left at its port —
 // the app crashed, or was ended — is found by its command line and ended. Plain Node; `spawn`, `probe` and `stale` are
@@ -59,9 +61,43 @@ export function sshAsked(text) {
 }
 
 /**
- * ssh's arguments for a tunnel: no shell, no terminal, batch mode, a process of its own — never a master your SSH config
- * shares, which would hold the forward past this one's end —, the forward on this computer's loopback alone, kept alive,
- * and the alias after `--`, where no word is an option.
+ * The SSH host a text names for a setup over SSH: an `ssh://` address's, or `ssh <alias>`'s (`sshAsked`) — Filament's
+ * port after it left: the setup reads the one Filament runs on there —, else the text as an alias (`aliasOf`). "" where
+ * it names none. `user`: a text with no `ssh` before it names a host only with its user (`user@host`) — the Add sheet's
+ * field, which takes an https address too.
+ * @param {unknown} text @param {{ user?: boolean }} [o]
+ */
+export const sshHostOf = (text, { user = false } = {}) => {
+  const asked = sshAsked(String(text ?? ""));
+  if (asked) return "alias" in asked ? asked.alias : "";
+  const alias = aliasOf(text);
+  return alias && (!user || alias.includes("@")) ? alias : "";
+};
+
+/**
+ * The options every ssh this app starts takes, whatever your SSH config says: host keys checked strictly — one ssh does
+ * not know, or one that changed, refused, never taken silently (an `accept-new` or `no` of that config's) —, or with
+ * `hostKey: "ask"` asked of the person in a terminal, its fingerprint shown; a process of its own, never a master that
+ * config shares; no remote command, no agent, X11 or tun forwarding, and no command of that config's run on this computer
+ * (LocalCommand). Each caller adds what its own job needs: that config's forwards are cleared only where it forwards
+ * nothing itself — ClearAllForwardings clears a tunnel's own -L too.
+ * @param {{ hostKey?: "yes" | "ask" }} [o]
+ */
+export const sshOwn = ({ hostKey = "yes" } = {}) => [
+  "-o", `StrictHostKeyChecking=${hostKey}`,
+  "-o", "ControlMaster=no",
+  "-o", "ControlPath=none",
+  "-o", "RemoteCommand=none",
+  "-o", "ForwardAgent=no",
+  "-o", "ForwardX11=no",
+  "-o", "Tunnel=no",
+  "-o", "PermitLocalCommand=no",
+];
+
+/**
+ * ssh's arguments for a tunnel: no shell, no terminal, batch mode, the options every ssh here takes (`sshOwn`: a master
+ * your SSH config shares would hold the forward past this one's end), the forward on this computer's loopback alone,
+ * kept alive, and the alias after `--`, where no word is an option.
  * @param {string} alias @param {number} port @param {number} local
  */
 export const sshArgs = (alias, port, local) => [
@@ -69,8 +105,7 @@ export const sshArgs = (alias, port, local) => [
   "-T",
   "-o", "BatchMode=yes",
   "-o", "ExitOnForwardFailure=yes",
-  "-o", "ControlMaster=no",
-  "-o", "ControlPath=none",
+  ...sshOwn(),
   "-o", "ServerAliveInterval=15",
   "-o", "ServerAliveCountMax=3",
   "-o", "ConnectTimeout=10",

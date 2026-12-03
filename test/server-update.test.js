@@ -121,6 +121,8 @@ describe("filament update, on a server installed by install.sh", () => {
   let came;
   /** @type {import("node:http").Server} */
   let filament;
+  /** What a test looks at as the Filament that runs is asked to stop, and stops. */
+  let stopping = () => {};
 
   before(async () => {
     // systemd runs the server's Filament here, on any platform: the stand-ins' Linux, with Windows' own links where
@@ -177,6 +179,7 @@ describe("filament update, on a server installed by install.sh", () => {
     hits.length = 0;
     failing.clear();
     came = [];
+    stopping = () => {};
     // Filament, as the state says it runs: the version systemd started, its /api/shutdown ending it (refused while busy).
     filament = createServer((req, res) => {
       let raw = "";
@@ -198,6 +201,7 @@ describe("filament update, on a server installed by install.sh", () => {
         if (req.method === "POST" && path === "/api/shutdown") {
           if (body?.ifIdle === true && s.busy) return void res.writeHead(409).end(JSON.stringify({ ok: false, turns: 1, note: "not stopped: 1 turn running in “Fix the build”" }));
           // One whose stop hangs (`lingers`): it says it stops, and its process runs on.
+          stopping();
           if (!s.lingers) writeFileSync(stateFile, JSON.stringify({ ...s, running: false, mainPid: 0 }));
           return void res.end('{"ok":true,"inflight":0,"note":"stopping now"}');
         }
@@ -622,8 +626,11 @@ describe("filament update, on a server installed by install.sh", () => {
     const copy = readdirSync(data).filter((f) => /^teams\.json\.v3\.\d{8}T\d{6}Z$/.test(f));
     assert.equal(copy.length, 1, String(readdirSync(data)));
     const spaces = readdirSync(join(data, "spaces")).filter((f) => /^p[12]\.json\.v2\.\d{8}T\d{6}Z$/.test(f));
-    assert.equal(said[2], `spaces/p1.json and spaces/p2.json are version 2, which Filament 1.1.0 does not read (it reads version 1): for each, it moves the file to one .broken name, over a file moved there before, and starts an empty Space. A copy of each is kept beside it first (${spaces[0]} and ${spaces[1]}), which a build that reads version 2 takes back when it runs again.`);
-    assert.equal(said[1], `teams.json is version 3, which Filament 1.1.0 does not read (it reads version 2): it starts with no saved teams, and its next save writes over the file. A copy of it is kept beside it first (${copy[0]}), which a build that reads version 3 takes back when it runs again.`);
+    assert.equal(said[2], "spaces/p1.json and spaces/p2.json are version 2, which Filament 1.1.0 does not read (it reads version 1): for each, it moves the file to one .broken name, over a file moved there before, and starts an empty Space. A copy of each is kept beside it before Filament 1.1.0 starts, which a build that reads version 2 takes back when it runs again.");
+    assert.equal(said[1], "teams.json is version 3, which Filament 1.1.0 does not read (it reads version 2): it starts with no saved teams, and its next save writes over the file. A copy of it is kept beside it before Filament 1.1.0 starts, which a build that reads version 3 takes back when it runs again.");
+    // The copies, kept once the Filament that ran has stopped.
+    assert.ok(said.includes(`A copy of teams.json is kept beside it: ${copy[0]}.`), String(said));
+    assert.ok(said.includes(`A copy of spaces/p1.json and spaces/p2.json is kept beside each: ${spaces[0]} and ${spaces[1]}.`), String(said));
     assert.deepEqual([readFileSync(join(data, copy[0]), "utf8"), readFileSync(join(data, "teams.json"), "utf8")], [newer, newer], "the copy whole, the file as it was");
     // 1.1.0 saves over the file; the build that reads version 3, started again, has its own back.
     writeFileSync(join(data, "teams.json"), JSON.stringify({ version: 2, teams: {} }));
@@ -649,11 +656,84 @@ describe("filament update, on a server installed by install.sh", () => {
     assert.equal(back.code, EXIT.ok, back.err);
     const copy = readdirSync(data).filter((f) => /^teams\.json\.v3\.\d{8}T\d{6}Z$/.test(f));
     assert.equal(copy.length, 1, String(readdirSync(data)));
-    assert.equal(back.out.split("\n")[2], "teams.json and agents.json are in place again as Filament 1.1.0 reads them (from teams.json.v2.20261101T000000Z and agents.json.v1.20261101T000000Z, which stay beside them): 1.1.0 is from before this rule, and takes nothing back by itself.");
+    const lines = back.out.split("\n");
+    const copied = lines.indexOf(`A copy of teams.json is kept beside it: ${copy[0]}.`);
+    const put = lines.indexOf("teams.json and agents.json are in place again as Filament 1.1.0 reads them (from teams.json.v2.20261101T000000Z and agents.json.v1.20261101T000000Z, which stay beside them): 1.1.0 is from before this rule, and takes nothing back by itself.");
+    assert.ok(copied >= 0 && put > copied, back.out);
     const textOf = (/** @type {string} */ f) => readFileSync(join(data, f), "utf8");
     assert.deepEqual([textOf("teams.json"), textOf("teams.json.v2.20261101T000000Z"), textOf(copy[0])], [theirs, theirs, newer], "its own in place, the one set aside still there, the newer one's copy whole");
     assert.deepEqual([textOf("agents.json"), textOf("agents.json.v1.20261101T000000Z")], [agents, agents]);
     assert.equal(textOf("daily-usage.json"), usage, "one it reads is left as it is");
+  });
+
+  /**
+   * A way back to 1.1.0, from before the stores' rule, from 1.2.0 that runs: its own teams.json set aside by a build that
+   * carries the rule, a newer one in place. → the two files' words.
+   */
+  const backFromRule = () => {
+    installed(["1.1.0", "1.2.0"], "1.2.0");
+    const theirs = JSON.stringify({ version: 2, teams: { theirs: { name: "Saved by 1.1.0" } } });
+    const newer = JSON.stringify({ version: 3, teams: { mine: { name: "Saved by 1.2.0" } } });
+    writeFileSync(join(data, "teams.json.v2.20261101T000000Z"), theirs);
+    writeFileSync(join(data, "teams.json"), newer);
+    return { theirs, newer };
+  };
+
+  // (fails before: yes — its own file was put in place before the Filament that ran was asked to stop: that one ran on
+  // over a file not its own, and its saves until it stopped went over it)
+  test("--back to a version from before the stores' rule puts its own file in place once the Filament that ran has stopped — its service stopped, so nothing starts meanwhile —, then starts it", async () => {
+    const { theirs, newer } = backFromRule();
+    running();
+    /** @type {string | null} */
+    let atStop = null;
+    stopping = () => (atStop = readFileSync(join(data, "teams.json"), "utf8"));
+    calls();
+    const back = await run(["update", "--back"]);
+    assert.equal(back.code, EXIT.ok, `${back.out}\n${back.err}`);
+    assert.equal(atStop, newer, "the file it ran with, as it was asked to stop");
+    assert.equal(readFileSync(join(data, "teams.json"), "utf8"), theirs, "then its own, for 1.1.0");
+    assert.deepEqual(
+      calls().filter((c) => c[2] !== "show"),
+      [
+        ["systemctl", "--user", "stop", "filament"],
+        ["systemctl", "--user", "start", "filament"],
+      ],
+      "stopped, then started once the file is in place",
+    );
+    assert.equal(state().ran, "1.1.0");
+    const lines = back.out.split("\n");
+    const put = lines.findIndex((l) => l.startsWith("teams.json is in place again"));
+    assert.ok(put > 0 && put < lines.findIndex((l) => l.startsWith("Filament 1.1.0 runs again")), back.out);
+    assert.equal(existsSync(join(data, "filament.lock")), false, "the start lock it held meanwhile let go");
+  });
+
+  // (fails before: yes — the file was put in place whether or not the Filament that ran stopped: refused while a turn ran,
+  // or run by hand, it ran on with its file replaced under it)
+  test("--back to a version from before the stores' rule while the Filament that runs goes on — a turn runs, or it was started by hand —: no file in place is touched; a newer one's copy is kept, and the words say what to put in place once it stops", async () => {
+    const { newer } = backFromRule();
+    running({ busy: true });
+    const busy = await run(["update", "--back"]);
+    assert.equal(busy.code, EXIT.busy, `${busy.out}\n${busy.err}`);
+    assert.equal(readFileSync(join(data, "teams.json"), "utf8"), newer, "the file the Filament that runs reads, as it was");
+    const copy = readdirSync(data).filter((f) => /^teams\.json\.v3\.\d{8}T\d{6}Z$/.test(f));
+    assert.equal(copy.length, 1, String(readdirSync(data)));
+    assert.equal(readFileSync(join(data, copy[0]), "utf8"), newer);
+    assert.ok(
+      busy.out.includes(`teams.json is not put in place for Filament 1.1.0 while a Filament may run on this data folder: once none runs, and before 1.1.0 starts, copy teams.json.v2.20261101T000000Z over teams.json in ${data} — 1.1.0 is from before this rule, and takes nothing back by itself.`),
+      busy.out,
+    );
+    assert.deepEqual(calls().filter((c) => c[2] !== "show"), [], "nothing stopped or started");
+  });
+
+  // (fails before: yes — the same, run by hand)
+  test("--back to a version from before the stores' rule, the Filament that runs started by hand: no file in place is touched, and the words say what to put in place once it stops", async () => {
+    const { newer } = backFromRule();
+    running({ supervisor: null });
+    const back = await run(["update", "--back"]);
+    assert.equal(back.code, EXIT.ok, `${back.out}\n${back.err}`);
+    assert.match(back.out, /started by hand: it runs 1\.1\.0 once it is started again/);
+    assert.equal(readFileSync(join(data, "teams.json"), "utf8"), newer);
+    assert.match(back.out, /teams\.json is not put in place for Filament 1\.1\.0 while a Filament may run on this data folder: once none runs, and before 1\.1\.0 starts, copy teams\.json\.v2\.20261101T000000Z over teams\.json in /);
   });
 
   test("--check: what is newer, nothing downloaded or changed; as JSON too", async () => {
@@ -1072,6 +1152,25 @@ describe("filament update, on a server installed by install.sh", () => {
     assert.equal(r.err, `filament update: Filament 1.2.0 was not installed: ${put} could not be put in place (EPERM), and what was there before could not be put back (EBUSY) and is gone. current still points at 1.1.0.`);
     assert.equal(current(), "1.1.0");
     assert.deepEqual(folders(), ["1.1.0", "current"]);
+    assert.deepEqual(calls(), [], "nothing restarted");
+  });
+
+  // (fails before: yes — the rename that sets aside what is at the version's path was not caught: the update ended in the
+  // rename's bare words, none of them saying that nothing changed)
+  test("a new version whose path holds another build that cannot be set aside — a Filament runs from it, on Windows —: refused in the update's words, nothing changed", async () => {
+    await release("1.2.0");
+    latest = "1.2.0";
+    installed(["1.1.0"], "1.1.0");
+    running();
+    const put = join(base, "1.2.0");
+    mkdirSync(join(put, "bin"), { recursive: true });
+    writeFileSync(join(put, MARKER), `${JSON.stringify(markerOf("1.2.0", false, "2.35"), null, 2)}\n`);
+    writeFileSync(join(put, "bin", "filament"), LAUNCHER);
+    const r = await withRenames((from, to) => (from === put && basename(to) === "old" ? "EBUSY" : null));
+    assert.equal(r.code, EXIT.failed, r.out);
+    assert.equal(r.err, `filament update: Filament 1.2.0 was not installed: ${put}, there already, could not be set aside (EBUSY): a Filament runs from it, or a program has a file in it open. Nothing changed — current still points at 1.1.0.`);
+    assert.equal(current(), "1.1.0");
+    assert.deepEqual(folders(), ["1.1.0", "1.2.0", "current"]);
     assert.deepEqual(calls(), [], "nothing restarted");
   });
 

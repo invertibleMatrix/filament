@@ -12,7 +12,8 @@ import { delimiter, dirname, join } from "node:path";
 import { UPDATE_RUNNER, UPDATE_SCRIPT, UPDATE_UNIT, createSelfUpdate, unexpanded } from "../src/cli/update.js";
 import { tools } from "../src/cli/service.js";
 import { updateRoutes } from "../src/http/admin/update.js";
-import { SSH_UPDATE_MS, createUpdateThere, updateScript } from "../desktop/lib/update-there.js";
+import { SSH_UPDATE_MS, createUpdateThere, updatePs, updateScript } from "../desktop/lib/update-there.js";
+import { runSsh } from "../desktop/lib/ssh-exec.js";
 import { removeDirs } from "./helpers/wait.js";
 
 const WIN = process.platform === "win32";
@@ -182,6 +183,40 @@ describe("this Filament updated on request", () => {
     }
   });
 
+  // (fails before: yes — two asks at once each looked whether one ran before either had started one, and both started:
+  // two updates at work on one install, each said started, the second's record over the first's)
+  test("two asked at once: one update starts, the other is refused as one that runs — never two", async () => {
+    const dir = serverBuild("1.0.0", "win32-x64");
+    const data = folder();
+    const f = fakeRun();
+    /** @type {[string, string[]][]} */
+    const launched = [];
+    const busy = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    try {
+      const u = createSelfUpdate({ dataDir: data, supervisor: "service", root: () => dir, run: f.run, now: () => 1_000, launch: (file, args) => (launched.push([file, args]), Number(busy.pid)) });
+      const both = await Promise.allSettled([u.start("1.1.0"), u.start("1.1.0")]);
+      assert.deepEqual(
+        both.map((s) => (s.status === "fulfilled" ? s.value : { status: s.reason?.status, message: s.reason?.message })),
+        [{ ok: true, version: "1.1.0" }, { status: 409, message: "An update runs here already: it says how it went once it ends." }],
+      );
+      assert.equal(launched.length, 1);
+      assert.equal(JSON.parse(readFileSync(join(data, "update", "last.started"), "utf8")).pid, busy.pid, "the one that runs is the one said");
+    } finally {
+      busy.kill();
+    }
+    // systemd's: the second, refused, takes nothing of the first's away.
+    const linux = serverBuild("1.0.0");
+    const at = folder();
+    const g = fakeRun();
+    await withSystemdRun(async () => {
+      const u = createSelfUpdate({ dataDir: at, supervisor: "systemd", root: () => linux, run: g.run, now: () => 2_000 });
+      const both = await Promise.allSettled([u.start("1.1.0"), u.start("1.1.0")]);
+      assert.deepEqual(both.map((s) => s.status), ["fulfilled", "rejected"]);
+      assert.equal(g.ran.filter(([n]) => n === "systemd-run").length, 1);
+      assert.deepEqual(JSON.parse(readFileSync(join(at, "update", "last.started"), "utf8")), { version: "1.1.0", at: 2_000 });
+    });
+  });
+
   // (fails before: yes — a Mac's Filament, run by launchd's runner, was started apart by a Windows host's node.exe,
   // which a Mac's build has not)
   test("on a Mac run by launchd: filament update --wait --json started apart (a session of its own) by the build's own Node, node/bin/node, never by systemd-run", async () => {
@@ -335,7 +370,7 @@ describe("another machine's Filament updated from the desk", () => {
   const box = (routes = [WAY]) => /** @type {any} */ ({ id: "m-box", name: "Workstation", routes, partition: "persist:machine-m-box", addedAt: 0 });
   /**
    * The desk's update over fakes: the way picked (`picked`), what the route answers (`answer`: its status and body, or
-   * a throw), what SSH does. @param {{ picked?: any, answer?: { status: number, body: any } | Error, run?: any }} o
+   * a throw), what SSH does — each run, or by what it runs. @param {{ picked?: any, answer?: { status: number, body: any } | Error, run?: any }} o
    */
   function desk({ picked = { route: WAY, version: "0.9.0", tried: [] }, answer = { status: 200, body: {} }, run = { code: 0, stdout: "", stderr: "" } } = {}) {
     /** @type {any[]} */
@@ -355,7 +390,7 @@ describe("another machine's Filament updated from the desk", () => {
             return { status: answer.status, json: async () => answer.body };
           }
         ),
-      ssh: /** @type {any} */ (async (/** @type {string} */ alias, /** @type {any} */ what, /** @type {any} */ o) => (ssh.push([alias, what, o]), run)),
+      ssh: /** @type {any} */ (async (/** @type {string} */ alias, /** @type {any} */ what, /** @type {any} */ o) => (ssh.push([alias, what, o]), typeof run === "function" ? run(what) : run)),
     });
     return { u, calls, ssh, cookies };
   }
@@ -412,7 +447,7 @@ describe("another machine's Filament updated from the desk", () => {
     assert.deepEqual(await bare.u.look(box()), { can: false, why: "Workstation's Filament (0.9.0) is from before updates from this app: filament update there updates it.", version: "0.9.0", running: false, last: null, old: true });
     assert.deepEqual(await bare.u.start(box(), "1.0.0"), { ok: false, words: "Workstation's Filament (0.9.0) is from before updates from this app: filament update there updates it." });
     assert.deepEqual(bare.ssh, []);
-    const said = (/** @type {any} */ report) => ({ code: 0, stdout: JSON.stringify({ ...report, said: [] }, null, 2), stderr: "" });
+    const said = (/** @type {any} */ report) => ({ code: 0, stdout: JSON.stringify({ ...report, said: [] }, null, 2), stderr: "", began: true });
     const over = desk({ answer: old, run: said({ result: "updated", version: "1.0.0", restart: "systemd" }) });
     assert.equal(/** @type {any} */ (await over.u.look(box([WAY, SSH]))).can, true);
     assert.deepEqual(await over.u.start(box([WAY, SSH]), "1.0.0"), { ok: true, version: "1.0.0", ssh: true });
@@ -425,12 +460,71 @@ describe("another machine's Filament updated from the desk", () => {
     // (s3f7) Restarted by a Windows host's scheduled task: done, as systemd's restart is.
     assert.deepEqual(await stands({ result: "updated", version: "1.0.0", restart: "service" }), { ok: true, version: "1.0.0", ssh: true });
     // Its ways of failing, each in words: a turn runs there, ssh asks what only the person can answer, its own words.
-    const busy = desk({ answer: old, run: { code: 5, stdout: "", stderr: "…" } });
+    const busy = desk({ answer: old, run: { code: 5, stdout: "", stderr: "…", began: true } });
     assert.deepEqual(await busy.u.start(box([WAY, SSH]), "1.0.0"), { ok: false, installed: true, words: "Filament 1.0.0 is installed on Workstation, and its Filament runs on while a turn runs there: Update again once it ends restarts it on 1.0.0." });
     const key = desk({ answer: old, run: { code: 255, stdout: "", stderr: "", ask: "host-key", why: "ssh does not know me@box's host key" } });
     assert.deepEqual(await key.u.start(box([WAY, SSH]), "1.0.0"), { ok: false, words: "ssh me@box asks for its host key to be trusted: run filament update there in a terminal (ssh me@box)." });
-    const failed = desk({ answer: old, run: { code: 1, stdout: "", stderr: "Downloading…\nGitHub was not reached (ENOTFOUND): nothing changed.\n" } });
+    const failed = desk({ answer: old, run: { code: 1, stdout: "", stderr: "Downloading…\nGitHub was not reached (ENOTFOUND): nothing changed.\n", began: true } });
     assert.deepEqual(await failed.u.start(box([WAY, SSH]), "1.0.0"), { ok: false, words: "GitHub was not reached (ENOTFOUND): nothing changed." });
+  });
+
+  // (fails before: yes — its --json was read as the whole of what it printed: a login's words before it left it unread,
+  // and a Filament restarted on the new version was said to run on the old)
+  test("over SSH, its --json read from the line it starts at: a login's words before it are not its", async () => {
+    const report = JSON.stringify({ result: "updated", version: "1.0.0", restart: "systemd", said: [] }, null, 2);
+    const over = desk({ answer: { status: 404, body: null }, run: { code: 0, stdout: `Welcome to box!\nLast login: today\n${report}\n`, stderr: "", began: true } });
+    assert.deepEqual(await over.u.start(box([WAY, SSH]), "1.0.0"), { ok: true, version: "1.0.0", ssh: true });
+  });
+
+  // (fails before: yes — a Windows host, whose OpenSSH starts cmd or PowerShell, was asked sh's script alone, which
+  // its shell did not start)
+  test("over SSH on a Windows host: sh's script not started there, install.ps1's filament update run by its PowerShell", async () => {
+    const report = JSON.stringify({ result: "updated", version: "1.0.0", restart: "service", said: [] }, null, 2);
+    const win = desk({
+      answer: { status: 404, body: null },
+      run: (/** @type {any} */ what) =>
+        what.shell === "powershell" ? { code: 0, stdout: `${report}\r\n`, stderr: "", began: true } : { code: 1, stdout: "", stderr: "'sh' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n", began: false },
+    });
+    assert.deepEqual(await win.u.start(box([WAY, SSH]), "1.0.0"), { ok: true, version: "1.0.0", ssh: true });
+    assert.deepEqual(win.ssh.map(([, what]) => what), [{ script: updateScript("1.0.0") }, { script: updatePs("1.0.0"), shell: "powershell" }]);
+    assert.equal(updatePs("1.0.0"), ["$f = Join-Path $env:LOCALAPPDATA 'filament\\current\\bin\\filament.cmd'", "if (-not (Test-Path -LiteralPath $f)) { $f = 'filament' }", "& $f update --version '1.0.0' --json", "exit $LASTEXITCODE"].join("\n"));
+    // A POSIX host whose sh found no Filament (127): PowerShell asked, none there, and sh's words stand.
+    const none = desk({ answer: { status: 404, body: null }, run: (/** @type {any} */ what) => (what.shell === "powershell" ? { code: 127, stdout: "", stderr: "sh: 1: powershell: not found\n", began: false } : { code: 127, stdout: "", stderr: "sh: 1: exec: filament: not found\n", began: true }) });
+    assert.deepEqual(await none.u.start(box([WAY, SSH]), "1.0.0"), { ok: false, words: "sh: 1: exec: filament: not found" });
+  });
+
+  // A Windows host's update over SSH for real: a Windows PowerShell started by cmd, as a Windows host's OpenSSH starts
+  // one, with no sh on its PATH, runs install.ps1's launcher in a LOCALAPPDATA of its own — a stand-in that answers as
+  // `filament update --json` does.
+  const realPs = WIN && spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", "exit 0"], { stdio: "ignore", windowsHide: true }).status === 0;
+  // (fails before: yes — sh's script alone: cmd there started no sh, and the update was said not to have begun)
+  test("over SSH on a Windows host, by a real Windows PowerShell: install.ps1's filament update run with its version, its --json read, done", { skip: realPs ? false : "no Windows PowerShell on this computer", timeout: 120_000 }, async () => {
+    const local = folder();
+    const bin = join(local, "filament", "current", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "filament.cmd"), `@echo off\r\n"${process.execPath}" "%~dp0fake.cjs" %*\r\nexit /b %ERRORLEVEL%\r\n`);
+    writeFileSync(
+      join(bin, "fake.cjs"),
+      [
+        'const w = process.argv.slice(2).join(" ");',
+        'if (w !== "update --version 1.0.0 --json") { process.stderr.write(`fake filament: no ${w}\\n`); process.exit(2); }',
+        'process.stdout.write(JSON.stringify({ result: "updated", version: "1.0.0", restart: "service", said: ["Filament 1.0.0 is installed."] }, null, 2) + "\\n");',
+      ].join("\n"),
+    );
+    const root = String(process.env.SystemRoot || "C:\\Windows");
+    /** @type {Record<string, string | undefined>} */
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|localappdata)$/i.test(k)));
+    env.Path = [`${root}\\System32`, root, `${root}\\System32\\Wbem`, `${root}\\System32\\WindowsPowerShell\\v1.0`].join(";");
+    env.LOCALAPPDATA = local;
+    // What the login shell there, cmd, does with ssh's command line.
+    const viaCmd = (/** @type {string} */ _f, /** @type {string[]} */ args, /** @type {any} */ o) => spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", String(args.at(-1))], { ...o, env });
+    const u = createUpdateThere({
+      pick: async () => ({ route: WAY, version: "0.9.0", tried: [] }),
+      cookieOf: async () => "",
+      fetchOf: () => /** @type {any} */ (async () => ({ status: 404, json: async () => null })),
+      ssh: (alias, what, o) => runSsh(alias, what, { ...o, spawn: viaCmd }),
+    });
+    assert.deepEqual(await u.start(box([WAY, SSH]), "1.0.0"), { ok: true, version: "1.0.0", ssh: true });
   });
 
   // (fails before: yes — the review of s3d: over SSH it ran ~/.local/bin/filament alone, so a Filament on the PATH

@@ -69,7 +69,8 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
   run as administrator, or SSH as one). Log: `<data folder>\service\server.log`.
 - **Mac**: launchd's LaunchAgent `~/Library/LaunchAgents/com.filamentdev.server.plist`, started as the person logs
   in. At boot with no one logged in: install prints one `sudo` line that installs its LaunchDaemon (`service status
-  --json` gives it as `bootLine`; uninstall prints the line that removes it). start, stop and restart need no sudo.
+  --json` gives it as `bootLine`, and the plist it installs as `bootPlist`; uninstall prints the line that removes it).
+  start, stop and restart need no sudo.
   Logs: `<data folder>/service/server.log` and `runner.log`.
 - **A Mac as a server**: a Mac that sleeps runs nothing (System Settings › Energy, or `sudo pmset -a sleep 0`); with
   FileVault on it runs nothing after a restart until its disk is unlocked at the Mac (`sudo fdesetup authrestart` for
@@ -77,6 +78,8 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
   projects elsewhere or give Filament's Node Full Disk Access; Claude Code's sign-in sits in the login keychain, locked
   until someone logs in at the Mac.
 - If Filament does not answer within a minute of install, the service is stopped and its last log lines printed.
+- A data folder, or a path to Filament, holding a line break or another control character is refused at install (exit
+  2): give one without.
 - `stop`, `restart` and `service uninstall` are refused (exit 5) while a turn, a compaction, a sub-agent or a coding
   agent's task runs; `--force` cuts them. A Filament started by hand has nothing to restart it.
 
@@ -139,7 +142,10 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
   that runs and does not answer, is not restarted (exit 1; `--force` restarts it).
 - A version that cannot read a file another saved (teams, agents, a Space, usage) sets it aside whole under a name
   with its version (`teams.json.v3.<when>`) and starts that store empty; the version that saved it takes it back.
-  `filament update` names those files before it restarts.
+  `filament update` names those files before it restarts. A build from before that rule takes nothing back: going
+  back to one keeps a copy of each newer file beside it, and puts its own set-aside file in place only once the
+  Filament that ran has stopped; where one runs on (a turn runs, or it was started by hand), the update says which file
+  to copy over which once it stops.
 - Refused: a git checkout (`git pull`, then `filament restart`), the desktop app (it updates itself), a build not in
   the installer's layout.
 - **From the desk**: the machines menu's `Update Filament on <name> to <version>…`, or **Update all machines…**: the

@@ -131,10 +131,13 @@ export function setupFlow(io, paint) {
   return {
     /** The sheet as it stands. */
     view: () => v,
-    /** Set it up: every step, from the first, for the host typed. @param {string} alias */
+    /**
+     * Set it up: every step, from the first, for the host typed — as it is: the app reads the host it names, an ssh://
+     * address's too (desktop/lib/ssh-route.js `sshHostOf`). @param {string} alias
+     */
     start(alias) {
       if (v.running) return Promise.resolve();
-      v.alias = String(alias || "").trim().replace(/^ssh:\/\//i, "");
+      v.alias = String(alias || "").trim();
       v.rows = fresh();
       v.machine = null;
       v.ended = "";

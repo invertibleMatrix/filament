@@ -33,9 +33,9 @@ contextBridge.exposeInMainWorld("filamentRail", {
     }),
   /**
    * Set up Filament on a machine over SSH: the Add sheet closed, and This computer's setup sheet opened with the SSH host
-   * typed here, where there is one. @param {string} alias
+   * the address typed here names, where it names one (lib/ssh-route.js `sshHostOf`). @param {string} link
    */
-  setupOverSsh: (alias) => ipcRenderer.send("filament:rail-ssh-setup", String(alias ?? "")),
+  setupOverSsh: (link) => ipcRenderer.send("filament:rail-ssh-setup", String(link ?? "")),
   /** The machines of this computer's tailnet that answer as a Filament, for the Add sheet (lib/rail.js `tailnet`). @returns {Promise<any>} */
   tailnet: () => ipcRenderer.invoke("filament:rail-tailnet"),
   /** @param {(state: unknown) => void} fn */

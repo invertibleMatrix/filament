@@ -56,11 +56,12 @@ const machine = () => {
   return {
     dir,
     data,
+    script,
     f: serviceFiles(data),
     /** @param {string} mode */
     mode: (mode) => writeFileSync(control, mode),
     ac,
-    /** The runner, with a short wait between starts. @param {{ port?: number | null, park?: boolean }} [o] */
+    /** The runner, with a short wait between starts. @param {{ port?: number | null, park?: boolean, launch?: () => { command: string, args: string[] } }} [o] */
     run: (o = {}) => runRunner({ dataDir: data, launch: () => ({ command: process.execPath, args: [script] }), againMs: 50, signal: ac.signal, ...o }),
     async close() {
       ac.abort();
@@ -200,6 +201,79 @@ test("the runner, parked (a Mac's, under launchd): a stop asked ends Filament an
     await until(() => !alive(second), "its Filament asked to end, and ended");
     assert.ok(!existsSync(m.f.runner), "the runner ended after it");
   } finally {
+    await m.close();
+  }
+});
+
+// (fails before: yes — a stop asked as the runner started Filament, past its look at the stop file, was never seen: the
+// Filament it started ran on, and the runner with it, waiting on it, until whoever asked killed the runner alone)
+test("the runner: a stop asked as it starts Filament — past its look at the stop file — ends that Filament at once, and the runner ends", async () => {
+  const m = machine();
+  try {
+    let asked = false;
+    const done = m.run({
+      launch: () => {
+        // The stop comes as Filament is started: after the runner looked for one.
+        if (!asked) askStop(m.data);
+        asked = true;
+        return { command: process.execPath, args: [m.script] };
+      },
+    });
+    const ended = await Promise.race([done.then(() => true), new Promise((r) => setTimeout(() => r(false), 8000))]);
+    assert.ok(ended, `the runner ended: ${logTail(m.data, 5).join("\n")}`);
+    const started = logTail(m.data, 10)
+      .map((l) => /Filament started \(process (\d+)\)$/.exec(l)?.[1])
+      .filter(Boolean)
+      .map(Number);
+    assert.equal(started.length, 1, logTail(m.data, 10).join("\n"));
+    await until(() => !alive(started[0]), "the Filament it started ended");
+    assert.match(logTail(m.data, 1)[0], /stopped as asked$/);
+    assert.ok(!existsSync(m.f.runner) && !existsSync(m.f.stop), "nothing left behind");
+  } finally {
+    await m.close();
+  }
+});
+
+// (fails before: yes — two runners started at once each found no runner.json, as neither had written it yet, and both ran
+// the data folder: the second's Filament found the first's (exit 6) and its runner tried again every 30 s, for good,
+// runner.json the one or the other's — so a stop asked of one left the other's Filament running)
+test("the runner: of two started at once on one data folder, one runs it and the other ends at once", async () => {
+  const m = machine();
+  /** @type {import("node:child_process").ChildProcess[]} */
+  const runners = [];
+  try {
+    const go = join(m.dir, "go");
+    const lib = new URL("../src/cli/service-task.js", import.meta.url).href;
+    const runner = join(m.dir, "runner.mjs");
+    writeFileSync(
+      runner,
+      [
+        'import { existsSync, writeFileSync } from "node:fs";',
+        `import { runRunner } from ${JSON.stringify(lib)};`,
+        // Both loaded, then let go at one moment.
+        `writeFileSync(${JSON.stringify(join(m.dir, "ready-"))} + process.pid, "");`,
+        `while (!existsSync(${JSON.stringify(go)})) {}`,
+        `await runRunner({ dataDir: ${JSON.stringify(m.data)}, againMs: 50, launch: () => ({ command: process.execPath, args: [${JSON.stringify(m.script)}] }) });`,
+        "",
+      ].join("\n"),
+    );
+    for (let i = 0; i < 2; i++) runners.push(spawn(process.execPath, [runner], { stdio: "ignore" }));
+    await until(() => runners.every((c) => existsSync(join(m.dir, `ready-${c.pid}`))), "both runners loaded", 30_000);
+    writeFileSync(go, "");
+    const exits = runners.map((c) => new Promise((r) => c.once("exit", () => r(c.pid))));
+    const first = await Promise.race([...exits, new Promise((r) => setTimeout(() => r(0), 8000))]);
+    assert.ok(first, "one of the two ended");
+    const run = await until(() => runnerOf(m.data)?.server && runnerOf(m.data), "the other runs Filament");
+    assert.notEqual(run.pid, first, "runner.json is the one that runs");
+    assert.ok(alive(run.pid));
+    await new Promise((r) => setTimeout(r, 500));
+    const started = logTail(m.data, 20).filter((l) => /Filament started \(process \d+\)$/.test(l));
+    assert.equal(started.length, 1, logTail(m.data, 20).join("\n"));
+    askStop(m.data);
+    process.kill(run.server);
+    await until(() => !runnerOf(m.data), "the runner ended as asked");
+  } finally {
+    for (const c of runners) c.kill();
     await m.close();
   }
 });

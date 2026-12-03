@@ -12,7 +12,8 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { processRuns, STARTED_ALREADY } from "./listening.js";
+import { CliError, EXIT } from "./client.js";
+import { processRuns, STARTED_ALREADY, takeLock, writeWhole } from "./listening.js";
 import { pause } from "./flows.js";
 
 /** The task's path in Task Scheduler's library. */
@@ -41,20 +42,19 @@ export const serviceFiles = (dataDir) => {
   };
 };
 
+/** A control character a service's file cannot carry as written: a CR, an LF or a NUL, which end a unit's line, and the rest, which XML refuses — a tab alone goes. */
+export const CONTROL = /[\0-\x08\n-\x1f]/;
+
 /**
- * A file written whole: beside it first and on the disk, then renamed over it, so a read meanwhile (the CLI's, filament
- * update's) never finds it cut short, nor a crash (x92). Written in place where the rename is refused.
- * @param {string} file @param {string} text
+ * A word a service's file is written with — systemd's unit, the task's XML, a plist —, refused in words where it holds
+ * a control character (`CONTROL`): systemd reads a CR, an LF or a NUL as a line's end, the rest of the word a line of the
+ * unit's own, and XML holds none of them as written. A path is never cut to fit: the file would run another than asked.
+ * @param {string} s @param {string} file  the file, in words
  */
-export const writeWhole = (file, text) => {
-  const part = `${file}.${process.pid}.part`;
-  try {
-    writeFileSync(part, text, { flush: true });
-    renameSync(part, file);
-  } catch {
-    rmSync(part, { force: true });
-    writeFileSync(file, text, { flush: true });
-  }
+export const fitFor = (s, file) => {
+  if (CONTROL.test(s))
+    throw new CliError(`${file} cannot hold ${JSON.stringify(s)}: it holds a control character (a line break, say). Give a data folder whose path holds none (--data-dir), and put Filament where its own path holds none.`, EXIT.usage);
+  return s;
 };
 
 /**
@@ -126,8 +126,8 @@ export function argWords(line) {
   return words;
 }
 
-/** Text as an XML element's or attribute's. @param {string} s */
-const xmlText = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Text as an XML element's or attribute's: refused where it holds a control character (`fitFor`). @param {string} s */
+const xmlText = (s) => fitFor(s, "The task's XML").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** An XML element's text taken back. @param {string} s */
 const fromXml = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
@@ -240,7 +240,9 @@ export function logTail(dataDir, n) {
  * update moved, is followed), its output appended to server.log (set aside as server.log.1 past 5 MB), and started
  * again `againMs` after it ends by itself; longer where it ended as it started (doubled each time, a minute at most),
  * and half a minute where another Filament of the data folder runs (exit 6: started by hand). It ends once the stop file
- * is there as Filament ends, or while it waits, or where another runner runs the data folder already. With `park`
+ * is there as Filament ends, or while it waits, or where another runner runs the data folder already: runner.json is
+ * its lock (listening.js `takeLock`), so of two started at once one runs it. A stop asked as it starts Filament, past
+ * its look at the stop file, ends that Filament at once. With `park`
  * (launchd's, on a Mac) it stays instead while the stop file is there, marked parked, and starts Filament again once the
  * file is taken back; a stop of its own (`signal`: launchd's SIGTERM) asks the Filament it runs to end, and waits for it.
  * Its pid and Filament's are in runner.json while it runs, with `task`, the task's command line that started it (an
@@ -251,18 +253,20 @@ export function logTail(dataDir, n) {
 export async function runRunner({ dataDir, launch, port = null, againMs = AGAIN_MS, signal, env = process.env, task = null, park = false }) {
   const f = serviceFiles(dataDir);
   mkdirSync(f.dir, { recursive: true });
-  const other = runnerOf(dataDir);
-  if (other && other.pid !== process.pid) return;
+  let starts = 0;
+  const since = Date.now();
+  /** What runner.json says. @param {number} server @param {boolean} [parked] */
+  const row = (server, parked = false) => ({ pid: process.pid, server, starts, task, since, ...(parked ? { parked } : {}), startedAt: Date.now() });
+  const lock = takeLock(f.runner, { row: row(0) });
+  if (!lock.ok) return;
   /** A line of the runner's own in the log. @param {string} s */
   const note = (s) => {
     try {
       writeFileSync(f.log, `[service] ${new Date().toISOString()} ${s}\n`, { flag: "a" });
     } catch {}
   };
-  let starts = 0;
-  const since = Date.now();
   /** @param {number} server @param {boolean} [parked] */
-  const mark = (server, parked = false) => writeWhole(f.runner, JSON.stringify({ pid: process.pid, server, starts, task, since, ...(parked ? { parked } : {}), startedAt: Date.now() }));
+  const mark = (server, parked = false) => writeWhole(f.runner, JSON.stringify(row(server, parked)));
   // A start of the task's own (at boot, filament start) is asked for: a stop asked before it stands no more.
   rmSync(f.stop, { force: true });
   mark(0);
@@ -308,6 +312,9 @@ export async function runRunner({ dataDir, launch, port = null, againMs = AGAIN_
             starts++;
             mark(child.pid || 0);
             note(`Filament started (process ${child.pid})`);
+            // A stop asked since the look at the loop's top: this Filament ended before it opens anything. It is marked
+            // first, so a stop asked after this look finds it in runner.json, and asks it to stop itself.
+            if (existsSync(f.stop)) child.kill();
           });
           child.once("exit", (c) => done(c ?? 1));
         });
@@ -328,7 +335,7 @@ export async function runRunner({ dataDir, launch, port = null, againMs = AGAIN_
   } finally {
     signal?.removeEventListener("abort", forward);
     try {
-      if (JSON.parse(readFileSync(f.runner, "utf8"))?.pid === process.pid) rmSync(f.runner, { force: true });
+      lock.release();
     } catch {}
     rmSync(f.stop, { force: true });
   }

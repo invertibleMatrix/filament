@@ -1,9 +1,10 @@
 // @ts-check
 // Commands on another machine over SSH, from the desk (s3a): what sets a machine up and keeps it up to date runs there
 // as `ssh <alias> <command>` — a batch run, its output read back whole, its code said. The alias is the one an
-// ssh:// address names (ssh-route.js `aliasOf`), after `--`; ssh runs in batch mode, its own process, never a master
-// your SSH config shares, none of that config's forwards, remote command or agent forwarding, and it checks host keys
-// strictly whatever that config says: a key it does not know is never taken silently. What a person must answer — a
+// ssh:// address names (ssh-route.js `aliasOf`), after `--`; ssh runs in batch mode, with the options every ssh this app
+// starts takes (ssh-route.js `sshOwn`: its own process, never a master your SSH config shares, no remote command, agent,
+// X11 or tun forwarding, no local command, host keys checked strictly whatever that config says: a key it does not know
+// is never taken silently) and none of that config's forwards. What a person must answer — a
 // host key to check, a password, a code, sudo — is theirs, in a terminal: `sshTerminal` is that run as a program for
 // one (`ssh -t`, ssh asking the host key with its fingerprint shown), and `runSsh` hands it to its caller's
 // `interactive` where ssh did not know the host key, then runs the command again. A command reaches the shell there as
@@ -21,7 +22,7 @@
 // Plain Node; `spawn` and `cli` are seams for its test.
 import { spawn as spawnChild } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { aliasOf, sshCli, sshWords } from "./ssh-route.js";
+import { aliasOf, sshCli, sshOwn, sshWords } from "./ssh-route.js";
 
 /** How long a run is given by default, ssh's sign-in included. */
 export const RUN_MS = 60_000;
@@ -42,23 +43,21 @@ export const SCRIPT_MAX = 30 * 1024;
 /** The most a command line for PowerShell is: a Windows host's cmd, which starts it, reads 8,191 characters at most. */
 export const PS_LINE_MAX = 8_000;
 
-/**
- * The options every ssh run here takes: a process of its own, none of your SSH config's forwards, remote command,
- * agent or X11 forwarding, errors said whatever log level that config sets.
- */
-const OWN = ["-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", "-o", "RemoteCommand=none", "-o", "ForwardAgent=no", "-o", "ForwardX11=no"];
+/** None of your SSH config's forwards: a run here forwards nothing. */
+const NO_FORWARDS = ["-o", "ClearAllForwardings=yes"];
 
 /**
- * ssh's arguments for a batch run: no terminal, batch mode, host keys checked strictly, its own options (`OWN`), the
- * alias after `--`, where no word is an option, then the command there.
+ * ssh's arguments for a batch run: no terminal, batch mode, the options every ssh here takes (ssh-route.js `sshOwn`:
+ * host keys checked strictly), errors said whatever log level your SSH config sets, none of its forwards, the alias
+ * after `--`, where no word is an option, then the command there.
  * @param {string} alias @param {string} command
  */
 export const batchArgs = (alias, command) => [
   "-T",
   "-o", "BatchMode=yes",
-  "-o", "StrictHostKeyChecking=yes",
+  ...sshOwn(),
   "-o", "LogLevel=ERROR",
-  ...OWN,
+  ...NO_FORWARDS,
   "-o", "ConnectTimeout=10",
   "-o", "ServerAliveInterval=15",
   "-o", "ServerAliveCountMax=3",
@@ -74,6 +73,21 @@ export const shQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
  * as quotes as well. @param {string} s
  */
 export const psQuote = (s) => `'${String(s).replace(/['‘’‚‛]/g, "$&$&")}'`;
+
+/**
+ * The JSON a command there printed, from the line it starts at: a login's own words may come first (a banner, a
+ * profile's echo). Null where none parses. @param {string} out @param {"{" | "["} open
+ */
+export const jsonIn = (out, open) => {
+  const s = String(out || "");
+  const at = s.startsWith(open) ? 0 : s.indexOf(`\n${open}`) + 1;
+  if (!at && !s.startsWith(open)) return null;
+  try {
+    return JSON.parse(s.slice(at));
+  } catch {
+    return null;
+  }
+};
 
 /**
  * @typedef {{ argv: string[] } | { script: string, shell?: "sh" | "powershell" }} RunWhat  a command there, for a machine
@@ -161,10 +175,11 @@ export function execWords(said, alias) {
 const plain = (w) => /^[\w@%+:,./-][\w@%+=:,./-]*$/.test(w);
 
 /**
- * ssh as a terminal's program, for what a person answers: a terminal there (`-t`), the host key asked with its
- * fingerprint shown whatever your SSH config says — never taken unasked —, its own options (`OWN`); the command after
- * the alias, else `exit`: the host key met, nothing run. `line`: what a person types for it in a POSIX shell of their
- * own — words as they read, `exit` for the host key; none for a script.
+ * ssh as a terminal's program, for what a person answers: a terminal there (`-t`), the options every ssh here takes
+ * (ssh-route.js `sshOwn`) with the host key asked, its fingerprint shown, whatever your SSH config says — never taken
+ * unasked —, none of that config's forwards; the command after the alias, else `exit`: the host key met, nothing run.
+ * `line`: what a person types for it in a POSIX shell of their own — words as they read, `exit` for the host key; none
+ * for a script.
  * @param {string} alias @param {RunWhat | null} what @param {{ cli?: () => string }} [o]
  * @returns {SshTerminal}
  */
@@ -174,7 +189,7 @@ export function sshTerminal(alias, what, { cli = () => sshCli() } = {}) {
   const words = what && "argv" in what ? what.argv.map(String) : null;
   return {
     file: cli(),
-    args: ["-t", "-o", "StrictHostKeyChecking=ask", ...OWN, "--", a, what ? commandOf(what) : "exit"],
+    args: ["-t", ...sshOwn({ hostKey: "ask" }), ...NO_FORWARDS, "--", a, what ? commandOf(what) : "exit"],
     // ssh joins its words for the shell there, which reads them again: plain words read alike in both, others are
     // quoted for each.
     line: !what ? `ssh -t ${a} exit` : !words ? null : words.every(plain) ? `ssh -t ${a} ${words.join(" ")}` : `ssh -t ${a} ${shQuote(words.map(shQuote).join(" "))}`,
