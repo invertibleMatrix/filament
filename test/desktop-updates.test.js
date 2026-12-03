@@ -6,10 +6,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ASSETS, createUpdater, fetchInstaller, installArgs, isNewer, kindOf, lookForUpdate, releasesRepoOf, repoOf, shaIn, STORE_PAGES } from "../desktop/lib/updates.js";
+import { Readable } from "node:stream";
+import { ASSETS, createUpdater, fetchInstaller, installArgs, isNewer, kindOf, lookForUpdate, releasesRepoOf, repoOf, shaIn, STORE_PAGES, updaterFetch } from "../desktop/lib/updates.js";
+import { webStandIn } from "./helpers/web-stand-in.js";
 import { trayRows } from "../desktop/lib/tray.js";
 import { namesPublish } from "../scripts/dist-win.mjs";
 
@@ -118,6 +121,148 @@ test("the installer is kept only where it matches its SHA-512; one there already
     writeFileSync(file, "tampered");
     await fetchInstaller(update, dir, { fetchImpl: g.fetchImpl });
     assert.deepEqual(readFileSync(file), EXE);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const API = "https://api.github.com/repos/o/r/releases/latest";
+/** The update 0.9.0 offers, its files at `https://dl.test/`. */
+const UPDATE = { version: "0.9.0", name: "Filament-0.9.0-setup-x64.exe", url: "https://dl.test/Filament-0.9.0-setup-x64.exe", size: EXE.length, sha512: sha(EXE), page: "https://github.com/o/r/releases/tag/v0.9.0", kind: /** @type {const} */ ("nsis") };
+/** GitHub's answer for release 0.9.0, its files at `base`. @param {string} base */
+const releaseAt = (base) => ({
+  body: JSON.stringify({ tag_name: "v0.9.0", html_url: UPDATE.page, assets: [UPDATE.name, "latest.yml"].map((name) => ({ name, size: EXE.length, browser_download_url: `${base}/${name}` })) }),
+});
+/** A promise and its resolve, apart. */
+const later = () => {
+  /** @type {() => void} */
+  let go = () => {};
+  const p = new Promise((r) => (go = () => r(undefined)));
+  return { p, go };
+};
+
+// (fails before: yes — the outside review's #10: the update file and the installer were fetched with fetch's own
+// redirects, so one sent on through a plain address was taken, and the installer's own address was never checked)
+test("the update file and the installer come over https alone: one at a plain address, or sent on through one, is refused in words, the plain address never asked", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-updates-https-"));
+  try {
+    const at = { owner: "o", repo: "r" };
+    const y = yml(UPDATE.name, sha(EXE));
+    const sent = webStandIn({ [API]: releaseAt("https://dl.test"), "https://dl.test/latest.yml": { to: "http://plain.test/latest.yml" }, "http://plain.test/latest.yml": { to: "https://cdn.test/latest.yml" }, "https://cdn.test/latest.yml": { body: y } });
+    await assert.rejects(lookForUpdate({ current: "0.8.1", ...at, fetchImpl: sent.fetch }), { message: "release 0.9.0's latest.yml was sent on to an address that isn't https" });
+    const web = webStandIn({ [API]: releaseAt("https://dl.test"), "https://dl.test/latest.yml": { body: y }, [UPDATE.url]: { to: "http://plain.test/x.exe" }, "http://plain.test/x.exe": { body: EXE } });
+    const { update } = await lookForUpdate({ current: "0.8.1", ...at, fetchImpl: web.fetch });
+    assert.deepEqual(update, UPDATE);
+    await assert.rejects(fetchInstaller(UPDATE, dir, { fetchImpl: web.fetch }), { message: "the download was sent on to an address that isn't https" });
+    await assert.rejects(fetchInstaller({ ...UPDATE, url: "http://plain.test/x.exe" }, dir, { fetchImpl: web.fetch }), { message: "the download isn't at an https address" });
+    assert.deepEqual([[...sent.asked, ...web.asked].filter((u) => u.startsWith("http:")), readdirSync(dir)], [[], []], "no plain address asked, nothing kept");
+    // Sent on over https, it comes.
+    const moved = webStandIn({ [UPDATE.url]: { to: "https://cdn.test/x.exe" }, "https://cdn.test/x.exe": { body: EXE } });
+    assert.deepEqual(readFileSync(await fetchInstaller(UPDATE, dir, { fetchImpl: moved.fetch })), EXE);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// (fails before: yes — the outside review's Medium: two downloads at once wrote one `.part`, so the file kept could be
+// one the other wrote over after it was checked, and the first to end swept the other's part away)
+test("two downloads of one installer at once each write a part of their own: the file kept is the one its SHA-512 checked, and the first to end leaves the other's part be", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-updates-twice-"));
+  try {
+    const half = EXE.length >> 1;
+    /**
+     * Two downloads at once, each answered with its body's first half, then its second once let go (`go`): → each
+     * one's end, once both have written their first half.
+     * @param {Buffer[]} bodies
+     */
+    const atOnce = async (bodies) => {
+      const go = bodies.map(later);
+      const halfway = bodies.map(later);
+      let n = 0;
+      /** @type {typeof fetch} */
+      const fetchImpl = async () => {
+        const [b, g] = [bodies[n], go[n++]];
+        return new Response(new ReadableStream({ async start(c) { c.enqueue(new Uint8Array(b.subarray(0, half))); await g.p; c.enqueue(new Uint8Array(b.subarray(half))); c.close(); } }));
+      };
+      const ends = bodies.map((_, i) =>
+        fetchInstaller(UPDATE, dir, { fetchImpl, onProgress: (got) => void (got >= half && halfway[i].go()) }).then((file) => ({ file, error: "" }), (e) => ({ file: "", error: String(e?.message || e) })),
+      );
+      await Promise.all(halfway.map((h) => h.p));
+      await new Promise((r) => setTimeout(r, 50));
+      return { go: go.map((g) => g.go), ends };
+    };
+    const kept = join(dir, UPDATE.name);
+    // A good one and a bad one: the good one ends first, then the bad one writes on.
+    const one = await atOnce([EXE, Buffer.alloc(EXE.length, "x")]);
+    one.go[0]();
+    const first = await one.ends[0];
+    one.go[1]();
+    const second = await one.ends[1];
+    assert.deepEqual([first, second.error], [{ file: kept, error: "" }, "the download of Filament 0.9.0 does not match the SHA-512 its release gives: it was not kept"]);
+    assert.deepEqual([readFileSync(kept), readdirSync(dir)], [EXE, [UPDATE.name]], "the file kept is the one checked");
+    // Two good ones: the first to end clears the folder but the other's part, and the other ends well too.
+    rmSync(kept);
+    const two = await atOnce([EXE, EXE]);
+    two.go[0]();
+    await two.ends[0];
+    assert.equal(readdirSync(dir).length, 2, "the other's part is still there");
+    two.go[1]();
+    assert.deepEqual(await Promise.all(two.ends), [{ file: kept, error: "" }, { file: kept, error: "" }]);
+    assert.deepEqual([readFileSync(kept), readdirSync(dir)], [EXE, [UPDATE.name]]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * A stand-in for Electron's `net`: each request answered by `answer` once it is ended — a redirect it emits is cancelled
+ * as an error where it was not aborted, as Electron's is —, each request and fetch kept.
+ * @param {(req: any) => void} answer
+ */
+const netOf = (answer) => {
+  /** @type {any[]} */
+  const made = [];
+  const net = {
+    fetch: async (/** @type {string} */ url, /** @type {any} */ init) => (made.push({ fetch: url, redirect: init?.redirect }), new Response("followed")),
+    request: (/** @type {any} */ o) => {
+      /** @type {any} */
+      const req = Object.assign(new EventEmitter(), { o, headers: {}, aborted: false });
+      req.setHeader = (/** @type {string} */ k, /** @type {string} */ v) => void (req.headers[k] = v);
+      req.abort = () => void (req.aborted = true);
+      req.end = () => void setImmediate(() => answer(req));
+      made.push(req);
+      return req;
+    },
+  };
+  return { net, made };
+};
+/** An answer as Electron's request gives it: a stream of `body`, its status and headers. @param {Buffer} body @param {number} [status] */
+const answerOf = (body, status = 200) => Object.assign(Readable.from([body]), { statusCode: status, statusMessage: "OK", headers: { "content-length": String(body.length) } });
+
+// (fails before: yes — the outside review's #10: the app's updater fetched with Electron's own fetch, which cancels a
+// redirect it is asked to hand back, so no hop could be checked)
+test("the app's fetch hands a redirect back as Node's does, its request ended; any other answer comes with its body; a fetch that follows is Electron's own", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-updates-net-"));
+  try {
+    const sent = netOf((req) => {
+      req.emit("redirect", 302, "GET", "http://plain.test/x.exe", {});
+      if (!req.aborted) req.emit("error", new Error("Redirect was cancelled"));
+    });
+    const res = await updaterFetch(sent.net)(UPDATE.url, { redirect: "manual", headers: { "user-agent": "Filament/0.9.0" } });
+    assert.deepEqual([res.status, res.headers.get("location"), sent.made[0].aborted, sent.made[0].o, sent.made[0].headers], [302, "http://plain.test/x.exe", true, { url: UPDATE.url, method: "GET", redirect: "manual" }, { "user-agent": "Filament/0.9.0" }]);
+    await assert.rejects(fetchInstaller(UPDATE, dir, { fetchImpl: updaterFetch(sent.net) }), { message: "the download was sent on to an address that isn't https" });
+    assert.deepEqual(sent.made.map((r) => r.o.url), [UPDATE.url, UPDATE.url], "the plain address is never asked");
+    // Sent on over https, then answered: the installer comes, checked.
+    const moved = netOf((req) => (req.o.url === UPDATE.url ? req.emit("redirect", 302, "GET", "https://cdn.test/x.exe", {}) : req.emit("response", answerOf(EXE))));
+    assert.deepEqual(readFileSync(await fetchInstaller(UPDATE, dir, { fetchImpl: updaterFetch(moved.net) })), EXE);
+    assert.deepEqual(moved.made.map((r) => r.o.url), [UPDATE.url, "https://cdn.test/x.exe"]);
+    // A request that follows its redirects is Electron's own fetch's; a stopped one asks nothing.
+    assert.equal(await (await updaterFetch(sent.net)("https://dl.test/page")).text(), "followed");
+    const stop = new AbortController();
+    stop.abort();
+    const none = netOf(() => {});
+    await assert.rejects(updaterFetch(none.net)(UPDATE.url, { redirect: "manual", signal: stop.signal }), { name: "AbortError" });
+    assert.deepEqual(none.made, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

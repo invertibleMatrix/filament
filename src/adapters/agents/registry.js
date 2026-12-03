@@ -8,6 +8,7 @@
 // no event attribute and no outside reference, which Filament serves under a policy that runs nothing.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getHttps } from "../../core/https-only.js";
 
 export const REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 /** The index's size at most. */
@@ -31,10 +32,11 @@ export const REGISTRY_STALE_MS = 24 * 3600_000;
  */
 /**
  * An agent of the registry, as checked. `waiting`: why it has no program yet where its program comes from its maker's
- * own feed, not read yet or not readable (agy-feed.js), in words.
+ * own feed, not read yet or not readable (agy-feed.js), in words; `unread`: why its version may be out of date there —
+ * the feed's copy is stale and its last read failed.
  * @typedef {{ id: string, name: string, version: string, description: string, authors: string[], license: string | null,
  *   licenseUrl: string | null, website: string | null, repository: string | null, icon: string | null,
- *   npx: PackageWay | null, uvx: PackageWay | null, binary: Record<string, ProgramWay> | null, waiting?: string }} RegistryAgent
+ *   npx: PackageWay | null, uvx: PackageWay | null, binary: Record<string, ProgramWay> | null, waiting?: string, unread?: string }} RegistryAgent
  */
 
 // An id and a version are folders' names here: letters, digits, dots, dashes, never ending with a dot (Windows drops
@@ -201,14 +203,13 @@ export function platformTarget(platform, arch) {
 }
 
 /**
- * A text at an https address, at most `max` bytes, read as it comes so a larger one stops early; `headers`: the
- * request's (npm's short document is asked for by its `accept`).
+ * A text at an https address, over https alone (core/https-only.js), at most `max` bytes, read as it comes so a larger
+ * one stops early; `headers`: the request's (npm's short document is asked for by its `accept`).
  * @param {typeof fetch} get @param {string} url @param {number} max @param {Record<string, string>} [headers]
  */
 export async function fetchText(get, url, max, headers = {}) {
-  const res = await get(url, { signal: AbortSignal.timeout(20_000), redirect: "follow", headers });
+  const { res } = await getHttps(get, url, { signal: AbortSignal.timeout(20_000), headers });
   if (!res.ok) throw new Error(`it answered ${res.status}`);
-  if (res.url && new URL(res.url).protocol !== "https:") throw new Error("it was sent on somewhere that isn't https");
   if (Number(res.headers?.get?.("content-length") || 0) > max) throw new Error(`it is larger than ${max} bytes`);
   const reader = res.body?.getReader();
   if (!reader) throw new Error("it sent nothing");

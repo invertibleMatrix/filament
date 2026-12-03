@@ -31,7 +31,7 @@ const fresh = () => {
 const CONFETTI = "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js";
 const PREACT = "https://esm.sh/preact@10.19.3";
 const FONTS_AS_WRITTEN = "https://fonts.googleapis.com/css2?family=Inter:wght@400;700&amp;display=swap";
-/** What each address answers, as the library hosts would. @type {Record<string, { type: string, body: string, status?: number, url?: string }>} */
+/** What each address answers, as the library hosts would. @type {Record<string, { type: string, body: string, status?: number }>} */
 const WEB = {
   [CONFETTI]: { type: "application/javascript; charset=utf-8", body: "window.confetti=function(){return 'boom'};" },
   [PREACT]: { type: "application/javascript; charset=utf-8", body: 'export * from "/stable/preact@10.19.3/es2022/preact.mjs";\nexport { default } from "/stable/preact@10.19.3/es2022/preact.mjs";' },
@@ -40,17 +40,21 @@ const WEB = {
   "https://fonts.gstatic.com/s/inter/v13/a.woff2": { type: "font/woff2", body: "wOF2-bytes" },
 };
 
-/** A fetch that answers from `web` alone, and says what it was asked. @param {Record<string, any>} web */
+/**
+ * A fetch that answers from `web` alone, and says what it was asked; an entry's `to` sends it on there, handed back or
+ * followed as the request asks (a followed answer names where it came from). @param {Record<string, any>} web
+ */
 function webOf(web) {
   /** @type {string[]} */
   const asked = [];
   /** @type {any} */
-  const fetch = async (/** @type {string} */ url) => {
+  const fetch = async (/** @type {string} */ url, /** @type {RequestInit} */ init = {}) => {
     asked.push(String(url));
     const it = web[String(url)];
     if (!it) return new Response("nope", { status: 404 });
+    if (it.to) return init.redirect === "manual" ? new Response(null, { status: 302, headers: { location: it.to } }) : fetch(it.to, init);
     const res = new Response(it.body, { status: it.status ?? 200, headers: { "content-type": it.type } });
-    if (it.url) Object.defineProperty(res, "url", { value: it.url });
+    Object.defineProperty(res, "url", { value: String(url) });
     return res;
   };
   return { fetch, asked };
@@ -162,7 +166,8 @@ describe("a page's libraries from the web, kept as it is published", () => {
   test("what could not be kept is said, why, and still loads from the web", async () => {
     const w = world({
       ...WEB,
-      "https://unpkg.com/away@1.0.0/x.js": { type: "text/javascript", body: "x", url: "https://elsewhere.example/x.js" },
+      "https://unpkg.com/away@1.0.0/x.js": { to: "https://elsewhere.example/x.js" },
+      "https://elsewhere.example/x.js": { type: "text/javascript", body: "x" },
     });
     const html = `<script src="https://cdn.jsdelivr.net/npm/gone@1.0.0/x.js"></script><script src="https://unpkg.com/away@1.0.0/x.js"></script><script src="${CONFETTI}"></script>`;
     const r = await w.publish({ title: "Party", html });
@@ -173,6 +178,21 @@ describe("a page's libraries from the web, kept as it is published", () => {
     const page = w.ask("party-k3f9", "/").text;
     assert.ok(page.includes('src="https://cdn.jsdelivr.net/npm/gone@1.0.0/x.js"') && page.includes('src="https://unpkg.com/away@1.0.0/x.js"'), "those stay as written");
     assert.ok(page.includes('src="/_filament/v/1/_filament/web/cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"'));
+  });
+
+  // (fails before: yes — the outside review's #10: fetch followed a library's redirects itself and only the last address
+  // was looked at, so one sent on through a plain address and back to its host was kept)
+  test("a library sent on through a plain address on its way is not kept, and the plain address is never asked", async () => {
+    const w = world({
+      ...WEB,
+      "https://unpkg.com/hop@1.0.0/x.js": { to: "http://unpkg.com/hop@1.0.0/x.js" },
+      "http://unpkg.com/hop@1.0.0/x.js": { to: "https://unpkg.com/hop@1.0.0/y.js" },
+      "https://unpkg.com/hop@1.0.0/y.js": { type: "text/javascript", body: "window.hop=1" },
+    });
+    const r = await w.publish({ title: "Party", html: `<script src="https://unpkg.com/hop@1.0.0/x.js"></script>` });
+    assert.equal(r.ok, true, r.ok ? "" : r.error);
+    assert.match(r.ok ? r.text : "", /Not kept, so it loads from the web: https:\/\/unpkg\.com\/hop@1\.0\.0\/x\.js \(it could not be fetched \(it was sent on to an address that isn't https\)\)\./);
+    assert.deepEqual(w.net.asked, ["https://unpkg.com/hop@1.0.0/x.js"]);
   });
 
   // (fails before: yes — the same)

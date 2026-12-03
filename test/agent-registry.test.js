@@ -10,7 +10,7 @@ import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,7 +27,7 @@ import {
   platformTarget,
   safeSvg,
 } from "../src/adapters/agents/registry.js";
-import { createInstalls, npmCommandName, throughLink } from "../src/adapters/agents/installs.js";
+import { createInstalls, linkOut, npmCommandName, throughLink } from "../src/adapters/agents/installs.js";
 import { AGY_FEED_URL } from "../src/adapters/agents/agy-feed.js";
 import { createCodingAgents } from "../src/app/coding-agents.js";
 import { commandExists } from "../src/adapters/agents/agent-process.js";
@@ -36,6 +36,7 @@ import { AGENT_CATALOGUE, RETIRED_AGENTS, catalogueUpstream, commandLine, entryO
 import { normalizeConfig, withoutRetiredAgents } from "../src/services/config/store.js";
 import { startApp, FAKE_ACP_AGENT, FIXTURES } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
+import { webStandIn } from "./helpers/web-stand-in.js";
 
 const win = process.platform === "win32";
 /** An icon at the registry's own address. @param {string} id */
@@ -107,14 +108,14 @@ const zipOf = (files) => {
 };
 /**
  * A tar.gz of `files` (name -> content), each a program's, its name as given — one outside its folder too. `{ link }`:
- * a symbolic link to it.
- * @param {Record<string, string | { link: string }>} files @returns {Buffer}
+ * a symbolic link to it; `{ hard }`: a hard link to it, a name in the archive.
+ * @param {Record<string, string | { link: string } | { hard: string }>} files @returns {Buffer}
  */
 const tarGzOf = (files) => {
   /** @type {Buffer[]} */
   const blocks = [];
   for (const [name, content] of Object.entries(files)) {
-    const link = typeof content === "string" ? null : content.link;
+    const link = typeof content === "string" ? null : "link" in content ? content.link : content.hard;
     const data = Buffer.from(link == null ? /** @type {string} */ (content) : "");
     const head = Buffer.alloc(512);
     head.write(name, 0, 100);
@@ -124,7 +125,7 @@ const tarGzOf = (files) => {
     head.write(`${data.length.toString(8).padStart(11, "0")}\0`, 124);
     head.write("00000000000\0", 136);
     head.write("        ", 148);
-    head.write(link == null ? "0" : "2", 156);
+    head.write(typeof content === "string" ? "0" : "link" in content ? "2" : "1", 156);
     if (link != null) head.write(link, 157, 100);
     head.write("ustar\0", 257);
     head.write("00", 263);
@@ -300,16 +301,28 @@ describe("ACP's registry as read (adapters/agents/registry.js)", () => {
     }
   });
 
-  test("an index larger than a megabyte, or sent on somewhere that isn't https, is refused", async () => {
+  // (fails before: yes — the outside review's #10: fetch followed the redirects itself and only the last address was
+  // looked at, so an index sent on through a plain address and back to https was read)
+  test("an index larger than a megabyte, or sent on anywhere that isn't https on its way, is refused — the plain address never asked; one sent on over https is read", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-registry-"));
     try {
       const big = createRegistry({ dir, fetch: /** @type {any} */ (async () => new Response("x".repeat(REGISTRY_MAX_BYTES + 1))) });
       await big.refresh();
       assert.equal(big.view().error, `it is larger than ${REGISTRY_MAX_BYTES} bytes`);
-      const moved = { ok: true, status: 200, url: "http://example.test/registry.json", headers: new Headers(), body: new Response("{}").body };
-      const sent = createRegistry({ dir, fetch: /** @type {any} */ (async () => moved) });
-      await sent.refresh();
-      assert.equal(sent.view().error, "it was sent on somewhere that isn't https");
+      const none = JSON.stringify({ agents: [] });
+      for (const routes of /** @type {Record<string, import("./helpers/web-stand-in.js").Route>[]} */ ([
+        { [REGISTRY_URL]: { to: "http://example.test/registry.json" }, "http://example.test/registry.json": { body: none } },
+        { [REGISTRY_URL]: { to: "http://example.test/r" }, "http://example.test/r": { to: "https://cdn.example.test/registry.json" }, "https://cdn.example.test/registry.json": { body: none } },
+      ])) {
+        const web = webStandIn(routes);
+        const sent = createRegistry({ dir, fetch: web.fetch });
+        await sent.refresh();
+        assert.deepEqual([sent.view().error, web.asked], ["it was sent on to an address that isn't https", [REGISTRY_URL]]);
+      }
+      const web = webStandIn({ [REGISTRY_URL]: { to: "https://cdn.example.test/registry.json" }, "https://cdn.example.test/registry.json": { body: none } });
+      const moved = createRegistry({ dir, fetch: web.fetch });
+      await moved.refresh();
+      assert.deepEqual([moved.view().error, web.asked], [null, [REGISTRY_URL, "https://cdn.example.test/registry.json"]]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -357,7 +370,7 @@ describe("Filament's installs of the registry's agents (adapters/agents/installs
   /**
    * Filament's installs here, fetching through a stand-in for the makers' addresses: `served` maps an address to what
    * it answers — an archive, or a redirect's `{ to }` — any other answers 404; `asked` keeps each address asked.
-   * @param {{ maxBytes?: number }} [o]
+   * @param {{ maxBytes?: number, outputBytes?: number }} [o]
    */
   const programs = (o = {}) => {
     const dir = mkdtempSync(join(tmpdir(), "filament-programs-"));
@@ -520,6 +533,74 @@ describe("Filament's installs of the registry's agents (adapters/agents/installs
       const inside = t.planOf("inside", { archive: "https://example.test/inside.tar.gz", cmd: `./lib/${exe("inside")}` });
       if (canLink) await t.download(inside);
       if (canLink) assert.equal(readFileSync(join(inside.folder, "program", "lib", exe("inside")), "utf8"), "ok");
+    } finally {
+      rmSync(t.dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — the outside review's #10: a download's first address was fetched unchecked, plain http too;
+  // only the addresses it was sent on to were checked)
+  test("a download whose first address isn't https is refused in words, and asked of no one", async () => {
+    const t = programs();
+    try {
+      t.served.set("http://example.test/plain.zip", zipOf({ [exe("plain")]: "ok" }));
+      const p = t.planOf("plain", { archive: "http://example.test/plain.zip", cmd: exe("plain") });
+      await assert.rejects(t.download(p), { message: "the download isn't at an https address" });
+      assert.deepEqual([t.asked, existsSync(join(p.folder, "program"))], [[], false]);
+    } finally {
+      rmSync(t.dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — the outside review's Medium: a hard link was never looked at, so one to a file with a name
+  // outside the folder passed; this computer's tar refuses to make one, another's may not)
+  test("a hard link among a download's files to a file with a name outside its folder leads out of it; hard links among its own files do not", () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-hard-links-"));
+    try {
+      const root = join(dir, "program");
+      mkdirSync(join(root, "bin"), { recursive: true });
+      writeFileSync(join(root, "bin", exe("a")), "a");
+      linkSync(join(root, "bin", exe("a")), join(root, exe("b")));
+      assert.equal(linkOut(root), null, "both its names inside");
+      writeFileSync(join(dir, "authorized_keys"), "a key");
+      linkSync(join(dir, "authorized_keys"), join(root, "bin", "keys"));
+      assert.equal(linkOut(root), join("bin", "keys"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: no — a guard: a hard link among a tarball's own files installs, and one to a file outside its folder
+  // is refused, by tar or by the look after unpacking, the file outside left as it was)
+  test("a tarball's hard link to its own file installs; one to a file outside its folder is refused and nothing outside changes", async () => {
+    const t = programs();
+    try {
+      t.served.set("https://example.test/twice.tar.gz", tarGzOf({ [`bin/${exe("twice")}`]: "ok", [exe("twice")]: { hard: `bin/${exe("twice")}` } }));
+      const twice = t.planOf("twice", { archive: "https://example.test/twice.tar.gz", cmd: exe("twice") });
+      await t.download(twice);
+      assert.equal(readFileSync(join(twice.folder, "program", exe("twice")), "utf8"), "ok");
+      mkdirSync(join(t.dir, "loot"));
+      writeFileSync(join(t.dir, "loot", "secret"), "outside");
+      t.served.set("https://example.test/out.tar.gz", tarGzOf({ [exe("out")]: "ok", key: { hard: "../../../../loot/secret" } }));
+      const out = t.planOf("out", { archive: "https://example.test/out.tar.gz", cmd: exe("out") });
+      await assert.rejects(t.download(out), /couldn't unpack it|the download holds key, a link that leads outside its folder: nothing was installed/);
+      assert.deepEqual([readFileSync(join(t.dir, "loot", "secret"), "utf8"), Number(statSync(join(t.dir, "loot", "secret")).nlink)], ["outside", 1]);
+    } finally {
+      rmSync(t.dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — the outside review's Medium: what tar printed was read whole, however much it was)
+  test("a program run for an install that prints more than its bound is ended and refused in words", async () => {
+    const t = programs({ outputBytes: 2048 });
+    try {
+      /** @type {Record<string, string>} */
+      const many = { [exe("many")]: "ok" };
+      for (let i = 0; i < 60; i++) many[`a-folder-with-a-long-name/file-number-${String(i).padStart(3, "0")}.txt`] = "x";
+      t.served.set("https://example.test/many.tar.gz", tarGzOf(many));
+      const p = t.planOf("many", { archive: "https://example.test/many.tar.gz", cmd: exe("many") });
+      await assert.rejects(t.download(p), /couldn't read it: it printed more than 2048 bytes$/);
+      assert.equal(existsSync(join(p.folder, "program", exe("many"))), false, "nothing installed");
     } finally {
       rmSync(t.dir, { recursive: true, force: true });
     }

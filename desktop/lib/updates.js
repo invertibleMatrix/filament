@@ -13,6 +13,7 @@
 // runs it.
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { fetchInstaller, isNewer, lookForUpdate as lookFor, shaIn } from "../../src/services/updates.js";
 
 export { fetchInstaller, isNewer, shaIn };
@@ -96,6 +97,51 @@ export function releasesRepoOf(yml) {
  * @returns {Promise<{ update: Update | null, why: string, newest?: boolean, failed?: boolean }>}  `failed`: GitHub answered with an error; `newest`: the build that runs is as new
  */
 export const lookForUpdate = ({ kind = "nsis", ...o }) => lookFor({ ...o, kind, asset: ASSETS[kind] });
+
+/**
+ * Electron's fetch for the updater (`net`: Chromium's network stack, the system's proxy and certificate store, where
+ * Node's reaches neither), with a redirect it is asked not to follow (`redirect: "manual"`) answered as Node's fetch
+ * answers one — its status and Location, not followed — so src/services/updates.js checks each hop
+ * (src/core/https-only.js); Electron's own fetch cancels such a redirect as an error. A manual request sends no body.
+ * @param {{ fetch: (url: string, init?: any) => Promise<Response>, request: (o: any) => any }} net
+ * @returns {typeof fetch}
+ */
+export function updaterFetch(net) {
+  return /** @type {typeof fetch} */ (
+    (url, init = {}) => {
+      if (init.redirect !== "manual") return net.fetch(String(url), init);
+      const signal = init.signal;
+      return new Promise((done, fail) => {
+        if (signal?.aborted) return fail(signal.reason);
+        const method = init.method || "GET";
+        const req = net.request({ url: String(url), method, redirect: "manual" });
+        new Headers(init.headers).forEach((v, k) => req.setHeader(k, v));
+        // Heard through the answer's body too: a stop while it is read ends the request.
+        const stop = () => {
+          req.abort();
+          fail(signal?.reason);
+        };
+        signal?.addEventListener("abort", stop, { once: true });
+        req.on("redirect", (/** @type {number} */ status, /** @type {string} */ _method, /** @type {string} */ to) => {
+          signal?.removeEventListener("abort", stop);
+          done(new Response(null, { status, headers: { location: to } }));
+          req.abort();
+        });
+        req.on("response", (/** @type {any} */ res) => {
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(res.headers || {})) for (const x of Array.isArray(v) ? v : [v]) headers.append(k, String(x));
+          const empty = [204, 205, 304].includes(res.statusCode) || method === "HEAD";
+          done(new Response(empty ? null : /** @type {any} */ (Readable.toWeb(res)), { status: res.statusCode, statusText: res.statusMessage, headers }));
+        });
+        req.on("error", (/** @type {any} */ e) => {
+          signal?.removeEventListener("abort", stop);
+          fail(e);
+        });
+        req.end();
+      });
+    }
+  );
+}
 
 /** Every file in the updates folder gone: the build that runs is the newest, and a download kept there is spent. @param {string} dir */
 export function clearUpdates(dir) {

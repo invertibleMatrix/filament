@@ -149,6 +149,38 @@ test("laid over the registry: Antigravity's words and icon the registry's, its v
   }
 });
 
+// (fails before: yes — the outside review's #23: a read of the feed that failed left the entry as a good read leaves it,
+// its stale copy's version standing as Google's newest, so the updater took it for a clean read)
+test("a copy gone stale whose read again fails says so on Antigravity's entry, its release kept; a fresh copy, or a read that works, says nothing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-agy-unread-"));
+  try {
+    let now = 0;
+    /** @type {any} */
+    let answer = RELEASE;
+    const feed = createAgyFeed({ dir, fetch: feedFetch(() => answer).get, now: () => now, platform: "win32", arch: "x64" });
+    const over = withAgyFeed(registryOf([LISTED]), feed, { platform: "win32", arch: "x64" });
+    const agy = () => /** @type {any} */ (over.view().agents[0]);
+    await over.refresh({ staleOnly: true });
+    assert.deepEqual([agy().version, agy().unread], ["1.5.14", undefined]);
+    answer = 503;
+    await over.refresh();
+    assert.deepEqual([agy().version, agy().unread], ["1.5.14", undefined], "failed, but its copy is a minute old");
+    now += AGY_FEED_STALE_MS + 1;
+    await over.refresh({ staleOnly: true });
+    assert.deepEqual([agy().version, agy().unread], ["1.5.14", "Google's release feed couldn't be read (it answered 503)"]);
+    answer = { ...RELEASE, version: "1.5.15" };
+    await over.refresh({ staleOnly: true });
+    assert.deepEqual([agy().version, agy().unread], ["1.5.15", undefined]);
+    // Never read on a fresh install: the entry waits, and says why its version can't be had.
+    answer = 503;
+    const down = withAgyFeed(registryOf([LISTED]), createAgyFeed({ dir: join(dir, "down"), fetch: feedFetch(() => answer).get, platform: "win32", arch: "x64" }), { platform: "win32", arch: "x64" });
+    await down.refresh();
+    assert.equal(/** @type {any} */ (down.view().agents[0]).unread, "Google's release feed couldn't be read (it answered 503)");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("Refresh reads both; a stale-only read reads the feed each hour and the registry only once it is a day old", async () => {
   const dir = mkdtempSync(join(tmpdir(), "filament-agy-stale-"));
   try {

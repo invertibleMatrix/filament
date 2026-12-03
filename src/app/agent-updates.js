@@ -8,8 +8,8 @@
 // and none of npm's install scripts, checks on a stand-in model (adapters/agents/vet/check.js), and moves the agent's
 // accounts to once it passed, no turn runs on the agent and nobody has used it for an hour, so no chat's prompt cache is
 // lost to the move. Asked on the agent's card (`update`), it takes the same way at once and moves as soon as no turn
-// runs; the newest release it may move to is the card's Update, read again as the page opens where it is six hours old
-// (`readIfStale`), whatever the switch says. An account that runs a program the person named themselves is left as it is, and so is its agent; an install
+// runs; the newest release it may move to is the card's Update, read again as the page opens where it is six hours old,
+// or ten minutes after a read that failed (`readIfStale`), whatever the switch says. An account that runs a program the person named themselves is left as it is, and so is its agent; an install
 // from the card and an update never run at once. What it found is kept in `<data dir>/agents/updates.json`: when each
 // version was first seen, each version checked — one that failed is tried again only under another Filament, or when
 // asked, unless it failed for want of time or could not be installed (tried again at later looks, `TRIES` times) —,
@@ -19,6 +19,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KNOWN_AGENTS } from "../core/catalogues.js";
+import { isHttps } from "../core/https-only.js";
 import { cut } from "../core/text.js";
 import { newerVersion } from "../core/util.js";
 import { newestRelease } from "../adapters/agents/npm-versions.js";
@@ -79,6 +80,8 @@ import { failure } from "./config-change.js";
 /** The first look after Filament starts, and the time between looks. */
 export const FIRST_LOOK_MS = 2 * 60_000;
 export const LOOK_EVERY_MS = 6 * 3600_000;
+/** How soon a newest release that couldn't be read is read again as the page opens: a good read stands a look's time. */
+export const READ_AGAIN_MS = 10 * 60_000;
 /** How long a release is known before Filament installs it by itself: a bad one is mostly found and pulled by then. */
 export const SETTLE_MS = 2 * 24 * 3600_000;
 /** How long nobody may have used an agent before it is moved to a new version: the longest a prompt cache lasts. */
@@ -106,14 +109,16 @@ const newestKept = (r) => {
 
 /**
  * How a version installs as kept, checked against the agent it is of: npm's package the catalogue names, at that
- * version; or a program to download, for an agent Filament installs from its maker's feed. Null where it isn't so.
+ * version; or a program to download, each system's at an https address, for an agent Filament installs from its
+ * maker's feed. Null where it isn't so.
  * @param {import("../core/catalogues.js").KnownAgent} a @param {string} version @param {any} x @returns {Installable | null}
  */
 function installableOf(a, version, x) {
   if (x?.id !== a.id || x.version !== version) return null;
   if (a.install && "npm" in a.install)
     return x.npx?.name === a.install.npm && x.npx.version === version && !x.uvx && !x.binary ? { id: a.id, version, npx: { name: a.install.npm, version, args: [], env: {} }, uvx: null, binary: null } : null;
-  return !x.npx && !x.uvx && x.binary && typeof x.binary === "object" ? { id: a.id, version, npx: null, uvx: null, binary: x.binary } : null;
+  const programs = x.binary && typeof x.binary === "object" && !Array.isArray(x.binary) ? Object.values(x.binary) : [];
+  return !x.npx && !x.uvx && programs.length && programs.every((p) => isHttps(p?.archive)) ? { id: a.id, version, npx: null, uvx: null, binary: x.binary } : null;
 }
 
 /**
@@ -278,7 +283,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
 
   /**
    * The newest release Filament may move an agent to, and how it installs; null where none is known. Throws, in words,
-   * where its source can't be read.
+   * where its source can't be read — npm's, or a feed whose copy is stale and whose read again failed.
    * @param {import("../core/catalogues.js").KnownAgent} a
    * @returns {Promise<{ version: string, installable: Installable } | null>}
    */
@@ -291,6 +296,7 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     }
     await registry.refresh({ staleOnly: true });
     const r = registry.view().agents.find((x) => x.id === a.id);
+    if (r?.unread) throw new Error(r.unread);
     if (!r?.binary || !RELEASE.test(r.version) || (hold && !newerVersion(hold, r.version))) return null;
     return { version: r.version, installable: { id: r.id, version: r.version, npx: null, uvx: null, binary: r.binary } };
   }
@@ -322,16 +328,16 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
   let reading = null;
   /**
    * The newest releases read for Settings › Coding agents as it opens, where the last read is older than a look's
-   * time (`LOOK_EVERY_MS`) — whatever the switch says, so a card offers its Update with the switch off; never under
-   * `FILAMENT_AGENT_UPDATES=0`. Nothing is installed.
+   * time (`LOOK_EVERY_MS`), or failed `READ_AGAIN_MS` ago — whatever the switch says, so a card offers its Update with
+   * the switch off; never under `FILAMENT_AGENT_UPDATES=0`. Nothing is installed.
    */
   function readIfStale() {
     if (stopped || env.FILAMENT_AGENT_UPDATES === "0") return Promise.resolve();
     reading ||= (async () => {
       for (const id of Object.keys(states)) {
         const s = states[id];
-        const last = Math.max(s.newest?.at || 0, s.unread?.at || 0);
-        if (stopped || now() - last < LOOK_EVERY_MS) continue;
+        const due = s.unread ? s.unread.at + READ_AGAIN_MS : (s.newest?.at || 0) + LOOK_EVERY_MS;
+        if (stopped || now() < due) continue;
         const st = standing(id);
         if (st) await readNewest(id, st.a).catch((err) => log("warn", `agent updates: ${id}'s newest release could not be read (${words(err)})`));
       }

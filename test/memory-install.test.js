@@ -151,6 +151,17 @@ test("downloadEngine, what a bundle is built from: uv download + extract, python
   } finally { rmSync(dataDir, { recursive: true, force: true }); rmSync(work, { recursive: true, force: true }); }
 });
 
+// (fails before: yes — the outside review's #10: the engine's downloads followed fetch's own redirects, unchecked)
+test("downloadEngine: uv's download sent on to a plain address is refused, and the plain address never asked", async () => {
+  const dataDir = tmp();
+  try {
+    const urls = [];
+    const fetchImpl = async (url, opts) => (urls.push(url), opts?.redirect === "manual" ? new Response(null, { status: 302, headers: { location: "http://plain.test/uv.zip" } }) : new Response("followed to a plain address"));
+    await assert.rejects(downloadEngine({ dataDir, fetchImpl, spawnImpl: fakeSpawn(dataDir, []) }), (e) => e.step === "uv" && e.message.includes("download failed: it was sent on to an address that isn't https"));
+    assert.deepEqual(urls, [uvAsset().url]);
+  } finally { rmSync(dataDir, { recursive: true, force: true }); }
+});
+
 test("downloadEngine: abort kills the child and rejects cleanly; a slow step has no clock; failures are recorded", async () => {
   const dataDir = tmp(), work = tmp();
   try {

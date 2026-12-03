@@ -28,7 +28,7 @@ import { SAMPLE_EVERY_MS, createMemorySampler } from "./lib/metrics.js";
 import { nameRenderer, rendererName } from "./lib/renderer-names.js";
 import { CARD_SIZE, cardHears, cardPlace, downPage, downWords, harnessRoute, trayClick } from "./lib/card.js";
 import { alertNote, backNote, balloonOf, noteLine, restartingNote, tickNote, updateNote, updateOutNote } from "./lib/notes.js";
-import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES } from "./lib/updates.js";
+import { createUpdater, installArgs, kindOf, releasesRepoOf, repoOf, STORE_PAGES, updaterFetch } from "./lib/updates.js";
 import { installDeb, readySquirrel, relaunchOf, replaceAppImage } from "./lib/install-update.js";
 import { WATCH_MS, chatRoute, createFleet, createWatch, storeSignIn } from "./lib/watch.js";
 import { keepSettings, readSettings } from "./lib/settings.js";
@@ -1278,8 +1278,9 @@ async function run() {
         repo: releasesRepoOf(resource("app-update.yml")) ?? repoOf(ownPackage()),
         dir: join(own, "updates"),
         kind: updateKind,
-        // Electron's own fetch: the system's proxy and certificate store, where Node's reaches neither.
-        fetchImpl: /** @type {typeof fetch} */ ((url, init) => net.fetch(String(url), /** @type {any} */ (init))),
+        // Electron's own fetch: the system's proxy and certificate store, where Node's reaches neither; each redirect
+        // handed back, so every hop is checked to be https.
+        fetchImpl: updaterFetch(net),
         log: (line) => log.line(line),
         enabled: () => settings.updates,
         // A Mac's zip goes to Squirrel.Mac as soon as it is checked: Restart to update then installs at once.

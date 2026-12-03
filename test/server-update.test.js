@@ -1,12 +1,13 @@
 // @ts-check
 // filament update (the remote plan's sv-update): Filament for servers, installed by install.sh, updated in place. The
 // releases are a server of the test's own on 127.0.0.1 — GitHub's API for a release (update.js `here.fetch` sends
-// api.github.com there), latest-server.yml and the tarballs, made by scripts/dist-server.mjs's own feedOf and
-// writeTarGz; the install a throwaway <base>/<version> with its build-info.json and the `current` link (a junction on
-// Windows, which needs no developer mode); this Filament's root and this machine's glibc the update's stand-ins
-// (`here`). systemd is a stand-in systemctl on the PATH, run through Node (service.js `tools`), and Filament a server
-// of the test's own at the address its listening.json says, which runs the version `current` pointed at as systemd
-// started it. The tarballs unpack by the system's tar (Windows' own bsdtar).
+// api.github.com there, and the https address it names the files at), latest-server.yml and the tarballs, made by
+// scripts/dist-server.mjs's own feedOf and writeTarGz; the install a throwaway <base>/<version> with its
+// build-info.json and the `current` link (a junction on Windows, which needs no developer mode); this Filament's root
+// and this machine's glibc the update's stand-ins (`here`). systemd is a stand-in systemctl on the PATH, run through
+// Node (service.js `tools`), and Filament a server of the test's own at the address its listening.json says, which
+// runs the version `current` pointed at as systemd started it. The tarballs unpack by the system's tar (Windows' own
+// bsdtar).
 // (fails before: yes — there was no `filament update`: a server was updated by running install.sh again, which
 // restarted nothing, and went back by FILAMENT_VERSION alone)
 import { test, describe, before, after, beforeEach, afterEach } from "node:test";
@@ -98,6 +99,8 @@ describe("filament update, on a server installed by install.sh", () => {
   let rel = "";
   let latest = "";
   let url = "";
+  /** Where the API names a release's files, over https as GitHub's are: `here.fetch` sends it to the releases' server. */
+  const FILES = "https://releases.test";
   /** @type {string[]} */
   const hits = [];
   /** Paths that answer HTTP 500: a download that fails. @type {Set<string>} */
@@ -138,8 +141,8 @@ describe("filament update, on a server installed by install.sh", () => {
         const v = api[1] || latest;
         const at = join(rel, `v${v}`);
         if (!v || !existsSync(at)) return void res.writeHead(404, { "content-type": "application/json" }).end('{"message":"Not Found"}');
-        const assets = readdirSync(at).map((name) => ({ name, size: statSync(join(at, name)).size, browser_download_url: `${url}/download/v${v}/${name}` }));
-        return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ tag_name: `v${v}`, html_url: `${url}/tag/v${v}`, assets }));
+        const assets = readdirSync(at).map((name) => ({ name, size: statSync(join(at, name)).size, browser_download_url: `${FILES}/download/v${v}/${name}` }));
+        return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ tag_name: `v${v}`, html_url: `${FILES}/tag/v${v}`, assets }));
       }
       const m = /^\/download\/(v[^/]+)\/([^/]+)$/.exec(path);
       const file = m ? join(rel, m[1], m[2]) : "";
@@ -149,7 +152,7 @@ describe("filament update, on a server installed by install.sh", () => {
     });
     await new Promise((done) => releases.listen(0, "127.0.0.1", () => done(null)));
     url = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (releases.address()).port}`;
-    here.fetch = (u, init) => fetch(String(u).replace(/^https:\/\/api\.github\.com/, url), init);
+    here.fetch = (u, init) => fetch(String(u).replace(/^https:\/\/(?:api\.github\.com|releases\.test)/, url), init);
   });
   after(async () => {
     Object.assign(here, own);
@@ -746,7 +749,7 @@ describe("filament update, on a server installed by install.sh", () => {
     assert.equal(r.out, "Filament 1.1.0 is out (this one is 1.0.0): filament update installs it.");
     assert.ok(!hits.some((h) => h.endsWith(".tar.gz")), "nothing downloaded");
     const j = JSON.parse((await run(["update", "--check", "--json"])).out);
-    assert.deepEqual(j, { result: "available", installed: "1.0.0", version: "1.1.0", file: "filament-server-1.1.0-linux-x64.tar.gz", size: statSync(join(rel, "v1.1.0", "filament-server-1.1.0-linux-x64.tar.gz")).size, page: `${url}/tag/v1.1.0` });
+    assert.deepEqual(j, { result: "available", installed: "1.0.0", version: "1.1.0", file: "filament-server-1.1.0-linux-x64.tar.gz", size: statSync(join(rel, "v1.1.0", "filament-server-1.1.0-linux-x64.tar.gz")).size, page: `${FILES}/tag/v1.1.0` });
     assert.deepEqual(treeAt(base), tree);
   });
 

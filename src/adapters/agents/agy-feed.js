@@ -147,6 +147,8 @@ export function withAgyFeed(registry, feed, { platform = process.platform, arch 
     const { release, error } = feed.view();
     // Why there's no program yet, on a system the feed names: its card and Install say so, not that none is made for it.
     const waiting = !release && target && feedTarget(platform, arch) ? (error ? `Google's release feed couldn't be read (${error}): Refresh to try again` : "Google's release feed hasn't been read yet: Refresh") : null;
+    // A copy gone stale whose read again failed is no newest release: the updater says why (app/agent-updates.js).
+    const unread = error && feed.stale() ? `Google's release feed couldn't be read (${error})` : null;
     return {
       id: AGY_ID,
       name: listed?.name || "Google Antigravity",
@@ -163,6 +165,7 @@ export function withAgyFeed(registry, feed, { platform = process.platform, arch 
       uvx: null,
       binary: release && target ? { [target]: agyProgram(release, platform) } : null,
       ...(waiting ? { waiting } : {}),
+      ...(unread ? { unread } : {}),
     };
   };
   return {

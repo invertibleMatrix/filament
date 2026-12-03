@@ -6,11 +6,12 @@
 // desktop/lib/updates.js's; a server's build (`server`: the tarball scripts/dist-server.mjs makes for its machine, x64
 // or arm64, with the memory engine or without, by latest-server.yml or arm64's latest-server-arm64.yml) is updated by
 // `filament update` (src/cli/update.js). Plain Node.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { getHttps } from "../core/https-only.js";
 
 /**
  * What a release carries for one kind of install: its file, by the version, and the update file its SHA-512 is in.
@@ -97,7 +98,7 @@ export function shaIn(yml, name) {
  */
 export async function lookForUpdate({ current, owner, repo, kind, asset, version: named = "", fetchImpl = fetch, signal }) {
   const headers = { accept: "application/vnd.github+json", "user-agent": `Filament/${current}` };
-  const r = await fetchImpl(`https://api.github.com/repos/${owner}/${repo}/releases/${named ? `tags/v${named}` : "latest"}`, { headers, signal });
+  const { res: r } = await getHttps(fetchImpl, `https://api.github.com/repos/${owner}/${repo}/releases/${named ? `tags/v${named}` : "latest"}`, { headers, signal }, { what: "GitHub's answer" });
   if (r.status === 404) return { update: null, why: named ? `${owner}/${repo} has no release ${named}` : `${owner}/${repo} has no release, or is not public` };
   if (!r.ok) return { update: null, why: `GitHub answered HTTP ${r.status}`, failed: true };
   const rel = /** @type {any} */ (await r.json());
@@ -115,7 +116,7 @@ export async function lookForUpdate({ current, owner, repo, kind, asset, version
   const yml = assets.find((/** @type {any} */ a) => a?.name === asset.feed);
   if (!file) return { update: null, why: `release ${version} carries no ${name}` };
   if (!yml) return { update: null, why: `release ${version} carries no ${asset.feed} to check its ${name} by` };
-  const y = await fetchImpl(String(yml.browser_download_url), { headers: { "user-agent": headers["user-agent"] }, signal, redirect: "follow" });
+  const { res: y } = await getHttps(fetchImpl, String(yml.browser_download_url), { headers: { "user-agent": headers["user-agent"] }, signal }, { what: `release ${version}'s ${asset.feed}` });
   if (!y.ok) return { update: null, why: `release ${version}'s ${asset.feed} answered HTTP ${y.status}`, failed: true };
   const sha512 = shaIn(await y.text(), String(file.name));
   if (!sha512) return { update: null, why: `release ${version}'s ${asset.feed} gives no SHA-512 for ${file.name}` };
@@ -129,10 +130,15 @@ const shaOfFile = async (file) => {
   return hash.digest("base64");
 };
 
+/** The downloads under way in this process, by their part's path: one that ends spares another's as it clears `dir`. @type {Set<string>} */
+const writing = new Set();
+
 /**
- * The update's file in `dir`, checked by its SHA-512: → its path. One there already that matches is kept as it is; a
- * download that does not match is removed and fails in words; every other file in `dir` goes once it is in.
- * `onProgress` hears the bytes as they come, and the size the release gives.
+ * The update's file in `dir`, fetched over https alone (core/https-only.js) and checked by its SHA-512: → its path. One
+ * there already that matches is kept as it is; a download is written to a part of its own — two at once never write one
+ * file — and moved into place whole once it matches, else removed, failing in words; every other file in `dir` but
+ * another download's under way goes once it is in. `onProgress` hears the bytes as they come, and the size the release
+ * gives.
  * @param {Update} update @param {string} dir
  * @param {{ fetchImpl?: typeof fetch, signal?: AbortSignal, onProgress?: (received: number, size: number) => void }} [o]
  */
@@ -140,33 +146,38 @@ export async function fetchInstaller(update, dir, { fetchImpl = fetch, signal, o
   mkdirSync(dir, { recursive: true });
   const file = join(dir, update.name);
   if (!existsSync(file) || (await shaOfFile(file)) !== update.sha512) {
-    const part = `${file}.part`;
-    const r = await fetchImpl(update.url, { headers: { "user-agent": `Filament/${update.version}` }, signal, redirect: "follow" });
-    if (!r.ok || !r.body) throw new Error(`the download answered HTTP ${r.status}`);
-    const size = update.size || Number(r.headers.get("content-length")) || 0;
-    const hash = createHash("sha512");
-    let received = 0;
-    const through = new Transform({
-      transform(chunk, _enc, done) {
-        hash.update(chunk);
-        received += chunk.length;
-        onProgress?.(received, size);
-        done(null, chunk);
-      },
-    });
+    const part = `${file}.${randomBytes(6).toString("hex")}.part`;
+    writing.add(part);
     try {
-      await pipeline(Readable.fromWeb(/** @type {any} */ (r.body)), through, createWriteStream(part, { flush: true }));
-    } catch (e) {
-      rmSync(part, { force: true });
-      throw e;
+      const { res: r } = await getHttps(fetchImpl, update.url, { headers: { "user-agent": `Filament/${update.version}` }, signal }, { what: "the download" });
+      if (!r.ok || !r.body) throw new Error(`the download answered HTTP ${r.status}`);
+      const size = update.size || Number(r.headers.get("content-length")) || 0;
+      const hash = createHash("sha512");
+      let received = 0;
+      const through = new Transform({
+        transform(chunk, _enc, done) {
+          hash.update(chunk);
+          received += chunk.length;
+          onProgress?.(received, size);
+          done(null, chunk);
+        },
+      });
+      try {
+        await pipeline(Readable.fromWeb(/** @type {any} */ (r.body)), through, createWriteStream(part, { flags: "wx", flush: true }));
+      } catch (e) {
+        rmSync(part, { force: true });
+        throw e;
+      }
+      if (hash.digest("base64") !== update.sha512) {
+        rmSync(part, { force: true });
+        throw new Error(`the download of Filament ${update.version} does not match the SHA-512 its release gives: it was not kept`);
+      }
+      rmSync(file, { force: true });
+      renameSync(part, file);
+    } finally {
+      writing.delete(part);
     }
-    if (hash.digest("base64") !== update.sha512) {
-      rmSync(part, { force: true });
-      throw new Error(`the download of Filament ${update.version} does not match the SHA-512 its release gives: it was not kept`);
-    }
-    rmSync(file, { force: true });
-    renameSync(part, file);
   }
-  for (const n of readdirSync(dir)) if (n !== update.name) rmSync(join(dir, n), { recursive: true, force: true });
+  for (const n of readdirSync(dir)) if (n !== update.name && !writing.has(join(dir, n))) rmSync(join(dir, n), { recursive: true, force: true });
   return file;
 }

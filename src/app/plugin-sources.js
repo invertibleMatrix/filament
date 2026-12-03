@@ -9,10 +9,10 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isHttps } from "../core/https-only.js";
 import { readToml } from "../core/toml.js";
 import { hostProblem, judgedLookup } from "../adapters/tools/web-hands.js";
 import {
@@ -617,10 +617,11 @@ export function createPluginSources({ dataDir, home = homedir(), codexHome = "",
 const dnsResolve = async (host) => (await lookup(host, { all: true, verbatim: true })).map((a) => a.address);
 
 /**
- * A marketplace.json read from its address, LIST_BYTES at most, in FETCH_MS. The address the person gave is read where
- * it points; an answer that sends the read on (a redirect, REDIRECTS at most) is followed only to an address of the web,
- * each connection made to the addresses judged for it — so a marketplace cannot have Filament ask this computer or its
- * network for a page — and the body is read only up to its cap (the bug hunt of 10-30, SVC-5).
+ * A marketplace.json read from its address, LIST_BYTES at most, in FETCH_MS, over https alone (core/https-only.js). The
+ * address the person gave is read where it points; an answer that sends the read on (a redirect, REDIRECTS at most) is
+ * followed only to an address of the web, each connection made to the addresses judged for it — so a marketplace cannot
+ * have Filament ask this computer or its network for a page — and the body is read only up to its cap (the bug hunt of
+ * 10-30, SVC-5).
  * @param {string} url
  * @param {{ resolve?: (host: string) => Promise<string[]> }} [o]  how a name resolves, for the tests
  */
@@ -628,6 +629,7 @@ export async function fetchList(url, { resolve = dnsResolve } = {}) {
   const signal = AbortSignal.timeout(FETCH_MS);
   let at = new URL(url);
   for (let hop = 0; ; hop++) {
+    if (!isHttps(at)) throw refused(502, hop ? "It could not be read: its address sent the read on to an address that isn't https." : "It could not be read: its address isn't https.");
     if (hop) {
       const problem = await hostProblem(at, { resolve });
       if (problem) throw refused(502, `It could not be read: its address sent the read on to ${at.host}, which Filament does not follow (${problem.split(";")[0]}).`);
@@ -637,7 +639,7 @@ export async function fetchList(url, { resolve = dnsResolve } = {}) {
     try {
       res = await new Promise((done, fail) => {
         const options = { method: "GET", agent: false, signal, headers: { accept: "application/json" }, ...(hop ? { lookup: judgedLookup({ allowPrivate: false, resolve }) } : {}) };
-        const req = (at.protocol === "https:" ? httpsRequest : httpRequest)(at, options, done);
+        const req = httpsRequest(at, options, done);
         req.on("error", fail);
         req.end();
       });

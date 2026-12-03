@@ -8,14 +8,18 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import tls from "node:tls";
 import { pathToFileURL } from "node:url";
 import {
   directoryOf, foundWords, manifestOf, marketplaceInput, marketplaceOf, pluginName, searchPlugins, sourceOf, sourceWords,
 } from "../src/core/plugins.js";
+import { selfSigned } from "../src/core/x509.js";
 import { createPluginSources, fetchList } from "../src/app/plugin-sources.js";
 import { startApp } from "./helpers/app.js";
 import { removeDirs } from "./helpers/wait.js";
@@ -317,6 +321,27 @@ describe("the routes", () => {
   });
 });
 
+/**
+ * An https server on this computer, by a certificate this test's process trusts until it is closed: a marketplace's
+ * address. @param {import("node:http").RequestListener} handler
+ */
+const trustedHttps = async (handler) => {
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  const { pem } = selfSigned({ privateKey, publicKey, name: "marketplace", ips: ["127.0.0.1"] });
+  const trusted = tls.getCACertificates("default");
+  tls.setDefaultCACertificates([...trusted, pem]);
+  const server = https.createServer({ key: privateKey.export({ type: "pkcs8", format: "pem" }), cert: pem }, handler);
+  await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
+  return {
+    url: `https://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`,
+    close: async () => {
+      tls.setDefaultCACertificates(trusted);
+      server.closeAllConnections();
+      await new Promise((r) => server.close(() => r(null)));
+    },
+  };
+};
+
 // (fails before: yes — the bug hunt of 10-30, SVC-5: a marketplace.json's address that answered a redirect to this
 // computer had Filament GET that address — its own API among them —, and a body was read whole before its cap)
 test("a marketplace.json's address: a redirect is followed to the web alone, never to this computer or a name that resolves to it; a body past its cap is cut off as it comes", async () => {
@@ -326,11 +351,12 @@ test("a marketplace.json's address: a redirect is followed to the web alone, nev
     asked.push(String(req.url));
     res.end("{}");
   });
+  await new Promise((r) => own.listen(0, "127.0.0.1", () => r(null)));
+  const ownPort = /** @type {import("node:net").AddressInfo} */ (own.address()).port;
   let sent = 0;
-  const outer = http.createServer((req, res) => {
-    const ownPort = /** @type {import("node:net").AddressInfo} */ (own.address()).port;
-    if (req.url === "/to-ip") return void res.writeHead(302, { location: `http://127.0.0.1:${ownPort}/api/upstreams/u/test` }).end();
-    if (req.url === "/to-name") return void res.writeHead(302, { location: `http://rebind.example:${ownPort}/api/x` }).end();
+  const outer = await trustedHttps((req, res) => {
+    if (req.url === "/to-ip") return void res.writeHead(302, { location: `https://127.0.0.1:${ownPort}/api/upstreams/u/test` }).end();
+    if (req.url === "/to-name") return void res.writeHead(302, { location: `https://rebind.example:${ownPort}/api/x` }).end();
     if (req.url === "/big") {
       res.writeHead(200);
       const chunk = Buffer.alloc(1024 * 1024, 32);
@@ -345,9 +371,8 @@ test("a marketplace.json's address: a redirect is followed to the web alone, nev
     }
     res.writeHead(200, { "content-type": "application/json" }).end('{"name":"m","plugins":[]}');
   });
-  await Promise.all([own, outer].map((s) => new Promise((r) => s.listen(0, "127.0.0.1", () => r(null)))));
   try {
-    const base = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (outer.address()).port}`;
+    const base = outer.url;
     assert.equal(await fetchList(`${base}/list.json`), '{"name":"m","plugins":[]}', "the address given, read where it points");
     await assert.rejects(fetchList(`${base}/to-ip`), { status: 502, message: /^It could not be read: its address sent the read on to 127\.0\.0\.1:\d+, which Filament does not follow \(127\.0\.0\.1 is a private or local address\)\.$/ });
     await assert.rejects(fetchList(`${base}/to-name`, { resolve: async () => ["127.0.0.1"] }), { status: 502, message: /rebind\.example resolves to 127\.0\.0\.1, a private or local address/ });
@@ -356,7 +381,28 @@ test("a marketplace.json's address: a redirect is followed to the web alone, nev
     assert.ok(sent < 64, `read up to its cap, not whole (${sent} of 64 MB sent)`);
   } finally {
     own.closeAllConnections();
-    outer.closeAllConnections();
-    await Promise.all([own, outer].map((s) => new Promise((r) => s.close(() => r(null)))));
+    await Promise.all([outer.close(), new Promise((r) => own.close(() => r(null)))]);
+  }
+});
+
+// (fails before: yes — a marketplace.json was read at a plain address, and a redirect from its https address to a plain
+// one was followed as far as the private-address check, which a plain address of the web passes)
+test("a marketplace.json is read over https alone: a plain address, given or sent on to, is refused in words and never asked", async () => {
+  /** @type {string[]} */
+  const asked = [];
+  const plain = http.createServer((req, res) => {
+    asked.push(String(req.url));
+    res.writeHead(200, { "content-type": "application/json" }).end('{"name":"m","plugins":[]}');
+  });
+  await new Promise((r) => plain.listen(0, "127.0.0.1", () => r(null)));
+  const plainUrl = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (plain.address()).port}`;
+  const outer = await trustedHttps((req, res) => void res.writeHead(302, { location: `${plainUrl}/list.json` }).end());
+  try {
+    await assert.rejects(fetchList(`${plainUrl}/list.json`), { status: 502, message: "It could not be read: its address isn't https." });
+    await assert.rejects(fetchList(`${outer.url}/to-plain`), { status: 502, message: "It could not be read: its address sent the read on to an address that isn't https." });
+    assert.deepEqual(asked, [], "the plain address was never asked");
+  } finally {
+    plain.closeAllConnections();
+    await Promise.all([outer.close(), new Promise((r) => plain.close(() => r(null)))]);
   }
 });

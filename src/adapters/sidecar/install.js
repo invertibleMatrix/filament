@@ -51,6 +51,7 @@ import { once } from "node:events";
 import { join, basename } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { sidecarEnv as engineSidecarEnv } from "./client.js";
+import { getHttps } from "../../core/https-only.js";
 import { killTree } from "../tools/kill-tree.js";
 
 const WIN = process.platform === "win32";
@@ -456,21 +457,19 @@ function runChild(c, step, file, args, { env = {}, cwd, onLine } = {}) {
   });
 }
 
-// Stream a URL to a file, reporting bytes; verify against the sibling .sha256 when the release publishes one.
+// Stream a URL to a file over https alone (core/https-only.js), reporting bytes; verify against the sibling .sha256
+// when the release publishes one.
 async function download(c, step, url, file) {
   const wrap = (e) =>
     c.signal?.aborted || e?.name === "AbortError"
       ? abortError(step)
       : stepError(step, `download failed: ${e.message}`);
-  const res = await c
-    .fetchImpl(url, {
-      signal: c.signal,
-      redirect: "follow",
-      headers: { "user-agent": "filament-memory-install", accept: "application/octet-stream" },
-    })
-    .catch((e) => {
-      throw wrap(e);
-    });
+  const { res } = await getHttps(c.fetchImpl, url, {
+    signal: c.signal,
+    headers: { "user-agent": "filament-memory-install", accept: "application/octet-stream" },
+  }).catch((e) => {
+    throw wrap(e);
+  });
   if (!res.ok) throw stepError(step, `HTTP ${res.status} downloading ${url}`);
   const total = Number(res.headers?.get?.("content-length")) || 0,
     hash = createHash("sha256"),
@@ -479,7 +478,7 @@ async function download(c, step, url, file) {
     lastAt = 0,
     lastBytes = 0;
   try {
-    for await (const chunk of res.body) {
+    for await (const chunk of /** @type {any} */ (res.body)) {
       done += chunk.length;
       hash.update(chunk);
       if (!out.write(chunk)) await once(out, "drain");
@@ -504,9 +503,8 @@ async function download(c, step, url, file) {
   if (total && done !== total) throw stepError(step, `download incomplete (${done} of ${total} bytes)`);
   c.report(step, "progress", `downloaded ${mb(done)} MB`, { bytesDone: done, bytesTotal: total || done });
   try {
-    const sum = await c.fetchImpl(url + ".sha256", {
+    const { res: sum } = await getHttps(c.fetchImpl, url + ".sha256", {
       signal: c.signal,
-      redirect: "follow",
       headers: { "user-agent": "filament-memory-install" },
     });
     const expected = sum.ok ? /^[0-9a-f]{64}/i.exec((await sum.text()).trim())?.[0] : null;

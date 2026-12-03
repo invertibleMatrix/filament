@@ -2,15 +2,16 @@
 // Vendor on publish, its fetching (the Space Apps plan of 10-29): each address a publish's page names on a library host
 // is fetched once, with what it names in turn — a module's imports, a sheet's `@import`s and fonts — and given back as
 // files to keep under the version's `_filament/web/`, each fetched file's references written to point at the files kept
-// beside it. Only the library hosts are fetched from, over https, a redirect off them refused; a file is kept in
-// `dir` once fetched, by its address, so a later version — or a publish with no network — keeps the same bytes. What
-// could not be fetched is said, its address left as the page wrote it — and written whole where a kept file names it —
-// so the page still loads it from the web; so too what was not fetched in the 30 s a publish waits, or before the turn
-// was stopped, and a file the page's `integrity=` would refuse as kept.
+// beside it. Only the library hosts are fetched from, over https at every hop, a redirect off them refused; a file is
+// kept in `dir` once fetched, by its address, so a later version — or a publish with no network — keeps the same
+// bytes. What could not be fetched is said, its address left as the page wrote it — and written whole where a kept
+// file names it — so the page still loads it from the web; so too what was not fetched in the 30 s a publish waits, or
+// before the turn was stopped, and a file the page's `integrity=` would refuse as kept.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEVICE_NAME, artifactTypeOf } from "../core/artifacts.js";
+import { getHttps } from "../core/https-only.js";
 import { PIN_HOSTS, WEB_DIR, fetchedAddress, integrityIn, namesKept, relativeRef } from "../core/web-pins.js";
 
 /**
@@ -135,16 +136,13 @@ export function createWebPins({ dir, fetch = (url, init) => globalThis.fetch(url
         : { ok: /** @type {const} */ (false), why: e?.name === "TimeoutError" ? `it took longer than ${most.ms / 1000} s` : `it could not be fetched (${e?.cause?.code || e?.message || e})` };
     if (stop.aborted) return unfetched(null);
     let res;
-    try {
-      res = await fetch(href, { redirect: "follow", signal: AbortSignal.any([AbortSignal.timeout(most.ms), stop]), headers: { "user-agent": AGENT, accept: "*/*" } });
-    } catch (e) {
-      return unfetched(e);
-    }
     let final;
     try {
-      final = new URL(res.url || href);
-    } catch {
-      final = new URL(href);
+      const got = await getHttps(fetch, href, { signal: AbortSignal.any([AbortSignal.timeout(most.ms), stop]), headers: { "user-agent": AGENT, accept: "*/*" } });
+      res = got.res;
+      final = new URL(got.url);
+    } catch (e) {
+      return unfetched(e);
     }
     if (!onHosts(final)) return { ok: false, why: `it led to ${final.host}, which is no library host` };
     if (!res.ok) return { ok: false, why: `${final.host} answered ${res.status}` };

@@ -16,6 +16,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import { open, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { commandLine } from "../../core/catalogues.js";
+import { getHttps } from "../../core/https-only.js";
 import { killTree } from "../tools/kill-tree.js";
 import { agentEnv, commandExists, resolveAgentCommand } from "./agent-process.js";
 import { isAgentId, platformTarget } from "./registry.js";
@@ -47,8 +48,8 @@ import { isAgentId, platformTarget } from "./registry.js";
 
 /** A program's download at most: the registry's largest are a few hundred megabytes. */
 export const PROGRAM_MAX_BYTES = 500 * 1024 * 1024;
-/** The redirects a download follows at most. */
-const HOPS = 10;
+/** What a program run here may print at most: an archive's list of names, an installer's words. */
+export const OUTPUT_MAX_BYTES = 16 * 1024 * 1024;
 /** A command's name, as a file's: letters, digits, dots, dashes, underscores. */
 const COMMAND = /^[\w-](?:[\w.-]{0,62}[\w-])?$/;
 /** @param {string} a @param {string} b */
@@ -120,12 +121,13 @@ function statOf(file) {
 
 /**
  * A program run to its end, its output read: what it printed, or why it failed in words. Its stop (the terminal's, or
- * the server's for an install with none) ends it with what it started. `env` and `cwd`: an installer's.
+ * the server's for an install with none) ends it with what it started, and so does printing more than `most` bytes,
+ * which fails it. `env` and `cwd`: an installer's.
  * @param {string} file @param {string[]} args @param {AbortSignal} signal @param {string} what  what it does, said in a failure
- * @param {{ env?: Record<string, string>, cwd?: string }} [o]
+ * @param {{ env?: Record<string, string>, cwd?: string, most?: number }} [o]
  * @returns {Promise<string>}
  */
-function runTool(file, args, signal, what, { env, cwd } = {}) {
+function runTool(file, args, signal, what, { env, cwd, most = OUTPUT_MAX_BYTES } = {}) {
   return new Promise((done, fail) => {
     if (signal.aborted) return fail(signal.reason);
     const child = spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], ...(env ? { env } : {}), ...(cwd ? { cwd } : {}) });
@@ -133,8 +135,17 @@ function runTool(file, args, signal, what, { env, cwd } = {}) {
     signal.addEventListener("abort", stop, { once: true });
     /** @type {Buffer[]} */
     const out = [];
+    let size = 0;
+    let over = false;
     let err = "";
-    child.stdout.on("data", (/** @type {Buffer} */ b) => out.push(b));
+    child.stdout.on("data", (/** @type {Buffer} */ b) => {
+      if (over) return;
+      size += b.length;
+      if (size <= most) return void out.push(b);
+      over = true;
+      out.length = 0;
+      stop();
+    });
     child.stderr.on("data", (/** @type {Buffer} */ b) => void (err = (err + b).slice(-2000)));
     child.on("error", (e) => {
       signal.removeEventListener("abort", stop);
@@ -143,6 +154,7 @@ function runTool(file, args, signal, what, { env, cwd } = {}) {
     child.on("close", (code) => {
       signal.removeEventListener("abort", stop);
       if (signal.aborted) return fail(signal.reason);
+      if (over) return fail(new Error(`${basename(file)} couldn't ${what} it: it printed more than ${sizeWords(most)}`));
       if (code === 0) return done(Buffer.concat(out).toString("utf8"));
       // An installer may say its failure on its output alone, and say more after it (npm's log's whereabouts).
       const lines = (err.trim() || Buffer.concat(out).toString("utf8").trim()).split(/\r?\n/).filter(Boolean);
@@ -152,16 +164,31 @@ function runTool(file, args, signal, what, { env, cwd } = {}) {
   });
 }
 
-/** A link among `root`'s files that leads outside it, by its name there; null where none does. @param {string} root */
-function linkOut(root) {
+/**
+ * A link among `root`'s files that leads outside it, by its name there; null where none does: a symbolic link to a
+ * place outside, or a hard link to a file with a name outside — one with more names than `root` holds for it.
+ * @param {string} root
+ */
+export function linkOut(root) {
   const folders = [root];
+  /** The files of more than one name, by their disk and their number on it: one name of each, its names here, all its names. @type {Map<string, { name: string, here: number, all: bigint }>} */
+  const named = new Map();
   for (let d = folders.pop(); d; d = folders.pop())
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const f = join(d, e.name);
       if (e.isSymbolicLink()) {
         if (!within(root, resolve(dirname(f), readlinkSync(f)))) return relative(root, f);
       } else if (e.isDirectory()) folders.push(f);
+      else if (e.isFile()) {
+        const s = statSync(f, { bigint: true });
+        if (s.nlink < 2n) continue;
+        const key = `${s.dev}:${s.ino}`;
+        const file = named.get(key) || { name: relative(root, f), here: 0, all: s.nlink };
+        file.here += 1;
+        named.set(key, file);
+      }
     }
+  for (const file of named.values()) if (BigInt(file.here) < file.all) return file.name;
   return null;
 }
 
@@ -187,12 +214,13 @@ export function npmCommandName(id, pkg, bin) {
 
 /**
  * The installs kept under `dir` (`<data dir>/agents/installed`); a program's download fetched with `fetch`, at most
- * `maxBytes`. `kept`: the folders of an agent's versions kept beside the one its receipt names, by their names — an
- * update checked and waiting to be moved to, the version it was moved from (app/agent-updates.js).
- * @param {{ dir: string, platform?: string, arch?: string, fetch?: typeof fetch, maxBytes?: number,
+ * `maxBytes`, and what a program run for it prints read to `outputBytes`. `kept`: the folders of an agent's versions
+ * kept beside the one its receipt names, by their names — an update checked and waiting to be moved to, the version it
+ * was moved from (app/agent-updates.js).
+ * @param {{ dir: string, platform?: string, arch?: string, fetch?: typeof fetch, maxBytes?: number, outputBytes?: number,
  *   log?: (level: string, msg: string) => void, now?: () => number, kept?: (id: string) => readonly string[] }} o
  */
-export function createInstalls({ dir, platform = process.platform, arch = process.arch, fetch: get = globalThis.fetch, maxBytes = PROGRAM_MAX_BYTES, log = () => {}, now = Date.now, kept = () => [] }) {
+export function createInstalls({ dir, platform = process.platform, arch = process.arch, fetch: get = globalThis.fetch, maxBytes = PROGRAM_MAX_BYTES, outputBytes = OUTPUT_MAX_BYTES, log = () => {}, now = Date.now, kept = () => [] }) {
   const win = platform === "win32";
   /** This computer as the registry names systems. */
   const target = platformTarget(platform, arch);
@@ -251,25 +279,12 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   }
 
   /**
-   * A download fetched into `file`, over https only — each redirect followed by hand and checked — at most `maxBytes`,
-   * its progress said as it comes. Answers its sha256 and its sha512, in hex.
+   * A download fetched into `file`, over https only — its address and each redirect, followed by hand and checked
+   * (core/https-only.js) — at most `maxBytes`, its progress said as it comes. Answers its sha256 and its sha512, in hex.
    * @param {string} url @param {string} file @param {TaskIo} io @returns {Promise<{ sha256: string, sha512: string }>}
    */
   async function fetchTo(url, file, { say, signal }) {
-    let at = url;
-    /** @type {Response} */
-    let res;
-    for (let hop = 0; ; hop++) {
-      signal.throwIfAborted();
-      res = await get(at, { redirect: "manual", signal });
-      const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
-      if (!to) break;
-      await res.body?.cancel().catch(() => {});
-      const next = new URL(to, at);
-      if (next.protocol !== "https:") throw new Error("the download was sent on to an address that isn't https");
-      if (hop >= HOPS) throw new Error(`the download was sent on more than ${HOPS} times`);
-      at = next.href;
-    }
+    const { res } = await getHttps(get, url, { signal }, { what: "the download" });
     if (!res.ok) throw new Error(`its address answered ${res.status}`);
     const total = Number(res.headers.get("content-length") || 0);
     const tooBig = new Error(`the download is larger than ${sizeWords(maxBytes)}`);
@@ -346,7 +361,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
         mkdirSync(dirname(command), { recursive: true });
         await rename(file, command);
       } else {
-        const names = (await runTool(tool.file, tool.list(file), signal, "read")).split(/\r?\n/).filter(Boolean);
+        const names = (await runTool(tool.file, tool.list(file), signal, "read", { most: outputBytes })).split(/\r?\n/).filter(Boolean);
         const out = names.find((n) => !staysIn(n));
         if (out) throw new Error(`the download holds ${out}, which would unpack outside its folder: nothing was installed`);
         // A zip's folders are named with their `/`, so a name under one without it is a link's; unzip writes through one,
@@ -355,7 +370,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
         if (under) throw new Error(`the download holds ${under}, which would unpack through a link: nothing was installed`);
         say(`Unpacking ${basename(file)}…\r\n`);
         mkdirSync(root, { recursive: true });
-        await runTool(tool.file, tool.unpack(file, root), signal, "unpack");
+        await runTool(tool.file, tool.unpack(file, root), signal, "unpack", { most: outputBytes });
         const link = linkOut(root);
         if (link) {
           await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
@@ -419,7 +434,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
       const env = agentEnv(p.env).env;
       const run = resolveAgentCommand(p.argv[0], p.argv.slice(1), env);
       io.say(`${p.line}\r\n`);
-      await runTool(run.file, run.args, io.signal, "install", { env, cwd: p.folder });
+      await runTool(run.file, run.args, io.signal, "install", { env, cwd: p.folder, most: outputBytes });
     }
     return commandOf(p);
   }

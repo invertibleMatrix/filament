@@ -25,7 +25,8 @@ import { NPM_REGISTRY, newestRelease } from "../src/adapters/agents/npm-versions
 import { platformTarget } from "../src/adapters/agents/registry.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
-import { LOOK_EVERY_MS, QUIET_MS, SETTLE_MS, TRIES, createAgentUpdates } from "../src/app/agent-updates.js";
+import { createAgyFeed, withAgyFeed } from "../src/adapters/agents/agy-feed.js";
+import { LOOK_EVERY_MS, QUIET_MS, READ_AGAIN_MS, SETTLE_MS, TRIES, createAgentUpdates } from "../src/app/agent-updates.js";
 import { createCodingAgents } from "../src/app/coding-agents.js";
 import { npmOnPath } from "./helpers/npm-on-path.js";
 import { until } from "./helpers/wait.js";
@@ -68,12 +69,12 @@ after(() => {
  * An updater over a folder of its own, with Settings › Coding agents' entry for one agent (its account running
  * `command`), npm's registry and Google's bucket stood in for by a fetch that keeps what it was asked (`gate`: npm's
  * answer waits for it), and a check that passes or fails as `verdict` says. `make` starts another Filament on the same
- * folder.
+ * folder. `registry`: the registry read, in place of one that lists `feed` as it stands.
  * @param {{ id?: string, runs?: string, installed?: string | null, command?: string, latest?: string, feed?: any[],
  *   files?: Record<string, Buffer>, verdict?: (v: string) => any, auto?: boolean, env?: Record<string, string>,
- *   gate?: Promise<void> }} [o]
+ *   gate?: Promise<void>, registry?: any }} [o]
  */
-function setup({ id = "claude-code", runs = "0.93.0", installed = null, command = "claude-agent-acp", latest = "0.113.0", feed = [], files = {}, verdict = () => ({ ok: true }), auto = true, env = {}, gate = Promise.resolve() } = {}) {
+function setup({ id = "claude-code", runs = "0.93.0", installed = null, command = "claude-agent-acp", latest = "0.113.0", feed = [], files = {}, verdict = () => ({ ok: true }), auto = true, env = {}, gate = Promise.resolve(), registry = null } = {}) {
   const dir = mkdtempSync(join(root, "agents-"));
   /** @type {ReturnType<typeof createAgentUpdates>} */
   let updates;
@@ -132,7 +133,7 @@ function setup({ id = "claude-code", runs = "0.93.0", installed = null, command 
       config: /** @type {any} */ ({ get: () => cfg }),
       destinationFor: () => ({ agent: { running: () => state.running, lastUsedOf: () => state.lastUsed } }),
       installs,
-      registry: { view: () => ({ agents: feed }), refresh: async () => {} },
+      registry: registry || { view: () => ({ agents: feed }), refresh: async () => {} },
       agents,
       check: /** @type {any} */ (async (/** @type {any} */ o) => {
         checks.push({ version: o.version, command: o.command, args: o.args });
@@ -432,6 +433,56 @@ describe("Antigravity, from Google's feed", () => {
     assert.deepEqual(t.backs, [{ id: "antigravity-acp", receipt: "1.5.15", from: "1.5.18", upstreams: { "antigravity-acp": { command: was, args: null } } }]);
     assert.equal(t.cfg.upstreams[0].acp.command, was);
     assert.deepEqual(readdirSync(join(t.dir, "installed", "antigravity-acp")).sort(), ["1.5.15", "install.json"]);
+  });
+
+  // (fails before: yes — the outside review's #23: a read of Google's feed that failed was swallowed, and its stale
+  // copy's version kept as just read: the card said nothing of it, and it was not read again for six hours)
+  test("a read of Google's feed that fails is said on the card, the last newest kept as read when it was, and read again ten minutes on", async () => {
+    const release = { version: "1.5.18", url: "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18/agy.exe", sha512: "a".repeat(128) };
+    /** @type {any} */
+    let answer = release;
+    /** @type {string[]} */
+    const asked = [];
+    /** @type {ReturnType<typeof setup>} */
+    let t;
+    const feed = createAgyFeed({
+      dir: mkdtempSync(join(root, "feed-")),
+      fetch: /** @type {any} */ (async (/** @type {any} */ url) => (asked.push(String(url)), typeof answer === "number" ? new Response("no", { status: answer }) : new Response(JSON.stringify(answer)))),
+      now: () => t.now(),
+    });
+    const registry = withAgyFeed({ view: () => ({ at: 1, agents: [], asking: false, error: null }), refresh: async () => {}, stale: () => false, iconOf: () => null }, feed);
+    t = setup({ id: "antigravity-acp", runs: "", installed: "1.5.15", command: "agy", registry, auto: false });
+    const id = "antigravity-acp";
+    await t.updates.readIfStale();
+    const readAt = t.updates.of(id)?.readAt;
+    assert.deepEqual([t.updates.of(id)?.newest, t.updates.of(id)?.unread, readAt, asked.length], ["1.5.18", null, t.now(), 1]);
+    t.advance(LOOK_EVERY_MS);
+    answer = 503;
+    await t.updates.readIfStale();
+    const v = t.updates.of(id);
+    assert.deepEqual([v?.newest, v?.readAt, v?.unread, asked.length], ["1.5.18", readAt, "Google's release feed couldn't be read (it answered 503)", 2]);
+    t.advance(READ_AGAIN_MS - 1000);
+    await t.updates.readIfStale();
+    assert.equal(asked.length, 2, "not ten minutes yet");
+    t.advance(1000);
+    answer = { ...release, version: "1.5.20" };
+    await t.updates.readIfStale();
+    assert.deepEqual([t.updates.of(id)?.newest, t.updates.of(id)?.unread, asked.length], ["1.5.20", null, 3]);
+  });
+
+  // (fails before: yes — the outside review's #10: the programs kept with a version waiting were taken as written)
+  test("a version waiting, read back, is kept only where each of its programs is at an https address", () => {
+    const t = setup({ id: "antigravity-acp", runs: "", installed: "1.5.15", command: "agy" });
+    /** @param {string} archive */
+    const waiting = (archive) => {
+      const binary = { [String(platformTarget(process.platform, process.arch))]: { archive, cmd: "agy.exe", args: [], env: {}, sha256: null, sha512: "a".repeat(128) } };
+      const next = { version: "1.5.18", installable: { id: "antigravity-acp", version: "1.5.18", npx: null, uvx: null, binary }, asked: false };
+      writeFileSync(join(t.dir, "updates.json"), JSON.stringify({ agents: { "antigravity-acp": { checked: { "1.5.18": { ok: true, at: 1, filament: "0.9.86" } }, next } } }));
+      t.make();
+      return t.updates.of("antigravity-acp")?.waiting;
+    };
+    assert.deepEqual(waiting("https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18/agy.exe"), { version: "1.5.18", asked: false });
+    assert.equal(waiting("http://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.18/agy.exe"), null);
   });
 });
 

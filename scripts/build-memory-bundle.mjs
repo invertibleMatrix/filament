@@ -36,6 +36,7 @@ import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { BUNDLE_FORMAT, DEFAULT_VERSION, EMBEDDING_MODEL, PYTHON_DOWNLOADS, bundleRoot, downloadEngine, engineSource, engineSpec, installEngine, readBundle, writable } from "../src/adapters/sidecar/install.js";
+import { getHttps } from "../src/core/https-only.js";
 import { isMain } from "./check-memory-bundle.mjs";
 
 const WIN = process.platform === "win32";
@@ -360,7 +361,7 @@ export async function buildBundle({
     log(`2/7 the Python ${pv} archive uv installs: ${url}`);
     const archive = join(dir, "python", ...parts);
     mkdirSync(join(dir, "python", parts[0]), { recursive: true });
-    const res = await fetchImpl(url, { redirect: "follow", headers: { "user-agent": "filament-bundle-build" } });
+    const { res } = await getHttps(fetchImpl, url, { headers: { "user-agent": "filament-bundle-build" } });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} downloading ${url}`);
     await pipeline(Readable.fromWeb(/** @type {any} */ (res.body)), createWriteStream(archive));
 
