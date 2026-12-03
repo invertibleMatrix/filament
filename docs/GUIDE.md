@@ -5245,6 +5245,11 @@ of its own:
 - at the start of a turn, once it was told the list, where a sub-agent's change it was told waits for it was applied
   or dropped meanwhile — the list as it stands then, once. Everything else it hears of by itself: a command's end is
   told to it, a sub-agent's report comes to it, and its agent tells it of its own tasks;
+- in a long turn, at the agent's next tool call: the list, once a sub-agent's change has waited 20 minutes in the turn
+  with nothing said of it (once a turn for each change); and, to an agent with the envelope tool, the envelopes still
+  sealed, once one has waited sealed 20 minutes with nothing said of it since it came, since their list was last said
+  (a turn's start, a compaction's block) or since a done named it — again each 20 minutes while one stays sealed, a
+  thread's letter and a sub-agent's report alike. The request record says which it was;
 - at the start of the turn after one that failed — a limit reached, a provider that refused it, a loop that threw, in
   Filament's loop or a coding agent's, with no backup on its route to serve it — while sub-agents of its, or its team's
   workers, were at work:
@@ -5283,7 +5288,10 @@ the block after Filament's summary and a switch's handover without the ask; a ch
 still waits in **Changes**, and its answer says so, with how a mark ends that. The **Still open** card on the Plan page
 counts what the agent dismissed in its head (*1 dismissed*) and folds those rows above what was left behind, each with
 its own button — **Review** for a change — beside **Undo**, which tells the agent of it again. The coding agent's own
-background tasks are rows of the card too, among what runs. While Filament still reads what the chat's folder holds,
+background tasks are rows of the card too, among what runs. So is each envelope still sealed for the agent, whoever
+sent it — who, its subject and how long ago, *unopened* — until the agent opens it; the agent cannot dismiss one, and
+the card asks again as one is sealed or opened. A letter that waits for the agent's reply is one row while sealed, its
+letter's, which says it is unopened. A done's *Also still open* names them too. While Filament still reads what the chat's folder holds,
 the card says so, and its head says *reading…* where it would say *nothing*. Where the agent was not told the list since
 a compaction, the card says whose it was — the agent's own, or Filament's — and that your next message tells it again.
 What was left behind is one line with one button: **Tidy up ›** opens the project's Folders and worktrees; a chat in no

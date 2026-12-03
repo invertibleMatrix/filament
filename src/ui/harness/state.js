@@ -146,6 +146,10 @@ export const state = {
    *  `commands` keeps it current, the transcript and the holders route's 5-second read correct it.
    *  @type {Map<string, import("./lib/commands.js").CommandRow[]>} */
   commands: new Map(),
+  /** chainId → the numbers of the envelopes still sealed for its agent, as the shown chat's sub-agents' list last said
+   *  them (lib/subagents.js `envelopes`): the Plan's Still open card asks again as one is sealed or opened.
+   *  @type {Map<string, number[]>} */
+  sealed: new Map(),
   /** chainId → the come-back its agent set, while it waits (agent/come-back.js; the Designer's of 10-27): the `turns`
    *  topic's `come-back` keeps it current, the transcript and the holders route's 5-second read correct it.
    *  @type {Map<string, import("./lib/come-back.js").ComeBack>} */

@@ -153,6 +153,10 @@ team on the side works in a chat of its own. Making and editing one, the Brief, 
 - A result that lands while you work comes as one sealed line; the `envelope` tool opens them oldest first (`count`,
   `all`). What lands while you wait arrives opened. The chat's Context tab › Other agents' results: **Sealed** or
   **Whole** (`subagents.envelopes`).
+- The sealed list is said again at each turn's start, after a compaction and at the turn's end, and in a long turn
+  each 20 minutes one stays sealed with nothing said of it. Each sealed one, a thread's letter or a sub-agent's report,
+  is a row of the Plan page's **Still open** card and of a done's *Also still open* until it is opened; it cannot be
+  dismissed.
 - **Letters** between chats: `to` (a chat the person tagged, one that wrote to you, a linked thread), `subject`,
   `text`, `reply: true`; an answer with `answer: "lt_…"`. A sub-agent writes `to: "lead"`; the main agent writes a
   running sub-agent by its `sa_…` id. At most 20 letters while the person is silent, 20,000 characters each.

@@ -2620,7 +2620,8 @@ export function createAgentLoopTurn(deps) {
     const openAtStart = openFor && (anew || goingOn) ? (handedOver ? { text: handedOver.text, keys: openFor.keys(shellOwner.session), why: "switched" } : await openFor.dueNow(shellOwner.session)) : null;
     if (openFor) void openFor.refresh(shellOwner.session);
     // A change that waits long in this turn with nothing said of it is weighed from its start (`waited`).
-    if (openFor) openFor.begin(shellOwner.session);
+    // The envelopes still sealed are listed at a turn that opens with a message alone (loop.js `opening`).
+    if (openFor) openFor.begin(shellOwner.session, { sealed: anew });
     // A turn that goes on after its failed try sends no message of its own to say the list on — the try's failure is
     // likely in it, with where its sub-agents stand: it rides the first call's result, kept with the turn's work, as a
     // long wait's list does (`openWaited`). Said there, it is said for the turn; a turn that calls nothing leaves it due.
@@ -2714,10 +2715,11 @@ export function createAgentLoopTurn(deps) {
               return redact ? redact(opening) : opening;
             }
           : null,
-        // What is still open, where a change waited long in the turn with nothing said of it (`waited`): at a call, under
-        // the session's redaction as at the start; the chat keeps that the agent heard it as it rides the call's result.
+        // What is still open, where a change waited long in the turn with nothing said of it, and the envelopes still
+        // sealed, where one waited sealed so (`waited`): at a call, under the session's redaction as at the start; the chat
+        // keeps that the agent heard it as it rides the call's result.
         openWaited: openFor
-          ? () => {
+          ? ({ opens }) => {
               if (openOnCall) {
                 const o = openOnCall;
                 openOnCall = null;
@@ -2730,8 +2732,10 @@ export function createAgentLoopTurn(deps) {
                   },
                 };
               }
-              const w = openFor.waited(shellOwner.session);
-              return w ? { text: redact ? redact(w.text) : w.text, heard: () => openFor.waitedHeard(shellOwner.session, w) } : null;
+              const w = openFor.waited(shellOwner.session, { opens });
+              if (!w) return null;
+              const why = [w.listed ? "a sub-agent's change waited long in the turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in the turn with nothing said of it" : ""].filter(Boolean).join(", and ");
+              return { text: redact ? redact(w.text) : w.text, sealedText: redact ? redact(w.sealedText) : w.sealedText, why, listed: w.listed, heard: () => openFor.waitedHeard(shellOwner.session, w) };
             }
           : null,
         // A move from a coding agent: the handover carries where the agent stands, which the turn's start says there alone

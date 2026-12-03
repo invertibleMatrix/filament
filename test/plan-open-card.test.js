@@ -7,7 +7,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { alignEvents } from "../src/ui/harness/lib/labels.js";
-import { OPEN_AGAIN_MOST, OPEN_AGAIN_MS, OPEN_INFO, askOpenAgain, renderPlan } from "../src/ui/harness/views/plan.js";
+import { OPEN_AGAIN_MOST, OPEN_AGAIN_MS, OPEN_INFO, askOpenAgain, keepSealed, renderPlan } from "../src/ui/harness/views/plan.js";
 import { createStillOpen } from "../src/app/agent/still-open.js";
 import { state } from "../src/ui/harness/state.js";
 import { fakeH, textOf, buttonsOf, fakeDrawIn } from "./helpers/fake-dom.js";
@@ -165,7 +165,7 @@ describe("the Still open card", () => {
     const info = one(card, "pv-open-info");
     assert.equal(info.attrs.title, OPEN_INFO);
     assert.match(OPEN_INFO, /tells the agent again after every compaction/);
-    assert.match(OPEN_INFO, /dismiss a row that no longer holds; it comes back if that changes, and Undo puts it back/);
+    assert.match(OPEN_INFO, /dismiss a row that no longer holds, but not an envelope it has not opened; it comes back if that changes, and Undo puts it back/);
     assert.equal(one(card, "pv-quiet"), undefined, "no paragraph of how it works on the card");
     // (fails before: yes — the reviewer's of 11-10: a press on the ⓘ, inside the head, opened and closed the card)
     /** @type {string[]} */
@@ -337,6 +337,33 @@ describe("the Still open card", () => {
     view.paint();
     await settle();
     assert.equal(s.times("/sessions/chain-tidied?open=fresh"), before + 1, "read again");
+  });
+
+  // (fails before: yes — the owner's of 12-03: a thread's letter sealed inside a long turn reached the card only when the
+  // turn ended, or half a minute on at best)
+  test("an envelope sealed or opened for the shown chat has its Plan read its session again at its next draw; the same list, nothing", async () => {
+    const s = server({ session: () => answerOf([]) });
+    const { view } = await drawn(chatOf("sealed"), s);
+    const path = "/sessions/chain-sealed?open=fresh";
+    const before = s.times(path);
+    try {
+      assert.equal(keepSealed("chain-sealed", [{ n: 3 }]), true, "sealed: the list moved");
+      view.paint();
+      await settle();
+      assert.equal(s.times(path), before + 1, "read again");
+      assert.equal(keepSealed("chain-sealed", [{ n: 3 }]), false, "the same list");
+      view.paint();
+      await settle();
+      assert.equal(s.times(path), before + 1, "the answer heard");
+      assert.equal(keepSealed("chain-sealed", []), true, "opened");
+      assert.equal(state.sealed.has("chain-sealed"), false, "nothing kept for a chat with none sealed");
+      view.paint();
+      await settle();
+      assert.equal(s.times(path), before + 2, "read again");
+      assert.equal(keepSealed(null, [{ n: 1 }]), false, "no chat shown: nothing kept");
+    } finally {
+      state.sealed.clear();
+    }
   });
 
   // (fails before: yes — the review of 4569417b8: on a repository of many worktrees the read anew outlasts the answer's

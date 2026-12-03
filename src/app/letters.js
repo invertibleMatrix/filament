@@ -392,7 +392,7 @@ export function createLetters(deps) {
    */
   const deliver = (l) => {
     const sender = l.sender || chatWords(l.from, chainOf(l.from)?.title || "");
-    const got = deps.registry()?.letter?.(l.to, { text: l.text, from: l.from, description: chainOf(l.from)?.title || "a chat", sender, subject: l.subject });
+    const got = deps.registry()?.letter?.(l.to, { text: l.text, from: l.from, description: chainOf(l.from)?.title || "a chat", sender, subject: l.subject, letter: l.id });
     if (!got?.ok) return null;
     update(l.to, (r) => {
       r.wrote = withNewest(r.wrote, l.from);
@@ -502,7 +502,7 @@ export function createLetters(deps) {
    * @param {string} chainId @param {AgentSeen} sa  the writer @param {{ id: string, subject: string, text: string }} l
    */
   const deliverToLead = (chainId, sa, l) => {
-    const got = deps.registry()?.letter?.(chainId, { text: l.text, from: sa.id, description: sa.description || sa.id, sender: `your ${agentWords(sa)}`, subject: l.subject, via: "agent" });
+    const got = deps.registry()?.letter?.(chainId, { text: l.text, from: sa.id, description: sa.description || sa.id, sender: `your ${agentWords(sa)}`, subject: l.subject, via: "agent", letter: l.id });
     return got?.ok ? /** @type {"turn" | "sealed" | "queue"} */ (got.at) : null;
   };
   /** How a sub-agent's letter went, in its words. @param {"turn" | "sealed" | "queue"} at */
@@ -843,7 +843,7 @@ export function createLetters(deps) {
           : `[Filament: letter ${id}, from ${leadThereWords(lead)}, whose agent started this thread. It asks for no reply.]`;
       // Its writer named by `key` as it goes and as its reply waits, never by its chat's id there, which a chat here may
       // hold too: no reply of the thread's to a chat here goes there, nor one to that machine here (`answer`).
-      const got = deps.registry()?.letter?.(chainId, { text: `${fencedThere(lead.machine, body)}\n\n${footer}`, from: lead.key, description: lead.title || "a chat", sender: leadThereWords(lead), subject: wordsThere(subject, SUBJECT_CHARS) });
+      const got = deps.registry()?.letter?.(chainId, { text: `${fencedThere(lead.machine, body)}\n\n${footer}`, from: lead.key, description: lead.title || "a chat", sender: leadThereWords(lead), subject: wordsThere(subject, SUBJECT_CHARS), letter: id });
       if (!got?.ok) return { ok: false, status: 503, error: "Filament is stopping: send the letter again once it is back" };
       if (reply)
         update(chainId, (r) => {

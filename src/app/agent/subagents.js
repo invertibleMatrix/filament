@@ -117,6 +117,8 @@ const envelopeOf = (d) => ({
   ...(d.sender ? { sender: String(d.sender) } : {}),
   ...(d.via === "team" || d.via === "flow" || d.via === "chat" || d.via === "steer" || d.via === "agent" ? { via: d.via } : {}),
   ...(Number.isInteger(d.envelope) && Number(d.envelope) > 0 ? { envelope: Number(d.envelope) } : {}),
+  ...(Number(d.sealedAt) > 0 ? { sealedAt: Number(d.sealedAt) } : {}),
+  ...(d.letter ? { letter: String(d.letter) } : {}),
 });
 /**
  * What a waiting message's chat still owes it, kept across a restart: a wake (`wakes`) and the words it says (`about`),
@@ -1629,6 +1631,10 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  * @property {string} [subject]  what it is about in a line, its sender's own (`Subject:`) or Filament's (EN-D3)
  * @property {string} [sender]  who sent it, in the envelope's words
  * @property {number} [envelope]  its number among the session's envelopes, once sealed: the order they arrived in
+ * @property {number} [sealedAt]  when it was sealed (ms): how long it waits unopened, which Still open says and a long
+ *   wait in a turn reminds the agent of (still-open.js `waited`); none on one sealed before Filament kept it
+ * @property {string} [letter]  another chat's letter's id (letters.js): Still open says a sealed one that waits for a
+ *   reply as that letter alone
  * @property {boolean} [wakes]  a report or a result for the agent now that came while no turn ran — not one kept for the
  *   developer's next message: the chat goes on by itself to read it (`reportsDue`, the owner's of 10-28). A graph
  *   task's end its runner says wakes (the owner's of 11-02) comes so too
@@ -1657,9 +1663,10 @@ const heldKept = (v) => (Number(v?.tokens) > 0 ? { held: { tokens: Number(v.toke
  *   a sealed one opened, whose spend its sealing counted
  */
 /**
- * @typedef {{ n: number, from: string, description: string, sender: string, subject: string, via?: "team" | "flow" | "chat" | "steer" | "agent" }} Envelope
+ * @typedef {{ n: number, from: string, description: string, sender: string, subject: string, via?: "team" | "flow" | "chat" | "steer" | "agent", at?: number, letter?: string }} Envelope
  *   a sealed result, as its line and the list of the sealed ones name it; `via`: a team's, a flow's, another chat's,
- *   the fork's that weighed the person's message, or a sub-agent's letter
+ *   the fork's that weighed the person's message, or a sub-agent's letter; `at`: when it was sealed, where known;
+ *   `letter`: another chat's letter's id
  */
 /** @typedef {{ id: string, to: string, title: string, subject: string, reply: boolean }} LetterSent  a letter that went, as its sender's timeline says it */
 /**
@@ -4586,7 +4593,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       enqueue(chainId, d);
       return "queue";
     }
-    c.sealed.push({ ...d, envelope: ++c.envelopes, wakes: true, fresh: true });
+    c.sealed.push({ ...d, envelope: ++c.envelopes, sealedAt: now(), wakes: true, fresh: true });
     persist(chainId);
     envelopesMoved(chainId);
     try {
@@ -4626,6 +4633,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     sender: d.sender || `sub-agent ${d.from} ("${d.description}")`,
     subject: d.subject || "it wrote no subject line",
     ...(d.via ? { via: d.via } : {}),
+    ...(Number(d.sealedAt) > 0 ? { at: Number(d.sealedAt) } : {}),
+    ...(d.letter ? { letter: d.letter } : {}),
   });
   /**
    * Who sent a result, in its envelope's words: whose it is to the loop that reads it. @param {Subagent} sa
@@ -9911,7 +9920,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
               // the message it was (the nudge map of 11-10): a report that woke the chat, sealed here, read as a letter
               // still owed its wake once the turn ended — the next wake said "a letter … waits sealed" of it.
               const { wakes: _woke, ...was } = d;
-              const kept = { ...was, envelope: ++c.envelopes, spends: [] };
+              const kept = { ...was, envelope: ++c.envelopes, sealedAt: now(), spends: [] };
               c.sealed.push(kept);
               sealedNow.push(kept);
               out.push({ ...counted(d, live.runs), kind: "envelope", envelope: kept.envelope, text: "" });
@@ -10136,16 +10145,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
      * agent it forked from (the owner's forked steer of 11-04); "agent": a sub-agent's of the session's to the agent
      * that launched it (`subLetter`). Each goes as another chat's does.
      * @param {string} chainId
-     * @param {{ text: string, from: string, description: string, sender: string, subject: string, via?: "chat" | "steer" | "agent" }} r
-     *   `from`: the sender's chat, the fork, or the sub-agent
+     * @param {{ text: string, from: string, description: string, sender: string, subject: string, via?: "chat" | "steer" | "agent", letter?: string }} r
+     *   `from`: the sender's chat, the fork, or the sub-agent; `letter`: another chat's letter's id
      * @returns {{ ok: boolean, at: "turn" | "sealed" | "queue" | null }}
      */
-    letter(chainId, { text, from, description, sender, subject, via = "chat" }) {
+    letter(chainId, { text, from, description, sender, subject, via = "chat", letter }) {
       const chain = String(chainId || "");
       if (stopping || !chain) return { ok: false, at: null };
       const c = chainState(chain);
       /** @type {Delivery} */
-      const d = { text: String(text), from: String(from), description: String(description), kind: "result", seal: true, subject: String(subject), sender: String(sender), via: via === "steer" || via === "agent" ? via : "chat", spends: [], wrote: false };
+      const d = { text: String(text), from: String(from), description: String(description), kind: "result", seal: true, subject: String(subject), sender: String(sender), via: via === "steer" || via === "agent" ? via : "chat", ...(letter ? { letter: String(letter) } : {}), spends: [], wrote: false };
       if (liveTurnOf(chain)) {
         enqueue(chain, d);
         return { ok: true, at: "turn" };

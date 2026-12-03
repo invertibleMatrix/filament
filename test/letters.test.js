@@ -101,6 +101,9 @@ describe("whom a chat writes, and its letters' words", () => {
     assert.equal(sent.text, 'Sent: letter lt_00000001 to the chat "Good model" (b). Its agent was at rest: Filament wakes it, and it opens the letter when it chooses.');
     assert.deepEqual(handed.map((x) => [x.to, x.d.from, x.d.sender, x.d.subject, x.d.description]), [["b", "a", 'the chat "Cheap model" (a)', "Is 7 prime?", "Cheap model"]]);
     assert.match(handed[0].d.text, /^Please confirm: is 7 prime\?\n\n\[Filament: letter lt_00000001, from the chat "Cheap model" \(a\)\. It asks for no reply\.\]$/);
+    // (fails before: yes — the review of 12-03: its envelope did not know its letter, so Still open said a sealed one that
+    // asks for a reply twice)
+    assert.equal(handed[0].d.letter, "lt_00000001", "its envelope knows its letter");
     // The chat it wrote may write back without a tag; a third chat may not.
     assert.equal(letters.send("b", { to: "a", subject: "Also", text: "One more thing." }).ok, true);
     assert.equal(letters.send("c", { to: "a", subject: "Hi", text: "Hello." }).ok, false);
@@ -234,6 +237,8 @@ describe("inside a chat: its agent and its sub-agents write each other", () => {
     assert.deepEqual(sent.sent, { id: "lt_00000001", to: "lead", title: "the main agent", subject: "Which file?", reply: true });
     assert.deepEqual(handed.map((x) => [x.to, x.d.via, x.d.from, x.d.sender, x.d.description, x.d.subject]), [["a", "agent", "sa_00000001", 'your sub-agent sa_00000001 ("Audit")', "Audit", "Which file?"]]);
     assert.equal(handed[0].d.text, 'Is it a.js or b.js?\n\n[Filament: letter lt_00000001, from your sub-agent sa_00000001 ("Audit"). It asks for a reply: once you have one, send it with Filament\'s envelope tool — answer: "lt_00000001", text: your reply. Your reply reaches it whole at its next step, while it works.]');
+    // (fails before: yes — the review of 12-03: Still open said a sealed one that asks for a reply twice)
+    assert.equal(handed[0].d.letter, "lt_00000001", "its envelope knows its letter");
     assert.equal(letters.send("a", { answer: "lt_00000001", text: "b.js" }, SA).ok, false, "its writer does not answer it");
     assert.equal(letters.send("b", { answer: "lt_00000001", text: "b.js" }).ok, false, "nor another chat");
     const answered = letters.send("a", { answer: "lt_00000001", text: "It is b.js." });

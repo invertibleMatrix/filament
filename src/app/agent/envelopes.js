@@ -95,13 +95,18 @@ const SEALED_HOW = " Finish what you are doing first, then open it with Filament
 export const envelopeLine = (e, sealedNow) =>
   `[Filament: envelope ${e.n}, sealed — from ${e.sender}: ${ended(e.subject)}${SEALED_HOW} Envelopes open oldest first; ${sealedNow === 1 ? "this is the one sealed now" : `${sealedNow} are sealed now`}.]`;
 /**
+ * A sealed one in a list of them (`sealedListText`, still-open.js `sealedWaitText`): its number, its sender and its
+ * subject, as `openedLetters` reads them back. @param {Envelope} e
+ */
+export const listedLine = (e) => `- envelope ${e.n}, from ${e.sender}: ${ended(e.subject)}`;
+/**
  * The session's sealed envelopes in a line each, oldest first: said again where the agent's own memory of the lines may
  * be gone — a turn's start, after a compaction (EN-D6). "" for none.
  * @param {readonly Envelope[]} list
  */
 export const sealedListText = (list) =>
   list.length
-    ? `[Filament: ${are(list.length)} still sealed, oldest first:\n${list.map((e) => `- envelope ${e.n}, from ${e.sender}: ${ended(e.subject)}`).join("\n")}\nOpen ${list.length === 1 ? "it" : "them"} with Filament's envelope tool when you reach a stopping point.]`
+    ? `[Filament: ${are(list.length)} still sealed, oldest first:\n${list.map(listedLine).join("\n")}\nOpen ${list.length === 1 ? "it" : "them"} with Filament's envelope tool when you reach a stopping point.]`
     : "";
 /**
  * The turn's end with envelopes still sealed (EN-D5, case 11): said once a turn, and the agent may end all the same.

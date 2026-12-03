@@ -3153,23 +3153,25 @@ export function createAcpTurn(deps) {
     /** The tails this turn owes Filament's next tool answer that no answer took yet (`stepWords`, tool-tail.js). */
     let tailsOwed = 0;
     /**
-     * What is still open, for the chat's own agent, where a change waited long in the turn with nothing said of it
-     * (still-open.js `waited`), under the session's redaction as the turn's start says it: none while words that say what
-     * is open are on their way (`openGoing`), nor while what comes back after its compaction waits to go, which says the
-     * list itself.
+     * What is still open, for the chat's own agent, where a change waited long in the turn with nothing said of it, and
+     * the envelopes still sealed where one waited sealed so and it opens them (still-open.js `waited`), under the
+     * session's redaction as the turn's start says it: none while words that say what is open are on their way
+     * (`openGoing`), nor while what comes back after its compaction waits to go, which says both itself.
      */
     const waitedNow = () => {
       if (!openFor || !memChain || openGoing || backPending) return null;
-      const w = openFor.waited(memChain, { dismiss: dismissOk });
-      return w ? { ...w, text: openSaid(w.text) } : null;
+      const w = openFor.waited(memChain, { dismiss: dismissOk, opens: opensNow() ?? declaredOwn() });
+      return w ? { ...w, text: openSaid(w.text), sealedText: openSaid(w.sealedText) } : null;
     };
     /**
-     * A long wait's list reached the agent: the chat keeps it heard (`waitedHeard`), and the record says how.
-     * @param {{ keys: string[], waits: string[] }} w @param {string} how
+     * A long wait's words reached the agent: the chat keeps them heard (`waitedHeard`), and the record says how, and what
+     * waited: a sub-agent's change (`listed`), an envelope still sealed (`sealed`).
+     * @param {{ keys: string[], waits: string[], sealed: string[], listed: boolean }} w @param {string} how
      */
     const waitedHeard = (w, how) => {
       if (openFor && memChain) openFor.waitedHeard(memChain, w);
-      (rec.priorChanges ||= []).push(`acp: what is still open, said to ${agentName} ${how} — a sub-agent's change waited long in its turn with nothing said of it`);
+      const why = [w.listed ? "a sub-agent's change waited long in its turn with nothing said of it" : "", w.sealed.length ? "an envelope waited sealed long in its turn with nothing said of it" : ""].filter(Boolean).join(", and ");
+      (rec.priorChanges ||= []).push(`acp: ${w.listed ? "what is still open" : "the envelopes still sealed"}, said to ${agentName} ${how} — ${why}`);
     };
     /** Its session's told subfolder notes (`foldersTold`), by the chat, the run it serves and the session it runs in now. */
     const folderKey = () => `${memChain}\n${host ? String(host.id) : ""}\n${runSession.sessionId || ""}`;
@@ -3324,7 +3326,7 @@ export function createAcpTurn(deps) {
             opens = !!(back || waits);
             if (opens) openGoing++;
             quietLine = quietTakes ? quietNow() : "";
-            const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: driftNow(), quiet: quietLine });
+            const action = compose("action", reader, { open: waits?.text || "", sealed: waits?.sealedText || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: driftNow(), quiet: quietLine });
             // A subfolder's notes with the step's results, ahead of the door's and the step's end, as the loop's.
             return [back?.text, folders?.text, ...taken, textOf(action.blocks)].filter(Boolean).join("\n\n");
           },
@@ -3356,7 +3358,7 @@ export function createAcpTurn(deps) {
       const back = backNow(steer);
       const waits = steers && !back ? waitedNow() : null;
       quietLine = quietTakes ? quietNow() : "";
-      const action = compose("action", reader, { open: waits?.text || "", unplanned: unplanned ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: drifted, quiet: quietLine });
+      const action = compose("action", reader, { open: waits?.text || "", sealed: waits?.sealedText || "", unplanned: unplanned ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: drifted, quiet: quietLine });
       if (!back && !action.blocks.length) {
         if (quietTakes) quietGoing = false;
         return;
@@ -5647,7 +5649,7 @@ export function createAcpTurn(deps) {
         // A change that waits long in this turn with nothing said of it is weighed from its start (`stepWords`). The
         // turn's record begins here, where its end below lets go of it (`over`) by every road out: a message Filament
         // answers itself asks the agent nothing, and has none.
-        if (openFor && memChain) openFor.begin(memChain);
+        if (openFor && memChain) openFor.begin(memChain, { sealed: !ownCycle && !continuing });
         if (worktreesListed) worktreeReads = await worktreesListed;
         if (continuing) {
           // The client ran the tool Filament asked for; hand the results to the waiting agent and stream the rest of its turn here.

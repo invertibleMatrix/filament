@@ -202,10 +202,27 @@ const tooEarly = (c, answer) => !!c?.chainId && (!landed.has(c.chainId) || (!c.t
 
 /**
  * What the session's answer was asked for: the chat's turns as they stand, so a turn that starts or ends asks again —
- * and its running commands, so a command that ends between turns leaves the Still open card (the review of 3292ec46d).
+ * its running commands, so a command that ends between turns leaves the Still open card (the review of 3292ec46d), and
+ * its envelopes still sealed, so one sealed or opened inside a long turn comes onto the card or leaves it (the owner's
+ * of 12-03).
  * @param {any} c
  */
-const askedFor = (c) => `${c.turns?.length || 0}:${c.turns?.at(-1)?.status || ""}:${c.live ? "live" : ""}:${(state.commands?.get?.(String(c.chainId)) || []).map((/** @type {any} */ r) => r?.id).join(",")}`;
+const askedFor = (c) => `${c.turns?.length || 0}:${c.turns?.at(-1)?.status || ""}:${c.live ? "live" : ""}:${(state.commands?.get?.(String(c.chainId)) || []).map((/** @type {any} */ r) => r?.id).join(",")}:${(state.sealed?.get?.(String(c.chainId)) || []).join(",")}`;
+
+/**
+ * The shown chat's envelopes still sealed, as its sub-agents' list says them (lib/subagents.js `envelopes`): kept for
+ * `askedFor` (`state.sealed`). → whether they moved since, so the page draws the card again (`views.pulse`).
+ * @param {string | null} chain @param {readonly { n: number }[]} list
+ */
+export const keepSealed = (chain, list) => {
+  if (!chain) return false;
+  const now = list.map((e) => e.n);
+  const had = state.sealed.get(chain) || [];
+  if (now.length === had.length && now.every((n, i) => n === had[i])) return false;
+  if (now.length) state.sealed.set(chain, now);
+  else state.sealed.delete(chain);
+  return true;
+};
 
 /**
  * The session's answer for the chat as it stands — null while it is asked for. Landing, it calls each listener that
@@ -329,7 +346,7 @@ export const openItemsOf = (open) => {
 const countOf = (n, one, more = `${one}s`) => (n ? `${n} ${n === 1 ? one : more}` : "");
 
 /** How the list works, on the ⓘ of the Still open card. */
-export const OPEN_INFO = "What this chat has waiting, running and left behind. Filament keeps the list itself and tells the agent again after every compaction, so nothing is lost in a summary. A row goes when what it names ends. The agent can dismiss a row that no longer holds; it comes back if that changes, and Undo puts it back now.";
+export const OPEN_INFO = "What this chat has waiting, running and left behind. Filament keeps the list itself and tells the agent again after every compaction, so nothing is lost in a summary. A row goes when what it names ends. The agent can dismiss a row that no longer holds, but not an envelope it has not opened; it comes back if that changes, and Undo puts it back now.";
 
 /**
  * What the view draws for a chat: the newest turn's checklist; the graph — the newest of the running turn's newest

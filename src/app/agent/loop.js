@@ -323,10 +323,11 @@ const FOLDER_NOTE = "it names Filament's data folder, which another machine's ag
  *   Code tells them; "" when none did
  * @property {(() => string) | null} [openNews]  what is still open, where something the agent was told of ended or
  *   changed since it heard it (agent/still-open.js): with the turn's first request; "" when nothing did
- * @property {(() => { text: string, why?: string, heard: () => void } | null) | null} [openWaited]  what is still open,
- *   where a change waited long in the turn with nothing said of it (agent/still-open.js `waited`), or where it was due
- *   as a turn that opens with no message of its own began (`why` says so): asked at each call, said on its result, and
- *   `heard` as it is; null where none is owed so
+ * @property {((o: { opens: boolean }) => { text: string, sealedText?: string, why?: string, listed?: boolean, heard: () => void } | null) | null} [openWaited]
+ *   what is still open, where a change waited long in the turn with nothing said of it (agent/still-open.js `waited`),
+ *   or where it was due as a turn that opens with no message of its own began (`why` says so); and the envelopes still
+ *   sealed, where one waited sealed so and the agent opens them (`opens`; `sealedText`, alone where `listed` is false):
+ *   asked at each call, said on its result, and `heard` as it is; null where none is owed so
  * @property {string | null} [openNote]  the record's note for what `openNews` said, where it is not a change: a compaction
  *   since, with nothing open, said with recall's list of the turns (the review of 11-08)
  * @property {boolean} [switched]  the chat moved to the loop for this turn: what `openNews` says is the handover, which
@@ -2702,15 +2703,16 @@ async function loopTurn(a, ctl) {
     // result, after the hooks' notes, so the model reads it before its next step; then the unplanned line, last on the
     // newest result, where the model reads it before its next step: the prompt and the messages before it keep the bytes
     // the provider cached; then a command that failed again with nothing changed, or a file changed outside the writes.
-    // Ahead of them all, what is still open where a change waited long in the turn with nothing said of it, once.
+    // Ahead of them all, what is still open where a change waited long in the turn with nothing said of it, once, and the
+    // envelopes still sealed where one waited sealed so.
     const reminded = reminders && (isHandTool(u.name) || isWebTool(u.name) || isMcpTool(u.name)) ? reminders(u.name, input) : [];
     const drifted = [failing ? failingLine(failing, "loop") : "", strayed ? outsideLine(strayed, "loop") : "", stale ? staleListLine(stale, "loop") : ""].filter(Boolean).join("\n\n");
-    const waited = openWaited?.() || null;
-    const atCall = compose("action", checkpointReader, { open: waited?.text || "", memory: reminded.map((p) => p.line).join("\n\n"), unplanned: unplanned ? UNPLANNED_LINE : "", drift: drifted });
+    const waited = openWaited?.({ opens: checkpointReader.envelopes }) || null;
+    const atCall = compose("action", checkpointReader, { open: waited?.text || "", sealed: waited?.sealedText || "", memory: reminded.map((p) => p.line).join("\n\n"), unplanned: unplanned ? UNPLANNED_LINE : "", drift: drifted });
     for (const b of atCall.blocks) out += `\n\n${b.text}`;
     if (waited) {
       waited.heard();
-      notes.push(`agent: what is still open, said on ${u.name}'s result — ${waited.why || "a sub-agent's change waited long in the turn with nothing said of it"}`);
+      notes.push(`agent: ${waited.listed === false ? "the envelopes still sealed" : "what is still open"}, said on ${u.name}'s result — ${waited.why || "a sub-agent's change waited long in the turn with nothing said of it"}`);
     }
     if (reminded.length)
       notes.push(`agent: memory reminded ${u.name}'s result of ${reminded.map((p) => `${p.id} (${p.kind === "thread" ? "an open thread on a file it touched" : "a pitfall the call walked into"})`).join(", ")}`);

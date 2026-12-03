@@ -106,10 +106,11 @@ const ORDER = Object.freeze({
   // The loop's fold tells its commands that exited after the summary, as any round's boundary does (loop.js
   // `tellShells`); a coding agent's come into its turn as they end (agent/commands.js): no block of the compaction's.
   "after-compact": ["back", "team", "sealed"],
-  // What is still open, where a change waited long in the turn with nothing said of it (still-open.js `waited`): what
+  // What is still open, where a change waited long in the turn with nothing said of it, and the envelopes still sealed,
+  // where one waited sealed so, to an agent that opens them (still-open.js `waited`): what
   // stands first, then what the call met, then what the steps up to it left the person without. The loop says the day and
   // a stretch's line at a step's end, after its results, the day first; the rest ride the call's own result.
-  action: ["date", "still-open", "memory", "unplanned", "drift", "quiet"],
+  action: ["date", "still-open", "sealed", "memory", "unplanned", "drift", "quiet"],
   tick: ["answer", "at-once", "next", "now", "started", "also-open"],
   // What the developer's words overrule is a delivery of its own (subagents.js `overruleFrames`), heard whole beside them.
   note: ["on-task"],

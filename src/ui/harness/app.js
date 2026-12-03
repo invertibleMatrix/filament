@@ -56,7 +56,7 @@ import { ARRANGES, PLACES } from "./panes/tiles.js";
 import { createViews, topOf, viewOf } from "./views/host.js";
 import { createPlanWatch } from "./lib/plan-watch.js";
 import { huntBrief } from "./views/task-graph.js";
-import { askOpenAgain, planOf } from "./views/plan.js";
+import { askOpenAgain, keepSealed, planOf } from "./views/plan.js";
 import { createDecisions, dockKeys } from "./conversation/decisions.js";
 import { asksYou, carryOnWords, compactionCount, crewOf, engineStamp, leadingTeam, ownLast, readingTeam, rebuildCost, sentBackWords, switchWait, toldWords, yourAsk } from "./lib/team.js";
 import { openBrief } from "./views/brief.js";
@@ -4054,6 +4054,8 @@ function paintBrowserLine() {
 const envelopeLine = createEnvelopeLine();
 composer.asks.append(envelopeLine.el);
 subagentStore.onChange((moved) => { if (moved.list) envelopeLine.paint(envelopeLineOf(subagentStore.envelopes())); });
+// The Plan's Still open card lists them too (views/plan.js `askedFor`): one sealed or opened asks it again.
+subagentStore.onChange((moved) => { if (moved.list && keepSealed(subagentStore.chainId(), subagentStore.envelopes())) views.pulse(); });
 // The watchers' lines over the box (the plan of 11-11, its w8): a watcher that watches the chat shown, and one that
 // wakes it, each a line with its press — Pause, Resume, or Open where several are behind it. From the chat's list,
 // which its transcript brings and the events feed says whole at each change of its Space's routines (`setWatchers`).

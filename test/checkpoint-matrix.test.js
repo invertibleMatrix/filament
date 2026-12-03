@@ -44,9 +44,10 @@ const MAIN = {
   "turn-start": START,
   switch: "shell-exits mode date file-news handover sealed | message",
   "after-compact": "back sealed | message",
-  // The day first, then what is still open where a change waited long in the turn (still-open.js `waited`), ahead of
-  // what the call met; a stretch of steps with no words to the person last.
-  action: "date still-open memory unplanned drift quiet | message",
+  // The day first, then what is still open where a change waited long in the turn, and the envelopes still sealed where
+  // one waited sealed so (still-open.js `waited`; the owner's of 12-03), ahead of what the call met; a stretch of steps
+  // with no words to the person last.
+  action: "date still-open sealed memory unplanned drift quiet | message",
   tick: "answer at-once next now started also-open | tool-answer",
   note: "on-task | message",
 };
@@ -66,7 +67,7 @@ const coding = (mid) => ({
   "turn-start": "file-news still-open sealed where | message",
   switch: "file-news handover sealed | message",
   "after-compact": `back sealed | ${mid}`,
-  action: `still-open memory unplanned drift quiet | ${mid}`,
+  action: `still-open sealed memory unplanned drift quiet | ${mid}`,
   note: `on-task | ${mid === "hook" ? "hook" : "steer"}`,
 });
 

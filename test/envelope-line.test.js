@@ -103,4 +103,6 @@ test("the store keeps the session's sealed envelopes whole, oldest first, and sa
 test("the page wires it: over the box, painted from the shown chat's list as it moves", () => {
   const app = readFileSync("src/ui/harness/app.js", "utf8");
   assert.match(app, /const envelopeLine = createEnvelopeLine\(\);\ncomposer\.asks\.append\(envelopeLine\.el\);\nsubagentStore\.onChange\(\(moved\) => \{ if \(moved\.list\) envelopeLine\.paint\(envelopeLineOf\(subagentStore\.envelopes\(\)\)\); \}\);/);
+  // (fails before: yes — the owner's of 12-03: the Plan's Still open card heard nothing of an envelope sealed or opened)
+  assert.match(app, /\nsubagentStore\.onChange\(\(moved\) => \{ if \(moved\.list && keepSealed\(subagentStore\.chainId\(\), subagentStore\.envelopes\(\)\)\) views\.pulse\(\); \}\);/, "the Plan's card asked again as the list moves");
 });
