@@ -1515,6 +1515,24 @@ describe("the switch's parts, one at a time (HarnessV3-ACP AC3-2)", () => {
     assert.deepEqual(loopCalls({ toolCallId: "c9", kind: "other", status: "pending", title: "Run mcp_filament_echo", rawInput: { text: "x" } }, "claude", "linux", own, ["filament"]), [{ name: "mcp__claude__other", input: { text: "x" } }]);
   });
 
+  // (fails before: yes — the outside review of 12-03: a sub-agent sharing its chat's agy process called Filament's
+  // recall as `mcp_filament_f984ba13_filament_recall`, agy's name for a second server named "filament" in one process
+  // (the probe's `mcp.sameNameServers`), read as server "filament", tool "f984ba13_filament_recall": Read-only refused
+  // it, and it was no hand of Filament's)
+  test("agy's name for a server another session of its process named first, `<server>_<8 hex>`, is read as that server's", () => {
+    /** The question agy asks before the tool runs, as the probe read it on 1.5.22. @param {string} joined @param {any} args */
+    const agy = (joined, args) => ({ sessionUpdate: "tool_call", toolCallId: "call_1", name: `mcp_${joined}`, status: "pending", kind: "other", title: `Run mcp_${joined}`, rawInput: { ...args, toolSummary: "Recall" } });
+    const own = new Set(["filament_recall", "tasks"]);
+    assert.equal(loopCalls(agy("filament_f984ba13_filament_recall", { turn: 1 }), "antigravity-acp", "win32", own, ["filament"]), "hand");
+    assert.equal(loopCalls(agy("filament_304677d5_tasks", {}), "antigravity-acp", "win32", own, []), "hand", "Filament's own server where the session names none");
+    assert.deepEqual(loopCalls(agy("github_0a1b2c3d_list_issues", {}), "antigravity-acp", "linux", own, ["filament", "github"]), [{ name: "mcp__github__list_issues", input: {} }]);
+    assert.deepEqual(mcpCallOf({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed", kind: "other", title: "Run mcp_filament_c754c60e_probe_plain", rawInput: { toolSummary: "Probe call" } }, "", ["filament"]), { server: "filament", tool: "probe_plain", input: {} });
+    // A server whose own name ends so is that server, the longest of the session's it begins with.
+    assert.deepEqual(loopCalls(agy("filament_0a1b2c3d_tasks", {}), "antigravity-acp", "linux", own, ["filament", "filament_0a1b2c3d"]), [{ name: "mcp__filament_0a1b2c3d__tasks", input: {} }]);
+    // Eight characters that are no lowercase hex are part of the tool's name.
+    assert.deepEqual(loopCalls(agy("filament_Deadbeef_x", {}), "antigravity-acp", "linux", own, ["filament"]), [{ name: "mcp__filament__Deadbeef_x", input: {} }]);
+  });
+
   // (fails before: yes — the re-read of 11-11: Filament's own hand was known by its server's name alone, so any server
   // named "filament" in the agent's own config — a repository's — had its tools taken for Filament's, unjudged)
   test("Filament's own hand is a tool its own server listed at the session's address; one of a server that only goes by its name is judged as itself", () => {

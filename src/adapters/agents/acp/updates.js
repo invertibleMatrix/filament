@@ -56,9 +56,17 @@ const wordsAsInput = (content) => {
 };
 
 /**
- * The server and tool an agy 1.5 call to an MCP server's tool names, run together as `<server>_<tool>`: the longest of
- * the session's servers it begins with, each as agy may write its name (anything but letters, digits, `_` and `-` as
- * `_`), else up to its first `_`. Null where it names no tool.
+ * What agy puts between a server's name and its tool's where another session of its process gave a server that name
+ * first: `_` and eight lowercase hex digits, new each process (read offline on 1.5.22: the probe's
+ * `mcp.sameNameServers`, `mcp_filament_c754c60e_probe_plain`).
+ */
+const AGY_NAMED_APART = /^[0-9a-f]{8}_(?=.)/;
+
+/**
+ * The server and tool an agy 1.5 call to an MCP server's tool names, run together as `<server>_<tool>`, or as
+ * `<server>_<8 hex>_<tool>` where another session of its process named a server so first (`AGY_NAMED_APART`): the
+ * longest of the session's servers it begins with, each as agy may write its name (anything but letters, digits, `_`
+ * and `-` as `_`), else up to its first `_`. Null where it names no tool.
  * @param {string} joined @param {readonly string[]} servers
  * @returns {{ server: string, tool: string } | null}
  */
@@ -68,9 +76,11 @@ function agyServerOf(joined, servers) {
   for (const s of servers)
     for (const as of new Set([s, s.replace(/[^A-Za-z0-9_-]/g, "_"), s.replace(/[^A-Za-z0-9_]/g, "_")]))
       if (as && joined.length > as.length + 1 && joined.startsWith(`${as}_`) && (!best || as.length > best.at)) best = { server: s, at: as.length };
-  if (best) return { server: best.server, tool: joined.slice(best.at + 1) };
   const i = joined.indexOf("_");
-  return i > 0 && i < joined.length - 1 ? { server: joined.slice(0, i), tool: joined.slice(i + 1) } : null;
+  const at = best ?? (i > 0 && i < joined.length - 1 ? { server: joined.slice(0, i), at: i } : null);
+  if (!at) return null;
+  const tool = joined.slice(at.at + 1);
+  return { server: at.server, tool: tool.replace(AGY_NAMED_APART, "") };
 }
 
 /**
