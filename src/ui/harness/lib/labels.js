@@ -1932,7 +1932,7 @@ export const steerForkRefusal = (why) =>
  * Filament summarizes them. A summary Filament wrote for its copy alone (`detail.copy`, C29) says why, and that the
  * agent's own session went on. `here`: said on the turn it fell in, where it happened (the owner's words of 10-18:
  * "it should sit where it happened") — "here", not "during turn N".
- * @param {{ fromTurn?: number | null, toTurn?: number | null, method?: string | null, chars?: number | null, detail?: { by?: string, during?: number, copy?: string, leftFrom?: number, rounds?: number[], foldedTo?: number } | null }} b
+ * @param {{ fromTurn?: number | null, toTurn?: number | null, method?: string | null, chars?: number | null, detail?: { by?: string, during?: number, kept?: { turn?: number }, copy?: string, leftFrom?: number, rounds?: number[], foldedTo?: number } | null }} b
  * @param {{ here?: boolean }} [o]
  */
 export function compactionWords(b, { here = false } = {}) {
@@ -1941,7 +1941,8 @@ export function compactionWords(b, { here = false } = {}) {
   if (b.method === "own") {
     const who = b.detail?.by || "the agent";
     if (Number(b.detail?.during) > 0) return `${who} compacted its own context ${here ? "here" : `during turn ${b.detail?.during}`}: Filament's copy starts from its summary`;
-    return `${span} compacted by ${who}, in its own session: ${Number(b.chars) > 0 ? "Filament's copy starts from its summary" : "it handed no summary over, so Filament's copy keeps the turns until Filament summarizes them"}`;
+    const kept = Number(b.detail?.kept?.turn) > 0 ? `, then what it kept whole of turn ${b.detail?.kept?.turn}` : "";
+    return `${span} compacted by ${who}, in its own session: ${Number(b.chars) > 0 ? `Filament's copy starts from its summary${kept}` : "it handed no summary over, so Filament's copy keeps the turns until Filament summarizes them"}`;
   }
   if (b.detail?.copy) {
     const who = b.detail.by || "the agent";

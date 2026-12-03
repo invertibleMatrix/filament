@@ -1128,7 +1128,7 @@ describe("the person's words the agent took into its running turn (HarnessV3-ACP
     const closing = t.run.close({ status: "done" });
     t.run.steered("one more thing");
     await closing;
-    assert.deepEqual(t.run.archive(), { work: [], final: [{ type: "text", text: "Done." }], compacted: null, left: null });
+    assert.deepEqual(t.run.archive(), { work: [], final: [{ type: "text", text: "Done." }], compacted: null, left: null, ends: [] });
   });
 });
 

@@ -1522,7 +1522,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       return await compactor.own({
         ...o,
         by: agentTitle(findUpstream(config.get(), ref.upstream) || { id: ref.upstream }),
-        blockAfter: (toTurn) => blockAfterOwn(o.chain.id, toTurn),
+        blockAfter: (toTurn, cut) => blockAfterOwn(o.chain.id, toTurn, cut),
         onEvent: (ev) => {
           progress?.onAgent(ev);
           o.onEvent?.(ev);
@@ -5949,9 +5949,10 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * (agent-copy.js `followOwnCompaction`; the owner's of 11-08: none came back, and the model the chat moved to lost the
    * files, the plan, the task graph and what was still open), and after one it made on request or at its line
    * (compactor.js `own`): the block a summary of Filament's brings back, of the turns up to `toTurn`, read as the copy
-   * holds them — kept with the row, for what starts from the copy. One made in the middle of turn `cut.during` stands
-   * for that turn's work up to the call `cut.cutAfter` too, and the copy keeps the rest (compaction.js
-   * `afterOwnCompaction`): what came before it is summarized, and what after it kept (the review of cb2d2d1f0: the
+   * holds them — kept with the row, for what starts from the copy. One made in the middle of turn `cut.during`, or after
+   * it with its end kept outside the summary (compaction.js `keptTurn`), stands for that turn's work up to the call
+   * `cut.cutAfter` too, and the copy keeps the rest (`afterOwnCompaction`): what came before it is summarized, and what
+   * after it kept (the review of cb2d2d1f0: the
    * files and the plan the turn read before Claude compacted were neither shown nor brought back). Null where it
    * cannot be read: the row is written without it.
    * @param {string} id @param {number} toTurn @param {{ during: number, cutAfter: string | null, by?: string } | null} [cut]

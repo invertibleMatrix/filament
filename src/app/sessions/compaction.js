@@ -676,6 +676,33 @@ export const madeDuring = (c) => {
 };
 
 /**
+ * The turn whose end a coding agent kept whole outside the summary of a compaction it made between turns, on request
+ * or at its line (`detail.kept.turn`, compactor.js `own`; Claude Code keeps its newest answer): the summary stands for
+ * the turns before that one and for its work up to the call `detail.kept.cutAfter` (none of it where that is null), and
+ * Filament's copy keeps the rest of it, as the agent's context does. Null for every other row. Unlike one made in the
+ * middle of a turn (`madeDuring`), the row moved the agent's session, and an undo takes it away.
+ * @param {{ detail?: any, [k: string]: any } | null | undefined} c
+ * @returns {number | null}
+ */
+export const keptTurn = (c) => {
+  const n = c?.detail?.kept?.turn;
+  return madeDuring(c) == null && Number.isInteger(n) && n > 0 ? Number(n) : null;
+};
+
+/**
+ * The turn Filament's copy keeps from a coding agent's cut on (`afterOwnCompaction`): the one it compacted in the middle
+ * of (`madeDuring`), or the one whose end it kept outside its summary (`keptTurn`). Null for every other row.
+ * @param {{ detail?: any, [k: string]: any } | null | undefined} c
+ */
+export const cutTurn = (c) => madeDuring(c) ?? keptTurn(c);
+
+/** The call the summary of a row with a cut turn (`cutTurn`) stands for that turn's work up to; null before any. @param {{ detail?: any } | null | undefined} c */
+const cutCall = (c) => {
+  const call = keptTurn(c) != null ? c?.detail?.kept?.cutAfter : c?.detail?.cutAfter;
+  return call == null ? null : String(call);
+};
+
+/**
  * Who wrote a compaction's summary where a coding agent did, compacting its own context (`method: "own"`): the name
  * the row kept. Null for a summary Filament had written, and for an agent's compaction that handed none over.
  * @param {{ method?: string | null, text?: string | null, detail?: any } | null | undefined} c
@@ -758,15 +785,17 @@ export function compactionBases(compactions, turns) {
 export const sessionsWentOn = (head) => !!ownWriter(head) || !!head?.detail?.copy;
 
 /**
- * What a compaction's summary stands for, in words: its turns, and for one made in the middle of a turn that turn's
- * work up to it.
+ * What a compaction's summary stands for, in words: its turns, for one made in the middle of a turn that turn's work up
+ * to it, and for one whose newest turn's end the agent kept (`keptTurn`) that turn's work up to the mark the copy
+ * keeps there.
  * @param {{ from_turn?: any, to_turn?: any, detail?: any }} c
  */
 export function standsFor(c) {
-  const from = Number(c.from_turn) || 1, to = Number(c.to_turn) || 0;
-  const during = madeDuring(c);
-  if (during == null) return spanWords(from, to);
-  const part = `the work of turn ${during} up to then`;
+  const from = Number(c.from_turn) || 1;
+  const during = madeDuring(c), kept = keptTurn(c);
+  if (during == null && kept == null) return spanWords(from, Number(c.to_turn) || 0);
+  const to = during != null ? Number(c.to_turn) || 0 : /** @type {number} */ (kept) - 1;
+  const part = during != null ? `the work of turn ${during} up to then` : `the work of turn ${kept} up to the mark in it`;
   return to >= from ? `${spanWords(from, to)} and ${part}` : part;
 }
 
@@ -871,11 +900,12 @@ export function compactionHead(compactions) {
 export const ownCompactionMark = (by) => `[${by || "The agent"} compacted its own context at this point of the turn: the work before it is in the summary above.]`;
 
 /**
- * A turn from where its agent compacted its own context on (`madeDuring`): the person's message, the model's line and
- * the mark in place of the work the summary stands for (as a fold of the loop's opens a turn's work, `roundsHead`),
- * then the work after it. The work starts after the results of the last call before the compaction
- * (`detail.cutAfter`), from the top where none came before; the person's words that reached the agent with those
- * results stay, with the mark. A turn whose work no longer holds that call comes whole: nothing is cut on a guess.
+ * A turn from where its agent's summary stops on (`cutTurn`: it compacted in the middle of the turn, or kept the turn's
+ * end outside a summary it made after it): the person's message, the model's line and the mark in place of the work
+ * the summary stands for (as a fold of the loop's opens a turn's work, `roundsHead`), then the work after it. The work
+ * starts after the results of the call the summary stands for the work up to (`cutCall`), from the top where none came
+ * before; the person's words that reached the agent with those results stay, with the mark. A turn whose work no
+ * longer holds that call comes whole: nothing is cut on a guess.
  * A turn as the archive lists it opens its work from those results on alone (archive.js `workFrom`), the place kept:
  * the work the summary stands for is not opened at each composition (the owner's of 11-17: a long chat's views opened
  * 3,616 messages of one turn to keep 146). The copy leaves what the turn has not opened unopened (`lazyOver`).
@@ -884,7 +914,7 @@ export const ownCompactionMark = (by) => `[${by || "The agent"} compacted its ow
  * @returns {T}
  */
 export function afterOwnCompaction(t, head) {
-  const call = head.detail?.cutAfter == null ? null : String(head.detail.cutAfter);
+  const call = cutCall(head);
   const answers = (/** @type {any} */ m) => m?.role === "user" && Array.isArray(m.content) && m.content.some((/** @type {any} */ b) => b?.type === "tool_result" && String(b.tool_use_id) === call);
   /** @type {any} */
   const listed = t;
@@ -910,22 +940,23 @@ export function afterOwnCompaction(t, head) {
 }
 
 /**
- * The turns as Filament's copy of a history holds them: the one a coding agent compacted its own context in the middle
- * of, where the copy starts from that compaction's summary (the head's `madeDuring`), from the compaction on
- * (`afterOwnCompaction`); every other as it is. Cut as archived, ahead of the turn adapter (core/turn-adapter.js),
- * which may fold a turn into text that has no call left to cut at.
+ * The turns as Filament's copy of a history holds them: the one where the summary of the copy's head stops (`cutTurn`:
+ * a coding agent compacted its own context in the middle of it, or kept its end outside a summary it made after it),
+ * from there on (`afterOwnCompaction`); every other as it is. Cut as archived, ahead of the turn adapter
+ * (core/turn-adapter.js), which may fold a turn into text that has no call left to cut at.
  * @template {{ n: number, work?: any[] }} T
  * @param {readonly T[]} turns @param {readonly { id?: any, to_turn?: any, text?: string | null, detail?: any }[]} compactions
  * @returns {T[]}
  */
 export function copyTurns(turns, compactions) {
   const head = compactionHead(compactions);
-  const during = head ? madeDuring(head) : null;
-  return turns.map((t) => (head && Number(t.n) === during ? afterOwnCompaction(t, head) : t));
+  const cut = head ? cutTurn(head) : null;
+  return turns.map((t) => (head && Number(t.n) === cut ? afterOwnCompaction(t, head) : t));
 }
 
 /**
- * Where Filament's copy of a history starts: its head (`compactionHead`) and the turns after what the head stands for.
+ * Where Filament's copy of a history starts: its head (`compactionHead`) and the turns after what the head stands for —
+ * from the turn whose end a coding agent kept outside the head's summary (`keptTurn`), which the copy keeps the rest of.
  * What the composer sends and what a compaction weighs and summarizes are this, of the copy's turns (`copyTurns`).
  * @template {{ n: number }} T
  * @template {{ id?: any, to_turn?: any, text?: string | null, detail?: any }} C
@@ -934,7 +965,7 @@ export function copyTurns(turns, compactions) {
  */
 export function copyWindow(turns, compactions) {
   const head = compactionHead(compactions);
-  const fromN = head ? Number(head.to_turn) + 1 : 1;
+  const fromN = head ? (keptTurn(head) ?? Number(head.to_turn) + 1) : 1;
   return { head, fromN, inWindow: turns.filter((t) => t.n >= fromN) };
 }
 

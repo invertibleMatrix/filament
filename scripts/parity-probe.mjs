@@ -12,8 +12,8 @@
 // Some probes call no model: Antigravity's `kept` reads what agy kept of the sessions it already ran, and its
 // `heldBack`, `refusalOutcome` and `agyHooks` send agy's requests to a stand-in for Gemini's API on this machine (`AGY`); Codex's
 // `ownPrompt`, `hooks`, `hookItems`, `approvals`, `hookRewrite`, `lateSteer`, `forkMidTurn` and `heldBack` send Codex's requests
-// to a stand-in for the model and read the trait from them (`CODEX`); Claude Code's `reminders` and `heldLong` send its
-// model calls to a stand-in for Anthropic's API (`claudeStandIn`).
+// to a stand-in for the model and read the trait from them (`CODEX`); Claude Code's `reminders`, `heldLong` and
+// `ownCompaction` send its model calls to a stand-in for Anthropic's API (`claudeStandIn`).
 //
 // Probes spend the person's plan: they run only when asked.
 //   node scripts/parity-probe.mjs claude-code                 print the traits found
@@ -30,7 +30,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
-import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
+import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeCompactWindow, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
 import { COPILOT_HELD, COPILOT_HELD_FOR, COPILOT_UNKNOWN, heldAtStart } from "../src/adapters/agents/acp/own-agents.js";
@@ -1341,15 +1341,22 @@ const CURSOR = {
  * main loop's: kept whole with when it came (`requests`, `times`), and answered with `reply`'s blocks (text, or a
  * `tool_use` of `name` and `input`), streamed as the API streams a message where it asks for a stream. Any other model call (a title, a check of
  * its own) is answered "ok" and kept apart (`side`); any other path is answered 404 and named (`other`).
+ * `summary`: where given, its own summary of its conversation as it compacts (a request whose newest message asks for
+ * it, `CLAUDE_SUMMARY_ASK`, whatever tools it offers) is answered with these words, and kept apart with when it came
+ * (`summaries`). `held`: the input tokens each answer of its main loop says its request held (1 where not given): a
+ * count past its auto-compact window's line makes it compact before its next request.
  * @param {(body: any, n: number) => any[] | Promise<any[]>} reply  the blocks answering the n-th request of its main loop
+ * @param {{ summary?: (body: any, k: number) => string, held?: (body: any, n: number) => number }} [o]
  */
-async function claudeStandIn(reply) {
+async function claudeStandIn(reply, { summary, held } = {}) {
   /** @type {any[]} */
   const requests = [];
   /** @type {number[]} */
   const times = [];
   /** @type {any[]} */
   const side = [];
+  /** @type {{ body: any, at: number }[]} */
+  const summaries = [];
   /** @type {string[]} */
   const other = [];
   const server = createServer((req, res) => {
@@ -1370,7 +1377,10 @@ async function claudeStandIn(reply) {
       /** @type {any[]} */
       let blocks = [{ type: "text", text: "ok" }];
       let n = 0;
-      if ((body.tools || []).some((/** @type {any} */ t) => t?.name === "Read")) {
+      if (summary && CLAUDE_SUMMARY_ASK.test(newestWords(body))) {
+        summaries.push({ body, at: Date.now() });
+        blocks = [{ type: "text", text: summary(body, summaries.length) }];
+      } else if ((body.tools || []).some((/** @type {any} */ t) => t?.name === "Read")) {
         requests.push(body);
         times.push(Date.now());
         n = requests.length;
@@ -1383,8 +1393,8 @@ async function claudeStandIn(reply) {
       } else side.push(body);
       const content = blocks.map((b, i) => (b.type === "tool_use" ? { type: "tool_use", id: `toolu_probe_${n}_${i}`, name: b.name, input: b.input } : { type: "text", text: String(b.text) }));
       const stop = content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn";
-      const id = `msg_probe_${n}_${side.length}`;
-      const usage = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+      const id = `msg_probe_${n}_${side.length}_${summaries.length}`;
+      const usage = { input_tokens: n && held ? held(body, n) : 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
       if (body.stream !== true) return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id, type: "message", role: "assistant", model: body.model, content, stop_reason: stop, stop_sequence: null, usage }));
       res.writeHead(200, { "content-type": "text/event-stream" });
       const event = (/** @type {string} */ type, /** @type {any} */ data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
@@ -1406,8 +1416,28 @@ async function claudeStandIn(reply) {
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", () => r(null)));
   const port = /** @type {any} */ (server.address()).port;
-  return { base: `http://127.0.0.1:${port}`, requests, times, side, other, close: () => server.close() };
+  return { base: `http://127.0.0.1:${port}`, requests, times, side, summaries, other, close: () => server.close() };
 }
+
+/** The words of Claude Code's own ask for a summary of its conversation as it compacts (claude.exe of claude-agent-sdk 0.3.300). */
+const CLAUDE_SUMMARY_ASK = /\bcreate a detailed summary of\b/;
+/**
+ * The blocks of a request's newest messages: those after its model's newest, the person's and what Claude Code adds
+ * with them (2.1.300 puts some in system turns of their own). @param {any} body @returns {any[]}
+ */
+const newestBlocks = (body) => {
+  const messages = body?.messages || [];
+  const from = messages.findLastIndex((/** @type {any} */ m) => m?.role === "assistant") + 1;
+  return messages.slice(from).flatMap((/** @type {any} */ m) => (typeof m?.content === "string" ? [{ type: "text", text: m.content }] : Array.isArray(m?.content) ? m.content : []));
+};
+/** The words of a request's newest messages (`newestBlocks`). @param {any} body */
+const newestWords = (body) =>
+  newestBlocks(body)
+    .filter((b) => b?.type === "text")
+    .map((b) => String(b.text))
+    .join("\n");
+/** Whether a request's newest messages hold a call's outcome. @param {any} body */
+const newestIsOutcome = (body) => newestBlocks(body).some((b) => b?.type === "tool_result");
 
 /**
  * What a probe's Claude Code on the stand-in starts without, of the environment the probe was started in: the
@@ -1880,6 +1910,96 @@ const CLAUDE = {
       };
     } finally {
       hooks.close();
+      stand.close();
+      drop(cwd);
+      drop(home);
+    }
+  },
+
+  // Claude Code compacting its own context (HarnessV3-ACP AC5-5), with no model called (`claudeStandIn`): which of its
+  // messages it keeps whole outside the summary it writes, which Filament's copy of the chat keeps too (updates.js
+  // `createKeptMarks`, compaction.js `keptTurn`). One session, opened with the raw messages and the auto-compact window
+  // Filament asks for (the least window it takes). Two turns, each a call and an answer; `/compact` between turns, as
+  // Filament asks for it on Compact now; a third turn; then a fourth whose second answer says its request held past
+  // the window's line, so Claude Code compacts in the middle of it. Each compaction's boundary (`compact_boundary`)
+  // names the messages it kept (`preserved_messages`), read by the raw message of each (the person's words, the
+  // model's, a call, its outcome; one it sent none of is another); and each summary request is read for whether it held
+  // any of them: one that held none stands for what came before them alone.
+  /** @returns {Promise<Record<string, Trait>>} */
+  async ownCompaction(agent) {
+    const home = scratch({}, "filament-parity-claude-home-");
+    const cwd = workFolder({ "probe-1.txt": "step 1\n", "probe-2.txt": "step 2\n" });
+    const { window, at } = claudeCompactWindow(0);
+    /** Each turn's prompt, and the turn the stand-in answers now with how many of its answers so far. */
+    const PROMPT = (/** @type {string} */ name) => `PROBE-TURN-${name}: read the files.`;
+    let turn = "";
+    let step = 0;
+    /** The main loop's request, by its number, whose answer says it held past the line. */
+    let over = 0;
+    const stand = await claudeStandIn(
+      (body, n) => {
+        const named = /PROBE-TURN-(\w+)/.exec(newestIsOutcome(body) ? "" : newestWords(body));
+        if (named) [turn, step] = [named[1], 0];
+        else if (!newestIsOutcome(body)) return [{ type: "text", text: "ok" }];
+        step++;
+        if (turn === "FOUR" && step === 2) over = n;
+        return step === 1 || (turn === "FOUR" && step === 2) ? [{ type: "tool_use", name: "Read", input: { file_path: join(cwd, `probe-${step}.txt`) } }] : [{ type: "text", text: `Done with ${turn}.` }];
+      },
+      { summary: (body, k) => `<summary>PROBE-SUMMARY-${k}</summary>`, held: (body, n) => (n === over ? at + 10_000 : 1) },
+    );
+    /** The boundaries it said, and each raw message it sent of its own conversation, by its uuid. */
+    /** @type {any[]} */
+    const boundaries = [];
+    /** @type {Map<string, any>} */
+    const sent = new Map();
+    try {
+      const meta = { claudeCode: { emitRawSDKMessages: [{ type: "system", subtype: "compact_boundary" }, { type: "user" }, { type: "assistant" }], options: { settings: { autoCompactWindow: window } } } };
+      const s = await open(agent, { cwd, meta, ...onClaudeStandIn(stand.base, home) });
+      s.proc?.on("notification", (/** @type {string} */ method, /** @type {any} */ params) => {
+        const m = method === "_claude/sdkMessage" ? params?.message : null;
+        if (m?.type === "system" && m.subtype === "compact_boundary" && !m.parent_tool_use_id) boundaries.push(m.compact_metadata || {});
+        else if ((m?.type === "user" || m?.type === "assistant") && m.uuid && !m.parent_tool_use_id) sent.set(String(m.uuid), m);
+      });
+      try {
+        await s.prompt(PROMPT("ONE"));
+        await s.prompt(PROMPT("TWO"));
+        await s.prompt("/compact");
+        await s.prompt(PROMPT("THREE"));
+        await s.prompt(PROMPT("FOUR"));
+      } finally {
+        await s.close();
+      }
+      /** The blocks of a raw message. @param {any} m @returns {any[]} */
+      const blocks = (m) => (Array.isArray(m?.message?.content) ? m.message.content : typeof m?.message?.content === "string" ? [{ type: "text", text: m.message.content }] : []);
+      /** A kept message's kind, by the raw message it was sent as. @param {string} uuid */
+      const kindOf = (uuid) => {
+        const b = blocks(sent.get(uuid));
+        if (!sent.has(uuid)) return "another";
+        if (b.some((x) => x?.type === "tool_result")) return "outcome";
+        if (b.some((x) => x?.type === "tool_use")) return "call";
+        return sent.get(uuid).type === "assistant" ? "answer" : "prompt";
+      };
+      /** What a request holds of a kept message: its call's id, or its words. @param {string} uuid */
+      const markOf = (uuid) => {
+        const b = blocks(sent.get(uuid));
+        return String(b.find((x) => x?.type === "tool_use")?.id || b.find((x) => x?.type === "tool_result")?.tool_use_id || b.find((x) => x?.type === "text")?.text || "");
+      };
+      const kept = boundaries.map((b) => (Array.isArray(b?.preserved_messages?.uuids) ? b.preserved_messages.uuids.map(String) : []));
+      // Whether the summary request of each compaction held none of what it kept.
+      const before = kept.map((uuids, i) => {
+        const asked = JSON.stringify(stand.summaries[i]?.body?.messages || []);
+        return uuids.map(markOf).filter(Boolean).every((mark) => !asked.includes(mark));
+      });
+      const seen = boundaries.map((b, i) => `#${i + 1} (${b.trigger}): kept ${kept[i].map(kindOf).join(", ") || "none"}; its summary request ${before[i] ? "held none of them" : "held some of them"}`).join("; ");
+      const [between, mid] = [boundaries.findIndex((b) => b.trigger === "manual"), boundaries.findIndex((b) => b.trigger === "auto")];
+      if (between < 0 || mid < 0 || stand.summaries.length !== boundaries.length)
+        return { "ownCompaction.failed": { value: `${boundaries.length} boundaries, ${stand.summaries.length} summary requests, ${stand.requests.length} requests: ${seen || "no compaction said"}`, probe: "ownCompaction" } };
+      return {
+        "compaction.keptBetweenTurns": { value: kept[between].map(kindOf), probe: "ownCompaction", seen },
+        "compaction.keptMidTurn": { value: kept[mid].map(kindOf), probe: "ownCompaction", seen: `its request said ${(at + 10_000).toLocaleString()} tokens, its window ${window.toLocaleString()}; ${seen}` },
+        "compaction.summaryBeforeKept": { value: before.every(Boolean), probe: "ownCompaction", seen },
+      };
+    } finally {
       stand.close();
       drop(cwd);
       drop(home);

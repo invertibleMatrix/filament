@@ -16,7 +16,7 @@ import { cut, clip, squash } from "../core/text.js";
 import { spaceFields } from "../core/space.js";
 import { saysCache } from "../core/cache-facts.js";
 import { announceable, notRunWords } from "./acp-render.js";
-import { rawType } from "../adapters/agents/acp/updates.js";
+import { createKeptMarks, rawType } from "../adapters/agents/acp/updates.js";
 import { askedOf } from "../adapters/agents/asks.js";
 import { LAUNCH_TOOL } from "../adapters/agents/context.js";
 import { imageBlock, picturesIn } from "../core/media.js";
@@ -331,6 +331,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   /** The main thread's raw messages in order, an assistant's merged by model call: the archive's copy (AC1-8). */
   /** @type {{ role: "assistant" | "user", msg?: string, content: any[] }[]} */
   const rawThread = [];
+  /**
+   * The same messages by their uuids, each with the call its summary would stand for the work up to were it the first
+   * the agent kept whole outside a compaction's (updates.js `createKeptMarks`): for a compaction in the turn, and the
+   * turn's newest for its record (`ends`), for one after it.
+   */
+  const keptMarks = createKeptMarks();
   /** @type {Record<string, number>} */
   const rawCounts = {};
   let lastPlan = "";
@@ -379,12 +385,15 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   let compactionEnded = null;
   /**
    * The agent's compactions of its own context that completed, in order, as the archive needs them: the summary each
-   * handed over, whole (none for an agent that hands none over), the last call the agent had made by then (`cutAfter`,
-   * null where it compacted before any) — the work up to that call's results is what the summary stands for — and
-   * whether its session held less than the whole chat (`partial`), whose summary is not the chat's.
+   * handed over, whole (none for an agent that hands none over), the call its summary stands for the work up to
+   * (`cutAfter`, null where none came before): where it says which messages it kept whole outside its summary (Claude's),
+   * the call before the first of them (`keptMarks`), else the last it had made by then — and whether its session held
+   * less than the whole chat (`partial`), whose summary is not the chat's.
    * @type {{ id: string, summary: string, cutAfter: string | null, partial: boolean, manual: boolean, before: number, after: number, ms: number }[]}
    */
   const ownCompactions = [];
+  /** The messages each of those says it kept whole outside its summary, by its id, as it said them (`kept`). @type {Map<string, string[]>} */
+  const keptSaid = new Map();
   /**
    * The agent's questions to the person still open (HarnessV3-ACP AC2-4), by their id: the round each is in, the call
    * it belongs to, or its own card where it belongs to none, and when it was asked.
@@ -1166,8 +1175,14 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     const was = compactions.get(id);
     // What the archive keeps of it comes with its end, or after it (Claude's adapter sends its figures then).
     if (ev.state === "completed" && !ownCompactions.some((c) => c.id === id)) ownCompactions.push({ id, summary: "", cutAfter: lastCall(), partial: false, manual: false, before: 0, after: 0, ms: 0 });
+    if (Array.isArray(ev.kept) && ev.kept.length) keptSaid.set(id, ev.kept.map(String));
     const kept = ownCompactions.find((c) => c.id === id);
     if (kept) {
+      // Where the agent says what it kept whole outside its summary (Claude keeps its newest messages, `kept`, said after
+      // its end, or before it): its summary stands for the turn's work up to the call before the first of them, none of
+      // it where that is of an earlier turn's.
+      const said = keptSaid.get(id);
+      if (said) kept.cutAfter = keptMarks.cutOf(said)?.cutAfter ?? null;
       if (ev.summary) kept.summary = String(ev.summary);
       if (ev.partial) kept.partial = true;
       if (ev.manual) kept.manual = true;
@@ -1285,6 +1300,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     const key = rawType(message);
     rawCounts[key] = (rawCounts[key] || 0) + 1;
     const main = message?.parent_tool_use_id == null;
+    keptMarks.heard(message);
     // The sub-agent whose message it is, when Claude launched it with a call the run follows.
     const sub = main ? null : subs.get(String(message.parent_tool_use_id)) || null;
     const content = Array.isArray(message?.message?.content) ? message.message.content : [];
@@ -1810,10 +1826,12 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
      * The turn as the archive keeps a loop turn (AC1-8): the work — each round's words and tool calls, then their
      * results — and the closing words apart. Claude's raw messages are the model's own conversation; another agent's
      * is rebuilt from its rounds, with each result as it showed it. With them, what the agent's own compactions of
-     * its context leave Filament's copy of the chat (`compacted`, `left`; app/sessions/agent-copy.js).
+     * its context leave Filament's copy of the chat (`compacted`, `left`; app/sessions/agent-copy.js), and the marks of
+     * its newest messages in Claude's own conversation (`ends`, `keptMarks`), which place what a compaction after the
+     * turn keeps whole of it (sessions/compactor.js `own`).
      * @returns {{ work: any[], final: any[],
      *   compacted: { summary: string, cutAfter: string | null, manual: boolean, before: number, after: number, ms: number } | null,
-     *   left: "partial" | "unsaid" | null }}
+     *   left: "partial" | "unsaid" | null, ends: import("../adapters/agents/acp/updates.js").KeptMarks }}
      */
     archive() {
       const msgs = rawThread.length ? answered() : rebuilt();
@@ -1830,6 +1848,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
         final: closed ? last.content : [],
         compacted: own ? { summary: own.summary, cutAfter: own.cutAfter, manual: own.manual, before: own.before, after: own.after, ms: own.ms } : null,
         left: /** @type {"partial" | "unsaid" | null} */ (!newest || newest === own ? null : newest.partial ? "partial" : newest.summary ? null : "unsaid"),
+        ends: keptMarks.ends(),
       };
     },
   };

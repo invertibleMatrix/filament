@@ -185,8 +185,11 @@
  * where it did not), the time it took, what it spent, whether a fork keeps the session from before, whether it was
  * given what to keep (`instructed`: Codex's compaction takes no instructions), and the summary its context goes on
  * from (`summary`), where it hands one over and its session held the whole chat: Filament's copy of the chat starts
- * from it then. Codex and Cursor hand none over.
- * @typedef {{ tokensBefore: number, tokensAfter: number, ms: number, usage: AgentSummary["usage"], forked: boolean, instructed: boolean, summary?: string }} AgentOwnCompaction
+ * from it then. Codex and Cursor hand none over. `kept`: the messages it kept whole outside that summary, by the ids
+ * its own conversation gives them, in order, where it says it kept any (Claude keeps its newest answer): the newest
+ * turn's record places them (sessions/compactor.js `own`).
+ * @typedef {{ tokensBefore: number, tokensAfter: number, ms: number, usage: AgentSummary["usage"], forked: boolean, instructed: boolean, summary?: string,
+ *   kept?: string[] }} AgentOwnCompaction
  */
 /**
  * Where a coding agent's call to Filament's own tools stands (HarnessV3-ACP AC4-2, AC4-5): the agent's folder and

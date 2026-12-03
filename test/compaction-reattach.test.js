@@ -362,6 +362,11 @@ describe("AH-D9 step 3: the row and the head", () => {
     assert.deepEqual(bare.body.messages[0].content.map((/** @type {any} */ b) => b.text), [summaryLead(1, 2, "S"), "[Filament: Any of turns 1–2 comes back word for word with filament_recall({ turn: n }), and filament_recall with no arguments lists them, newest first, with how each answer ended.]"], "a row with no block: the summary, and the recall line after it");
     const none = await compose({ turns, compactions: [{ ...head, attached: null }], settings, newUser: NEW, model: "m", window: 200_000, recall: false });
     assert.deepEqual(none.body.messages[0].content.map((/** @type {any} */ b) => b.text), [summaryLead(1, 2, "S")], "to a reader with no filament_recall: the summary alone");
+    // (fails before: yes — the review of own-span: a coding agent's summary that kept turn 3's end whole outside it said
+    // turns 1–3 come back with filament_recall, turn 3 among those it stands for, while the window holds what it kept)
+    const kept = await compose({ turns, compactions: [{ from_turn: 1, to_turn: 3, kind: "manual", method: "own", text: "S", attached: null, detail: { by: "Claude Code", kept: { turn: 3, cutAfter: null } } }], settings, newUser: NEW, model: "m", window: 200_000 });
+    assert.match(String(kept.body.messages[0].content.at(-1).text), /^\[Filament: Any of turns 1–2 comes back word for word/);
+    assert.equal(kept.report.head?.toTurn, 3);
   });
 });
 

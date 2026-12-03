@@ -28,10 +28,11 @@ import { billingForModel, contextWindowWithSourceFor, outputCeiling, priceCardFo
 import { parseModelSuffix } from "../../core/shaping.js";
 import { sliceRoom, normalizeTrimPolicy } from "../../core/trim.js";
 import { COMPACTION_AGENT_WAYS, COMPACTION_METHODS, COMPACTION_WRITERS, INSTANT_TOKENS, KEEP_ROUNDS, SHAPE_RANK } from "../../services/session-settings.js";
-import { compactionModelOf, compactionHead, copyWindow, earlierOf, earlierSummaries, summarize, summaryOfReply, summaryRequest, writtenTokens, readMessages, summaryPieces, transcriptOf, transcriptTokens, transcriptWithin, summaryHead, usableWindow, spanWords, SUMMARY_SHAPE, SUMMARY_ESTIMATE_CEILING } from "./compaction.js";
+import { compactionModelOf, compactionHead, copyWindow, cutTurn, earlierOf, earlierSummaries, summarize, summaryOfReply, summaryRequest, writtenTokens, readMessages, summaryPieces, transcriptOf, transcriptTokens, transcriptWithin, summaryHead, usableWindow, spanWords, SUMMARY_SHAPE, SUMMARY_ESTIMATE_CEILING } from "./compaction.js";
 import { methodName } from "../../core/context-words.js";
 import { compactedShapeOf, roundsCut } from "./shapes.js";
 import { backAfterSummary } from "./reattach.js";
+import { placeKept } from "../../adapters/agents/acp/updates.js";
 import { MORE_WAIT_MS } from "../agent/still-open.js";
 import { CHATS_AGENT, createSkillsBack } from "../agent/skills-back.js";
 import { agentSessionOf, codingAgentOf } from "../engine.js";
@@ -870,8 +871,13 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
    * turn finished since the agent's last own compaction. A summary handed over keeps the block after it with its row
    * (`blockAfter`, of the turns it stands for), as one handed over in the middle of a turn does (agent-copy.js): what
    * starts from the copy is handed the files, the plan, the task graph and what is still open (the review of cb2d2d1f0).
+   * What the agent kept whole outside that summary, the newest turn's end (`facts.kept`: Claude keeps its newest
+   * answer, which its summary was written without), the row keeps (`detail.kept`), placed by that turn's record
+   * (`meta.keptMarks`, updates.js `placeKept`; the whole turn where it cannot be): the copy keeps that turn from there
+   * on (compaction.js `keptTurn`), so what starts from it knows what the agent last said, and the block after the
+   * summary is of the turns before what it keeps.
    * @param {{ chain: any, turns: any[], compactions: any[], model: string, by?: string | null, trigger: "line" | "manual", words?: string, fork: boolean,
-   *   blockAfter?: ((toTurn: number) => { text: string } | null) | null,
+   *   blockAfter?: ((toTurn: number, cut?: { during: number, cutAfter: string | null } | null) => { text: string } | null) | null,
    *   agent: (o: { keep: string, fork: boolean, record: (facts: import("../../core/ports.js").AgentOwnCompaction) => number, signal: AbortSignal | null,
    *     onEvent: ((ev: any) => void) | null }) => Promise<import("../../core/ports.js").AgentOwnCompaction>,
    *   signal?: AbortSignal | null, onEvent?: ((ev: any) => void) | null }} o
@@ -892,14 +898,19 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
     // The skills it has loaded, read before it compacts: a summary it hands over moves the copy's head past them.
     const loaded = skillsLoaded?.(chain.id) ?? [];
     /** The row once written, with what the agent said. */
-    const got = { row: /** @type {{ id: number, facts: import("../../core/ports.js").AgentOwnCompaction } | null} */ (null) };
+    const got = { row: /** @type {{ id: number, facts: import("../../core/ports.js").AgentOwnCompaction, placed: boolean | null } | null} */ (null) };
     /** @param {import("../../core/ports.js").AgentOwnCompaction} facts */
     const record = (facts) => {
-      // `untold`: the agent takes no instructions for it, and what to keep was not passed on.
-      const detail = { ...(facts.tokensBefore ? { before: facts.tokensBefore } : {}), ...(facts.tokensAfter ? { after: facts.tokensAfter } : {}), exact: true, model, ...(by ? { by } : {}), how: "agent-own", ms: facts.ms, ...(facts.forked ? { forked: true } : {}), ...(keep && !facts.instructed ? { untold: true } : {}) };
-      const back = facts.summary && blockAfter ? blockAfter(toTurn) : null;
+      // `untold`: the agent takes no instructions for it, and what to keep was not passed on. `kept`: the newest turn's
+      // end it kept outside its summary, from the results of `cutAfter` on (`placed` false: the whole turn, its first
+      // message kept being none the turn's record holds).
+      const at = facts.summary ? placeKept(last.meta?.keptMarks, facts.kept) : null;
+      const kept = at ? { turn: toTurn, cutAfter: at.cutAfter, ...(at.placed ? {} : { placed: false }) } : null;
+      const detail = { ...(facts.tokensBefore ? { before: facts.tokensBefore } : {}), ...(facts.tokensAfter ? { after: facts.tokensAfter } : {}), exact: true, model, ...(by ? { by } : {}), how: "agent-own", ms: facts.ms, ...(facts.forked ? { forked: true } : {}), ...(keep && !facts.instructed ? { untold: true } : {}), ...(kept ? { kept } : {}) };
+      // As one made in the middle of a turn: the block is of the turns before the one the copy keeps from its cut.
+      const back = facts.summary && blockAfter ? blockAfter(kept ? toTurn - 1 : toTurn, kept ? { during: toTurn, cutAfter: kept.cutAfter } : null) : null;
       const { id } = archive().addCompaction(chain.id, { fromTurn, toTurn, summaryText: facts.summary ? String(facts.summary) : null, kind, window: "harness", method: "own", detail, attached: back?.text ? back : null });
-      got.row = { id, facts };
+      got.row = { id, facts, placed: at ? at.placed : null };
       return id;
     };
     try {
@@ -914,7 +925,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
       }
     }
     // The agent's bridge lists the compaction (`record`) before it answers.
-    const { id, facts: f } = /** @type {NonNullable<typeof got.row>} */ (got.row);
+    const { id, facts: f, placed } = /** @type {NonNullable<typeof got.row>} */ (got.row);
     // Its own summary may have left out what is still open, and nothing after it said it: the next turn's first prompt
     // does — and names the skills it had loaded, kept with the chat until then as a compaction in a turn keeps them.
     stillOpen?.untold(chain.id);
@@ -923,7 +934,9 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
     const figures = f.tokensBefore && f.tokensAfter ? ` — ${f.tokensBefore.toLocaleString()} → ${f.tokensAfter.toLocaleString()} tokens` : f.tokensBefore ? ` — at ${f.tokensBefore.toLocaleString()} tokens` : "";
     const kept = f.forked ? "; a fork keeps the session from before, for Undo" : "";
     const unsaid = keep && !f.instructed ? "; it takes no instructions for it, so what to keep was not passed on" : "";
-    const copy = f.summary ? "; Filament's copy of the chat starts from its summary" : "; it handed no summary over, so Filament's copy keeps the turns as they were";
+    const copy = f.summary
+      ? `; Filament's copy of the chat starts from its summary${placed == null ? "" : `, then what it kept whole of turn ${toTurn}${placed ? "" : " (all of that turn: what it kept could not be placed in it)"}`}`
+      : "; it handed no summary over, so Filament's copy keeps the turns as they were";
     const note = `compaction: ${spanWords(fromTurn, toTurn)} compacted ${when} by the agent itself (${model}), in its own session${figures}${copy}${kept}${unsaid}`;
     // What the compaction cost, as the agent counted it: an op's detail keeps flat figures only.
     const u = f.usage;
@@ -1001,8 +1014,10 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
     }
     if (signal?.aborted) return { ok: false, status: 409, error: "stopped before anything was written" };
     if (!w.text) return { ok: false, status: 502, error: `the compaction model (${writer.model}) returned an empty summary` };
+    // Where the copy starts by then: in the turn an agent's summary stops in (`cutTurn`), else after its head's turns.
     const at = compactionHead(fresh());
-    if (at && Number(at.to_turn) >= toTurn) return { ok: false, status: 409, error: `Filament's copy starts after turn ${at.to_turn} by now: nothing was written` };
+    const starts = at ? (cutTurn(at) ?? Number(at.to_turn) + 1) : 1;
+    if (starts > toTurn) return { ok: false, status: 409, error: `Filament's copy starts after turn ${starts - 1} by now: nothing was written` };
     // What the summary read and what it wrote, by Filament's count: the copy's own figures, no request's.
     const wrote = estimateTokens(w.text);
     const { id } = archive().addCompaction(chain.id, {

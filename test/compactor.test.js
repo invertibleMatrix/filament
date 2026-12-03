@@ -12,7 +12,7 @@ import { createCompactor, chooseWriter, cheaperOf, pricedOf, compactionSettingsO
 import { compose } from "../src/app/sessions/compose.js";
 import { DEFAULT_OUTPUT_TOKENS, fittedMaxTokens, replyHeadroom } from "../src/core/tokens.js";
 import { shapePlan, compactedShapeOf } from "../src/app/sessions/shapes.js";
-import { compactionHead, writtenTokens, SUMMARY_ESTIMATE_CEILING } from "../src/app/sessions/compaction.js";
+import { compactionHead, copyTurns, writtenTokens, SUMMARY_ESTIMATE_CEILING } from "../src/app/sessions/compaction.js";
 import { resolveSettings, KNOBS } from "../src/services/session-settings.js";
 import { Archive } from "../src/services/memory/archive.js";
 import { compactionWords } from "../src/ui/harness/lib/labels.js";
@@ -362,6 +362,38 @@ test("the agent's own compaction of its session: its row once the agent says it 
   const failed = await r.compactor.own({ chain: CHAIN, turns: turnsOf(4), compactions: [], model: "claude/sonnet", trigger: "manual", fork: false, agent: async () => { throw new Error("no session"); } });
   assert.equal(failed.ok, false);
   assert.deepEqual(untold, ["c1"], "an own compaction that never happened tells nothing");
+});
+
+// (fails before: yes — the row stood for all of the newest turn, so the copy started after it: the answer Claude Code
+// keeps whole outside the summary it writes without it was in neither, and what started from the copy did not know
+// what the agent had last said; and its place was read from the bridge's memory of the session, gone after a restart)
+test("the agent's own compaction that kept the newest turn's end outside its summary: its row says from which call on, by the turn's record; the block after it is of the turns before; its note says so", async () => {
+  /** The newest turn's record of its messages' marks (agent-run.js `ends`). */
+  const marks = [{ after: null, uuids: ["p3", "w3"] }, { after: "t3", uuids: ["ans3"] }];
+  /** The row, the block's ask and the note, of a compaction whose agent said these facts. @param {any} more @param {any} [held] */
+  const compacted = async (more, held = marks) => {
+    const turns = [...turnsOf(2), turn(3, { meta: held ? { keptMarks: held } : {} })];
+    const r = rig({ turns, stillOpen: { lines: () => [], told: () => {}, untold: () => {} } });
+    /** @type {any[]} */
+    const asked = [];
+    const facts = { summary: "MINE", tokensBefore: 900, tokensAfter: 100, ms: 5, forked: false, instructed: true, usage: null, ...more };
+    const out = await r.compactor.own({ chain: CHAIN, turns, compactions: [], model: "claude/sonnet", trigger: "manual", fork: false, blockAfter: (to, cut) => (asked.push([to, cut]), null), agent: async ({ record }) => (record(facts), facts) });
+    assert.equal(out.ok, true, /** @type {any} */ (out).error);
+    return { detail: r.rows[0].detail, toTurn: r.rows[0].toTurn, asked, note: /** @type {any} */ (out).note };
+  };
+  const placed = await compacted({ kept: ["ans3"] });
+  assert.deepEqual([placed.toTurn, placed.detail.kept, placed.asked], [3, { turn: 3, cutAfter: "t3" }, [[2, { during: 3, cutAfter: "t3" }]]]);
+  assert.match(placed.note, /; Filament's copy of the chat starts from its summary, then what it kept whole of turn 3$/);
+  assert.deepEqual((await compacted({ kept: ["w3", "ans3"] })).detail.kept, { turn: 3, cutAfter: null }, "kept from the turn's first model call on");
+  for (const [more, held] of [[{ kept: ["x9"] }, marks], [{ kept: ["ans3"] }, null]]) {
+    const unplaced = await compacted(more, held);
+    assert.deepEqual([unplaced.detail.kept, unplaced.asked], [{ turn: 3, cutAfter: null, placed: false }, [[2, { during: 3, cutAfter: null }]]], "none of the turn's, or a turn whose record keeps no marks: the turn whole");
+    assert.match(unplaced.note, /then what it kept whole of turn 3 \(all of that turn: what it kept could not be placed in it\)$/);
+  }
+  const none = await compacted({});
+  assert.deepEqual([none.detail.kept, none.asked], [undefined, [[3, null]]], "it kept none: the summary stands for all of turn 3");
+  const unsaid = await compacted({ summary: undefined, kept: ["ans3"] });
+  assert.deepEqual([unsaid.detail.kept, unsaid.asked], [undefined, []], "no summary handed over: the copy keeps its turns, and nothing is kept of one");
 });
 
 // (fails before: yes — each cut the plan weighed read back every file its turns used again: a long chat's files, most of
@@ -911,6 +943,20 @@ test("copy: nothing is written where the copy moved on meanwhile, where there is
   assert.deepEqual(await copyBy(failing, on()), { ok: false, status: 502, error: "the compaction model (house-cheap) failed: upstream 500" });
   const empty = rig({ turns, agent: true, answer: async () => "" });
   assert.deepEqual(await copyBy(empty, on()), { ok: false, status: 502, error: "the compaction model (house-cheap) returned an empty summary" });
+});
+
+// (fails before: yes — the review of own-span: a head the agent made after turn 4, keeping that turn's end, ends at turn
+// 4, so the copy was judged to start after it, and the summary written of what the copy keeps of turn 4 was thrown away)
+test("copy: a head that keeps a turn's end from a cut does not stand in the way of a summary of that turn's rest", async () => {
+  const doc = settingsFor({});
+  const head = { id: 9, from_turn: 1, to_turn: 4, text: "MINE", method: "own", kind: "manual", detail: { by: "Claude Code", kept: { turn: 4, cutAfter: "t4" } } };
+  // As the session service reads them (`adaptForCompose`): the copy's turns, turn 4 from its cut on.
+  const turns = copyTurns([...turnsOf(3), turn(4, { finalBig: 60_000 }), turn(5)], [head]);
+  const r = rig({ turns, agent: true });
+  const out = await copyBy(r, { chain: CHAIN, doc, turns, compactions: [head], sessionModel: "claude/sonnet", why: "line", fresh: () => [head] });
+  assert.deepEqual([out.ok, out.ok && out.fromTurn, out.ok && out.toTurn, r.rows.length], [true, 1, 4, 1], out.ok ? "" : out.error);
+  const read = String(r.calls[0].user);
+  assert.ok(read.includes("## Turn 4") && read.includes("Turn 4 done") && !read.includes("⚙ read f4.txt"), "what the copy keeps of turn 4: its answer, not the call the agent's summary stands for");
 });
 
 // (fails before: yes — the copy's summary was written whatever the turns weighed: on a live Codex session two turns

@@ -18,7 +18,7 @@ import { flattenMessages } from "../src/core/wire/flatten.js";
 import { CARRY_WORDS } from "../src/core/context-words.js";
 import { CARRY_FORMS, KNOBS, RESULTS_BY_FORM } from "../src/services/session-settings.js";
 import { callsOf, renderTurn, shapeAt } from "../src/app/sessions/shapes.js";
-import { afterOwnCompaction, compactionHead, copyTurns, copyWindow, earlierOf, leadOf, madeDuring, ofCopyAlone, ownCompactionMark, ownWriter, ROUNDS_LINE, sessionsWentOn, standsFor } from "../src/app/sessions/compaction.js";
+import { afterOwnCompaction, compactionHead, copyTurns, copyWindow, cutTurn, earlierOf, keptTurn, leadOf, madeDuring, ofCopyAlone, ownCompactionMark, ownWriter, ROUNDS_LINE, sessionsWentOn, standsFor } from "../src/app/sessions/compaction.js";
 import { copyBehind, followOwnCompaction } from "../src/app/sessions/agent-copy.js";
 import { agentHeld, seenBy } from "../src/app/sessions/agent-line.js";
 import { openWords } from "../src/app/agent/still-open.js";
@@ -328,6 +328,31 @@ describe("the copy's head: an agent's own summary, and the turn it compacted in 
     assert.deepEqual([w.head?.id, w.fromN, w.inWindow.map((t) => t.n)], [5, 5, [5, 6]]);
     assert.deepEqual(copyWindow(turns, []), { head: null, fromN: 1, inWindow: turns });
   });
+
+  // (fails before: yes — a compaction the agent made after turn 5 stood for all of it and the copy started after it, so
+  // its last answer, which Claude Code keeps whole outside the summary it writes without it, was in neither: what
+  // started from the copy did not know what it had last said; the parity probe's `compaction.keptBetweenTurns`)
+  test("a compaction made after a turn whose end the agent kept: the copy keeps that turn from its last call's results on; the row still moved the session", () => {
+    const after = { id: 6, from_turn: 1, to_turn: 5, text: "A", method: "own", kind: "manual", detail: { by: "Claude Code", kept: { turn: 5, cutAfter: "r1" } } };
+    assert.deepEqual([keptTurn(after), cutTurn(after), madeDuring(after), ofCopyAlone(after)], [5, 5, null, false], "no compaction of the copy alone: an undo takes it away");
+    assert.deepEqual([keptTurn(mirror), cutTurn(mirror), keptTurn(summary), cutTurn(summary)], [null, 5, null, null]);
+    assert.equal(keptTurn({ detail: { during: 5, kept: { turn: 5 } } }), null, "one made in the middle of a turn is that one's");
+    assert.equal(standsFor(after), "turns 1–4 and the work of turn 5 up to the mark in it");
+    assert.equal(leadOf(after), "[Claude Code compacted its own context: its summary below stands for turns 1–4 and the work of turn 5 up to the mark in it. Carry on from it where the conversation stands, without recapping it.]\nA");
+    const turns = [4, 5].map((n) => ({ n, user: user(`m${n}`), final: model(`answer ${n}`), work: [model("", { id: "r1", name: "Read", input: {} }), results({ r1: "A" })] }));
+    const w = copyWindow(turns, [summary, after]);
+    assert.deepEqual([w.head?.id, w.fromN, w.inWindow.map((t) => t.n)], [6, 5, [5]], "turn 5 stays in the window");
+    const cut = copyTurns(turns, [summary, after]);
+    assert.equal(cut[0], turns[0]);
+    assert.deepEqual(cut[1].work.map(said), [`assistant:${ROUNDS_LINE}`, `user:${ownCompactionMark("Claude Code")}`], "its work up to the mark");
+    assert.deepEqual([cut[1].user, cut[1].final], [turns[1].user, turns[1].final], "the person's message, and the answer the agent kept");
+    // What it kept could not be placed: the whole turn, from its start.
+    const unplaced = { ...after, detail: { by: "Claude Code", kept: { turn: 5, cutAfter: null, placed: false } } };
+    assert.deepEqual(copyTurns(turns, [unplaced])[1].work.map(said), [`assistant:${ROUNDS_LINE}`, `user:${ownCompactionMark("Claude Code")}`, "assistant:[r1]", "user:=r1"]);
+    // A later head of Filament's reaches past it: the turn as archived.
+    assert.deepEqual(copyTurns(turns, [after, { ...summary, id: 9, to_turn: 5 }]), turns);
+    assert.deepEqual(copyWindow(turns, [after, { ...summary, id: 9, to_turn: 5 }]).inWindow, []);
+  });
 });
 
 describe("the row the turn's end writes, with no model call", () => {
@@ -386,10 +411,10 @@ describe("the row the turn's end writes, with no model call", () => {
 describe("what the run keeps of the agent's own compactions", () => {
   /** @param {Record<string, any>} [o] */
   const make = (o = {}) => createAgentRun({ publish: () => {}, sink: { breakBlock: () => 0 }, now: () => 1000, ...o });
-  /** Claude's raw assistant message. @param {string} id @param {any[]} content */
-  const assistant = (id, content) => ({ type: "raw", message: { type: "assistant", parent_tool_use_id: null, message: { id, role: "assistant", content } } });
-  /** Claude's raw tool result. @param {string} id @param {string} content */
-  const result = (id, content) => ({ type: "raw", message: { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } } });
+  /** Claude's raw assistant message. @param {string} id @param {any[]} content @param {string} [uuid] */
+  const assistant = (id, content, uuid) => ({ type: "raw", message: { type: "assistant", parent_tool_use_id: null, ...(uuid ? { uuid } : {}), message: { id, role: "assistant", content } } });
+  /** Claude's raw tool result. @param {string} id @param {string} content @param {string} [uuid] */
+  const result = (id, content, uuid) => ({ type: "raw", message: { type: "user", parent_tool_use_id: null, ...(uuid ? { uuid } : {}), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } } });
 
   // (fails before: yes — the run kept a cut copy of the summary for the page, and nothing of where it fell)
   test("Claude's: the summary whole, the last call it had made by then, its figures as they come after its end", async () => {
@@ -442,6 +467,38 @@ describe("what the run keeps of the agent's own compactions", () => {
     const sub = make({ rawMessages: true });
     sub.take({ type: "compaction", id: "c1", state: "completed", summary: "S", subagent: "task_1" });
     assert.deepEqual([sub.archive().compacted, sub.archive().left], [null, null], "a sub-agent's is its own context's");
+  });
+
+  // (fails before: yes — the run cut after the last call made by then, t2, whatever the agent said it kept: Claude
+  // keeps that call and its outcome whole outside its summary, which was written without them, so the copy lost both)
+  test("where the agent says what it kept whole outside its summary, after its end: the call before the first of them in the turn; the turn's start where that is none of the turn's", async () => {
+    const run = make({ rawMessages: true });
+    run.take(assistant("m1", [{ type: "tool_use", id: "t1", name: "Read", input: {} }], "a1"));
+    run.take(result("t1", "A", "r1"));
+    run.take(assistant("m2", [{ type: "tool_use", id: "t2", name: "Read", input: {} }], "a2"));
+    run.take(result("t2", "B", "r2"));
+    run.take({ type: "compaction", id: "c1", state: "completed", summary: "S1" });
+    run.take({ type: "compaction", id: "c1", tokensBefore: 90_000, kept: ["a2", "r2"] });
+    assert.equal(run.archive().compacted?.cutAfter, "t1");
+    assert.deepEqual(run.archive().ends, [{ after: null, uuids: ["a1", "r1"] }, { after: "t1", uuids: ["a2", "r2"] }], "the turn's newest messages' marks, for its record");
+    const whole = make({ rawMessages: true });
+    whole.take(assistant("m1", [{ type: "tool_use", id: "t1", name: "Read", input: {} }], "a1"));
+    whole.take(result("t1", "A", "r1"));
+    whole.take({ type: "compaction", id: "c1", state: "completed", summary: "S1" });
+    whole.take({ type: "compaction", id: "c1", kept: ["p0", "a1"] });
+    assert.equal(whole.archive().compacted?.cutAfter, null, "kept from an earlier turn's message on: none of this turn's work is summarized");
+    // (fails before: yes — the second review of own-span: what it kept, said before its end, was dropped, and the run
+    // cut after its last call)
+    const early = make({ rawMessages: true });
+    early.take(assistant("m1", [{ type: "tool_use", id: "t1", name: "Read", input: {} }], "a1"));
+    early.take(result("t1", "A", "r1"));
+    early.take(assistant("m2", [{ type: "tool_use", id: "t2", name: "Read", input: {} }], "a2"));
+    early.take(result("t2", "B", "r2"));
+    early.take({ type: "compaction", id: "c1", state: "started" });
+    early.take({ type: "compaction", id: "c1", kept: ["a2", "r2"] });
+    early.take({ type: "compaction", id: "c1", state: "completed", summary: "S1" });
+    assert.equal(early.archive().compacted?.cutAfter, "t1", "said before its end: kept for it");
+    assert.deepEqual(make().archive().ends, [], "another agent's: none");
   });
 
   test("another agent's turn, rebuilt from its rounds: the last call it had made by then", async () => {
@@ -550,6 +607,8 @@ describe("the page's words", () => {
   test("the boundary: whose compaction, and what Filament's copy does with it", () => {
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 900, detail: { by: "Claude Code" } }), "turns 1–4 compacted by Claude Code, in its own session: Filament's copy starts from its summary");
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 0, detail: { by: "Codex" } }), "turns 1–4 compacted by Codex, in its own session: it handed no summary over, so Filament's copy keeps the turns until Filament summarizes them");
+    // (fails before: yes — the review of own-span: the row did not say the copy keeps what the agent kept of turn 4)
+    assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 900, detail: { by: "Claude Code", kept: { turn: 4 } } }), "turns 1–4 compacted by Claude Code, in its own session: Filament's copy starts from its summary, then what it kept whole of turn 4");
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 900, detail: { by: "Claude Code", during: 5 } }), "Claude Code compacted its own context during turn 5: Filament's copy starts from its summary");
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 0, method: "own", chars: 900, detail: { during: 1 } }), "the agent compacted its own context during turn 1: Filament's copy starts from its summary");
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "summary" }), "turns 1–4 compacted into one summary");

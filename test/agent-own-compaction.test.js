@@ -192,6 +192,17 @@ describe("an ACP agent: Claude Code's /compact", () => {
     assert.deepEqual([facts.tokensBefore, facts.tokensAfter, facts.ms], [120_000, 18_000, 31_000]);
   });
 
+  // (fails before: yes — what Claude Code kept whole outside its summary, its newest answer, was never read: the row
+  // stood for all of the newest turn, and the copy kept none of it; the parity probe's `compaction.keptBetweenTurns`)
+  test("what it kept whole outside its summary, its newest answer, handed on by the ids its own conversation gives them; nothing where it kept none", async () => {
+    const up = upstream("answer", { FAKE_ACP_KEPT_ANSWER: "1" });
+    await opened(up);
+    assert.deepEqual((await bridge.compactOwn({ upstream: up, conversationId: "chat", base: 0, keep: "", fork: true, record: () => 8 })).kept, ["ans_2"]);
+    const plain = upstream("answerplain");
+    await opened(plain);
+    assert.equal((await bridge.compactOwn({ upstream: plain, conversationId: "chat", base: 0, keep: "", fork: true, record: () => 9 })).kept, undefined);
+  });
+
   test("an undo brings the session from before back: the fork opened as it was, the compacted session let go; the fork is the chat's session from then, closed when let go", async () => {
     const up = upstream("undo");
     const calls = () => lines(join(dir, "undo-calls.jsonl"));
@@ -494,12 +505,13 @@ describe("through the app", () => {
           agent("ownkeeps", { FAKE_ACP_OWN_COMPACT: "keeps" }),
           agent("ownbare", { FAKE_ACP_OWN_COMPACT: "keeps", FAKE_ACP_COMPACT_FORM: "tool" }),
           agent("owngate", { FAKE_ACP_OWN_COMPACT_GATE: gate }),
+          agent("ownanswer", { FAKE_ACP_KEPT_ANSWER: "1" }),
           agent("plain", { FAKE_ACP_CLAUDE: "", FAKE_ACP_OWN_COMPACT: "" }),
           { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [CODEX], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
         cfg.routes = [
-          ...["own", "ownfails", "ownkeeps", "ownbare", "owngate", "plain", "cx"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
+          ...["own", "ownfails", "ownkeeps", "ownbare", "owngate", "ownanswer", "plain", "cx"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true })),
           { match: "m-1", upstream: "m", upstreamModel: "{model}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
@@ -575,6 +587,34 @@ describe("through the app", () => {
     assert.deepEqual([prompts("own").at(-1)?.sessionId, prompts("own").at(-1)?.text], [session, `three\n\n${AFTER}`], "the compacted session");
     assert.match(text, echoAfter(2));
     await until(() => calls("own").some((c) => c.method === "session/delete" && c.sessionId === fork), "the fork deleted");
+  });
+
+  // (fails before: yes — the row stood for all of turn 2, so a fresh session from the copy had the agent's last answer
+  // only as the block's reply after the summary, cut where long, never as what the agent holds: its own message after
+  // its summary, which Claude Code keeps whole and writes its summary without; and, placed by the session's newest call,
+  // a turn that made none was cut after turn 1's, which it does not hold: the copy kept it whole and the block brought
+  // its answer back again)
+  test("Compact now, the way own, where the agent kept its newest answer whole outside its summary: its row places it by the turn's record, after that turn's own call, never an earlier turn's; a fresh session from the copy holds the answer after the summary, once", async () => {
+    /** A chat of two turns the agent compacted: its compaction's answer, and the seed a fresh session from the copy starts from. @param {string} one @param {string} two */
+    const compacted = async (one, two) => {
+      const id = await open("ownanswer/fake-a");
+      await say(id, one);
+      await say(id, two);
+      const done = await (await compact(id, { way: "own" })).json();
+      const res = await shim.api(`${at(id)}/turns`, { method: "POST", body: { content: "three", stream: false, settingsPatch: { model: { name: "plain/fake-a" } }, sendAsIs: true } });
+      assert.equal(res.status, 200, await res.clone().text());
+      return { done, seed: String(prompts("plain").at(-1)?.text || "") };
+    };
+    const plain = await compacted("one ~keptcall", "two");
+    assert.deepEqual([plain.done.compaction.toTurn, plain.done.compaction.detail.kept], [2, { turn: 2, cutAfter: null }], JSON.stringify(plain.done.compaction));
+    assert.equal(plain.done.note, "compaction: turns 1–2 compacted on request by the agent itself (ownanswer/fake-a), in its own session — 120,000 → 18,000 tokens; Filament's copy of the chat starts from its summary, then what it kept whole of turn 2; a fork keeps the session from before, for Undo");
+    assert.match(plain.seed, /Kept: one[\s\S]*echo\(2\): two[\s\S]*three/, plain.seed.slice(0, 1500));
+    assert.equal(plain.seed.split("echo(2): two").length, 2, "once: the block after the summary brings no reply of its own back");
+    assert.ok(!plain.seed.includes("<last-reply"), plain.seed.slice(0, 1500));
+    const called = await compacted("one", "two ~keptcall");
+    assert.deepEqual(called.done.compaction.detail.kept, { turn: 2, cutAfter: "kc2" }, JSON.stringify(called.done.compaction));
+    assert.match(called.seed, /two ~keptcall[\s\S]*compacted its own context at this point of the turn[\s\S]*echo\(2\): two ~keptcall[\s\S]*three/, called.seed.slice(0, 1500));
+    assert.equal(called.seed.split("echo(2): two ~keptcall").length, 2, called.seed.slice(0, 1500));
   });
 
   test("an undo of it before the next message brings the session from before back", async () => {

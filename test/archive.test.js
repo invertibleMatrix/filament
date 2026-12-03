@@ -289,6 +289,21 @@ test("the compact view's head is the summary the composer sends, the one reachin
   assert.ok(a.render(early.id, { view: "compact" }).text.startsWith("### Turn 1"), "a summary that stands for no turn heads nothing");
 });
 
+// (fails before: yes — the review of own-span: a coding agent's summary that kept turn 3's end whole outside it was
+// said to stand for all of turn 3, and the view started at turn 4, so what the agent kept of turn 3 was in neither)
+test("the compact view of a coding agent's summary that stands for a turn's start, in the middle of it or after it keeping its end: that turn follows it whole", () => {
+  const a = open(); const c = a.chainForKey("k-cut", { cwd: "/p" });
+  for (const i of [1, 2, 3, 4]) turn(a, c.id, `q${i}`, `a${i}`, { work: false });
+  a.addCompaction(c.id, { fromTurn: 1, toTurn: 3, summaryText: "Up to turn 3's answer.", kind: "manual", method: "own", detail: { by: "Claude Code", kept: { turn: 3, cutAfter: null } } });
+  const kept = a.render(c.id, { view: "compact" });
+  assert.ok(kept.text.startsWith("### Summary of turns 1-2 and the start of turn 3\nUp to turn 3's answer.\n\n### Turn 3"), kept.text.slice(0, 200));
+  assert.deepEqual([kept.from, kept.to], [3, 4]);
+  const mid = a.chainForKey("k-mid", { cwd: "/p" });
+  for (const i of [1, 2]) turn(a, mid.id, `q${i}`, `a${i}`, { work: false });
+  a.addCompaction(mid.id, { fromTurn: 1, toTurn: 1, summaryText: "Into turn 2.", kind: "auto", method: "own", detail: { during: 2, cutAfter: null } });
+  assert.ok(a.render(mid.id, { view: "compact" }).text.startsWith("### Summary of turns 1-1 and the start of turn 2\nInto turn 2.\n\n### Turn 2"));
+});
+
 // (fails before: yes — the refusal named trim among the methods, which nothing writes now, and left out own)
 test("a compaction row names its method, and the refusal says the methods written now", () => {
   const a = open(); const c = a.chainForKey("k-method", { cwd: "/p" });

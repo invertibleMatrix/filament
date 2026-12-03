@@ -251,6 +251,9 @@ function costSoFar(s, usd) {
 // one (`compacting`, below) — the session then holding a summary of what it heard (FAKE_ACP_CALLS: `own compact`, with
 // what it was told to keep). `fail`: it fails as the adapter says one ("Not enough messages to compact."); `keeps`: it
 // compacts 180,000 tokens to 175,000.
+// FAKE_ACP_KEPT_ANSWER: each echo's answer is a raw message of the model's too, by a uuid of its own (after a call of
+// its own, so, with `~keptcall`), and `/compact` keeps the newest whole outside its summary, its boundary naming it, as
+// Claude Code 2.1.300 keeps its newest answer.
 // FAKE_ACP_OWN_COMPACT_GATE: a file it waits for before it compacts, a session/cancel meanwhile ending the prompt
 // cancelled.
 // How Claude's adapter says its compaction (AC2-1, AC5-7), each of the SDK's raw messages first (the adapter forwards
@@ -259,7 +262,8 @@ function costSoFar(s, usd) {
 // FAKE_ACP_COMPACT_CHUNKS), its end again once the boundary's figures came, which the adapter keeps for AIR — and to
 // one that does not, its call named `compact`, the figures in its `rawOutput` (FAKE_ACP_COMPACT_FORM=tool: so,
 // whatever the client declared); FAKE_ACP_COMPACT_FORM=0.76: 0.76's call, marked `_meta.contextCompaction`. Then the
-// usage it refreshes.
+// usage it refreshes. `{ kept }`: the uuids of the messages it kept whole outside its summary, which its boundary
+// names (`preserved_messages`), as Claude Code 2.1.300's does.
 const compacting = (sessionId, id, raw, manual) => {
   const asked = process.env.FAKE_ACP_COMPACT_FORM;
   const declared = !!clientCaps.session?.compaction && typeof clientCaps.session.compaction === "object";
@@ -273,7 +277,7 @@ const compacting = (sessionId, id, raw, manual) => {
       if (form === "update") notify(sessionId, { sessionUpdate: "compaction_update", ...named, status: "in_progress" });
       else notify(sessionId, { sessionUpdate: "tool_call", toolCallId: id, title: "Compact conversation", kind: "think", status: "in_progress", ...meta(manual ? { trigger: "manual" } : {}) });
     },
-    // `{ pre, post, ms, summary }` for one that completed, `{ error }` for one that failed.
+    // `{ pre, post, ms, summary, kept? }` for one that completed, `{ error }` for one that failed.
     end(how) {
       if (how.error) {
         raw({ type: "system", subtype: "status", status: null, compact_result: "failed", compact_error: how.error, uuid: `${id}_r` });
@@ -285,7 +289,8 @@ const compacting = (sessionId, id, raw, manual) => {
       raw({ type: "system", subtype: "status", status: null, compact_result: "success", uuid: `${id}_r` });
       if (form === "update") notify(sessionId, { sessionUpdate: "compaction_update", ...named, status: "completed", ...(chunked ? {} : { summary: [{ type: "text", text: how.summary }] }) });
       else notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed", ...meta() });
-      raw({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: manual ? "manual" : "auto", pre_tokens: how.pre, post_tokens: how.post, duration_ms: how.ms }, uuid: `${id}_b` });
+      const preserved = how.kept?.length ? { preserved_messages: { anchor_uuid: `${id}_s`, uuids: how.kept } } : {};
+      raw({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: manual ? "manual" : "auto", pre_tokens: how.pre, post_tokens: how.post, duration_ms: how.ms, ...preserved }, uuid: `${id}_b` });
       const facts = { trigger: manual ? "manual" : "automatic", preTokens: how.pre, postTokens: how.post, durationMs: how.ms };
       if (form === "update") notify(sessionId, { sessionUpdate: "compaction_update", ...named, status: "completed" });
       else notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, rawOutput: facts, ...meta(facts) });
@@ -1279,7 +1284,8 @@ async function handle(m) {
       }
       // `keeps`: one that makes next to no room, as Claude Code's keeps whole what came after the person's newest message.
       const keeps = process.env.FAKE_ACP_OWN_COMPACT === "keeps";
-      own.end({ pre: keeps ? 180000 : 120000, post: keeps ? 175000 : 18000, ms: 31000, summary: `Kept: ${s.prompts.slice(0, -1).join(" | ")}${told ? ` (keeping ${told})` : ""}` });
+      const keptAnswer = process.env.FAKE_ACP_KEPT_ANSWER && s.answered ? [s.answered] : null;
+      own.end({ pre: keeps ? 180000 : 120000, post: keeps ? 175000 : 18000, ms: 31000, summary: `Kept: ${s.prompts.slice(0, -1).join(" | ")}${told ? ` (keeping ${told})` : ""}`, kept: keptAnswer });
       s.prompts = [`[compacted${told ? ` keeping ${told}` : ""}: ${s.prompts.slice(0, -1).join(" | ")}]`];
       return reply({ stopReason: "end_turn", usage: { inputTokens: 30, outputTokens: 900, cachedReadTokens: 119000, cachedWriteTokens: 0, totalTokens: 119930 } });
     }
@@ -3423,6 +3429,16 @@ async function handle(m) {
     }
     if (/~drip\b/i.test(text)) { const gate = process.env.FAKE_ACP_HOLD_GATE; const until = Date.now() + (Number(process.env.FAKE_ACP_DRIP_MS) || 60000); let n = 0; while (gate ? !existsSync(join(gate, "drip")) : Date.now() < until) { await new Promise((r) => setTimeout(r, 200)); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `tick ${++n} ` } }); } } // a steady stream, for looking at the live view
     for (const part of [`echo(${s.prompts.length}): `, text.slice(-60)]) notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: part } });
+    if (process.env.FAKE_ACP_KEPT_ANSWER) {
+      // `~keptcall`: a call of its own before its answer, by uuids of their own.
+      if (/~keptcall\b/i.test(text)) {
+        const n = s.prompts.length;
+        raw({ type: "assistant", parent_tool_use_id: null, uuid: `call_${n}`, message: { id: `m_call_${n}`, role: "assistant", content: [{ type: "tool_use", id: `kc${n}`, name: "Read", input: {} }] } });
+        raw({ type: "user", parent_tool_use_id: null, uuid: `res_${n}`, message: { role: "user", content: [{ type: "tool_result", tool_use_id: `kc${n}`, content: "A" }] } });
+      }
+      s.answered = `ans_${s.prompts.length}`;
+      raw({ type: "assistant", parent_tool_use_id: null, uuid: s.answered, message: { id: `m_${s.answered}`, role: "assistant", content: [{ type: "text", text: `echo(${s.prompts.length}): ${text.slice(-60)}` }] } });
+    }
     if (/~rethink\b/i.test(text)) { notify(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "second thought, two lines\nline two\n" } }); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "after rethink" } }); }
     // `~stophook` (FAKE_ACP_CLAUDE), or every turn under FAKE_ACP_STOP_HOOK: its Stop hook as its turn would end, as
     // Claude Code runs one after every turn — each reason it blocks with said back (` stop:<reason>`), the reply its model

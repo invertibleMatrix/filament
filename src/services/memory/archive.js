@@ -4617,8 +4617,10 @@ export class Archive {
       // The head the session composer sends (`compactionHead` over the rows it reads, app/sessions): the summary that
       // reaches the furthest turn, the newest of two that reach the same. A fold compaction carries none,
       // and a preview no window adopted (door `now`) is no compaction (the bug report's L17). The summary a coding agent wrote
-      // in the middle of a turn (`detail.during`) stands for that turn's start too: the turn follows it whole here.
+      // in the middle of a turn (`detail.during`), or after one whose end it kept whole outside it (`detail.kept.turn`),
+      // stands for that turn's start too: the turn follows it whole here.
       const during = (/** @type {any} */ c) => (Number(c.detail?.during) > 0 ? Number(c.detail.during) : 0);
+      const cutIn = (/** @type {any} */ c) => during(c) || (Number(c.detail?.kept?.turn) > 0 ? Number(c.detail.kept.turn) : 0);
       /** Whether a summary was written over a turn kept apart, where those stay out. @param {any} c */
       const overApart = (c) => !!apartNs && [...apartNs].some((n) => n <= Math.max(Number(c.to_turn) || 0, during(c)));
       const comp =
@@ -4628,10 +4630,12 @@ export class Archive {
           .filter((x) => x.m)
           .sort((x, y) => Number(y.c.to_turn) - Number(x.c.to_turn) || Number(y.c.id) - Number(x.c.id))[0] || null;
       if (comp) {
-        const whole = Number(comp.c.to_turn) > 0 ? `turns ${comp.c.from_turn}-${comp.c.to_turn}` : "";
-        const part = during(comp.c) ? `the start of turn ${during(comp.c)}` : "";
+        const cut = cutIn(comp.c);
+        const last = cut ? cut - 1 : Number(comp.c.to_turn) || 0;
+        const whole = last >= (Number(comp.c.from_turn) || 1) ? `turns ${comp.c.from_turn}-${last}` : "";
+        const part = cut ? `the start of turn ${cut}` : "";
         head = `### Summary of ${[whole, part].filter(Boolean).join(" and ")}\n${textOfMessage(comp.m.message)}`;
-        from = Math.max(from ?? 0, (comp.c.to_turn ?? 0) + 1);
+        from = Math.max(from ?? 0, cut || (comp.c.to_turn ?? 0) + 1);
       }
     }
     const turns = this.getTurns(chainId, { from, to: toTurn }).filter((t) => viewed(t) && !apartNs?.has(t.n));

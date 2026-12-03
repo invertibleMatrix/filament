@@ -9,7 +9,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createAgentRun } from "../src/app/agent-run.js";
-import { createUpdateReader } from "../src/adapters/agents/acp/updates.js";
+import { createKeptMarks, createUpdateReader, KEPT_ENDS, placeKept } from "../src/adapters/agents/acp/updates.js";
 import { ActivityRenderer } from "../src/app/acp-render.js";
 import { alignEvents, roundCompactingWords, roundCompactionWords, roundNotes } from "../src/ui/harness/lib/labels.js";
 import { compactionWords, stationsFrom } from "../src/ui/harness/panes/run.js";
@@ -119,6 +119,76 @@ describe("the agent's own compaction, read (AC2-1)", () => {
     ]);
     assert.deepEqual(out.tools, []);
     assert.deepEqual(notes, ["acp: the agent compacted its context during this turn"], "drawn, so nothing undrawn is said");
+  });
+
+  // (fails before: yes — the boundary's `preserved_messages` were never read: Filament's copy cut the turn after the
+  // last call made by then and left out what Claude kept whole outside its summary, which its summary was written
+  // without; the parity probe's `compaction.keptMidTurn`, `compaction.keptBetweenTurns`)
+  test("Claude's boundary names the messages it kept whole outside its summary: the turn's reader says them, in order, on the compaction", () => {
+    /** @type {any[]} */
+    const events = [];
+    const read = createUpdateReader({ out: { tools: [] }, conv: {}, turn: {}, onEvent: (/** @type {any} */ e) => events.push(e), notes: [] });
+    /** A compaction whose boundary says this. @param {string} id @param {any} said */
+    const compacted = (id, said) => {
+      read({ sessionUpdate: "compaction_update", compactionId: id, status: "in_progress" });
+      read({ sessionUpdate: "compaction_update", compactionId: id, status: "completed", summary: [{ type: "text", text: "S" }] });
+      read.raw({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto", pre_tokens: 90000, ...said } });
+      return events.filter((e) => e.type === "compaction" && e.id === id && !e.state);
+    };
+    assert.deepEqual(compacted("c1", { preserved_messages: { anchor_uuid: "c1_s", uuids: ["a2", "r2", "x9"] } }), [{ type: "compaction", id: "c1", tokensBefore: 90000, kept: ["a2", "r2", "x9"] }]);
+    assert.deepEqual(compacted("c2", {}), [{ type: "compaction", id: "c2", tokensBefore: 90000 }], "none kept: nothing said of it");
+    // Its older segment's word (`preserved_segment` alone) names the first message kept.
+    assert.deepEqual(compacted("c3", { preserved_segment: { head_uuid: "r2", anchor_uuid: "c3_s", tail_uuid: "r2" } }).map((e) => e.kept), [["r2"]]);
+  });
+
+  // (fails before: yes — the marks were the session's, its newest call carried from turn to turn: a turn's answer that
+  // made no call was placed after an earlier turn's call, which the turn does not hold, so the copy kept the turn whole
+  // and the block after the summary brought its answer back again; and a model call's results and the call itself were
+  // marked apart, so a kept call's results could fall to the summary)
+  test("a turn's marks: each message by the newest call of the model calls before its own, none of an earlier turn's, and the newest kept for its record", () => {
+    const marks = createKeptMarks();
+    /** A model call of the main thread, one message a block as Claude sends them. @param {string} model @param {[string, any][]} blocks */
+    const said = (model, blocks) => {
+      for (const [uuid, block] of blocks) marks.heard({ type: "assistant", uuid, parent_tool_use_id: null, message: { id: model, role: "assistant", content: [block] } });
+    };
+    const use = (/** @type {string} */ id) => ({ type: "tool_use", id, name: "Read", input: {} });
+    const result = (/** @type {string} */ uuid, /** @type {string} */ id) => marks.heard({ type: "user", uuid, parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "A" }] } });
+    marks.heard({ type: "user", uuid: "p1", parent_tool_use_id: null, message: { role: "user", content: [{ type: "text", text: "read them" }] } });
+    said("m1", [["w1", { type: "text", text: "Reading." }], ["a1", use("t1")]]);
+    result("r1", "t1");
+    // Two calls at once, then a sub-agent's call, which is none of the turn's own.
+    said("m2", [["a2", use("t2")], ["a3", use("t3")]]);
+    marks.heard({ type: "assistant", uuid: "sa1", parent_tool_use_id: "t3", message: { id: "m_sa", role: "assistant", content: [use("st1")] } });
+    result("r2", "t2");
+    result("r3", "t3");
+    said("m3", [["ans", { type: "text", text: "Done." }]]);
+    const at = (/** @type {string[] | null} */ kept) => marks.cutOf(kept);
+    assert.deepEqual(at(["a2", "a3", "r2", "r3", "ans"]), { cutAfter: "t1", placed: true }, "the last calls and their outcomes kept: the summary stands for the work up to t1's results");
+    assert.deepEqual(at(["r3", "ans"]), { cutAfter: "t1", placed: true }, "a call's result kept: its call stays with it");
+    assert.deepEqual(at(["ans"]), { cutAfter: "t3", placed: true }, "the answer kept: after the last results");
+    assert.deepEqual([at(["w1"]), at(["p1"])], [{ cutAfter: null, placed: true }, { cutAfter: null, placed: true }], "kept from the turn's first model call on: none of its work is summarized");
+    assert.deepEqual([at(["sa1"]), at(["x9", "ans"])], [{ cutAfter: null, placed: false }, { cutAfter: null, placed: false }], "a first message kept that is none of the turn's: the turn whole");
+    assert.deepEqual([at([]), at(null)], [null, null], "none kept");
+    assert.deepEqual(marks.ends(), [{ after: null, uuids: ["p1", "w1", "a1", "r1"] }, { after: "t1", uuids: ["a2", "a3", "r2", "r3"] }, { after: "t3", uuids: ["ans"] }]);
+    // A turn of its own: what came before is none of its.
+    const next = createKeptMarks();
+    next.heard({ type: "user", uuid: "p2", message: { role: "user", content: [{ type: "text", text: "and now?" }] } });
+    next.heard({ type: "assistant", uuid: "ans2", message: { id: "m4", role: "assistant", content: [{ type: "text", text: "Nothing more." }] } });
+    assert.deepEqual([next.cutOf(["ans2"]), next.cutOf(["ans"])], [{ cutAfter: null, placed: true }, { cutAfter: null, placed: false }]);
+  });
+
+  // (fails before: yes — nothing of a turn's marks outlived the bridge's memory of the session: after a restart or a
+  // rest, a compaction's kept answer could not be placed, and the whole turn was kept beside the summary)
+  test("a turn's record keeps the marks of its newest messages alone: one older than them places nothing, read back as stored", () => {
+    const marks = createKeptMarks();
+    for (let i = 1; i <= KEPT_ENDS + 4; i++) {
+      marks.heard({ type: "assistant", uuid: `a${i}`, message: { id: `m${i}`, role: "assistant", content: [{ type: "tool_use", id: `t${i}` }] } });
+      marks.heard({ type: "user", uuid: `r${i}`, message: { role: "user", content: [{ type: "tool_result", tool_use_id: `t${i}` }] } });
+    }
+    const ends = JSON.parse(JSON.stringify(marks.ends()));
+    assert.equal(ends.flatMap((/** @type {any} */ g) => g.uuids).length, KEPT_ENDS);
+    assert.deepEqual(ends.at(-1), { after: `t${KEPT_ENDS + 3}`, uuids: [`a${KEPT_ENDS + 4}`, `r${KEPT_ENDS + 4}`] });
+    assert.deepEqual([placeKept(ends, [`r${KEPT_ENDS + 4}`]), placeKept(ends, ["a1"]), placeKept(null, ["a1"]), placeKept(/** @type {any} */ ([{ after: 3 }]), ["a1"])], [{ cutAfter: `t${KEPT_ENDS + 3}`, placed: true }, { cutAfter: null, placed: false }, { cutAfter: null, placed: false }, { cutAfter: null, placed: false }]);
   });
 
   // (fails before: yes — claude-agent-acp 0.87 says its compaction to a client that declares no compaction updates as

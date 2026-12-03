@@ -150,7 +150,7 @@ export async function compose(args) {
   // from the window (the summary stands for them, as the first user message and its acknowledgment), the archive
   // keeps every one of them. Where a coding agent compacted its own context in the middle of a turn, that turn
   // comes from there on: cut by whoever read the turns (`copyTurns`).
-  const { head, inWindow } = copyWindow(turns, compactions);
+  const { head, fromN, inWindow } = copyWindow(turns, compactions);
 
   // What a compaction marked (a fold compaction, a fork's folded inheritance): a floor under every form.
   const compacted = inWindow.map((t) => compactedShapeOf(t));
@@ -189,9 +189,10 @@ export async function compose(args) {
   const historyTokens = estBody({ messages: inWindow.flatMap(rawMessages) });
   const lead = head ? leadOf(head) : null;
   // The summary's pair, what came back after it as this reader is told it: the turns the summary stands for come back
-  // through filament_recall, said only where it has the tool (reattach.js `withRecall`; the owner's of 11-09, D6).
+  // through filament_recall, said only where it has the tool (reattach.js `withRecall`; the owner's of 11-09, D6). Those
+  // it stands for whole: the turn a coding agent's summary stops in is the window's.
   const from = Number(head?.from_turn) || 1;
-  const stands = head && Number(head.to_turn) >= from ? { from, to: Number(head.to_turn) } : null;
+  const stands = head && fromN - 1 >= from ? { from, to: fromN - 1 } : null;
   const headMsgs = lead ? summaryHead(lead, withRecall(head?.attached, args.recall === false ? null : stands) || null) : [];
   /** @param {any[]} msgs */
   const bodyOf = (msgs) => {

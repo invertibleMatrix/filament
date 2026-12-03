@@ -235,6 +235,97 @@ const figuresOf = (before, after, ms, trigger) => ({
   ...(trigger === "manual" ? { manual: true } : {}),
 });
 
+/**
+ * The messages a compaction's boundary says Claude kept whole outside its summary, by their uuids in order:
+ * `preserved_messages` (its newer word, the messages its transcript writes), else the first of `preserved_segment`.
+ * None where it summarized everything. @param {any} m  the boundary's `compact_metadata` @returns {string[]}
+ */
+const keptOf = (m) => {
+  const listed = m?.preserved_messages?.uuids;
+  if (Array.isArray(listed)) return listed.filter((u) => typeof u === "string" && u).map(String);
+  const head = m?.preserved_segment?.head_uuid;
+  return typeof head === "string" && head ? [head] : [];
+};
+
+/**
+ * A turn's messages in Claude's own conversation, each by its uuid, grouped by the call its summary would stand for the
+ * work up to were that message the first one Claude kept whole outside it (`after`: the newest call a model call before
+ * the message's own made; null before any). A turn's record keeps its newest (`createKeptMarks` `ends`) for a compaction
+ * made after the turn (sessions/compactor.js `own`).
+ * @typedef {{ after: string | null, uuids: string[] }[]} KeptMarks
+ */
+
+/**
+ * How many of a turn's newest messages its record keeps the marks of (`ends`): Claude keeps its newest answer whole as it
+ * compacts between turns, a few messages; a kept tail that reaches further back places nothing, and the turn is kept
+ * whole.
+ */
+export const KEPT_ENDS = 16;
+
+/**
+ * Where what Claude kept whole outside a compaction's summary begins (`kept`, its boundary's uuids in order) among a
+ * turn's marks (`KeptMarks`): its summary stands for the work up to the results of the call `cutAfter` (null: none of
+ * the turn's). A first message kept that the marks do not hold (one of an earlier turn, or older than they reach)
+ * places nothing (`placed` false, `cutAfter` null): the turn is kept whole, so nothing Claude kept is dropped. Null
+ * where it kept none.
+ * @param {KeptMarks | null | undefined} marks @param {readonly string[] | null | undefined} kept
+ * @returns {{ cutAfter: string | null, placed: boolean } | null}
+ */
+export function placeKept(marks, kept) {
+  const first = kept?.[0];
+  if (!first) return null;
+  const at = (Array.isArray(marks) ? marks : []).find((g) => Array.isArray(g?.uuids) && g.uuids.includes(first));
+  return at ? { cutAfter: at.after == null ? null : String(at.after), placed: true } : { cutAfter: null, placed: false };
+}
+
+/**
+ * The marks of one turn's messages in Claude's own conversation (`KeptMarks`), as its raw stream says them (`heard`):
+ * the main thread's, a message marked by the newest call of the model calls before the one it is of — an assistant
+ * message's own, a result's or the person's words' the newest model call's — so a kept call, its results and what
+ * follows stay in Filament's copy. A turn's alone: nothing of an earlier turn's places a cut in this one. `cutOf` reads
+ * a compaction's `kept` (`placeKept`); `ends` gives the marks of the newest `KEPT_ENDS` messages, for the turn's record.
+ */
+export function createKeptMarks() {
+  /** @type {KeptMarks} */
+  const marks = [];
+  /** The model call the newest assistant message is of, and the calls it made. */
+  let model = { id: "", calls: /** @type {string[]} */ ([]) };
+  /** @type {string | null} */
+  let after = null;
+  return {
+    /** One of Claude's raw messages. @param {any} m */
+    heard(m) {
+      if ((m?.type !== "assistant" && m?.type !== "user") || m.parent_tool_use_id || typeof m.uuid !== "string" || !m.uuid) return;
+      if (m.type === "assistant") {
+        // Claude sends a model call's blocks one message each, under the call's id.
+        const id = String(m.message?.id || m.uuid);
+        if (id !== model.id) {
+          after = model.calls.at(-1) ?? after;
+          model = { id, calls: [] };
+        }
+        for (const b of Array.isArray(m.message?.content) ? m.message.content : []) if (b?.type === "tool_use" && b.id) model.calls.push(String(b.id));
+      }
+      const newest = marks.at(-1);
+      if (newest && newest.after === after) newest.uuids.push(m.uuid);
+      else marks.push({ after, uuids: [m.uuid] });
+    },
+    /** @param {readonly string[] | null | undefined} kept */
+    cutOf: (kept) => placeKept(marks, kept),
+    /** @returns {KeptMarks} */
+    ends() {
+      /** @type {KeptMarks} */
+      const out = [];
+      let room = KEPT_ENDS;
+      for (let i = marks.length - 1; i >= 0 && room > 0; i--) {
+        const uuids = marks[i].uuids.slice(-room);
+        out.unshift({ after: marks[i].after, uuids });
+        room -= uuids.length;
+      }
+      return out;
+    },
+  };
+}
+
 /** How much more of its summary an agent writes before its growth is said again: about fifty tokens. */
 const WRITTEN_STEP = 200;
 
@@ -247,7 +338,10 @@ const WRITTEN_STEP = 200;
  *   no model made, so not a tool — its "Compact conversation", marked `_meta.contextCompaction` (before 0.87) or named
  *   `compact` (0.87 on), its figures in the mark or in its `rawOutput`.
  * - Claude's raw `compact_boundary` says the figures, which its adapter keeps from ACP's way from 0.87: they go on the
- *   newest compaction that completed without them.
+ *   newest compaction that completed without them. It says too which of its messages it kept whole outside its
+ *   summary (`kept`, by their uuids in order; left out where it summarized everything): Claude Code 2.1.300 keeps its newest
+ *   answer on a `/compact` between turns, its last call and its outcome at its line, and from the person's newest
+ *   message on where a request was too long (the parity probe's `ownCompaction`, claude.exe's `WBr`).
  * One compaction's events share its id. Its start and its end are said once; its figures may come after its end, and
  * an end said again only adds what it says anew. Between them its summary's growth is said as its chunks come
  * (`written`: the chars so far, HarnessV4_Tasks U3-5), at each `WRITTEN_STEP` of it, not at each chunk. `update` reads
@@ -262,8 +356,8 @@ export function createCompactionReader() {
   /** The compactions that started, and those that ended. */
   const started = new Set();
   const ended = new Set();
-  /** The newest compaction: whether it failed, and whether its figures were said. */
-  let newest = { id: "", failed: false, figured: false };
+  /** The newest compaction: whether it failed, whether its figures were said, and whether its boundary was read. */
+  let newest = { id: "", failed: false, figured: false, bounded: false };
   /**
    * One compaction's word: its start once, its end once, and what else it says, anew.
    * @param {string} id @param {string} state @param {Record<string, any>} facts
@@ -275,13 +369,13 @@ export function createCompactionReader() {
     if (!id && state === "started" && ended.has(id)) {
       started.delete(id);
       ended.delete(id);
-      newest = { id, failed: false, figured: false };
+      newest = { id, failed: false, figured: false, bounded: false };
     }
     const first = state === "started" ? !started.has(id) && !ended.has(id) : state ? !ended.has(id) : false;
     if (first) {
       started.add(id);
       if (state !== "started") ended.add(id);
-      if (newest.id !== id) newest = { id, failed: false, figured: false };
+      if (newest.id !== id) newest = { id, failed: false, figured: false, bounded: false };
       newest.failed = state === "failed";
     }
     if (newest.id === id && "tokensBefore" in facts) newest.figured = true;
@@ -329,9 +423,11 @@ export function createCompactionReader() {
   /** @param {any} message @returns {any[]} */
   const raw = (message) => {
     if (message?.type !== "system" || message.subtype !== "compact_boundary" || message.parent_tool_use_id) return [];
-    if (!newest.id || newest.failed || newest.figured) return [];
+    if (!newest.id || newest.failed || newest.bounded) return [];
+    newest.bounded = true;
     const m = message.compact_metadata || {};
-    const facts = figuresOf(m.pre_tokens, m.post_tokens, m.duration_ms, m.trigger);
+    const kept = keptOf(m);
+    const facts = { ...(newest.figured ? {} : figuresOf(m.pre_tokens, m.post_tokens, m.duration_ms, m.trigger)), ...(kept.length ? { kept } : {}) };
     return Object.keys(facts).length ? said(newest.id, "", facts) : [];
   };
   return { update, raw };

@@ -563,7 +563,9 @@ export function createAcpTurn(deps) {
      * starts from the summary it handed over, written once the turn's work is archived. Where it handed none, or its
      * session held less than the whole chat, the copy keeps the turn whole, the record says why, and the turn keeps
      * that the agent compacted in it (`meta.ownCompaction`): the session writes the copy's summary itself once the
-     * turn has ended, where it keeps its copy in step (C29: sessions/service.js `followCopy`).
+     * turn has ended, where it keeps its copy in step (C29: sessions/service.js `followCopy`). For one after the turn,
+     * the turn keeps the marks of its newest messages in the agent's own conversation (`meta.keptMarks`), which place
+     * what that one keeps whole of it (sessions/compactor.js `own`).
      * @param {ReturnType<NonNullable<ReturnType<typeof createAgentRun>["agent"]>["archive"]>} own
      * @param {{ chain: string, turn: number }} at
      */
@@ -571,6 +573,7 @@ export function createAcpTurn(deps) {
       const blockAfter = deps.sessions?.blockAfterOwn ? (/** @type {number} */ toTurn, /** @type {any} */ cut) => /** @type {any} */ (deps.sessions).blockAfterOwn(at.chain, toTurn, cut) : null;
       const row = own.compacted ? followOwnCompaction({ archive: memory.archive, chainId: at.chain, turnId: at.turn, by: agentName, model: modelId, compacted: own.compacted, blockAfter }) : null;
       if (own.left) memory.archive.mergeTurnMeta(at.turn, { ownCompaction: { by: agentName, left: own.left } });
+      if (own.ends.length) memory.archive.mergeTurnMeta(at.turn, { keptMarks: own.ends });
       const copy = compactionSettingsOf(mem?.sit?.settings).follow
         ? "Filament's copy keeps this turn, and a summary of the turns before it is written for the copy once the turn has ended, where a model can write it and they weigh more than a summary would (context.compaction.follow)"
         : "Filament's copy keeps the turns as they were (context.compaction.follow is off)";
