@@ -2235,6 +2235,40 @@ const repoOf = (name) => {
   git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init");
   return repoDir;
 };
+
+// (fails before: yes — the outside review of 12-02, its neighbour: the apply route took choices alone, so a file the
+// developer changed after the dry run they chose on was written over as chosen)
+test("Apply with my choices over HTTP names the developer's files as the dry run read them: one changed since stops it again, nothing written, with its new reading; none named, or of another shape, is refused in words", async () => {
+  const repoDir = repoOf("repo-yours");
+  const s = await shim.api("/api/sessions", { method: "POST", body: { cwd: repoDir, model: "m-1" } });
+  const id = String((await s.json()).id);
+  const sub = `/api/sessions/${encodeURIComponent(id)}/subagents`;
+  const spawn = await shim.api(sub, { method: "POST", body: { prompt: "write made.txt", description: "Writer", deliver: false } });
+  assert.equal(spawn.status, 200, await spawn.clone().text());
+  const [done] = await settled(id);
+  writeFileSync(join(repoDir, "made.txt"), "mine\n");
+  const look = await (await shim.api(`${sub}/${done.id}/apply-preview`)).json();
+  assert.deepEqual(look.conflicts.map((/** @type {any} */ c) => [c.path, c.kind]), [["made.txt", "added"]]);
+  // Their file changes again after the dry run, before Take its is pressed.
+  writeFileSync(join(repoDir, "made.txt"), "mine, again\n");
+  const stale = await shim.api(`${sub}/${done.id}/apply`, { method: "POST", body: { choices: { "made.txt": "its" }, yours: look.yours } });
+  const st = await stale.json();
+  assert.equal(stale.status, 409, JSON.stringify(st));
+  assert.equal(readFileSync(join(repoDir, "made.txt"), "utf8"), "mine, again\n", "nothing written");
+  assert.deepEqual(st.conflicts.map((/** @type {any} */ c) => [c.path, c.kind]), [["made.txt", "added"]], "asked again");
+  assert.match(String(look.yours?.["made.txt"]), /^[0-9a-f]{40}$/, "their file as the dry run read it");
+  assert.match(String(st.yours?.["made.txt"]), /^[0-9a-f]{40}$/);
+  assert.notEqual(st.yours["made.txt"], look.yours["made.txt"], "as it reads now");
+  const bare = await shim.api(`${sub}/${done.id}/apply`, { method: "POST", body: { choices: { "made.txt": "its" } } });
+  assert.deepEqual([bare.status, (await bare.json()).error], [400, "choices answer your files as you saw them: name them with yours, as the conflicts came"]);
+  const odd = await shim.api(`${sub}/${done.id}/apply`, { method: "POST", body: { choices: { "made.txt": "its" }, yours: { "made.txt": "mine" } } });
+  assert.deepEqual([odd.status, (await odd.json()).error], [400, 'yours is your files as the conflicts came with them: by path, each its id, or "" where none was']);
+  assert.equal(readFileSync(join(repoDir, "made.txt"), "utf8"), "mine, again\n", "nothing written");
+  // Chosen on it as it reads now: its version comes.
+  const took = await shim.api(`${sub}/${done.id}/apply`, { method: "POST", body: { choices: { "made.txt": "its" }, yours: st.yours } });
+  assert.equal(took.status, 200, await took.clone().text());
+  assert.equal(readFileSync(join(repoDir, "made.txt"), "utf8"), "hello from the sub-agent\n");
+});
 const APPLIED_LINE = /^\[Filament: the developer applied the changes of sub-agent sa_[0-9a-f]{8} \("Writer"\) to your folder: 1 file changed under you — made\.txt\. What you read of it before may be out of date: read again before you edit\.\]/;
 
 // (fails before: yes — HarnessV4_Tasks E15 step 5 (BW-8, AG-129): the developer's apply told the session's agent

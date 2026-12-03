@@ -5,6 +5,7 @@
 // writes are presses (press.js).
 import { sendJson } from "../../app/pipeline/respond.js";
 import { folderVerdict, outsideRootsWords } from "../../app/agent/turn.js";
+import { yoursOf } from "../../adapters/git/worktree.js";
 import { guard } from "./guard.js";
 
 /** The choices a file that stopped an apply takes. */
@@ -92,12 +93,13 @@ export function remoteWorkRoutes(a) {
         }
       }),
     ],
-    // `{ choices?, overlap?, at? }`: what its chat changed there brought back and applied to the folder as uncommitted
-    // edits → `{ work, unchanged, files, came, left }`; 409 with `conflicts` and `at` where a file stops it, nothing
-    // written, until `choices` (by path: yours, its, both) or `overlap` (markers, mine) names a way for each, with that
-    // `at`; `at` alone, a look's, brings that capture or nothing (one changed there since says `moved`); 409 with `error`
-    // and no choice to make where the folder would not take a file (`partial` and `stuck`, the files to check, where it
-    // could not all be put back); 410 where its copy went.
+    // `{ choices?, overlap?, at?, yours? }`: what its chat changed there brought back and applied to the folder as
+    // uncommitted edits → `{ work, unchanged, files, came, left }`; 409 with `conflicts`, `yours` and `at` where a file
+    // stops it, nothing written, until `choices` (by path: yours, its, both) or `overlap` (markers, mine) names a way for
+    // each, with that `at`, and choices with that `yours` (your files as they were read: one changed since stops again);
+    // `at` alone, a look's, brings that capture or nothing (one changed there since says `moved`); 409 with `error` and no
+    // choice to make where the folder would not take a file, or you changed one as it came in (`partial` and `stuck`,
+    // the files to check, where it could not all be put back); 410 where its copy went.
     [
       "POST",
       "/remote-work/:id/back",
@@ -111,8 +113,10 @@ export function remoteWorkRoutes(a) {
         if (b.overlap != null && b.overlap !== "markers" && b.overlap !== "mine") return sendJson(r.res, 400, { error: "overlap is markers or mine" });
         if (b.at != null && (typeof b.at !== "string" || !/^[0-9a-f]{40,64}$/.test(b.at))) return sendJson(r.res, 400, { error: "at is the commit the conflicts came with" });
         if ((Object.keys(choices).length || b.overlap != null) && b.at == null) return sendJson(r.res, 400, { error: "choices and overlap answer the conflicts of one capture: name it with at, as they came" });
+        const named = yoursOf(b.yours, choices);
+        if ("error" in named) return sendJson(r.res, 400, { error: named.error });
         try {
-          const out = await s.back(decodeURIComponent(r.params.id), { choices, overlap: b.overlap ?? null, at: b.at ?? "", signal: stopOnClose(r) });
+          const out = await s.back(decodeURIComponent(r.params.id), { choices, overlap: b.overlap ?? null, at: b.at ?? "", yours: named.yours, signal: stopOnClose(r) });
           return sendJson(r.res, out.ok ? 200 : 409, out);
         } catch (e) {
           return refusal(r, e);
@@ -120,7 +124,7 @@ export function remoteWorkRoutes(a) {
       }),
     ],
     // `{ seen? }`: a look at what its chat changed there that the folder has not taken → `{ work, unchanged, files, count,
-    // conflicts, at, left }`, nothing written to the folder; `seen`, the chat's newest moment there as the desk saw it,
+    // conflicts, yours, at, left }`, nothing written to the folder; `seen`, the chat's newest moment there as the desk saw it,
     // kept on the record (`work.seen`), so the desk looks again once it moves. 409 `runs` while a turn of it runs there.
     [
       "POST",

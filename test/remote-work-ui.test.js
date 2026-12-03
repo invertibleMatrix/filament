@@ -269,6 +269,46 @@ describe("the desk's rows and Bring back, in a stand-in page", () => {
     assert.equal(d.shown.length, 2);
   });
 
+  // (fails before: yes — the outside review of 12-02: the choices named the files alone, so one the person changed after
+  // the look was taken as chosen)
+  test("the choices go with the person's files as the look read them; asked again as they read now, the new ones go", async () => {
+    const { createDeskWork } = await import("../src/ui/harness/desk-work.js");
+    const stops = [{ path: "src/a.js", why: "2 changes overlap yours", kind: "lines" }];
+    const seen = { "src/a.js": "a".repeat(40) };
+    const now = { "src/a.js": "b".repeat(40) };
+    /** @type {any[]} */
+    const backs = [];
+    const pc = computer({
+      look: () => ({ unchanged: false, files: [{ path: "src/a.js", status: "M", added: 1, removed: 1 }], count: 1, came: [], conflicts: stops, yours: seen, at: "c1", left: [] }),
+      back: (b) => {
+        backs.push(b);
+        // Their file changed since the look: it stops again, as it reads now.
+        if (b.yours?.["src/a.js"] !== now["src/a.js"]) return Object.assign(new Error("stops"), { status: 409, body: { ok: false, conflicts: stops, yours: now, at: "c1", left: [] } });
+        return { unchanged: false, files: [{}], came: [{ path: "src/a.js", how: "replaced" }], left: [] };
+      },
+    });
+    const d = dialogs();
+    const desk = createDeskWork({ api: pc.api, toast: () => {}, dialog: d.dialog, onChange: () => {} });
+    desk.sync(deskOf());
+    await until(() => desk.waiting("m-studio", "c-there"), "read");
+    const brought = desk.bringBack("w1");
+    await until(() => d.shown.length === 1, "asked");
+    /** @param {any} shown */
+    const pickIts = (shown) => {
+      const pick = /** @type {any} */ (shown.body.querySelector(".desk-work-pick"));
+      pick.value = "its";
+      pick.dispatch("change");
+      press(shown, "Bring back");
+    };
+    pickIts(d.shown[0]);
+    await until(() => d.shown.length === 2, "asked again");
+    assert.deepEqual(backs[0], { at: "c1", choices: { "src/a.js": "its" }, yours: seen });
+    assert.match(String(d.shown[1].body.textContent), /These files overlap your edits now/);
+    pickIts(d.shown[1]);
+    await brought;
+    assert.deepEqual(backs[1], { at: "c1", choices: { "src/a.js": "its" }, yours: now }, "the choice answers the file as it reads now");
+  });
+
   // (fails before: yes — the review of s2b: a write the folder would not take was asked again as a file that overlaps your
   // edits, and Keep yours on it marked a change that never came)
   test("a bring back the folder will not take says why in the dialog, with nothing to choose; one written in part says which files to check, and closes", async () => {

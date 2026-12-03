@@ -723,19 +723,24 @@ const filtersOff = async (mirror) => {
 /**
  * Two of `commit`'s paths — files, or folders on the way to them — that a disk which folds case reads as one
  * (`README.md` and `Readme.md`, sent from a disk that tells them apart), in words; "" where no two are. macOS reads a
- * name's two Unicode spellings as one too.
- * @param {string} mirror @param {string} commit
+ * name's two Unicode spellings as one too. `besides`: a commit whose own two such paths are none of these, the pair
+ * there already.
+ * @param {string} mirror @param {string} commit @param {string} [besides]
  */
-const sameFolded = async (mirror, commit) => {
-  const ls = await gitBytes([`--git-dir=${mirror}`, "ls-tree", "-r", "-t", "-z", "--name-only", commit], { cwd: dirname(mirror) });
+const sameFolded = async (mirror, commit, besides = "") => {
+  /** @param {string} c */
+  const pathsOf = async (c) => {
+    const ls = await gitBytes([`--git-dir=${mirror}`, "ls-tree", "-r", "-t", "-z", "--name-only", c], { cwd: dirname(mirror) });
+    return ls.code === 0 ? rowsOf(ls.out).map((row) => row.toString("utf8")) : [];
+  };
+  const had = new Set(besides ? await pathsOf(besides) : []);
   /** @type {Map<string, string>} */
   const seen = new Map();
-  for (const row of ls.code === 0 ? rowsOf(ls.out) : []) {
-    const path = row.toString("utf8");
+  for (const path of await pathsOf(commit)) {
     const key = (process.platform === "darwin" ? path.normalize("NFC") : path).toLowerCase();
     const was = seen.get(key);
-    if (was !== undefined) return `${was.slice(0, 120)} and ${path.slice(0, 120)}`;
-    seen.set(key, path);
+    if (was === undefined) seen.set(key, path);
+    else if (!had.has(was) || !had.has(path)) return `${was.slice(0, 120)} and ${path.slice(0, 120)}`;
   }
   return "";
 };
@@ -770,7 +775,8 @@ const INCOMING_TTL_MS = 24 * 3600_000;
  * `base` among them; its pack indexed with every object checked (`index-pack --strict`) into a repository of its own
  * beside it that reads this one's objects, so nothing of one refused stays; its commit one on `base`, walked whole;
  * every path one a checkout here takes (no `.git` in any spelling; on Windows, no `\` nor a name it refuses); no link of
- * it leading out of its tree. Then its pack moves into this repository. No ref is written: the caller keeps the commit
+ * it leading out of its tree; no two of its paths this disk reads as one (`sameFolded`) but a pair `base` holds both
+ * of. Then its pack moves into this repository. No ref is written: the caller keeps the commit
  * where it keeps the sub-agent's work. → the commit, or why not, in words: `again` where this machine failed it (a file
  * held a moment, a full disk), not what came; `lacks` where it builds on a commit this repository holds no more, for
  * the caller to ask for it without that one.
@@ -814,6 +820,11 @@ export async function importBack(repo, file, { base }) {
     const astray = await linkAstray(pre, q, commit);
     if (!astray.ok) return { ok: false, error: `what came back could not be listed: ${astray.error}` };
     if (astray.path) return { ok: false, error: `what came back holds a link out of its tree (${astray.path.slice(0, 120)}): it is not taken` };
+    // Two of its paths this repository's disk reads as one, as git's init of the check just found it to
+    // (`core.ignorecase`): one file here for the two. A pair the copy sent held already is the folder's own.
+    const folds = (await run(["config", "--type=bool", "--get", "core.ignorecase"])).out === "true";
+    const twice = folds ? await sameFolded(q, commit, base) : "";
+    if (twice) return { ok: false, error: `what came back holds two paths this machine's disk reads as one (${twice}): it is not taken` };
     // Its pack, then its indexes, so this repository never finds an index whose pack is not there yet.
     const packs = join(own, "pack");
     mkdirSync(packs, { recursive: true });
@@ -938,7 +949,8 @@ export async function captureCopy(mirror, folder, { pin, haves = [], signal = nu
   if (!/^[0-9a-f]{40}$/.test(base)) return { ok: false, gone: true, error: "the commit the copy was checked out at is not kept: what changed in it cannot be read" };
   void sweepLeft();
   const dir = await mkdtemp(join(tmpdir(), CAPTURE_PREFIX));
-  // Its index is kept between captures of the copy on that commit, so git reads again only the files whose stat moved.
+  // Its index is kept between captures of the copy on that commit for the stats it holds, so git reads again only the
+  // files whose stat moved.
   const indexes = join(mirror, "filament-capture");
   const index = join(indexes, `${refNameOf(pin)}.${base}`);
   let kept = false;
@@ -952,10 +964,12 @@ export async function captureCopy(mirror, folder, { pin, haves = [], signal = nu
     const env = { GIT_INDEX_FILE: index, GIT_LFS_SKIP_SMUDGE: "1", ...(await filtersOff(mirror)) };
     const pre = ["-c", "core.longpaths=true", "-c", "core.splitIndex=false", `--git-dir=${mirror}`, `--work-tree=${folder}`];
     const run = (/** @type {string[]} */ args, timeoutMs = LONG_MS) => gitWithoutHooks([...pre, ...args], { cwd: folder, env, signal, timeoutMs });
-    if (!existsSync(index)) {
-      const read = await run(["read-tree", base]);
-      if (read.code !== 0) return { ok: false, error: `git read-tree failed: ${whyOf(read)}` };
-    }
+    // Each capture reads the copy against the commit as the first one does: the index holds the commit's files, the
+    // stat of each the index held as the commit has it kept (`read-tree --reset`, the work tree untouched). What a
+    // capture before took out of it — a file its chat deleted then, made again since — is the commit's again, so whether
+    // a file stays there or goes back as it was sent never follows from what an earlier capture found.
+    const read = await run(["read-tree", "--reset", base]);
+    if (read.code !== 0) return { ok: false, error: `git read-tree failed: ${whyOf(read)}` };
     // What stays there by its name or its size, and a repository made there, are kept out of the add (`unreadOf`):
     // nothing of them is read into the mirror, and a repository with no commit, which fails git's add, fails none.
     const unread = await unreadOf(pre, folder, env, signal);

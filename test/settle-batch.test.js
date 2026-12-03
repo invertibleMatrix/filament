@@ -91,7 +91,7 @@ test("an apply keeps its merges in git with one call, and writes each file as it
   const { out, kinds } = await counted(() => applyTaskWork(w.dir, w));
   assert.ok(out.ok, !out.ok ? JSON.stringify(out.conflicts) : "");
   assert.deepEqual(out.came.map((c) => `${c.path} ${c.how}`).sort(), CAME);
-  assert.equal(kinds["hash-object"], 3, "the folder's versions, the merged ones kept, the merges kept");
+  assert.equal(kinds["hash-object"], 4, "the folder's versions, the merged ones kept, the merges kept, the folder's versions read again once held");
   assert.equal(kinds["merge-file"], 4);
   for (const p of FILES.slice(0, 4)) assert.equal(readFileSync(join(w.dir, p), "utf8"), TEN.replace("2\n", "TWO, yours\n").replace("8\n", "EIGHT, its\n"), `${p}: both edits`);
   for (const p of FILES.slice(4)) assert.equal(readFileSync(join(w.dir, p), "utf8"), TEN.replace("8\n", "EIGHT, its\n"), p);

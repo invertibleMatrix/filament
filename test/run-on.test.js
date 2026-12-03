@@ -98,16 +98,18 @@ describe("Auto", () => {
 describe("the first message there", () => {
   /** What the stand-ins were asked, in order. @type {string[]} */
   let asked = [];
-  /** @param {{ ask?: boolean, allow?: boolean, create?: any, turn?: any, me?: any }} [o] */
-  const io = ({ ask = true, allow = true, create = { ok: true, json: { chat: "c-there" } }, turn = { ok: true }, me = { ok: true, json: { who: "device", device: "dev-1" } } } = {}) => ({
+  /** @param {{ ask?: boolean, allow?: boolean, create?: any, turn?: any, me?: any, named?: boolean }} [o]  `named` false: naming the chat fails */
+  const io = ({ ask = true, allow = true, create = { ok: true, json: { chat: "c-there" } }, turn = { ok: true }, me = { ok: true, json: { who: "device", device: "dev-1" } }, named = true } = {}) => ({
     api: async (/** @type {string} */ path, /** @type {any} */ init) => {
       asked.push(`${init?.method || "GET"} ${path}${init?.body?.allow ? ` allow=${init.body.allow.ask}` : ""}${init?.body?.chat ? ` chat=${init.body.chat}` : ""}`);
       if (path === "/remote-work" && ask && !init.body.allow) throw Object.assign(new Error("on your yes"), { status: 409, body: { ask: { id: "ask-1", machine: "Studio", project: "r" } } });
       if (path === "/remote-work") return { work: { id: "w1", cwd: "/copies/1/r" } };
+      if (path.endsWith("/chat") && !named) throw Object.assign(new Error("this computer did not answer"), { status: 503 });
       return { work: {} };
     },
     call: async (/** @type {any} */ p) => {
       asked.push(`${p.op} ${p.cwd || p.chat || p.machine}${p.model ? ` model=${p.model}` : ""}${p.mode ? ` mode=${p.mode}` : ""}`);
+      if (p.op === "create" && create instanceof Error) throw create;
       return p.op === "me" ? me : p.op === "create" ? create : turn;
     },
     allow: async () => {
@@ -129,14 +131,29 @@ describe("the first message there", () => {
     assert.deepEqual(asked, ["me studio", "POST /remote-work", "asked the person", "POST /remote-work allow=ask-1", "create /copies/1/r model=m1 mode=auto", "POST /remote-work/w1/chat chat=c-there", "the desk reads its record", "turn c-there", "open studio c-there"]);
   });
 
-  test("a no sends nothing; a model that does not answer there gives way to one that does; a chat not started says the copy waits", async () => {
+  test("a no sends nothing; a model that does not answer there gives way to one that does", async () => {
     assert.deepEqual(await runOnSend({ place: place({ id: "studio", name: "Studio" }), here: null, folder: "/w/r", text: "x" }, io({ allow: false })), { ok: false, words: "Nothing went to Studio: your message is back in the box", said: true });
     assert.deepEqual(asked, ["me studio", "POST /remote-work", "asked the person"]);
     asked = [];
     await runOnSend({ place: place({ id: "studio", models: ["other"] }), here: null, folder: "/w/r", text: "x", model: "m1" }, io({ ask: false }));
     assert.equal(asked[2], "create /copies/1/r model=other", "the first model that answers there");
-    const failed = await runOnSend({ place: place({ id: "studio", name: "Studio" }), here: null, folder: "/w/r", text: "x" }, io({ ask: false, create: { ok: false, words: "Studio answered: no" } }));
-    assert.deepEqual(failed, { ok: false, words: "Studio answered: no. The copy of your work waits there a quarter of an hour for a chat of yours" });
+  });
+
+  // (fails before: yes — the outside review of 12-02: a copy's record whose chat never started there, or could not be
+  // named here, stayed "placed" with its ref for good)
+  test("a copy's record whose chat did not start there, or could not be named here, is forgotten: none is left placed", async () => {
+    const studio = place({ id: "studio", name: "Studio" });
+    const failed = await runOnSend({ place: studio, here: null, folder: "/w/r", text: "x" }, io({ ask: false, create: { ok: false, words: "Studio answered: no" } }));
+    assert.deepEqual(failed, { ok: false, words: "Studio answered: no" });
+    assert.deepEqual(asked, ["me studio", "POST /remote-work", "create /copies/1/r", "DELETE /remote-work/w1"]);
+    asked = [];
+    const unsaid = await runOnSend({ place: studio, here: null, folder: "/w/r", text: "x" }, io({ ask: false, create: new Error("the bridge closed") }));
+    assert.deepEqual(unsaid, { ok: false, words: "Studio did not say whether it started your chat: the bridge closed" });
+    assert.equal(asked.at(-1), "DELETE /remote-work/w1", "no chat of it can be named: nothing of it comes back");
+    asked = [];
+    const unnamed = await runOnSend({ place: studio, here: null, folder: "/w/r", text: "x" }, io({ ask: false, named: false }));
+    assert.deepEqual(unnamed, { ok: false, words: "The chat started on Studio, and could not be named here, so what it changes cannot come back: this computer did not answer" });
+    assert.deepEqual(asked, ["me studio", "POST /remote-work", "create /copies/1/r", "POST /remote-work/w1/chat chat=c-there", "DELETE /remote-work/w1"]);
   });
 
   // (fails before: yes — the review of s2c: a window that is not the device the copy is placed for sent the project,

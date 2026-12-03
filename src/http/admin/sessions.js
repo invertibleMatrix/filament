@@ -31,7 +31,7 @@ import { askOf, shownCommand } from "../../app/agent/tools.js";
 import { folderYesOf, startedForLead, startedWords, threadAtOf } from "../../app/agent/thread-tool.js";
 import { choicesOf } from "../../app/agent/subagents.js";
 import { makeWorktree, takeBack } from "../../adapters/git/places.js";
-import { lastCheckout } from "../../adapters/git/worktree.js";
+import { lastCheckout, yoursOf } from "../../adapters/git/worktree.js";
 import { repoOf } from "../../adapters/git/snapshot.js";
 import { imageTypeOf } from "../../core/media.js";
 import { rangeBlock } from "../../core/hunt-range.js";
@@ -1513,10 +1513,15 @@ export function sessionRoutes(a) {
       "/sessions/:id/subagents/:sid/apply",
       guard(writes(async (r) => {
         if (memory.archive && !memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
-        // `choices`: the developer's, by path, for the files that overlapped theirs (the Designer's of 10-27).
+        // `choices`: the developer's, by path, for the files that overlapped theirs (the Designer's of 10-27), with
+        // `yours`, their files as the dry run they chose on read them: one changed since stops it again, 409 with its
+        // conflicts and `yours` as it reads now.
         const b = await r.json();
-        const out = await subagentsOn().apply(r.params.sid, r.params.id, "owner", { choices: choicesOf(b?.choices) });
-        if (!out.ok) return sendJson(r.res, 409, { error: out.error, ...(out.conflicts ? { conflicts: out.conflicts } : {}), ...(out.stuck ? { partial: true, stuck: out.stuck } : {}) });
+        const choices = choicesOf(b?.choices);
+        const named = yoursOf(b?.yours, choices);
+        if ("error" in named) return sendJson(r.res, 400, { error: named.error });
+        const out = await subagentsOn().apply(r.params.sid, r.params.id, "owner", { choices, yours: named.yours });
+        if (!out.ok) return sendJson(r.res, 409, { error: out.error, ...(out.conflicts ? { conflicts: out.conflicts } : {}), ...(out.yours ? { yours: out.yours } : {}), ...(out.stuck ? { partial: true, stuck: out.stuck } : {}) });
         return sendJson(r.res, 200, { ok: true, files: out.files, came: out.came || [], subagent: subagentsOn().get(r.params.sid) });
       })),
     ],
@@ -1543,7 +1548,8 @@ export function sessionRoutes(a) {
       })),
     ],
     // What Apply would do now, nothing written (the Designer's of 10-27): how each file would come in, and the files
-    // that would stop it — the effect line said before the press; `?choices=` (JSON, by path) the developer's so far.
+    // that would stop it, with the developer's versions of them as read (`yours`, which choices made on them name back)
+    // — the effect line said before the press; `?choices=` (JSON, by path) the developer's so far.
     [
       "GET",
       "/sessions/:id/subagents/:sid/apply-preview",

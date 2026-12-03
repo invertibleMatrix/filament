@@ -655,11 +655,13 @@ export function subagentRoutes(chainId) {
     /**
      * Its worktree's changes into the session's folder, all or nothing: a refusal names the files that would not
      * come through (the error's `conflicts`).
-     * `choices`: the developer's, by path, for the files that overlapped theirs (the Designer's of 10-27).
-     * @param {string} id @param {Record<string, import("./apply-words.js").Choice>} [choices]
+     * `choices`: the developer's, by path, for the files that overlapped theirs (the Designer's of 10-27), with `yours`,
+     * their files as the dry run they chose on read them (its `yours`): one changed since is refused, its conflicts and
+     * `yours` as it reads now with it.
+     * @param {string} id @param {Record<string, import("./apply-words.js").Choice>} [choices] @param {Record<string, string>} [yours]
      * @returns {Promise<{ files: SubagentWork["files"], came: import("./apply-words.js").Came[], subagent: SubagentRow | null }>}
      */
-    apply: (id, choices) => post(`/${encodeURIComponent(id)}/apply`, choices && Object.keys(choices).length ? { choices } : {}),
+    apply: (id, choices, yours) => post(`/${encodeURIComponent(id)}/apply`, choices && Object.keys(choices).length ? { choices, ...(yours ? { yours } : {}) } : {}),
     /**
      * Mark its waiting changes as applied: they reached the folder some other way, so nothing is written and they wait
      * no more (10-29). A refusal says why: an Apply running, its graph task's change, or nothing waiting.
@@ -670,9 +672,10 @@ export function subagentRoutes(chainId) {
     unmarkApplied: (id) => api(`${base}/${encodeURIComponent(id)}/mark-applied`, { method: "DELETE" }),
     /**
      * What its Apply would do now, nothing written (the Designer's of 10-27): how each file would come in, and the files
-     * that would stop it, each with its kind and its choices — with the developer's choices so far, how those would come.
+     * that would stop it, each with its kind and its choices, and the developer's version of each as read (`yours`, which
+     * choices made on them name back) — with the developer's choices so far, how those would come.
      * @param {string} id @param {Record<string, import("./apply-words.js").Choice>} [choices]
-     * @returns {Promise<{ ok: true, repo: string, folder: string | null, files: number, came: import("./apply-words.js").Came[], conflicts: import("./apply-words.js").Conflict[] }>}
+     * @returns {Promise<{ ok: true, repo: string, folder: string | null, files: number, came: import("./apply-words.js").Came[], conflicts: import("./apply-words.js").Conflict[], yours: Record<string, string> }>}
      */
     preview: (id, choices) => api(`${base}/${encodeURIComponent(id)}/apply-preview${choices && Object.keys(choices).length ? `?choices=${encodeURIComponent(JSON.stringify(choices))}` : ""}`),
     /**

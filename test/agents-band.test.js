@@ -116,6 +116,9 @@ const textOf = (el, sel) => String(el.querySelector(sel)?.textContent || "");
 /** @param {any} el @param {string} label */
 const buttonOf = (el, label) => el.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === label) || null;
 const NOW_JS = { path: "lib/now.js", why: "2 changes overlap yours", kind: "lines", overlaps: 2, choices: ["yours", "its", "both"] };
+/** The developer's now.js as a dry run read it, and as one reads it after they changed it again. */
+const NOW_READ = { "lib/now.js": "a".repeat(40) };
+const NOW_READ_AGAIN = { "lib/now.js": "b".repeat(40) };
 const CLEAN = [{ path: "a.js", how: "took" }, { path: "b.js", how: "took" }];
 /**
  * The band's parts for one sub-agent whose work waits, drawn as the Changes tab's copy block draws them (`workOf`),
@@ -151,7 +154,7 @@ test("a stuck Apply: what stops it file by file, the choices each offers, Compar
   try {
     const { el, calls } = hostWith({
       preview: async (/** @type {string} */ _id, /** @type {any} */ choices) =>
-        choices ? { repo: "H:\\filament", came: [...CLEAN, { path: "lib/now.js", how: "kept" }], conflicts: [] } : { repo: "H:\\filament", folder: COPY, came: CLEAN, conflicts: [NOW_JS] },
+        choices ? { repo: "H:\\filament", came: [...CLEAN, { path: "lib/now.js", how: "kept" }], conflicts: [] } : { repo: "H:\\filament", folder: COPY, came: CLEAN, conflicts: [NOW_JS], yours: NOW_READ },
       apply: async () => ({ ok: true }),
       compare: async () => ({ repo: "H:\\filament", folder: COPY, overlaps: [{ at: 7, yours: ["four, yours"], start: ["4"], its: ["FOUR, its"] }] }),
       rebase: async () => ({ ok: true }),
@@ -182,11 +185,48 @@ test("a stuck Apply: what stops it file by file, the choices each offers, Compar
     assert.equal(apply.getAttribute("disabled"), null);
     apply.dispatch("click");
     await settle();
-    assert.deepEqual(calls.find((c) => c[0] === "apply"), ["apply", "sa_1", { "lib/now.js": "yours" }]);
+    assert.deepEqual(calls.find((c) => c[0] === "apply"), ["apply", "sa_1", { "lib/now.js": "yours" }, NOW_READ]);
     // Send back to rebase.
     buttonOf(el, "Send back to rebase")?.dispatch("click");
     await settle();
     assert.deepEqual(calls.find((c) => c[0] === "rebase"), ["rebase", "sa_1"]);
+  } finally {
+    restore();
+  }
+});
+
+// (fails before: yes — the outside review of 12-02, its neighbour: Apply with my choices sent the choices alone, so a
+// file the developer changed after the dry run they chose on was taken as chosen)
+test("Apply with my choices names the files as the dry run read them; refused on one that reads otherwise now, its choice is asked again, and the new one goes with the new reading", async () => {
+  const { restore } = stubDocument();
+  try {
+    // The developer's now.js as the folder holds it: changed again once the first Apply is pressed.
+    let reading = NOW_READ;
+    const { el, calls } = hostWith({
+      preview: async (/** @type {string} */ _id, /** @type {any} */ choices) =>
+        choices ? { repo: "H:\\filament", came: [...CLEAN, { path: "lib/now.js", how: "replaced" }], conflicts: [] } : { repo: "H:\\filament", folder: COPY, came: CLEAN, conflicts: [NOW_JS], yours: reading },
+      apply: async (/** @type {string} */ _id, /** @type {any} */ _choices, /** @type {any} */ yours) => {
+        if (reading === NOW_READ) reading = NOW_READ_AGAIN;
+        return yours?.["lib/now.js"] === reading["lib/now.js"] ? { ok: true } : { ok: false, error: "1 file does not come through cleanly — lib/now.js: 2 changes overlap yours", conflicts: [NOW_JS], yours: reading };
+      },
+    });
+    await settle();
+    const takeIts = () => el.querySelectorAll(".agb-choice input")[1].dispatch("change");
+    takeIts();
+    await settle();
+    buttonOf(el, "Apply with my choices").dispatch("click");
+    await settle();
+    const applies = () => calls.filter((c) => c[0] === "apply");
+    assert.deepEqual(applies()[0], ["apply", "sa_1", { "lib/now.js": "its" }, NOW_READ], "the choice with the file it was made on");
+    // Refused: their file reads otherwise now, so the choice made on it before holds no more.
+    assert.equal(el.querySelectorAll(".agb-choice.is-on").length, 0, "asked again");
+    assert.equal(buttonOf(el, "Apply with my choices").getAttribute("disabled"), "");
+    takeIts();
+    await settle();
+    buttonOf(el, "Apply with my choices").dispatch("click");
+    await settle();
+    assert.deepEqual(applies()[1], ["apply", "sa_1", { "lib/now.js": "its" }, NOW_READ_AGAIN], "chosen on it as it reads now");
+    assert.equal(applies().length, 2);
   } finally {
     restore();
   }

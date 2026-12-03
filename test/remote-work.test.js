@@ -11,9 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTwoMachines } from "./helpers/two-machines.js";
 import { anthropicReply, fakeUpstream } from "./helpers/app.js";
-import { removeDirs } from "./helpers/wait.js";
+import { removeDirs, until } from "./helpers/wait.js";
 import { createMachines } from "../src/services/machines/index.js";
-import { WORK_REF_PREFIX, createRemoteWork } from "../src/app/remote-work.js";
+import { PLACED_MS, WORK_REF_PREFIX, createRemoteWork } from "../src/app/remote-work.js";
 import { bundleHeaderOf, bundleSnapshot } from "../src/adapters/git/send.js";
 
 const JSON_TYPE = { "content-type": "application/json" };
@@ -192,15 +192,20 @@ test("Run on between two Filaments: asked first, sent with its uncommitted work,
     assert.equal(conflict.at, second.at, "the look's capture is the bring back's: choices made on a look's conflicts hold");
     // Choices for a capture it changed since: said, nothing written; then for the one now.
     writeFileSync(join(work.cwd, "src", "a.js"), "one\ntwo, there\nthree\nfour, there again\nfive\nsix\nseven\n");
-    const movedOn = await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" }, at: conflict.at } });
+    const movedOn = await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" }, at: conflict.at, yours: conflict.yours } });
     const moved = await movedOn.json();
     assert.equal(movedOn.status, 409, JSON.stringify(moved));
     assert.equal(moved.moved, true);
     assert.notEqual(moved.at, conflict.at);
     assert.deepEqual(moved.conflicts.map((/** @type {any} */ c) => c.path), ["src/a.js"], "what stops it now, shown again");
     assert.equal(textOf(join(dir, "src", "a.js")), "one\ntwo, there\nthree\nfour, here\nfive\nsix\nseven\n", "nothing written");
-    assert.equal((await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" } } })).status, 400, "choices name the capture they answer");
-    const chosen = await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" }, at: moved.at } });
+    assert.equal((await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" }, yours: moved.yours } })).status, 400, "choices name the capture they answer");
+    // (fails before: yes — the outside review of 12-02: a choice named the file alone, whatever the person's file had
+    // become since the look) Choices name the person's files as the conflicts came with them.
+    assert.match(String(moved.yours?.["src/a.js"]), /^[0-9a-f]{40}$/, "the person's file as it was read");
+    assert.equal((await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" }, at: moved.at } })).status, 400, "choices name the files they answer");
+    assert.equal((await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" }, at: moved.at, yours: { "src/a.js": "mine" } } })).status, 400);
+    const chosen = await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "its" }, at: moved.at, yours: moved.yours } });
     assert.equal(chosen.status, 200, await chosen.clone().text());
     assert.equal(textOf(join(dir, "src", "a.js")), "one\ntwo, there\nthree\nfour, there again\nfive\nsix\nseven\n");
     assert.equal((await here.api(`/api/remote-work/${work.id}/back`, { method: "POST", body: { choices: { "src/a.js": "theirs" } } })).status, 400);
@@ -355,9 +360,10 @@ test("a send's ask comes before its bundle, with what git keeps of what goes", a
 
 /**
  * A store over a real repository whose machine there is a stand-in: each send placed at the folder's HEAD, each bring
- * back the commit `back()` names. @param {string} dir @param {string} data @param {() => string} back
+ * back the commit `back()` names; `now`, its clock. @param {string} dir @param {string} data @param {() => string} back
+ * @param {() => number} [now]
  */
-const standIn = (dir, data, back) => {
+const standIn = (dir, data, back, now = Date.now) => {
   let sends = 0;
   const remote = {
     placeForPerson: async (/** @type {string} */ m, /** @type {any} */ o) => {
@@ -368,7 +374,7 @@ const standIn = (dir, data, back) => {
     takeBack: async () => ({ commit: back(), left: [] }),
     placesFor: async () => ({ here: true, machines: [] }),
   };
-  return createRemoteWork({ dataDir: data, remote: /** @type {any} */ (remote) });
+  return createRemoteWork({ dataDir: data, remote: /** @type {any} */ (remote), now });
 };
 
 // (fails before: yes — the review of s2b: a write the folder would not take came back as a file that overlaps your
@@ -442,4 +448,37 @@ test("past the most records kept, the oldest brought back or gone goes; a record
   await send();
   assert.equal(s.list().length, WORKS_MAX + 1, "kept past the most, rather than one still in use dropped");
   assert.ok(s.list().every((w) => w.state === "placed" || w.state === "running"));
+});
+
+// (fails before: yes — the outside review of 12-02: a Run on whose chat never started there, or was never named here,
+// kept its record "placed" and its ref for good, and past the most records kept none of them ever went)
+test("a record whose chat is never named goes with its ref once its copy there waits for a chat no more, after a restart too; one named stays", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-remote-work-lapse-"));
+  const data = mkdtempSync(join(tmpdir(), "filament-remote-work-data-"));
+  t.after(() => (rmSync(dir, { recursive: true, force: true }), rmSync(data, { recursive: true, force: true })));
+  gitIn(dir, "init", "-q");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  gitIn(dir, "add", "-A");
+  gitIn(dir, "commit", "-q", "-m", "first");
+  let at = 1_000_000;
+  const s = standIn(dir, data, () => "", () => at);
+  const send = () => s.send({ machine: "Studio", folder: dir });
+  const refOf = (/** @type {string} */ id) => gitIn(dir, "for-each-ref", "--format=%(refname)", `${WORK_REF_PREFIX}${id}/`);
+  const named = await send();
+  s.chat(named.id, "c-there");
+  const never = await send();
+  assert.equal(refOf(never.id), `${WORK_REF_PREFIX}${never.id}/copy`);
+  at += PLACED_MS - 1;
+  assert.deepEqual(s.list().map((w) => w.id).sort(), [named.id, never.id].sort(), "its copy there still waits for a chat");
+  at += 1;
+  assert.deepEqual(s.list().map((w) => w.id), [named.id], "the one never named went");
+  await until(() => refOf(never.id) === "", "its ref to go with it");
+  assert.equal(refOf(named.id), `${WORK_REF_PREFIX}${named.id}/copy`, "the one named stays, its ref with it");
+  assert.throws(() => s.chat(never.id, "c-late"), (/** @type {any} */ e) => e.status === 404, "no chat is named to it now");
+  // One that lapsed while this Filament was stopped goes as it starts.
+  const left = await send();
+  at += PLACED_MS;
+  const restarted = standIn(dir, data, () => "", () => at);
+  assert.deepEqual(restarted.list().map((w) => w.id), [named.id]);
+  await until(() => refOf(left.id) === "", "its ref to go with it");
 });

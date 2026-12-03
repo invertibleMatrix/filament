@@ -5,7 +5,8 @@
 // (services/copies.js `owned`, POST /transfers/place `for: "person"`), the commit it went at, the chat this Filament's
 // app started in it there, and what was brought back of it. The send and the bring back ride this Filament's agents'
 // device there (remote-agents.js `placeForPerson`, `takeBack`); the chat is started by the app's own device there, the
-// copy's machine key, and named to the record after. What comes back is applied as a sub-agent's work is
+// copy's machine key, and named to the record after — one never named goes with its ref once the copy there waits for a
+// chat no more (`PLACED_MS`). What comes back is applied as a sub-agent's work is
 // (adapters/git/worktree.js `applyTaskWork`): a file the person left as it was takes its version, one both changed is
 // merged three ways, and one that cannot come through stops the whole apply with choices — nothing written.
 import { createHash, randomUUID } from "node:crypto";
@@ -13,11 +14,18 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { git, repoOf } from "../adapters/git/snapshot.js";
 import { applyTaskWork, notApplied, previewApply } from "../adapters/git/worktree.js";
+import { BIND_MS } from "../services/transfers.js";
 
 /** Where a record's commits are held in the folder's repository, against git's pruning: `<id>/copy`, `/back`, `/applied`. */
 export const WORK_REF_PREFIX = "refs/filament/work/";
 /** How many records are kept: past it, the oldest brought back or gone go first. */
 export const WORKS_MAX = 200;
+/**
+ * How long a record waits for its chat to be named (`placed`): as long as its copy there is held for a chat to start
+ * (services/transfers.js `BIND_MS`). Past it, a send whose chat never started there, or was never named here — its
+ * start refused, its page gone —, goes with its ref.
+ */
+export const PLACED_MS = BIND_MS;
 
 /**
  * One send: `machine`, where it went; `folder`, the folder it went from (a chat's, in its repository `repo`); `project`,
@@ -151,8 +159,20 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     }
     return got;
   };
+  /**
+   * The records whose chat was never named within `PLACED_MS` of their send forgotten, their refs with them: their copy
+   * there is held for a chat no more, and no chat of theirs is named. Read before any record is.
+   */
+  const lapse = () => {
+    const old = works.filter((w) => w.state === "placed" && !w.chat && now() - w.madeAt >= PLACED_MS);
+    if (!old.length) return;
+    works = works.filter((w) => !old.includes(w));
+    save();
+    for (const w of old) void hold(w.repo, w.id, "copy", "");
+  };
   /** @param {string} id */
   const find = (id) => {
+    lapse();
     const w = works.find((x) => x.id === String(id));
     if (!w) throw refused(404, `no Run on ${String(id).slice(0, 60)} here`);
     return w;
@@ -167,11 +187,18 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
     }
   };
 
+  // Those that lapsed while this Filament was stopped go as it starts.
+  lapse();
+
   return {
     /** Every record, newest first. @returns {RemoteWork[]} */
-    list: () => [...works].sort((a, b) => b.madeAt - a.madeAt).map(said),
+    list: () => {
+      lapse();
+      return [...works].sort((a, b) => b.madeAt - a.madeAt).map(said);
+    },
     /** @param {string} id @returns {RemoteWork | null} */
     get: (id) => {
+      lapse();
       const w = works.find((x) => x.id === String(id));
       return w ? said(w) : null;
     },
@@ -181,6 +208,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
      * @param {string} folder
      */
     async places(folder) {
+      lapse();
       const [p, found] = await Promise.all([remote.placesFor({ folder }), repoOf(folder).catch(() => null)]);
       const key = found?.repo ? repoKey(found.repo) : "";
       const newest = key ? works.filter((w) => repoKey(w.repo) === key).sort((a, b) => b.madeAt - a.madeAt)[0] : null;
@@ -236,6 +264,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
       /** @type {RemoteWork} */
       const w = { id, machine: out.machine, folder, repo: out.repo, project: out.project, base: out.commit, copy: out.copy, cwd: out.cwd, chat: "", back: "", applied: "", left: out.left, files: out.files, bytes: out.bytes, madeAt: now(), broughtAt: 0, state: "placed", waiting: null, checkedAt: 0, seen: 0 };
       await hold(out.repo, id, "copy", out.commit);
+      lapse();
       works.push(w);
       await trim();
       save();
@@ -262,15 +291,18 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
      * and HEAD untouched. A file both changed that cannot come through stops it, nothing written (`conflicts`), until the
      * person's `choices` (by path: `yours`, `its`, `both`) or an `overlap` way name one for each, for the capture they
      * saw (`at`, as `conflicts` or a look came with it: one taken since says `moved`, `at` alone too — what the person
-     * was shown is what comes). A write the folder would not take is said in words (`error`), nothing written, with no
-     * choice to make; one it could not all put back says `partial` and the files to check by hand (`stuck`). → what came
-     * in and what stayed there; refused in words, with a status (410 where its copy there went).
+     * was shown is what comes), and for their files as they saw them (`yours`, as `conflicts` came with it: one changed
+     * here since stops again, its choice to make anew). The folder is judged as it stands when each file is written: a
+     * file the person changes as it comes in stops it, said, what was written put back. A write the folder would not
+     * take is said in words (`error`), nothing written, with no choice to make; one it could not all put back says
+     * `partial` and the files to check by hand (`stuck`). → what came in and what stayed there; refused in words, with a
+     * status (410 where its copy there went).
      * @param {string} id
-     * @param {{ choices?: Readonly<Record<string, import("../adapters/git/worktree.js").ApplyChoice>>, overlap?: import("../adapters/git/worktree.js").OverlapWay | null, at?: string, signal?: AbortSignal | null }} [o]
+     * @param {{ choices?: Readonly<Record<string, import("../adapters/git/worktree.js").ApplyChoice>>, overlap?: import("../adapters/git/worktree.js").OverlapWay | null, at?: string, yours?: Readonly<import("../adapters/git/worktree.js").SeenYours> | null, signal?: AbortSignal | null }} [o]
      * @returns {Promise<{ ok: true, work: RemoteWork, unchanged: boolean, files: { path: string, status: string, added: number, removed: number }[], came: { path: string, how: string }[], left: { path: string, why: string }[] }
-     *   | { ok: false, work: RemoteWork, conflicts: import("../adapters/git/worktree.js").ApplyConflict[], stuck?: string[], partial?: true, moved?: true, error?: string, at: string, left: { path: string, why: string }[] }>}
+     *   | { ok: false, work: RemoteWork, conflicts: import("../adapters/git/worktree.js").ApplyConflict[], yours?: import("../adapters/git/worktree.js").SeenYours, stuck?: string[], partial?: true, moved?: true, error?: string, at: string, left: { path: string, why: string }[] }>}
      */
-    back(id, { choices = {}, overlap = null, at = "", signal = null } = {}) {
+    back(id, { choices = {}, overlap = null, at = "", yours = null, signal = null } = {}) {
       return inTurn(String(id), async () => {
         const w = find(id);
         const got = await capture(w, signal);
@@ -286,15 +318,16 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
         // now, nothing written — what they were shown is what comes, or nothing does.
         if ((at || Object.keys(choices).length || overlap) && at !== got.commit) {
           const now = await previewApply(w.repo, { base: from, head: got.commit }).catch(() => null);
-          return { ok: /** @type {const} */ (false), work: said(w), conflicts: now?.conflicts ?? [], moved: true, at: got.commit, left: got.left, error: `it changed again on ${w.machine.name} since those choices: choose again for what stops it now` };
+          return { ok: /** @type {const} */ (false), work: said(w), conflicts: now?.conflicts ?? [], yours: now?.yours ?? {}, moved: true, at: got.commit, left: got.left, error: `it changed again on ${w.machine.name} since those choices: choose again for what stops it now` };
         }
-        const applied = await writeIn(w.repo, () => applyTaskWork(w.repo, { base: from, head: got.commit }, { choices, overlap }));
+        const applied = await writeIn(w.repo, () => applyTaskWork(w.repo, { base: from, head: got.commit }, { choices, overlap, yours }));
         if (!applied.ok) {
-          // A file whose change overlaps the person's edits asks a choice for it. A write the folder would not take (a
-          // file an editor holds, a version git cannot read) is said as that, with none to make — Keep yours there would
-          // mark as come a change that never came —; one it could not all put back names the files to check by hand.
+          // A file whose change overlaps the person's edits asks a choice for it, as it stands now. A write the folder
+          // would not take (a file an editor holds, a version git cannot read, one changed as it came in) is said as
+          // that, with none to make — Keep yours there would mark as come a change that never came —; one it could not
+          // all put back names the files to check by hand.
           const failed = !!applied.stuck || applied.conflicts.some((c) => !c.kind);
-          return { ...(failed ? notApplied(applied) : { ok: /** @type {const} */ (false), conflicts: applied.conflicts }), work: said(w), at: got.commit, left: got.left };
+          return { ...(failed ? notApplied(applied) : { ok: /** @type {const} */ (false), conflicts: applied.conflicts, yours: applied.yours ?? {} }), work: said(w), at: got.commit, left: got.left };
         }
         w.applied = got.commit;
         w.broughtAt = now();
@@ -312,10 +345,10 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
      * bring back's is, and what its apply would do read (`previewApply`) — nothing written to the folder. Kept on the
      * record (`waiting`, null where nothing waits), with the chat's newest moment there the desk saw (`seen`), so the
      * desk looks again only once it moves. → the files (the first `SAID_MAX`, all counted), how each would come in
-     * (`came`), those that would stop an apply, the capture (`at`) and what stayed there; refused as a bring back is (409
-     * `runs` while a turn of it runs).
+     * (`came`), those that would stop an apply and the person's files they were read with (`yours`, which choices name
+     * back), the capture (`at`) and what stayed there; refused as a bring back is (409 `runs` while a turn of it runs).
      * @param {string} id @param {{ seen?: number, signal?: AbortSignal | null }} [o]
-     * @returns {Promise<{ work: RemoteWork, unchanged: boolean, files: WorkFile[], count: number, came: { path: string, how: string }[], conflicts: import("../adapters/git/worktree.js").ApplyConflict[], at: string, left: { path: string, why: string }[] }>}
+     * @returns {Promise<{ work: RemoteWork, unchanged: boolean, files: WorkFile[], count: number, came: { path: string, how: string }[], conflicts: import("../adapters/git/worktree.js").ApplyConflict[], yours: import("../adapters/git/worktree.js").SeenYours, at: string, left: { path: string, why: string }[] }>}
      */
     check(id, { seen = 0, signal = null } = {}) {
       return inTurn(String(id), async () => {
@@ -330,7 +363,7 @@ export function createRemoteWork({ dataDir, remote, may = () => "", inRepo = nul
         const differ = p ? p.came.filter((c) => c.how !== "same").length + p.conflicts.length : 0;
         w.waiting = differ ? { at: got.commit, files: differ, conflicts: p?.conflicts.length ?? 0 } : null;
         save();
-        return { work: said(w), unchanged: !w.waiting, files: (p?.files ?? []).slice(0, SAID_MAX).map(fileOf), count: p?.files.length ?? 0, came: (p?.came ?? []).slice(0, SAID_MAX), conflicts: p?.conflicts ?? [], at: got.commit, left: got.left };
+        return { work: said(w), unchanged: !w.waiting, files: (p?.files ?? []).slice(0, SAID_MAX).map(fileOf), count: p?.files.length ?? 0, came: (p?.came ?? []).slice(0, SAID_MAX), conflicts: p?.conflicts ?? [], yours: p?.yours ?? {}, at: got.commit, left: got.left };
       });
     },
     /**

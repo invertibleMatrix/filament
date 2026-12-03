@@ -546,8 +546,9 @@ const sinceBlock = (v, r, w) =>
  */
 /**
  * @typedef {{ ok: true, files: import("../../adapters/git/worktree.js").ChangedFile[], came?: import("../../adapters/git/worktree.js").Came[], repo: string, check?: import("./check.js").FolderCheck, recorded?: true, aside?: { base: string, head: string } }
- *   | { ok: false, error: string, conflicts?: import("../../adapters/git/worktree.js").ApplyConflict[], partial?: true, stuck?: string[], check?: import("./check.js").FolderCheck, takes?: readonly Overlap[], sentBack?: { ok: true, marked: string[], left: import("../../adapters/git/worktree.js").ApplyConflict[], n?: number } | { ok: false, error: string }, graph?: true }} ApplyResult
- *   `repo`: the repository the files went into, whose top their paths start from. `check`: a team lead's apply
+ *   | { ok: false, error: string, conflicts?: import("../../adapters/git/worktree.js").ApplyConflict[], yours?: import("../../adapters/git/worktree.js").SeenYours, partial?: true, stuck?: string[], check?: import("./check.js").FolderCheck, takes?: readonly Overlap[], sentBack?: { ok: true, marked: string[], left: import("../../adapters/git/worktree.js").ApplyConflict[], n?: number } | { ok: false, error: string }, graph?: true }} ApplyResult
+ *   `repo`: the repository the files went into, whose top their paths start from. `yours`: the developer's files its
+ *   conflicts were read with, which their choices name back (worktree.js `SeenYours`). `check`: a team lead's apply
  *   (HarnessV3-TaskGraph-v2 TG2-D55) — what came of Filament's check of the folder with it, or how it stands as its call
  *   answers: it waits behind the apply before it, or its check still runs. An apply the check undid is no apply
  *   (`ok: false`). `recorded`: what it wrote is recorded already — the planner's call that answered as it went in
@@ -7819,16 +7820,18 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * folder's check after the lead's apply before (TG2-D55). `lead`: a team's lead applies, and Filament checks the folder
    * with the change (`leadApply`); the call hears the verdict within `holdMs`, else how the apply stands then.
    * `choices`: the developer's, by path, for files that overlapped theirs — kept as theirs, taken as its, or both with
-   * git's markers (the Designer's of 10-27, built 10-28). `overlap`: the agent's for every file that overlapped the
+   * git's markers (the Designer's of 10-27, built 10-28) —, each answering their file as the dry run they chose on read
+   * it (`yours`, as `preview` gave it): one they changed since stops it again, to be chosen on as it stands, and a
+   * refusal names their files as it read them (`yours`). `overlap`: the agent's for every file that overlapped the
    * folder's edits (the owner's of 11-09) — "markers" or "mine" as those choices are made, its change to the files kept
    * as the folder had them held for reading (`aside`); "send_back", the change sent back to rebase once the apply is
    * refused (`backOver`), its follow-up the agent's — `parent`, its call — or the lead's. A task graph's merge takes
    * the agent's three — a lead's, checked, send_back alone — and with none sends it back by itself (`mergeBack`).
    * @param {string} id @param {string} chainId @param {string} [by]
-   * @param {{ reason?: string | null, lead?: LeadCall | null, holdMs?: number, choices?: Readonly<Record<string, import("../../adapters/git/worktree.js").ApplyChoice>>, overlap?: Overlap | null, parent?: LaunchParent | null }} [o]
+   * @param {{ reason?: string | null, lead?: LeadCall | null, holdMs?: number, choices?: Readonly<Record<string, import("../../adapters/git/worktree.js").ApplyChoice>>, yours?: Readonly<import("../../adapters/git/worktree.js").SeenYours> | null, overlap?: Overlap | null, parent?: LaunchParent | null }} [o]
    * @returns {Promise<ApplyResult>}
    */
-  function apply(id, chainId, by = "owner", { reason = null, lead = null, holdMs = 0, choices = {}, overlap = null, parent = null } = {}) {
+  function apply(id, chainId, by = "owner", { reason = null, lead = null, holdMs = 0, choices = {}, yours = null, overlap = null, parent = null } = {}) {
     const key = String(id || "").trim().toLowerCase();
     const chain = String(chainId || "");
     const slot = `${chain}\n${key}`;
@@ -7864,7 +7867,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const settle = settling.has(slot) ? marking.get(slot) : null;
     if (settle) {
       aheadOfMark(slot);
-      return settle.then(() => apply(id, chainId, by, { reason, lead, holdMs, choices, overlap, parent }));
+      return settle.then(() => apply(id, chainId, by, { reason, lead, holdMs, choices, yours, overlap, parent }));
     }
     if (marking.has(slot)) return Promise.resolve({ ok: false, error: `sub-agent ${key}'s work is being marked as applied now` });
     if (rebasing.has(slot)) return Promise.resolve({ ok: false, error: rebasingWords(key) });
@@ -7878,7 +7881,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       let aside = null;
       const r = await inRepoAhead(w.repo, async () => {
         const marks = await rebaseMarks(w.repo, w.head, w.base);
-        const out = await applyTaskWork(w.repo, { base: w.base, head: w.head }, { choices, overlap: merge });
+        const out = await applyTaskWork(w.repo, { base: w.base, head: w.head }, { choices, overlap: merge, yours });
         // Its change to the files kept as the folder had them stays readable: its commits held as a mark's are, for as
         // long, where they would otherwise go with its refs.
         if (out.ok && merge && out.came.some((c) => c.how === "kept")) aside = { base: w.base, head: w.head };
@@ -8278,9 +8281,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
    * that apply button even do behind the scene"): how each file would come in, and the files that would stop it. The
    * apply checks all again when pressed. `choices`: the developer's so far, for the files that would stop it (the
    * Designer's of 10-27): the effect line of Apply with my choices. Each file that stops it says its kind and the
-   * choices that kind offers. Git failing under it is said in words (the Hunter's of 10-28: it threw, a 500).
+   * choices that kind offers, and the developer's version of it as this read found it (`yours`, which the choices made
+   * on it name back to `apply`). Git failing under it is said in words (the Hunter's of 10-28: it threw, a 500).
    * @param {string} id @param {string} chainId @param {{ choices?: Readonly<Record<string, import("../../adapters/git/worktree.js").ApplyChoice>> }} [o]
-   * @returns {Promise<{ ok: true, repo: string, folder: string | null, files: number, came: import("../../adapters/git/worktree.js").Came[], conflicts: (import("../../adapters/git/worktree.js").ApplyConflict & { choices: readonly import("../../adapters/git/worktree.js").ApplyChoice[] })[] } | { ok: false, error: string }>}
+   * @returns {Promise<{ ok: true, repo: string, folder: string | null, files: number, came: import("../../adapters/git/worktree.js").Came[], conflicts: (import("../../adapters/git/worktree.js").ApplyConflict & { choices: readonly import("../../adapters/git/worktree.js").ApplyChoice[] })[], yours: import("../../adapters/git/worktree.js").SeenYours } | { ok: false, error: string }>}
    */
   async function preview(id, chainId, { choices = {} } = {}) {
     const key = String(id || "").trim().toLowerCase();
@@ -8296,7 +8300,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const conflicts = r.conflicts.map((c) => ({ ...c, choices: CHOICES[c.kind || "unread"] }));
       // Found in the folder whole, as it is read: it stops waiting (`settleFound`, which reads it again under its lock).
       if (!Object.keys(choices).length && r.files.length && !conflicts.length && r.came.every((c) => c.how === "same")) void settleFound(key, String(chainId || ""), { person: true });
-      return { ok: true, repo: w.repo, folder: w.sa ? copyOf(w.sa) : null, files: r.files.length, came: r.came, conflicts };
+      return { ok: true, repo: w.repo, folder: w.sa ? copyOf(w.sa) : null, files: r.files.length, came: r.came, conflicts, yours: r.yours };
     } catch (/** @type {any} */ e) {
       return { ok: false, error: `Filament could not work out what an apply would do (${String(e?.message || e)})` };
     }

@@ -409,13 +409,13 @@ function bandCtx(chat) {
     stopSubagent: (id) => stopSubagent(id),
     diffOf: (id) => routes().changes(id),
     preview: (id, choices) => routes().preview(id, choices),
-    apply: async (id, choices) => {
+    apply: async (id, choices, yours) => {
       try {
-        await routes().apply(id, choices);
+        await routes().apply(id, choices, yours);
         await subagentStore.refresh();
         return { ok: true };
       } catch (e) {
-        return { ok: false, error: applyFailure(e), conflicts: /** @type {any} */ (e)?.body?.conflicts };
+        return { ok: false, error: applyFailure(e), conflicts: /** @type {any} */ (e)?.body?.conflicts, yours: /** @type {any} */ (e)?.body?.yours };
       }
     },
     compare: (id, path) => routes().compare(id, path),

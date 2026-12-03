@@ -34,16 +34,21 @@ export function agentsMark(rows, live = false) {
 
 /** @typedef {import("../lib/apply-words.js").Conflict} Conflict */
 /** @typedef {import("../lib/apply-words.js").Choice} Choice */
-/** @typedef {{ folder?: string | null, repo?: string, came: import("../lib/apply-words.js").Came[], conflicts: Conflict[], error?: string }} Preview */
+/**
+ * A dry run: `yours`, the developer's version of each file that stops it as it read them (by path, the id git gives
+ * it, "" where none stood there), which the choices made on them name back.
+ * @typedef {{ folder?: string | null, repo?: string, came: import("../lib/apply-words.js").Came[], conflicts: Conflict[], yours?: Record<string, string>, error?: string }} Preview
+ */
 /**
  * The doors the page hands: a sub-agent's thread, another chat, its stop, its waiting diff, its Apply's dry run and the
- * Apply itself (with the developer's choices for the files that overlap theirs), Compare's read of one such file, Send
- * back to rebase, Mark as applied and its undo, the sub-agents' list read again, a model's name.
+ * Apply itself (with the developer's choices for the files that overlap theirs, and those files as the dry run they
+ * chose on read them), Compare's read of one such file, Send back to rebase, Mark as applied and its undo, the
+ * sub-agents' list read again, a model's name.
  * @typedef {{ ok: true } | { ok: false, error: string }} Done
  * @typedef {{ openSubagent: (id: string) => void, openChat: (chain: string) => void,
  *   stopSubagent: (id: string) => void, diffOf: (id: string) => Promise<{ diff: string }>,
  *   preview: (id: string, choices?: Record<string, Choice>) => Promise<Preview>,
- *   apply: (id: string, choices?: Record<string, Choice>) => Promise<{ ok: true } | { ok: false, error: string, conflicts?: Conflict[] }>,
+ *   apply: (id: string, choices?: Record<string, Choice>, yours?: Record<string, string>) => Promise<{ ok: true } | { ok: false, error: string, conflicts?: Conflict[], yours?: Record<string, string> }>,
  *   compare?: (id: string, path: string) => Promise<{ overlaps: import("../lib/apply-words.js").Overlap[], repo?: string, folder?: string | null }>,
  *   rebase?: (id: string) => Promise<Done>, markApplied?: (id: string) => Promise<Done>, unmarkApplied?: (id: string) => Promise<Done>,
  *   reread?: () => Promise<unknown>, modelName: (id: string) => string }} BandDoors
@@ -76,11 +81,15 @@ export function createBand(ctx) {
   const chosenReads = new Map();
   /** Its Apply under way, and its refusal — when it came — by sub-agent. */
   const applying = new Set();
-  /** @type {Map<string, { error: string, conflicts: Conflict[], n: number }>} */
+  /** @type {Map<string, { error: string, conflicts: Conflict[], yours?: Record<string, string>, n: number }>} */
   const refused = new Map();
   /** The band's reads and refusals, counted in the order they came: a dry run asked after a refusal is newer than it, in the same millisecond too. */
   let asked = 0;
-  /** The developer's choices for the files that stop an Apply, by sub-agent and path. @type {Map<string, Record<string, Choice>>} */
+  /**
+   * The developer's choices for the files that stop an Apply, by sub-agent and path, each with their file as the read
+   * they chose on found it (`on`, its `yours`): one that reads otherwise now is theirs to choose on again.
+   * @type {Map<string, Record<string, { choice: Choice, on: string }>>}
+   */
   const choices = new Map();
   /** The files whose Compare is open, its read by work, and the overlaps whose start is shown: by sub-agent and path. */
   const compareShown = new Set();
@@ -163,6 +172,9 @@ export function createBand(ctx) {
     const fresh = !!got && !got.error && (!no || (pv.gotN || 0) > no.n);
     /** @type {Conflict[]} */
     const conflicts = fresh ? got.conflicts || [] : no?.conflicts?.length ? no.conflicts : got?.conflicts || [];
+    // The developer's files as the read whose conflicts these are found them.
+    /** @type {Record<string, string>} */
+    const yours = (fresh ? got.yours : no?.conflicts?.length ? no.yours : got?.yours) || {};
     // The buttons keyed by what they do: as the block comes to be stuck or clean again, in another order, none is drawn
     // over another — a press landing as it moves does what the button said.
     const diffBtn = button({ label: diffShown.has(s.id) ? "Hide the diff" : "Show the diff", variant: "outline", size: "sm", key: "diff", onClick: () => { toggle(diffShown, s.id); paint(); } });
@@ -171,7 +183,7 @@ export function createBand(ctx) {
       howShown.has(s.id) ? h("ol", { class: "agb-how", "data-key": "how" }, ...howApplyWorks(got?.folder || s.work?.folder || null).map((t) => h("li", {}, t))) : null,
       diffShown.has(s.id) ? diffBox(s) : null,
     ];
-    if (conflicts.length) return stuckBlock(s, { got, conflicts, pressed: !!no && !fresh, diffBtn, howBtn, tail });
+    if (conflicts.length) return stuckBlock(s, { got, conflicts, yours, pressed: !!no && !fresh, diffBtn, howBtn, tail });
     const effect = no && !fresh && !no.conflicts?.length ? no.error : !got ? "Checking what Apply would do…" : got.error ? `Apply can't be checked now: ${got.error}` : effectLine({ folder: got.repo || got.folder || "your folder", came: got.came || [], conflicts });
     const busy = applying.has(s.id) || marking.has(s.id);
     const apply = button({ label: applying.has(s.id) ? "Applying…" : `Apply ${fileCount(w.pending)}`, size: "sm", class: "agb-apply", key: "apply", disabled: busy || !got || !!got.error, writes: true, onClick: () => void doApply(s) });
@@ -246,16 +258,25 @@ export function createBand(ctx) {
   /**
    * An Apply that can't go in as it stands (the Designer's of 10-27): what stops it, file by file — what kind of
    * overlap, Compare where lines overlap, and the choices that kind offers, each saying what it does; the files that come
-   * in cleanly, folded; then Send back to rebase, first, and Apply with my choices once every file has one.
+   * in cleanly, folded; then Send back to rebase, first, and Apply with my choices once every file has one. A choice
+   * holds for the developer's file as the read it was made on found it (`yours`, which the Apply names back): one that
+   * reads otherwise now — changed since, a refusal said so — is chosen on again.
    * @param {SubagentRow} s
-   * @param {{ got: any, conflicts: Conflict[], pressed: boolean, diffBtn: HTMLElement, howBtn: HTMLElement, tail: any[] }} o
+   * @param {{ got: any, conflicts: Conflict[], yours: Record<string, string>, pressed: boolean, diffBtn: HTMLElement, howBtn: HTMLElement, tail: any[] }} o
    */
-  function stuckBlock(s, { got, conflicts, pressed, diffBtn, howBtn, tail }) {
+  function stuckBlock(s, { got, conflicts, yours, pressed, diffBtn, howBtn, tail }) {
     const folder = got?.repo || got?.folder || "your folder";
     const mine = choices.get(s.id) || {};
     /** @type {Record<string, Choice>} */
     const picked = {};
-    for (const c of conflicts) if (choicesFor(c).includes(mine[c.path])) picked[c.path] = mine[c.path];
+    /** @type {Record<string, string>} */
+    const named = {};
+    for (const c of conflicts) {
+      const m = mine[c.path];
+      if (!m || !choicesFor(c).includes(m.choice) || m.on !== (yours[c.path] ?? "")) continue;
+      picked[c.path] = m.choice;
+      named[c.path] = m.on;
+    }
     const all = conflicts.every((c) => picked[c.path]);
     const chosen = all ? readOf(chosenReads, s.id, `${sigOf(s)}\n${JSON.stringify(picked)}`, () => ctx.preview(s.id, picked)) : null;
     const since = s.startedAt ? clock(s.startedAt) : "";
@@ -263,13 +284,13 @@ export function createBand(ctx) {
     const busy = applying.has(s.id) || rebasing.has(s.id) || marking.has(s.id);
     const model = s.model ? ctx.modelName(s.model) : "";
     const rebaseBtn = ctx.rebase ? button({ label: rebasing.has(s.id) ? "Sending it back…" : "Send back to rebase", size: "sm", class: "agb-rebase", key: "rebase", disabled: busy, writes: true, onClick: () => void doRebase(s) }) : null;
-    const applyBtn = button({ label: applying.has(s.id) ? "Applying…" : "Apply with my choices", variant: "outline", size: "sm", class: "agb-apply", key: "apply", disabled: busy || !all || !chosen?.got || !!chosen.got.error || !!chosen.got.conflicts?.length, writes: true, onClick: () => void doApply(s, picked) });
+    const applyBtn = button({ label: applying.has(s.id) ? "Applying…" : "Apply with my choices", variant: "outline", size: "sm", class: "agb-apply", key: "apply", disabled: busy || !all || !chosen?.got || !!chosen.got.error || !!chosen.got.conflicts?.length, writes: true, onClick: () => void doApply(s, picked, named) });
     const chosenWords = !all ? "Choose for each file to apply with your choices." : !chosen?.got ? "Checking what your choices would do…" : chosen.got.error ? `Your choices can't be checked now: ${chosen.got.error}` : effectLine({ folder, came: chosen.got.came || [], conflicts: chosen.got.conflicts || [] });
     const said = [rebaseSaid.get(s.id), markSaid.get(s.id)].filter(Boolean);
     return h("div", { class: "agb-apply-box is-stuck", "data-key": "apply" },
       h("div", { class: "agb-why", "data-key": "why" }, WHY_WAITS),
       h("div", { class: "agb-effect", "data-key": "effect" }, effectLine({ folder, came: clean, conflicts, pressed })),
-      h("div", { class: "agb-confs", "data-key": "confs" }, ...conflicts.map((c) => conflictEl(s, c, mine[c.path], since))),
+      h("div", { class: "agb-confs", "data-key": "confs" }, ...conflicts.map((c) => conflictEl(s, c, picked[c.path], yours[c.path] ?? "", since))),
       clean.length
         ? h("button", { class: `chg-fold agb-clean${cleanShown.has(s.id) ? " open" : ""}`, type: "button", "aria-expanded": String(cleanShown.has(s.id)), "data-key": "clean", onclick: () => { toggle(cleanShown, s.id); paint(); } },
           h("span", { class: "chg-chev", html: ICONS.chevronRight }), `${fileCount(clean.length)} ${clean.length === 1 ? "comes" : "come"} in cleanly`)
@@ -284,10 +305,11 @@ export function createBand(ctx) {
 
   /**
    * One file that stops an Apply: its name and what kind of overlap, Compare where lines overlap, its choices — the
-   * offered ones alone — and what the chosen one does. @param {SubagentRow} s @param {Conflict} c
-   * @param {Choice | undefined} choice @param {string} since
+   * offered ones alone — and what the chosen one does. A choice made is kept with the developer's file as this read
+   * found it (`seen`). @param {SubagentRow} s @param {Conflict} c
+   * @param {Choice | undefined} choice @param {string} seen @param {string} since
    */
-  function conflictEl(s, c, choice, since) {
+  function conflictEl(s, c, choice, seen, since) {
     const key = `${s.id}\n${c.path}`;
     const offered = choicesFor(c);
     const open = compareShown.has(key);
@@ -302,15 +324,15 @@ export function createBand(ctx) {
       c.path !== leaf(c.path) ? h("div", { class: "agb-cpath" }, c.path) : null,
       h("div", { class: "agb-choices", role: "radiogroup", "aria-label": `What to do with ${leaf(c.path)}` },
         ...offered.map((ch) => h("label", { class: `agb-choice${on === ch ? " is-on" : ""}` },
-          h("input", { type: "radio", name: `agb-${s.id}-${c.path}`, value: ch, checked: on === ch ? "" : null, onchange: () => choose(s.id, c.path, ch) }),
+          h("input", { type: "radio", name: `agb-${s.id}-${c.path}`, value: ch, checked: on === ch ? "" : null, onchange: () => choose(s.id, c.path, ch, seen) }),
           h("span", {}, choiceLabel(c.kind, ch))))),
       on ? h("div", { class: "agb-choice-effect" }, choiceEffect(c, on, since)) : null,
       open ? compareBox(s, c) : null);
   }
 
-  /** @param {string} id @param {string} path @param {Choice} ch */
-  function choose(id, path, ch) {
-    choices.set(id, { ...(choices.get(id) || {}), [path]: ch });
+  /** @param {string} id @param {string} path @param {Choice} ch @param {string} on  the developer's file as the read chosen on found it */
+  function choose(id, path, ch, on) {
+    choices.set(id, { ...(choices.get(id) || {}), [path]: { choice: ch, on } });
     paint();
   }
 
@@ -343,17 +365,21 @@ export function createBand(ctx) {
       yours || its ? h("div", { class: "agb-cmp-open" }, yours ? h("span", { class: "agb-open-pair", "data-key": "yours" }, "Open yours", yours) : null, its ? h("span", { class: "agb-open-pair", "data-key": "its" }, "Open its version", its) : null) : null);
   }
 
-  /** @param {SubagentRow} s @param {Record<string, Choice>} [picked]  the developer's choices for the files that overlap theirs */
-  async function doApply(s, picked) {
+  /**
+   * @param {SubagentRow} s @param {Record<string, Choice>} [picked]  the developer's choices for the files that overlap theirs
+   * @param {Record<string, string>} [yours]  those files as the reads chosen on found them
+   */
+  async function doApply(s, picked, yours) {
     if (applying.has(s.id) || marking.has(s.id) || rebasing.has(s.id)) return;
     applying.add(s.id);
     refused.delete(s.id);
     // A mark's refusal said before is the row's past: the Apply says what it did now.
     markSaid.delete(s.id);
     paint();
-    const out = await ctx.apply(s.id, picked);
+    const out = await ctx.apply(s.id, picked, yours);
     applying.delete(s.id);
-    if (!out.ok) refused.set(s.id, { error: out.error, conflicts: out.conflicts || [], n: ++asked });
+    // Refused on files that stop it, as it read them now: a choice made on one that reads otherwise is asked again.
+    if (!out.ok) refused.set(s.id, { error: out.error, conflicts: out.conflicts || [], ...(out.yours ? { yours: out.yours } : {}), n: ++asked });
     else choices.delete(s.id);
     previews.delete(s.id);
     chosenReads.delete(s.id);

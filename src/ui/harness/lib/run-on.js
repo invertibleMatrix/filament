@@ -5,7 +5,8 @@
 // its pick and its reason. A chat started there runs in a clean clone of the project at this folder's commit where one
 // is there and nothing here is uncommitted; else in a copy of this folder sent with the person's work (POST
 // /api/remote-work, asked first), which the app's own device there starts the chat in (the desk bridge's `create`,
-// desktop/lib/desk.js) and names to the record (…/chat) so what it changes can come back. The page's send
+// desktop/lib/desk.js) and names to the record (…/chat) so what it changes can come back, a record none is named to
+// forgotten. The page's send
 // (`startThere`) takes what the Start shows as it is sent — its Works in, its mode, its machine and model — and says
 // what it cannot carry or what changed since the chip showed it, before anything goes. Nothing here draws.
 
@@ -327,6 +328,7 @@ export function copyRefusal(place, me) {
  * chat opened in place. `started`: a chat started there before whose message did not go — the message alone goes now.
  * `recorded`: a copy's record names the chat there, for the desk to read now (desk-work.js `reload`). A chat in a clean
  * clone has no record: it works in that machine's own clone, and what it changes comes back by git, never Bring back.
+ * A copy's record whose chat did not start there, or could not be named to it, is forgotten (`forgetWork`).
  * → the chat there; else why not, in words, and the chat where one stands there (`started`), whose message did not go.
  * `tune`: the composer's effort and tuning (`runOnTune`), which the chat starts with there.
  * @param {{ place: Place, here: Here, folder: string, text: string, model?: string, mode?: string, tune?: ReturnType<typeof runOnTune>, started?: { chat: string, work: any | null } | null }} o
@@ -366,11 +368,16 @@ export async function runOnSend({ place, here, folder, text, model = "", mode = 
   // A call that throws is an answer too: what it did there is not known, and nothing after it goes.
   const made = await (async () => io.call({ op: "create", machine: place.id, cwd, ...(on ? { model: on } : {}), ...(mode ? { mode } : {}), ...(Object.keys(tune).length ? { tune } : {}) }))().catch((/** @type {any} */ e) => ({ ok: false, words: `${place.name} did not say whether it started your chat: ${line(e?.message || e, 300)}` }));
   const chat = made?.ok ? String(made.json?.chat || "") : "";
-  if (!chat) return { ok: false, words: `${made?.words || `${place.name} started no chat`}${work ? `. The copy of your work waits there a quarter of an hour for a chat of yours` : ""}` };
+  // A copy's record no chat is named to is forgotten: nothing of it can come back.
+  if (!chat) {
+    if (work) await forgetWork(work, io);
+    return { ok: false, words: made?.words || `${place.name} started no chat` };
+  }
   if (work) {
     try {
       await io.api(`/remote-work/${encodeURIComponent(work.id)}/chat`, { method: "POST", body: { chat } });
     } catch (/** @type {any} */ e) {
+      await forgetWork(work, io);
       return { ok: false, words: `The chat started on ${place.name}, and could not be named here, so what it changes cannot come back: ${line(e?.message || e, 300)}` };
     }
     // Its record names the chat now: read at once, so a turn that ends however soon is looked at for Bring back.
@@ -385,6 +392,12 @@ const quietly = (f) => {
     f();
   } catch {}
 };
+
+/**
+ * A copy's record forgotten on this computer, its ref with it (DELETE /api/remote-work/:id); one this call does not
+ * reach lapses by itself (app/remote-work.js `PLACED_MS`). @param {{ id: string }} work @param {{ api: SendIo["api"] }} io
+ */
+const forgetWork = (work, io) => (async () => io.api(`/remote-work/${encodeURIComponent(work.id)}`, { method: "DELETE" }))().catch(() => {});
 
 /**
  * The message sent in the chat started there, and the chat opened in place. One that surely did not go is the

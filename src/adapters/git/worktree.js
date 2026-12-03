@@ -2434,8 +2434,10 @@ const comesSame = (w) => !!w && "how" in w && w.how === "same";
  * loop while it starts (the slowness of 11-02). `whole`: only whether every file comes in as it is (`same`) is asked —
  * null at the first that does not, nothing merged after it. `sure` false where a git call the read stood on failed,
  * which another read may not. `signal`: its stop, which throws once its git is gone, and starts no git after it.
+ * `seen`: what each way was judged on, in order — the id git gave the developer's file as it was read (the merge's read
+ * where both changed it), null where none stood there or git could not read it.
  * @param {string} repo @param {ChangedFile[]} files @param {{ store?: boolean, whole?: boolean, signal?: AbortSignal | null }} [o]
- * @returns {Promise<{ ways: Way[] | null, sure: boolean }>}
+ * @returns {Promise<{ ways: Way[] | null, sure: boolean, seen: (string | null)[] }>}
  */
 async function waysOf(repo, files, { store = true, whole = false, signal = null } = {}) {
   /** @type {(Way | null)[]} */
@@ -2453,7 +2455,7 @@ async function waysOf(repo, files, { store = true, whole = false, signal = null 
     }
     const abs = join(repo, f.path);
     const stop = stopOnTheWay(repo, f, abs, look);
-    if (stop && whole) return { ways: null, sure: true };
+    if (stop && whole) return { ways: null, sure: true, seen: [] };
     ways.push(stop);
     const at = look.kindOf(abs);
     dirs.push(!stop && at.dir);
@@ -2480,23 +2482,29 @@ async function waysOf(repo, files, { store = true, whole = false, signal = null 
     ways[i] = cameBy(f, dirs[i], ours.get(i) ?? null);
     if (!ways[i]) both.push(i);
   }
-  if (whole && ways.some((w) => w && !comesSame(w))) return { ways: null, sure };
+  const seen = files.map((_, i) => ours.get(i) ?? null);
+  if (whole && ways.some((w) => w && !comesSame(w))) return { ways: null, sure, seen };
   const merged = await mergesOf(repo, both.map((i) => files[i]), { store, whole, signal });
-  if (!merged.ways) return { ways: null, sure: sure && merged.sure };
-  for (const [k, i] of both.entries()) ways[i] = merged.ways[k];
-  return { ways: /** @type {Way[]} */ (ways), sure: sure && merged.sure };
+  if (!merged.ways) return { ways: null, sure: sure && merged.sure, seen };
+  for (const [k, i] of both.entries()) {
+    ways[i] = merged.ways[k];
+    seen[i] = merged.seen[k];
+  }
+  return { ways: /** @type {Way[]} */ (ways), sure: sure && merged.sure, seen };
 }
 
 /**
  * The files both sides changed, each merged three ways (`mergeThree`): their versions in the developer's folder kept
  * in git with one git call, all three versions of each read with one for MERGES_PER_READ files, one `merge-file` each,
  * and the merges a store keeps kept with one. `whole`: null at the first that does not come in as it is, none merged
- * after it. `sure` false where a git call failed. `signal`: its stop, which throws once its git is gone.
+ * after it. `sure` false where a git call failed. `signal`: its stop, which throws once its git is gone. `seen`: the id
+ * of each of their versions merged, as it was read; null where git could not read it.
  * @param {string} repo @param {ChangedFile[]} list @param {{ store: boolean, whole: boolean, signal?: AbortSignal | null }} o
- * @returns {Promise<{ ways: Way[] | null, sure: boolean }>}
+ * @returns {Promise<{ ways: Way[] | null, sure: boolean, seen: (string | null)[] }>}
  */
 async function mergesOf(repo, list, { store, whole, signal = null }) {
   const ours = await hashesOf(repo, list.map((f) => f.path), { write: true, signal });
+  const seen = ours.map((h) => (h.code === 0 && h.out ? h.out : null));
   let sure = true;
   /** @type {Merged[]} */
   const merges = [];
@@ -2508,7 +2516,7 @@ async function mergesOf(repo, list, { store, whole, signal = null }) {
       const m = await mergeThree(f, ours[k + j], read.blobs, { store, signal });
       signal?.throwIfAborted();
       if (!m.ok && m.kind === "unread") sure = false;
-      if (whole && !(m.ok && m.same)) return { ways: null, sure };
+      if (whole && !(m.ok && m.same)) return { ways: null, sure, seen };
       merges.push(m);
     }
   }
@@ -2525,7 +2533,7 @@ async function mergesOf(repo, list, { store, whole, signal = null }) {
     if (got.ok) return /** @type {Way} */ (got.same ? { how: "same" } : { how: "merged", write: got.sha });
     return { conflict: { path: f.path, why: got.why, kind: got.kind, ...(got.overlaps ? { overlaps: got.overlaps } : {}) }, ...(got.marked != null ? { marked: got.marked } : {}) };
   });
-  return { ways, sure };
+  return { ways, sure, seen };
 }
 
 /** One file's way into the developer's folder, or what stops it (`waysOf`). @param {string} repo @param {ChangedFile} f @param {boolean} store @returns {Promise<Way>} */
@@ -2551,43 +2559,76 @@ function chosenWay(f, c, choice, marked) {
  * (`plan`), and every file that cannot come through cleanly. `store` false keeps nothing of a merge in git (a dry run).
  * `choices`: the developer's, by path, for the files that stopped it — one with a choice its kind offers comes in that
  * way, and stops no more (the Designer's of 10-27, built 10-28). `overlap`: the agent's, for each that stopped it and
- * the choices name none for (`overlapChoice`).
+ * the choices name none for (`overlapChoice`). `yours`: the developer's files as they saw them when they chose
+ * (`SeenYours`, as a look gave it): a choice answers that version alone, and a file they changed since stops again, to
+ * be seen as it stands. Each step of the plan names what it was judged on (`yours`, `waysOf`'s `seen`), and `yours` →
+ * each file that stopped it as it was read.
  * @param {string} repo @param {{ base: string, head: string }} o
- * @param {{ store?: boolean, choices?: Readonly<Record<string, ApplyChoice>>, overlap?: OverlapWay | null }} [opt]
- * @returns {Promise<{ files: ChangedFile[], plan: { f: ChangedFile, write?: string, remove?: boolean }[], came: Came[], conflicts: ApplyConflict[] }>}
+ * @param {{ store?: boolean, choices?: Readonly<Record<string, ApplyChoice>>, overlap?: OverlapWay | null, yours?: Readonly<SeenYours> | null }} [opt]
+ * @returns {Promise<{ files: ChangedFile[], plan: PlanStep[], came: Came[], conflicts: ApplyConflict[], yours: SeenYours }>}
  */
-async function planApply(repo, { base, head }, { store = true, choices = {}, overlap = null } = {}) {
+async function planApply(repo, { base, head }, { store = true, choices = {}, overlap = null, yours = null } = {}) {
   const files = await changedFiles(repo, base, head);
-  /** @type {{ f: ChangedFile, write?: string, remove?: boolean }[]} */
+  /** @type {PlanStep[]} */
   const plan = [];
   /** @type {Came[]} */
   const came = [];
   /** @type {ApplyConflict[]} */
   const conflicts = [];
-  const ways = /** @type {Way[]} */ ((await waysOf(repo, files, { store })).ways);
+  /** @type {SeenYours} */
+  const stopped = {};
+  const read = await waysOf(repo, files, { store });
+  const ways = /** @type {Way[]} */ (read.ways);
   for (const [i, f] of files.entries()) {
     const got = ways[i];
-    const way = "conflict" in got ? chosenWay(f, got.conflict, choices[f.path] ?? (overlap ? overlapChoice(got.conflict.kind || "unread", overlap) : undefined), got.marked) : got;
+    const seen = read.seen[i] ?? null;
+    const choice = choices[f.path];
+    const moved = "conflict" in got && !!choice && !!yours && (Object.hasOwn(yours, f.path) ? yours[f.path] : null) !== (seen ?? "");
+    const way = "conflict" in got ? (moved ? null : chosenWay(f, got.conflict, choice ?? (overlap ? overlapChoice(got.conflict.kind || "unread", overlap) : undefined), got.marked)) : got;
     if (!way) {
-      if ("conflict" in got) conflicts.push(got.conflict);
+      if ("conflict" in got) {
+        conflicts.push(got.conflict);
+        stopped[f.path] = seen ?? "";
+      }
       continue;
     }
     came.push({ path: f.path, how: way.how });
-    if (way.write != null || way.remove) plan.push({ f, ...(way.remove ? { remove: true } : { write: way.write }) });
+    if (way.write != null || way.remove) plan.push({ f, ...(way.remove ? { remove: true } : { write: way.write }), yours: seen });
   }
-  return { files, plan, came, conflicts };
+  return { files, plan, came, conflicts, yours: stopped };
+}
+/** A file an apply writes or removes, and the id git gave the developer's version it was judged on (null: none there). @typedef {{ f: ChangedFile, write?: string, remove?: boolean, yours: string | null }} PlanStep */
+/**
+ * The developer's version of each file that stopped an apply, by path, as the read that stopped it found it: the id git
+ * gives it, "" where none stood there. A look says it with its conflicts; the choices made on them name it back.
+ * @typedef {Record<string, string>} SeenYours
+ */
+/**
+ * The developer's files a request's choices answer, as it names them back (`SeenYours`, as the look its conflicts came
+ * with gave it) → the map, null where none came and no choice needs one; else why the request is refused, in words: a
+ * map of another shape, or choices that name none. Every route that takes choices for an apply reads them so.
+ * @param {unknown} raw @param {Readonly<Record<string, ApplyChoice>>} choices
+ * @returns {{ yours: SeenYours | null } | { error: string }}
+ */
+export function yoursOf(raw, choices) {
+  const named = raw ?? null;
+  if (named != null && (typeof named !== "object" || Array.isArray(named) || !Object.values(named).every((v) => v === "" || (typeof v === "string" && OID.test(v)))))
+    return { error: 'yours is your files as the conflicts came with them: by path, each its id, or "" where none was' };
+  if (Object.keys(choices).length && named == null) return { error: "choices answer your files as you saw them: name them with yours, as the conflicts came" };
+  return { yours: /** @type {SeenYours | null} */ (named) };
 }
 
 /**
  * What an apply of base→head would do now, nothing written (the Designer's of 10-27: Apply says its effect before the
  * press): how each file would come in, and the files that would stop it — with the developer's choices for those
- * where they made some. The apply itself checks all again.
+ * where they made some —, each as it was read (`yours`, which choices made on them name back). The apply itself checks
+ * all again.
  * @param {string} repo @param {{ base: string, head: string }} o @param {{ choices?: Readonly<Record<string, ApplyChoice>> }} [opt]
- * @returns {Promise<{ files: ChangedFile[], came: Came[], conflicts: ApplyConflict[] }>}
+ * @returns {Promise<{ files: ChangedFile[], came: Came[], conflicts: ApplyConflict[], yours: SeenYours }>}
  */
 export async function previewApply(repo, o, { choices = {} } = {}) {
-  const { files, came, conflicts } = await planApply(repo, o, { store: false, choices });
-  return { files, came, conflicts };
+  const { files, came, conflicts, yours } = await planApply(repo, o, { store: false, choices });
+  return { files, came, conflicts, yours };
 }
 
 /** @typedef {{ files: ChangedFile[], came: Came[], conflicts: ApplyConflict[] }} Preview  what an apply would do (`previewApply`) */
@@ -3098,14 +3139,17 @@ export async function redoOnto(repo, onto, { base, head }, { message, skip = nul
  * will not take (read-only, locked by an editor, a file where its folder should be) puts back the ones already
  * written: all or nothing even then. `stuck` names any that could not be put back. Files are compared in the repository's cleaned
  * form and written in its checked-out form (its line-ending rules). The index and HEAD are untouched. `came` says how
- * each file came in. `choices`: the developer's for files that would stop it; `overlap`: the agent's for every such
- * file (`planApply`).
- * @param {string} repo @param {{ base: string, head: string }} o @param {{ choices?: Readonly<Record<string, ApplyChoice>>, overlap?: OverlapWay | null }} [opt]
- * @returns {Promise<{ ok: true, files: ChangedFile[], came: Came[] } | { ok: false, conflicts: ApplyConflict[], stuck?: string[] }>}
+ * each file came in. `choices`: the developer's for files that would stop it, `yours` the files as they saw them when
+ * they chose (`SeenYours`); `overlap`: the agent's for every such file (`planApply`); stopped, `yours` says each file
+ * that stops it as it was read. Each file is written over the developer's as the plan judged it alone: one they changed
+ * since — as its version was read out of git, or the moment before it is written — stops it, said, and what was
+ * written goes back (`movedSince`).
+ * @param {string} repo @param {{ base: string, head: string }} o @param {{ choices?: Readonly<Record<string, ApplyChoice>>, overlap?: OverlapWay | null, yours?: Readonly<SeenYours> | null }} [opt]
+ * @returns {Promise<{ ok: true, files: ChangedFile[], came: Came[] } | { ok: false, conflicts: ApplyConflict[], stuck?: string[], yours?: SeenYours }>}
  */
-export async function applyTaskWork(repo, { base, head }, { choices = {}, overlap = null } = {}) {
-  const { files, plan, came, conflicts } = await planApply(repo, { base, head }, { choices, overlap });
-  if (conflicts.length) return { ok: false, conflicts };
+export async function applyTaskWork(repo, { base, head }, { choices = {}, overlap = null, yours = null } = {}) {
+  const { files, plan, came, conflicts, yours: stopped } = await planApply(repo, { base, head }, { choices, overlap, yours });
+  if (conflicts.length) return { ok: false, conflicts, yours: stopped };
   /** @type {Step[]} */
   const steps = [];
   for (const p of plan) {
@@ -3118,14 +3162,33 @@ export async function applyTaskWork(repo, { base, head }, { choices = {}, overla
     }
     try {
       const had = existsSync(abs);
-      steps.push({ f: p.f, abs, bytes, before: had ? readFileSync(abs) : null, mode: had ? statSync(abs).mode & 0o777 : null });
+      steps.push({ f: p.f, abs, bytes, before: had ? readFileSync(abs) : null, mode: had ? statSync(abs).mode & 0o777 : null, yours: p.yours });
     } catch (/** @type {any} */ e) {
       return { ok: false, conflicts: [{ path: p.f.path, why: `your folder would not let it be read (${e.code || e.message})` }] };
     }
   }
+  // What each write replaces, read again by git once it is held: a file the developer changed since the plan read it
+  // stops the apply before anything is written.
+  const held = steps.filter((s) => s.before != null);
+  const again = await hashesOf(repo, held.map((s) => s.f.path));
+  const idOf = new Map(held.map((s, k) => [s, again[k]]));
+  /** @type {ApplyConflict[]} */
+  const moved = [];
+  for (const s of steps) {
+    const h = idOf.get(s);
+    if (h && h.code !== 0) moved.push({ path: s.f.path, why: `git could not read your version again (${firstLine(h.err || h.error || "") || `exit ${h.code}`})` });
+    else if ((h ? h.out : null) !== s.yours) moved.push({ path: s.f.path, why: CHANGED_AS_IT_CAME });
+  }
+  if (moved.length) return { ok: false, conflicts: moved };
   /** @type {Step[]} */
   const written = [];
   for (const s of steps) {
+    // Its file as the plan's read held it, the moment before it is written over: no wait comes between the two.
+    const why = movedSince(s);
+    if (why) {
+      const stuck = written.reverse().filter((w) => !putBack(w)).map((w) => w.f.path);
+      return { ok: false, conflicts: [{ path: s.f.path, why }], ...(stuck.length ? { stuck } : {}) };
+    }
     try {
       if (s.bytes == null) rmSync(s.abs, { force: true });
       else {
@@ -3145,9 +3208,10 @@ export async function applyTaskWork(repo, { base, head }, { choices = {}, overla
 
 /**
  * An apply that did not come through (`applyTaskWork`), in its words: in part — a file it could not put back, to check
- * by hand (`stuck`) — or not at all.
- * @param {{ conflicts: ApplyConflict[], stuck?: string[] }} r
- * @returns {{ ok: false, error: string, conflicts: ApplyConflict[], partial?: true, stuck?: string[] }}
+ * by hand (`stuck`) — or not at all, nothing written, with the developer's files its conflicts were read with (`yours`,
+ * which choices made on them name back).
+ * @param {{ conflicts: ApplyConflict[], stuck?: string[], yours?: SeenYours }} r
+ * @returns {{ ok: false, error: string, conflicts: ApplyConflict[], partial?: true, stuck?: string[], yours?: SeenYours }}
  */
 export function notApplied(r) {
   if (r.stuck) {
@@ -3155,7 +3219,7 @@ export function notApplied(r) {
     const n = r.stuck.length;
     return { ok: false, partial: true, error: `Applied only in part: ${c.path}: ${c.why}, and ${n === 1 ? "1 file" : `${n} files`} could not be put back as ${n === 1 ? "it was" : "they were"} — ${r.stuck.join(", ")}. Check ${n === 1 ? "it" : "them"} by hand; the rest of the folder is as it was`, conflicts: r.conflicts, stuck: r.stuck };
   }
-  return { ok: false, error: `${r.conflicts.length === 1 ? "1 file does" : `${r.conflicts.length} files do`} not come through cleanly — ${r.conflicts.map((c) => `${c.path}: ${c.why}`).join("; ")}`, conflicts: r.conflicts };
+  return { ok: false, error: `${r.conflicts.length === 1 ? "1 file does" : `${r.conflicts.length} files do`} not come through cleanly — ${r.conflicts.map((c) => `${c.path}: ${c.why}`).join("; ")}`, conflicts: r.conflicts, ...(r.yours ? { yours: r.yours } : {}) };
 }
 
 /**
@@ -3177,7 +3241,26 @@ function linkOnTheWay(repo, abs, look) {
 }
 const LINK_OUT = "a folder on its way in yours is a link out of the project: apply it by hand";
 
-/** @typedef {{ f: ChangedFile, abs: string, bytes: Buffer | null, before: Buffer | null, mode: number | null }} Step */
+/** @typedef {{ f: ChangedFile, abs: string, bytes: Buffer | null, before: Buffer | null, mode: number | null, yours: string | null }} Step */
+/** Why a file the developer changed as an apply came in stops it (`applyTaskWork`). */
+const CHANGED_AS_IT_CAME = "it changed in your folder as this came in, and stays as you have it: try again to bring it in as your folder stands now";
+/**
+ * Why a file of an apply is not as its step read it before anything was written (`before`: its bytes, none there), in
+ * words; "" where it is.
+ * @param {Step} s
+ */
+function movedSince(s) {
+  /** @type {Buffer | null} */
+  let now;
+  try {
+    now = readFileSync(s.abs);
+  } catch (/** @type {any} */ e) {
+    if (e?.code === "ENOENT" || e?.code === "ENOTDIR") now = null;
+    else if (e?.code === "EISDIR") return CHANGED_AS_IT_CAME;
+    else return `your folder would not let it be read (${e?.code || e?.message})`;
+  }
+  return (now == null ? s.before == null : s.before != null && now.equals(s.before)) ? "" : CHANGED_AS_IT_CAME;
+}
 /**
  * A file of an apply as it was before it (its bytes and mode); false when it cannot be. One that already is — the
  * write that failed before touching it — is left alone.

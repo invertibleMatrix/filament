@@ -160,6 +160,31 @@ test("Apply keeping yours writes the rest, and the agent hears only of the files
   }
 });
 
+// (fails before: yes — the outside review of 12-02, its neighbour: a choice named the file alone, so Apply with my
+// choices wrote its version over a file the developer changed after the dry run they chose on)
+test("a choice answers the developer's file as the dry run read it: one they changed since stops the apply again, nothing written, asked anew as it reads now", async () => {
+  const dir = repo();
+  const registry = working(dir, ({ cwd }) => writeFileSync(join(cwd, "a.txt"), TEN.replace("3\n", "THREE, its\n")));
+  const id = await launched(registry, "shout three");
+  writeFileSync(join(dir, "a.txt"), TEN.replace("3\n", "three, yours\n"));
+  const look = /** @type {any} */ (await registry.preview(id, "c1"));
+  assert.deepEqual(look.conflicts.map((/** @type {any} */ c) => [c.path, c.kind]), [["a.txt", "lines"]]);
+  // Their file changes again after the dry run, before Take its is pressed.
+  const later = TEN.replace("3\n", "three, yours\n").replace("9\n", "nine, yours too\n");
+  writeFileSync(join(dir, "a.txt"), later);
+  const again = /** @type {any} */ (await registry.apply(id, "c1", "owner", { choices: { "a.txt": "its" }, yours: look.yours }));
+  assert.equal(again.ok, false, JSON.stringify(again));
+  assert.equal(read(join(dir, "a.txt")), later, "nothing written");
+  assert.deepEqual(again.conflicts.map((/** @type {any} */ c) => [c.path, c.kind]), [["a.txt", "lines"]], "asked again");
+  assert.match(String(look.yours?.["a.txt"]), /^[0-9a-f]{40}$/, "their file as the dry run read it");
+  assert.match(String(again.yours?.["a.txt"]), /^[0-9a-f]{40}$/);
+  assert.notEqual(again.yours["a.txt"], look.yours["a.txt"], "as it reads now");
+  // Chosen on it as it reads now: its version comes.
+  const came = await registry.apply(id, "c1", "owner", { choices: { "a.txt": "its" }, yours: again.yours });
+  assert.ok(came.ok, !came.ok ? came.error : "");
+  assert.equal(read(join(dir, "a.txt")), TEN.replace("3\n", "THREE, its\n"));
+});
+
 // (fails before: yes — there was no Compare in the registry)
 test("Compare reads one file's overlaps from the work that waits", async () => {
   const dir = repo();

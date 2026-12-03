@@ -29,7 +29,10 @@ export const STOPS_SHOWN = 200;
  * @typedef {{ id: string, machine: { id: string, name: string }, project: string, folder: string, chat: string,
  *   state: string, waiting: { at: string, files: number, conflicts: number } | null, seen: number }} Work
  */
-/** What a look answers. @typedef {{ work: any, unchanged: boolean, files: { path: string, status: string, added: number, removed: number }[], count: number, came: any[], conflicts: any[], at: string, left: { path: string, why: string }[] }} Look */
+/**
+ * What a look answers: `yours`, the person's files that stop it as it read them, which choices made on them name back.
+ * @typedef {{ work: any, unchanged: boolean, files: { path: string, status: string, added: number, removed: number }[], count: number, came: any[], conflicts: any[], yours?: Record<string, string>, at: string, left: { path: string, why: string }[] }} Look
+ */
 
 /** @param {unknown} v */
 const str = (v) => (typeof v === "string" ? v : "");
@@ -298,8 +301,9 @@ export function createDeskWork(io) {
         pressing = true;
         said.textContent = `Bringing it back from ${w.machine.name}…`;
         try {
-          // The capture shown, and nothing else: one taken there since is shown again.
-          const out = await io.api(`/remote-work/${encodeURIComponent(w.id)}/back`, { method: "POST", body: { at: got.at, ...(got.conflicts.length ? { choices: Object.fromEntries(picks) } : {}) } });
+          // The capture shown, and nothing else: one taken there since is shown again. The choices answer the person's
+          // files as the look read them (`yours`): one they changed since is asked again.
+          const out = await io.api(`/remote-work/${encodeURIComponent(w.id)}/back`, { method: "POST", body: { at: got.at, ...(got.conflicts.length ? { choices: Object.fromEntries(picks), ...(got.yours ? { yours: got.yours } : {}) } : {}) } });
           put(out?.work);
           pressing = false;
           d.close(true);
@@ -320,8 +324,8 @@ export function createDeskWork(io) {
           // Only a file whose change overlaps your edits asks a choice: a write the folder would not take is said below.
           if (e?.status === 409 && Array.isArray(b?.conflicts) && b.conflicts.length && b.conflicts.every((/** @type {any} */ c) => c?.kind)) {
             if (b.work) put(b.work);
-            // Your edits here moved meanwhile: what stops it now.
-            return askAgain(() => ask(w, { ...got, conflicts: b.conflicts, at: String(b.at || got.at), left: b.left || got.left }, "These files overlap your edits now: choose what comes for each."));
+            // Your edits here moved meanwhile: what stops it now, as your files stand now.
+            return askAgain(() => ask(w, { ...got, conflicts: b.conflicts, yours: b.yours, at: String(b.at || got.at), left: b.left || got.left }, "These files overlap your edits now: choose what comes for each."));
           }
           said.textContent = String(b?.error || e?.message || e);
         }

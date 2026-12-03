@@ -461,6 +461,81 @@ test("what comes back is checked apart: no filter of this machine's runs on the 
   assert.deepEqual(readdirSync(join(dir, ".git", "filament-incoming")), [], "its check's folder goes");
 });
 
+// (fails before: yes — the outside review of 12-02: a capture kept its index from the capture before, so a secret's file
+// the commit holds that an earlier capture found deleted was a file in no commit at the next, kept out of the add as a
+// secret: it came back deleted though the copy had it, and Bring back deleted the person's own)
+test("a capture reads the copy against the commit it was checked out at, whatever the capture before found: a secret's file that commit holds never comes back deleted while the copy has it", async (t) => {
+  const dir = project(folder(t, "repo"));
+  const base = folder(t, "back");
+  const b = await bundleSnapshot(dir, { machine: "m", project: "widgets", haves: [] });
+  assert.ok(b.ok && b.file);
+  t.after(() => b.ok && b.dir && rmSync(b.dir, { recursive: true, force: true }));
+  const mirror = join(base, "m", MIRROR);
+  assert.ok((await importBundle(mirror, String(b.file))).ok);
+  const copy = join(base, "copies", "From Laptop", "widgets", "1");
+  assert.deepEqual(await checkoutCopy(mirror, copy, b.commit, { pin: "1" }), { ok: true, commit: b.commit });
+  assert.ok(filesOf(mirror, b.commit).includes(".env"), "the project tracks its .env: it went");
+  // Its chat deletes it there: that is its change.
+  rmSync(join(copy, ".env"));
+  const gone = await captureCopy(mirror, copy, { pin: "1", bundle: false });
+  assert.ok(gone.ok && !filesOf(mirror, gone.commit).includes(".env"), JSON.stringify(gone));
+  // A file changed between two captures, then again: each reads it as it stands.
+  for (const n of [2, 3]) {
+    writeFileSync(join(copy, "src", "a.js"), `export const a = ${n};\n`);
+    const cap = await captureCopy(mirror, copy, { pin: "1", bundle: false });
+    assert.ok(cap.ok, JSON.stringify(cap));
+    assert.equal(gitIn(mirror, `--git-dir=${mirror}`, "show", `${cap.commit}:src/a.js`), `export const a = ${n};`);
+  }
+  // Made again there with other words: the commit's goes back, as for any change of it there.
+  writeFileSync(join(copy, ".env"), "TOKEN=there\n");
+  const made = await captureCopy(mirror, copy, { pin: "1", bundle: false });
+  assert.ok(made.ok && filesOf(mirror, made.commit).includes(".env"), `the secret's file the commit holds comes back, never deleted: ${JSON.stringify(made)}`);
+  assert.equal(gitIn(mirror, `--git-dir=${mirror}`, "show", `${made.commit}:.env`), "TOKEN=tracked", "as the commit holds it");
+  // A newer launch takes the copy again on that commit: nothing of it changed.
+  rmSync(join(copy, ".env"));
+  assert.ok((await captureCopy(mirror, copy, { pin: "1", bundle: false })).ok);
+  assert.deepEqual(await checkoutCopy(mirror, copy, b.commit, { pin: "1" }), { ok: true, commit: b.commit });
+  const again = await captureCopy(mirror, copy, { pin: "1", bundle: false });
+  assert.ok(again.ok && again.unchanged && again.commit === b.commit, JSON.stringify(again));
+});
+
+// (fails before: yes — the outside review of 12-02: a copy's checkout refused two paths its disk reads as one, and what
+// came back from one did not: a capture made on a disk that tells README.md from Readme.md came in as one file for two)
+test("what comes back holding two paths this machine's disk reads as one is refused in words, nothing of it kept; a pair the copy sent held both of is the folder's own", async (t) => {
+  const dir = project(folder(t, "repo"));
+  const b = await bundleSnapshot(dir, { machine: "m", project: "widgets", haves: [] });
+  assert.ok(b.ok && b.file);
+  t.after(() => b.ok && b.dir && rmSync(b.dir, { recursive: true, force: true }));
+  // Whether this disk reads a name's two cases as one, as git's init of the project found it.
+  const folds = gitIn(dir, "config", "--type=bool", "--default", "false", "--get", "core.ignorecase") === "true";
+  // Captures made there, on a disk that tells the two apart: `onto`'s tree with files of their own at its top.
+  const there = folder(t, "there");
+  gitIn(there, "init", "-q", "--bare");
+  gitIn(there, "fetch", "-q", dir, `${b.commit}:refs/x`);
+  /** @param {string} onto @param {string[]} names */
+  const capture = (onto, names) => {
+    const added = names.map((n) => `100644 blob ${execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: there, input: `${n}\n`, encoding: "utf8" }).trim()}\t${n}`);
+    const tree = execFileSync("git", ["mktree"], { cwd: there, input: `${[...gitIn(there, "ls-tree", onto).split("\n"), ...added].join("\n")}\n`, encoding: "utf8" }).trim();
+    const commit = gitIn(there, "commit-tree", tree, "-p", onto, "-m", "there");
+    gitIn(there, "update-ref", "refs/filament/back/1", commit);
+    const file = join(there, `${commit}.bundle`);
+    gitIn(there, "bundle", "create", "-q", file, "refs/filament/back/1", `^${onto}`);
+    return { commit, file };
+  };
+  const twice = capture(b.commit, ["README.md", "Readme.md"]);
+  const refused = await importBack(dir, twice.file, { base: b.commit });
+  if (!folds) assert.deepEqual(refused, { ok: true, commit: twice.commit }, "two files of their own here");
+  else {
+    assert.deepEqual(refused, { ok: false, error: "what came back holds two paths this machine's disk reads as one (README.md and Readme.md): it is not taken" });
+    assert.throws(() => gitIn(dir, "cat-file", "-e", twice.commit), /Command failed/, "nothing of it stays here");
+  }
+  // A copy sent with both — a repository whose commits hold a pair already —: what came back on it is taken.
+  const pair = capture(b.commit, ["NOTES.md", "notes.md"]).commit;
+  gitIn(dir, "fetch", "-q", there, `refs/filament/back/1:refs/pair`);
+  const on = capture(pair, ["other.md"]);
+  assert.deepEqual(await importBack(dir, on.file, { base: pair }), { ok: true, commit: on.commit });
+});
+
 // (fails before: yes — the review of cp-back: a 503 (that machine's store busy a moment) was given up on at once, a
 // capture said held was taken for any commit this repository has, and no size was refused)
 test("the client brings a change back: a busy store asked again, a copy gone there said gone, a capture held taken only where this side named it, one too large refused", async (t) => {
