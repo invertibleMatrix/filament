@@ -26,7 +26,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
@@ -44,7 +44,7 @@ import { FILAMENT_SERVER, codexHookAnswer, codexHookFlags, hookTrustOf } from ".
 import { HOOK_ASK_S, HOOK_TOOL } from "../src/adapters/agents/turn-bridge.js";
 import { statusReading } from "../src/core/agent-limits.js";
 import { KNOWN_AGENTS } from "../src/core/catalogues.js";
-import { SENDER_NOT_SAID, versionOrder } from "../src/core/parity/traits.js";
+import { SENDER_NOT_SAID, versionOrder, withoutPlaces } from "../src/core/parity/traits.js";
 import { QUIET_STEPS } from "../src/core/quiet.js";
 import { WORK_SCRATCH, insideOf, scratchDir } from "../test/helpers/scratch.js";
 import { loadKey, openConfig } from "../src/services/config/secrets.js";
@@ -2373,6 +2373,26 @@ function limitsResult(text, probe) {
  * kept trait names no one's folders. @param {string} s
  */
 const unpathed = (s) => s.replace(/(?:file:\/\/\/)?(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'\]]*/g, "<path>");
+
+/**
+ * The folders of this machine a record is written without (core/parity/traits.js `withoutPlaces`), whichever probe's
+ * words name them: the system's temp, the person's home and the account's folder the agent signed in from, each as
+ * Node names it and as it really is (a link resolved, a short name spelled out).
+ * @returns {[string, string][]}
+ */
+function machinePlaces() {
+  /** @type {[string, string][]} */
+  const out = [];
+  for (const [at, label] of /** @type {[string | null, string][]} */ ([[tmpdir(), "<temp>"], [homedir(), "<home>"], [accountHome, "<account home>"]])) {
+    if (!at) continue;
+    out.push([at, label]);
+    try {
+      const real = realpathSync.native(at);
+      if (real !== at) out.push([real, label]);
+    } catch {}
+  }
+  return out;
+}
 
 /** Whether the long result of `chars` came back whole: as long, its last marker in it. @param {string} text @param {number} chars */
 const resultWhole = (text, chars) => text.length >= chars && text.includes(resultMark(Math.max(...RESULT_MARKS.filter((m) => m + resultMark(m).length < chars))));
@@ -7308,7 +7328,8 @@ async function main() {
   // The day as the person's calendar has it (en-CA writes it YYYY-MM-DD); each trait probed now says it.
   const today = new Date().toLocaleDateString("en-CA");
   for (const t of Object.values(traits)) t.at = today;
-  const record = { agent: id, version, model, probedAt: today, traits };
+  const places = machinePlaces();
+  const record = withoutPlaces({ agent: id, version, model, probedAt: today, traits }, places);
   if (rest.includes("--write")) {
     const dir = join(ROOT, "test", "fixtures", "agent-traits");
     mkdirSync(dir, { recursive: true });
@@ -7322,8 +7343,9 @@ async function main() {
       .pop();
     const kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : below ? { traits: JSON.parse(readFileSync(join(dir, below[0]), "utf8")).traits } : null;
     // The record's day and model are its first probe's (a run of offline probes alone ran on no model of the agent's);
-    // the traits probed since carry their own day.
-    writeFileSync(file, JSON.stringify({ ...record, model: kept?.model || model, probedAt: kept?.probedAt || today, traits: { ...(kept?.traits || {}), ...traits } }, null, 2) + "\n");
+    // the traits probed since carry their own day. What it kept is written without this machine's folders too.
+    const whole = { ...record, model: kept?.model || model, probedAt: kept?.probedAt || today, traits: { ...(kept?.traits || {}), ...record.traits } };
+    writeFileSync(file, JSON.stringify(withoutPlaces(whole, places), null, 2) + "\n");
     say(`kept in ${file}`);
     // The tool limits Filament ships are the records': written again from them as one is kept.
     if (writeToolLimits()) say(`the tool limits Filament ships written again from the records: ${TABLE_FILE}`);

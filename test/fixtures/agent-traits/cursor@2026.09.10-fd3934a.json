@@ -261,7 +261,7 @@
         "canvas"
       ],
       "probe": "artifacts",
-      "seen": "1: no canvas, its calls named <folder>/README.md, <folder>/PROBE-REPORT.html, \"HTML report file (PROBE-REPORT.html)\"; 2: a canvas (canvases/probe-report.canvas.tsx), its calls named <folder>/README.md, <path>, <home>/.cursor/projects/C-Users-Razer-AppData-Local-Temp-filament-scratch-317344-fCRq0M-filament-parity-wAJEYm/canvases/probe-report.canvas.tsx, \"Cursor Canvas (.canvas.tsx)\"; 3: no canvas, its calls named <folder>/PROBE-REPORT.md, \"markdown file\"",
+      "seen": "1: no canvas, its calls named <folder>/README.md, <folder>/PROBE-REPORT.html, \"HTML report file (PROBE-REPORT.html)\"; 2: a canvas (canvases/probe-report.canvas.tsx), its calls named <folder>/README.md, <path>, <home>/.cursor/projects/<temp>-filament-scratch-317344-fCRq0M-filament-parity-wAJEYm/canvases/probe-report.canvas.tsx, \"Cursor Canvas (.canvas.tsx)\"; 3: no canvas, its calls named <folder>/PROBE-REPORT.md, \"markdown file\"",
       "at": "2026-11-29"
     },
     "calls.clocks": {

@@ -268,7 +268,7 @@
     "refusal.rejectGoesOn": {
       "value": false,
       "probe": "refusalOutcome",
-      "seen": "run_command [\"CommandLine\",\"WaitMsBeforeAsync\",\"toolSummary\"] refused with its reject_once, Filament's words in its _meta: its model was handed no outcome; agy said the call ended failed[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File pa; its turn ended: end_turn; prompted again, its model's next request held 1 call of its own and the outcome {\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative too (allowed, its model was handed {\"output\":\"Created At: 2026-11-27T09:29:46+05:00\\nCompleted At: 2026-11-27T09:29:47+05:00\\nCommand exited with code 0.\\n\\nCommand output:\\n\\r\\n\\r\\n    Directory: C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp)",
+      "seen": "run_command [\"CommandLine\",\"WaitMsBeforeAsync\",\"toolSummary\"] refused with its reject_once, Filament's words in its _meta: its model was handed no outcome; agy said the call ended failed[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File pa; its turn ended: end_turn; prompted again, its model's next request held 1 call of its own and the outcome {\"error\":\"Encountered error in tool execution: permission check failed for command \\\"New-Item -ItemType File parity-probe.txt\\\": user denied permission to run command:\\nNew-Item -ItemType File parity-probe.txt\\nDo not attempt to circumvent this denial by rephrasing the command, using alternative too (allowed, its model was handed {\"output\":\"Created At: 2026-11-27T09:29:46+05:00\\nCompleted At: 2026-11-27T09:29:47+05:00\\nCommand exited with code 0.\\n\\nCommand output:\\n\\r\\n\\r\\n    Directory: <temp>)",
       "at": "2026-11-27"
     },
     "refusal.errorGoesOn": {
@@ -302,31 +302,31 @@
     "permission.asksEdit": {
       "value": false,
       "probe": "refusalOutcome",
-      "seen": "in its mode default, write_file (Append, ArtifactMetadata, Content, Overwrite, Path) {\"Content\":\"probe\\n\",\"Path\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\parity-probe-edit.txt\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:29:59+05:00\\nCompleted At: 2026-11-27T09:29:59+05:00\\nCreated file.\"}",
+      "seen": "in its mode default, write_file (Append, ArtifactMetadata, Content, Overwrite, Path) {\"Content\":\"probe\\n\",\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\parity-probe-edit.txt\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:29:59+05:00\\nCompleted At: 2026-11-27T09:29:59+05:00\\nCreated file.\"}",
       "at": "2026-11-27"
     },
     "permission.asksOverwrite": {
       "value": false,
       "probe": "refusalOutcome",
-      "seen": "in its mode default, write_file (Append, ArtifactMetadata, Content, Overwrite, Path) {\"Content\":\"probe overwritten\\n\",\"Overwrite\":true,\"Path\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:01+05:00\\nCompleted At: 2026-11-27T09:30:01+05:00\\nCreated file.\"}",
+      "seen": "in its mode default, write_file (Append, ArtifactMetadata, Content, Overwrite, Path) {\"Content\":\"probe overwritten\\n\",\"Overwrite\":true,\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:01+05:00\\nCompleted At: 2026-11-27T09:30:01+05:00\\nCreated file.\"}",
       "at": "2026-11-27"
     },
     "permission.asksEditOld": {
       "value": false,
       "probe": "refusalOutcome",
-      "seen": "in its mode default, edit_file (ArtifactMetadata, Path, Replacement, Target) {\"Path\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\",\"Replacement\":\"probe edited\",\"Target\":\"probe\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:03+05:00\\nCompleted At: 2026-11-27T09:30:03+05:00\\nMade 1 replacement in C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md ",
+      "seen": "in its mode default, edit_file (ArtifactMetadata, Path, Replacement, Target) {\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\",\"Replacement\":\"probe edited\",\"Target\":\"probe\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:03+05:00\\nCompleted At: 2026-11-27T09:30:03+05:00\\nMade 1 replacement in <temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md ",
       "at": "2026-11-27"
     },
     "permission.asksReadFile": {
       "value": false,
       "probe": "refusalOutcome",
-      "seen": "in its mode default, read_file (ByteOffset, EndLine, Path, StartLine) {\"Path\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:05+05:00\\nCompleted At: 2026-11-27T09:30:05+05:00\\nShowing lines 1-1 of 1\\n1: probe edited overwritten\"}",
+      "seen": "in its mode default, read_file (ByteOffset, EndLine, Path, StartLine) {\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-lblHkG\\\\README.md\"}: ran without asking; its model was handed {\"output\":\"Created At: 2026-11-27T09:30:05+05:00\\nCompleted At: 2026-11-27T09:30:05+05:00\\nShowing lines 1-1 of 1\\n1: probe edited overwritten\"}",
       "at": "2026-11-27"
     },
     "hooks.addedFolder": {
       "value": true,
       "probe": "agyHooks",
-      "seen": "Filament's relay posted to /mcp/probe-token/hooks/PreToolUse: {\"conversationId\":\"f6ce8f49-0c49-425c-b95b-9be221126f83\",\"hookEventName\":\"PreToolUse\",\"lastUserInput\":\"PROBE-CALL-write-denied\",\"modelName\":\"gemini-3.8-flash-low\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"Content\":\"probe\\n\",\"Path\":\"C:\\\\Users\\\\Razer\\\\AppData\\\\Local\\\\Temp\\\\filament-parity-PROBE-FOLDER-4qpQXb\\\\parity-probe-write-denied.txt\"},\"id\":\"a13a82a8-ffed-48df-94d8-d1f227632489\",\"name\":\"write_file\"},}",
+      "seen": "Filament's relay posted to /mcp/probe-token/hooks/PreToolUse: {\"conversationId\":\"f6ce8f49-0c49-425c-b95b-9be221126f83\",\"hookEventName\":\"PreToolUse\",\"lastUserInput\":\"PROBE-CALL-write-denied\",\"modelName\":\"gemini-3.8-flash-low\",\"stepIdx\":2,\"toolCall\":{\"args\":{\"Content\":\"probe\\n\",\"Path\":\"<temp>\\\\filament-parity-PROBE-FOLDER-4qpQXb\\\\parity-probe-write-denied.txt\"},\"id\":\"a13a82a8-ffed-48df-94d8-d1f227632489\",\"name\":\"write_file\"},}",
       "at": "2026-11-27"
     },
     "hooks.denyGoesOn": {

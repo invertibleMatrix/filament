@@ -2,7 +2,7 @@
 // What a past session's turn said, as recall quotes it (F5: past words, listed apart from claims): the one sentence of
 // the turn's text that holds the most of what was searched for, whole, or nothing at all. The full-text index finds a
 // turn by a word wherever the word stands — in a path, a link's target, a JSON string, a command — and its window of a
-// dozen words around the hit cut through those: "…Razer/.[gemini/antigravity-acp/mcp/filament]/[tasks.json]) * [`[
+// dozen words around the hit cut through those: "…ada/.[gemini/antigravity-acp/mcp/filament]/[tasks.json]) * [`[
 // envelope.json]`](file:///C…" told the reader nothing (the owner's of 12-02). Structural, no word list, in any script:
 // a sentence is one where, its code spans, links' targets, addresses and paths set aside, what is left is words —
 // letters make up most of it, and there are enough of them; a fenced block, a line of JSON and a table's row hold none.

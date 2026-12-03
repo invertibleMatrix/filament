@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { trait, versionOrder } from "../src/core/parity/traits.js";
+import { trait, versionOrder, withoutPlaces } from "../src/core/parity/traits.js";
 import { TRAITS_DIR, recordsOf, traitsOf } from "./parity/records.js";
 
 test("versions compare as numbers", () => {
@@ -43,5 +43,42 @@ test("every kept record names its agent and version as its file does, and each t
     assert.equal(f, `${r.agent}@${r.version}.json`, f);
     assert.ok(r.model && r.probedAt, `${f}: model and date`);
     for (const [name, t] of Object.entries(r.traits)) assert.ok(/** @type {any} */ (t).probe, `${f}: ${name} names its probe`);
+  }
+});
+
+test("a record fit to keep writes each of the machine's folders as its label, however a trait spells it", () => {
+  // (fails before: yes — the probe wrote its records as its agents' words had them, the person's user folder in them)
+  const places = /** @type {[string, string][]} */ ([["C:\\Users\\Ada", "<home>"], ["C:\\Users\\Ada\\AppData\\Local\\Temp", "<temp>"]]);
+  /** @param {unknown} seen */
+  const kept = (seen) => withoutPlaces({ traits: { "probe.trait": { value: true, probe: "p", seen } } }, places).traits["probe.trait"].seen;
+  const temp = "C:\\Users\\Ada\\AppData\\Local\\Temp";
+  assert.equal(kept(`${temp}\\probe\\a.txt`), "<temp>\\probe\\a.txt");
+  assert.equal(kept(JSON.stringify({ Path: `${temp}\\probe` })), JSON.stringify({ Path: "<temp>\\probe" }));
+  assert.equal(kept(JSON.stringify(JSON.stringify({ cwd: temp }))), JSON.stringify(JSON.stringify({ cwd: "<temp>" })));
+  assert.equal(kept("file:///C:/Users/Ada/AppData/Local/Temp/probe"), "file:///<temp>/probe");
+  assert.equal(kept("cd /c/Users/Ada/Documents"), "cd /<home>/Documents");
+  assert.equal(kept("<home>/.cursor/projects/C-Users-Ada-AppData-Local-Temp-probe"), "<home>/.cursor/projects/<temp>-probe");
+  assert.equal(kept("~/.claude/projects/C--Users-Ada-AppData-Local-Temp-probe"), "~/.claude/projects/<temp>-probe");
+  assert.equal(kept("c:\\users\\ada\\appdata\\local\\temp"), "<temp>");
+  assert.equal(kept(JSON.stringify(`done\n${temp}`)), JSON.stringify("done\n<temp>"));
+  assert.equal(kept("C:\\Users\\Adam\\x and C:\\Users\\Ada2"), "C:\\Users\\Adam\\x and C:\\Users\\Ada2", "another person's folder is not this one");
+  const deep = withoutPlaces({ traits: { t: { value: { [`${temp}\\a`]: [temp, 3, null, false] }, probe: "p" } } }, places).traits.t;
+  assert.deepEqual(deep, { value: { "<temp>\\a": ["<temp>", 3, null, false] }, probe: "p" });
+
+  const posix = /** @type {[string, string][]} */ ([["/home/ada", "<home>"], ["/tmp", "<temp>"]]);
+  /** @param {string} seen */
+  const there = (seen) => withoutPlaces({ traits: { t: { value: 0, probe: "p", seen } } }, posix).traits.t.seen;
+  assert.equal(there("/home/ada/x and /tmp/y"), "<home>/x and <temp>/y");
+  assert.equal(there("~/.claude/projects/-home-ada-x"), "~/.claude/projects/<home>-x");
+  assert.equal(there("/home/adam, pre-tmp, /tmpfs"), "/home/adam, pre-tmp, /tmpfs");
+});
+
+test("no kept record names a person's folder", () => {
+  // (fails before: yes — four records named the user folder of the machine they were probed on)
+  const person = /[A-Za-z]:?[\\/-]+Users[\\/-]+(?!(?:Public|Default)(?![\p{L}\p{N}]))[\p{L}\p{N}]|(?<![\p{L}\p{N}])[\\/-]+(?:Users|home)[\\/-]+[\p{L}\p{N}]/u;
+  for (const f of readdirSync(TRAITS_DIR).filter((n) => n.endsWith(".json"))) {
+    const text = readFileSync(join(TRAITS_DIR, f), "utf8");
+    const hit = person.exec(text);
+    assert.equal(hit && text.slice(Math.max(0, hit.index - 40), hit.index + 40), null, f);
   }
 });
