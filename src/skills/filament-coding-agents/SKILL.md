@@ -157,8 +157,8 @@ Its request's pill in the console's Traffic names the kind:
 - **Its context filled up** ("Prompt is too long", Codex's context window exceeded), or its own compaction left it past
   the chat's line: that session can go on no further, so the agent's next turn lets it go and starts a fresh one from
   Filament's copy (which starts from the agent's summary, then what the agent kept whole outside it, such as its newest
-  answer or last call), asking nothing, after a switch away and back too; where the copy is past the line, Filament
-  makes room on it first. The turn's record says why. `/new` lets a session go by hand.
+  answer, the turn before's, or its last call), asking nothing, after a switch away and back too; where the copy is past
+  the line, Filament makes room on it first. The turn's record says why. `/new` lets a session go by hand.
 - **It works in the home folder**: no project folder reached it; start the chat in a folder.
 - **A new model is missing**: **Refresh** on its card; for Antigravity **Update** first.
 

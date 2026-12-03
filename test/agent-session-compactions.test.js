@@ -98,6 +98,11 @@ describe("the rule (AC5-1)", () => {
     // A turn a restart cut off names its agent by its last count; a row being weighed has no id, and moves none.
     const cut = [turn(1, "work", 10), { n: 2, startedAt: 20, meta: { cutOff: true, cut: { held: { upstream: "home" } } } }];
     assert.deepEqual(compactionBases([{ id: 5, method: "own", to_turn: 1, created_at: 25, detail: { during: 2 } }, { to_turn: 2, detail: { during: 3 } }], cut), { base: 0, rows: new Map([["", 5], ["home", 0]]) });
+    // (fails before: yes — the parity probe's `compaction.keptAtTurnStart`: a row made at turn 4's first request that kept
+    // turn 2's end stands for no more than turn 2's work up to there, and the work account, which answered turn 3, had
+    // seen it all; it was let go as though the summary stood for turn 4's start)
+    const kept = [turn(1, "home", 10), turn(2, "home", 20), turn(3, "work", 30), turn(4, "home", 40)];
+    assert.deepEqual(compactionBases([{ id: 9, method: "own", to_turn: 3, created_at: 45, detail: { during: 4, kept: { turn: 2, cutAfter: "t2" } } }], kept), { base: 0, rows: new Map([["", 9], ["home", 0], ["work", 0]]) });
   });
 
   test("a session stays on its compaction; another gives way to a session from before that stands on it, else to a fresh one", () => {

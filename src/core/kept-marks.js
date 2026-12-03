@@ -50,12 +50,35 @@ export function placeKept(marks, kept) {
 }
 
 /**
+ * The same among the turns what Claude kept may begin in, the newest first (`turns`, each by its number with its marks,
+ * none where its record holds none: another agent's turn): the first whose marks hold the first message kept, and the
+ * call its summary stands for that turn's work up to. What it keeps reaches back past a turn's end: Claude compacting
+ * at a turn's first request keeps the turn before's answer (the parity probe's `compaction.keptAtTurnStart`), and a short
+ * turn's whole. Where none holds it, the newest turn given is kept whole (`placed` false). Null where it kept none, or
+ * no turn is given.
+ * @param {Iterable<{ n: number, marks: KeptMarks | null | undefined }>} turns  the newest first
+ * @param {readonly string[] | null | undefined} kept
+ * @returns {{ turn: number, cutAfter: string | null, placed: boolean } | null}
+ */
+export function placeKeptIn(turns, kept) {
+  if (!kept?.[0]) return null;
+  /** @type {number | null} */
+  let newest = null;
+  for (const t of turns) {
+    newest ??= t.n;
+    const at = placeKept(t.marks, kept);
+    if (at?.placed) return { turn: t.n, ...at };
+  }
+  return newest == null ? null : { turn: newest, cutAfter: null, placed: false };
+}
+
+/**
  * The marks of one turn's messages in Claude's own conversation (`KeptMarks`), as its raw stream or its transcript says
  * them (`heard`): the main thread's, a message marked by the newest call of the model calls before the one it is of —
  * an assistant message's own, a result's or the person's words' the newest model call's — so a kept call, its results
  * and what follows stay in Filament's copy. A turn's alone: nothing of an earlier turn's places a cut in this one.
  * `cutOf` reads a compaction's `kept` (`placeKept`); `ends` gives the marks of the newest `KEPT_ENDS` messages, for the
- * turn's record.
+ * turn's record; `all` every mark, for a reader that holds the turn's whole (an import's).
  */
 export function createKeptMarks() {
   /** @type {KeptMarks} */
@@ -83,6 +106,8 @@ export function createKeptMarks() {
     },
     /** @param {readonly string[] | null | undefined} kept */
     cutOf: (kept) => placeKept(marks, kept),
+    /** @returns {KeptMarks} */
+    all: () => marks,
     /** @returns {KeptMarks} */
     ends() {
       /** @type {KeptMarks} */

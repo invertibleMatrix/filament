@@ -11,7 +11,7 @@
 import { createBlockWeights, DEFAULT_OUTPUT_TOKENS, estimateBodyTokens, replyHeadroom, THINKING_MIN } from "../../core/tokens.js";
 import { renderTurn, callsOf, shapePlan, statusResults, pointerResults, lineResults, dedupeResults, rawMessages, compactedShapeOf, answeredPause, withoutNote, VIEW_VERSION } from "./shapes.js";
 import { ADAPTER_VERSION } from "../../core/turn-adapter.js";
-import { usableWindow, leadOf, summaryHead, copyWindow, madeDuring } from "./compaction.js";
+import { usableWindow, leadOf, summaryHead, copyWindow, cutTurn, madeDuring } from "./compaction.js";
 import { withLettersRecall, withRecall } from "./reattach.js";
 
 export const DEFAULT_WINDOW = 200000;
@@ -329,7 +329,7 @@ export async function compose(args) {
   };
   // The turn each message ahead of the new one is from: the head's (the turn its summary reaches into, or ends with),
   // a turn of the window's.
-  const headTurn = head ? (madeDuring(head) ?? Number(head.to_turn)) : 0;
+  const headTurn = head ? (cutTurn(head) ?? Number(head.to_turn)) : 0;
   const places = [...(lead ? [headTurn, headTurn] : []), ...turnOf];
   return { body, report, places };
 }

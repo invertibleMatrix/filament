@@ -258,14 +258,21 @@ test("a compaction's boundary that names what Claude kept whole outside its summ
   const answer = say(4, "m2", "All done.");
   const between = (meta) => parse([typed(1, "go"), call(2, "m1", "t1"), result(3, "t1"), answer, boundary(5, meta), summaryLine(6), typed(7, "<command-name>/compact</command-name>"), typed(8, "<local-command-stdout>Compacted</local-command-stdout>"), typed(9, "next"), say(10, "m3", "ok")]);
   const p = between({ preservedMessages: { anchorUuid: "an", uuids: [answer.uuid] } });
-  assert.deepEqual(p.compactions, [{ toTurn: 1, text: SUMMARY_2, at: T0 + 6 * 60_000, manual: true, kept: { cutAfter: "t1", placed: true } }]);
+  assert.deepEqual(p.compactions, [{ toTurn: 1, text: SUMMARY_2, at: T0 + 6 * 60_000, manual: true, kept: { turn: 1, cutAfter: "t1", placed: true } }]);
   assert.deepEqual(p.turns.map(said), ["go", "/compact", "next"]);
-  assert.deepEqual(between({ preservedSegment: { headUuid: answer.uuid, anchorUuid: "an", tailUuid: answer.uuid } }).compactions[0].kept, { cutAfter: "t1", placed: true }, "the boundary's older word");
-  assert.deepEqual(between({ preservedMessages: { uuids: ["u-of-an-earlier-turn"] } }).compactions[0].kept, { cutAfter: null, placed: false }, "one the turn does not hold: the turn is kept whole");
+  assert.deepEqual(between({ preservedSegment: { headUuid: answer.uuid, anchorUuid: "an", tailUuid: answer.uuid } }).compactions[0].kept, { turn: 1, cutAfter: "t1", placed: true }, "the boundary's older word");
+  assert.deepEqual(between({ preservedMessages: { uuids: ["u-of-an-earlier-turn"] } }).compactions[0].kept, { turn: 1, cutAfter: null, placed: false }, "one the turn does not hold: the turn is kept whole");
   assert.equal(between({}).compactions[0].kept, undefined, "it summarized everything");
   const second = call(4, "m2", "t2"), out = result(5, "t2");
   const inside = parse([typed(1, "go"), call(2, "m1", "t1"), result(3, "t1"), second, out, boundary(6, { trigger: "auto", preservedMessages: { uuids: [second.uuid, out.uuid] } }), summaryLine(7), say(8, "m3", "Done.")]);
   assert.deepEqual(inside.compactions, [{ during: 1, cutAfter: "t1", toTurn: 0, text: SUMMARY_2, at: T0 + 7 * 60_000, manual: false }], "its summary stands for the work before the call it kept");
+  // (fails before: yes — the parity probe's `compaction.keptAtTurnStart`: at a turn's first request Claude keeps the turn
+  // before's answer, which was looked for in the new turn alone, so the summary stood for all of the turn before)
+  const prompt = typed(5, "next");
+  const start = parse([typed(1, "go"), call(2, "m1", "t1"), result(3, "t1"), answer, prompt, boundary(6, { trigger: "auto", preservedMessages: { uuids: [answer.uuid, prompt.uuid] } }), summaryLine(7), say(8, "m3", "ok")]);
+  assert.deepEqual(start.compactions, [{ during: 2, cutAfter: null, toTurn: 1, text: SUMMARY_2, at: T0 + 7 * 60_000, manual: false, kept: { turn: 1, cutAfter: "t1", placed: true } }], "at a turn's first request: from the turn before's answer on");
+  const past = parse([typed(1, "go"), call(2, "m1", "t1"), result(3, "t1"), answer, typed(5, "thanks"), say(6, "m3", "np"), typed(7, "next"), boundary(8, { trigger: "auto", preservedMessages: { uuids: [answer.uuid] } }), summaryLine(9), say(10, "m4", "ok")]);
+  assert.deepEqual(past.compactions[0].kept, { turn: 1, cutAfter: "t1", placed: true }, "past a short turn, into the one before it");
 });
 
 // (fails before: yes — the row kept nothing of it: Filament's copy started after the turn whose answer Claude kept, so
@@ -282,6 +289,17 @@ test("importClaudeCode keeps what Claude kept whole outside its summary: the cop
   const { fromN, inWindow } = copyWindow(a.getTurns(chain.id), comps);
   assert.equal(fromN, 1, "from the turn whose answer Claude kept");
   assert.deepEqual(inWindow.map((t) => text(a, t.final_hash)), ["All done.", "ok"], "its answer once, after the summary");
+  // (fails before: yes — the parity probe's `compaction.keptAtTurnStart`: one at a turn's first request cut that turn at
+  // its start, and the turn before's answer Claude kept was in neither)
+  const b = openArchive(); const at = join(dir, "cc-kept-start", "H--proj-alpha"); mkdirSync(at, { recursive: true });
+  const prompt = typed(5, "next");
+  writeFileSync(join(at, `${S}.jsonl`), jsonl([typed(1, "go"), call(2, "m1", "t1"), result(3, "t1"), answer, prompt, boundary(6, { trigger: "auto", preservedMessages: { uuids: [answer.uuid, prompt.uuid] } }), summaryLine(7), say(8, "m3", "ok")]));
+  assert.deepEqual((await importClaudeCode({ archive: b, root: join(dir, "cc-kept-start") })).errors, []);
+  const started = b.recentChains().find((c) => c.key === `cc:${S}`);
+  const rows = b.getCompactions(started.id);
+  assert.deepEqual(rows.map((c) => [c.to_turn, c.detail]), [[1, { during: 2, cutAfter: null, by: "Claude Code", exact: true, how: "agent-own", kept: { turn: 1, cutAfter: "t1" } }]]);
+  const copy = copyWindow(b.getTurns(started.id), rows);
+  assert.deepEqual([copy.fromN, copy.inWindow.map((t) => text(b, t.final_hash))], [1, ["All done.", "ok"]], "the turn before's answer, then the new turn");
 });
 
 test("importClaudeCode builds one chain per session with turns, work, finals, title, timestamps, the announced link and compactions", async () => {

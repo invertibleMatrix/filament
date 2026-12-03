@@ -578,7 +578,7 @@ export function createAcpTurn(deps) {
         ? "Filament's copy keeps this turn, and a summary of the turns before it is written for the copy once the turn has ended, where a model can write it and they weigh more than a summary would (context.compaction.follow)"
         : "Filament's copy keeps the turns as they were (context.compaction.follow is off)";
       const said = [
-        row && `acp: ${agentName} compacted its own context during the turn and handed its summary over: Filament's copy of the chat starts from that summary, then this turn from there on`,
+        row && `acp: ${agentName} compacted its own context during the turn and handed its summary over: Filament's copy of the chat starts from that summary, then ${row.kept ? `what it kept whole from turn ${row.kept} on` : "this turn from there on"}`,
         own.left === "partial" && `acp: ${agentName} compacted its own context during the turn, in a session that held less than the whole chat: its summary is not the chat's — ${copy}`,
         own.left === "unsaid" && `acp: ${agentName} compacted its own context during the turn and handed no summary over: ${copy}`,
       ].filter(Boolean);

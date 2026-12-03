@@ -8,6 +8,7 @@
 // compaction.js). The archive keeps every turn whole, for the page, the search and memory.
 // Where the agent hands no summary over (Codex, Cursor; a session that held less than the chat), Filament writes the
 // copy's summary itself, in the background (HarnessV4_Tasks C29: compactor.js `copy`); `copyBehind` says when.
+import { placeKeptIn } from "../../core/kept-marks.js";
 import { compactionHead } from "./compaction.js";
 
 /**
@@ -15,14 +16,19 @@ import { compactionHead } from "./compaction.js";
  * run kept it: app/agent-run.js): the chat's compaction that says so, its row's id. The summary stands for the turns
  * before this one, from where the copy started, and for this turn's work up to the compaction. The row moves no
  * session and is not one to undo (`madeDuring`). Null where there is no summary, or no such turn.
+ * What the agent kept whole outside its summary from an earlier turn on (`compacted.earlier`: Claude compacting at a
+ * turn's first request keeps the turn before's answer) is placed by the newest turn before this one whose record holds
+ * its first message (`meta.keptMarks`, archive.js `keptMarksAt`; core/kept-marks.js `placeKeptIn`), the turn before
+ * whole where none does: the row keeps it (`detail.kept`), the summary stands for the turns before that one
+ * and its work up to there, and the copy keeps the rest (compaction.js `keptTurn`); `kept` in the answer says which.
  * `blockAfter`: what comes back after it, as after a summary of Filament's (sessions/reattach.js `backAfterSummary`), of
  * the turns it stands for — kept with the row, for what starts from the copy: another model, or a
  * fresh session of the agent (the owner's of 11-08: after Claude's own summary none came back, its files, plan, task
  * graph and what was still open lost to the model the chat moved to).
  * @param {{ archive: any, chainId: string, turnId: number, by: string, model?: string | null,
- *   compacted: { summary: string, cutAfter: string | null, manual?: boolean, before?: number, after?: number, ms?: number },
+ *   compacted: { summary: string, cutAfter: string | null, earlier?: readonly string[], manual?: boolean, before?: number, after?: number, ms?: number },
  *   blockAfter?: ((toTurn: number, cut: { during: number, cutAfter: string | null, by: string }) => { text: string, files: readonly { shown: boolean }[], plan: boolean, graph?: boolean, tokens: number } | null) | null }} o
- * @returns {{ id: number } | null}
+ * @returns {{ id: number, kept?: number } | null}
  */
 export function followOwnCompaction({ archive, chainId, turnId, by, model = null, compacted, blockAfter = null }) {
   const text = String(compacted?.summary || "").trim();
@@ -37,10 +43,22 @@ export function followOwnCompaction({ archive, chainId, turnId, by, model = null
     .map((/** @type {any} */ c) => ({ ...c, text: c.summary_hash ? "" : null }));
   const head = compactionHead(rows);
   const { before = 0, after = 0, ms = 0 } = compacted;
-  // Of the turns it stands for, as the row: the turn it fell in up to the compaction; from it on the copy keeps it, and
+  /**
+   * The turns before this one, the newest first, each read as it is asked for: back past where the copy starts, whose
+   * head may be a summary Filament wrote for the copy alone while the agent's session went on holding those turns.
+   */
+  const earlier = function* () {
+    for (let n = during - 1; n >= 1; n--) yield { n, marks: archive.keptMarksAt(chainId, n) };
+  };
+  const kept = compacted.earlier?.length ? placeKeptIn(earlier(), compacted.earlier) : null;
+  // Of the turns it stands for, as the row: the turn its cut falls in up to the cut; from it on the copy keeps it, and
   // it says its own.
-  const back = blockAfter ? blockAfter(during - 1, { during, cutAfter: compacted.cutAfter ?? null, by }) : null;
-  const detail = { during, cutAfter: compacted.cutAfter ?? null, by, ...(before ? { before } : {}), ...(after ? { after } : {}), exact: true, ...(model ? { model } : {}), how: "agent-own", ...(ms ? { ms } : {}) };
+  const cut = kept ? { during: kept.turn, cutAfter: kept.cutAfter } : { during, cutAfter: compacted.cutAfter ?? null };
+  const back = blockAfter ? blockAfter(cut.during - 1, { ...cut, by }) : null;
+  const detail = {
+    during, cutAfter: compacted.cutAfter ?? null, by, ...(before ? { before } : {}), ...(after ? { after } : {}), exact: true, ...(model ? { model } : {}), how: "agent-own", ...(ms ? { ms } : {}),
+    ...(kept ? { kept: { turn: kept.turn, cutAfter: kept.cutAfter, ...(kept.placed ? {} : { placed: false }) } } : {}),
+  };
   const { id } = archive.addCompaction(chainId, {
     fromTurn: head ? Number(head.from_turn) || 1 : 1,
     toTurn: during - 1,
@@ -51,7 +69,7 @@ export function followOwnCompaction({ archive, chainId, turnId, by, model = null
     detail,
     attached: back?.text ? back : null,
   });
-  return { id };
+  return { id, ...(kept ? { kept: kept.turn } : {}) };
 }
 
 /**

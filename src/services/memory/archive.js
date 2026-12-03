@@ -3803,6 +3803,18 @@ export class Archive {
     return this.#turnRow(plain(this.#q("SELECT * FROM turns WHERE id = ?").get(turnId)));
   }
   /**
+   * The marks of Claude's own messages a chain's turn recorded as it ended (`meta.keptMarks`, core/kept-marks.js), by
+   * the turn's number: where what Claude kept whole outside a compaction it made in a later turn begins
+   * (app/sessions/agent-copy.js `followOwnCompaction`). Null where the turn recorded none (another agent answered it)
+   * or there is no such turn. SQLite takes them out of the stored meta: neither it nor the turn's work is parsed whole.
+   * @param {string} chainId @param {number} n @returns {import("../../core/kept-marks.js").KeptMarks | null}
+   */
+  keptMarksAt(chainId, n) {
+    const row = this.#q("SELECT CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.keptMarks') END AS marks FROM turns WHERE chain_id = ? AND n = ? ORDER BY id DESC LIMIT 1").get(String(chainId), Number(n));
+    const marks = row?.marks == null ? null : parseJson(String(row.marks), null);
+    return Array.isArray(marks) ? marks : null;
+  }
+  /**
    * The session's turn whose reply the message of `turnId` answers: the newest before it that the conversation carries
    * (`viewed`) — a turn Filament answered itself, or one rewound, is none (the bug report's L18) — or null.
    * @param {string} chainId @param {number} turnId
@@ -4617,10 +4629,12 @@ export class Archive {
       // The head the session composer sends (`compactionHead` over the rows it reads, app/sessions): the summary that
       // reaches the furthest turn, the newest of two that reach the same. A fold compaction carries none,
       // and a preview no window adopted (door `now`) is no compaction (the bug report's L17). The summary a coding agent wrote
-      // in the middle of a turn (`detail.during`), or after one whose end it kept whole outside it (`detail.kept.turn`),
-      // stands for that turn's start too: the turn follows it whole here.
+      // in the middle of a turn (`detail.during`), or after a turn whose end it kept whole outside it (`detail.kept.turn`,
+      // before that turn where it was written in the middle of one: app/sessions/compaction.js `keptTurn`), stands for
+      // that turn's start too: the turn follows it whole here.
       const during = (/** @type {any} */ c) => (Number(c.detail?.during) > 0 ? Number(c.detail.during) : 0);
-      const cutIn = (/** @type {any} */ c) => during(c) || (Number(c.detail?.kept?.turn) > 0 ? Number(c.detail.kept.turn) : 0);
+      const keptIn = (/** @type {any} */ c) => (Number(c.detail?.kept?.turn) > 0 && (!during(c) || Number(c.detail.kept.turn) < during(c)) ? Number(c.detail.kept.turn) : 0);
+      const cutIn = (/** @type {any} */ c) => keptIn(c) || during(c);
       /** Whether a summary was written over a turn kept apart, where those stay out. @param {any} c */
       const overApart = (c) => !!apartNs && [...apartNs].some((n) => n <= Math.max(Number(c.to_turn) || 0, during(c)));
       const comp =

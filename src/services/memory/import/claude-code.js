@@ -19,7 +19,7 @@ import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { desktopVisualOf, messageKind, ownTurnText, textOfMessage } from "../../../core/messages.js";
-import { createKeptMarks, keptOfBoundary } from "../../../core/kept-marks.js";
+import { createKeptMarks, keptOfBoundary, placeKeptIn } from "../../../core/kept-marks.js";
 import { Sink, breather, expandHome, inTag, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, taskOfNotice, throwIfStopped, toMs, turnFacts, unansweredLine } from "./sink.js";
 
 export const CONTINUATION_PREFIX = "This session is being continued from a previous conversation";
@@ -191,7 +191,9 @@ function factsOf(t) {
  *   agent it runs; between turns it stands for the turns before; first in the file it stands for the chat before.
  *   Where the boundary line before it names the messages Claude kept whole outside it (`compactMetadata`), they are
  *   placed among the turn's (core/kept-marks.js), as a turn Filament runs places them: inside a turn the summary stands
- *   for its work up to the call before the first of them, and between turns for the turn before up to there (`kept`).
+ *   for its work up to the call before the first of them; where they begin in an earlier turn (between turns, or at a
+ *   turn's first request, where Claude keeps the turn before's answer), for the turns before that one and its work up
+ *   to there (`kept`).
  *   Sidechain, meta and transcript-only lines are skipped, as is a line that does not parse (a file still being
  *   written).
  */
@@ -225,8 +227,8 @@ export function claudeCodeReader() {
   let justCompacted = null;
   /** @type {string[] | null} what Claude kept whole outside the summary to come, as its boundary line named it */
   let boundaryKept = null;
-  /** @type {ReturnType<typeof createKeptMarks> | null} the marks of the turn closed last */
-  let lastMarks = null;
+  /** @type {{ n: number, marks: import("../../../core/kept-marks.js").KeptMarks }[]} the marks of each turn closed since where the copy starts, the oldest first */
+  let closedMarks = [];
   const open = (/** @type {string} */ kind, /** @type {any} */ user, /** @type {number | null} */ at, extra = {}) => {
     cur = { kind, user, at, items: [], marks: createKeptMarks(), model: null, calls: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, last: null, stop: null, failed: null, failedAt: null, stopped: null, own: null, ...extra };
     return cur;
@@ -260,8 +262,8 @@ export function claudeCodeReader() {
     if (!cur) return;
     const t = cur;
     cur = null;
-    lastMarks = t.marks;
     s.turns++;
+    closedMarks.push({ n: s.turns, marks: t.marks.all() });
     if (t.kind === "command" && !t.items.length) t.items.push({ msg: reply([{ type: "text", text: "" }]), at: t.at });
     const facts = factsOf(t);
     const meta = {
@@ -381,16 +383,21 @@ export function claudeCodeReader() {
         const lastSaid = cur?.items.at(-1)?.msg;
         if (cur && cur.kind !== "command" && lastSaid?.role === "assistant" && !lastSaid.content.some((/** @type {any} */ b) => b?.type === "tool_use")) close();
         const inside = cur && cur.kind !== "command";
-        // Between turns, what it kept places where the summary stops in the turn before (`kept`, compaction.js `keptTurn`).
-        const placed = !inside && s.turns && kept?.length ? lastMarks?.cutOf(kept) : null;
+        // What it kept places where the summary stops: inside a turn in its work, else in the newest closed turn that holds
+        // its first message (`kept`, compaction.js `keptTurn`), the turn before between turns and at a turn's first request.
+        const own = inside && kept?.length ? cur.marks.cutOf(kept) : null;
+        const placed = kept?.length && !own?.placed && (inside || s.turns) ? placeKeptIn([...closedMarks].reverse(), kept) : null;
         /** @type {any} */
         const c = inside
-          ? { during: s.turns + 1, cutAfter: kept?.length ? (cur.marks.cutOf(kept)?.cutAfter ?? null) : lastCall(), toTurn: s.turns, text: said.text, at, manual: compactWas }
+          ? { during: s.turns + 1, cutAfter: kept?.length ? (own?.cutAfter ?? null) : lastCall(), toTurn: s.turns, text: said.text, at, manual: compactWas, ...(placed ? { kept: placed } : {}) }
           : s.turns || cur
             ? { toTurn: s.turns, text: said.text, at, manual: compactWas, ...(placed ? { kept: placed } : {}) }
             : { during: 1, cutAfter: null, toTurn: 0, text: said.text, at, manual: compactWas };
         if (!s.turns && !cur) s.startsFromSummary = true;
         s.compactions.push(c);
+        // The copy starts there now: what a later one kept begins no earlier.
+        const starts = c.kept?.turn ?? c.during ?? c.toTurn + 1;
+        closedMarks = closedMarks.filter((m) => m.n >= starts);
         justCompacted = c;
         return;
       }
@@ -578,9 +585,9 @@ export async function importClaudeCode({
         // sent again is one turn there, and turns made in Filament may stand before the file's newest).
         const ns = /** @type {ReturnType<Sink["writer"]>} */ (writer).end();
         const numberOf = (/** @type {number} */ count) => (count ? ns[count - 1] : 0);
-        // Each summary stands for the whole chat before it, as the agent wrote it: Claude Code's own compaction. One made
-        // between turns that kept the turn before's end whole keeps where (`kept`), as one Filament's own run of it makes
-        // does (sessions/compactor.js `own`).
+        // Each summary stands for the whole chat before it, as the agent wrote it: Claude Code's own compaction. One that
+        // kept an earlier turn's end whole keeps where (`kept`), as one Filament's own run of it makes does
+        // (sessions/compactor.js `own`, agent-copy.js `followOwnCompaction`).
         for (const c of s.compactions)
           sink.compaction(chain, {
             fromTurn: 1,
@@ -593,7 +600,7 @@ export async function importClaudeCode({
               by: AGENT,
               exact: true,
               how: "agent-own",
-              ...(c.kept ? { kept: { turn: numberOf(c.toTurn), cutAfter: c.kept.cutAfter, ...(c.kept.placed ? {} : { placed: false }) } } : {}),
+              ...(c.kept ? { kept: { turn: numberOf(c.kept.turn), cutAfter: c.kept.cutAfter, ...(c.kept.placed ? {} : { placed: false }) } } : {}),
             },
             at: c.at,
           });

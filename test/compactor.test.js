@@ -370,9 +370,9 @@ test("the agent's own compaction of its session: its row once the agent says it 
 test("the agent's own compaction that kept the newest turn's end outside its summary: its row says from which call on, by the turn's record; the block after it is of the turns before; its note says so", async () => {
   /** The newest turn's record of its messages' marks (agent-run.js `ends`). */
   const marks = [{ after: null, uuids: ["p3", "w3"] }, { after: "t3", uuids: ["ans3"] }];
-  /** The row, the block's ask and the note, of a compaction whose agent said these facts. @param {any} more @param {any} [held] */
-  const compacted = async (more, held = marks) => {
-    const turns = [...turnsOf(2), turn(3, { meta: held ? { keptMarks: held } : {} })];
+  /** The row, the block's ask and the note, of a compaction whose agent said these facts. @param {any} more @param {any} [held] @param {any} [two] turn 2's record */
+  const compacted = async (more, held = marks, two = {}) => {
+    const turns = [turn(1), turn(2, { meta: two }), turn(3, { meta: held ? { keptMarks: held } : {} })];
     const r = rig({ turns, stillOpen: { lines: () => [], told: () => {}, untold: () => {} } });
     /** @type {any[]} */
     const asked = [];
@@ -390,6 +390,11 @@ test("the agent's own compaction that kept the newest turn's end outside its sum
     assert.deepEqual([unplaced.detail.kept, unplaced.asked], [{ turn: 3, cutAfter: null, placed: false }, [[2, { during: 3, cutAfter: null }]]], "none of the turn's, or a turn whose record keeps no marks: the turn whole");
     assert.match(unplaced.note, /then what it kept whole of turn 3 \(all of that turn: what it kept could not be placed in it\)$/);
   }
+  // (fails before: yes — what it kept was looked for in the newest turn alone: kept from the turn before's answer on,
+  // the summary stood for all of that turn, and its answer was in neither)
+  const back = await compacted({ kept: ["ans2", "p3", "w3", "ans3"] }, marks, { keptMarks: [{ after: null, uuids: ["p2"] }, { after: "t2", uuids: ["ans2"] }] });
+  assert.deepEqual([back.detail.kept, back.asked], [{ turn: 2, cutAfter: "t2" }, [[1, { during: 2, cutAfter: "t2" }]]], "from the turn before's answer on: the turn whose record holds it");
+  assert.match(back.note, /then what it kept whole from turn 2 on$/);
   const none = await compacted({});
   assert.deepEqual([none.detail.kept, none.asked], [undefined, [[3, null]]], "it kept none: the summary stands for all of turn 3");
   const unsaid = await compacted({ summary: undefined, kept: ["ans3"] });

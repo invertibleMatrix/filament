@@ -1929,7 +1929,8 @@ export const steerForkRefusal = (why) =>
  * and a coding agent compacted its own session (own, HarnessV3-ACP AC5-5).
  * Each says the method as its name does (U3, UX-4). An agent's own says whose it was and what Filament's copy of the
  * chat does with it (HarnessV4_Tasks C28): it starts from the agent's summary where the agent handed one over — one
- * made in the middle of a turn (`detail.during`) names that turn — and keeps the turns where it handed none, until
+ * made in the middle of a turn (`detail.during`) names that turn, and what it kept whole outside it (`detail.kept`) its
+ * newest turn's end, or from an earlier turn's end on — and keeps the turns where it handed none, until
  * Filament summarizes them. A summary Filament wrote for its copy alone (`detail.copy`, C29) says why, and that the
  * agent's own session went on. `here`: said on the turn it fell in, where it happened (the owner's words of 10-18:
  * "it should sit where it happened") — "here", not "during turn N".
@@ -1941,8 +1942,11 @@ export function compactionWords(b, { here = false } = {}) {
   const span = b.fromTurn && b.toTurn ? (one ? `turn ${b.toTurn}` : `turns ${b.fromTurn}–${b.toTurn}`) : "the earlier turns";
   if (b.method === "own") {
     const who = b.detail?.by || "the agent";
-    if (Number(b.detail?.during) > 0) return `${who} compacted its own context ${here ? "here" : `during turn ${b.detail?.during}`}: Filament's copy starts from its summary`;
-    const kept = Number(b.detail?.kept?.turn) > 0 ? `, then what it kept whole of turn ${b.detail?.kept?.turn}` : "";
+    // What it kept whole: the end of its newest turn, or from an earlier turn's end on (the turns after it whole).
+    const from = Number(b.detail?.kept?.turn) || 0;
+    const during = Number(b.detail?.during) || 0;
+    const kept = from <= 0 || (during > 0 && from >= during) ? "" : during <= 0 && from === Number(b.toTurn) ? `, then what it kept whole of turn ${from}` : `, then what it kept whole from turn ${from} on`;
+    if (during > 0) return `${who} compacted its own context ${here ? "here" : `during turn ${during}`}: Filament's copy starts from its summary${kept}`;
     return `${span} compacted by ${who}, in its own session: ${Number(b.chars) > 0 ? `Filament's copy starts from its summary${kept}` : "it handed no summary over, so Filament's copy keeps the turns until Filament summarizes them"}`;
   }
   if (b.detail?.copy) {

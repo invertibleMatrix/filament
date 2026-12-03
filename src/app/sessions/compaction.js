@@ -676,25 +676,28 @@ export const madeDuring = (c) => {
 };
 
 /**
- * The turn whose end a coding agent kept whole outside the summary of a compaction it made between turns, on request
- * or at its line (`detail.kept.turn`, compactor.js `own`; Claude Code keeps its newest answer): the summary stands for
- * the turns before that one and for its work up to the call `detail.kept.cutAfter` (none of it where that is null), and
- * Filament's copy keeps the rest of it, as the agent's context does. Null for every other row. Unlike one made in the
- * middle of a turn (`madeDuring`), the row moved the agent's session, and an undo takes it away.
+ * The turn whose end a coding agent kept whole outside the summary of a compaction (`detail.kept.turn`), where that is
+ * a turn before the one it compacted in the middle of: one it made between turns, on request or at its line
+ * (compactor.js `own`; Claude Code keeps its newest answer), or at a turn's first request (agent-copy.js
+ * `followOwnCompaction`; Claude Code keeps the turn before's answer). The summary stands for the turns before that one
+ * and for its work up to the call `detail.kept.cutAfter` (none of it where that is null), and Filament's copy keeps the
+ * rest of it, and the turns after it whole, as the agent's context does. Null for every other row. Whether the row
+ * moved the agent's session is the row's own (`ofCopyAlone`): one made between turns did, and an undo takes it away.
  * @param {{ detail?: any, [k: string]: any } | null | undefined} c
  * @returns {number | null}
  */
 export const keptTurn = (c) => {
   const n = c?.detail?.kept?.turn;
-  return madeDuring(c) == null && Number.isInteger(n) && n > 0 ? Number(n) : null;
+  const during = madeDuring(c);
+  return Number.isInteger(n) && n > 0 && (during == null || n < during) ? Number(n) : null;
 };
 
 /**
- * The turn Filament's copy keeps from a coding agent's cut on (`afterOwnCompaction`): the one it compacted in the middle
- * of (`madeDuring`), or the one whose end it kept outside its summary (`keptTurn`). Null for every other row.
+ * The turn Filament's copy keeps from a coding agent's cut on (`afterOwnCompaction`): the one whose end it kept outside
+ * its summary (`keptTurn`), else the one it compacted in the middle of (`madeDuring`). Null for every other row.
  * @param {{ detail?: any, [k: string]: any } | null | undefined} c
  */
-export const cutTurn = (c) => madeDuring(c) ?? keptTurn(c);
+export const cutTurn = (c) => keptTurn(c) ?? madeDuring(c);
 
 /** The call the summary of a row with a cut turn (`cutTurn`) stands for that turn's work up to; null before any. @param {{ detail?: any } | null | undefined} c */
 const cutCall = (c) => {
@@ -722,11 +725,12 @@ export const ofCopyAlone = (c) => madeDuring(c) != null || !!c?.detail?.copy;
 
 /**
  * The newest turn a compaction of Filament's copy alone stands for whole or in part, which a session must have seen to
- * hold all the summary stands for: the turn an agent compacted its own context in the middle of (`madeDuring`), else
- * the last turn the summary Filament wrote for the copy stands for.
+ * hold all the summary stands for: the turn an agent's cut falls in (`cutTurn`: the one it compacted in the middle of,
+ * or the earlier one whose end it kept outside its summary), else the last turn the summary Filament wrote for the copy
+ * stands for.
  * @param {{ to_turn?: any, detail?: any }} c
  */
-const reaches = (c) => madeDuring(c) ?? (Number(c.to_turn) || 0);
+const reaches = (c) => cutTurn(c) ?? (Number(c.to_turn) || 0);
 
 /**
  * What the chat's agent sessions stand on (HarnessV3-ACP AC5-1, HarnessV4_Tasks A8): `base`, the newest of Filament's
@@ -785,17 +789,17 @@ export function compactionBases(compactions, turns) {
 export const sessionsWentOn = (head) => !!ownWriter(head) || !!head?.detail?.copy;
 
 /**
- * What a compaction's summary stands for, in words: its turns, for one made in the middle of a turn that turn's work up
- * to it, and for one whose newest turn's end the agent kept (`keptTurn`) that turn's work up to the mark the copy
- * keeps there.
+ * What a compaction's summary stands for, in words: its turns, for one whose end of a turn the agent kept (`keptTurn`)
+ * that turn's work up to the mark the copy keeps there, and for one made in the middle of a turn that turn's work up
+ * to it.
  * @param {{ from_turn?: any, to_turn?: any, detail?: any }} c
  */
 export function standsFor(c) {
   const from = Number(c.from_turn) || 1;
   const during = madeDuring(c), kept = keptTurn(c);
   if (during == null && kept == null) return spanWords(from, Number(c.to_turn) || 0);
-  const to = during != null ? Number(c.to_turn) || 0 : /** @type {number} */ (kept) - 1;
-  const part = during != null ? `the work of turn ${during} up to then` : `the work of turn ${kept} up to the mark in it`;
+  const to = kept != null ? kept - 1 : Number(c.to_turn) || 0;
+  const part = kept != null ? `the work of turn ${kept} up to the mark in it` : `the work of turn ${during} up to then`;
   return to >= from ? `${spanWords(from, to)} and ${part}` : part;
 }
 

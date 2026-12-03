@@ -389,8 +389,10 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
    * handed over, whole (none for an agent that hands none over), the call its summary stands for the work up to
    * (`cutAfter`, null where none came before): where it says which messages it kept whole outside its summary (Claude's),
    * the call before the first of them (`keptMarks`), else the last it had made by then — and whether its session held
-   * less than the whole chat (`partial`), whose summary is not the chat's.
-   * @type {{ id: string, summary: string, cutAfter: string | null, partial: boolean, manual: boolean, before: number, after: number, ms: number }[]}
+   * less than the whole chat (`partial`), whose summary is not the chat's. Where the first of them is none of this
+   * turn's (Claude compacting at a turn's first request keeps the turn before's answer), `earlier` keeps them, for the
+   * earlier turn whose record holds it (sessions/agent-copy.js `followOwnCompaction`).
+   * @type {{ id: string, summary: string, cutAfter: string | null, earlier: string[] | null, partial: boolean, manual: boolean, before: number, after: number, ms: number }[]}
    */
   const ownCompactions = [];
   /** The messages each of those says it kept whole outside its summary, by its id, as it said them (`kept`). @type {Map<string, string[]>} */
@@ -1175,15 +1177,19 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
     const id = String(ev.id || "");
     const was = compactions.get(id);
     // What the archive keeps of it comes with its end, or after it (Claude's adapter sends its figures then).
-    if (ev.state === "completed" && !ownCompactions.some((c) => c.id === id)) ownCompactions.push({ id, summary: "", cutAfter: lastCall(), partial: false, manual: false, before: 0, after: 0, ms: 0 });
+    if (ev.state === "completed" && !ownCompactions.some((c) => c.id === id)) ownCompactions.push({ id, summary: "", cutAfter: lastCall(), earlier: null, partial: false, manual: false, before: 0, after: 0, ms: 0 });
     if (Array.isArray(ev.kept) && ev.kept.length) keptSaid.set(id, ev.kept.map(String));
     const kept = ownCompactions.find((c) => c.id === id);
     if (kept) {
       // Where the agent says what it kept whole outside its summary (Claude keeps its newest messages, `kept`, said after
       // its end, or before it): its summary stands for the turn's work up to the call before the first of them, none of
-      // it where that is of an earlier turn's.
+      // it where that is of an earlier turn's, which places it (`earlier`).
       const said = keptSaid.get(id);
-      if (said) kept.cutAfter = keptMarks.cutOf(said)?.cutAfter ?? null;
+      if (said) {
+        const at = keptMarks.cutOf(said);
+        kept.cutAfter = at?.cutAfter ?? null;
+        kept.earlier = at && !at.placed ? said : null;
+      }
       if (ev.summary) kept.summary = String(ev.summary);
       if (ev.partial) kept.partial = true;
       if (ev.manual) kept.manual = true;
@@ -1831,7 +1837,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
      * its newest messages in Claude's own conversation (`ends`, `keptMarks`), which place what a compaction after the
      * turn keeps whole of it (sessions/compactor.js `own`).
      * @returns {{ work: any[], final: any[],
-     *   compacted: { summary: string, cutAfter: string | null, manual: boolean, before: number, after: number, ms: number } | null,
+     *   compacted: { summary: string, cutAfter: string | null, earlier?: string[], manual: boolean, before: number, after: number, ms: number } | null,
      *   left: "partial" | "unsaid" | null, ends: import("../core/kept-marks.js").KeptMarks }}
      */
     archive() {
@@ -1847,7 +1853,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
       return {
         work: closed ? msgs.slice(0, -1) : msgs,
         final: closed ? last.content : [],
-        compacted: own ? { summary: own.summary, cutAfter: own.cutAfter, manual: own.manual, before: own.before, after: own.after, ms: own.ms } : null,
+        compacted: own ? { summary: own.summary, cutAfter: own.cutAfter, ...(own.earlier ? { earlier: own.earlier } : {}), manual: own.manual, before: own.before, after: own.after, ms: own.ms } : null,
         left: /** @type {"partial" | "unsaid" | null} */ (!newest || newest === own ? null : newest.partial ? "partial" : newest.summary ? null : "unsaid"),
         ends: keptMarks.ends(),
       };

@@ -353,6 +353,24 @@ describe("the copy's head: an agent's own summary, and the turn it compacted in 
     assert.deepEqual(copyTurns(turns, [after, { ...summary, id: 9, to_turn: 5 }]), turns);
     assert.deepEqual(copyWindow(turns, [after, { ...summary, id: 9, to_turn: 5 }]).inWindow, []);
   });
+
+  // (fails before: yes — the parity probe's `compaction.keptAtTurnStart`: Claude Code compacting at a turn's first request
+  // keeps the turn before's answer whole outside its summary, written without it; the copy cut the new turn at its start
+  // and started there, so that answer was in neither)
+  test("one made at a turn's first request that kept the turn before's end: the copy keeps that turn from the mark on and the new turn whole; the row still moves no session", () => {
+    const start = { id: 7, from_turn: 1, to_turn: 5, text: "A", method: "own", detail: { during: 6, cutAfter: null, by: "Claude Code", kept: { turn: 5, cutAfter: "r1" } } };
+    assert.deepEqual([keptTurn(start), cutTurn(start), madeDuring(start), ofCopyAlone(start)], [5, 5, 6, true]);
+    assert.equal(standsFor(start), "turns 1–4 and the work of turn 5 up to the mark in it");
+    assert.equal(leadOf(start), "[Claude Code compacted its own context during turn 6: its summary below stands for turns 1–4 and the work of turn 5 up to the mark in it. Carry on from it where the conversation stands, without recapping it.]\nA");
+    const turns = [4, 5, 6].map((n) => ({ n, user: user(`m${n}`), final: model(`answer ${n}`), work: [model("", { id: "r1", name: "Read", input: {} }), results({ r1: "A" })] }));
+    const w = copyWindow(turns, [summary, start]);
+    assert.deepEqual([w.head?.id, w.fromN, w.inWindow.map((t) => t.n)], [7, 5, [5, 6]], "turn 5 stays in the window");
+    const cut = copyTurns(turns, [summary, start]);
+    assert.deepEqual([cut[0], cut[2]], [turns[0], turns[2]], "the new turn whole: none of it is in the summary");
+    assert.deepEqual(cut[1].work.map(said), [`assistant:${ROUNDS_LINE}`, `user:${ownCompactionMark("Claude Code")}`], "turn 5's work up to the mark");
+    assert.deepEqual([cut[1].user, cut[1].final], [turns[1].user, turns[1].final], "the person's message, and the answer the agent kept");
+    assert.equal(keptTurn({ detail: { during: 6, kept: { turn: 6 } } }), null, "what it kept of its own turn is that turn's cut");
+  });
 });
 
 describe("the row the turn's end writes, with no model call", () => {
@@ -398,6 +416,31 @@ describe("the row the turn's end writes, with no model call", () => {
     const a = archiveOf([{ id: 1, from_turn: 1, to_turn: 3, summary_hash: "s", detail: { door: "now" } }], 1);
     followOwnCompaction({ archive: a, chainId: "c1", turnId: 77, by: "Claude Code", compacted: { summary: "S", cutAfter: null, manual: true } });
     assert.deepEqual(a.added, [{ chainId: "c1", fromTurn: 1, toTurn: 0, summaryText: "S", kind: "manual", window: "harness", method: "own", detail: { during: 1, cutAfter: null, by: "Claude Code", exact: true, how: "agent-own" }, attached: null }]);
+  });
+
+  // (fails before: yes — the parity probe's `compaction.keptAtTurnStart`: what Claude kept from the turn before's answer on
+  // was read against this turn's messages alone, and the row cut this turn at its start)
+  test("what the agent kept from an earlier turn on: placed by the newest turn's record that holds its first message; the block is of the turns before it", () => {
+    /** Turns 6 to 8's records: 7's holds no marks (another agent answered it). */
+    const records = new Map([[8, [{ after: null, uuids: ["p8"] }]], [6, [{ after: null, uuids: ["p6"] }, { after: "t6", uuids: ["ans6"] }]], [5, [{ after: null, uuids: ["ans5"] }]]]);
+    /** @param {any[]} rows @param {any} more */
+    const follow = (rows, more) => {
+      const a = { ...archiveOf(rows, 9), asked: /** @type {number[]} */ ([]), keptMarksAt: (/** @type {string} */ chainId, /** @type {number} */ n) => (a.asked.push(n), records.get(n) ?? null) };
+      /** @type {any[]} */
+      const back = [];
+      const row = followOwnCompaction({ archive: a, chainId: "c1", turnId: 77, by: "Claude Code", compacted: { summary: "S", cutAfter: null, ...more }, blockAfter: (to, cut) => (back.push([to, cut]), null) });
+      return { row, detail: a.added[0].detail, asked: a.asked, back };
+    };
+    const head = { id: 3, from_turn: 1, to_turn: 5, summary_hash: "s", detail: {} };
+    const placed = follow([head], { earlier: ["ans6", "p9"] });
+    assert.deepEqual([placed.row, placed.detail.during, placed.detail.cutAfter, placed.detail.kept, placed.asked], [{ id: 41, kept: 6 }, 9, null, { turn: 6, cutAfter: "t6" }, [8, 7, 6]]);
+    assert.deepEqual(placed.back, [[5, { during: 6, cutAfter: "t6", by: "Claude Code" }]]);
+    const unplaced = follow([head], { earlier: ["x1", "p9"] });
+    assert.deepEqual([unplaced.detail.kept, unplaced.asked, unplaced.back], [{ turn: 8, cutAfter: null, placed: false }, [8, 7, 6, 5, 4, 3, 2, 1], [[7, { during: 8, cutAfter: null, by: "Claude Code" }]]], "no turn's record holds it: the turn before whole");
+    const alone = follow([{ ...head, detail: { copy: "line", by: "Claude Code" } }], { earlier: ["ans5"] });
+    assert.deepEqual([alone.detail.kept, alone.asked], [{ turn: 5, cutAfter: null }, [8, 7, 6, 5]], "a turn the copy's head stands for, where that summary was the copy's alone and the agent's session went on holding it");
+    const own = follow([head], {});
+    assert.deepEqual([own.row, own.detail.kept, own.asked], [{ id: 41 }, undefined, []], "what it kept was this turn's: nothing earlier is read");
   });
 
   test("no summary, or no such turn: no row", () => {
@@ -487,6 +530,9 @@ describe("what the run keeps of the agent's own compactions", () => {
     whole.take({ type: "compaction", id: "c1", state: "completed", summary: "S1" });
     whole.take({ type: "compaction", id: "c1", kept: ["p0", "a1"] });
     assert.equal(whole.archive().compacted?.cutAfter, null, "kept from an earlier turn's message on: none of this turn's work is summarized");
+    // (fails before: yes — the parity probe's `compaction.keptAtTurnStart`: what it kept of an earlier turn was dropped)
+    assert.deepEqual(whole.archive().compacted?.earlier, ["p0", "a1"], "what it kept, for the earlier turn that holds its first message");
+    assert.equal(run.archive().compacted?.earlier, undefined, "kept from this turn's message on: none earlier");
     // (fails before: yes — the second review of own-span: what it kept, said before its end, was dropped, and the run
     // cut after its last call)
     const early = make({ rawMessages: true });
@@ -647,6 +693,10 @@ describe("the page's words", () => {
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 900, detail: { by: "Claude Code", kept: { turn: 4 } } }), "turns 1–4 compacted by Claude Code, in its own session: Filament's copy starts from its summary, then what it kept whole of turn 4");
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 900, detail: { by: "Claude Code", during: 5 } }), "Claude Code compacted its own context during turn 5: Filament's copy starts from its summary");
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 0, method: "own", chars: 900, detail: { during: 1 } }), "the agent compacted its own context during turn 1: Filament's copy starts from its summary");
+    // (fails before: yes — the parity probe's `compaction.keptAtTurnStart`: the row did not say the copy keeps what the
+    // agent kept from an earlier turn on)
+    assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 900, detail: { by: "Claude Code", during: 5, kept: { turn: 4 } } }, { here: true }), "Claude Code compacted its own context here: Filament's copy starts from its summary, then what it kept whole from turn 4 on");
+    assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "own", chars: 900, detail: { by: "Claude Code", kept: { turn: 3 } } }), "turns 1–4 compacted by Claude Code, in its own session: Filament's copy starts from its summary, then what it kept whole from turn 3 on");
     assert.equal(compactionWords({ fromTurn: 1, toTurn: 4, method: "summary" }), "turns 1–4 compacted into one summary");
   });
 
