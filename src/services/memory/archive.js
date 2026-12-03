@@ -4426,6 +4426,8 @@ export class Archive {
    * it (`chars`) — sealed as a message's body is. Its words are kept whatever either chat's learning or search index
    * says: both chats' transcripts carry them already (the writer's call, the reader's opened letter), and only the
    * page reads this table (sessions/service.js `letterRows`), never memory's learner, recall or search index.
+   * Its time is when it was kept (`at`, now where none is given), after every letter either chat kept before it: two
+   * kept in one millisecond, or as the clock steps back, list in the order they were kept (`lettersOf`).
    * → whether it was kept new.
    * @param {{ id: string, from: string, to: string, at?: number, subject: string, text: string }} l
    * @returns {{ kept: boolean }}
@@ -4433,14 +4435,20 @@ export class Archive {
   keepLetter(l) {
     const text = String(l.text ?? "");
     const words = this.#seal(JSON.stringify({ subject: String(l.subject ?? ""), text: text.length > RESULT_PREVIEW_CHARS ? headChars(text, RESULT_PREVIEW_CHARS) : text }));
-    const r = this.#q("INSERT OR IGNORE INTO letters (id, from_chain, to_chain, at, words, chars) VALUES (?, ?, ?, ?, ?, ?)").run(String(l.id), String(l.from), String(l.to), Number(l.at) || this.now(), words, text.length);
+    const [from, to] = [String(l.from), String(l.to)];
+    // Each chat's newest by its index on (chat, at).
+    const newest = this.#q(
+      "SELECT MAX(at) AS at FROM (SELECT MAX(at) AS at FROM letters WHERE from_chain = ? UNION ALL SELECT MAX(at) FROM letters WHERE to_chain = ? UNION ALL SELECT MAX(at) FROM letters WHERE from_chain = ? UNION ALL SELECT MAX(at) FROM letters WHERE to_chain = ?)",
+    ).get(from, from, to, to)?.at;
+    const at = Math.max(Number(l.at) || this.now(), newest == null ? 0 : Number(newest) + 1);
+    const r = this.#q("INSERT OR IGNORE INTO letters (id, from_chain, to_chain, at, words, chars) VALUES (?, ?, ?, ?, ?, ?)").run(String(l.id), from, to, at, words, text.length);
     return { kept: r.changes > 0 };
   }
   /**
-   * A chat's letters with its threads and the chat whose agent started it, the oldest first, each opened: its subject
-   * and text "" where its kept words cannot be opened here — sealed under another key than the archive's now, or not
-   * a letter's words once opened — (`words` false), `chars` the text's whole length. One such letter leaves the
-   * others read.
+   * A chat's letters with its threads and the chat whose agent started it, in the order they were kept (by their time:
+   * `keepLetter`), each opened: its subject and text "" where its kept words cannot be opened here — sealed under
+   * another key than the archive's now, or not a letter's words once opened — (`words` false), `chars` the text's whole
+   * length. One such letter leaves the others read.
    * @param {string} chainId
    * @returns {{ id: string, from: string, to: string, at: number, subject: string, text: string, chars: number, words: boolean }[]}
    */

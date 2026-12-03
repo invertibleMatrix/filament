@@ -411,6 +411,23 @@ describe("the letters kept (archive.js)", () => {
     }
   });
 
+  // (fails before: yes — two letters of a chat kept in one millisecond were listed by their ids, which say nothing of
+  // their order: a thread's cards drew them either way round, and remote-thread-there's lead letters flaked)
+  test("a chat's letters kept in one millisecond, or as the clock steps back, list in the order they were kept: each after every letter either chat kept before it", () => {
+    const a = new Archive({ file: join(dir, "order.db") });
+    try {
+      a.keepLetter({ id: "lt_ffff", from: "lead", to: "thread", at: 50, subject: "In", text: "first" });
+      a.keepLetter({ id: "lt_0000", from: "thread", to: "lead", at: 50, subject: "Out", text: "second" });
+      a.keepLetter({ id: "lt_8888", from: "other", to: "thread", at: 40, subject: "Back", text: "third" });
+      a.keepLetter({ id: "lt_1111", from: "x", to: "y", at: 10, subject: "Apart", text: "none of theirs" });
+      assert.deepEqual(a.lettersOf("thread").map((l) => [l.id, l.at]), [["lt_ffff", 50], ["lt_0000", 51], ["lt_8888", 52]]);
+      assert.deepEqual(a.lettersOf("lead").map((l) => l.id), ["lt_ffff", "lt_0000"]);
+      assert.deepEqual(a.lettersOf("y").map((l) => l.at), [10], "the letters of chats with none before keep their own time");
+    } finally {
+      a.close();
+    }
+  });
+
   // (fails before: yes — a letter sealed under another key threw out of lettersOf, and took every card of both chats
   // with it)
   test("a letter whose kept words cannot be opened — sealed under another key, or damaged — says so, and the others still read", () => {
