@@ -110,6 +110,7 @@ function costSoFar(s, usd) {
 // FAKE_ACP_RESUME_FAIL: session/resume fails, as for a session the agent no longer has. FAKE_ACP_RESUME_FAIL_GATE: a
 // file; session/resume fails while it exists, for the session ids it names (any where it names none).
 // FAKE_ACP_RESUME_GATE: a file; session/resume is answered once it is there (logged as asked at once).
+// FAKE_ACP_LIST_GATE: a file; session/list is answered once it is there (logged as asked at once).
 // FAKE_ACP_REOPENS_ON: a resumed session is on that model whatever it was set to before, and its answer says so.
 // FAKE_ACP_FAIL_KIND: every prompt fails as Claude's adapter fails one, with this `errorKind`.
 // FAKE_ACP_NO_MODELS: a session opens with no model to choose (no `models`, no model option).
@@ -1091,6 +1092,10 @@ async function handle(m) {
   // A session closed saves its running totals for the query that resumes it, as Claude Code writes them as it exits —
   // except while FAKE_ACP_UNSAVED names a file that exists: Claude Code killed before it wrote, what it saved before stays.
   if (m.method === "session/close") { call("session/close", m.params.sessionId); const closing = sessions.get(m.params.sessionId); if (closing?.modelsSpent && !(process.env.FAKE_ACP_UNSAVED && existsSync(process.env.FAKE_ACP_UNSAVED))) savedTotals.set(m.params.sessionId, { costSpent: closing.costSpent, modelsSpent: structuredClone(closing.modelsSpent) }); sessions.delete(m.params.sessionId); return reply({}); }
+  if (m.method === "session/list" && process.env.FAKE_ACP_LIST_GATE) {
+    call("session/list", null);
+    while (!existsSync(process.env.FAKE_ACP_LIST_GATE)) await new Promise((r) => setTimeout(r, 20));
+  }
   if (m.method === "session/list") return reply({ sessions: process.env.FAKE_ACP_ALLOW_LOAD ? [{ sessionId: "sess_old1", cwd: process.cwd(), title: "Old chat from the terminal", updatedAt: "2026-09-12T10:00:00.000Z" }, { sessionId: "sess_old2", cwd: process.cwd(), title: "Another", updatedAt: "2026-09-11T10:00:00.000Z" }, { sessionId: "sess_busy", cwd: process.cwd(), title: "Open in a terminal", updatedAt: "2026-09-13T00:00:00.000Z" }] : [] });
   // FAKE_ACP_FORK_MODE_FAIL: a fork's mode is never set, its set_mode failing.
   if (m.method === "session/set_mode" && process.env.FAKE_ACP_FORK_MODE_FAIL && sessions.get(m.params.sessionId)?.forkOf) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error" } });
