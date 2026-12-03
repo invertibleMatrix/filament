@@ -81,7 +81,10 @@ name and stays: `agents off <id>` turns it off.
 5. **Keep coding agents up to date** (`codingAgents.autoUpdate`, on): Filament puts the versions of Claude Code's
    adapter, Codex and Antigravity this Filament release was tested with (for npm's, the whole tested tree) in its own
    folder at once, checks each offline, and moves the agent once nobody has used it for an hour, never back to an
-   older version; newer releases only with `codingAgents.newest` on, two days after they come. The card says how it
+   older version; newer releases only with `codingAgents.newest` on, two days after they come. Filament's own update
+   hands the next release's list to the Filament that runs as it downloads: those install beside it, wait for that
+   release apart from what the one that runs moves to (the card says so), and that release takes them as its own,
+   installed and checked already. The card says how it
    goes, with **Put back**, and a version that fails to start twice goes back by itself. **Update** takes the newest
    at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off.
 

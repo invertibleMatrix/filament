@@ -2,7 +2,8 @@
 // Filament's updates, what every install takes alike (the remote plan's sv-update; from desktop/lib/updates.js): a
 // newer release found on the public repository its releases go to, the file a release carries for how Filament was
 // installed, and that file fetched and checked against the SHA-512 the release's latest*.yml gives — a download that
-// does not match is not kept, and a release without one is not taken. The desktop app's kinds and its updater are
+// does not match is not kept, and a release without one is not taken; and the agents' programs the release was tested
+// with (`fetchTested`), which the Filament that runs installs while its update downloads. The desktop app's kinds and its updater are
 // desktop/lib/updates.js's; a server's build (`server`: the tarball scripts/dist-server.mjs makes for its machine, x64
 // or arm64, with the memory engine or without, by latest-server.yml or arm64's latest-server-arm64.yml) is updated by
 // `filament update` (src/cli/update.js). Plain Node.
@@ -11,6 +12,7 @@ import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync
 import { basename, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { TESTED_ASSET, TESTED_MAX_BYTES } from "../core/catalogues.js";
 import { getHttps } from "../core/https-only.js";
 
 /**
@@ -20,9 +22,12 @@ import { getHttps } from "../core/https-only.js";
 
 /**
  * An update a release offers: its version, the file to fetch for the install's kind — its name, address, size and
- * SHA-512 (base64, as latest*.yml says it), none for a kind with nothing to fetch — the release's page, and the kind.
+ * SHA-512 (base64, as latest*.yml says it), none for a kind with nothing to fetch — the release's page, and the kind;
+ * where the release carries the agents' programs it was tested with (`TESTED_ASSET`), that file's address, size and
+ * the digest GitHub gives it ("sha256:…", or "" where it gives none).
  * @template {string} [K=string]
- * @typedef {{ version: string, name: string, url: string, size: number, sha512: string, page: string, kind: K }} Update
+ * @typedef {{ version: string, name: string, url: string, size: number, sha512: string, page: string, kind: K,
+ *   agents?: { url: string, size: number, digest: string } | null }} Update
  */
 
 /** What a server's build is for (scripts/dist-server.mjs SERVER_TARGETS). */
@@ -120,7 +125,48 @@ export async function lookForUpdate({ current, owner, repo, kind, asset, version
   if (!y.ok) return { update: null, why: `release ${version}'s ${asset.feed} answered HTTP ${y.status}`, failed: true };
   const sha512 = shaIn(await y.text(), String(file.name));
   if (!sha512) return { update: null, why: `release ${version}'s ${asset.feed} gives no SHA-512 for ${file.name}` };
-  return { update: { version, name: String(file.name), url: String(file.browser_download_url), size: Number(file.size) || 0, sha512, page, kind }, why: "" };
+  const t = assets.find((/** @type {any} */ a) => a?.name === TESTED_ASSET);
+  const agents = t ? { url: String(t.browser_download_url), size: Number(t.size) || 0, digest: typeof t.digest === "string" ? t.digest : "" } : null;
+  return { update: { version, name: String(file.name), url: String(file.browser_download_url), size: Number(file.size) || 0, sha512, page, kind, agents }, why: "" };
+}
+
+/**
+ * The agents' programs an update's release was tested with (`TESTED_ASSET`), as that release carries them: fetched over
+ * https alone, no more than `TESTED_MAX_BYTES` of it — one larger is refused, never cut —, checked by the digest GitHub
+ * gives where it gives one, and parsed. → the set as it came: the Filament it is handed to reads it whole
+ * (app/agent-updates.js `prepare`). Throws, in words.
+ * @param {Update} update @param {{ fetchImpl?: typeof fetch, signal?: AbortSignal }} [o] @returns {Promise<unknown>}
+ */
+export async function fetchTested(update, { fetchImpl = fetch, signal } = {}) {
+  const a = update.agents;
+  const what = `release ${update.version}'s ${TESTED_ASSET}`;
+  if (!a) throw new Error(`release ${update.version} carries no ${TESTED_ASSET}`);
+  const tooMuch = () => new Error(`${what} is more than ${TESTED_MAX_BYTES / 1024 / 1024} MB: it was not read`);
+  if (a.size > TESTED_MAX_BYTES) throw tooMuch();
+  const { res: r } = await getHttps(fetchImpl, a.url, { headers: { "user-agent": `Filament/${update.version}` }, signal }, { what });
+  if (!r.ok || !r.body) throw new Error(`${what} answered HTTP ${r.status}`);
+  const reader = r.body.getReader();
+  /** @type {Uint8Array[]} */
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > TESTED_MAX_BYTES) {
+      void reader.cancel().catch(() => {});
+      throw tooMuch();
+    }
+    parts.push(value);
+  }
+  const bytes = Buffer.concat(parts, size);
+  const digest = /^sha256:([0-9a-f]{64})$/i.exec(a.digest);
+  if (digest && createHash("sha256").update(bytes).digest("hex") !== digest[1].toLowerCase()) throw new Error(`${what} does not match the digest its release gives`);
+  try {
+    return JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw new Error(`${what} isn't JSON`);
+  }
 }
 
 /** A file's SHA-512, base64. @param {string} file @returns {Promise<string>} */

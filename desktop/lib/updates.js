@@ -9,12 +9,13 @@
 // its notice opens the store instead. The checksum says the file is the one its release names; on a Mac, Squirrel.Mac
 // also checks the new app is signed as this one is. What a server's build takes too — the versions compared, the
 // SHA-512 latest*.yml gives, the release's look and the checked download — is src/services/updates.js's (the remote
-// plan's sv-update), said again here as the app imports it; the kinds are this app's. Plain Node (NA-D13): main.js
-// runs it.
+// plan's sv-update), said again here as the app imports it; the kinds are this app's. As the download begins, the
+// agents' programs the release was tested with go to the app's own Filament, which installs them beside it. Plain Node
+// (NA-D13): main.js runs it.
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { fetchInstaller, isNewer, lookForUpdate as lookFor, shaIn } from "../../src/services/updates.js";
+import { fetchInstaller, fetchTested, isNewer, lookForUpdate as lookFor, shaIn } from "../../src/services/updates.js";
 
 export { fetchInstaller, isNewer, shaIn };
 
@@ -176,12 +177,16 @@ export const installArgs = (restart) => ["/S", "--updated", ...(restart ? ["--fo
  * asked for, looks while the looking is off; → what it found; `fetch()` fetches the one found —
  * the person asked — joining a fetch under way; `ready` is the one fetched. `onChange` hears every move of `state`, and
  * a download's progress at most each percent. `prepare`: what the kind does with the file once it is checked, before
- * it is ready (a Mac's hands it to Squirrel.Mac): its failure is the download's. `start()` looks FIRST_LOOK_MS in and
- * every LOOK_EVERY_MS after; `enabled()` false skips a look by itself.
+ * it is ready (a Mac's hands it to Squirrel.Mac): its failure is the download's. `readyAgents`: the agents' programs the
+ * release was tested with, as its asset holds them (src/services/updates.js `fetchTested`), handed on as its download
+ * begins, beside it — never waited on, its failure only said in the log (the new Filament installs them itself);
+ * → whether they are readied. `start()` looks FIRST_LOOK_MS in and every LOOK_EVERY_MS after; `enabled()` false skips
+ * a look by itself.
  * @param {{ current: string, repo: { owner: string, repo: string } | null, dir: string, kind?: Kind, fetchImpl?: typeof fetch, log?: (line: string) => void,
- *   onChange?: (s: UpdateState) => void, prepare?: (u: Update & { file: string }) => Promise<void>, enabled?: () => boolean, firstMs?: number, everyMs?: number, lookMs?: number }} o
+ *   onChange?: (s: UpdateState) => void, prepare?: (u: Update & { file: string }) => Promise<void>, readyAgents?: (version: string, set: unknown) => Promise<boolean>,
+ *   enabled?: () => boolean, firstMs?: number, everyMs?: number, lookMs?: number }} o
  */
-export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = fetch, log = () => {}, onChange = () => {}, prepare, enabled = () => true, firstMs = FIRST_LOOK_MS, everyMs = LOOK_EVERY_MS, lookMs = LOOK_TIMEOUT_MS }) {
+export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = fetch, log = () => {}, onChange = () => {}, prepare, readyAgents, enabled = () => true, firstMs = FIRST_LOOK_MS, everyMs = LOOK_EVERY_MS, lookMs = LOOK_TIMEOUT_MS }) {
   /** @type {Update | null} */
   let available = null;
   /** @type {(Update & { file: string }) | null} */
@@ -240,6 +245,14 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
       return { result: "failed", why };
     }
   };
+  /** The agents' programs update `u`'s release was tested with, handed on beside its download (`readyAgents`). @param {Update} u */
+  const agentsAhead = (u) => {
+    if (!readyAgents || !u.agents) return;
+    void fetchTested(u, { fetchImpl, signal: AbortSignal.timeout(lookMs) })
+      .then((set) => readyAgents(u.version, set))
+      .then((readied) => log(readied ? `updates: the agents' programs Filament ${u.version} was tested with, those newer than its agents run, install beside its download` : `updates: Filament installs no agents' programs by itself (Settings › Coding agents)`))
+      .catch((/** @type {any} */ e) => log(`updates: the agents' programs Filament ${u.version} was tested with weren't readied (${e?.message || e}): it installs them itself once it runs`));
+  };
   /** Looks now, joining a look under way; `asked`, the person's, while the looking is off too. @param {boolean} [asked] */
   const look = (asked = false) => (looking ||= once(asked).finally(() => (looking = null)));
   /** Fetches the update found — a store's or a page's has nothing to fetch — joining a fetch under way. */
@@ -257,6 +270,7 @@ export function createUpdater({ current, repo, dir, kind = "nsis", fetchImpl = f
           if (update?.version === u.version) u = available = update;
         } catch {}
       log(`updates: fetching Filament ${u.version} (${u.name})`);
+      agentsAhead(u);
       try {
         const file = await fetchInstaller(u, dir, {
           fetchImpl,

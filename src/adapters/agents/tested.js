@@ -13,7 +13,7 @@
 // bucket or of another version, a field of a lock it doesn't know, a path that leaves the folder.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { KNOWN_AGENTS } from "../../core/catalogues.js";
+import { KNOWN_AGENTS, TESTED_ASSET } from "../../core/catalogues.js";
 import { AGY_ID, agyProgram, checkRelease, feedTarget } from "./agy-feed.js";
 import { isAgentId, platformTarget } from "./registry.js";
 import { CHECKED } from "./vet/check.js";
@@ -34,13 +34,6 @@ import { CHECKED } from "./vet/check.js";
  */
 /** A set of tested programs, by agent. @typedef {{ agents: Record<string, TestedAgent> }} TestedSet */
 
-/** The release's asset that carries its set, and the build's own file. */
-export const TESTED_ASSET = "tested-agents.json";
-/**
- * A set read from a release at most: the build's is about 60 KB, Claude's adapter's tree the most of it. One larger is
- * refused in words, never cut (app/agent-updates.js `prepare` says why on the agents' cards).
- */
-export const TESTED_MAX_BYTES = 1024 * 1024;
 /** Where npm's packages come from: its registry alone. */
 const NPM_TARBALLS = "https://registry.npmjs.org/";
 /** A version as the agents' releases name theirs: three numbers. */

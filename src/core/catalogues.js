@@ -622,6 +622,17 @@ export const CURSOR_SDK_OFF = `Cursor through its SDK is off: Cursor is its CLI 
  */
 export const agentCatalogue = (cfg) => (cursorSdkOn(cfg) ? AGENT_CATALOGUE : AGENT_CATALOGUE.filter((a) => a.id !== CURSOR_SDK.id));
 /**
+ * The agents' programs a Filament release was tested with (adapters/agents/tested.js): the build's own file, and the
+ * release's asset of the same name, which the Filament before reads as it updates to that release
+ * (services/updates.js `fetchTested`).
+ */
+export const TESTED_ASSET = "tested-agents.json";
+/**
+ * A release's set at most: the build's is about 60 KB, Claude's adapter's tree the most of it. One larger is refused in
+ * words, never cut: by the update that fetches it, and by the Filament it is handed to (app/agent-updates.js `prepare`).
+ */
+export const TESTED_MAX_BYTES = 1024 * 1024;
+/**
  * The command that installs an agent of the catalogue on `platform`, its maker's way (HarnessV3-ACP AC3-8): the program
  * with its arguments, and the line a person would type. Null where none is known, and for one ACP's registry installs
  * (`viaRegistry`: Settings → Coding agents downloads its program). An npm package installs at `version` where one is

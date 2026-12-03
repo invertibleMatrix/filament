@@ -193,7 +193,7 @@ describe("the updater on arm64 and on x64, from one release carrying both", () =
       const { update, why } = await look(rel, serverAsset(engine, ARM));
       const name = tarballName("1.1.0", engine, ARM);
       assert.equal(why, "");
-      assert.deepEqual(update, { version: "1.1.0", name, url: `https://releases.invalid/download/v1.1.0/${name}`, size: rel.bodies[name].length, sha512: sha512Of(rel.bodies[name]), page: "https://releases.invalid/tag/v1.1.0", kind: "server" });
+      assert.deepEqual(update, { version: "1.1.0", name, url: `https://releases.invalid/download/v1.1.0/${name}`, size: rel.bodies[name].length, sha512: sha512Of(rel.bodies[name]), page: "https://releases.invalid/tag/v1.1.0", kind: "server", agents: null });
       assert.deepEqual(rel.hits, ["https://api.github.com/repos/o/r/releases/latest", "https://releases.invalid/download/v1.1.0/latest-server-arm64.yml"]);
     }
   });

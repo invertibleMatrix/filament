@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createRequire, syncBuiltinESMExports } from "node:module";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
@@ -126,6 +126,8 @@ describe("filament update, on a server installed by install.sh", () => {
   let filament;
   /** What a test looks at as the Filament that runs is asked to stop, and stops. */
   let stopping = () => {};
+  /** How the Filament that runs answers the agents' programs a release was tested with, handed to it (`hangs`: never). */
+  let readied = { status: 202, body: /** @type {any} */ ({ readying: true }), hangs: false };
 
   before(async () => {
     // systemd runs the server's Filament here, on any platform: the stand-ins' Linux, with Windows' own links where
@@ -183,6 +185,7 @@ describe("filament update, on a server installed by install.sh", () => {
     failing.clear();
     came = [];
     stopping = () => {};
+    readied = { status: 202, body: { readying: true }, hangs: false };
     // Filament, as the state says it runs: the version systemd started, its /api/shutdown ending it (refused while busy).
     filament = createServer((req, res) => {
       let raw = "";
@@ -208,6 +211,10 @@ describe("filament update, on a server installed by install.sh", () => {
           if (!s.lingers) writeFileSync(stateFile, JSON.stringify({ ...s, running: false, mainPid: 0 }));
           return void res.end('{"ok":true,"inflight":0,"note":"stopping now"}');
         }
+        if (req.method === "POST" && path === "/api/coding-agents/prepare") {
+          if (readied.hangs) return;
+          return void res.writeHead(readied.status, { "content-type": "application/json" }).end(JSON.stringify(readied.body));
+        }
         res.writeHead(404).end("{}");
       });
     });
@@ -226,6 +233,7 @@ describe("filament update, on a server installed by install.sh", () => {
     here.root = own.root;
     here.glibc = own.glibc;
     here.idleMs = own.idleMs;
+    here.readyMs = own.readyMs;
     await removeDirs(dir);
   });
 
@@ -347,6 +355,77 @@ describe("filament update, on a server installed by install.sh", () => {
     assert.match(lines[0], /^Downloading Filament 1\.1\.0 \(filament-server-1\.1\.0-linux-x64\.tar\.gz, \d+\.\d MB\)…$/);
     assert.equal(lines[1], `Filament 1.1.0 is installed in ${join(base, "1.1.0")}, and current points at it; 1.0.0 is kept beside it — filament update --back goes back to it.`);
     assert.match(lines.at(-1) || "", /^Filament 1\.1\.0 runs again at http:\/\/127\.0\.0\.1:\d+, under systemd\.$/);
+  });
+
+  // (fails before: yes — the update never read the release's tested-agents.json, and the Filament that ran readied nothing)
+  test("a release carrying the agents' programs it was tested with: handed to the Filament that runs as the download begins, said in a line; refused there, it never stops the update", async () => {
+    // The releases are every test's: the files only this one's carry go with it.
+    const sets = ["1.1.0", "1.2.0", "1.3.0", "1.0.0", "1.4.0"].map((v) => join(rel, `v${v}`, "tested-agents.json"));
+    try {
+      await release("1.1.0");
+      const set = { agents: {} };
+      writeFileSync(sets[0], JSON.stringify(set));
+      latest = "1.1.0";
+      installed(["1.0.0"], "1.0.0");
+      running();
+      const r = await run(["update"]);
+      assert.equal(r.code, EXIT.ok, `${r.out}\n${r.err}`);
+      assert.ok(hits.includes("/download/v1.1.0/tested-agents.json"));
+      assert.deepEqual(came.filter((c) => c.path === "/api/coding-agents/prepare").map((c) => c.body), [{ version: "1.1.0", set }]);
+      const lines = r.out.split("\n");
+      assert.equal(lines[2], "The agents' programs Filament 1.1.0 was tested with install in the Filament that runs, those newer than its agents run, and 1.1.0 takes them as its own; any a restart cuts short, it installs itself.");
+      assert.equal(current(), "1.1.0");
+      // The next release's, refused by the Filament that runs: said, and the update goes on.
+      await release("1.2.0");
+      writeFileSync(sets[1], JSON.stringify(set));
+      latest = "1.2.0";
+      here.root = join(base, "1.1.0");
+      running();
+      readied = { status: 400, body: { error: "Filament 1.2.0's tested-agents.json: it lists no agents" }, hangs: false };
+      const again = await run(["update"]);
+      assert.equal(again.code, EXIT.ok, `${again.out}\n${again.err}`);
+      assert.ok(again.out.split("\n").includes("The agents' programs Filament 1.2.0 was tested with weren't readied (Filament 1.2.0's tested-agents.json: it lists no agents (HTTP 400)): it installs them itself once it runs."), again.out);
+      assert.equal(current(), "1.2.0");
+      // (fails before: yes — the review of tv-prepare: an older release asked by --version was handed over, and refused
+      // in a line; and a Filament slow to answer held the update up to its waits on GitHub and on it)
+      // Back to 1.0.0, an older release downloaded again: its programs aren't handed over.
+      await release("1.0.0");
+      writeFileSync(sets[3], JSON.stringify(set));
+      here.root = join(base, "1.2.0");
+      running();
+      came = [];
+      hits.length = 0;
+      const older = await run(["update", "--version", "1.0.0"]);
+      assert.equal(older.code, EXIT.ok, `${older.out}\n${older.err}`);
+      assert.equal(current(), "1.0.0");
+      assert.ok(!hits.includes("/download/v1.0.0/tested-agents.json"), hits.join(", "));
+      assert.deepEqual(came.filter((c) => c.path === "/api/coding-agents/prepare"), []);
+      assert.ok(!/tested with/.test(older.out), older.out);
+      // A Filament that never answers the handing over: the update waits on it no longer than `readyMs` past its own work.
+      await release("1.3.0");
+      writeFileSync(sets[2], JSON.stringify(set));
+      latest = "1.3.0";
+      here.root = join(base, "1.0.0");
+      here.readyMs = 200;
+      running();
+      readied = { status: 202, body: { readying: true }, hangs: true };
+      const slow = await run(["update"]);
+      assert.equal(slow.code, EXIT.ok, `${slow.out}\n${slow.err}`);
+      assert.ok(slow.out.split("\n").includes("The agents' programs Filament 1.3.0 was tested with weren't handed to the Filament that runs within 0.2 seconds of its update: it installs them itself once it runs."), slow.out);
+      assert.equal(current(), "1.3.0");
+      // A Filament whose switch is off takes the list and installs nothing: said.
+      await release("1.4.0");
+      writeFileSync(sets[4], JSON.stringify(set));
+      latest = "1.4.0";
+      here.root = join(base, "1.3.0");
+      running();
+      readied = { status: 202, body: { readying: false }, hangs: false };
+      const off = await run(["update"]);
+      assert.equal(off.code, EXIT.ok, `${off.out}\n${off.err}`);
+      assert.ok(off.out.split("\n").includes("The agents' programs Filament 1.4.0 was tested with aren't installed by the Filament that runs: it updates no agents' programs by itself (Settings › Coding agents)."), off.out);
+    } finally {
+      for (const f of sets) rmSync(f, { force: true });
+    }
   });
 
   test("the kind installed is kept: an install without the memory engine gets the -no-engine tarball; a release without one is refused, nothing changed", async () => {

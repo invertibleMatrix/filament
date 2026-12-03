@@ -248,6 +248,9 @@ export const PRESS_TABLE = [
   // coding-agents.js
   ["GET /coding-agents", READS],
   ["POST /coding-agents/registry/refresh", SETTING],
+  // A press: the set it is handed names a tree of npm's packages, which Filament installs and starts to check — the
+  // desktop app's own update sends its key (desktop/main.js `readyAgents`).
+  ["POST /coding-agents/prepare", ALWAYS],
   ["GET /coding-agents/icons/:id", READS],
   // No press: the command line's `filament agents install <id>` calls it, and holds no key (cli/commands.js). It
   // installs what Filament's catalogue names under that id, nothing of its caller's choosing.

@@ -12,7 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { ASSETS, createUpdater, fetchInstaller, installArgs, isNewer, kindOf, lookForUpdate, releasesRepoOf, repoOf, shaIn, STORE_PAGES, updaterFetch } from "../desktop/lib/updates.js";
+import { fetchTested } from "../src/services/updates.js";
 import { webStandIn } from "./helpers/web-stand-in.js";
+import { until } from "./helpers/wait.js";
 import { trayRows } from "../desktop/lib/tray.js";
 import { namesPublish } from "../scripts/dist-win.mjs";
 
@@ -22,12 +24,14 @@ const yml = (/** @type {string} */ name, /** @type {string} */ sum) =>
   `version: 0.9.0\nfiles:\n  - url: ${name}\n    sha512: ${sum}\n    size: ${EXE.length}\npath: ${name}\nsha512: ${sum}\nreleaseDate: '2026-11-05T00:00:00.000Z'\n`;
 
 /**
- * GitHub, faked: the newest release's JSON, its assets' bytes; every URL asked, in order.
- * @param {{ tag?: string, assets?: string[], yml?: string, exe?: Buffer, status?: number }} [o]
+ * GitHub, faked: the newest release's JSON, its assets' bytes; every URL asked, in order. `tested`: the agents'
+ * programs the release was tested with (tested-agents.json), with GitHub's digest of them.
+ * @param {{ tag?: string, assets?: string[], yml?: string, exe?: Buffer, status?: number, tested?: Buffer | null }} [o]
  */
-const github = ({ tag = "v0.9.0", assets = ["Filament-0.9.0-setup-x64.exe", "latest.yml"], yml: y = yml("Filament-0.9.0-setup-x64.exe", sha(EXE)), exe = EXE, status = 200 } = {}) => {
+const github = ({ tag = "v0.9.0", assets = ["Filament-0.9.0-setup-x64.exe", "latest.yml"], yml: y = yml("Filament-0.9.0-setup-x64.exe", sha(EXE)), exe = EXE, status = 200, tested = null } = {}) => {
   /** @type {string[]} */
   const asked = [];
+  const set = tested ? [{ name: "tested-agents.json", size: tested.length, digest: `sha256:${createHash("sha256").update(tested).digest("hex")}`, browser_download_url: "https://dl/tested-agents.json" }] : [];
   /** @type {typeof fetch} */
   const fetchImpl = async (url) => {
     const u = String(url);
@@ -35,8 +39,9 @@ const github = ({ tag = "v0.9.0", assets = ["Filament-0.9.0-setup-x64.exe", "lat
     if (u.endsWith("/releases/latest"))
       return status !== 200
         ? new Response("{}", { status })
-        : Response.json({ tag_name: tag, html_url: "https://github.com/o/r/releases/tag/v0.9.0", assets: assets.map((name) => ({ name, size: exe.length, browser_download_url: `https://dl/${name}` })) });
+        : Response.json({ tag_name: tag, html_url: "https://github.com/o/r/releases/tag/v0.9.0", assets: [...assets.map((name) => ({ name, size: exe.length, browser_download_url: `https://dl/${name}` })), ...set] });
     if (u === "https://dl/latest.yml") return new Response(y);
+    if (u === "https://dl/tested-agents.json") return tested ? new Response(new Uint8Array(tested)) : new Response("", { status: 404 });
     if (u.startsWith("https://dl/")) return new Response(new Uint8Array(exe));
     return new Response("", { status: 404 });
   };
@@ -83,7 +88,7 @@ test("the repository a package.json names, versions compared, and the SHA-512 la
 test("a newer release is an update only with its installer and that installer's SHA-512; else none, saying why", async () => {
   const at = { owner: "o", repo: "r" };
   const found = await lookForUpdate({ current: "0.8.1", ...at, fetchImpl: github().fetchImpl });
-  assert.deepEqual(found, { update: { version: "0.9.0", name: "Filament-0.9.0-setup-x64.exe", url: "https://dl/Filament-0.9.0-setup-x64.exe", size: EXE.length, sha512: sha(EXE), page: "https://github.com/o/r/releases/tag/v0.9.0", kind: "nsis" }, why: "" });
+  assert.deepEqual(found, { update: { version: "0.9.0", name: "Filament-0.9.0-setup-x64.exe", url: "https://dl/Filament-0.9.0-setup-x64.exe", size: EXE.length, sha512: sha(EXE), page: "https://github.com/o/r/releases/tag/v0.9.0", kind: "nsis", agents: null }, why: "" });
   const none = async (/** @type {any} */ g, current = "0.8.1") => (await lookForUpdate({ current, ...at, fetchImpl: g.fetchImpl })).why;
   assert.equal(await none(github(), "0.9.0"), "0.9.0 is as new as the newest release (0.9.0)");
   assert.equal(await none(github({ assets: ["Filament-0.9.0-setup-x64.exe"] })), "release 0.9.0 carries no latest.yml to check its Filament-0.9.0-setup-x64.exe by");
@@ -126,9 +131,67 @@ test("the installer is kept only where it matches its SHA-512; one there already
   }
 });
 
+// (fails before: yes — a release's tested-agents.json was no part of an update, and nothing fetched it)
+test("a release's tested agents: their file found beside the installer, fetched over https alone within its size, checked by GitHub's digest", async () => {
+  const at = { owner: "o", repo: "r" };
+  const set = Buffer.from(JSON.stringify({ agents: {} }));
+  const g = github({ tested: set });
+  const { update } = await lookForUpdate({ current: "0.8.1", ...at, fetchImpl: g.fetchImpl });
+  assert.deepEqual(update?.agents, { url: "https://dl/tested-agents.json", size: set.length, digest: `sha256:${createHash("sha256").update(set).digest("hex")}` });
+  const u = /** @type {any} */ (update);
+  assert.deepEqual(await fetchTested(u, { fetchImpl: g.fetchImpl }), { agents: {} });
+  /** The update, its file's address, size or digest as given. @param {Record<string, any>} agents */
+  const as = (agents) => ({ ...u, agents: { ...u.agents, ...agents } });
+  await assert.rejects(() => fetchTested(as({ digest: `sha256:${"0".repeat(64)}` }), { fetchImpl: g.fetchImpl }), /release 0\.9\.0's tested-agents\.json does not match the digest its release gives/);
+  await assert.rejects(() => fetchTested(as({ size: 1024 * 1024 + 1 }), { fetchImpl: g.fetchImpl }), /release 0\.9\.0's tested-agents\.json is more than 1 MB: it was not read/);
+  // One whose size said less, past it as it comes: refused, never cut.
+  const big = github({ tested: Buffer.alloc(1024 * 1024 + 1, 32) });
+  await assert.rejects(() => fetchTested(as({ size: 10, digest: "" }), { fetchImpl: big.fetchImpl }), /is more than 1 MB: it was not read/);
+  await assert.rejects(() => fetchTested(as({ url: "http://dl/tested-agents.json" }), { fetchImpl: g.fetchImpl }), /tested-agents\.json isn't at an https address/);
+  const words = github({ tested: Buffer.from("not JSON") });
+  await assert.rejects(() => fetchTested(as({ digest: "" }), { fetchImpl: words.fetchImpl }), /tested-agents\.json isn't JSON/);
+  // A release without it: none to fetch.
+  const none = (await lookForUpdate({ current: "0.8.1", ...at, fetchImpl: github().fetchImpl })).update;
+  assert.equal(none?.agents, null);
+  await assert.rejects(() => fetchTested(/** @type {any} */ (none), { fetchImpl: g.fetchImpl }), /release 0\.9\.0 carries no tested-agents\.json/);
+});
+
+// (fails before: yes — nothing handed them on: the new Filament found none of them installed)
+test("as the person's download begins, the release's tested agents go to the app's own Filament beside it; the download never waits on them, and a refusal is said", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-updater-"));
+  try {
+    const g = github({ tested: Buffer.from(JSON.stringify({ agents: {} })) });
+    /** @type {any[]} */
+    const handed = [];
+    /** @type {string[]} */
+    const said = [];
+    /** @type {(v: boolean) => void} */
+    let readied = () => {};
+    /** @type {Promise<boolean>} */
+    const held = new Promise((r) => (readied = r));
+    const up = createUpdater({ current: "0.8.1", repo: { owner: "o", repo: "r" }, dir, fetchImpl: g.fetchImpl, log: (l) => said.push(l), readyAgents: async (version, set) => (handed.push([version, set]), held) });
+    await up.look();
+    assert.ok(!g.asked.includes("https://dl/tested-agents.json"), "a look fetches nothing of it: the person hasn't asked for the update");
+    await up.fetch();
+    assert.equal(up.state.phase, "ready", "the download is ready while the agents' programs are readied");
+    await until(() => handed.length === 1, "handed on");
+    assert.deepEqual(handed, [["0.9.0", { agents: {} }]]);
+    readied(true);
+    await until(() => said.includes("updates: the agents' programs Filament 0.9.0 was tested with, those newer than its agents run, install beside its download"), "said once readied");
+    rmSync(dir, { recursive: true, force: true });
+    const refusing = createUpdater({ current: "0.8.1", repo: { owner: "o", repo: "r" }, dir, fetchImpl: g.fetchImpl, log: (l) => said.push(l), readyAgents: async () => { throw new Error("Filament here answered HTTP 403"); } });
+    await refusing.look();
+    await refusing.fetch();
+    assert.equal(refusing.state.phase, "ready");
+    await until(() => said.includes("updates: the agents' programs Filament 0.9.0 was tested with weren't readied (Filament here answered HTTP 403): it installs them itself once it runs"), "the refusal said");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const API = "https://api.github.com/repos/o/r/releases/latest";
 /** The update 0.9.0 offers, its files at `https://dl.test/`. */
-const UPDATE = { version: "0.9.0", name: "Filament-0.9.0-setup-x64.exe", url: "https://dl.test/Filament-0.9.0-setup-x64.exe", size: EXE.length, sha512: sha(EXE), page: "https://github.com/o/r/releases/tag/v0.9.0", kind: /** @type {const} */ ("nsis") };
+const UPDATE = { version: "0.9.0", name: "Filament-0.9.0-setup-x64.exe", url: "https://dl.test/Filament-0.9.0-setup-x64.exe", size: EXE.length, sha512: sha(EXE), page: "https://github.com/o/r/releases/tag/v0.9.0", kind: /** @type {const} */ ("nsis"), agents: null };
 /** GitHub's answer for release 0.9.0, its files at `base`. @param {string} base */
 const releaseAt = (base) => ({
   body: JSON.stringify({ tag_name: "v0.9.0", html_url: UPDATE.page, assets: [UPDATE.name, "latest.yml"].map((name) => ({ name, size: EXE.length, browser_download_url: `${base}/${name}` })) }),

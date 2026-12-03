@@ -267,6 +267,21 @@ describe("what starts a program is a press, on one Filament", () => {
     assert.deepEqual(await names(), []);
   });
 
+  // (fails before: yes — the row wasn't there: the next Filament's programs reached no Filament that runs)
+  test("the next Filament's agents readied is a press: refused without the key; with it the set is read whole, and one it can't vouch for, or a Filament not newer, refused in words", async () => {
+    const set = { agents: {} };
+    refused(await call("/api/coding-agents/prepare", { method: "POST", body: { version: "99.0.0", set } }), "the next Filament's agents readied");
+    const ok = await call("/api/coding-agents/prepare", { method: "POST", headers: PRESS, body: { version: "99.0.0", set } });
+    assert.equal(ok.status, 202, ok.text);
+    assert.equal(typeof ok.json?.readying, "boolean");
+    const bad = await call("/api/coding-agents/prepare", { method: "POST", headers: PRESS, body: { version: "99.0.0", set: { agents: { "claude-code": { version: "1.0.0" } } } } });
+    assert.equal(bad.status, 400, bad.text);
+    assert.equal(bad.json?.error, "Filament 99.0.0's tested-agents.json: claude-code: it names no day it was checked");
+    const older = await call("/api/coding-agents/prepare", { method: "POST", headers: PRESS, body: { version: "0.0.1", set } });
+    assert.equal(older.status, 400, older.text);
+    assert.match(String(older.json?.error), /^Filament 0\.0\.1 isn't newer than this one/);
+  });
+
   // (fails before: yes — each row answered any caller: a team's check was named with no key — the first, a Duplicate
   // with a check, answered 200 —, a chat was filed under another project, a plugin switched on)
   test("a connector added, a plugin switched on, the Cursor SDK installed, a reset credit spent, a chat filed under another project and a team's check named are presses; a plugin off, a team without a check and an agent's install from the catalogue are not", async () => {

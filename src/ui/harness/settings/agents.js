@@ -476,13 +476,14 @@ export function renderAgents(body, cb, io = {}) {
       : e.lastInstall?.outcome === "failed"
         ? m("p", { class: "cag-failed" }, `The last ${updating ? "update" : "install"} didn't finish: ${e.lastInstall.error || "it ended early"}.`)
         : null;
-    // Filament's own updates of it (app/agent-updates.js): what is under way or waits, then what was done — a move, with
-    // Put back, or a put back.
+    // Filament's own updates of it (app/agent-updates.js): what is under way or waits, what waits for the next Filament,
+    // then what was done — a move, with Put back, or a put back.
     const said = updatesWords(e, (at) => ago(at, now()));
     const moved = e.updates?.moved || null;
-    const updates = said && (said.now || said.then)
+    const updates = said && (said.now || said.ahead || said.then)
       ? m("div", { class: "cag-updates" },
           said.now ? m("div", { class: "cag-note" }, said.now.spin ? spinning(said.now.words) : m("span", {}, said.now.words)) : null,
+          said.ahead ? m("div", { class: "cag-note" }, m("span", {}, said.ahead)) : null,
           said.then
             ? m("div", { class: said.failing ? "cag-callout" : "cag-note", ...(said.failing ? { role: "note" } : {}) },
                 m("span", {}, said.then),

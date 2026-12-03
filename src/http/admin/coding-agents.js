@@ -4,8 +4,9 @@
 // its agents to with it, app/agent-updates.js) and whether that update runs by itself; the registry read again now; its
 // agents' icons, served from Filament's own address under a policy that runs nothing; an agent installed — updated, for
 // one Filament updates itself — (and its install stopped), connected, turned off, its models asked for, put back to the
-// version Filament's update moved it from, and removed from this computer. A change is answered with the entries as
-// they then stand; a refusal with its status and its words.
+// version Filament's update moved it from, and removed from this computer; and the programs the next Filament was
+// tested with readied as it downloads. A change is answered with the entries as they then stand; a refusal with its
+// status and its words.
 import { readFileSync } from "node:fs";
 import { sendJson } from "../../app/pipeline/respond.js";
 import { drives } from "../guards.js";
@@ -47,6 +48,20 @@ export function codingAgentRoutes(a) {
       },
     ],
     ["POST", "/coding-agents/registry/refresh", (r) => changed(r, () => codingAgents.refreshRegistry())],
+    // The programs the next Filament was tested with, as its update fetched them (desktop/lib/updates.js, cli/update.js):
+    // read whole and installed beside the download, never waited on (app/agent-updates.js `prepare`).
+    [
+      "POST",
+      "/coding-agents/prepare",
+      async (r) => {
+        const b = (await r.json()) || {};
+        try {
+          return sendJson(r.res, 202, { readying: agentUpdates.prepare(String(b.version ?? ""), b.set) });
+        } catch (/** @type {any} */ e) {
+          return sendJson(r.res, e?.status || 502, { error: e?.message || String(e) });
+        }
+      },
+    ],
     [
       "GET",
       "/coding-agents/icons/:id",

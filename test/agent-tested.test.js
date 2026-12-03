@@ -7,7 +7,8 @@ import "./helpers/clean-env.js";
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { CHECKED } from "../src/adapters/agents/vet/check.js";
-import { TESTED_ASSET, ownTested, readTested, testedHash, testedInstallable } from "../src/adapters/agents/tested.js";
+import { TESTED_ASSET } from "../src/core/catalogues.js";
+import { ownTested, readTested, testedHash, testedInstallable } from "../src/adapters/agents/tested.js";
 
 const CLAUDE_PKG = "@agentclientprotocol/claude-agent-acp";
 const SHA = (/** @type {string} */ c) => `sha512-${c.repeat(86)}==`;

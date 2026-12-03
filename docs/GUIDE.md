@@ -1484,6 +1484,18 @@ no turn runs on the agent and nobody has used it for an hour (so no chat loses i
 move to it. An account you pointed at a program of your own is left as it is, and so is its agent. The program you
 installed for the whole computer stays yours; Filament runs its own copy beside it.
 
+Filament's own update brings the agents' programs it was tested with, and waits on none of them. As the app's download
+begins (its **Update to Filament …**, in the tray or the window's notice), or as `filament update` on a server downloads
+a newer release, the release's list of them (`tested-agents.json`) goes to the Filament that runs, which installs and
+checks those newer than what each agent runs, beside the download; `filament update` waits a few seconds past its own
+work at most for the list to be handed over. The card says each is waiting for that Filament, apart from what waits for
+the one that runs: the Filament that runs never moves to a program it wasn't tested with, and still moves to its own.
+The new Filament takes them as its own as it starts, installed and checked already, and moves each agent to its
+program as to any, once nobody has used it for an hour. What wasn't ready by the restart (on a server, `filament
+update` restarts Filament at once, which cuts the installs short) the new Filament installs itself at its first look.
+Where a readying can't go on, the log says why: a program put back, no download for this system, another tree of that
+version waiting here, an install from the card under way, or a check it didn't pass, which the new Filament runs again.
+
 The agent's card says how it goes: the version being checked, one waiting to be moved to, one that didn't pass and why
 (it stays on the version it runs; a check that ran out of time, or an install that failed, is tried again later), and
 the last move. A version moved to that fails to start twice before its first good start is put back to the one it moved

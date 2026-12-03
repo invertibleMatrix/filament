@@ -1247,6 +1247,19 @@ async function run() {
       return "";
     }
   };
+  /**
+   * The agents' programs the update's release was tested with, handed to the app's own Filament as the download begins
+   * (src/app/agent-updates.js `prepare`), with the app's press: it installs them beside the download, and the new
+   * Filament takes them as its own. None for a Filament the app attached to, which its update doesn't replace.
+   * → whether they are readied. @param {string} version @param {unknown} set
+   */
+  const readyAgents = async (version, set) => {
+    if (!owned) throw new Error("the app is attached to a Filament it did not start, which its update doesn't replace");
+    const r = await ask("/api/coding-agents/prepare", { method: "POST", body: JSON.stringify({ version, set }), headers: { "x-filament-press": pressKey } });
+    const j = /** @type {any} */ (await r.json().catch(() => null));
+    if (!r.ok) throw new Error(String(j?.error || `Filament here answered HTTP ${r.status}`));
+    return j?.readying === true;
+  };
   /** How this app updates, by how it was installed. */
   const updateKind = kindOf({ mas: !!process.mas, windowsStore: !!process.windowsStore, appImage: process.env.APPIMAGE || "", packageType: resource("package-type") });
   // A checkout updates by git: only the installed app looks.
@@ -1265,6 +1278,7 @@ async function run() {
         enabled: () => settings.updates,
         // A Mac's zip goes to Squirrel.Mac as soon as it is checked: Restart to update then installs at once.
         prepare: updateKind === "mac" ? (u) => readySquirrel({ autoUpdater, zip: u.file, log: (l) => log.line(l) }) : undefined,
+        readyAgents,
         onChange: (s) => {
           paintTray();
           tellUpdate();

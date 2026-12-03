@@ -5,7 +5,9 @@
 // launcher), updated where it is. The newest release of the repository its build-info.json names (or --version's),
 // the tarball of the kind installed — with the memory engine, or without — for the machine its build is for (Linux x64
 // or arm64, Windows x64, a Mac with Apple silicon), checked by the SHA-512 that machine's latest-server*.yml gives,
-// unpacked beside the version that runs and renamed into place, then `current` moved to it in one rename.
+// unpacked beside the version that runs and renamed into place, then `current` moved to it in one rename. As the
+// download begins, the agents' programs a newer release was tested with go to the Filament that runs, which installs
+// them beside it (`readyAgents`); the update waits on that a few seconds past its own work at most (`here.readyMs`).
 // systemd's Filament restarts on it once no turn runs (filament restart's own way: --force does not wait, and restarts
 // one that does not answer too; --wait asks again until nothing runs, where it would be refused, and watches a start of
 // systemd's own meanwhile as a restart's); one started by hand is told to start again. The version current points at
@@ -25,7 +27,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { isCheckout } from "../services/config/store.js";
 import { STORE_FILES, STORE_FILES_BEFORE, asidesOf, setAside, setAsideIn, unreadBy } from "../services/store-files.js";
 import { toDisk } from "../services/on-disk.js";
-import { fetchInstaller, isNewer, lookForUpdate, serverAsset, serverTarball } from "../services/updates.js";
+import { fetchInstaller, fetchTested, isNewer, lookForUpdate, serverAsset, serverTarball } from "../services/updates.js";
 import { CliError, EXIT, clientAt, connect, whereFilament } from "./client.js";
 import { processRuns, takeStartLock } from "./listening.js";
 import { ownerHeaders } from "../services/owner.js";
@@ -72,10 +74,12 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 /**
  * What the update reads of this machine and of the Filament it runs from — a test's stand-ins: `root` this Filament's
  * folder, `glibc` this machine's, `fetch` how the releases are asked, `idleMs` how often a restart that waits (--wait)
- * asks again whether nothing runs.
- * @type {{ root: string, glibc: () => string | null, fetch: typeof fetch, idleMs: number }}
+ * asks again whether nothing runs, `readyMs` how long the handing over of the agents' programs a release was tested
+ * with (`readyAgents`) may go on past the update's own work, which waits no longer on it: what isn't handed over by
+ * then is said, and the new Filament takes those programs itself at its first look.
+ * @type {{ root: string, glibc: () => string | null, fetch: typeof fetch, idleMs: number, readyMs: number }}
  */
-export const here = { root: ROOT, glibc: glibcHere, fetch: (url, init) => fetch(url, init), idleMs: 5000 };
+export const here = { root: ROOT, glibc: glibcHere, fetch: (url, init) => fetch(url, init), idleMs: 5000, readyMs: 5000 };
 
 /**
  * This machine's glibc as major.minor, read as install.sh reads it: getconf, else ldd's first line; null where the C
@@ -893,6 +897,8 @@ async function updating(r, said) {
 
   const dir = join(base, update.version);
   const kept = builtFrom(dir, update.name);
+  const cut = new AbortController();
+  const agents = isNewer(update.version, installed) ? readyAgents(r, update, cut.signal) : Promise.resolve("");
   if (kept) {
     pointAt(base, update.version, installed);
     say(`Filament ${update.version} was kept in ${dir}: current points at it again; ${installed} is kept beside it — filament update --back goes back to it.`);
@@ -900,9 +906,49 @@ async function updating(r, said) {
     await putInPlace(r, { base, version: installed }, update, say);
     say(`Filament ${update.version}${engine ? "" : ", without its memory engine,"} is installed in ${dir}, and current points at it; ${installed} is kept beside it — filament update --back goes back to it.`);
   }
+  const late = setTimeout(() => cut.abort(), here.readyMs);
+  const readied = await agents.finally(() => clearTimeout(late));
+  if (readied) say(readied);
   const removed = prune(base, update.version, installed, say);
   const restart = await restartOn(r, { base, version: update.version, from: installed }, say);
   return report({ result: kept ? "kept" : "updated", from: installed, version: update.version, engine, dir, kept: installed, removed, restart });
+}
+
+/**
+ * The agents' programs `update`'s release was tested with (services/updates.js `fetchTested`), handed to the Filament
+ * that runs on this data folder as the update's download begins (app/agent-updates.js `prepare`): it installs those
+ * newer than its agents run beside the download, and the new Filament takes them as its own. Nothing waits on the
+ * installs: a restart that comes first cuts them, and the new Filament installs them itself; `cut` ends the handing
+ * over itself (`here.readyMs`). → the line that says how it went, or none where no Filament runs here or the release
+ * carries none; never a failure of the update.
+ * @param {import("./commands.js").Run} r @param {import("../services/updates.js").Update} update @param {AbortSignal} cut
+ * @returns {Promise<string>}
+ */
+async function readyAgents(r, update, cut) {
+  if (!update.agents) return "";
+  const v = update.version;
+  const what = `The agents' programs Filament ${v} was tested with`;
+  const stop = r.signal ? AbortSignal.any([r.signal, cut]) : cut;
+  /** A step `stop` ends, where it doesn't heed it itself (the look at the Filament that runs). @template T @param {Promise<T>} p @returns {Promise<T>} */
+  const heeding = (p) =>
+    new Promise((ok, no) => {
+      if (stop.aborted) return no(stop.reason);
+      const end = () => no(stop.reason);
+      stop.addEventListener("abort", end, { once: true });
+      p.then(ok, no).finally(() => stop.removeEventListener("abort", end));
+    });
+  try {
+    const set = await fetchTested(update, { fetchImpl: here.fetch, signal: AbortSignal.any([stop, AbortSignal.timeout(LOOK_MS)]) });
+    const runs = await heeding(connect(r.dataDir, { timeoutMs: ANSWER_MS, signal: stop }));
+    const j = await runs.post("/coding-agents/prepare", { version: v, set }, { timeoutMs: ANSWER_MS });
+    return j?.readying === true
+      ? `${what} install in the Filament that runs, those newer than its agents run, and ${v} takes them as its own; any a restart cuts short, it installs itself.`
+      : `${what} aren't installed by the Filament that runs: it updates no agents' programs by itself (Settings › Coding agents).`;
+  } catch (/** @type {any} */ e) {
+    if (e?.code === EXIT.noFilament || r.signal?.aborted) return "";
+    if (cut.aborted) return `${what} weren't handed to the Filament that runs within ${here.readyMs / 1000} seconds of its update: it installs them itself once it runs.`;
+    return `${what} weren't readied (${e?.message || e}): it installs them itself once it runs.`;
+  }
 }
 
 /** The unit an update asked for from another machine runs in: systemd's, beside Filament's own, which its restart stops. */

@@ -1830,7 +1830,7 @@ describe("the page's coding agents, as it keeps them (lib/coding-agents.js)", ()
 });
 
 /** Where Filament's own updates of an agent stand, as the server sends them (app/agent-updates.js `of`). @param {Record<string, any>} [o] */
-const ownUpdates = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, waiting: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
+const ownUpdates = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, waiting: null, ahead: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
 /** A move to 0.100.0 from 0.93.0, three hours ago. @param {Record<string, any>} [o] */
 const movedTo = (o = {}) => ({ version: "0.100.0", from: "0.93.0", at: NOW - 3 * HOUR, command: "D:\\agents\\claude-code\\0.100.0\\claude-agent-acp.cmd", proven: true, failures: 0, why: null, due: false, ...o });
 
@@ -1844,14 +1844,20 @@ describe("Settings → Coding agents: Filament's own updates (u3-card)", () => {
     assert.deepEqual(say({ asked: true, unread: "npm answered 503" })?.now, { words: "Looking for a newer Claude Code…", spin: true }, "asked, before its install begins");
     assert.equal(say({ waiting: { version: "0.100.0", asked: false } })?.now?.words, "0.100.0 passed Filament's check: Claude Code moves to it once nobody has used it for an hour.");
     assert.equal(say({ waiting: { version: "0.100.0", asked: true } })?.now?.words, "0.100.0 passed Filament's check: Claude Code moves to it once no turn runs on it.");
+    // (fails before: yes — nothing said a program readied for the next Filament, beside what waits here)
+    const ahead = say({ waiting: { version: "0.99.0", asked: false }, ahead: { version: "0.100.0", for: "0.9.88" } });
+    assert.deepEqual(
+      [ahead?.now?.words, ahead?.ahead],
+      ["0.99.0 passed Filament's check: Claude Code moves to it once nobody has used it for an hour.", "0.100.0, which Filament 0.9.88 was tested with, passed Filament's check: Claude Code moves to it under Filament 0.9.88, once nobody has used it for an hour."],
+    );
     const failed = { version: "0.100.0", step: "mcp", why: "its model never heard the tool's answer", at: NOW, again: false };
     assert.equal(say({ failed })?.now?.words, "0.100.0 didn't pass Filament's check (its model never heard the tool's answer): Claude Code stays on 0.93.0.");
     assert.equal(say({ failed: { ...failed, again: true } })?.now?.words, "0.100.0 didn't pass Filament's check (its model never heard the tool's answer): Claude Code stays on 0.93.0, and Filament tries it again later.");
     assert.equal(say({ failed }, { update: "0.101.0" })?.now, null, "a failure of an older version than its Update's is past");
     assert.equal(say({ unread: "npm answered 503" })?.now?.words, "Filament couldn't look for a newer Claude Code: npm answered 503.");
-    assert.deepEqual(say({ moved: movedTo() }), { now: null, then: "Updated to 0.100.0 from 0.93.0 3 h ago.", failing: false });
+    assert.deepEqual(say({ moved: movedTo() }), { now: null, ahead: null, then: "Updated to 0.100.0 from 0.93.0 3 h ago.", failing: false });
     assert.equal(say({ moved: movedTo({ proven: false, failures: 1, why: "spawn EPERM" }) })?.then, "Claude Code 0.100.0 failed to start: spawn EPERM.");
-    assert.deepEqual(say({ moved: movedTo({ proven: false, failures: 2, why: "Invalid params", due: true }) }), { now: null, then: "Claude Code 0.100.0 failed to start 2 times: Invalid params. Filament puts 0.93.0 back once no turn runs on it.", failing: true });
+    assert.deepEqual(say({ moved: movedTo({ proven: false, failures: 2, why: "Invalid params", due: true }) }), { now: null, ahead: null, then: "Claude Code 0.100.0 failed to start 2 times: Invalid params. Filament puts 0.93.0 back once no turn runs on it.", failing: true });
     const putBack = { version: "0.100.0", to: "0.93.0", at: NOW - 48 * HOUR, why: "it failed to start 2 times: Invalid params", asked: false };
     assert.equal(say({ putBack })?.then, "Put back to 0.93.0 from 0.100.0 48 h ago, as it failed to start 2 times: Invalid params. Filament won't move it to 0.100.0 again.");
     assert.equal(say({ putBack: { ...putBack, why: "asked on its card", asked: true } })?.then, "Put back to 0.93.0 from 0.100.0 48 h ago, as you asked. Filament won't move it to 0.100.0 again.");
@@ -1888,6 +1894,9 @@ describe("Settings → Coding agents: Filament's own updates (u3-card)", () => {
     // A version failing to start says so as a callout, with Put back at hand.
     p.a.set(listOf([claude({ runs: "0.100.0", updates: ownUpdates({ moved: movedTo({ proven: false, failures: 1, why: "spawn EPERM" }), previous: "0.93.0" }) })]));
     assert.equal(textOf(one(one(card(), "cag-updates"), "cag-callout")), "Claude Code 0.100.0 failed to start: spawn EPERM.|Put 0.93.0 back");
+    // (fails before: yes — the card drew nothing where only a program readied for the next Filament waited)
+    p.a.set(listOf([claude({ runs: "0.100.0", updates: ownUpdates({ ahead: { version: "0.101.0", for: "0.9.88" } }) })]));
+    assert.equal(textOf(one(card(), "cag-updates")), "0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: Claude Code moves to it under Filament 0.9.88, once nobody has used it for an hour.");
   });
 
   test("Keep coding agents up to date: the switch under your agents, kept at once; its environment's word said; found by Settings search", async () => {
