@@ -32,6 +32,17 @@ test("failureLine: what failed and where, its tries and time, its words with the
   assert.equal(failureLine({ ...cut, said: "spawn EACCES", code: "EACCES", began: null, streamed: null, kept: null }), "round 2's model call to glm-5.3-flash at zai failed: spawn EACCES.");
 });
 
+// (fails before: yes — a status or code counted as said wherever its characters stood in the words, so a limit whose
+// reset time's digits held "429" ("usage limit reached|1796263429") lost its "(HTTP 429)", one run in about a thousand)
+test("failureLine: a status or code is said in the words only where it stands alone, never inside a longer number or name", () => {
+  /** @type {import("../src/core/failure.js").Failure} */
+  const f = { what: "round 3's model call", where: "m/m-1", said: "Claude AI usage limit reached|1796263429", code: null, status: 429, tries: null, began: null, at: 0, streamed: null, kept: null, next: null };
+  assert.equal(failureLine(f), "round 3's model call to m/m-1 failed: Claude AI usage limit reached|1796263429 (HTTP 429).");
+  assert.equal(failureLine({ ...f, said: "rate limited: 429 Too Many Requests" }), "round 3's model call to m/m-1 failed: rate limited: 429 Too Many Requests.");
+  assert.equal(failureLine({ ...f, said: "upstream said ECONNRESETTING", code: "ECONNRESET", status: null }), "round 3's model call to m/m-1 failed: upstream said ECONNRESETTING (ECONNRESET).");
+  assert.equal(failureLine({ ...f, said: "read ECONNRESET", code: "ECONNRESET", status: null }), "round 3's model call to m/m-1 failed: read ECONNRESET.");
+});
+
 const reply = (/** @type {any[]} */ content) => ({ ok: true, status: 200, json: { content, stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn", usage: { input_tokens: 10, output_tokens: 5 } }, id: null, upstream: "zai", retryAfter: null });
 const readA = { type: "tool_use", id: "t1", name: "read", input: { path: "a.txt" } };
 const sink = { blocks: 0, text() {}, thinking() {}, signThinking() {}, endBlock() { this.blocks += 1; }, count() { return this.blocks; } };

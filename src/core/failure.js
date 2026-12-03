@@ -92,6 +92,12 @@ export function networkFailure(e) {
 const SAY_TIME_FROM_MS = 10_000;
 
 /**
+ * Whether the words say `mark` (a status, a code) standing alone: never inside a longer number or name, as a reset
+ * time's digits may hold a status's ("limit reached|1796263429"). @param {string} said @param {string} mark
+ */
+const saysAlone = (said, mark) => new RegExp(`(?<![A-Za-z0-9_])${mark.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`).test(said);
+
+/**
  * The failure's words in two parts. `head`, the cause in one line: "round 2's model call to glm-5.3-flash at zai failed
  * after 10 min: the connection was reset (ECONNRESET)." `more`, what it had done and what comes of it: "It had streamed
  * about 11,000 tokens of thinking. 1 finished round is kept." — "" where there is none of it.
@@ -100,7 +106,7 @@ const SAY_TIME_FROM_MS = 10_000;
 export function failureParts(f) {
   const ms = f.began != null ? f.at - f.began : 0;
   const tries = f.tries && f.tries > 1 ? ` after ${f.tries} tries${ms >= SAY_TIME_FROM_MS ? ` over ${durationWords(ms)}` : ""}` : ms >= SAY_TIME_FROM_MS ? ` after ${durationWords(ms)}` : "";
-  const marks = [f.code && !f.said.includes(f.code) ? f.code : null, f.status && !f.said.includes(String(f.status)) ? `HTTP ${f.status}` : null].filter(Boolean);
+  const marks = [f.code && !saysAlone(f.said, f.code) ? f.code : null, f.status && !saysAlone(f.said, String(f.status)) ? `HTTP ${f.status}` : null].filter(Boolean);
   const head = `${f.what}${f.where ? ` to ${f.where}` : ""} failed${tries}: ${f.said.replace(/[.\s]+$/, "")}${marks.length ? ` (${marks.join(", ")})` : ""}.`;
   const s = f.streamed;
   const streamed =
