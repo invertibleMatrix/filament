@@ -145,15 +145,18 @@ export function recounted(conv, said) {
 /**
  * The user turns the agent's last turn holds in this history — the person's words it took while it ran — counted as
  * seen (`seenUserTurns`), once: else the next prompt hands the agent its own turn back as one another assistant
- * handled, from the first of them on. Returns how many.
- * @param {{ seenUserTurns?: number | null, within?: { after: number, texts: string[] } }} conv @param {any[]} history
+ * handled, from the first of them on. Where that turn stands past turns the session never saw — its agent's own cycle
+ * after turns the chat had with another model, its own command while it was owed turns (L20) — they are heard as that
+ * turn was (`heard`), and the turns before it stay owed. Returns how many.
+ * @param {{ seenUserTurns?: number | null, within?: { after: number, texts: string[] }, heard?: number[] }} conv @param {any[]} history
  */
 export function seenWithin(conv, history) {
   const w = conv.within;
   delete conv.within;
   if (!w || conv.seenUserTurns == null) return 0;
   const n = turnsWithin(history, w.after, w.texts);
-  conv.seenUserTurns += n;
+  if (w.after > conv.seenUserTurns) conv.heard = [...(conv.heard || []), ...Array.from({ length: n }, (_, i) => w.after + 1 + i)];
+  else conv.seenUserTurns += n;
   return n;
 }
 

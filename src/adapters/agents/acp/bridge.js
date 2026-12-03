@@ -7006,8 +7006,10 @@ export class AcpBridge extends TurnBridge {
       const takes = (/** @type {string} */ text, /** @type {import("./prompt.js").SteerImage[]} */ images = []) => (queued && !this.#pastOwn(conv.sessionId) ? queued.send(text, images) : Promise.resolve(/** @type {const} */ (false)));
       // Its calls meet Filament's hooks as a prompt's turn's do, the person's hooks among them: the session holds them as
       // it was opened, and this turn answers them.
-      // What it takes is counted at the cycle's own user turn, right after what the session saw.
-      const at = (conv.seenUserTurns ?? 0) + 1;
+      // What it takes is counted at the cycle's own user turn: right after what the session saw, or past turns the chat
+      // had with another model since (`place`, below), which stay owed.
+      const past = conv.seenUserTurns != null && place != null && place > conv.seenUserTurns + 1;
+      const at = past && place != null ? place : (conv.seenUserTurns ?? 0) + 1;
       const held = this.#hooksHeldBy(conv, turn, { hooksOut: this.#hooksOutOf(conv, upstream), hooksAt: hooksFolderOf(conv.opened, this.hooksDir), at });
       turn.turnHooks = held.agy;
       /** @type {import("../turn-bridge.js").Steer} */
@@ -7023,7 +7025,7 @@ export class AcpBridge extends TurnBridge {
       // the other model's turn for seen, and the catch-up handed the session its own cycle instead). A count that is
       // unknown stays unknown: the next prompt counts the person's turns (`told`).
       if (conv.seenUserTurns != null) {
-        if (place != null && place > conv.seenUserTurns + 1) conv.heard = [...(conv.heard || []), place];
+        if (past && place != null) conv.heard = [...(conv.heard || []), place];
         else conv.seenUserTurns += 1;
       }
       // No clock ends the cycle's wait (HarnessV3-FailurePoints §4 B): its result, a stop, or the agent's process

@@ -13,7 +13,7 @@ import { createAgentRun } from "../src/app/agent-run.js";
 import { createUpdateReader, readModelUsage, readUsage } from "../src/adapters/agents/acp/updates.js";
 import { readProfile } from "../src/adapters/agents/acp/profile.js";
 import { REPLAY_QUIET_MS } from "../src/adapters/agents/acp/bridge.js";
-import { composePrompt, countTaken, seenWithin, tookWithin } from "../src/adapters/agents/acp/prompt.js";
+import { composePrompt, countTaken, missedTurns, seenWithin, tookWithin } from "../src/adapters/agents/acp/prompt.js";
 import { flattenMessages } from "../src/core/wire/flatten.js";
 import { supportsRows } from "../src/ui/lib/agent-profile.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
@@ -481,6 +481,30 @@ describe("the prompt a session is sent (AC2-3)", () => {
     assert.deepEqual(mine, { seenUserTurns: 4 });
     assert.equal(seenWithin(mine, history), 0, "once");
     assert.equal(seenWithin({ seenUserTurns: null, within: { after: 1, texts: ["also the tests"] } }, history), 0, "a session that saw none counts none");
+  });
+
+  // (fails before: yes — they were counted as the turns right after those the session saw: the other model's turn
+  // read as seen, and the words taken were handed back)
+  test("words taken into a turn the session heard past turns it never saw are heard there: the turns before it stay owed", () => {
+    // Turn 1 the session's; turn 2 another model's; turn 3 the session's own cycle, which took "and the docs" (turn 4).
+    const history = flattenMessages("anthropic", {
+      messages: [
+        { role: "user", content: "fix the bug" },
+        { role: "assistant", content: "Fixed." },
+        { role: "user", content: "elsewhere" },
+        { role: "assistant", content: "There." },
+        { role: "user", content: "A background task ended (completed): The tests pass." },
+        { role: "assistant", content: [{ type: "text", text: "Reading." }, { type: "tool_use", id: "t1", name: "read", input: {} }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "the code" }, { type: "text", text: "and the docs" }] },
+        { role: "assistant", content: "Done, the docs too." },
+      ],
+    });
+    /** @type {any} */
+    const conv = { seenUserTurns: 1, heard: [3] };
+    tookWithin(conv, 3, "and the docs");
+    assert.equal(seenWithin(conv, history), 1);
+    assert.deepEqual(conv, { seenUserTurns: 1, heard: [3, 4] });
+    assert.deepEqual(missedTurns(history, conv.seenUserTurns, conv.heard).map((m) => m.text), ["elsewhere", "There."], "the other model's turn alone is owed");
   });
 
   // (fails before: yes — a sub-agent's agent hears a note wrapped in whose it is, and the wrapping was what the count

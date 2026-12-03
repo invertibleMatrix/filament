@@ -453,6 +453,36 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     assert.equal((await settled(id, 2)).turns.length, 2, "no turn of its own for the message");
   });
 
+  // (fails before: yes — the review sa_f586b216's: what the cycle took was counted right after the turns the session
+  // saw, where the chat's turn with the other model stands, so none of it was found there and the next prompt handed
+  // the agent the message it had taken into its own cycle as a turn of another assistant's)
+  test("a cycle shown past a turn the chat had with another model counts the message it took at its own place: back on Claude, the next prompt hands over that turn, and nothing of the cycle's", async () => {
+    const id = await session();
+    asks.hold = id;
+    await turn(id, "~wake-fold please");
+    await until(() => asks.held.length > 0 || null, "the cycle's ask");
+    /** A turn of the chat on the model `name`. @param {string} content @param {string} name */
+    const on = async (content, name) => {
+      const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true, settingsPatch: { model: { name } }, sendAsIs: true } });
+      assert.equal(res.status, 200, await res.clone().text());
+      await res.text();
+    };
+    await on("over to you", "plain/haiku");
+    asks.forward();
+    await running(id);
+    const runId = String((await transcript(id)).turns[2]?.requestIds?.at(-1) || "");
+    await until(async () => (await runEvents(runId)).some((e) => e.type === "tool-start"), "the cycle to read its file");
+    const r = await shim.api(`/api/runs/${encodeURIComponent(runId)}/steer`, { method: "POST", body: { kind: "note", text: "and check the docs", from: "harness" } });
+    assert.equal(r.status, 200, await r.clone().text());
+    await tick();
+    assert.equal(said((await settled(id, 3)).turns[2]), "heard:and check the docs");
+    const mark = prompts().length;
+    await on("back to you", "claude/haiku");
+    const back = String(prompts().slice(mark).at(-1)?.text || "");
+    assert.match(back, /^Meanwhile, this conversation continued with another assistant[\s\S]*### User\nover to you[\s\S]*Latest user message:\n\nback to you$/);
+    assert.ok(!back.includes("and check the docs") && !back.includes("A background task ended"), back);
+  });
+
   // (fails before: yes — the review of 11-02 on 67db5cbf8: an own turn read on while a message it queued waited for its
   // answer, which settles only once the read that brought it is over, so a cycle in that read after the result of the
   // cycle that took the message was the first own turn's, and no turn was asked for it: "timed out after 30000 ms
