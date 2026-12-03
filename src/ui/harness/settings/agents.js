@@ -108,20 +108,25 @@ export function renderAgents(body, cb, io = {}) {
   /** What the list is searched for. */
   let query = "";
 
+  // The page's acts — a sign-in, a check, a connect, an install, an update, an account added, a menu of their acts — each
+  // ask the server for a write, which a view-only device's page offers none of (harness.css `data-writes`); a copy, or
+  // a menu with something to read in it, is none (`reads`).
   /** @param {string} variant @param {string} label @param {() => void} onClick @param {{ disabled?: boolean, title?: string, cls?: string }} [x] */
   const btn = (variant, label, onClick, x = {}) =>
     m("button", {
       class: `zc-btn zc-btn-v-${variant} zc-btn-s-sm${x.cls ? ` ${x.cls}` : ""}`,
       type: "button",
+      "data-writes": "",
       ...(x.disabled ? { disabled: "" } : {}),
       ...(x.title ? { title: x.title } : {}),
       onclick: onClick,
     }, label);
-  /** @param {string} name @param {string} label @param {(e: MouseEvent) => void} onClick @param {{ disabled?: boolean, cls?: string }} [x] */
+  /** @param {string} name @param {string} label @param {(e: MouseEvent) => void} onClick @param {{ disabled?: boolean, cls?: string, reads?: boolean }} [x] */
   const iconBtn = (name, label, onClick, x = {}) =>
     m("button", {
       class: `cag-icon${x.cls ? ` ${x.cls}` : ""}`,
       type: "button",
+      ...(x.reads ? {} : { "data-writes": "" }),
       title: label,
       "aria-label": label,
       ...(x.disabled ? { disabled: "" } : {}),
@@ -215,7 +220,7 @@ export function renderAgents(body, cb, io = {}) {
       ? m("div", { class: "cag-line" },
           m("span", {}, "Sign in with its own CLI, then Check now:"),
           m("code", { class: "cag-line-text" }, r.login),
-          iconBtn("copy", "Copy the line", (e) => void copy(String(r.login), { what: "the line", el: /** @type {Element} */ (e.currentTarget) })))
+          iconBtn("copy", "Copy the line", (e) => void copy(String(r.login), { what: "the line", el: /** @type {Element} */ (e.currentTarget) }), { reads: true }))
       : null;
     const items = shared.items(r, gone);
     /** @type {HTMLElement | null} */
@@ -383,7 +388,8 @@ export function renderAgents(body, cb, io = {}) {
   const folds = new Map();
   /**
    * An agent's models (HarnessV4_Settings_Plan HS-D12, HC-49): the rows a provider's page shows — in the picker or not,
-   * add one by name, tune it — for the account its models line reads.
+   * add one by name, tune it — for the account its models line reads. Each changes them, and what they are read from
+   * (/upstreams) is a full device's: a view-only device's page has no fold (harness.css `data-writes`).
    * @param {CodingAgent} e
    */
   const modelsFold = (e) => {
@@ -394,7 +400,7 @@ export function renderAgents(body, cb, io = {}) {
       const note = m("p", { class: "cag-mrows-note" });
       /** @type {any} */
       let part = null;
-      const det = /** @type {any} */ (m("details", { class: "cag-mrows" }, m("summary", {}, "Models: in the picker or not, add one by name, tune one"), note));
+      const det = /** @type {any} */ (m("details", { class: "cag-mrows", "data-writes": "" }, m("summary", {}, "Models: in the picker or not, add one by name, tune one"), note));
       det.ontoggle = () => {
         if (!det.open || part) return;
         models ||= providersState(call, subscribe);
@@ -418,7 +424,8 @@ export function renderAgents(body, cb, io = {}) {
 
   /**
    * The agent's menu: its version — Filament's install of it, or the one npm installed here — and its Update, its docs,
-   * Turn off, Remove.
+   * Turn off, Remove. A view-only device's page lists its version and docs alone (lib/ui.js `writes`), and offers no
+   * menu where neither is.
    * @param {CodingAgent} e
    */
   const agentMenu = (e) => {
@@ -427,16 +434,17 @@ export function renderAgents(body, cb, io = {}) {
     const items = [
       e.installed ? { type: "label", label: `Installed by Filament · ${e.installed.version}` } : e.runs ? { type: "label", label: `Version ${e.runs}` } : null,
       on && e.update && e.install && !e.install.needs && !e.installing && !asked(e)
-        ? { label: e.updates ? `Update to ${e.update}` : `Update to ${e.update}…`, icon: "download", onClick: () => updateAgent(e) }
+        ? { label: e.updates ? `Update to ${e.update}` : `Update to ${e.update}…`, icon: "download", writes: true, onClick: () => updateAgent(e) }
         : null,
       e.docs ? { label: "Its website", icon: "externalLink", onClick: () => openPage(String(e.docs)) } : null,
-      on ? { label: "Turn off", icon: "circleSlash", desc: e.retired?.leaves ? "It leaves your settings the next time Filament starts" : "Its accounts and their logins are kept", onClick: () => void agentWord(e, "off", `Couldn't turn ${e.name} off`, `${e.name} is turned off`) } : null,
+      on ? { label: "Turn off", icon: "circleSlash", desc: e.retired?.leaves ? "It leaves your settings the next time Filament starts" : "Its accounts and their logins are kept", writes: true, onClick: () => void agentWord(e, "off", `Couldn't turn ${e.name} off`, `${e.name} is turned off`) } : null,
       e.installed ? { type: "separator" } : null,
-      e.installed ? { label: "Remove from this computer…", icon: "trash2", variant: "destructive", onClick: () => void removeAgent(e) } : null,
+      e.installed ? { label: "Remove from this computer…", icon: "trash2", variant: "destructive", writes: true, onClick: () => void removeAgent(e) } : null,
     ].filter(Boolean);
     if (!items.length) return null;
+    const reads = items.some((i) => !i.writes && i.type !== "separator");
     /** @type {HTMLElement} */
-    const el = iconBtn("ellipsis", `More for ${e.name}`, () => openMenu(items, { anchor: el, align: "end", width: 260 }), { disabled: working.has(e.id) });
+    const el = iconBtn("ellipsis", `More for ${e.name}`, () => openMenu(items, { anchor: el, align: "end", width: 260 }), { disabled: working.has(e.id), reads });
     return el;
   };
 
@@ -547,7 +555,7 @@ export function renderAgents(body, cb, io = {}) {
     m("div", { class: "cag-reg" },
       m("span", { class: "cag-reg-from" }, "From ACP's registry"),
       r.asking ? spinning(r.at ? "Updating…" : "Reading…") : r.at ? m("span", { class: "cag-reg-age" }, `updated ${ago(r.at, now())}`) : null,
-      r.asking ? null : m("button", { class: "cag-reg-refresh", type: "button", onclick: () => void refreshRegistry() }, "Refresh"),
+      r.asking ? null : m("button", { class: "cag-reg-refresh", type: "button", "data-writes": "", onclick: () => void refreshRegistry() }, "Refresh"),
       r.error && !r.asking ? m("span", { class: "cag-reg-error" }, `${r.at ? "The last read failed" : "It couldn't be read"}: ${r.error}.`) : null);
 
   // ---- the section --------------------------------------------------------------------------------------------------
@@ -563,8 +571,11 @@ export function renderAgents(body, cb, io = {}) {
     paint();
   });
   const addList = m("div", { class: "cag-adds" });
-  /** The switch that keeps the agents' programs up to date by themselves, once the entries are read. */
-  const autoHost = m("div", { class: "cag-auto" });
+  /**
+   * The switch that keeps the agents' programs up to date by themselves, once the entries are read: a write, so a
+   * view-only device's page has neither it nor its row (harness.css `data-writes`).
+   */
+  const autoHost = m("div", { class: "cag-auto", "data-writes": "" });
   /** @param {CodingAgents["autoUpdate"]} a */
   const autoRow = (a) =>
     a ? row("Keep coding agents up to date", a.held ? AUTO_HELD : AUTO_WORDS, toggle(m, a.on, "Keep coding agents up to date", () => void setAuto(!a.on), a.held), { h: m }) : null;

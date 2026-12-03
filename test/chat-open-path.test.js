@@ -87,8 +87,8 @@ function openPath({ popped = "" } = {}) {
     onScreen: () => true,
     recordHeld: () => 1, factsHeld: () => 1, factsAfterCompaction: () => null, factsOfFreshStart: () => null,
   };
-  const fns = lift(["openSession", "selectChat", "drawnChat?", "drawChat?", "hydrate", "markRead", "refreshStatus", "termSeq", "termAt", "loadTerminals", "loadGoal", "loadGit", "claimWriting", "paintMeter", "meterRecords", "sessionChat", "previewKeyOf", "composePreview", "previewCache", "plainPreview", "plainCache"], scope);
-  return { fns, calls, transcriptRead, state, renders };
+  const fns = lift(["openSession", "selectChat", "drawnChat?", "drawChat?", "hydrate", "markRead", "refreshStatus", "storesFollow?", "termSeq", "termAt", "loadTerminals", "loadGoal", "loadGit", "claimWriting", "paintMeter", "meterRecords", "sessionChat", "previewKeyOf", "composePreview", "previewCache", "plainPreview", "plainCache"], scope);
+  return { fns, calls, transcriptRead, state, renders, scope };
 }
 
 // (fails before: yes — the meter's preview with the compactor's plan, the agents' lists, the terminals, the session's
@@ -234,6 +234,21 @@ test("the chat on screen chosen again is not drawn again; its turns read anew ar
   fns.selectChat("c2");
   fns.selectChat("c1");
   assert.deepEqual(renders.slice(2), [other, chat], "a switch draws the chat switched to");
+});
+
+// (fails before: yes — the outside review: a switch drew the chat switched to while the stores that follow one chat still
+// held the chat shown before, so what was drawn for it read that chat's sub-agents, teams and flows)
+test("a switch moves the stores that follow one chat before it draws anything of the chat switched to", () => {
+  const { fns, state, scope } = openPath();
+  for (const [id, chain] of [["c1", "s1"], ["c2", "s2"]]) state.chats.set(id, { id, chainId: chain, cwd: "C:/work", turns: [], live: null });
+  /** What the stores held as each part of the chat was drawn. @type {string[]} */
+  const seen = [];
+  const holds = (/** @type {string} */ part) => seen.push(`${part}: ${[scope.subagentStore, scope.besideStore, scope.flowList].map((s) => s.chainId()).join(" ")}`);
+  Object.assign(scope, { transcript: { ...scope.transcript, render: () => holds("transcript") }, widgets: { paint: () => holds("widgets") }, paintDock: () => holds("dock") });
+  fns.selectChat("c1");
+  seen.length = 0;
+  fns.selectChat("c2");
+  assert.deepEqual(seen, ["transcript: s2 s2 s2", "widgets: s2 s2 s2", "dock: s2 s2 s2"]);
 });
 
 /** A transcript of one ended turn that ran a run. */

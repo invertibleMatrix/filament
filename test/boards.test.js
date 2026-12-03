@@ -274,6 +274,51 @@ describe("the store that follows the working teams' chats", () => {
     await settle();
     assert.deepEqual(calls, [], "and once only");
   });
+
+  // (fails before: yes — the outside review: a view-only device's page asked for the lead every four seconds and the
+  // room every eight, each refused with a 403, for as long as the tab showed)
+  test("a read the server refuses is asked again by no clock and no move; one that failed short of an answer is; another main chat's boards and a read by hand ask again", async () => {
+    /** @type {string[]} */
+    const calls = [];
+    /** @type {[Function, number][]} */
+    const timers = [];
+    const refusal = () => Object.assign(new Error("a view-only device reads"), { status: 403 });
+    let down = false;
+    const store = createBoardStore({
+      list: async (tid) => (calls.push(`list ${tid}`), { subagents: [sub()] }),
+      lead: async (main, tid) => {
+        calls.push(`lead ${main} ${tid}`);
+        if (down) throw new Error("fetch failed");
+        throw refusal();
+      },
+      slots: async () => (calls.push("slots"), Promise.reject(refusal())),
+      shown: () => true,
+      later: (fn, ms) => (timers.push([fn, ms]), timers.length),
+      clear: () => {},
+    });
+    store.follow("c1", ["t1"]);
+    await settle();
+    assert.deepEqual(calls, ["list t1", "lead c1 t1", "slots"]);
+    calls.length = 0;
+    for (let i = 0; i < 4; i++) timers.filter(([, ms]) => ms === 4000).at(-1)?.[0]();
+    store.heard({ type: "subagent", chainId: "t1" });
+    /** @type {Function} */ (timers.at(-1)?.[0])();
+    await settle();
+    assert.deepEqual(calls, ["list t1", "list t1"], "its list, as before; the lead and the room, refused, never again");
+    // Asked by hand, the lead is read again; a failure short of the server's answer is asked again on the clock.
+    calls.length = 0;
+    down = true;
+    await store.refresh("t1");
+    timers.filter(([, ms]) => ms === 4000).at(-1)?.[0]();
+    await settle();
+    assert.deepEqual(calls.filter((c) => c.startsWith("lead")), ["lead c1 t1", "lead c1 t1"]);
+    // Another main chat: its boards and the room are asked.
+    calls.length = 0;
+    down = false;
+    store.follow("c2", ["t2"]);
+    await settle();
+    assert.deepEqual(calls, ["list t2", "lead c2 t2", "slots"]);
+  });
 });
 
 describe("a working team's board (views/board.js)", () => {

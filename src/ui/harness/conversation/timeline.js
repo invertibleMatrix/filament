@@ -1199,6 +1199,8 @@ export function createTimeline(host, cb) {
   /** Find is open (`readWork` to `foldWork`): a file card made meanwhile — Find's reads place turns again — reads every
    *  row at once, as Find searches them (`fileChangeCard` `whole`). */
   let findOpen = false;
+  /** The reads of a turn's run that have landed (`historyCards`): one Find opens on brings nothing new. @type {WeakSet<Promise<boolean>>} */
+  const runsLanded = new WeakSet();
   /** What the server last said of the compaction under way, for a card that starts watching it.
    *  @type {{ p: import("./compacting.js").CompactionProgress, o: { onStop?: (() => any) | null, stopTitle?: string } } | null} */
   let compactingSaid = null;
@@ -1226,17 +1228,23 @@ export function createTimeline(host, cb) {
     ? new IntersectionObserver((entries) => {
         for (const e of entries) {
           if (!e.isIntersecting) continue;
-          nearScreen?.unobserve(e.target);
-          const jobs = loadsOf.get(e.target) || [];
-          loadsOf.delete(e.target);
           // A row re-rendered away while its load waited is skipped; its turn loads again from the new row.
-          for (const job of jobs) cardQueue.run(() => (e.target.isConnected ? job() : undefined)).catch(() => {});
+          for (const job of loadsTaken(e.target)) cardQueue.run(() => (e.target.isConnected ? job() : undefined)).catch(() => {});
         }
       }, { root: scroller, rootMargin: "100% 0px" })
     : null;
-  /** Run `job` through the queue once the turn's row `root` nears the screen. @param {Element} root @param {() => any} job */
+  /** The loads the row `root` waits to run, taken from it: whoever took them runs them, its nearing the screen none.
+   *  @param {Element} root @returns {(() => any)[]} */
+  function loadsTaken(root) {
+    const jobs = loadsOf.get(root) || [];
+    loadsOf.delete(root);
+    nearScreen?.unobserve(root);
+    return jobs;
+  }
+  /** Run `job` through the queue once the turn's row `root` nears the screen — at once while Find is open, which
+   *  searches every row (`readWork`). @param {Element} root @param {() => any} job */
   function whenNear(root, job) {
-    if (!nearScreen) return void cardQueue.run(job).catch(() => {});
+    if (!nearScreen || findOpen) return void cardQueue.run(job).catch(() => {});
     const jobs = loadsOf.get(root);
     if (jobs) jobs.push(job);
     else {
@@ -1936,9 +1944,10 @@ export function createTimeline(host, cb) {
    *  (app.js marks it read), and an ended turn's log the page aligned whole before — followed to its end, or read here —
    *  came with it from the reading before as its alignment (lib/turn-reads.js): neither is read again. An ended turn
    *  keeps its log's alignment alone, the events let go of (labels.js `letGoOfLog`), until its row is let go
-   *  (`letReadsGo`): a read on its way then lands nowhere, and its next draw reads it again. */
+   *  (`letReadsGo`): a read on its way then lands nowhere, and its next draw reads it again. → whether its run was read
+   *  onto it (`runsLanded` once it has). @param {any} turn @returns {Promise<boolean>} */
   function historyCards(turn) {
-    if (!turn.runId) return Promise.resolve();
+    if (!turn.runId) return Promise.resolve(false);
     // A log read while its turn still ran is not the whole of it: let go of only once the turn has ended. Nor is one
     // with a hole: the turn's next draw reads it again, as one that failed on the way. A run the log no longer holds
     // (swept, 404) is asked no more: the turn shows its text and its numbers, no cards.
@@ -1949,14 +1958,17 @@ export function createTimeline(host, cb) {
     };
     const reading = (turn.alignCache?.whole ? Promise.resolve(null) : runEventsOf(turn.runId))
       .then((read) => {
-        if (turn.runRead !== reading) return;
+        if (turn.runRead !== reading) return false;
         api_.applyEvents(turn, read?.events ?? null, view.has(turn));
         if (ended && read && !read.holed) letGoOfLog(turn.alignCache, read.events);
         if (read?.holed) again();
+        return !!read;
       })
       .catch((/** @type {any} */ e) => {
         if (Number(e?.status) !== 404) again();
-      });
+        return false;
+      })
+      .finally(() => void runsLanded.add(reading));
     turn.runRead = reading;
     return reading;
   }
@@ -2528,26 +2540,37 @@ export function createTimeline(host, cb) {
       return true;
     },
 
-    /** The work no drawn turn has read yet, its first stretch read now through the queue a row nearing the screen
-     *  reads it through: Find searches what is drawn, and a turn far from the screen has not read its work. The file
-     *  cards that hold their first rows alone read the rest once their first read is in, and a card made while Find is
-     *  open reads them all (`findOpen`): Find searches every row of a card that holds its first (FILES_FIRST). The
-     *  sub-agents' calls an ended turn's read left apart are read too, each run's at once once its read is in (Find
-     *  searches a closed card's calls, render.js `revealCalls`) — or at once where its turn holds them apart already:
-     *  an alignment carried from the chat's last reading (lib/turn-reads.js) is drawn before its run is asked —, and a
-     *  run read while Find is open comes whole. Resolves, once each has landed, with how many turns and cards were
-     *  read. @returns {Promise<number>} */
+    /** What every drawn turn reads as its row nears the screen — its run's cards, its work's first stretch, its changes
+     *  —, read now through the queue a row nearing the screen reads it through, two at a time: Find searches what is
+     *  drawn, and a turn far from the screen has read none of it. Each is drawn onto its row as it lands, as a row scrolled
+     *  to draws it: Find marks the words where they stand, and a card's words are its drawing's alone. The work no drawn
+     *  turn has read yet is read so too. The file cards that hold their first rows alone read the rest once their first
+     *  read is in, and a card made while Find is open reads them all (`findOpen`): Find searches every row of a card that
+     *  holds its first (FILES_FIRST), one a row's read drew too. The sub-agents' calls an ended turn's read left apart
+     *  are read too, each run's at once once its read is in (Find searches a closed card's calls, render.js
+     *  `revealCalls`) — or at once where its turn holds them apart already: an alignment carried from the chat's last
+     *  reading (lib/turn-reads.js) is drawn before its run is asked —, and a run read while Find is open comes whole.
+     *  Resolves, once each has landed, with how many turns and cards were read: a turn whose run's read landed since
+     *  Find opened, or whose changes came, counts. @returns {Promise<number>} */
     readWork() {
       const c = chat;
       findOpen = true;
-      const turns = [...view.keys()].filter((turn) => unread(turn.held));
+      const drawn = [...view];
+      const turns = drawn.map(([turn]) => turn).filter((turn) => unread(turn.held));
       const cards = fileCardsIn(inner).map((st) => st.read.then(() => st.readWhole()));
-      const runs = [...view.keys()].filter((turn) => turn.runId && (turn.runRead || subsApart(turn.aligned).length));
+      const rows = drawn.map(([turn, v]) => {
+        const landed = turn.runRead && runsLanded.has(turn.runRead) ? turn.runRead : null;
+        const tree = turn.tree;
+        return Promise.all(loadsTaken(v.root).map((job) => cardQueue.run(job).catch(() => {})))
+          .then(() => (turn.runRead && turn.runRead !== landed ? turn.runRead : false))
+          .then(async (read) => (read === true ? 1 : 0) + (turn.tree && turn.tree !== tree ? 1 : 0) + (turn.runId ? await fillApart(turn) : 0))
+          .catch(() => 0);
+      });
       return Promise.all([
         Promise.all(turns.map((turn) => cardQueue.run(() => heldWork(c, turn)).catch(() => {}))).then(() => turns.length),
         Promise.all(cards).then((read) => read.filter(Boolean).length),
-        Promise.all(runs.map((turn) => Promise.resolve(turn.runRead).then(() => fillApart(turn)).catch(() => 0))).then((filled) => filled.reduce((a, b) => a + b, 0)),
-      ]).then(([n, m, k]) => n + m + k);
+        Promise.all(rows).then((read) => read.reduce((a, b) => a + b, 0)),
+      ]).then(([n, m, k]) => Promise.all(fileCardsIn(inner).map((st) => st.read)).then(() => n + m + k));
     },
 
     /** Find's words in a closed sub-agent card's body or calls, or a closed file card's rows: what that card draws only
@@ -3339,21 +3362,23 @@ export function createTimeline(host, cb) {
           turn.planOffer = row.planOffer || turn.planOffer || null;
         }
       }
-      if (chat !== live.chat) return; // switched away mid-stream: the data above is kept, the DOM is the other chat's
+      // A command Filament answered itself, as the reload reads it (history.js): the answer is Filament's own text, kept
+      // off the model's blocks and drawn with its card (from the transcript row) — the turn's, whatever chat is shown.
+      if (isCommand) {
+        turn.command = true;
+        turn.commandText = (turn.reply?.blocks || turn.blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+        turn.blocks = [];
+        turn.segments = (turn.segments || []).filter((s) => !(s.kind === "block" && s.block?.type === "text"));
+      }
+      if (!owned(turn)) return; // switched away mid-stream: the data above is kept, the DOM is the other chat's
       for (const t of leftUnanswered) api_.drawFoot(t);
       const v = ensureView(turn);
       dropRewind(turn, v);
       if ((turn.boundaries || []).some((b) => b.type === "settings")) api_.drawBoundaries(turn);
       v.unused = unusedEl(turn);
       v.offer = offerOf(chat, turn);
-      // A command Filament answered itself, painted live as the reload paints it (history.js): the answer is
-      // Filament's own text, kept off the model's blocks and drawn with its card (from the transcript row);
-      // the memory note comes from the facts.
+      // …painted live as the reload paints it; the memory note comes from the facts.
       if (isCommand) {
-        turn.command = true;
-        turn.commandText = (turn.reply?.blocks || turn.blocks || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
-        turn.blocks = [];
-        turn.segments = (turn.segments || []).filter((s) => !(s.kind === "block" && s.block?.type === "text"));
         v.shim = commandAnswer(turn.commandText || "Filament answered this", turn.card || null, { onCommand: (cmd2) => cb.onCommand?.(chat, cmd2), onInspector: () => cb.onInspector?.(chat) });
       } else {
         // The note the turn carries (labels.js `shimLineOf`: another model than the chat's answered, in the words its

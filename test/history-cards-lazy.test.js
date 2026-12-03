@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createFetchQueue } from "../src/ui/harness/lib/fetch-queue.js";
+import { stubDocument } from "./helpers/dom-stub.js";
 
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -82,4 +83,72 @@ test("the timeline loads a history turn's cards and changes only when its row ne
   // A row let go drops its waiting loads (`dropView`, `letDrawingGo`); a row kept, still watched, has them asked again once.
   assert.equal(src.split("nearScreen?.unobserve(v.root);\n").length - 1, 2, "a row dropped, a chat's drawing let go");
   assert.match(src, /if \(had\) \{\s+\/\/ [^\n]+\n\s+loadsOf\.delete\(v\.root\);/);
+});
+
+// (fails before: yes — the outside review's #20: Find read only the runs already read or on their way, so a history
+// turn whose row had not come near the screen had no cards for Find to search)
+test("Find reads every drawn history turn's cards, near the screen or not, through the queue two at a time, and once", async () => {
+  const g = /** @type {any} */ (globalThis);
+  const added = ["requestAnimationFrame", "cancelAnimationFrame", "IntersectionObserver", "ResizeObserver", "getComputedStyle", "localStorage", "sessionStorage"].filter((k) => !(k in g));
+  const dom = stubDocument();
+  const fetchWas = g.fetch;
+  const observerWas = g.IntersectionObserver;
+  /** The rows watched for the screen, none of which ever comes near it. @type {Set<any>} */
+  const watched = new Set();
+  g.requestAnimationFrame ||= () => 0;
+  g.cancelAnimationFrame ||= () => {};
+  g.IntersectionObserver = class { observe(/** @type {any} */ el) { watched.add(el); } unobserve(/** @type {any} */ el) { watched.delete(el); } disconnect() {} };
+  g.ResizeObserver ||= class { observe() {} unobserve() {} disconnect() {} };
+  g.getComputedStyle ||= () => ({});
+  g.localStorage ||= { getItem: () => null, setItem() {}, removeItem() {} };
+  g.sessionStorage ||= g.localStorage;
+  Object.assign(g.window, { setInterval: () => 0, clearInterval() {}, setTimeout: () => 0, clearTimeout() {}, getSelection: () => ({ toString: () => "", removeAllRanges() {}, rangeCount: 0 }) });
+  const d = /** @type {any} */ (dom.document);
+  d.addEventListener ||= () => {};
+  d.removeEventListener ||= () => {};
+  /** The runs asked for, and how many reads were out at once at most. @type {string[]} */
+  const asked = [];
+  let out = 0;
+  let most = 0;
+  g.fetch = async (/** @type {string} */ url) => {
+    const m = /\/runs\/([^/]+)\/events\?since=(\d+)/.exec(String(url));
+    if (m) asked.push(m[1]);
+    out++;
+    most = Math.max(most, out);
+    await tick();
+    out--;
+    // Each run read a file named after it.
+    const events = m && Number(m[2]) === 0
+      ? [{ n: 1, type: "round-start", round: 1 }, { n: 2, type: "tool-start", round: 1, name: "read", id: "c1", args: `notes-of-${m[1]}.md` }, { n: 3, type: "tool-end", round: 1, id: "c1", ok: true }]
+      : [];
+    return { ok: true, status: 200, json: async () => ({ events, totals: { files: 0 } }) };
+  };
+  try {
+    const { createTimeline } = await import("../src/ui/harness/conversation/timeline.js");
+    const root = /** @type {any} */ (document.createElement("div"));
+    document.body.append(root);
+    const tl = createTimeline(root, /** @type {any} */ ({}));
+    const turns = [1, 2, 3, 4, 5].map((n) => /** @type {any} */ ({ n, turnId: `t${n}`, past: true, history: true, status: "done", runId: `run${n}`, blocks: [{ type: "text", text: `Answer ${n}.` }], steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: n }));
+    /** The turns' rows still watched for the screen. */
+    const rowsWatched = () => [...watched].filter((el) => el.tagName === "SECTION" && el.classList.contains("turn"));
+    tl.render(/** @type {any} */ ({ chainId: "c-far", turns, live: null }));
+    await tick();
+    assert.equal(rowsWatched().length, 5, "each row waits for the screen");
+    assert.deepEqual(asked, [], "drawn far from the screen: no run read");
+    assert.ok(!/notes-of-run3/.test(String(root.textContent)), "nor its cards");
+    const brought = await tl.readWork();
+    assert.deepEqual([...asked].sort(), ["run1", "run2", "run3", "run4", "run5"], "each run read once");
+    assert.equal(most, 2, "through the queue, two at a time");
+    assert.equal(brought, 5, "each turn counted: Find searches again");
+    assert.ok(turns.every((t) => t.aligned?.byRound.get(1)?.tools.has("c1")), "each turn holds its cards");
+    assert.match(String(root.textContent), /notes-of-run3\.md/, "drawn on its row, where Find searches");
+    assert.equal(rowsWatched().length, 0, "no row waits for the screen to read them again");
+    assert.deepEqual([await tl.readWork(), asked.length], [0, 5], "Find opened again: nothing new, nothing read");
+    tl.foldWork();
+  } finally {
+    g.fetch = fetchWas;
+    for (const k of added) delete g[k];
+    if (observerWas) g.IntersectionObserver = observerWas;
+    dom.restore();
+  }
 });

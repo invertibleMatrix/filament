@@ -1350,7 +1350,7 @@ describe("the page steers a coding agent's turn as its run says (HarnessV3-ACP A
     // The page: Delete lets it go; Edit puts it back in the box, with its pictures, to change and send again.
     const back = app.slice(app.indexOf("async function takeBackSteer("), app.indexOf("\n}\n", app.indexOf("async function takeBackSteer(")));
     assert.match(back, /await api\(`\/runs\/\$\{encodeURIComponent\(live\.runId\)\}\/steer\/\$\{encodeURIComponent\(String\(s\.id\)\)\}`, \{ method: "DELETE" \}\);/);
-    assert.match(back, /if \(edit\) composer\.takeBack\(String\(s\.text \|\| ""\), files\);/);
+    assert.match(back, /const text = String\(s\.text \|\| ""\);\s+if \(chatOf\(state\.currentId\) === chat\) composer\.takeBack\(text, files\);/);
     assert.match(composer, /takeBack\(text, files = \[\], overrules = \[\]\) \{\s+cb\.toBox\?\.\(\);\s+backInBox\(text, files, overrules\);/);
     assert.match(composer, /const backInBox = \(text, files, overrules\) => \{\s+if \(text\) \{\s+const had = ta\.value\.replace\(\/\^\\s\+\/, ""\);\s+ta\.value = had \? `\$\{text\}\\n\\n\$\{had\}` : text;\s+\}\s+atts\.restore\(\[\.\.\.files, \.\.\.atts\.list\(\)\]\);/);
   });

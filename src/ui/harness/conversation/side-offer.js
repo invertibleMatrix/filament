@@ -17,6 +17,7 @@ import { prettyModel } from "../lib/families.js";
 import { roomWords, sideStartedWords, writesWords } from "../views/side-run-sheet.js";
 import { CARD_LIFE_WORDS, NO_MODEL_WORDS, acceptBody, sideFolderOf, sideFolderWords, slowCheckoutWords } from "../lib/side-offer.js";
 import { followWhileDrawn } from "../lib/follow-drawn.js";
+import { releasesWithChat } from "../lib/release.js";
 
 /**
  * A card's row between turns, as the transcript's read carries it and the page places it. `until`: when the server
@@ -50,6 +51,15 @@ const FACTS_MS = 15_000;
 export const REFRESH_MS = 2_000;
 /** The room's reads, by card. @type {Map<string, { at: number, p: Promise<SideFacts> }>} */
 const factsRead = new Map();
+/** Whether a read failed by the server's answer (a 4xx): one asked again is refused again. @param {any} e */
+const refusedBy = (e) => Number(e?.status) >= 400 && Number(e?.status) < 500;
+/**
+ * The chats whose room the server refused this page (a view-only device's page is refused it): no card asks again as it
+ * is drawn or the graph is heard, nor says it as a failure — only Accept's press, which reads it afresh, says why.
+ * @type {Set<string>}
+ */
+const roomRefused = new Set();
+releasesWithChat((chain) => void roomRefused.delete(chain));
 
 /**
  * How long past its deadline a card that still stands says "now": the server answers it at the deadline, and the graph
@@ -121,7 +131,7 @@ export function sideOfferRow(m, chainId) {
     // The server's deadline by the server's clock: a page on another machine's counts by it (`skew`).
     const left = m.until - (Date.now() + (st.facts?.skew || 0));
     // Past its deadline by the server's clock — once the room's read has said it, where one is made.
-    if (left < -CLOCK_GRACE_MS && (st.facts || !sideActions.facts)) {
+    if (left < -CLOCK_GRACE_MS && (st.facts || !sideActions.facts || roomRefused.has(chainId))) {
       clock.classList.add("hidden");
       clock.textContent = "";
       return stopClock();
@@ -141,17 +151,19 @@ export function sideOfferRow(m, chainId) {
     return r.p.then(
       (f) => {
         st.facts = f;
+        roomRefused.delete(chainId);
         return f;
       },
       (/** @type {any} */ e) => {
         if (factsRead.get(key) === r) factsRead.delete(key);
+        if (refusedBy(e)) roomRefused.add(chainId);
         throw e;
       },
     );
   };
   /** The graph heard again: the room read again, at most every `REFRESH_MS`, while the card stands. */
   const refresh = () => {
-    if (!stands() || st.busy || st.reading || st.later || !sideActions.facts) return;
+    if (!stands() || st.busy || st.reading || st.later || !sideActions.facts || roomRefused.has(chainId)) return;
     const wait = st.readAt + REFRESH_MS - Date.now();
     if (wait > 0) {
       st.later = setTimeout(() => {
@@ -255,11 +267,11 @@ export function sideOfferRow(m, chainId) {
     ticking = setInterval(() => (row.isConnected && stands() ? tick() : stopClock()), 1000);
     ticking?.unref?.();
   }
-  if (stands() && sideActions.facts)
+  if (stands() && sideActions.facts && !roomRefused.has(chainId))
     read(false)
       .then(() => paint())
       .catch((/** @type {any} */ e) => {
-        st.said = `The chat's room could not be read: ${String(e?.message || e)}`;
+        if (!refusedBy(e)) st.said = `The chat's room could not be read: ${String(e?.message || e)}`;
         paint();
       });
   // The graph is followed while the card is drawn: the next row drawn after it has left lets it go (lib/follow-drawn.js),

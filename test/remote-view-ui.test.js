@@ -546,7 +546,7 @@ test("the page's client asks the server no write on a view-only page and says wh
   assert.match(app, /async function stopCurrent\(\) \{\n  if \(viewOnlyPage\(\)\) return void toast\(VIEW_ONLY_REFUSED, "err"\);/, "Stop");
   assert.match(app, /function stopAndCompact\(\) \{\n  if \(viewOnlyPage\(\)\) return void toast\(VIEW_ONLY_REFUSED, "err"\);/, "Stop and compact");
   assert.match(app, /onRetry: \(chat, turn\) => \{\n    if \(viewOnlyPage\(\)\) \{\n      toast\(VIEW_ONLY_WORDS, "err"\);\n      return false;\n    \}/, "a failure's Retry");
-  assert.match(app, /refusalAgain = true;\n[^\n]*\n  if \(viewOnlyPage\(\)\) return refuse\(VIEW_ONLY_WORDS, !away\);\n(?:  \/\/[^\n]*\n)*  if \(queued\) keepQueues\(\);\n  const typed = text;/, "a send from any door");
+  assert.match(app, /const refuse = refuserOf\(why\);\n[^\n]*\n  if \(viewOnlyPage\(\)\) return refuse\(VIEW_ONLY_WORDS, !away\);\n(?:  \/\/[^\n]*\n)*  if \(queued\) keepQueues\(\);\n  const typed = text;/, "a send from any door");
   assert.match(app, /"close-context": \(\) => \{\n      if \(rail\.closeFocused\(\)\) return;\n      if \(viewOnlyPage\(\) \|\| CHAT_ONLY\) return;\n      pushNextAddress = true;/, "Alt+W starts no chat");
   assert.match(app, /if \(!viewOnlyPage\(\) && \(\(row \? row\.unread : s\.unread\) \|\| state\.unreadChains\.has\(chainId\)\)\) api\(/, "an unread mark is left to a page that may write it");
   // A failure's Retry and Sign in carry the mark the page's rule hides.

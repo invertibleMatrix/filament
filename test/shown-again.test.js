@@ -152,6 +152,42 @@ test("a card you closed takes its row with it; brought back, its row comes with 
   }
 });
 
+// (fails before: yes — the end of a turn whose chat was no longer shown stopped before it made the turn Filament's
+// answer, so shown again its answer was drawn as a model's reply)
+test("a command Filament answered that ends while its chat is not shown is drawn as Filament's answer when it is shown again", async () => {
+  const dom = stubDocument();
+  const restore = pageGlobals();
+  const g = /** @type {any} */ (globalThis);
+  const fetchWas = g.fetch;
+  g.fetch = async (/** @type {string} */ url) => {
+    const body = url.includes("/requests/") ? { id: "rq1", status: "ok", local: true } : url.includes("/transcript") ? { turns: [{ n: 1, requestIds: ["rq1"] }], boundaries: [] } : {};
+    return { ok: true, status: 200, json: async () => body };
+  };
+  try {
+    const host = document.createElement("div");
+    const tl = createTimeline(host, /** @type {any} */ ({ onPauseChange() {} }));
+    const answer = [{ type: "text", text: "The commands are /help and /compact." }];
+    const turn = /** @type {any} */ ({ n: 1, status: "streaming", past: false, requestId: "rq1", userText: "/help", blocks: answer, steers: [], segments: [], boundaries: [], boundariesAfter: [], startedAt: Date.now() });
+    const live = /** @type {any} */ ({ turn, reply: { blocks: answer, tailClosed: false }, blockHandles: [] });
+    const chat = /** @type {any} */ ({ chainId: "c1", turns: [turn], live });
+    live.chat = chat;
+    tl.render(chat);
+    tl.startLive(live);
+    tl.render({ chainId: "c2", turns: [], live: null });
+    await tl.finish(live, "done");
+    assert.deepEqual([turn.command, turn.commandText, turn.blocks], [true, "The commands are /help and /compact.", []], "the turn is Filament's answer");
+    chat.live = null;
+    tl.render(chat);
+    const drawn = /** @type {any} */ (host.querySelector(".shim-answer"));
+    assert.ok(drawn, "shown again: Filament's answer");
+    assert.match(String(drawn.querySelector(".shim-answer-text")?.innerHTML), /The commands are \/help and \/compact\./);
+  } finally {
+    g.fetch = fetchWas;
+    restore();
+    dom.restore();
+  }
+});
+
 // (fails before: yes — the mark was placed only on the chat on screen, so a chat whose turn ran on, never read again
 // until it ended, showed the agent's card short of its answer at each showing)
 test("an agent's answer heard while its chat is not shown lands on that chat, once", () => {

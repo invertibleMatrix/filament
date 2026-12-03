@@ -128,7 +128,7 @@ describe("the page's wiring", () => {
     // only once the run takes it.
     // The row it went by (`via`, the owner's of 11-09) goes with it to the run.
     assert.match(noRun, /const team = teamWords\(attachments, text\);\s+const m = chat\.live\.held\.hold\(kind, team\.words, overrules, \{ teams: team\.teamed, typed: text, \.\.\.\(kind === "note" \? \{ use: useTags, useTeams: useKeys \} : \{\}\), weigh \}\);\s+(?:\/\/[^\n]*\s+)*if \(via\) Object\.assign\(m, \{ via \}\);\s+transcript\.addSteer\(chat\.live\.turn, \{ id: m\.id, kind, text, held: true, read: false, unread: false, \.\.\.\(team\.named\.length \? \{ files: team\.named, shots: team\.named\.map\(\(\) => null\) \} : \{\}\), \.\.\.\(overrules\.length \? \{ overrules: overrules\.map\(\(o\) => \(\{ name: o\.name \}\)\) \} : \{\}\) \}\);\s+return;/);
-    assert.doesNotMatch(noRun.slice(0, noRun.indexOf("const ready = away ? readyAway(chat) : await readySession(chat, { opens: fresh });")), /teamSent\(/);
+    assert.doesNotMatch(noRun.slice(0, noRun.indexOf("const ready = away ? readyAway(chat, why) : await readySession(chat, { opens: fresh, why });")), /teamSent\(/);
     assert.match(send, /held: createHeldSteers\(\{ post: steerPost \}\)/, "every turn the page sends has its own");
   });
   // (and, HarnessV3-Views V3 — fails before: yes — another chat shown, they stayed on their turn as bubbles no run

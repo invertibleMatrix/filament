@@ -197,10 +197,14 @@ export function roomStrip(view) {
     .sort((a, b) => b.waits - a.waits || Number(b.full) - Number(a.full) || a.name.localeCompare(b.name));
 }
 
+/** Whether a read failed by the server's answer (a 4xx): one asked again is refused again. @param {any} e */
+const refusedBy = (e) => Number(e?.status) >= 400 && Number(e?.status) < 500;
+
 /**
  * The working teams' boards, live: each team chat's sub-agents (its list route, kept live by the bus), where its lead
  * is, and the room on every model (`slots`) — read every few seconds while `shown` says the Teams tab shows. `follow`
- * names the teams to follow.
+ * names the teams to follow. A read the server refused (a view-only device's page is refused a lead's and the room's)
+ * is asked again by no clock and no move: by another main chat's boards, or a board read again by hand (`refresh`).
  * @param {{ list: (tid: string) => Promise<any>, lead: (main: string, tid: string) => Promise<import("./beside.js").LeadNow>,
  *   slots?: () => Promise<{ rows?: any[] } | null>, shown?: () => boolean, later?: (fn: () => void, ms: number) => any,
  *   clear?: (t: any) => void }} o
@@ -230,6 +234,8 @@ export function createBoardStore(o) {
    */
   const stale = new Set();
   let roomStale = false;
+  /** The reads the server refused: `room`, a board's `rows:<tid>` and `lead:<tid>`. @type {Set<string>} */
+  const refused = new Set();
   const emit = () => { for (const fn of listeners) fn(); };
   /** A board asked for by the tab as it draws: one left unread while hidden is read now. @param {string} tid */
   const fresh = (tid) => {
@@ -240,17 +246,21 @@ export function createBoardStore(o) {
   };
 
   async function loadRoom() {
-    if (!o.slots) return;
+    if (!o.slots || refused.has("room")) return;
     try {
       const v = await o.slots();
       if (JSON.stringify(v?.rows || []) === JSON.stringify(room?.rows || [])) return;
       room = v;
       emit();
-    } catch {}
+    } catch (e) {
+      if (refusedBy(e)) refused.add("room");
+    }
   }
 
   /** @param {string} tid */
   async function loadRows(tid) {
+    if (refused.has(`rows:${tid}`)) return;
+    const m = main;
     try {
       const r = await o.list(tid);
       const b = boards.get(tid);
@@ -258,12 +268,14 @@ export function createBoardStore(o) {
       b.rows = Array.isArray(r?.subagents) ? r.subagents : [];
       b.known = true;
       emit();
-    } catch {
-      // Unreachable for now: the board keeps what it last showed; the next read looks again.
+    } catch (e) {
+      // Refused, it is not asked again; unreachable for now, the board keeps what it last showed and the next read looks again.
+      if (refusedBy(e) && m === main && boards.has(tid)) refused.add(`rows:${tid}`);
     }
   }
   /** @param {string} tid */
   async function loadLead(tid) {
+    if (refused.has(`lead:${tid}`)) return;
     const m = main;
     try {
       const lead = await o.lead(m, tid);
@@ -272,7 +284,9 @@ export function createBoardStore(o) {
       if (JSON.stringify(b.lead) === JSON.stringify(lead)) return;
       b.lead = lead;
       emit();
-    } catch {}
+    } catch (e) {
+      if (refusedBy(e) && m === main && boards.has(tid)) refused.add(`lead:${tid}`);
+    }
   }
   function arm() {
     if (timer || !want.length) return;
@@ -303,9 +317,10 @@ export function createBoardStore(o) {
         main = mainId;
         boards.clear();
         stale.clear();
+        refused.clear();
       }
       want = [...tids];
-      for (const id of [...boards.keys()]) if (!want.includes(id)) { boards.delete(id); stale.delete(id); }
+      for (const id of [...boards.keys()]) if (!want.includes(id)) { boards.delete(id); stale.delete(id); refused.delete(`rows:${id}`); refused.delete(`lead:${id}`); }
       let added = false;
       const now = shown();
       for (const id of want) {
@@ -366,8 +381,12 @@ export function createBoardStore(o) {
         }, SETTLE_MS));
       } else if (mergeProgress(b.rows, tid, msg)) emit();
     },
-    /** Read a team's list and lead again now: an answer given, a worker stopped. @param {string} tid */
-    refresh: (tid) => Promise.all([loadRows(tid), loadLead(tid)]),
+    /** Read a team's list and lead again now, refused before or not: an answer given, a worker stopped. @param {string} tid */
+    refresh: (tid) => {
+      refused.delete(`rows:${tid}`);
+      refused.delete(`lead:${tid}`);
+      return Promise.all([loadRows(tid), loadLead(tid)]);
+    },
     /** @param {() => void} fn */
     onChange(fn) {
       listeners.add(fn);

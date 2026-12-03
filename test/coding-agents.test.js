@@ -1486,6 +1486,36 @@ describe("Settings → Coding agents: the agents (AC3-8)", () => {
     const none = settings([codex([{ ...spent, resetCredits: { available: 0, nextExpiresAt: null } }])]);
     assert.equal(btn(rowOf(none.body, "cx"), "Use a reset credit"), undefined);
   });
+
+  // (fails before: yes — the page drew every act on a view-only device's page too — Sign in, Check now, ⋯, Add account,
+  // Connect, Install…, Refresh, the switch, the models fold —, each a write its server refuses that device, pressable there)
+  test("every act on the page is a write a view-only device's page hides (harness.css `data-writes`), the switch's row and the models fold with them; the email, a copy and a menu with a version or a website to read are none", () => {
+    /** Every button under `n` in its words, and whether a view-only device's page hides it: it, or what it stands in, writes. @param {any} n @param {boolean} [hid] @param {[string, boolean][]} [out] */
+    const shownAs = (n, hid = false, out = []) => {
+      if (!n || typeof n !== "object") return out;
+      const hides = hid || "data-writes" in (n.attrs || {});
+      if (n.tag === "button") out.push([textOf(n) || n.attrs["aria-label"], hides]);
+      for (const k of n.kids || []) shownAs(k, hides, out);
+      return out;
+    };
+    const gemini = agent({ id: "gemini", name: "Gemini", from: "filament", docs: null, version: null, state: "connected", upstreams: ["gem"], primary: "gem", install: null });
+    const cli = acct({ upstream: "gem", name: "Gemini", agent: "gemini", agentName: "Gemini", login: "gemini", style: null, oneAccount: "Gemini keeps one login on a computer", ways: [], signsOut: false }, SIGNED_OUT);
+    const ready = agent({ id: "ready-agent", name: "Ready Agent", state: "ready", install: null });
+    const signedIn = acct({}, SIGNED_IN);
+    const p = settings([signedIn, cli], { agents: { ...listOf([claude(), gemini, agent(), ready]), autoUpdate: { on: true, held: false } } });
+    const pressed = shownAs(p.body);
+    /** @param {boolean} hid */
+    const words = (hid) => pressed.filter(([, h]) => h === hid).map(([w]) => w);
+    assert.deepEqual(words(false), ["More for Claude Code", "d••@example.com", "Copy the line"], "a menu holding Claude Code's website, the email shown, and the CLI's line copied");
+    assert.deepEqual(words(true), [
+      "Add account", "Ask for its models again", "Sign out", checkWords(signedIn), "More",
+      "More for Gemini", "Ask for its models again", checkWords(cli), "More",
+      "Keep coding agents up to date", "Refresh", "Install…", "Connect",
+    ], "each act of a card, of an account, and of the list to add from; a menu of writes alone");
+    assert.deepEqual(every(p.body, "cag-mrows").map((d) => "data-writes" in d.attrs), [true, true], "each models fold, which reads /upstreams and changes them");
+    btn(one(p.body, "cag-card"), "More for Claude Code").dispatch("click");
+    assert.deepEqual(p.menus[0].items.map((i) => [i.label, !!i.writes]), [["Its website", false], ["Turn off", true]], "the menu lists its website alone there (lib/ui.js `writes`)");
+  });
 });
 
 /**

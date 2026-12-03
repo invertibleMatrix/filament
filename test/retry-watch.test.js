@@ -126,7 +126,6 @@ test("what the page sends for it: the watcher's Run row with the turn's number a
     state: { currentId: "c1" },
     chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null),
     againOf,
-    refusal: "",
     toast: (/** @type {string} */ w) => void did.push(["toast", w]),
     errText: (/** @type {any} */ e) => String(e?.message || e),
     /** The page's call to Filament, as each case has it answer. @type {() => Promise<any>} */
@@ -136,7 +135,7 @@ test("what the page sends for it: the watcher's Run row with the turn's number a
     modelOn: () => "claude2/opus",
     writeSessionSettings: async () => (did.push(["model written"]), true),
   };
-  const lifted = lift(["sendAsked", "sendAgain", "sendsIn", "wakeAgain?", "refuse", "SENT_ONCE?", "continueOn", "turnRunsIn", "compactingBetween?"], room);
+  const lifted = lift(["sendAsked", "sendAgain", "sendsIn", "wakeAgain?", "refuse", "refuserOf", "noRefusal", "SENT_ONCE?", "continueOn", "turnRunsIn", "compactingBetween?"], room);
   // Retry, as the page hands it to the timeline (app.js).
   const from = APP_SRC.indexOf("  onRetry: (chat, turn) => {");
   const names = ["turnRunsIn", "sendAsked", "sendAgain", "toast", "viewOnlyPage", "VIEW_ONLY_WORDS"];

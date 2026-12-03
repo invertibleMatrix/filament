@@ -557,7 +557,7 @@ describe("the card that asks before a message is sent", () => {
     // Through `sendAsked`, whose answer is the card's: a send refused gives the card back with why. Room is made for it
     // no more once that answer is in, the message gone or not (`makingRoom`).
     assert.match(app, /if \(made !== true\) return made \|\| false;\s+(?:\/\/ [^\n]+\n\s+)*try \{\s+return await sendAsked\(chat, turn, \{ sendAsIs: true, carry \}\);\s+\} finally \{\s+if \(turn\.makingRoom && chat\.turns\.includes\(turn\)\) \{\s+turn\.makingRoom = 0;/);
-    assert.match(app, /async function sendAsked\(chat, turn, o = \{\}\) \{[\s\S]*?const sending = sendAgain\(chat, turn, \{ \.\.\.o, went \}\);/);
+    assert.match(app, /async function sendAsked\(chat, turn, o = \{\}\) \{[\s\S]*?const sending = sendAgain\(chat, turn, \{ \.\.\.o, went, why \}\);/);
     // What the compaction came to: the toast says room was made; one that could not go answers why, for the card.
     assert.match(app, /toast\(sending\s+\? `Room made\$\{compactionFacts\(r\.compaction\)\}\$\{chatOf\(state\.currentId\) === chat \? " — your message is on its way" : ""\}`/);
     assert.match(app, /if \(sending\) return stopped \? "Stopped: nothing was compacted, and your message waits here\." : `Room was not made: \$\{errText\(e\)\}\. Your message waits here\.`;/);
@@ -615,14 +615,14 @@ describe("the card that asks before a message is sent", () => {
     // Not shown, it goes as the queue of a chat not shown sends: that chat's model, folder and turns.
     assert.match(app, /const sendsIn = \(chat\) => \(chatOf\(state\.currentId\) === chat \? \{\} : \{ chat \}\);/);
     assert.match(app, /let chat = away \|\| chatOf\(state\.currentId\);/);
-    assert.match(app, /const ready = away \? readyAway\(chat\) : await readySession\(chat, \{ opens: fresh \}\);/);
+    assert.match(app, /const ready = away \? readyAway\(chat, why\) : await readySession\(chat, \{ opens: fresh, why \}\);/);
     const calls = app.match(/\bsendAgain\([^)]*\)/g) || [];
     assert.equal(calls.length, 3, "its own, and Continue on, and sendAsked's — Retry's, Compact and send's, Switch and send's, Send as it is's, Don't ask again's");
     assert.deepEqual(calls.filter((c) => !/^sendAgain\(chat, turn\b/.test(c)), [], "each names the turn's chat");
     // The card you brought up holds its message apart from any turn: after its compaction, it goes in its chat too.
     const summoned = app.slice(app.indexOf("  onSummonedCompact: async (chat, choice, once) => {"), app.indexOf("  onSummonedSend: (chat) => {"));
     assert.match(summoned, /const made = await compactSession\(chat, [^\n]+\n\s+if \(made !== true\) \{\s+roomNotMade\(chat\);\s+return made \|\| false;\s+\}[\s\S]*?if \(s\.ask\.sends\) \{\s+chat\.roomWait = false;\s+void sendSummoned\(chat, s, sendsIn\(chat\)\);/);
-    assert.match(app, /async function sendSummoned\(chat, s, o = \{\}\) \{\s+const it = \{ text: s\.message, files: s\.files, sendAsIs: true \};\s+if \(chat\.live\) return queueNext\(chat, \[it\], "[^"]+"\);\s+if \(\(await sendMessage\(s\.message, s\.files, "normal", \{ sendAsIs: true, \.\.\.o, boxed: !o\.chat \}\)\) !== false\) return;/);
+    assert.match(app, /async function sendSummoned\(chat, s, o = \{\}\) \{\s+const it = \{ text: s\.message, files: s\.files, sendAsIs: true \};\s+if \(chat\.live\) return queueNext\(chat, \[it\], "[^"]+"\);\s+const why = noRefusal\(\);\s+if \(\(await sendMessage\(s\.message, s\.files, "normal", \{ sendAsIs: true, \.\.\.o, boxed: !o\.chat, why \}\)\) !== false\) return;/);
   });
 });
 
@@ -999,7 +999,7 @@ describe("the card a switch asks with", () => {
     // of 11-27) —, then the message past the card.
     assert.match(app, /async function handoffAndSend\(chat, turn, handoff\) \{[^]*?made = handoff\.way === "side"\s+\? await compactNow\(chat, \{ method: "summary", once: \{ writer: "model" \}, sending: true \}\)\s+: await compactNow\(chat, \{ \.\.\.\(handoff\.way === "summary" \? \{ method: "summary", once: \{ writer: "session" \} \} : \{ way: handoff\.way \}\), by: "last", sending: true \}\);[^]*?return await sendAsked\(chat, turn, \{ sendAsIs: true \}\);/);
     assert.match(app, /\.\.\.\(onceTurnEnds \? \{ onceTurnEnds: true \} : \{\}\), \.\.\.\(by \? \{ by \} : \{\}\), \.\.\.\(sending \? \{ sending: true \} : \{\}\) \} \}\);/, "the compaction asks the server as the model that answered last, its message to follow");
-    assert.match(app, /overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null \} = \{\}\) \{/);
+    assert.match(app, /overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal\(\) \} = \{\}\) \{/);
     assert.match(app, /overrules: overrulesSent\(overrules\),\s+carry,/);
     const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
     assert.match(api, /\.\.\.\(carry \? \{ carry \} : \{\}\)/);

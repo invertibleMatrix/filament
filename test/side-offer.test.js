@@ -773,6 +773,38 @@ describe("the page", () => {
       assert.equal(row.textContent.includes("none fits now"), false, row.textContent);
     });
 
+    // (fails before: yes — the outside review: a view-only device's page asked for the chat's room again each time it
+    // heard the graph, every couple of seconds, each refused with a 403, and each card said the refusal as a failure)
+    test("a room the server refuses is asked for by no card drawn and no graph heard again, nor said as a failure; Accept's press asks, and says why", async () => {
+      let reads = 0;
+      /** @type {Set<() => void>} */
+      const watchers = new Set();
+      Object.assign(sideActions, {
+        offer: () => ({ known: true, at: T0 }),
+        watch: (/** @type {() => void} */ fn) => (watchers.add(fn), () => watchers.delete(fn)),
+        model: () => "m-main",
+        facts: async () => {
+          reads++;
+          throw Object.assign(new Error("a view-only device reads"), { status: 403 });
+        },
+        accept: async () => ({}),
+        ignore: async () => {},
+        said: () => {},
+      });
+      const row = /** @type {any} */ (sideOfferRow(MARK, "c7"));
+      await settle();
+      assert.deepEqual([reads, row.textContent.includes("could not be read")], [1, false], "asked once, and no failure said");
+      for (const fn of watchers) fn();
+      await new Promise((r) => setTimeout(r, Number(/** @type {any} */ (offerCard).REFRESH_MS) + 200));
+      await settle();
+      const again = /** @type {any} */ (sideOfferRow(MARK, "c7"));
+      await settle();
+      assert.equal(reads, 1, "neither the graph heard nor a card drawn again asks again");
+      press(again, "Accept").dispatch("click");
+      await settle();
+      assert.deepEqual([reads, again.textContent.includes("Nothing started: a view-only device reads")], [2, true], "the press asks, and says why");
+    });
+
     // (fails before: yes — the review of 11-03: with no model, Accept was off and nothing said why)
     test("a chat that names no model: the card says why Accept is off", async () => {
       moving([{}], { model: "" });

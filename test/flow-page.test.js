@@ -78,6 +78,8 @@ const TEAMS = [{ key: "bug-hunter", name: "Bug Hunter", readOnly: true }, { key:
  * @param {any[]} flows @param {any} [extra] @param {any} [made]  the flow a press answers with, else the first listed
  */
 const world = (flows, extra = {}, made = null) => {
+  /** The clocks running. @type {Set<() => void>} */
+  const ticks = new Set();
   /** @type {any[]} */
   const calls = [];
   /** @type {any[]} */
@@ -101,10 +103,15 @@ const world = (flows, extra = {}, made = null) => {
     saved: () => [{ key: "plan-check-build-hunt", name: "Plan, check, build, hunt", shipped: true, steps: [{ boxes: [{ kind: "agent", agent: "pm", words: "plan" }] }, { boxes: [{ kind: "agent", agent: "skeptic", words: "check", gate: true }] }, { boxes: [{ kind: "review", agent: "", words: "" }] }] }],
     created: (/** @type {any} */ f) => opened.push(["created", f.id]),
     now: () => NOW,
+    // The cards' second's clock, run by hand here (`ticks`).
+    every: (/** @type {() => void} */ fn) => {
+      ticks.add(fn);
+      return () => void ticks.delete(fn);
+    },
     ...extra,
   };
   const cards = createFlowCards(io, { h: fakeH, place });
-  return { io, cards, calls, opened, putBack };
+  return { io, cards, calls, opened, putBack, ticks };
 };
 
 describe("the words a flow's card, its row and its line say", () => {
@@ -991,6 +998,24 @@ describe("a flow that moves (the Designer's of 10-28)", () => {
     said = { round: 5, tool: null, words: "Reading the plan.\nIt holds so far." };
     cards.live();
     assert.equal(textOf(one(b2, "fl-tool")), "It holds so far.", "its newest words between tools");
+  });
+
+  // (fails before: yes — the outside review, a Low: the page said the live lines again each second whether or not a box
+  // at work was drawn, all day)
+  test("the live lines' clock runs while a box at work is drawn, and stops once none is", () => {
+    const running = moving();
+    const { cards, ticks } = world([running], { live: () => null });
+    assert.equal(ticks.size, 0, "nothing drawn: no clock");
+    const el = cards.card(running, "pane");
+    const lines = all(el, (x) => String(x.attrs?.class || "").split(/\s+/).includes("fl-live-w"));
+    assert.deepEqual([lines.length, ticks.size], [2, 1], "two boxes at work: one clock");
+    for (const fn of ticks) fn();
+    assert.equal(ticks.size, 1, "still drawn: it runs on");
+    for (const line of lines) line.isConnected = false;
+    for (const fn of [...ticks]) fn();
+    assert.equal(ticks.size, 0, "gone from the page: stopped");
+    cards.card(moving({ title: "drawn again" }), "pane");
+    assert.equal(ticks.size, 1, "a box at work drawn again: it runs again");
   });
 
   test("the header's line shimmers while its flow runs and nothing asks you; a line come or changed in the same chat moves once, another chat's does not", () => {

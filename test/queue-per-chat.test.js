@@ -465,7 +465,7 @@ describe("the page's wiring", () => {
     assert.match(composer, /const sendNow = \(\) => \{\s+const it = boxMessage\(\{ row: "stop-and-send", by: "click" \}\);\s+if \(!it\) return;\s+queue\.sendNow\(it\);/);
     assert.match(composer, /onEdit: \(it\) => \{\s+ta\.value = queuedText\(it\);\s+atts\.restore\(queuedFiles\(it\)\);/, "the box becomes the message");
     const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const doneChars = "));
-    assert.match(drain, /Promise\.resolve\(cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\) \}\)\)\.then\(\s*\(ok\) => \{\s+(\/\/[^\n]*\n\s*)*if \(ok === "queue"\) queue\.putBack\(next\);\s+else if \(ok === false\) \{\s+const why = cb\.whyRefused\?\.\(\);\s+queue\.refused\(next, why\?\.said \|\| "", why\?\.again \?\? true\);\s+\} else return;\s+paintQueue\(\);/);
+    assert.match(drain, /const why = \{ said: "", again: true \};\s+Promise\.resolve\(cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), why \}\)\)\.then\(\s*\(ok\) => \{\s+(\/\/[^\n]*\n\s*)*if \(ok === "queue"\) queue\.putBack\(next\);\s+else if \(ok === false\) queue\.refused\(next, why\.said, why\.again\);\s+else return;\s+paintQueue\(\);/);
     // (fails before: yes — the review of s2c, plausible: a send that threw lost the message it had taken off the queue)
     assert.match(drain, /\(e\) => \{\s+queue\.refused\(next, `It may not have gone [^`]*`, true\);\s+paintQueue\(\);/, "a send that threw: the message waits, paused");
   });
@@ -541,13 +541,16 @@ describe("the page's wiring", () => {
   // forgotten)
   test("a refused send's reason reaches the queue's pause; a row's Steer the send does not take goes back first", () => {
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-    assert.match(app, /let refusal = "";/);
-    assert.match(app, /const refuse = \(words, shown = true, again = true\) => \{\s+refusal = words;\s+refusalAgain = again;\s+if \(shown\) toast\(words, "err"\);\s+return false;\s+\};/);
-    assert.match(send, /^async function sendMessage\([^\n]*\{\s+refusal = "";\s+refusalAgain = true;/, "each send starts with none");
+    // Each send keeps its own refusal, on the one its caller hands it: two sends on their way at once never answer with
+    // each other's (the outside review's race; refusal-per-send below drives it).
+    assert.ok(!/\n(let|var) refusal/.test(app), "no refusal of the page's");
+    assert.match(app, /const refuserOf = \(why\) => [^\n]*\{\s+why\.said = words;\s+why\.again = again;\s+return refuse\(words, shown\);\s+\};/);
+    assert.match(send, /^async function sendMessage\([^\n]*why = noRefusal\(\) \} = \{\}\) \{\s+const refuse = refuserOf\(why\);/, "each send starts with none of its own");
     // The chat is made ready for the message in `readySession` (HarnessV4_Tasks E15 step 2), whose refusals are the send's.
     const ready = app.slice(app.indexOf("async function readySession("), app.indexOf("async function sendMessage("));
     assert.match(ready, /const no = \(words, shown = true\) => \{\s+refuse\(words, shown\);\s+return null;\s+\};/);
-    assert.match(send, /const ready = away \? readyAway\(chat\) : await readySession\(chat, \{ opens: fresh \}\);\s+if \(!ready\) return false;/);
+    assert.match(ready, /^async function readySession\([^\n]*why = noRefusal\(\) \} = \{\}\) \{\s+const refuse = refuserOf\(why\);/);
+    assert.match(send, /const ready = away \? readyAway\(chat, why\) : await readySession\(chat, \{ opens: fresh, why \}\);\s+if \(!ready\) return false;/);
     for (const part of [send, ready]) {
       assert.ok(!/toast\([^\n]*\);\s+return false;/.test(part), "no refusal says its reason to a toast alone");
       assert.ok(!/if \(!picked\) return (false|null);/.test(part), "a folder not chosen is a reason too");
@@ -558,16 +561,18 @@ describe("the page's wiring", () => {
     // answer, or a way on's, while a message waits for the chat; one is a view-only device's page, p4-view-ui; two are
     // a thread's brief sent again, which is no note into a turn and waits in no queue: while a turn runs, a message
     // waits or room is made, and where a turn began as the chat was made ready; one is Run on's, the remote desk's s2c: a
-    // first message on another machine goes as plain words)
-    assert.deepEqual([(send.match(/return refuse\(/g) || []).length, (ready.match(/return no\(/g) || []).length], [15, 5]);
-    assert.match(send, /followElsewhere\(chat\);\s+refusal = "A turn was already running in this chat";\s+return false;/, "the chat's own turn, found running");
+    // first message on another machine goes as plain words; one is the chat's own turn, found running, which the
+    // transcript's words say)
+    assert.deepEqual([(send.match(/return refuse\(/g) || []).length, (ready.match(/return no\(/g) || []).length], [16, 5]);
+    assert.match(send, /followElsewhere\(chat\);\s+return refuse\("A turn was already running in this chat", false\);/, "the chat's own turn, found running");
     assert.match(ready, /if \(!picked\) return no\("No project folder was chosen", false\);/, "the person closed the folder's modal: no toast, the queue still says why");
     // (fails before: yes — the owner's of 10-30: "Work outside a project", then a send, opened the folder's modal) A chat
     // with no folder works in Everything, the folder of Filament's own, made the first time; the modal is a typed
     // folder's that is not on this machine.
     assert.match(ready, /if \(!chat\.cwd\) \{\s+(?:\/\/[^\n]*\n\s+)*let home;\s+try \{\s+home = await api\("\/memory\/projects\/everything", \{ method: "POST", body: \{\} \}\);\s+\} catch \(e\) \{\s+return no\(`this chat has no folder, and Everything's could not be made: \$\{errText\(e\)\}`\);\s+\}\s+(?:\/\/[^\n]*\n\s+)*if \(chatOf\(state\.currentId\) === chat\) \{\s+folderIn\.value = home\.cwd;\s+folderIn\.dispatchEvent\(new Event\("input"\)\);\s+\}\s+chat\.cwd = home\.cwd;\s+sidebar\.load\(\);\s+\}/);
     assert.equal(ready.split("pickProjectFolder()").length, 2, "the modal once: for a folder that is not on this machine");
-    assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\([^\n]*\),\s+whyRefused: \(\) => \(\{ said: refusal, again: refusalAgain \}\),/);
+    assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\([^\n]*, why: o\?\.why \}\),/);
+    assert.ok(!/whyRefused/.test(app + composer), "the composer reads its own send's, never the page's last");
     assert.match(composer, /onSteer: \(it\) => \{\s+(\/\/[^\n]*\n\s*)*Promise\.resolve\(cb\.onSend\(queuedText\(it\), \[\], "normal", \{ queued: true, overrules: queuedOverrules\(it\), \.\.\.queuedAnswer\(it\), \.\.\.\(live \? \{ via: \{ row: "queue-next-step", by: \/\*\* @type \{const\} \*\/ \("click"\) \} \} : \{\}\) \}\)\)\.then\(\(ok\) => \{\s+if \(ok !== false && ok !== "queue"\) return;\s+queue\.putBack\(it\);\s+paintQueue\(\);/);
   });
 
@@ -575,9 +580,9 @@ describe("the page's wiring", () => {
   // queue, and its toast said it was back in the box)
   test("a message the queue sent, refused because the chat's own turn runs, is said to be back in the queue, not the box", () => {
     const drain = composer.slice(composer.indexOf("const drain = () => {"), composer.indexOf("const doneChars = "));
-    assert.match(drain, /cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\) \}\)/, "the drain says the message is the queue's");
+    assert.match(drain, /cb\.onSend\(queuedText\(next\), queuedFiles\(next\), "normal", \{ queued: true, overrules: queuedOverrules\(next\), \.\.\.queuedAnswer\(next\), \.\.\.queuedVia\(next\), why \}\)/, "the drain says the message is the queue's");
     assert.match(composer, /onSteer: \(it\) => \{[\s\S]*?cb\.onSend\(queuedText\(it\), \[\], "normal", \{ queued: true, overrules: queuedOverrules\(it\), \.\.\.queuedAnswer\(it\), /, "so does a row's Steer");
-    assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null \}\),/);
+    assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/);
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
     assert.match(send, /^async function sendMessage\(text, attachments, modifier, \{ [^}]*queued = false[^}]*\} = \{\}\)/);
     // A waiting row's send is said to wait on its row again (live-topic-page.test.js drives it).
@@ -622,33 +627,32 @@ describe("the page's wiring", () => {
     const sent = [];
     /** @type {any} */
     let answer;
+    /** What the send says where it refuses: written on the refusal it is handed, as `sendMessage`'s `refuse` writes it. */
+    let refusing = { said: "", again: true };
     const scope = {
       state: { currentId: "b" },
       chatOf: (/** @type {string} */ id) => (id === "b" ? shown : id === "a" ? away : null),
       queueOf: (/** @type {any} */ c) => c.queue,
-      sendMessage: async (/** @type {any[]} */ ...a) => (sent.push(a), answer),
-      refusal: "",
-      refusalAgain: true,
+      sendMessage: async (/** @type {any[]} */ ...a) => (sent.push(a), answer === false && Object.assign(a[3].why, refusing), answer),
       awayNext, awayBack, queuedText, queuedFiles, queuedOverrules,
     };
-    const { drainElsewhere } = lift(["drainElsewhere"], scope);
+    const { drainElsewhere } = lift(["drainElsewhere", "noRefusal?"], scope);
     answer = undefined;
     await drainElsewhere(away);
-    assert.deepEqual(sent, [["then run the tests", [], "normal", { queued: true, overrules: [], chat: away }]], "its own send, by the chat");
+    assert.deepEqual(sent, [["then run the tests", [], "normal", { queued: true, overrules: [], chat: away, why: { said: "", again: true } }]], "its own send, by the chat");
     assert.deepEqual(away.queue.items, ["then commit"]);
     answer = "queue";
     await drainElsewhere(away);
     assert.deepEqual([away.queue.items, away.queue.paused], [["then commit"], false], "a turn ran after all: back first, for its end");
     answer = false;
-    scope.refusal = "This chat has no model";
+    refusing = { said: "This chat has no model", again: true };
     await drainElsewhere(away);
     assert.deepEqual([away.queue.items, away.queue.paused, away.queue.why, away.queue.said, away.queue.again], [["then commit"], true, "refused", "This chat has no model", true]);
     // (fails before: yes — the page round of 11-02: a refusal of the message itself paused it as one Continue could send)
-    scope.refusal = "/flow needs your words after it: what the flow is for. Your agent designs it from them";
-    scope.refusalAgain = false;
+    refusing = { said: "/flow needs your words after it: what the flow is for. Your agent designs it from them", again: false };
     away.queue.paused = false;
     await drainElsewhere(away);
-    assert.deepEqual([away.queue.items, away.queue.said, away.queue.again], [["then commit"], scope.refusal, false], "its own words, Continue no try again");
+    assert.deepEqual([away.queue.items, away.queue.said, away.queue.again], [["then commit"], refusing.said, false], "its own words, Continue no try again");
     sent.length = 0;
     away.queue = holding(["x"]);
     scope.state.currentId = "a";
@@ -706,19 +710,56 @@ describe("the page's wiring", () => {
 
   test("a send for a chat not shown is that chat's own: its model and folder, none of the box's, the read-only rule the shown chat's alone; the transcript, the composer and the title left to the chat shown", () => {
     const send = app.slice(app.indexOf("async function sendMessage("), app.indexOf("async function stopCurrent("));
-    assert.match(send, /queued = false, overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null \} = \{\}\)/);
+    assert.match(send, /queued = false, overrules = \[\], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal\(\) \} = \{\}\)/);
     assert.match(send, /let chat = away \|\| chatOf\(state\.currentId\);/);
     assert.match(send, /if \(!away && followsStill\(\)\) return refuse\(readOnlyWords\(\)\);/);
-    assert.match(send, /const ready = away \? readyAway\(chat\) : await readySession\(chat, \{ opens: fresh \}\);/);
+    assert.match(send, /const ready = away \? readyAway\(chat, why\) : await readySession\(chat, \{ opens: fresh, why \}\);/);
     const comments = String.raw`(?:\/\/[^\n]*\n\s+)*`;
     assert.match(send, new RegExp(String.raw`chat\.turns\.push\(turn\);\s+transcript\.startTurn\(turn\);\s+${comments}if \(chatOf\(state\.currentId\) === chat\) \{\s+setTitle\(chat\);\s+composer\.setLive\(true, null\);\s+composer\.meter\(\);\s+\}`));
     assert.match(send, new RegExp(String.raw`chat\.live = live;\s+${comments}live\.chat = chat;\s+transcript\.startLive\(live\);`), "its chat named before the transcript is asked: it draws the shown chat's alone");
-    const scope = { refusal: "", toast: () => {} };
-    const { readyAway } = lift(["readyAway", "refuse"], scope);
+    const { readyAway } = lift(["readyAway", "refuse", "refuserOf"], { toast: () => {} });
     const chat = { chainId: "ca", model: "m-1", cwd: "/p", turns: [] };
-    assert.deepEqual(readyAway(chat), { chat, model: "m-1" });
-    assert.equal(readyAway({ chainId: "ca", model: "", cwd: "/p" }), null);
-    assert.match(scope.refusal, /no model/);
+    const why = { said: "", again: true };
+    assert.deepEqual(readyAway(chat, why), { chat, model: "m-1" });
+    assert.equal(readyAway({ chainId: "ca", model: "", cwd: "/p" }, why), null);
+    assert.match(why.said, /no model/);
+  });
+
+  // (fails before: yes — the outside review's audit of what lands after an await: Edit put a message taken back from a
+  // turn into the box of the chat shown by then, and a Force stop or a Stop refused offered or stood down the buttons of
+  // that chat's turn)
+  test("what a chat's own press lands after the person went on to another chat is that chat's: Edit's words its own box, a refused stop's buttons left to the chat shown", async () => {
+    const turn = { n: 1, steers: [{ id: "s1" }] };
+    const chat = /** @type {any} */ ({ id: "a", chainId: "ca", live: { runId: "r1", turn } });
+    /** @type {any[]} */
+    const did = [];
+    /** @type {Record<string, any>} */
+    const scope = {
+      state: { currentId: "a" },
+      chatOf: (/** @type {string} */ id) => (id === "a" ? chat : { id }),
+      followsStill: () => false,
+      viewOnlyPage: () => false,
+      steerFiles: async () => [{ name: "a.png" }],
+      /** The route's answer, given once the person has gone on to chat b. @type {() => Promise<any>} */
+      answers: async () => ({}),
+      api: () => ((scope.state.currentId = "b"), scope.answers()),
+      transcript: { markSteers() {} },
+      composer: { takeBack: (/** @type {string} */ t) => void did.push(["box", t]), offerForce: (/** @type {boolean} */ on) => void did.push(["force", on]), setStopping: (/** @type {boolean} */ on) => void did.push(["stopping", on]) },
+      draftFor: () => "what I had typed",
+      draftFilesFor: () => [],
+      saveDraft: (/** @type {any} */ c, /** @type {string} */ t) => void did.push(["draft", c.id, t]),
+      saveDraftFiles: (/** @type {any} */ c, /** @type {any[]} */ f) => void did.push(["files", c.id, f.length]),
+      toast() {},
+      errText: (/** @type {any} */ e) => String(e?.message || e),
+    };
+    const { takeBackSteer, forceStopCurrent } = lift(["takeBackSteer", "forceStopCurrent"], scope);
+    await takeBackSteer(turn, { id: "s1", text: "look at f", files: [{ name: "a.png" }] }, true);
+    assert.deepEqual(did, [["draft", "a", "look at f\n\nwhat I had typed"], ["files", "a", 1]], "its own box: its draft, before what it held");
+    did.length = 0;
+    scope.state.currentId = "a";
+    scope.answers = async () => { throw new Error("the run did not answer"); };
+    await forceStopCurrent();
+    assert.deepEqual(did, [["force", false]], "Force stop taken from the chat pressed, and not offered again on the chat shown");
   });
 
   // (fails before: yes — HarnessV3-Views V3: held messages no run read, another chat shown, stayed on their turn as
@@ -758,8 +799,8 @@ describe("the page's wiring", () => {
       awayNext, awayBack, queuedText, queuedFiles, queuedOverrules,
       queuedAnswer: queueModule.queuedAnswer,
     };
-    await lift(["drainElsewhere"], scope).drainElsewhere(away);
-    assert.deepEqual(sent, [["go on", [], "normal", { queued: true, overrules: [], sendAsIs: true, carry: "words", chat: away }]]);
+    await lift(["drainElsewhere", "noRefusal?"], scope).drainElsewhere(away);
+    assert.deepEqual(sent, [["go on", [], "normal", { queued: true, overrules: [], sendAsIs: true, carry: "words", chat: away, why: { said: "", again: true } }]]);
     // The shown chat's drain and a row's Steer hand it to the page's send, which sends it so (the pins above).
     assert.match(app, /onSend: \(text, attachments, modifier, o\) => sendMessage\([^\n]*sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null,/);
   });

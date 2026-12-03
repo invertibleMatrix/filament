@@ -67,6 +67,7 @@ import { motion } from "../bar-flight.js";
  *   teamsOn?: () => boolean,
  *   created?: (flow: Flow) => void,
  *   now?: () => number,
+ *   every?: (fn: () => void, ms: number) => () => void,
  *   changes?: (id: string) => import("../lib/flow.js").FlowMoment[],
  *   live?: (box: FlowBox) => BoxLive | null,
  * }} FlowIO  `press`: a route called through the host — the flow it answers stands in the list at once, a refusal is
@@ -76,7 +77,8 @@ import { motion } from "../bar-flight.js";
  *   `putBack`: Discard's words back in the message box; `saved`: the saved flows, null until read, and `loadSaved`
  *   reads them; `created`: a flow drawn by hand or from a saved one; `changes`: what the list saw change in a flow a
  *   moment ago, played on its card (flow-moves.js); `live`: what a box at work does now — its agent's round and tool,
- *   a team's workers — null where it is not known; `uncommitted`: the count of uncommitted files a draft's worktree
+ *   a team's workers — null where it is not known; `every`: a clock that calls `fn` each `ms` until the stop it answers
+ *   is called, the page's own where none is given; `uncommitted`: the count of uncommitted files a draft's worktree
  *   would leave in the chat's folder (lib/flow.js `bringNote`, `countNote`): whether it is asked now, which holds Start,
  *   and why it failed; `recount`: Count again, after a failed one
  */
@@ -110,6 +112,10 @@ import { motion } from "../bar-flight.js";
 export function createFlowCards(io, o = {}) {
   const mk = o.h || h;
   const now = io.now || Date.now;
+  const every = io.every || ((/** @type {() => void} */ fn, /** @type {number} */ ms) => {
+    const t = setInterval(fn, ms);
+    return () => clearInterval(t);
+  });
   /** @param {string} name @param {string} [cls] */
   const glyph = (name, cls = "inst-ic") => mk("span", { class: cls, "aria-hidden": "true", html: ICONS[/** @type {keyof typeof ICONS} */ (name)] || "" });
   /**
@@ -234,10 +240,28 @@ export function createFlowCards(io, o = {}) {
       const tool = mk("span", { class: "ag-tool fl-tool hidden" });
       n = { el: mk("span", { class: "fl-live-w" }, line, tool), line, tool, b, said: "", did: "" };
       s.live.set(k, n);
+      stopClock ||= every(live, 1000);
     }
     n.b = b;
     paintLive(n);
     return n.el;
+  };
+  /** The second's clock of the live lines: running while one stands, stopped once none does. @type {(() => void) | null} */
+  let stopClock = null;
+  /**
+   * The live lines of the boxes at work said again in place — their agents moved, or a second passed — with no card
+   * drawn again (the Designer's of 10-28); one gone from the page goes, and with the last the clock stops.
+   */
+  const live = () => {
+    for (const s of states.values())
+      for (const [k, n] of s.live) {
+        if (n.el.isConnected === false) s.live.delete(k);
+        else paintLive(n);
+      }
+    if (stopClock && ![...states.values()].some((s) => s.live.size)) {
+      stopClock();
+      stopClock = null;
+    }
   };
   /** @param {LiveNode} n */
   const paintLive = (n) => {
@@ -727,17 +751,7 @@ export function createFlowCards(io, o = {}) {
     },
     /** Something a card shows moved on the page alone: the host paints again. @param {() => void} fn */
     onStale(fn) { onStale = fn; },
-    /**
-     * The live lines of the boxes at work said again in place — their agents moved, or a second passed — with no card
-     * drawn again (the Designer's of 10-28).
-     */
-    live() {
-      for (const s of states.values())
-        for (const [k, n] of s.live) {
-          if (n.el.isConnected === false) s.live.delete(k);
-          else paintLive(n);
-        }
-    },
+    live,
     /** A box shown on a flow's card in the pane, as a crew line of its row asks. @param {string} fid @param {string} bid */
     pick(fid, bid) {
       const f = io.rows().find((x) => x.id === fid);

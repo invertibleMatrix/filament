@@ -84,6 +84,31 @@ test("the parts of the page that keep things by a chat's session hear it go, let
     assert.match(readFileSync(new URL(`../src/ui/harness/${f}`, import.meta.url), "utf8"), /\nreleasesWithChat\(\(chain\) =>/, f);
 });
 
+// (fails before: yes — the outside review, a Low: the cards heard on the feed, every chat's, and the chats that moved
+// while nobody looked stayed in the page for good, a chat let go of or deleted with them)
+test("the cards heard of a chat and its Catch me up line go with it, and the page keeps the newest cards heard, so many", () => {
+  const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+  assert.match(app, /\nreleasesWithChat\(heldLetGo\);/);
+  assert.match(app, /\nreleasesWithChat\(caughtUp\);/);
+  const movedChains = new Set(["s-a", "s-b"]);
+  let painted = 0;
+  const caught = lift(["caughtUp"], { movedChains, paintCatchUp: () => void painted++ });
+  caught.caughtUp("s-a");
+  assert.deepEqual([[...movedChains], painted], [["s-b"], 1]);
+  const { heldHeard, takeHeld, heldLetGo, HELD_KEPT } = lift(["heldHeard", "HELD_KEPT", "takeHeld", "heldLetGo"], {});
+  const hold = (/** @type {string} */ chainId, /** @type {string} */ id) => ({ chainId, id, state: "waiting" });
+  takeHeld(hold("s-a", "h1"));
+  takeHeld(hold("s-a", "h2"));
+  takeHeld(hold("s-b", "h1"));
+  heldLetGo("s-a");
+  assert.deepEqual([...heldHeard.keys()], ["s-b\nh1"], "its chat's cards go; another's stay");
+  for (let i = 0; i < HELD_KEPT; i++) takeHeld(hold("s-c", `h${i}`));
+  takeHeld(hold("s-c", "h0"));
+  takeHeld(hold("s-c", "one more"));
+  assert.equal(heldHeard.size, HELD_KEPT, "so many");
+  assert.deepEqual([heldHeard.has("s-b\nh1"), heldHeard.has("s-c\nh1"), heldHeard.has("s-c\nh0")], [false, false, true], "the card heard longest ago goes first; one heard again is newest");
+});
+
 // (fails before: yes — each turn the page sent kept the server's whole record, its bodies and memory trace with it, for
 // as long as the chat was open)
 test("a turn keeps its request's record without the inspector's parts, which the inspector reads again", () => {

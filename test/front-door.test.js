@@ -864,7 +864,8 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     const app = readFileSync("src/ui/harness/app.js", "utf8");
     assert.ok(app.includes('return no(state.models.length ? "Choose a model first" : "No model can answer yet: connect one in the console, from the model picker");'), "Send's toast");
     assert.match(app, /const no = \(words, shown = true\) => \{\s+refuse\(words, shown\);\s+return null;/, "the chat is not ready, in the send's own refusal");
-    assert.match(app, /const refuse = \(words, shown = true, again = true\) => \{\s+refusal = words;\s+refusalAgain = again;\s+if \(shown\) toast\(words, "err"\);\s+return false;/, "said in a toast, and kept for the queue");
+    assert.match(app, /const refuse = \(words, shown = true\) => \{\s+if \(shown\) toast\(words, "err"\);\s+return false;/, "said in a toast");
+    assert.match(app, /async function readySession\([^\n]*why = noRefusal\(\) \} = \{\}\) \{\s+const refuse = refuserOf\(why\);/, "and kept on the send's own refusal, for the queue");
     assert.ok(!/add a model on the dashboard/.test(app), "the old words are gone");
     // (fails before: no — L2's mutation pass: the picker opening was held by nothing)
     assert.ok(app.includes('    composer.openModel?.();\n    return no(state.models.length ? "Choose a model first"'), "and the picker opens, on its Connect a model");
@@ -899,7 +900,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     assert.ok(at > 0, "the model's check, whole, just before the header's folder is read");
     assert.ok(at < ready.indexOf("pickProjectFolder()"), "what stops the send is said before the folder is asked");
     assert.equal(ready.split("const model = ").length, 2, "one model, read once");
-    assert.match(send, /const ready = away \? readyAway\(chat\) : await readySession\(chat, \{ opens: fresh \}\);\n {2}if \(!ready\) return false;\n {2}chat = ready\.chat;/, "the send makes its chat ready there — a chat not shown as its own turn left it — and stops where it is not");
+    assert.match(send, /const ready = away \? readyAway\(chat, why\) : await readySession\(chat, \{ opens: fresh, why \}\);\n {2}if \(!ready\) return false;\n {2}chat = ready\.chat;/, "the send makes its chat ready there — a chat not shown as its own turn left it — and stops where it is not");
     assert.ok(!send.includes("pickProjectFolder()") && !send.includes("const model = "), "and asks for no model or folder of its own");
     const ask = app.slice(app.indexOf("async function askAgents("), app.indexOf("// The dock's decisions"));
     assert.match(ask, /if \(!chat\.chainId\) \{\n {4}const ready = await readySession\(chat, \{ title: question\.split\("\\n"\)\[0\]\.trim\(\), opens: true \}\);\n {4}if \(!ready\) return false;/, "a question to agents in a chat with no session meets the same checks");
@@ -908,7 +909,7 @@ describe("the harness never strands a newcomer (LD-D4)", () => {
     assert.match(ask, /chat = ready\.chat;\n {4}if \(chat\.id === state\.currentId\) setTitle\(chat\);\n {4}refreshStatus\(chat\);\n {4}sidebar\.load\(\);\n {2}\}/, "and the header, the page's list of the session's agents and the sidebar follow the session made for it");
     assert.match(app, /async function ensureSession\(chat, model, permissions = "", effort = "", title = ""\) \{\s+if \(chat\.chainId\) return chat\.chainId;\s+chat\.making \|\|= makeSession\(chat, model, permissions, effort, title\)/, "the one session a chat's sends wait for is made with the name");
     assert.match(app, /async function makeSession\(chat, model, permissions, effort, title\) \{\s+const row = await api\("\/sessions", \{ method: "POST", body: sessionStartBody\(effortSaid\(chat\), chat\.cwd, model, title, permissions, effort, composer\.heldSettings\(\)\) \}\);\n {2}if \(title\) chat\.title = row\.title \|\| title;/, "the session made for a question is named by it: no message of it reaches the main agent to name it");
-    assert.equal((ready.match(/await ensureSession\(chat, model, perm, composer\.effortValue\(\), title\);/g) || []).length, 2, "the name goes with the session wherever it is made");
+    assert.equal((ready.match(/await ensureSession\(chat, model, perm, effort, title\);/g) || []).length, 2, "the name goes with the session wherever it is made");
   });
 });
 

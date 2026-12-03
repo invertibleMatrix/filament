@@ -84,6 +84,39 @@ test("a copy that never landed is stale, a failed read leaves it stale, and a fr
   assert.equal(reads, 3, "a moment later it is");
 });
 
+// (fails before: yes — a view-only device's page is refused the catalogue, and the page's minute clock asked for it
+// again every minute for as long as the page stood, refused each time)
+test("a read the server refused is asked again by no age, only by a refresh; one that failed short of the server's answer is", async (t) => {
+  mockTimers(t.mock.timers, { apis: ["setTimeout"] });
+  let clock = 1_000;
+  /** @type {Error | null} */
+  let fail = Object.assign(new Error("a view-only device reads; GET /models is more than that"), { status: 403 });
+  let reads = 0;
+  const keeper = createCatalogueKeeper({
+    read: async () => { reads++; if (fail) throw fail; return {}; },
+    paint: () => {},
+    now: () => clock,
+  });
+  const after = async (/** @type {() => void} */ ask) => {
+    ask();
+    t.mock.timers.tick(400);
+    await flush();
+  };
+  await keeper.load().catch(() => {});
+  clock += 10 * 60_000;
+  await after(() => keeper.refreshIfOlder(5 * 60_000));
+  assert.equal(reads, 1, "refused: its age asks nothing");
+  await after(() => keeper.refresh());
+  assert.equal(reads, 2, "a save heard asks again");
+  fail = new Error("offline");
+  await after(() => keeper.refresh());
+  await after(() => keeper.refreshIfOlder(5 * 60_000));
+  assert.equal(reads, 4, "unreachable, not refused: its age asks again");
+  fail = null;
+  await after(() => keeper.refreshIfOlder(5 * 60_000));
+  assert.equal([reads, keeper.olderThan(5 * 60_000)].join(), "5,false", "and lands");
+});
+
 // (fails before: yes — the owner's of 11-10: a model's window tuned, or a list asked again, moved the picker, while the
 // open chat's Context popover kept the window its settings document said before, until its next turn)
 test("a save anywhere and a list asked again re-read the open chat's settings document, so the Context popover's window follows the picker (source contract)", () => {

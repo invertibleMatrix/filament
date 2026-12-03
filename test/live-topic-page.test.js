@@ -24,7 +24,7 @@ import { mergedTurns, placeBoundary, runningOn, endedOn } from "../src/ui/harnes
 import { ownLast, engineDividers, leadingSince } from "../src/ui/harness/lib/team.js";
 import * as history from "../src/ui/harness/conversation/history.js";
 import { attachmentBlock } from "../src/ui/harness/composer/attachments.js";
-import { awayBack, queueAdd, queueState, queuedAnswer } from "../src/ui/harness/composer/queue.js";
+import { awayBack, awayNext, queueAdd, queueState, queuedAnswer, queuedFiles, queuedOverrules, queuedText, queuedVia } from "../src/ui/harness/composer/queue.js";
 import { againOf, steerForkOf, steerForkRefusal, STEER_FORK_USAGE } from "../src/ui/harness/lib/labels.js";
 import { isClientView } from "../src/ui/harness/widgets/compaction.js";
 import { stubDocument } from "./helpers/dom-stub.js";
@@ -704,6 +704,12 @@ const refusedByHarness = () => ({ reply: { httpStatus: 409, errorBody: { holder:
  * @returns {(text: string, attachments: any[], modifier?: string, o?: any) => Promise<any>}
  */
 function sendLift(scope, post, more = []) {
+  return pageLift(scope, post, more).sendMessage;
+}
+
+/** `sendLift`'s send with the rest of what it lifts: `more`, each by its name. @param {Record<string, any>} scope
+ *  @param {(o: any) => Promise<any>} post @param {string[]} [more] @returns {Record<string, any>} */
+function pageLift(scope, post, more = []) {
   const given = {
     flowWordsOf: () => null,
     planWordsOf: () => null,
@@ -722,7 +728,8 @@ function sendLift(scope, post, more = []) {
   // A test's own names stand: a /flow's words, the copy kept for a reload. Its post is the one it hands in.
   for (const [k, v] of Object.entries(given)) if (!(k in scope)) scope[k] = v;
   scope.postTurn = post;
-  return lift(["sendMessage", "compactingBetween?", ...more], scope).sendMessage;
+  // Its refusals, each kept on the send's own `why` (app.js `Refusal`).
+  return lift(["sendMessage", "compactingBetween?", "refuse", "noRefusal?", "refuserOf?", ...more.filter((n) => n !== "refuse")], scope);
 }
 
 describe("a message that waits for a running turn", () => {
@@ -1181,7 +1188,7 @@ describe("a message that waits for a running turn", () => {
     const page = {
       /** The model's write, given its options (its `signal`). @type {(o?: any) => Promise<boolean>} */
       write: async () => true,
-      /** @type {() => Promise<unknown>} */
+      /** The send, given its options (its `why`, which its refusal is written on). @type {(o?: any) => Promise<unknown>} */
       send: async () => undefined,
     };
     const scope = {
@@ -1192,16 +1199,14 @@ describe("a message that waits for a running turn", () => {
       modelOn: () => "claude2/opus",
       againOf: (/** @type {any} */ t) => ({ text: t.userText || "", attachments: [] }),
       writeSessionSettings: (/** @type {any} */ _c, /** @type {any} */ _change, /** @type {any} */ o) => (writes.push(1), page.write(o)),
-      sendAgain: () => page.send(),
+      sendAgain: (/** @type {any} */ _c, /** @type {any} */ _t, /** @type {any} */ o) => page.send(o),
       errText: (/** @type {any} */ e) => String(e?.message || e),
       transcript: { paintResume() {}, limitBack: (/** @type {any} */ t) => void backs.push(t) },
-      // What the last send said where it refused: the page's own `refuse` writes it.
-      refusal: "",
       viewOnlyPage: () => false,
       ...more,
     };
-    const { continueOn, armResume, refuse, stopContinue } = lift(["continueOn", "turnRunsIn", "compactingBetween?", "armResume", "holdResume?", "stopContinue?", "resumeTook?", "LONGEST_WAIT", "refuse"], scope);
-    return { chat, timers, toasts, writes, backs, page, continueOn, armResume, refuse, stopContinue };
+    const { continueOn, armResume, refuse, refuserOf, stopContinue } = lift(["continueOn", "turnRunsIn", "compactingBetween?", "armResume", "holdResume?", "stopContinue?", "resumeTook?", "LONGEST_WAIT", "refuse", "noRefusal?", "refuserOf?"], scope);
+    return { chat, timers, toasts, writes, backs, page, continueOn, armResume, refuse, refuserOf, stopContinue };
   };
 
   // (fails before: yes — the review of 134f74bd5: the card let go of the countdown and armed it again itself, so a
@@ -1397,7 +1402,7 @@ describe("a message that waits for a running turn", () => {
       /** @type {(v: boolean) => void} */
       let land = () => {};
       p.page.write = () => new Promise((r) => (land = r));
-      p.page.send = () => Promise.resolve(p.refuse(READ_ONLY));
+      p.page.send = (o) => Promise.resolve(p.refuserOf(o.why)(READ_ONLY));
       const going = p.continueOn(p.chat, { userText: "go on" }, "claude2");
       now = T + 5_000;
       if (how === "a turn began") p.chat.live = { runId: "r1" };
@@ -1442,7 +1447,7 @@ describe("a message that waits for a running turn", () => {
     const READ_ONLY = "This session is open for writing in another tab — choose Take over here to write from this one";
     for (const when of ["at once", "after it went"]) {
       const p = resumePage();
-      p.page.send = when === "at once" ? () => Promise.resolve(p.refuse(READ_ONLY)) : async () => (await null, p.refuse("This chat is its client's"));
+      p.page.send = when === "at once" ? (o) => Promise.resolve(p.refuserOf(o.why)(READ_ONLY)) : async (o) => (await null, p.refuserOf(o.why)("This chat is its client's"));
       assert.equal(await p.continueOn(p.chat, { userText: "go on" }, "claude2"), when === "after it went");
       await new Promise((r) => setTimeout(r, 0));
       assert.equal(p.toasts.at(-1), said(when === "at once" ? READ_ONLY : "This chat is its client's"), when);
@@ -2160,8 +2165,11 @@ describe("a message that waits for a running turn", () => {
     const sendWith = (more) => {
       const chat = /** @type {any} */ ({ id: "c1", chainId: "s-c1", cwd: "H:/w/proj", model: "m-1", turns: [{ n: 1, status: "done", requestId: "r1" }], live: null });
       /** @type {Record<string, any>} */
-      const scope = { state: { currentId: "c1" }, chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null), toast() {}, newestOnRecord: history.newestOnRecord, FLOW_USAGE: "usage", FLOW_TEAM_CHAT: "team chat", readOnlyWords: () => "another tab", refusal: "", refusalAgain: null, ...more };
-      return { scope, send: sendLift(scope, () => new Promise(() => {}), ["refuse"]) };
+      const scope = { state: { currentId: "c1" }, chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null), toast() {}, newestOnRecord: history.newestOnRecord, FLOW_USAGE: "usage", FLOW_TEAM_CHAT: "team chat", readOnlyWords: () => "another tab", ...more };
+      /** Why the send refused, its own. */
+      const why = { said: "", again: /** @type {boolean | null} */ (null) };
+      const send = sendLift(scope, () => new Promise(() => {}));
+      return { why, send: (/** @type {string} */ t, /** @type {any[]} */ f, /** @type {string} */ m, /** @type {any} */ o = {}) => send(t, f, m, { ...o, why }) };
     };
     const noWords = sendWith({ flowWordsOf: () => "" });
     const team = sendWith({ flowWordsOf: () => "a flow", besideStore: { main: () => ({}) } });
@@ -2174,11 +2182,39 @@ describe("a message that waits for a running turn", () => {
       ],
       [false, false, false],
     );
-    assert.deepEqual([noWords, team, readOnly].map((x) => [x.scope.refusal, x.scope.refusalAgain]), [
+    assert.deepEqual([noWords, team, readOnly].map((x) => [x.why.said, x.why.again]), [
       ["usage", false],
       ["team chat", false],
       ["another tab", true],
     ]);
+  });
+
+  // (fails before: yes — the outside review: the page kept one refusal for every send, so a send begun before another's
+  // caller read why that one was refused said its own words there — a chat not shown, refused for its missing model,
+  // paused its queue on "usage", a /flow's words typed in the chat shown meanwhile, and no Continue offered)
+  test("two sends on their way at once each answer their own refusal: a chat not shown's queue pauses on its own words, whatever the chat shown sent meanwhile", async () => {
+    const shown = /** @type {any} */ ({ id: "c1", chainId: "s-c1", cwd: "H:/w/proj", model: "m-1", turns: [{ n: 1, status: "done", requestId: "r1" }], live: null });
+    const away = /** @type {any} */ ({ id: "c2", chainId: "s-c2", cwd: "H:/w/proj", model: "", turns: [], live: null, queue: queueState() });
+    away.queue.items.push("then run the tests");
+    /** @type {Record<string, any>} */
+    const scope = {
+      state: { currentId: "c1", models: [] },
+      chatOf: (/** @type {string} */ id) => (id === "c1" ? shown : id === "c2" ? away : null),
+      toast() {},
+      newestOnRecord: history.newestOnRecord,
+      flowWordsOf: (/** @type {string} */ t) => (t === "/flow" ? "" : null),
+      FLOW_USAGE: "usage",
+      queueOf: (/** @type {any} */ c) => c.queue,
+      awayNext, awayBack, queuedText, queuedFiles, queuedOverrules, queuedAnswer, queuedVia,
+    };
+    const { sendMessage, drainElsewhere } = pageLift(scope, () => new Promise(() => {}), ["drainElsewhere", "readyAway"]);
+    // The chat not shown sends its next message as its own turn ends; the person types /flow in the chat shown before
+    // that send's answer is heard.
+    const draining = drainElsewhere(away);
+    const typed = sendMessage("/flow", [], "normal", { fresh: true, boxed: true });
+    await draining;
+    assert.deepEqual([away.queue.items, away.queue.paused, away.queue.said, away.queue.again], [["then run the tests"], true, "this chat has no model to answer it", true], "its own words, Continue offered");
+    assert.equal(await typed, false);
   });
 
   // (fails before: yes — the review of 11-05: a /steer-fork the queue sent once its turn had ended was refused as no
@@ -2192,15 +2228,16 @@ describe("a message that waits for a running turn", () => {
         state: { currentId: "c1", models: [] },
         chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null),
         toast() {},
-        refusal: "",
-        refusalAgain: null,
         steerForkOf,
         steerForkRefusal,
         STEER_FORK_USAGE,
         teamWords: (/** @type {any[]} */ _files, /** @type {string} */ text) => ({ others: [], named: [], words: text, teamed: [] }),
         steerPost: async (/** @type {string} */ runId, /** @type {any} */ m) => (steers.push([runId, m]), { message: { id: "s1" } }),
       };
-      return { scope, send: sendLift(scope, (o) => (posts.push(o), new Promise(() => {})), ["refuse"]) };
+      /** Why the send refused, its own. */
+      const why = { said: "", again: /** @type {boolean | null} */ (null) };
+      const send = sendLift(scope, (o) => (posts.push(o), new Promise(() => {})));
+      return { why, send: (/** @type {string} */ t, /** @type {any[]} */ f, /** @type {string} */ m, /** @type {any} */ o = {}) => send(t, f, m, { ...o, why }) };
     };
     /** @type {any[]} */
     const posts = [];
@@ -2211,16 +2248,16 @@ describe("a message that waits for a running turn", () => {
     assert.deepEqual(steers.map(([id, m]) => [id, m.text, m.weigh]), [["run-1", "not that file", true]], "its words, asked to be weighed");
     const idle = sendOn(null, posts, steers);
     assert.equal(await idle.send("/steer-fork not that file", [], "normal"), false);
-    assert.deepEqual([idle.scope.refusal, idle.scope.refusalAgain], [steerForkRefusal("idle"), false]);
+    assert.deepEqual([idle.why.said, idle.why.again], [steerForkRefusal("idle"), false]);
     const paused = sendOn({ runId: "run-1", runKind: "agent-turn", turn: { paused: true } }, posts, steers);
     assert.equal(await paused.send("Weigh this", [], "fork"), false, "the ⌄ menu's ask, a turn waiting for an answer");
-    assert.equal(paused.scope.refusal, steerForkRefusal("paused"));
+    assert.equal(paused.why.said, steerForkRefusal("paused"));
     const coder = sendOn({ runId: "run-2", runKind: "coding-agent", steer: "live", turn: { paused: false } }, posts, steers);
     assert.equal(await coder.send("/steer-fork x", [], "normal"), false);
-    assert.equal(coder.scope.refusal, steerForkRefusal("agent"));
+    assert.equal(coder.why.said, steerForkRefusal("agent"));
     const bare = sendOn({ runId: "run-1", runKind: "agent-turn", turn: { paused: false } }, posts, steers);
     assert.equal(await bare.send("/steer-fork", [], "normal"), false);
-    assert.equal(bare.scope.refusal, STEER_FORK_USAGE);
+    assert.equal(bare.why.said, STEER_FORK_USAGE);
     assert.equal(steers.length, 1, "none of these steered");
     const drained = sendOn(null, posts, steers);
     void drained.send("/steer-fork not that file", [], "normal", { queued: true });
@@ -2265,7 +2302,7 @@ describe("a message that waits for a running turn", () => {
       "This session is OpenCode's. Your message is back in the queue.",
     ]);
     // The box's own send is the box's (composer.js takes it back on a refusal); the queue's is not.
-    assert.match(APP_SRC, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{[^}]*boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null \}\),/);
+    assert.match(APP_SRC, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{[^}]*boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/);
   });
 
   // (fails before: yes — the 11-01 report: Retry, and a switch's answer, while this chat's own turn ran did nothing, and
@@ -2310,10 +2347,9 @@ describe("a message that waits for a running turn", () => {
       saveDraftFiles: (/** @type {any} */ c, /** @type {any[]} */ f) => void took.push(["files", c.id, f.length]),
       queueOf: (/** @type {any} */ c) => (c.queue ||= queueState()),
       awayBack,
-      refusal: "",
-      sendMessage: async (/** @type {string} */ _t, /** @type {any[]} */ _f, /** @type {string} */ _m, /** @type {any} */ o) => (sends.push(o), (scope.refusal = "This chat is its client's"), false),
+      sendMessage: async (/** @type {string} */ _t, /** @type {any[]} */ _f, /** @type {string} */ _m, /** @type {any} */ o) => (sends.push(o), (o.why.said = "This chat is its client's"), false),
     };
-    const { sendSummoned } = lift(["sendSummoned"], scope);
+    const { sendSummoned } = lift(["sendSummoned", "noRefusal?"], scope);
     await sendSummoned(chat, s);
     scope.state.currentId = "c2";
     await sendSummoned(chat, s, { chat });
@@ -2388,12 +2424,11 @@ describe("a message that waits for a running turn", () => {
       composer: { enqueue: (/** @type {any[]} */ items) => void did.push(["queue", ...items]) },
       toast: (/** @type {string} */ w) => void did.push(["toast", w]),
       errText: (/** @type {any} */ e) => String(e?.message || e),
-      refusal: "",
       /** The page's send, as each case has it answer. @type {(o: any) => Promise<any>} */
       answers: async () => undefined,
       sendMessage: (/** @type {string} */ t, /** @type {any[]} */ f, /** @type {string} */ _m, /** @type {any} */ o) => (did.push(["sent", t, f.length, o.sendAsIs === true, o.carry ?? null, !!o.replaces, !!o.chat]), scope.answers(o)),
     };
-    const { sendAsked } = lift(["sendAsked?", "sendAgain", "sendsIn", "queueNext", "refuse"], scope);
+    const { sendAsked } = lift(["sendAsked?", "sendAgain", "sendsIn", "queueNext", "refuse", "noRefusal?", "refuserOf?"], scope);
 
     // A turn began in the chat while the card made room (a message from the box): no note into it — the message waits
     // for its end in the chat's queue, whole, past the card's question, and its row gives way.
@@ -2422,7 +2457,7 @@ describe("a message that waits for a running turn", () => {
     // A message waits on the chat's row by then: the send refuses it at once, and the card is given back with why —
     // its message still on its row, to be pressed again.
     did.length = 0;
-    scope.answers = async () => ((scope.refusal = "A message already waits for this chat: send this once that one has gone"), false);
+    scope.answers = async (/** @type {any} */ o) => ((o.why.said = "A message already waits for this chat: send this once that one has gone"), false);
     assert.equal(await sendAsked(chat, goes, { sendAsIs: true }), "A message already waits for this chat: send this once that one has gone");
     assert.equal(chat.turns.at(-1), goes);
     // A send that throws is refused in its words.
@@ -2457,18 +2492,17 @@ describe("a message that waits for a running turn", () => {
       composer: { enqueue: (/** @type {any[]} */ items) => void did.push(["queue", ...items]) },
       toast: (/** @type {string} */ w) => void did.push(["toast", w]),
       errText: (/** @type {any} */ e) => String(e?.message || e),
-      refusal: "",
       /** The page's send, answering after its readying's own wait. @type {(o: any) => Promise<any>} */
       answers: async () => undefined,
       sendMessage: (/** @type {string} */ _t, /** @type {any[]} */ _f, /** @type {string} */ _m, /** @type {any} */ o) => room.answers(o),
     };
-    const { sendAsked } = lift(["sendAsked", "sendAgain", "sendsIn", "queueNext", "refuse"], room);
+    const { sendAsked } = lift(["sendAsked", "sendAgain", "sendsIn", "queueNext", "refuse", "noRefusal?", "refuserOf?"], room);
     const row = { n: 2, status: "error", userText: "go on", sent: [], reply: { httpStatus: 409, error: "asks", errorBody: { resumeQuestion: { why: "cold" } } } };
     chat.turns = [row];
     // A session that names no model has it written as the chat is made ready (`readySession`): refused there.
-    room.answers = async () => {
+    room.answers = async (/** @type {any} */ o) => {
       await null;
-      room.refusal = "the session's model could not be written";
+      o.why.said = "the session's model could not be written";
       return false;
     };
     assert.equal(await sendAsked(chat, row, { sendAsIs: true }), "the session's model could not be written", "the card given back, saying why");
@@ -2489,14 +2523,13 @@ describe("a message that waits for a running turn", () => {
       chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null),
       againOf,
       withoutAsked,
-      refusal: "",
       toast() {},
       errText: (/** @type {any} */ e) => String(e?.message || e),
-      /** The page's send, as each case has it answer. @type {() => Promise<any>} */
+      /** The page's send, as each case has it answer. @type {(o: any) => Promise<any>} */
       answers: async () => undefined,
       sendMessage: (/** @type {string} */ t, /** @type {any[]} */ _f, /** @type {string} */ _m, /** @type {any} */ o) => (sends.push([t, o.sendAsIs === true, o.carry ?? null]), room.answers(o)),
     };
-    const lifted = lift(["sendAsked", "sendAgain", "sendsIn", "queueNext", "refuse", "turnRunsIn", "compactingBetween?"], room);
+    const lifted = lift(["sendAsked", "sendAgain", "sendsIn", "queueNext", "refuse", "noRefusal?", "refuserOf?", "turnRunsIn", "compactingBetween?"], room);
     /** A card's answer as the page hands it to the timeline (app.js), by its key. @param {string} key @returns {Function} */
     const answerOf = (key) => {
       const at = APP_SRC.indexOf(`  ${key}: (chat, turn`);
@@ -2509,7 +2542,7 @@ describe("a message that waits for a running turn", () => {
     const row = { n: 2, status: "error", userText: "go on", sent: [], reply: { httpStatus: 409, error: "asks", errorBody: { resumeQuestion: { why: "cold" } } } };
     chat.turns = [row];
     // Another tab took the session meanwhile: the send refuses before anything goes.
-    room.answers = async () => ((room.refusal = "Another tab writes this session"), false);
+    room.answers = async (/** @type {any} */ o) => ((o.why.said = "Another tab writes this session"), false);
     assert.equal(await onSendAsIs(chat, row), "Another tab writes this session");
     assert.equal(await onSwitch(chat, row, "fold"), "Another tab writes this session");
     assert.deepEqual(sends, [["go on", true, null], ["go on", false, "fold"]], "past the card's question, the switch's form with it");
@@ -2531,14 +2564,13 @@ describe("a message that waits for a running turn", () => {
       chatOf: (/** @type {string} */ id) => (id === "c1" ? chat : null),
       againOf,
       withoutAsked,
-      refusal: "",
       toast: (/** @type {string} */ w) => void toasts.push(w),
       errText: (/** @type {any} */ e) => String(e?.message || e),
-      /** The page's send, as each case has it answer. @type {() => Promise<any>} */
+      /** The page's send, as each case has it answer. @type {(o: any) => Promise<any>} */
       answers: async () => undefined,
       sendMessage: (/** @type {string} */ _t, /** @type {any[]} */ _f, /** @type {string} */ _m, /** @type {any} */ o) => room.answers(o),
     };
-    const lifted = lift(["sendAsked", "sendAgain", "sendsIn", "queueNext", "refuse", "turnRunsIn", "compactingBetween?"], room);
+    const lifted = lift(["sendAsked", "sendAgain", "sendsIn", "queueNext", "refuse", "noRefusal?", "refuserOf?", "turnRunsIn", "compactingBetween?"], room);
     const at = APP_SRC.indexOf("  onRetry: (chat, turn) => {");
     const end = APP_SRC.indexOf("\n  },\n", at);
     const names = ["turnRunsIn", "sendAsked", "sendAgain", "toast", "viewOnlyPage", "VIEW_ONLY_WORDS"];
@@ -2546,7 +2578,7 @@ describe("a message that waits for a running turn", () => {
     const failed = { n: 2, status: "error", userText: "go on", sent: [], reply: { error: "the model is overloaded" } };
     chat.turns = [failed];
     // Another tab took the session: the send refuses before anything goes.
-    room.answers = async () => ((room.refusal = "Another tab writes this session"), false);
+    room.answers = async (/** @type {any} */ o) => ((o.why.said = "Another tab writes this session"), false);
     assert.equal(await onRetry(chat, failed), "Another tab writes this session");
     // Nothing of its message kept on the page: said, and Retry stands.
     const bare = { ...failed, userText: "(attachments)", sent: undefined, attachments: [{ name: "notes.txt", kind: "file" }] };
@@ -2729,6 +2761,45 @@ test("a folder changed in the header: the box's new message in a chat with a ses
   assert.deepEqual([r3.chat.id, r3.chat.cwd], ["c3", "H:/b"], "no session yet: the chat takes the folder");
 });
 
+// (fails before: yes — the box's permission mode and effort were read once Everything was made, or a folder picked: a
+// chat switched to meanwhile gave its own to this chat's session, and the folder picked went into that chat's chip)
+test("a chat made ready while another is shown by then keeps the box's mode and effort as its send began, and the shown chat's chip is left alone", async () => {
+  const box = { perm: "plan", effort: "high" };
+  const state = { currentId: "c1", models: [] };
+  const folderIn = { value: "", dispatchEvent() {} };
+  const chat = { id: "c1", chainId: null, cwd: "", model: "m-1", turns: [] };
+  const switched = () => {
+    state.currentId = "c2";
+    box.perm = "default";
+    box.effort = "low";
+  };
+  /** @type {[string, string][]} */
+  const made = [];
+  const scope = {
+    composer: { modelName: () => "m-1", permissionMode: () => box.perm, effortValue: () => box.effort, openModel() {} },
+    folderIn,
+    state,
+    chatOf: (/** @type {string} */ id) => (id === chat.id ? chat : { id }),
+    // Everything made, then the folder its session meets gone and another picked: the person goes to c2 during each.
+    api: async () => (switched(), { cwd: "D:/data/Everything" }),
+    sidebar: { load() {} },
+    pickProjectFolder: async () => (switched(), "H:/picked"),
+    ensureSession: async (/** @type {any} */ c, /** @type {string} */ m, /** @type {string} */ perm, /** @type {string} */ effort) => {
+      made.push([perm, effort]);
+      if (made.length === 1) throw new Error("the folder does not exist");
+      return "s-new";
+    },
+    errText: (/** @type {any} */ e) => String(e?.message || e),
+    rememberFolder() {},
+    rememberModel() {},
+    baseModelOf: (/** @type {string} */ m) => m,
+    lastModel: () => "",
+  };
+  const r = await lift(["readySession"], scope).readySession(chat);
+  assert.deepEqual([r?.chat.id, r?.chat.cwd, made], ["c1", "H:/picked", [["plan", "high"], ["plan", "high"]]], "its session made with the box's mode and effort as it was sent");
+  assert.equal(folderIn.value, "", "c2's chip shows c2's folder");
+});
+
 // (fails before: yes — the review of f50fcf6f9: each send that met the missing folder opened a picker of its own: one
 // picker asked for, 2 opened)
 test("two sends that meet a folder not on this machine ask for a folder once: the second waits for the one the first was given, and the session is made there once", async () => {
@@ -2746,7 +2817,6 @@ test("two sends that meet a folder not on this machine ask for a folder once: th
     api: () => (posts.push(chat.cwd), chat.cwd === "H:/gone" ? Promise.reject(new Error("the folder does not exist")) : Promise.resolve({ id: "s-1" })),
     errText: (/** @type {any} */ e) => String(e?.message || e),
     pickProjectFolder: () => (picks++, new Promise((r) => (pick = r))),
-    refusal: "",
   };
   const { readySession } = lift(["readySession", "ensureSession", "makeSession"], scope);
   // The chat's first message, and another Enter while its session is asked for.
@@ -2783,7 +2853,6 @@ test("two sends while a new chat's session is made make one session: the second 
       return new Promise((r) => answer.push(() => r({ id })));
     },
     toast: (/** @type {string} */ w) => void toasts.push(w),
-    refusal: "",
   };
   // The first message's turn runs on: its reply never ends here.
   const send = sendLift(scope, (/** @type {any} */ o) => (turns.push(o.chainId), new Promise(() => {})), ["readySession", "ensureSession", "makeSession?"]);
@@ -2830,7 +2899,6 @@ test("a send that waited for a new chat's session, another chat shown by the tim
     queueAdd,
     queuedAnswer,
     queueOf: (/** @type {any} */ c) => (c.queue ||= queueState()),
-    refusal: "",
   };
   // The first message's turn runs on: its reply never ends here.
   sendLift(scope, () => new Promise(() => {}), ["readySession", "ensureSession", "makeSession"]);
@@ -2921,7 +2989,6 @@ test("a send takes the header's other folder to a new chat for the person's new 
     caughtUp() {},
     // Asked either way the page has said it: `opens`, or `stays` before it.
     readySession: (/** @type {any} */ _c, /** @type {any} */ o) => (seen.push(o?.opens ?? !o?.stays), null),
-    refusal: "",
   };
   const { sendMessage } = lift(["sendMessage", "compactingBetween?"], scope);
   /** @type {Record<string, any>} */
@@ -2938,7 +3005,7 @@ test("a send takes the header's other folder to a new chat for the person's new 
   };
   for (const [way, o] of Object.entries(ways)) assert.equal(await sendMessage("go on", [], "normal", o), false, way);
   assert.deepEqual(Object.keys(ways).filter((_, i) => seen[i]), ["the box"]);
-  assert.match(APP_SRC, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null \}\),/, "the box's own send, not the queue's, is fresh");
+  assert.match(APP_SRC, /onSend: \(text, attachments, modifier, o\) => sendMessage\(text, attachments, modifier, \{ modeSwitch: o\?\.modeSwitch === true, queued: o\?\.queued === true, overrules: o\?\.overrules \|\| \[\], sendAsIs: o\?\.sendAsIs === true, carry: o\?\.carry \|\| null, boxed: o\?\.queued !== true, fresh: o\?\.queued !== true, via: o\?\.via \|\| null, why: o\?\.why \}\),/, "the box's own send, not the queue's, is fresh");
 });
 
 describe("two tabs on one chat: a turn's number is the session's", () => {

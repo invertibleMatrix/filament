@@ -58,7 +58,7 @@ const NO_TUNING = Object.freeze({ effort: null, speed: "standard", thinking: "of
 
 /**
  * @param {HTMLElement} host
- * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, via?: import("./queue.js").SendVia }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), whyRefused?: () => { said: string, again: boolean }, onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
+ * @param {{ onSend: (text: string, attachments: any[], modifier: "normal" | "veto", o?: { queued?: boolean, overrules?: import("./overrule-line.js").Overruling[], sendAsIs?: boolean, carry?: string, modeSwitch?: boolean, via?: import("./queue.js").SendVia, why?: { said: string, again: boolean } }) => (boolean | "queue" | void | Promise<boolean | "queue" | void>), onStop: () => void, onForceStop?: () => void, getChat: () => any, onToast?: (msg: string) => void, onOpenOverview?: () => void,
  *   onSettingChange?: (path: string, value: any | null) => void, onSettingsWrite?: (change: { patch?: any, unset?: string[] }) => void, onLive?: () => void, onDraft?: () => void, onHeldChange?: () => void, newChatEffort?: () => string | null, onTakeOver?: () => void,
  *   onForgetRule?: (rule: import("./mode.js").RuleRow) => void, onModel?: (name: string) => void,
  *   onPlanDetails?: () => void,
@@ -515,14 +515,14 @@ export function createComposer(host, cb) {
     if (live || queue.paused()) return;
     const next = queue.shift();
     if (!next) return;
-    Promise.resolve(cb.onSend(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next) })).then(
+    // Why the send refused, where it did: kept by this send alone, whatever others go meanwhile.
+    const why = { said: "", again: true };
+    Promise.resolve(cb.onSend(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next), why })).then(
       (ok) => {
         // "queue": a turn runs after all, and takes no words — the message waits for its end, as the send said.
         if (ok === "queue") queue.putBack(next);
-        else if (ok === false) {
-          const why = cb.whyRefused?.();
-          queue.refused(next, why?.said || "", why?.again ?? true);
-        } else return;
+        else if (ok === false) queue.refused(next, why.said, why.again);
+        else return;
         paintQueue();
       },
       // A send that threw: nothing says whether it went. The message waits in the queue, paused, with why: Continue

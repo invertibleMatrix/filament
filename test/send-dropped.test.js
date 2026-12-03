@@ -141,7 +141,7 @@ test("a send its own running turn refuses: the page follows that turn again, and
   assert.match(own, /^if \(ownTurn\) \{\s+letLiveGo\("[^"]+"\);\s+chat\.turns = \[\.\.\.chat\.turns\.filter\(\(t\) => t !== turn\), \.\.\.\(gaveWay \? \[gaveWay\] : \[\]\)\];\s+(\/\/[^\n]*\n\s+)*if \(chatOf\(state\.currentId\) === chat\) drawChat\(chat\);/, "the row the send drew goes: no row guesses the running turn's number");
   assert.match(own, /applySessionView\(chat, \{ holder: ownTurn \}\);/, "the view holds the turn's holder: the follow lasts while it runs");
   assert.match(own, /if \(chatOf\(state\.currentId\) === chat\) composer\.setLive\(false, null\);/, "no ending: the queue does not drain into the running turn");
-  assert.match(own, /followElsewhere\(chat\);\s+refusal = "A turn was already running in this chat";\s+return false;\s+\}/, "followed again; false gives the message back to the box");
+  assert.match(own, /followElsewhere\(chat\);\s+return refuse\("A turn was already running in this chat", false\);\s+\}/, "followed again; false gives the message back to the box");
   const composer = readFileSync("src/ui/harness/composer/composer.js", "utf8");
   assert.match(composer, /if \(ok === false\) backInBox\(text, files, overrules\);/, "a refused send's words and files return to the box, with what it overruled");
   const elsewhere = app.slice(app.indexOf("async function followElsewhere("), app.indexOf("async function followElsewhere(") + 700);

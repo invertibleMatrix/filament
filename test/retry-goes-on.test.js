@@ -34,7 +34,7 @@ test("the page's Retry and Continue on name the failed turn whose message they s
   assert.match(app, /\.\.\.\(Number\.isInteger\(continues\) \? \{ continues \} : \{\}\),\n/, "the drawn row keeps the turn it names");
   assert.match(app, /const opts = \{[^\n]*\.\.\.\(Number\.isInteger\(continues\) \? \{ continues \} : \{\}\) \};/, "and so does a send that waits");
   assert.match(app, /onRetry: \(chat, turn\) => \{[\s\S]*?return sendAsked\(chat, turn\);/, "Retry sends through sendAsked, which sends through sendAgain");
-  assert.match(app, /const sending = sendAgain\(chat, turn\);/, "and Continue on");
+  assert.match(app, /const sending = sendAgain\(chat, turn, \{ why \}\);/, "and Continue on");
   assert.match(app, /thread: !!brief,\s+continues,/, "sendMessage hands it to postTurn");
   const api = readFileSync("src/ui/harness/lib/api.js", "utf8");
   assert.match(api, /\.\.\.\(Number\.isInteger\(continues\) \? \{ continues \} : \{\}\),/, "postTurn puts it in the turn's body");

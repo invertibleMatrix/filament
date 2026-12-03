@@ -64,7 +64,7 @@ import { PICKS_PREF, picksOf } from "./lib/brief.js";
 import { familyName, locate, prettyModel, priceLine } from "./lib/families.js";
 import { NO_SESSION_YET, SIDE_EFFORTS, isGuest, ownGearPaths, rowIcon, sideTeamItem } from "./lib/side.js";
 import { craftOpenedWords, craftLineOf } from "./lib/craft.js";
-import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow } from "./lib/release.js";
+import { chatReleased, chatsToLet, keptOf, noteUnseenTurn, readSince, readsOnShow, releasesWithChat } from "./lib/release.js";
 import { pageShown, whenPageShown, stillWhileHidden } from "./lib/page-shown.js";
 import { startMarkClock } from "./lib/mark-clock.js";
 import { withReadRuns } from "./lib/turn-reads.js";
@@ -1289,10 +1289,10 @@ function noteOverruled(chat, list, words) {
 // follows the store until it is sent. A sub-agent the registry forgot (a restart) is known only by the session's
 // record of the reports sent on (the transcript's `subagentSent`) and of the ones it still keeps (`subagentHeld`).
 /**
- * Whether a store that follows one chat at a time holds the chat on screen. A switch draws the chat before its stores
- * move to it (`refreshStatus` → `setChain`), and a row drawn then, or back from the transcript's shelf, read the chat it
- * came from: that one's list, answered without this chat's sub-agent, said it was gone, and its row let go of the files
- * it still had waiting, for good (the review of 11-30). Until the store holds the chat, what it says of it is not known.
+ * Whether a store that follows one chat at a time holds the chat on screen. A switch moves the stores before it draws
+ * (`storesFollow`), but a chat being opened, or one with no session yet, they hold nothing of: a row that read another
+ * chat's list there, answered without this chat's sub-agent, said it was gone, and let go of the files it still had
+ * waiting, for good (the review of 11-30). Until the store holds the chat, what it says of it is not known.
  * @param {{ chainId: () => string | null | undefined }} store
  */
 const holdsShown = (store) => {
@@ -1620,8 +1620,10 @@ sideActions.said = (words) => toast(words);
 // The card for sub-agents that change files (the owner's of 11-14): while Parallelize tasks is off, a launch of one waits
 // on it. The page keeps each card as it last heard it — the feed's `held`, or the transcript's read where the feed said
 // nothing newer — with when it heard it, by its own clock: the card counts down from the time left the server said.
-/** The cards heard, by chat and card. @type {Map<string, { hold: any, heard: number }>} */
+/** The cards heard, by chat and card, the one heard last last. @type {Map<string, { hold: any, heard: number }>} */
 const heldHeard = new Map();
+/** How many cards the page keeps as heard: the feed tells of every chat's, the page's own or not. */
+const HELD_KEPT = 200;
 /** The cards drawn hear each word of one. @type {ReturnType<typeof listenerSet<void>>} */
 const heldMoved = listenerSet();
 // A card answered moves up from under its turn to where its agent asked (timeline.js `heldMoved`).
@@ -1635,9 +1637,17 @@ function takeHeld(hold) {
   const key = `${hold.chainId}\n${hold.id}`;
   const had = heldHeard.get(key);
   if (had && had.hold.state !== "waiting" && hold.state === "waiting") return false;
+  heldHeard.delete(key);
   heldHeard.set(key, { hold, heard: Date.now() });
+  // Past the most it keeps, the card heard longest ago goes: drawn, it reads its turn's copy again.
+  if (heldHeard.size > HELD_KEPT) heldHeard.delete(/** @type {string} */ (heldHeard.keys().next().value));
   return true;
 }
+/** A chat let go of or deleted: the cards heard of it go with it (lib/release.js). @param {string} chain */
+function heldLetGo(chain) {
+  for (const key of [...heldHeard.keys()]) if (key.startsWith(`${chain}\n`)) heldHeard.delete(key);
+}
+releasesWithChat(heldLetGo);
 heldActions.view = (chainId, id) => heldHeard.get(`${chainId}\n${id}`) || null;
 heldActions.watch = (fn) => heldMoved.on(() => fn());
 heldActions.answer = async (chainId, id, said) => {
@@ -1814,10 +1824,10 @@ const flowIO = {
 };
 const flowCards = createFlowCards(flowIO);
 const flowPane = createFlowPane(flowIO, flowCards);
-// A box at work says what its agent does now, in place: as the agents' lists move, and each second for its clock.
+// A box at work says what its agent does now, in place: as the agents' lists move, and each second for its clock (the
+// cards' own, which runs while a box at work is drawn).
 subagentStore.onChange(() => flowCards.live());
 besideStore.onChange(() => flowCards.live());
-setInterval(() => flowCards.live(), 1000);
 /**
  * Your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47): the open chat's threads and its coding agent's own
  * agents, a step per reply of your agent; your messages name the replies.
@@ -2060,7 +2070,7 @@ function modelOn(upstream) {
  * to come: one that passed meanwhile would send "continue" at once in place of the way taken — into what refused the
  * words or the model's write, or behind the turn the card is to be answered after —, and the card is the way on; a card
  * dismissed meanwhile takes the countdown with it. A model written stays the session's: a refusal after it says so,
- * with the send's own words (`refusal`) — the toast holds one message —, and a send that throws is refused in its words.
+ * with the send's own words (its `why`) — the toast holds one message —, and a send that throws is refused in its words.
  * @param {any} chat @param {any} turn @param {string} upstream @returns {Promise<boolean>}
  */
 async function continueOn(chat, turn, upstream) {
@@ -2088,9 +2098,11 @@ async function continueOn(chat, turn, upstream) {
     toast(`The session runs on ${name} now, but ${chat.live ? "a turn began in this chat meanwhile — answer the card once it ends" : "a message waits for this chat now — answer the card once that one has gone"}`, "err");
     return (standAgain(), false);
   }
-  const moved = () => (refusal ? toast(`The session runs on ${name} now, but the message did not go: ${refusal}`, "err") : toast(`The session runs on ${name} now`));
-  const sending = sendAgain(chat, turn);
-  const sent = sending.catch((e) => refuse(errText(e)));
+  /** Why the message did not go, where it did not: this send's own (`Refusal`). */
+  const why = noRefusal();
+  const moved = () => (why.said ? toast(`The session runs on ${name} now, but the message did not go: ${why.said}`, "err") : toast(`The session runs on ${name} now`));
+  const sending = sendAgain(chat, turn, { why });
+  const sent = sending.catch((e) => refuserOf(why)(errText(e)));
   // A send refused before it went has answered already: of the two, the race takes the one settled first.
   if ((await Promise.race([sending, null]).catch(() => false)) === false) return (moved(), standAgain(), false);
   const held = chat.resume?.held ? chat.resume.at : null;
@@ -2123,16 +2135,15 @@ const SENT_ONCE = "This message is Filament's own, sent for a run it started: it
  * words as the person's message, and the turn ran in the chat's own mode): Filament is asked for the watcher's run
  * again, by the turn's number — no word of the wake goes from the page, which Filament reads from the chat's own
  * record —, and the turn it starts comes as a watcher's does, by the chat's follow. True once it began; false where it
- * was refused, in the server's words (`refusal`), said where the chat is shown.
- * @param {any} chat @param {{ project: string, id: string, turn: number }} wake
+ * was refused, in the server's words (kept on `why`), said where the chat is shown.
+ * @param {any} chat @param {{ project: string, id: string, turn: number }} wake @param {Refusal} why
  */
-async function wakeAgain(chat, wake) {
-  refusal = "";
+async function wakeAgain(chat, wake, why) {
   try {
     await api(`/space/${encodeURIComponent(wake.project)}/routines/${encodeURIComponent(wake.id)}/run`, { method: "POST", body: { again: wake.turn } });
     return true;
   } catch (e) {
-    return refuse(errText(e), chatOf(state.currentId) === chat);
+    return refuserOf(why)(errText(e), chatOf(state.currentId) === chat);
   }
 }
 /**
@@ -2710,9 +2721,10 @@ const turnRunsIn = (chat) => {
 async function sendSummoned(chat, s, o = {}) {
   const it = { text: s.message, files: s.files, sendAsIs: true };
   if (chat.live) return queueNext(chat, [it], "A turn began in this chat meanwhile — your message waits in the queue, and goes when it ends");
-  if ((await sendMessage(s.message, s.files, "normal", { sendAsIs: true, ...o, boxed: !o.chat })) !== false) return;
+  const why = noRefusal();
+  if ((await sendMessage(s.message, s.files, "normal", { sendAsIs: true, ...o, boxed: !o.chat, why })) !== false) return;
   if (chatOf(state.currentId) === chat) composer.takeBack(s.message, s.files);
-  else awayBack(queueOf(chat), it, refusal, refusalAgain);
+  else awayBack(queueOf(chat), it, why.said, why.again);
 }
 
 /**
@@ -2733,17 +2745,19 @@ async function sendSummoned(chat, s, o = {}) {
  */
 async function sendAsked(chat, turn, o = {}) {
   const again = againOf(turn);
+  const why = noRefusal();
+  const refuse = refuserOf(why);
   // A watcher's wake goes again as its watcher's run, which waits in no queue: Filament says where its chat cannot
   // take it now. A message of Filament's that is never sent again (`once`) says so, whichever answer asked.
-  if (again.wake) return (await wakeAgain(chat, again.wake)) || refusal;
+  if (again.wake) return (await wakeAgain(chat, again.wake, why)) || why.said;
   if (!again.text && !again.attachments.length && !again.brief) {
     refuse(again.once ? SENT_ONCE : "Nothing of this message can go again from here — what went with it is not kept on the page: send it again from the box", chatOf(state.currentId) === chat);
-    return refusal;
+    return why.said;
   }
   // A thread's brief waits in no queue, whose messages go as the person's: it goes again once the chat's turn has ended.
   if (again.brief && chat.live) {
     refuse(BRIEF_AGAIN_LATER, chatOf(state.currentId) === chat);
-    return refusal;
+    return why.said;
   }
   /** It waits for the running turn's end in the chat's queue — put there here, or by the send itself (`queued`) — and
    *  its row gives way. @param {boolean} queued */
@@ -2760,14 +2774,14 @@ async function sendAsked(chat, turn, o = {}) {
   /** @type {() => void} */
   let went = () => {};
   const going = new Promise((r) => (went = () => r(true)));
-  const sending = sendAgain(chat, turn, { ...o, went });
+  const sending = sendAgain(chat, turn, { ...o, went, why });
   // A send that throws is refused in its words.
   void sending.catch((e) => refuse(errText(e)));
   // The message going out, or the send's answer before it did: refused — the chat made ready or not —, or a turn begun
   // in the chat while it was made ready ("queue"; another chat shown by then, the send queued it in its own chat).
   const first = await Promise.race([going, sending.catch(() => false)]);
   if (first === true) return true;
-  if (first === false) return refusal || false;
+  if (first === false) return why.said || false;
   return waits(first !== "queue");
 }
 
@@ -2862,10 +2876,11 @@ const runOnHooks = {
  * anything goes —, then its clean clone, or a copy of this folder sent with your work, asked first; the chat started
  * there, the message sent, the chat opened in place. Until then the message is back in this chat's box, and why said;
  * where the person went to another chat meanwhile, its Start keeps it. The chip says where the draft runs after.
- * @param {any} chat @param {string} text @param {any[]} attachments
+ * @param {any} chat @param {string} text @param {any[]} attachments @param {Refusal} why  the send's refusal
  * @returns {Promise<boolean | undefined>}  false, refused; undefined, it went, or the words wait for the chat
  */
-async function runOnFirst(chat, text, attachments) {
+async function runOnFirst(chat, text, attachments, why) {
+  const refuse = refuserOf(why);
   if (chat.runOnBusy) return refuse("Your chat is starting on another machine: send this in it once it opens");
   if (attachments?.length) return refuse("Run on sends your words alone with the first message: send it, then attach the files in the chat there");
   const folder = folderIn.value.trim() || chat.cwd || "";
@@ -3507,9 +3522,8 @@ const composer = createComposer(shell.dock, {
     if (topOf(viewOf(chatOf(state.currentId)))) views.show("chat");
   },
   // A queued message goes with what it answers and nothing more — a card's question, a waiting call's switch its row
-  // held (`queuedAnswer`) — and the row it was sent by (`queuedVia`).
-  onSend: (text, attachments, modifier, o) => sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null }),
-  whyRefused: () => ({ said: refusal, again: refusalAgain }),
+  // held (`queuedAnswer`) — and the row it was sent by (`queuedVia`); why the send refused it is kept on its own `why`.
+  onSend: (text, attachments, modifier, o) => sendMessage(text, attachments, modifier, { modeSwitch: o?.modeSwitch === true, queued: o?.queued === true, overrules: o?.overrules || [], sendAsIs: o?.sendAsIs === true, carry: o?.carry || null, boxed: o?.queued !== true, fresh: o?.queued !== true, via: o?.via || null, why: o?.why }),
   onStop: () => stopCurrent(),
   onForceStop: () => forceStopCurrent(),
   agentCards: () => agentCards.all(),
@@ -3975,6 +3989,8 @@ function caughtUp(chainId) {
   if (!chainId || !movedChains.delete(chainId)) return;
   paintCatchUp();
 }
+// …and a chat let go of or deleted is nobody's to catch up on: opened again unread, it is marked again (`markRead`).
+releasesWithChat(caughtUp);
 /** Catch me up, ready to send: a new thread in the Sub Agents tab on its start, the server's question in the box. */
 function catchUp() {
   if (chatOf(state.currentId)?.chainId) views.side.begin("catchup");
@@ -6628,8 +6644,16 @@ async function takeBackSteer(turn, s, edit) {
   }
   turn.steers = turn.steers.filter((/** @type {any} */ x) => x.id !== s.id);
   transcript.markSteers(turn);
-  if (edit) composer.takeBack(String(s.text || ""), files);
-  if (edit && files.length < (s.files?.length || 0)) toast("A picture of it could not be read back — attach it again", "err");
+  if (!edit) return;
+  const text = String(s.text || "");
+  if (chatOf(state.currentId) === chat) composer.takeBack(text, files);
+  else {
+    // The person went on to another chat meanwhile: back in this chat's own box, its draft, before what it holds.
+    const had = draftFor(chat);
+    saveDraft(chat, had ? `${text}\n\n${had}` : text);
+    if (files.length) saveDraftFiles(chat, [...files, ...draftFilesFor(chat)]);
+  }
+  if (files.length < (s.files?.length || 0)) toast("A picture of it could not be read back — attach it again", "err");
 }
 
 /**
@@ -7462,6 +7486,7 @@ function selectChat(id, opts = {}) {
   if (opts.view) chat.viewTab = opts.view;
   chat.shownAt = Date.now();
   letChatsGo();
+  storesFollow(chat);
   // The chat on screen chosen again (its row in the left bar, its Now row): the person never left it.
   const again = drawnChat.chat === chat;
   // The find bar's matches are marked in the transcript it searched: another chat's opens without it.
@@ -8013,22 +8038,30 @@ function armWaiting(chat, turn, payload) {
 }
 
 /**
- * What the last send said where it refused (HarnessV4_Tasks U4): the queue's pause repeats it under its head, since a
- * toast passes. Empty where the send was taken, or refused without a word of its own.
+ * What a send said where it refused (HarnessV4_Tasks U4): the queue's pause repeats it under its head, since a toast
+ * passes. Each send keeps its own, on the one its caller hands it (`sendMessage`'s `why`), so two sends on their way at
+ * once never answer with each other's. `said` is empty where the send was taken, or refused without a word of its own;
+ * `again`: whether Continue can send the refused message as it is — false where the send refused the message itself.
+ * @typedef {{ said: string, again: boolean }} Refusal
  */
-let refusal = "";
-/** Whether Continue can send the refused message as it is: false where the send refused the message itself. */
-let refusalAgain = true;
+/** @returns {Refusal} */
+const noRefusal = () => ({ said: "", again: true });
 /**
- * A send refuses, in words: kept for the queue, and said now unless the page already shows why. `again`: false where
- * what is refused is the message itself — what it says, what it answers —, which only an edit or a removal lifts.
- * @param {string} words @param {boolean} [shown] @param {boolean} [again]
+ * A refusal in words, said now unless the page already shows why. @param {string} words @param {boolean} [shown]
+ * @returns {false}
  */
-const refuse = (words, shown = true, again = true) => {
-  refusal = words;
-  refusalAgain = again;
+const refuse = (words, shown = true) => {
   if (shown) toast(words, "err");
   return false;
+};
+/**
+ * A send's refusal (`refuse`), kept on `why` for its caller too. `again`: false where what is refused is the message
+ * itself — what it says, what it answers —, which only an edit or a removal lifts. @param {Refusal} why
+ */
+const refuserOf = (why) => /** @param {string} words @param {boolean} [shown] @param {boolean} [again] */ (words, shown = true, again = true) => {
+  why.said = words;
+  why.again = again;
+  return refuse(words, shown);
 };
 
 /**
@@ -8038,11 +8071,13 @@ const refuse = (words, shown = true, again = true) => {
  * the header holds. `opens`: the person's new message from the box — where the header holds another folder than a chat
  * with a session (or a turn of its own), it opens a new chat there: the session works where it was made. Any other send
  * answers this chat (the queue's next message, a card's or a decision's answer, Resume's "continue") and goes in it, in
- * its own folder. `title` names a session made here; without one the server names it by its first message.
- * @param {import("./state.js").Chat} chat @param {{ title?: string, opens?: boolean }} [o]
+ * its own folder. `title` names a session made here; without one the server names it by its first message. `why`: the
+ * send's refusal, which its refusals are.
+ * @param {import("./state.js").Chat} chat @param {{ title?: string, opens?: boolean, why?: Refusal }} [o]
  * @returns {Promise<{ chat: import("./state.js").Chat, model: string } | null>}
  */
-async function readySession(chat, { title = "", opens = false } = {}) {
+async function readySession(chat, { title = "", opens = false, why = noRefusal() } = {}) {
+  const refuse = refuserOf(why);
   /** @param {string} words @param {boolean} [shown] */
   const no = (words, shown = true) => {
     refuse(words, shown);
@@ -8061,6 +8096,10 @@ async function readySession(chat, { title = "", opens = false } = {}) {
     if (!chat.chainId && !chat.making && !chat.turns.some((/** @type {any} */ t) => !t.past)) chat.cwd = chip;
     else if (opens) chat = newChat({ cwd: chip, model: composer.modelName() || chat.model });
   }
+  // The box's permission mode and effort, read before anything is waited for: a chat switched to while Everything is
+  // made, or a folder picked, has a box of its own.
+  const perm = composer.permissionMode?.() || "";
+  const effort = composer.effortValue();
   if (!chat.cwd) {
     // "Work outside a project" (the owner's of 10-30: it asked for a folder, in a modal): the chat works in Everything,
     // the folder of Filament's own whose project gathers such chats, made the first time — the bar shows it then.
@@ -8085,9 +8124,8 @@ async function readySession(chat, { title = "", opens = false } = {}) {
   chat.following = true; // a new turn re-arms the tail follow, whatever the last read did
   // The session exists before its first turn; a model or permission mode picked since the last turn travels as a
   // settings change — the document is the one truth of what the loop may do (D10), never a per-turn override.
-  const perm = composer.permissionMode?.() || "";
   try {
-    await ensureSession(chat, model, perm, composer.effortValue(), title);
+    await ensureSession(chat, model, perm, effort, title);
   } catch (e) {
     // A typed folder that is not on this machine (a name where a path was meant): the picker recovers the send
     // in place instead of dead-ending it — one picker for the chat: a send that met the same folder waits for the one
@@ -8097,12 +8135,15 @@ async function readySession(chat, { title = "", opens = false } = {}) {
         chat.picking = null;
       }));
       if (!picked) return no("No project folder was chosen", false);
-      folderIn.value = picked;
-      folderIn.dispatchEvent(new Event("input"));
+      // The chip is the chat shown's, as Everything's is.
+      if (chatOf(state.currentId) === chat) {
+        folderIn.value = picked;
+        folderIn.dispatchEvent(new Event("input"));
+      }
       chat.cwd = picked;
       rememberFolder(picked);
       try {
-        await ensureSession(chat, model, perm, composer.effortValue(), title);
+        await ensureSession(chat, model, perm, effort, title);
       } catch (e2) {
         return no(`the session could not be created: ${errText(e2)}`);
       }
@@ -8123,11 +8164,12 @@ async function readySession(chat, { title = "", opens = false } = {}) {
  * A chat not shown made ready for its queued message (the owner's of 10-30), or for the message a card's answer sends
  * again once the person has opened another chat (`sendsIn`): its session, its model and its folder as its turn just
  * left them — none of the box's, which are the chat shown's. Null once it has said why not, in words
- * its queue's pause repeats (no toast: the chat shown is another).
- * @param {import("./state.js").Chat} chat
+ * its queue's pause repeats (no toast: the chat shown is another), kept on the send's `why`.
+ * @param {import("./state.js").Chat} chat @param {Refusal} why
  * @returns {{ chat: import("./state.js").Chat, model: string } | null}
  */
-function readyAway(chat) {
+function readyAway(chat, why) {
+  const refuse = refuserOf(why);
   if (!chat.chainId) return (refuse("this chat has no session yet", false), null);
   if (!chat.model) return (refuse("this chat has no model to answer it", false), null);
   if (!chat.cwd) return (refuse("this chat has no project folder", false), null);
@@ -8137,7 +8179,7 @@ function readyAway(chat) {
 
 /**
  * @param {string} text @param {any[]} attachments @param {string} [modifier]
- * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null }} [o]  `allow`:
+ * @param {{ allow?: boolean | null, card?: string | null, modeSwitch?: boolean, sendAsIs?: boolean, queued?: boolean, overrules?: import("./composer/overrule-line.js").Overruling[], carry?: string | null, replaces?: any, chat?: any, goes?: (() => void) | null, went?: (() => void) | null, boxed?: boolean, ours?: boolean, fresh?: boolean, via?: import("./composer/queue.js").SendVia | null, brief?: { block: string, view?: any } | null, continues?: number | null, why?: Refusal }} [o]  `allow`:
  *   the person's press on the card of the call the turn waits on — Allow (true) or Deny (false), none for words; `card`:
  *   the call that card waits on, which the press answers or nothing (sessions/service.js); `modeSwitch`:
  *   the message is the permission switch answering a waiting call; `sendAsIs`: it goes past the cold-cache question, the card's answer (HarnessV4_Tasks C26); `queued`: the queue
@@ -8161,11 +8203,11 @@ function readyAway(chat) {
  *   `block` is the message, with no words (`text` is "") and nothing attached, its row drawn as the brief's (`view`),
  *   and the server takes it as its starter's agent's (`postTurn`'s `thread`); it is no note into a running turn and
  *   waits in no queue, so where a message would, it is refused in words; `continues`: the failed turn whose message
- *   this sends again (`sendAgain`), which goes on from where it failed where it can (`postTurn`'s `continues`)
+ *   this sends again (`sendAgain`), which goes on from where it failed where it can (`postTurn`'s `continues`); `why`: where
+ *   the send refuses, why, kept for the caller that hands it (`Refusal`)
  */
-async function sendMessage(text, attachments, modifier, { allow = null, card = null, modeSwitch = false, sendAsIs = false, queued = false, overrules = [], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null } = {}) {
-  refusal = "";
-  refusalAgain = true;
+async function sendMessage(text, attachments, modifier, { allow = null, card = null, modeSwitch = false, sendAsIs = false, queued = false, overrules = [], carry = null, replaces = null, chat: away = null, goes = null, went = null, boxed = false, ours = false, fresh = false, via = null, brief = null, continues = null, why = noRefusal() } = {}) {
+  const refuse = refuserOf(why);
   // A view-only device's page sends nothing: a send that reaches here from a door left standing is refused in its words.
   if (viewOnlyPage()) return refuse(VIEW_ONLY_WORDS, !away);
   // A message its queue sends is out of the tab's copy before it goes: a page whose process goes down before the next
@@ -8340,9 +8382,9 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
   if (!away && fresh && !chat.chainId && !chat.making && (chat.runOn || chat.runOnBusy)) {
     if (brief || flowAsk != null || planAsk != null || goalAsk || forkAsk != null || useCards.length || useTeamRows.length)
       return refuse("Run on sends plain words as the chat's first message: once the chat opens there, send /flow, /plan, /goal, /steer-fork or @names in it", true, false);
-    return runOnFirst(chat, text, attachments);
+    return runOnFirst(chat, text, attachments, why);
   }
-  const ready = away ? readyAway(chat) : await readySession(chat, { opens: fresh });
+  const ready = away ? readyAway(chat, why) : await readySession(chat, { opens: fresh, why });
   if (!ready) return false;
   chat = ready.chat;
   // A turn began in the chat while it was made ready — the send whose session this one waited for (`ensureSession`):
@@ -8768,7 +8810,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     if (chatOf(state.currentId) === chat) setTitle(chat);
     applySessionView(chat, { holder: ownTurn });
     if (chatOf(state.currentId) === chat) composer.setLive(false, null);
-    // A chat not shown says it in its queue's paused line (`refusal`), not in a toast over the chat shown. A waiting row's
+    // A chat not shown says it in its queue's paused line (`why`), not in a toast over the chat shown. A waiting row's
     // message is back on its row (`armWaiting`), which sends it itself.
     if (!away)
       toast(
@@ -8788,8 +8830,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
     // (`noteUnseenTurn`, openSession): a read beside it would draw the turn twice.
     if (opening.has(chat)) noteUnseenTurn(chat, null, Date.now());
     else followElsewhere(chat);
-    refusal = "A turn was already running in this chat";
-    return false;
+    return refuse("A turn was already running in this chat", false);
   }
   // An outside client's chat refused the send: the row the send drew goes — nothing of it is on record — and the message
   // goes back where it came from. Where the chat has a finished turn, the fork the server names is offered at it, the
@@ -8806,7 +8847,7 @@ async function sendMessage(text, attachments, modifier, { allow = null, card = n
       toast(`${said[0].toUpperCase()}${said.slice(1)}. ${where}${fork ? `, and goes with a fork of turn ${fork.atTurn}` : ""}.`, "err");
       if (fork && chatOf(state.currentId) === chat) forkModal(chat, { n: Number(fork.atTurn) }, { prefill: text });
     }
-    refusal = "This chat is its client's";
+    refuse("This chat is its client's", false);
     // Its client's turn may have ended while this send waited on the refusal (`clientTurnEnded`): the read it owes.
     if (chat.hydrateAfterSend) {
       chat.hydrateAfterSend = false;
@@ -9044,9 +9085,10 @@ async function drainElsewhere(chat) {
   const st = queueOf(chat);
   const next = awayNext(st);
   if (!next) return;
-  const ok = await sendMessage(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next), chat });
+  const why = noRefusal();
+  const ok = await sendMessage(queuedText(next), queuedFiles(next), "normal", { queued: true, overrules: queuedOverrules(next), ...queuedAnswer(next), ...queuedVia(next), chat, why });
   if (ok === "queue") awayBack(st, next);
-  else if (ok === false) awayBack(st, next, refusal, refusalAgain);
+  else if (ok === false) awayBack(st, next, why.said, why.again);
 }
 
 /**
@@ -9112,7 +9154,7 @@ async function stopCurrent() {
       return; // the loop cuts what is running and ends the turn in its words; the stream says so
     } catch {
       live.stopSent = false;
-      composer.setStopping(false);
+      if (chatOf(state.currentId) === chat) composer.setStopping(false);
       // fall through to the session's stop
     }
   }
@@ -9123,7 +9165,8 @@ async function stopCurrent() {
   // stop the server had nothing to take is not read as one that landed — and the page stops reading.
   if (live.stopSent) return;
   live.stopSent = true;
-  composer.setStopping(true, !!chat.compactAfter);
+  // Reached past a steer that failed, the box may be another chat's by now.
+  if (chatOf(state.currentId) === chat) composer.setStopping(true, !!chat.compactAfter);
   /** @type {any} */
   let out = null;
   try {
@@ -9217,7 +9260,7 @@ async function forceStopCurrent() {
   } catch (e) {
     if (live) live.forceSent = false;
     toast(errText(e), "err");
-    if (!live || chat.live === live) composer.offerForce(true);
+    if ((!live || chat.live === live) && chatOf(state.currentId) === chat) composer.offerForce(true);
   }
 }
 
@@ -9682,15 +9725,24 @@ function paintStatus(chat) {
   }) : 0);
 }
 
+/**
+ * The lists that follow one chat at a time — its sub-agents, the teams beside it, its flows — moved to the chat on
+ * screen. A switch moves them before it draws anything of the chat (selectChat), so no row, card or line drawn for it
+ * reads the chat shown before. A chat being opened lets go of the lists of the chat shown before at once, and reads its
+ * own once its transcript has landed (openSession). @param {any} chat
+ */
+function storesFollow(chat) {
+  if (!chat || chat.id !== state.currentId) return;
+  const chain = opening.has(chat) ? null : chat.chainId || null;
+  subagentStore.setChain(chain);
+  besideStore.setChain(chain);
+  flowList.setChain(chain, chat.cwd);
+}
+
 /** The status panel for a chat, and the looks that keep it true. @param {any} chat */
 function refreshStatus(chat) {
-  // A chat being opened lets go of the lists of the chat shown before at once, and reads its own once its transcript
-  // has landed (openSession).
   const held = !!chat && opening.has(chat);
-  const chain = held ? null : chat?.chainId || null;
-  if (chat && chat.id === state.currentId) subagentStore.setChain(chain);
-  if (chat && chat.id === state.currentId) besideStore.setChain(chain);
-  if (chat && chat.id === state.currentId) flowList.setChain(chain, chat.cwd);
+  storesFollow(chat);
   paintStatus(chat);
   // The looks wait for its transcript too; a popped pane's window shows no status panel, and looks for none.
   if (held || POPPED) return;
