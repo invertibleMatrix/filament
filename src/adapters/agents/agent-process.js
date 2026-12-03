@@ -336,7 +336,7 @@ export function commandExists(cmd) {
  * A command's file on the PATH of `env` (with Windows extensions; on Windows npm's own folder too), then in its
  * installer's folder (`installDirsOf`), or null. @param {string} c @param {Record<string, string | undefined>} [env]
  */
-function onPath(c, env = process.env) {
+export function onPath(c, env = process.env) {
   const win = process.platform === "win32";
   const exts = win ? ["", ".cmd", ".exe", ".bat", ".ps1"] : [""];
   for (const dir of new Set([...(win ? npmDirs(env) : unixDirs(env, homedir())), ...installDirsOf(c)]))

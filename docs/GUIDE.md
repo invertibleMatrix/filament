@@ -1360,7 +1360,7 @@ agy CLI from the release feed Google's own updater reads, checks its SHA-512, an
 Google's releases late. Its models are the ones your plan lists once signed in, each at a thinking level, and a model
 Google releases arrives with the release that lists it: Update on its card, then Refresh. An install older than 1.5.1
 says on its card to update: below that version it showed Filament only some of your plan's models. Filament runs its
-copy as Antigravity's ACP agent, its own updater off, and its quota report from a link of its own (below); where that copy changed since it was installed (agy run by
+copy as Antigravity's ACP agent, its own updater off, and its quota report from a name of its own (below); where that copy changed since it was installed (agy run by
 hand from Filament's folder updates itself over it), its card says so, and the version it runs as where it said
 another, with its Update, or **Put back** where Google's feed still names the version Filament installed: that version
 is downloaded again beside the copy there, which runs on until it is in, so one that fails or is stopped leaves it as
@@ -1376,18 +1376,24 @@ them as PowerShell, in the folder it names.
 Antigravity's plan quota shows as other agents' plan windows do (the Account chip, Settings → Coding agents, Library →
 Accounts & limits, Home → Health), with the plan's tier agy names. agy tells Filament none of it over ACP, so Filament
 runs agy's own report, `agy usage --json`, which agy 1.5.22 and later have: an older agy's card says so, and
-**Update** on it brings one that has. Filament never reads agy's Google sign-in and never asks Google itself. agy's
-report covers this computer's main Google sign-in alone (it takes no account folder), so only the Default account
-shows its quota; an account added beside it says it gets none. Run outside ACP, agy starts its own updater, so where
-Filament installed agy it runs the report from a link of its own beside the program, which the updater may replace
-and the next read makes again: the program Filament checked is never replaced. The quota is read again at a turn's end
-and while a long one runs, about every ten minutes, and at once with **Check now**. Each group of models has a weekly
-and a 5-hour window of its own (Claude and GPT share one group, Gemini has its own): a spent group stops its own
-models, and the other group's still have room. A window agy has never counted against shows no reset. Once every
-group is spent the account has none: it reads spent (red in Library › Accounts & limits, *every model group spent* in
-`filament agents limits`) until the first group resets, and is held as any spent plan is. Where agy's report left a
-group out, the account is not called spent: that group's models may still have room. Where agy says nobody is signed
-in with Google (a Gemini API key or Agent Platform, billed by use), there is no plan's quota to show.
+**Update** on it brings one that has. Filament runs agy unchanged, through that command of its own, as Antigravity's
+terms allow: it never reads agy's Google sign-in and never asks Google itself. agy's report covers this computer's
+main Google sign-in alone (it takes no account folder), so only the Default account shows its quota; an account added
+beside it says it gets none, in the place of any windows it showed before. Run outside ACP, agy starts its own updater
+whatever its settings say, and the updater replaces the program it ran from. So Filament runs the report from a name
+of its own: for an agy Filament installed, beside the program in its version's folder; for your own agy, in Filament's
+data folder (`agents/usage`) — a link on Windows, a copy elsewhere. The updater may replace that name, and the next
+read makes it again, so neither the program Filament checked nor your own is ever replaced; but where what the
+updater put there is Google's own release (its SHA-512 the one Google's release feed gives, which is the program's
+own on Windows), it stays and runs, and the updater finds itself current. An agy that is a script or npm's shim runs
+as it is. The quota is read again at a turn's end and while a long one runs, about every ten minutes, and at once
+with **Check now**. Each group of models has a weekly and a 5-hour window of its own (Claude and GPT share one group,
+Gemini has its own): either window spent stops its group's models until the last spent one resets, and the other
+group's still have room. A window agy has never counted against shows no reset. Once every group is spent the account
+has none: it reads spent (red in Library › Accounts & limits, *every model group spent* in `filament agents limits`)
+until the first group has room again, and is held as any spent plan is. Where agy's report left a group out, the
+account is not called spent: that group's models may still have room. Where agy's own report finds no Google sign-in,
+its card says so in the place of the windows it showed before.
 
 A Gemini CLI connection
 you turned on keeps running as it is set up; its card says Google retired it, and what turning it off does. One that is
@@ -2688,8 +2694,8 @@ computer too, where `server.loopbackTrust` is `token`: memory's tools, briefing,
   is not loaded: a chip names the host, and **Show image** loads it when you say so. An image on Filament's own address — a path, or the page's own origin written whole — shows as its words and is never loaded, and so does a link to Filament's own API (`/api/…`): a reply cannot make the page call Filament's API. Links to Filament's pages stay links. A skill's file in the Library and the Docs draw pictures by the same rule; an artifact's Doc and Slides draw theirs at once, their page's own policy keeping them to its library hosts. The pictures on a call's card are files Filament keeps: PNG, JPEG, GIF or WebP by their bytes, never an
   SVG (which can carry a script), each served as its own type under a name made from its content.
 - **What Filament contacts.** The upstreams you configured, whose redirects it never follows, so a key goes to no
-  other address; the agents' own services through their CLIs, and Google's Code Assist service with Antigravity's own
-  sign-in, to read its plan's quota; the feeds it installs and updates coding agents from; GitHub, for a newer release
+  other address; the agents' own services through their CLIs (Antigravity's plan quota too, through agy's own
+  report); the feeds it installs and updates coding agents from; GitHub, for a newer release
   (the desktop app, a server's `filament update`) and a plugin marketplace you add; the MCP servers and connectors you
   set up; the pages your agent's web hands and browser reach while they are on; the machines you pair or reach by SSH;
   and, while they are on, Filament's anonymous usage statistics (below).

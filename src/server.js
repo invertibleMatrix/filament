@@ -55,6 +55,7 @@ import { createAgentSelf } from "./app/agent-self.js";
 import { createCodingAgents } from "./app/coding-agents.js";
 import { createRegistry } from "./adapters/agents/registry.js";
 import { createAgyFeed, withAgyFeed } from "./adapters/agents/agy-feed.js";
+import { createAgyUsage } from "./adapters/agents/agy-usage.js";
 import { createInstalls } from "./adapters/agents/installs.js";
 import { checkProgram } from "./adapters/agents/vet/check.js";
 import { createAgentUpdates } from "./app/agent-updates.js";
@@ -1255,17 +1256,20 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // version and program come from Google's own release feed, read beside the registry (agy-feed.js). A test hands in a
   // stand-in for the registry's CDN, Google's feed and the makers' downloads (`registryFetch`).
   const agentsDir = join(dataDir, "agents");
-  const registry = withAgyFeed(
-    createRegistry({ dir: agentsDir, fetch: overrides.registryFetch || globalThis.fetch, log }),
-    createAgyFeed({ dir: agentsDir, fetch: overrides.registryFetch || globalThis.fetch, log }),
-  );
+  const agyFeed = createAgyFeed({ dir: agentsDir, fetch: overrides.registryFetch || globalThis.fetch, log });
+  const registry = withAgyFeed(createRegistry({ dir: agentsDir, fetch: overrides.registryFetch || globalThis.fetch, log }), agyFeed);
   // The programs of the agents Filament checks offline are kept up to date by it (app/agent-updates.js): the folders of
   // an update's versions are kept through installs' deletes, read from the updater, made below.
   /** @type {ReturnType<typeof createAgentUpdates> | null} */
   let agentUpdates = null;
   const installs = createInstalls({ dir: join(agentsDir, "installed"), fetch: overrides.registryFetch || globalThis.fetch, log, kept: (id) => agentUpdates?.kept(id) ?? [] });
-  // Antigravity's report of its plan's quota runs a program Filament installed from a link of its own (agy-usage.js).
-  bridge.downloaded = (command) => installs.downloaded(command);
+  // Antigravity's report of its plan's quota runs agy from a name of its own (agy-usage.js): one Filament downloaded in
+  // its version's folder, the person's own in `<data dir>/agents/usage`, and what agy's updater put there stays where
+  // Google's release feed says it is Google's own release. An upstream no longer configured takes its folder with it.
+  const agyUsage = createAgyUsage({ dir: join(agentsDir, "usage"), downloaded: (command) => installs.downloaded(command), feed: agyFeed, log });
+  bridge.agyUsage = agyUsage;
+  void agyUsage.retain(config.get().upstreams || []);
+  config.onChange((c) => void agyUsage.retain(c.upstreams || []));
   const codingAgents = createCodingAgents({
     config,
     destinationFor,

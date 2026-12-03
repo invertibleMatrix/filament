@@ -3,6 +3,7 @@
 // users"): a provider's key added and tried, a coding agent signed in, a page opened — each said in plain words as it
 // goes, for `filament keys add`, `filament agents sign-in` and `filament setup` alike.
 import { spawn } from "node:child_process";
+import { modelGroups } from "../core/agent-limits.js";
 import { CliError, EXIT } from "./client.js";
 import { askChoice, askLine, askSecret, askYes, readAll } from "./ask.js";
 
@@ -344,8 +345,8 @@ export function limitOf(row, { several, now }) {
   if (a.spent) {
     const free = typeof a.freeAt === "number" && a.freeAt > now ? a.freeAt : null;
     // Antigravity's groups each spent, where they bound every model it runs: no one window says it.
-    const groups = (a.windows || []).filter((/** @type {any} */ x) => x.models?.length);
-    const everyGroup = groups.length > 1 && groups.every((/** @type {any} */ x) => x.state === "spent") && !(a.windows || []).some((/** @type {any} */ x) => x.state === "spent" && !x.models?.length);
+    const groups = modelGroups(a.windows || []);
+    const everyGroup = groups.length > 1 && groups.every((g) => g.spent) && !(a.windows || []).some((/** @type {any} */ x) => x.state === "spent" && !x.models?.length);
     const what = everyGroup ? "every model group spent" : window && w?.state === "spent" ? `${window.label} spent` : "the plan stopped its turns";
     return { state: "spent", window, freeAt: free, words: `${what}${free ? `: ${everyGroup ? "one has room again" : "free again"} in ${aheadWords(free - now)}` : ""}` };
   }

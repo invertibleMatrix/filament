@@ -70,6 +70,31 @@ export const meteredWith = (account, model) => {
 };
 
 /**
+ * An account's model groups (Antigravity's: its windows of some models alone, `models`), each the windows that bound
+ * the same models — a weekly and a 5-hour limit each, read as the store reads them (their `state`). A group is spent
+ * where any of its windows is, as one window spent stops its models whatever the other says, and free again as the
+ * last of its spent windows resets: null where one of them names no reset.
+ * @param {{ models?: string[], state?: string, resetsAt?: number | null }[]} windows
+ * @returns {{ models: string[], spent: boolean, freeAt: number | null }[]}
+ */
+export function modelGroups(windows) {
+  /** @type {Map<string, { models: string[], windows: { state?: string, resetsAt?: number | null }[] }>} */
+  const byModels = new Map();
+  for (const w of windows) {
+    if (!Array.isArray(w.models) || !w.models.length) continue;
+    const models = w.models.map(String);
+    const key = [...models].sort().join("\n");
+    const group = byModels.get(key) || { models, windows: [] };
+    group.windows.push(w);
+    byModels.set(key, group);
+  }
+  return [...byModels.values()].map(({ models, windows: its }) => {
+    const spent = its.filter((w) => w.state === "spent");
+    return { models, spent: spent.length > 0, freeAt: spent.length && spent.every((w) => w.resetsAt != null) ? Math.max(...spent.map((w) => Number(w.resetsAt))) : null };
+  });
+}
+
+/**
  * What a plan's extra usage stands at, as Claude says it, each of its channels its own part: its rate-limit info,
  * whether it is in use now, its own status and reset, and why it is off where it is; its `/usage` report, whether it
  * can cover sends, what it has spent this month and its monthly limit, in its currency's minor units (cents for USD).
@@ -416,7 +441,8 @@ const usedOf = (left) => percent((1 - Math.max(0, Math.min(1, left))) * 100);
  * 1.5.22, 12-03): its groups, each bucket a window of the models its group names — "Gemini Models", "Claude and GPT
  * models", each with a weekly and a 5-hour limit —, by the bucket's id (`gemini-weekly`, `3p-5h`), its length by its
  * `window`, the share used from its `remaining_fraction`, its reset from its `reset_time`. A bucket without an id or a
- * share is none. Each window bounds its group's models (`bounds`): one spent leaves the account room for the others'.
+ * share is none, and so is one agy says is switched off (`disabled`). Each window bounds its group's models (`bounds`):
+ * one spent leaves the account room for the others'.
  * @param {any} data  the answer's `command.data`, null for none
  * @returns {PlanWindow[]}
  */
@@ -429,7 +455,7 @@ export function agyQuotaWindows(data) {
     const name = (typeof g?.name === "string" ? g.name.replace(/\s+models?\s*$/i, "").trim() : "") || families.map((f) => f.name).join(" and ") || "Models";
     for (const b of Array.isArray(g?.buckets) ? g.buckets : []) {
       const left = Number(b?.remaining_fraction);
-      if (typeof b?.id !== "string" || !b.id || typeof b.remaining_fraction !== "number" || !Number.isFinite(left)) continue;
+      if (b?.disabled === true || typeof b?.id !== "string" || !b.id || typeof b.remaining_fraction !== "number" || !Number.isFinite(left)) continue;
       const length =
         b.window === "weekly" ? { kind: /** @type {const} */ ("weekly"), label: "Weekly", windowMins: WEEK }
         : b.window === "5h" ? { kind: /** @type {const} */ ("session"), label: "5-hour", windowMins: 5 * HOUR }
@@ -485,8 +511,8 @@ const said = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** A login named by an agent's CLI or its files: billed by its plan. @param {string} label @param {unknown} email @param {unknown} [plan] @returns {Identity} */
 const login = (label, email, plan = null) => ({ kind: "account", label, plan: said(plan), email: said(email), organization: null, detail: null, billing: "plan" });
 
-/** The JSON object a CLI printed, or null where it printed none. @param {string} out */
-function printedJson(out) {
+/** The JSON object a CLI printed, words before or after it aside, or null where it printed none. @param {string} out */
+export function printedJson(out) {
   const s = String(out || "");
   const from = s.indexOf("{");
   if (from < 0) return null;

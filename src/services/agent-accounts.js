@@ -8,7 +8,7 @@
 // Nothing here guesses: what an agent didn't say stays unsaid.
 import { readFileSync } from "node:fs";
 import { isAgentUpstream } from "../core/schema.js";
-import { mergeWindows, SAME_PERIOD_MS, sameIdentity } from "../core/agent-limits.js";
+import { mergeWindows, modelGroups, SAME_PERIOD_MS, sameIdentity } from "../core/agent-limits.js";
 
 /** @typedef {import("../core/agent-limits.js").Identity} Identity */
 /** @typedef {import("../core/agent-limits.js").PlanWindow} PlanWindow */
@@ -124,8 +124,9 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
 
   /**
    * What an agent said of its account, folded into what is kept. Another identity than the one kept takes the
-   * windows, the extra usage and the credits with it: they were the other account's. A report that changes nothing
-   * is not written.
+   * windows, the extra usage and the credits with it: they were the other account's. A whole reading that names no
+   * window (an account its agent reports no plan for) takes the kept windows with it, and whether they bound every
+   * model. A report that changes nothing is not written.
    * @param {string} upstreamId @param {AccountReport} r
    */
   const report = (upstreamId, r) => {
@@ -142,7 +143,10 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
       a.identitySource = r.source;
     }
     if (r.noWindows !== undefined) a.noWindows = r.noWindows;
-    if (r.windows?.length) {
+    if (r.whole && !r.windows?.length) {
+      a.windows = [];
+      delete a.everyModel;
+    } else if (r.windows?.length) {
       const heard = new Set(r.windows.map((w) => w.id));
       // A whole reading's windows are the plan's: one it no longer names is gone.
       a.windows = mergeWindows(r.whole ? a.windows.filter((w) => heard.has(w.id)) : a.windows, r.windows).map((w) => {
@@ -210,9 +214,9 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
    * or the agent's word) and when it is free again (every spent window reset; null where one has no reset, or the agent
    * said it stopped without a window to show it), whether extra usage covers its spent windows, the extra usage, the
    * credits, why there are no windows, and the ages. A window that bounds only some models (`models`, Antigravity's
-   * groups) spends none of the account: it shows spent, and the others' models still have room — unless each is spent
-   * where they bound every model its agent runs between them (`everyModel`): then the account has none, and is free
-   * again as the first of them resets.
+   * groups) spends none of the account: it shows spent, and the others' models still have room — unless each group
+   * (`modelGroups`: spent by any of its windows, free as the last of them resets) is spent where they bound every model
+   * its agent runs between them (`everyModel`): then the account has none, and is free again as the first group is.
    * @param {string} upstreamId
    */
   const view = (upstreamId) => {
@@ -227,12 +231,12 @@ export function createAgentAccounts({ file = null, write = null, log = () => {},
       .filter((w) => w.state !== "reset")
       .sort((x, y) => RANK[y.state] - RANK[x.state] || (y.usedPercent ?? 0) - (x.usedPercent ?? 0))[0];
     const spent = windows.filter((w) => w.state === "spent" && !w.models?.length);
-    const groups = windows.filter((w) => w.models?.length);
-    const groupsSpent = !!a.everyModel && groups.length > 0 && groups.every((w) => w.state === "spent");
-    // The whole account's spent windows each free it as the last resets; its groups, as the first does.
+    const groups = modelGroups(windows);
+    const groupsSpent = !!a.everyModel && groups.length > 0 && groups.every((g) => g.spent);
+    // The whole account's spent windows each free it as the last resets; its groups, as the first is free.
     const wideFree = spent.length && spent.every((w) => w.resetsAt != null) ? Math.max(...spent.map((w) => /** @type {number} */ (w.resetsAt))) : null;
-    const groupResets = groups.flatMap((w) => (w.resetsAt != null ? [w.resetsAt] : []));
-    const groupFree = groupsSpent && groupResets.length ? Math.min(...groupResets) : null;
+    const groupFrees = groups.flatMap((g) => (g.freeAt != null ? [g.freeAt] : []));
+    const groupFree = groupsSpent && groupFrees.length ? Math.min(...groupFrees) : null;
     const freeAt = !groupsSpent ? wideFree : !spent.length ? groupFree : wideFree != null && groupFree != null ? Math.max(wideFree, groupFree) : null;
     // Codex's word that a rate limit was reached speaks of the period it was heard in: once a window that was running
     // then has reset, the windows say the rest. A workspace out of credits or at its spend limit stays until Codex says

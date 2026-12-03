@@ -148,6 +148,15 @@ export const withPrompt = (meta, prompt, at) =>
 export const takesHttpMcp = (p) => !p || p.mcp?.http === true || p.mcp?.declared !== true;
 
 /**
+ * An agent's program's own report of its plan's quota, by its version (`usageCommand`): the version from which the
+ * catalogue knows it (`usageCommandFrom`) and whether `version` has it; null for a program that has none. A profile kept
+ * before it named this is read the same way, from the version it kept (acp/bridge.js).
+ * @param {string | null | undefined} version @param {string | null | undefined} from
+ * @returns {{ from: string, runs: boolean } | null}
+ */
+export const usageCommandOf = (version, from) => (from ? { from, runs: versionFrom(version, from) } : null);
+
+/**
  * An agent's profile from its `initialize` answer. A session method counts when the agent names it: ACP declares one
  * by an object, empty or not (`close: {}`). `subagents` is Claude's adapter's own, beside the schema's; so are the
  * `_meta` declarations, live steering and prompt queueing (Qoder declares that under `_meta.qoder`). `_meta.claudeCode`
@@ -210,7 +219,7 @@ export function readProfile(init, confirmed = {}) {
     },
     steering: init?._meta?.steering?.supported === true,
     promptSteers: versionFrom(info?.version, confirmed.promptSteersFrom),
-    usageCommand: confirmed.usageCommandFrom ? { from: confirmed.usageCommandFrom, runs: versionFrom(info?.version, confirmed.usageCommandFrom) } : null,
+    usageCommand: usageCommandOf(info?.version, confirmed.usageCommandFrom),
     toolLimits: confirmed.toolLimitsOf ? toolLimitsAt(confirmed.toolLimitsOf, info?.version) : null,
     refusalEndsTurn: versionFrom(info?.version, confirmed.refusalEndsTurnFrom) || confirmed.refusalCancelsTurn === true,
     refusalCancels: confirmed.refusalCancelsTurn === true,

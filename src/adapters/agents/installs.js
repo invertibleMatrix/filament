@@ -93,7 +93,7 @@ function programCommand(folder, cmd) {
   return within(root, file) ? file : null;
 }
 /** How a download is unpacked, by its address's name: a zip, a tarball, or a program as it is. @param {string} url */
-const archiveKind = (url) => {
+export const archiveKind = (url) => {
   const name = new URL(url).pathname.toLowerCase();
   return name.endsWith(".zip") ? "zip" : /\.(tar|tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tbz2?|tar\.zst)$/.test(name) ? "tar" : "raw";
 };
@@ -515,20 +515,18 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   /** The name of the version's folder a receipt's command is in (`1.5.15`, a version put back `1.5.15+<when>`). @param {Receipt} r */
   const folderOf = (r) => relative(join(dir, r.id), r.command).split(/[\\/]/)[0];
 
-  /** A path as this system compares them: whole, and on Windows in any case. @param {string} p */
-  const pathKey = (p) => (win ? resolve(p).toLowerCase() : resolve(p));
-
   /**
-   * The program Filament downloaded that `command` names — a receipt's command — and the folder of its version, where
-   * a run of it apart from Filament's turns keeps a name of its own for it (agy-usage.js `usageLink`). Null for any other
-   * command: one installed some other way, or the person's own, which runs as it is.
+   * The program Filament downloaded that `command` names, by its path alone — any version's unpacked program
+   * (`<id>/<version>/program/…`): the one its receipt names, one an update has settled before its upstreams moved to it,
+   * one kept to Put back — and the folder of that version, where a run of it apart from Filament's turns keeps a name of
+   * its own for it (agy-usage.js). Null for any other command: one installed some other way, or the person's own.
    * @param {string} command @returns {{ program: string, folder: string } | null}
    */
   function downloaded(command) {
-    if (!command || !isAbsolute(command)) return null;
-    const key = pathKey(command);
-    const r = all().find((x) => x.way === "binary" && pathKey(x.command) === key);
-    return r ? { program: r.command, folder: join(dir, r.id, folderOf(r)) } : null;
+    if (!command || !isAbsolute(command) || !inside(command)) return null;
+    const [id, version, unpacked = "", ...rest] = relative(dir, command).split(/[\\/]/);
+    if (!isAgentId(id) || !version || (win ? unpacked.toLowerCase() : unpacked) !== "program" || !rest.length) return null;
+    return { program: resolve(command), folder: join(dir, id, version) };
   }
 
   /** Every agent Filament installed, by its receipt. @returns {Receipt[]} */

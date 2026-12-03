@@ -29,12 +29,11 @@ import { flattenMessages, isUserTurn, textOf } from "../../../core/wire/flatten.
 import { conversationKey } from "../../../core/conversation.js";
 import { tookWords } from "../../../core/routines.js";
 import { AcpProcess, clientCapabilitiesFor } from "./process.js";
-import { readAgyUsage } from "../agy-usage.js";
 import { agentEnv, resolveAgentCommand, PROBE_WAIT_MS } from "../agent-process.js";
 import { readSessionOffer, modelSelection, listedModels, matchOffered, modelLabels, typedName } from "./negotiate.js";
 import { KEY_MODELS_MS, keyAccess, keyListWords, keyModels } from "./key-models.js";
 import { SessionMap, forkGiven, givenAgain, ownAddress, ownedWhole, resumedConversation, newConversation } from "./sessions.js";
-import { authenticateMethod, promptIn, readProfile, ProfileStore, withPrompt } from "./profile.js";
+import { authenticateMethod, promptIn, readProfile, ProfileStore, usageCommandOf, withPrompt } from "./profile.js";
 import { CLAUDE_HOOK_MOST, claudeCompactWindow, claudeHookCall, claudeHooksRefused, claudeLaunchEnv, claudeLiftsSet, claudeSessionHeaders, claudeSettingsVar, configuredMcpServers, filamentsDoor, httpMcpOf, openedNative, planToolset, noteToolset, splitGiven, toolsetMode, withSettingsHeaders, withSettingsHooks, withSettingsIdle } from "./toolset.js";
 import { heldAtStart, heldOpened, heldUnknownSaid, heldWanted } from "./own-agents.js";
 import { grokRefusal, heldCall, refusesAtCall } from "./held-calls.js";
@@ -170,9 +169,9 @@ const unheardFork = (upstream) => `${agentTitle(upstream)}'s fork was stopped as
 const USAGE_SESSION = { claudeCode: { emitRawSDKMessages: [{ type: "assistant" }], options: { persistSession: false } } };
 /**
  * What Check now says of a reading of a plan (`AccountCheck`'s `said`), by its reader: the plan as it was, an answer
- * without it (Claude Code's while its usage service doesn't answer), an ask that failed; for Antigravity's, too, nobody
- * signed in with Google on this computer, an account added beside its main one, which agy reports nothing of, and an
- * agy too old to report it — those two its card says too (`noWindows`).
+ * without it (Claude Code's while its usage service doesn't answer), an ask that failed; for Antigravity's, too, no
+ * Google sign-in its report found, an account added beside its main one, which agy reports nothing of, and an agy too
+ * old to report it — each of which its card says too (`noWindows`).
  */
 const USAGE_SAID = Object.freeze({
   claude: Object.freeze({
@@ -186,7 +185,7 @@ const USAGE_SAID = Object.freeze({
     empty: "Antigravity named no quota for its plan just now. It's asked again at a turn's end.",
     /** @param {string} why */
     failed: (why) => `Couldn't read Antigravity's plan's quota: ${why}.`,
-    none: "Antigravity says nobody is signed in with Google on this computer, so there's no plan's quota to read: a Gemini API key or Agent Platform is billed by use.",
+    none: "Antigravity's own report found no Google sign-in to read its plan's quota for.",
     added: "Antigravity reports its plan's quota only for this computer's main Google sign-in, so an account added beside it shows none.",
     /** @param {string} from */
     older: (from) => `Antigravity ${from} or later reports its plan's quota: Update on its card brings it.`,
@@ -752,12 +751,12 @@ export class AcpBridge extends TurnBridge {
     this.usageWaitMs = USAGE_WAIT_MS; // the longest a `/usage` ask waits for its answer
     this.usageWhoMs = USAGE_WHO_MS; // the longest a `/usage` ask's throwaway agent's word on who it runs as is waited for
     /**
-     * The program Filament downloaded that a command names, with its version's folder (installs.js `downloaded`), which
-     * Antigravity's report runs from a link of its own (`#agyUsage`); null for any other, which runs as it is. The server
-     * sets it.
-     * @type {(command: string) => { program: string, folder: string } | null}
+     * Antigravity's report of its plan's quota (agy-usage.js), which runs agy's `usage --json` from a name of its own
+     * (`#agyUsage`); the server makes it, with Filament's installs and Google's release feed. Without it, no plan of
+     * Antigravity's is read.
+     * @type {import("../agy-usage.js").AgyUsageReader | null}
      */
-    this.downloaded = () => null;
+    this.agyUsage = null;
     this.keyModelsMs = KEY_MODELS_MS; // the longest Anthropic's Models API is waited on for what an account's key can use
     this.commandsWaitMs = COMMANDS_WAIT_MS; // the longest a session opened just now is waited on for its commands
     this.processesWaitMs = LIST_WAIT_MS; // the longest a stopped turn waits on each read of the system's process table (`left-running.js`)
@@ -1245,7 +1244,7 @@ export class AcpBridge extends TurnBridge {
     if (!name || this.#tiers.get(upstream.id) === name) return;
     this.#tiers.set(upstream.id, name);
     const was = this.accounts.get(upstream.id)?.identity;
-    if (was?.kind === "account" && this.#usageReader(upstream.id) === "agy") this.#heardWho(upstream, { ...was, plan: name }, AGY_USAGE);
+    if (was?.kind === "account" && this.#usageReader(upstream) === "agy") this.#heardWho(upstream, { ...was, plan: name }, AGY_USAGE);
   }
   // One of the plan's windows, as Claude's SDK says it when it changes (`rate_limit_event`): forwarded raw, and beside
   // the context's size once the turn has used some (`usage_update`'s `_claude/rateLimit`). The same word twice is one.
@@ -1302,7 +1301,7 @@ export class AcpBridge extends TurnBridge {
     if (asking) return asking.ask;
     this.#usageTried.set(id, Date.now());
     const was = usageKey(this.accounts.get(id));
-    const agy = this.#usageReader(id) === "agy";
+    const agy = this.#usageReader(upstream) === "agy";
     const said = agy ? USAGE_SAID.agy : USAGE_SAID.claude;
     /**
      * An ask its upstream let go of meanwhile (`letGo`: a sign-in, a sign-out) asked in the old login: it ends then, its
@@ -1345,27 +1344,26 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * Antigravity's plan as agy's own report says it (`agy usage --json`, adapters/agents/agy-usage.js), run with the
-   * account's launch environment — a program Filament installed from a link of its own beside it (`downloaded`), as
-   * agy's updater replaces the program it runs from: the plan's windows, its whole set, and the account then a Google
-   * account on the tier agy named as its last session opened, nothing more. agy reports the computer's main Google
-   * sign-in alone: an account with a folder of its own gets no reading, nor does an agy older than its report; each is
-   * said, on its card too (`noWindows`), and stands as a reading does. Nobody signed in with Google is nothing to read
-   * (an API key's or Agent Platform's account), and stands too. The bridge's shutdown ends a report under way.
+   * account's launch environment from a name of its own, as agy's updater replaces the program it runs from: the plan's
+   * windows, its whole set, and the account then a Google account on the tier agy named as its last session opened,
+   * nothing more. agy reports the computer's main Google sign-in alone: an account with a folder of its own gets no
+   * reading, nor does an agy older than its report; nor is there one where the report found no Google sign-in. Each is
+   * said, on its card too, in the place of the windows kept before (`#noPlan`), and stands as a reading does. The
+   * bridge's shutdown ends a report under way.
    * @param {any} upstream @param {AbortSignal} signal @returns {Promise<PlanRead>}
    */
   async #agyUsage(upstream, signal) {
     const said = USAGE_SAID.agy;
-    const own = this.profiles.all()[upstream.id]?.usageCommand;
-    if (!own) return { plan: false };
+    const own = this.#usageCommandOf(upstream);
+    if (!own || !this.agyUsage) return { plan: false };
     const none = String(upstream.acp?.home || "").trim() ? said.added : !own.runs ? said.older(own.from) : null;
     if (none) {
-      this.heardAccount(upstream.id, { source: AGY_USAGE, noWindows: none });
+      this.#noPlan(upstream, none);
       return { plan: false, said: none, standing: true };
     }
     const acp = upstream.acp || {};
-    const command = String(acp.command || "agy");
     const stop = new AbortController();
-    const reading = readAgyUsage({ command, installed: this.downloaded(command), env: agentLaunchEnv(upstream), envRemove: acp.envRemove, waitMs: this.usageWaitMs, signal: AbortSignal.any([signal, stop.signal]) });
+    const reading = this.agyUsage.read({ upstream: upstream.id, command: String(acp.command || "agy"), env: agentLaunchEnv(upstream), envRemove: acp.envRemove, waitMs: this.usageWaitMs, signal: AbortSignal.any([signal, stop.signal]) });
     const report = {
       kill: () => {
         stop.abort();
@@ -1376,12 +1374,35 @@ export class AcpBridge extends TurnBridge {
     try {
       const read = await reading;
       if (signal.aborted) return { plan: false };
-      if (!read.signedIn) return { plan: false, said: said.none, standing: true };
+      if (!read.signedIn) {
+        this.#noPlan(upstream, said.none);
+        return { plan: false, said: said.none, standing: true };
+      }
       this.#heardWho(upstream, agyIdentity({ tier: this.#tiers.get(upstream.id) }), AGY_USAGE, null);
       return { plan: true, windows: read.windows, extra: null, source: AGY_USAGE, whole: true, everyModel: agyEveryModel(read.windows) };
     } finally {
       this.#usageProcs.delete(report);
     }
+  }
+  /**
+   * Antigravity's account with no plan's quota to read, and why: the windows kept for it go — a whole reading that
+   * names none —, and its card says why in their place.
+   * @param {any} upstream @param {string} why
+   */
+  #noPlan(upstream, why) {
+    const a = this.accounts.get(upstream.id);
+    if (a) a.windows = [];
+    this.heardAccount(upstream.id, { source: AGY_USAGE, windows: [], whole: true, noWindows: why });
+  }
+  /**
+   * An upstream's program's own report of its plan's quota, as its agent's last start declared it (`usageCommand`):
+   * worked out from the version that start named where its kept profile predates the field.
+   * @param {any} upstream @returns {{ from: string, runs: boolean } | null}
+   */
+  #usageCommandOf(upstream) {
+    const p = this.profiles.all()[upstream.id];
+    if (!p) return null;
+    return p.usageCommand !== undefined ? p.usageCommand : usageCommandOf(p.agent?.version, confirmedOf(upstream).usageCommandFrom);
   }
   /**
    * What a throwaway agent says, its session keeping no transcript: who it runs as, which Claude's adapter says as it
@@ -1450,22 +1471,22 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * How an upstream's plan is read, as its agent's last start declared it: Claude's `/usage` by a throwaway agent
-   * (`rawMessages`), Antigravity's by agy's own report (`usageCommand`, which says too where its version has none), or
-   * not at all.
-   * @param {string} id @returns {"claude" | "agy" | null}
+   * (`rawMessages`), Antigravity's by agy's own report (`#usageCommandOf`, which says too where its version has none),
+   * or not at all.
+   * @param {any} upstream @returns {"claude" | "agy" | null}
    */
-  #usageReader(id) {
-    const p = this.profiles.all()[id];
-    return p?.rawMessages ? "claude" : p?.usageCommand ? "agy" : null;
+  #usageReader(upstream) {
+    return this.profiles.all()[upstream.id]?.rawMessages ? "claude" : this.#usageCommandOf(upstream) ? "agy" : null;
   }
   /**
    * How long until the plan's usage is due to be read again, 0 once it is: what was read last `usageEveryMs` old, and
    * an ask that read nothing `usageRetryMs` old. Null where there is no plan to read: an agent with no reader, and
    * Claude's login that is no plan's (agy's report says itself whether anyone is signed in, at each read).
-   * @param {string} id @returns {number | null}
+   * @param {any} upstream @returns {number | null}
    */
-  #usageDueIn(id) {
-    const reader = this.#usageReader(id);
+  #usageDueIn(upstream) {
+    const id = upstream.id;
+    const reader = this.#usageReader(upstream);
     if (!reader || (reader === "claude" && this.accounts.get(id)?.identity?.kind !== "account")) return null;
     const due = Math.max((this.#usageAt.get(id) ?? -Infinity) + this.usageEveryMs, (this.#usageTried.get(id) ?? -Infinity) + this.usageRetryMs);
     return Math.max(0, due - Date.now());
@@ -1475,7 +1496,7 @@ export class AcpBridge extends TurnBridge {
    * @param {any} upstream
    */
   #usageAfterTurn(upstream) {
-    if (this.#usageDueIn(upstream.id) === 0) void this.#askUsage(upstream);
+    if (this.#usageDueIn(upstream) === 0) void this.#askUsage(upstream);
   }
   /**
    * While a turn runs its plan's usage is read each time it is due (HarnessV4_Tasks A4): a turn may run for hours, and
@@ -1485,8 +1506,7 @@ export class AcpBridge extends TurnBridge {
    * @param {any} upstream @returns {() => void}
    */
   #usageWhile(upstream) {
-    const id = upstream.id;
-    if (!this.#usageReader(id)) return () => {};
+    if (!this.#usageReader(upstream)) return () => {};
     /** @type {ReturnType<typeof setTimeout> | null} */
     let timer = null;
     let over = false;
@@ -1496,7 +1516,7 @@ export class AcpBridge extends TurnBridge {
     };
     const look = (asked = false) => {
       if (over) return;
-      const due = this.#usageDueIn(id);
+      const due = this.#usageDueIn(upstream);
       // No plan's login, or none said yet (Claude's adapter learns who it runs as in the background): looked at again.
       if (due == null) return wake(this.usageRetryMs);
       if (due > 0 || asked) return wake(due || this.usageRetryMs);
@@ -1527,14 +1547,14 @@ export class AcpBridge extends TurnBridge {
    */
   async checkAccount(upstream) {
     const declared = this.profiles.all()[upstream.id];
-    if (this.#usageReader(upstream.id) === "agy") return this.#askUsage(upstream);
+    if (this.#usageReader(upstream) === "agy") return this.#askUsage(upstream);
     if (declared?.account === false) return NOTHING_ASKED;
     if (declared?.rawMessages) return this.#askUsage(upstream);
     if (![...this.procs.values()].some((p) => p.key.startsWith(`${upstream.id}|`) && !p.exited && p.authStatus)) {
       const p = await this.getProcess(upstream, null);
       if (readProfile(p.initResult).account) await p.heardWho(8000);
     }
-    const reader = this.#usageReader(upstream.id);
+    const reader = this.#usageReader(upstream);
     return reader === "agy" || (reader === "claude" && this.accounts.get(upstream.id)?.identity?.kind === "account") ? this.#askUsage(upstream) : NOTHING_ASKED;
   }
   /**
