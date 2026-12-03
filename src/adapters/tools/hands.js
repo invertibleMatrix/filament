@@ -18,7 +18,7 @@ import {
 import { mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { spawn, execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import { join, resolve, dirname, relative, sep, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
@@ -1368,13 +1368,18 @@ export const disposeSpills = () => {
   spills.clear();
   return n;
 };
-/** A spill file's name: `filament-bash-<base36 time>-<4 chars>.log`, in the system's temp folder. */
+/** A spill file's name: `filament-bash-<base36 time>-<16 hex>.log`, in the system's temp folder. */
 const SPILL_NAME = /^filament-bash-[0-9a-z]+-[0-9a-z]+\.log$/;
 /** A spill file's mode: its owner's alone — the system's temp folder is every account's, and a command's output may
  *  hold anything it printed. */
 const SPILL_MODE = 0o600;
-/** A fresh file for a command's whole output. */
-const spillPath = () => join(tmpdir(), `filament-bash-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.log`);
+/**
+ * How a spill file is opened: made, never one already there (`wx`) — a file or a link another account put at its name
+ * in the shared temp folder is never written through.
+ */
+const SPILL_FLAGS = "wx";
+/** A fresh file's name for a command's whole output: its random part not to be guessed, so none is there before it. */
+const spillPath = () => join(tmpdir(), `filament-bash-${Date.now().toString(36)}-${randomBytes(8).toString("hex")}.log`);
 /** A spill file kept for its time (by default 30 minutes), then removed. @param {string} path @param {unknown} ttlMs */
 const keepSpill = (path, ttlMs) => {
   const timer = setTimeout(
@@ -1483,7 +1488,7 @@ const runCommand = (shell, input, root, opts = {}) =>
         if (!spilled) {
           spilled = spillPath();
           try {
-            spillStream = createWriteStream(spilled, { mode: SPILL_MODE });
+            spillStream = createWriteStream(spilled, { flags: SPILL_FLAGS, mode: SPILL_MODE });
             spillStream.on("error", () => {});
             spillStream.write(out);
             spillBytes = Buffer.byteLength(out);
@@ -1528,7 +1533,7 @@ const runCommand = (shell, input, root, opts = {}) =>
       if (!spilled && tail.kept < tail.lines && total <= MAX_BYTES) {
         try {
           const p = spillPath();
-          await writeFile(p, whole, { mode: SPILL_MODE });
+          await writeFile(p, whole, { flag: SPILL_FLAGS, mode: SPILL_MODE });
           spilled = p;
         } catch {}
       }
@@ -2180,7 +2185,7 @@ const keepShell = (proc, stop, { command, cwd, owner, dec, out = "", produced = 
   let logBytes = 0;
   if (logPath) {
     try {
-      log = createWriteStream(logPath, { mode: SPILL_MODE });
+      log = createWriteStream(logPath, { flags: SPILL_FLAGS, mode: SPILL_MODE });
       log.on("error", () => {});
     } catch {
       s.logPath = null;

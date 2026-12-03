@@ -127,7 +127,8 @@ const consoleHost = (p) => /^(?:conhost|openconsole)\.exe$/i.test(p.name);
 
 /**
  * A table's processes by id, and what runs under each. A process older than its parent is no child of it — the
- * system gave a dead parent's id to another — and is under nothing.
+ * system gave a dead parent's id to another — and is under nothing. Each is walked to once: a table read while ids
+ * changed hands may show two processes begun in the same moment (ps's whole second) each under the other.
  * @param {Proc[]} procs
  */
 function tree(procs) {
@@ -139,8 +140,21 @@ function tree(procs) {
     if (!parent || p.pid === p.ppid || p.startedAt < parent.startedAt) continue;
     kids.set(p.ppid, [...(kids.get(p.ppid) || []), p]);
   }
-  /** Every process under `pid`, its console hosts aside (`consoleHost`). @param {number} pid @returns {Proc[]} */
-  const under = (pid) => (kids.get(pid) || []).flatMap((k) => [...(consoleHost(k) ? [] : [k]), ...under(k.pid)]);
+  /**
+   * Every process under `pid`, each once and before what runs under it, its console hosts aside (`consoleHost`).
+   * @param {number} pid @param {Set<number>} [seen]  the processes walked to already @returns {Proc[]}
+   */
+  const under = (pid, seen = new Set([pid])) => {
+    /** @type {Proc[]} */
+    const out = [];
+    for (const k of kids.get(pid) || []) {
+      if (seen.has(k.pid)) continue;
+      seen.add(k.pid);
+      if (!consoleHost(k)) out.push(k);
+      out.push(...under(k.pid, seen));
+    }
+    return out;
+  };
   return { by, kids, under };
 }
 
@@ -151,8 +165,18 @@ function tree(procs) {
  */
 export function startedUnder(procs, root, since) {
   const { by, kids, under } = tree(procs);
+  const seen = new Set([root]);
   /** What is new under `pid`: a process born since, with all under it, else what is new under an older one. @param {number} pid @returns {Proc[]} */
-  const fresh = (pid) => (kids.get(pid) || []).flatMap((k) => (k.startedAt >= since ? [k, ...under(k.pid)] : fresh(k.pid)));
+  const fresh = (pid) => {
+    /** @type {Proc[]} */
+    const out = [];
+    for (const k of kids.get(pid) || []) {
+      if (seen.has(k.pid)) continue;
+      seen.add(k.pid);
+      out.push(...(k.startedAt >= since ? [k, ...under(k.pid, seen)] : fresh(k.pid)));
+    }
+    return out;
+  };
   return by.has(root) ? fresh(root).filter((p) => !consoleHost(p)) : [];
 }
 
@@ -229,18 +253,19 @@ export async function startedSince({ agentPid, since, platform = process.platfor
 /**
  * End a process with everything under it: on Windows its tree's end (kill-tree.js `endWindowsTrees`, TASKKILL_MS at
  * most), the process the one `procs` saw (made no later than it says); elsewhere each process under it is killed, the
- * deepest first, then itself. → whether it is gone.
- * @param {number} pid @param {{ platform?: string, procs?: Proc[] }} [o]  `procs`: the table the tree is read from
+ * deepest first, then itself — under it as `tree` reads the table: each begun no earlier than its parent, each once.
+ * → whether it is gone.
+ * @param {number} pid @param {{ platform?: string, procs?: Proc[], signal?: (pid: number, signal: NodeJS.Signals) => unknown }} [o]
+ *   `procs`: the table the tree is read from; `signal`: the system's kill (`process.kill`), for tests
  * @returns {Promise<boolean>}
  */
-export async function endTree(pid, { platform = process.platform, procs = [] } = {}) {
+export async function endTree(pid, { platform = process.platform, procs = [], signal = (p, s) => process.kill(p, s) } = {}) {
   if (platform !== "win32") {
-    /** @param {number} of @returns {number[]} */
-    const under = (of) => procs.filter((p) => p.ppid === of && p.pid !== of).flatMap((k) => [...under(k.pid), k.pid]);
+    const { under } = tree(procs);
     let ended = true;
-    for (const id of [...under(pid), pid]) {
+    for (const id of [...under(pid).map((p) => p.pid).reverse(), pid]) {
       try {
-        process.kill(id, "SIGKILL");
+        signal(id, "SIGKILL");
       } catch (/** @type {any} */ e) {
         if (e?.code !== "ESRCH") ended = false;
       }
@@ -251,6 +276,52 @@ export async function endTree(pid, { platform = process.platform, procs = [] } =
   // To the millisecond each table says it, the one read through WMI rounded its own way.
   const kill = await endWindowsTrees([{ pid, ...(seen ? { notAfter: seen.startedAt + 1 } : {}) }], { waitMs: TASKKILL_MS });
   return kill.through && !kill.why;
+}
+
+/**
+ * Everything under `pid` killed elsewhere than Windows (kill-tree.js `killTree`), where nothing holds an id while the
+ * table is read: each proven its tree's before it is signalled. The tree is frozen from the top (SIGSTOP) — `pid` first,
+ * whose id its caller holds —, read from the system's table again once each level is frozen, the children of every
+ * frozen process taken (as `tree` reads them: each begun no earlier than its parent, each once): a frozen process
+ * neither ends nor reaps a child, so an id the table shows under one stays that child's. Then each is killed from the
+ * bottom (SIGKILL), so no parent reaps a child before its own kill. `pid` itself is left frozen, for its caller's kill
+ * and SIGCONT. A table that cannot be read, or `waitMs` run out, ends the walk where it is. → whether `pid` was frozen
+ * (else nothing under it was looked for).
+ * @param {number} pid
+ * @param {{ waitMs: number, list?: typeof listProcesses, signal?: (pid: number, signal: NodeJS.Signals) => unknown }} o
+ *   `list` reads the table and `signal` sends: the system's, for tests
+ * @returns {Promise<boolean>}
+ */
+export async function freezeUnder(pid, { waitMs, list = listProcesses, signal = (p, s) => process.kill(p, s) }) {
+  const send = (/** @type {number} */ id, /** @type {NodeJS.Signals} */ s) => {
+    try {
+      signal(id, s);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (!send(pid, "SIGSTOP")) return false;
+  const by = Date.now() + waitMs;
+  /** The processes frozen under `pid`, each after its parent. @type {number[]} */
+  const frozen = [];
+  /** Those taken: frozen, or gone or refused as they were. */
+  const taken = new Set([pid]);
+  try {
+    while (Date.now() < by) {
+      const procs = await list({ platform: "posix", waitMs: Math.max(1000, by - Date.now()) });
+      const { kids } = tree(procs);
+      const fresh = [pid, ...frozen].flatMap((id) => (kids.get(id) || []).filter((k) => !taken.has(k.pid)));
+      if (!fresh.length) break;
+      for (const k of fresh) {
+        taken.add(k.pid);
+        if (send(k.pid, "SIGSTOP")) frozen.push(k.pid);
+      }
+    }
+  } finally {
+    for (const id of frozen.reverse()) send(id, "SIGKILL");
+  }
+  return true;
 }
 
 /** How long after a first look the second comes: what an agent was ending as it answered its cancel is gone by then. */

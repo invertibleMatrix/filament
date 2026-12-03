@@ -10,7 +10,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { POWERSHELL, reapedWords, SHELL, endTreesOf } from "../src/adapters/tools/shell.js";
+import { POWERSHELL, reapedWords, SHELL, endOrphans, endTreesOf } from "../src/adapters/tools/shell.js";
 import { KILL_MS } from "../src/adapters/tools/kill-tree.js";
 import { windowsTable } from "../src/adapters/tools/proc-tree.js";
 import { scratchDir } from "./helpers/scratch.js";
@@ -63,6 +63,125 @@ console.log(JSON.stringify(heard));`;
     assert.equal(heard[0].level, "warn");
     assert.match(heard[0].text, /ended by itself \(code 3\): this watcher cannot run; it starts again at a command from 60 s on$/);
     assert.equal(readFileSync(starts, "utf8"), "start\n", "started once, not at each command");
+  });
+});
+
+/**
+ * A watcher stand-in that writes "start", then each line it is told, to `log`; `once`: it exits after the first.
+ * → its program. @param {string} dir @param {string} log @param {{ once?: boolean }} [o]
+ */
+const recordingWatcher = (dir, log, { once = false } = {}) => {
+  const script = join(dir, once ? "watcher-once.mjs" : "watcher.mjs");
+  writeFileSync(
+    script,
+    `import { appendFileSync } from "node:fs";\nimport { createInterface } from "node:readline";\nappendFileSync(${JSON.stringify(log)}, "start\\n");\ncreateInterface({ input: process.stdin }).on("line", (l) => {\n  if (!l.trim()) return;\n  appendFileSync(${JSON.stringify(log)}, l + "\\n");\n  ${once ? "process.exit(3);" : ""}\n});\n`,
+  );
+  return script;
+};
+/** What a recording watcher was told, in short: "start", "add <key>", "drop <key>". @param {string} log */
+const toldIn = (log) =>
+  (existsSync(log) ? readFileSync(log, "utf8") : "")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => {
+      if (l === "start") return l;
+      const m = JSON.parse(l);
+      return m.add ? `add ${m.add.key}` : m.drop ? `drop ${m.drop}` : l;
+    });
+
+describe("the watcher's list (shell.js listWithWatcher)", () => {
+  // (fails before: yes — a POSIX command was listed by its group's id alone: a later command whose shell was given that
+  // id once the group was empty was listed under the same key, and the earlier one's drop, at the end of its stop, let
+  // the later one go, which the watcher then no longer ended)
+  test("two commands listed under one group's id: the earlier one's drop lets the later one go no more", async () => {
+    const dir = scratchDir("filament-watcher-keys-");
+    const log = join(dir, "told.log");
+    const script = recordingWatcher(dir, log);
+    const code = `
+const { listWithWatcher, watcherReports, flushWatcher } = await import(${JSON.stringify(SHELL_URL)});
+watcherReports({ script: ${JSON.stringify(script)} });
+const earlier = listWithWatcher({ key: "group-77", group: 77, at: 1 });
+listWithWatcher({ key: "group-77", group: 77, at: 2 });
+earlier.done();
+await flushWatcher();
+process.exit(0);`;
+    execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", windowsHide: true, timeout: 60_000 });
+    await until(() => toldIn(log).some((l) => l.startsWith("drop ")), "the watcher to have been told the drop", { timeoutMs: 20_000 });
+    // As the watcher keeps its list (shell-reaper.js): an add sets its key, a drop deletes it.
+    const listed = new Set();
+    for (const line of toldIn(log).slice(1)) {
+      const [what, key] = line.split(" ");
+      if (what === "add") listed.add(key);
+      else listed.delete(key);
+    }
+    assert.equal(listed.size, 1, toldIn(log).join(" | "));
+  });
+
+  // (fails before: yes — a command done with started a watcher whose only line was its drop: one ended by itself was
+  // started again a minute on with nothing listed for it to end)
+  test("no watcher is started to be told a drop with nothing else listed; one is where a command is still listed, and is told of it", async () => {
+    const dir = scratchDir("filament-watcher-drop-");
+    const log = join(dir, "told.log");
+    const script = recordingWatcher(dir, log, { once: true });
+    // The watcher ends by itself after its first line; the clock is moved past each wait before it starts again.
+    const code = `
+const { listWithWatcher, watcherReports } = await import(${JSON.stringify(SHELL_URL)});
+const real = Date.now;
+let skew = 0;
+Date.now = () => real() + skew;
+const heard = [];
+watcherReports({ script: ${JSON.stringify(script)}, log: (_l, t) => heard.push(t) });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ends = async (n) => {
+  const t0 = real();
+  while (heard.length < n && real() - t0 < 20000) await sleep(50);
+};
+const a = listWithWatcher({ key: "a", group: 1, at: 1 });
+await ends(1);
+skew += 61000;
+a.done();
+await sleep(500);
+const c = listWithWatcher({ key: "c", group: 3, at: 3 });
+await ends(2);
+listWithWatcher({ key: "d", group: 4, at: 4 });
+skew += 61000;
+c.done();
+await ends(3);
+process.exit(0);`;
+    execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", windowsHide: true, timeout: 90_000 });
+    assert.deepEqual(toldIn(log), ["start", "add a#1", "start", "add c#2", "start", "add d#3"]);
+  });
+});
+
+describe("what a dead shell left, ended (shell.js endOrphans)", () => {
+  // (fails before: yes — each was named with the moment before the table was read: a process the table showed made
+  // during that read was taken by the tree's end for another under its id, and where its parent had ended by then,
+  // nothing walked to it)
+  test("each process is ended as the table saw it, one made while the table was read too; a table not read is said", async () => {
+    /** @type {import("../src/adapters/tools/proc-tree.js").Root[]} */
+    const roots = [];
+    let made = 0;
+    const r = await endOrphans([{ pid: 10, at: 1_000, ended: 5_000 }], 10_000, {
+      list: async () => {
+        made = Date.now() + 50;
+        return [
+          { pid: 11, ppid: 10, startedAt: 2_000, name: "child.exe" },
+          { pid: 12, ppid: 11, startedAt: made, name: "grandchild.exe" },
+          { pid: 13, ppid: 10, startedAt: 6_000, name: "another's.exe" },
+        ];
+      },
+      end: async (rs) => (roots.push(...rs), { through: true, why: "" }),
+    });
+    assert.deepEqual(r, { processes: 2, left: "" });
+    assert.deepEqual(roots, [
+      { pid: 11, notAfter: 2_001 },
+      { pid: 12, notAfter: made + 1 },
+    ]);
+    const unread = await endOrphans([{ pid: 10, at: 1_000, ended: 5_000 }], 10_000, {
+      list: async ({ log = () => {} } = {}) => (log("warn", "the system's process table could not be read (no answer within 30 s)"), []),
+      end: async () => assert.fail("nothing to end"),
+    });
+    assert.deepEqual(unread, { processes: 0, left: "the system's process table could not be read (no answer within 30 s)" });
   });
 });
 

@@ -146,6 +146,13 @@ test("a taskkill that fails, or cannot start, leaves the process to the direct k
   assert.deepEqual(said, ["taskkill exited 2", `taskkill could not start (spawn ${path.missing} ENOENT)`]);
 });
 
+/** A system elsewhere than Windows with nothing under the child: its table empty, its signals taken and kept. */
+const bareSystem = () => {
+  /** @type {string[]} */
+  const sent = [];
+  return { sent, list: async () => [], signal: (/** @type {number} */ pid, /** @type {string} */ s) => void sent.push(`${s} ${pid}`) };
+};
+
 test("no taskkill for a process already gone, on the caller's word or by Node's own; none where there is no taskkill", ONLY_WIN, async (t) => {
   refusingTaskkill(t); // any taskkill started here would be said
   /** @type {string[]} */
@@ -158,7 +165,8 @@ test("no taskkill for a process already gone, on the caller's word or by Node's 
   const signalled = standIn({ signalCode: "SIGTERM" });
   await killTree(signalled, { warn });
   const elsewhere = standIn();
-  await killTree(elsewhere, { platform: "linux", warn });
+  const { list, signal } = bareSystem();
+  await killTree(elsewhere, { platform: "linux", warn, list, signal });
   const unborn = standIn({ pid: 0 });
   await killTree(unborn, { warn });
   assert.deepEqual([gone.kills, exited.kills, signalled.kills, elsewhere.kills, unborn.kills], [1, 1, 1, 1, 1], "each got the direct kill");
@@ -167,10 +175,28 @@ test("no taskkill for a process already gone, on the caller's word or by Node's 
   // The caller's own kill stands in for the child's: a hook ends its process group that way.
   let own = 0;
   const grouped = standIn();
-  await killTree(grouped, { platform: "linux", direct: () => void own++ });
+  await killTree(grouped, { platform: "linux", direct: () => void own++, list, signal });
   assert.deepEqual([own, grouped.kills], [1, 0]);
   // And one that throws is the caller's to have guarded: the kill still settles.
-  await killTree(standIn(), { platform: "linux", direct: () => { throw new Error("no such process"); } });
+  await killTree(standIn(), { platform: "linux", direct: () => { throw new Error("no such process"); }, list, signal });
+});
+
+// (fails before: yes — elsewhere than Windows a kill ended the child alone: what it had started ran on, nobody's child)
+test("elsewhere than Windows, the child's tree is frozen and killed from the bottom, then the child takes the direct kill and is let go on to take it; one that ended meanwhile takes neither", async () => {
+  const table = [
+    { pid: 100, ppid: 1, startedAt: 10, name: "agent" },
+    { pid: 101, ppid: 100, startedAt: 20, name: "server" },
+    { pid: 102, ppid: 101, startedAt: 30, name: "worker" },
+  ];
+  const sys = bareSystem();
+  const child = standIn({ pid: 100 });
+  await killTree(child, { platform: "linux", list: async () => table, signal: sys.signal });
+  assert.deepEqual([sys.sent, child.kills], [["SIGSTOP 100", "SIGSTOP 101", "SIGSTOP 102", "SIGKILL 102", "SIGKILL 101", "SIGCONT 100"], 1]);
+  const other = bareSystem();
+  const ended = standIn({ pid: 100 });
+  // Another's kill ends it while its tree is read: its id may be another process's by its own kill.
+  await killTree(ended, { platform: "linux", list: async () => ((ended.signalCode = "SIGKILL"), table), signal: other.signal });
+  assert.deepEqual([other.sent, ended.kills], [["SIGSTOP 100", "SIGSTOP 101", "SIGSTOP 102", "SIGKILL 102", "SIGKILL 101"], 0]);
 });
 
 test("a process that ended while taskkill looked for it is not a failure", ONLY_WIN, async (t) => {

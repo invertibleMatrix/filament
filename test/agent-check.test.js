@@ -7,9 +7,12 @@
 // (fake-model-agent.mjs) does each thing wrong in turn, and the check names the step.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeDirs, until } from "./helpers/wait.js";
 import { CHECKED, STEP_WORDS, checkProgram } from "../src/adapters/agents/vet/check.js";
 import { pinLacks } from "../src/adapters/agents/vet/codex-schema.js";
 import { CODEX_SCHEMA } from "../src/adapters/agents/codex/schema-pin.js";
@@ -26,6 +29,16 @@ const checked = (what = "", { id = "claude-code", version = "1.0.0", says = vers
 
 /** The check's rooms in the system's temporary folder. */
 const rooms = () => readdirSync(tmpdir()).filter((n) => n.startsWith("filament-check-"));
+
+/** Whether a process of this id still runs. @param {number} pid */
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 describe("a program's offline check", () => {
   test("a program that does what Filament relies on passes, on Anthropic's API and on Gemini's, and leaves no room behind", async () => {
@@ -111,6 +124,30 @@ describe("a program's offline check", () => {
     }
   });
 
+  test("a program that never ends writing out its protocol is ended with what it started once the check's time runs out", async () => {
+    // (fails before: yes — its run was ended alone, as execFile ends one: what it had started, as a program run through
+    // cmd.exe or an npm shim's node starts the one that writes, ran on)
+    const dir = mkdtempSync(join(tmpdir(), "filament-codex-stand-in-"));
+    const pidFile = join(dir, "started.pid");
+    const program = join(dir, "codex.mjs");
+    // Codex's app-server as far as its handshake; asked to write out its protocol, it starts a program and never ends.
+    writeFileSync(
+      program,
+      `import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nimport { createInterface } from "node:readline";\nif (process.argv.includes("generate-json-schema")) {\n  const kid = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore", detached: true, windowsHide: true });\n  writeFileSync(process.argv[2], String(kid.pid));\n  setInterval(() => {}, 1000);\n} else {\n  createInterface({ input: process.stdin }).on("line", (l) => {\n    const m = JSON.parse(l);\n    if (m.method === "initialize") process.stdout.write(JSON.stringify({ id: m.id, result: { userAgent: "codex_check/1.0.0 (stand-in)" } }) + "\\n");\n  });\n}\n`,
+    );
+    let pid = 0;
+    try {
+      const r = await checkProgram({ id: "codex", command: process.execPath, args: [program, pidFile], version: "1.0.0", timeoutMs: 10_000 });
+      assert.equal(r.ok, false);
+      if (!r.ok) assert.deepEqual([r.step, r.slow], ["protocol", true], r.why);
+      pid = Number(readFileSync(pidFile, "utf8"));
+      await until(() => !alive(pid), "the program it started to end", { timeoutMs: 20_000 });
+    } finally {
+      if (pid && alive(pid)) process.kill(pid);
+      await removeDirs(dir);
+    }
+  });
+
   test("only the agents whose model a stand-in plays are checked", async () => {
     // (fails before: yes — as above)
     assert.deepEqual(Object.keys(CHECKED).sort(), ["antigravity-acp", "claude-code", "codex"]);
@@ -166,6 +203,28 @@ describe("the stand-ins", () => {
     } finally {
       g.close();
       r.close();
+    }
+  });
+
+  test("a request whose character is split between two pieces of its body is read whole", async () => {
+    // (fails before: yes — each piece was made a string apart, and the character split between them came through as two
+    // replacement characters)
+    const m = await stubMcpServer([{ name: "check_echo", description: "", inputSchema: { type: "object" } }], (_, a) => `echo ${a.note}`);
+    try {
+      const body = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_echo", arguments: { note: "日本" } } }));
+      const cut = body.indexOf(Buffer.from("日")) + 1;
+      await new Promise((done, fail) => {
+        const req = request(m.url, { method: "POST", headers: { "content-type": "application/json", "content-length": body.length } }, (res) => {
+          res.resume();
+          res.on("end", done);
+        });
+        req.on("error", fail);
+        req.write(body.subarray(0, cut));
+        setTimeout(() => req.end(body.subarray(cut)), 100);
+      });
+      assert.deepEqual(m.calls, [{ name: "check_echo", args: { note: "日本" } }]);
+    } finally {
+      m.close();
     }
   });
 

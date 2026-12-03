@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
-import { leftRunning, leftRunningWords, listProcesses, orphansOf, readPsRows, readWindowsRows, startedSince, startedUnder, stillRunning } from "../src/adapters/agents/left-running.js";
+import { endTree, freezeUnder, leftRunning, leftRunningWords, listProcesses, orphansOf, readPsRows, readWindowsRows, startedSince, startedUnder, stillRunning } from "../src/adapters/agents/left-running.js";
 import { FAKE_ACP_AGENT } from "./helpers/app.js";
 import { removeDirs, until } from "./helpers/wait.js";
 
@@ -115,6 +115,94 @@ describe("the system's process table, read", () => {
     // Another process that took an id meanwhile is none of them; ps's whole second is the same process.
     assert.deepEqual(stillRunning([...gone(62, 70, 71, 72), { pid: 71, ppid: 1, startedAt: 9000, name: "other" }], was), []);
     assert.deepEqual(stillRunning([...gone(62, 70, 71, 72), { pid: 71, ppid: 1, startedAt: 1400, name: "node" }], was).map((b) => b.pid), [71]);
+  });
+});
+
+describe("a table read while ids changed hands", () => {
+  // Ids no process on this machine has: a test that fails never signals one of the system's.
+  const [A, B, C] = [2_000_000_004, 2_000_000_008, 2_000_000_012];
+  /** The kills a walk sent, in order. */
+  const kills = () => {
+    /** @type {number[]} */
+    const sent = [];
+    return { sent, signal: (/** @type {number} */ pid) => void sent.push(pid) };
+  };
+
+  // (fails before: yes — the walk took every process naming a parent under it, with no look at when each began nor at
+  // where it had been: two begun in the same second (ps's) each under the other walked round for good, and the stack
+  // ran out)
+  test("two processes each under the other are walked once: the walk ends, each named and killed once", async () => {
+    const cycle = [
+      { pid: A, ppid: B, startedAt: 1_000, name: "a" },
+      { pid: B, ppid: A, startedAt: 1_000, name: "b" },
+    ];
+    assert.deepEqual(startedUnder(cycle, A, 2_000), [], "nothing new under it");
+    assert.deepEqual(startedUnder(cycle, A, 500).map((p) => p.pid), [B]);
+    assert.deepEqual(stillRunning(cycle, [cycle[0]]), [{ pid: A, name: "a", startedAt: 1_000, under: 1 }]);
+    const k = kills();
+    assert.equal(await endTree(A, { platform: "linux", procs: cycle, signal: k.signal }), true);
+    assert.deepEqual(k.sent, [B, A]);
+  });
+
+  // (fails before: yes — elsewhere than Windows a process naming the ended one's id as its parent was killed, though it
+  // began before that one: another's, given a dead parent's id)
+  test("elsewhere than Windows, the end kills only what began no earlier than its parent, the deepest first", async () => {
+    const procs = [
+      { pid: A, ppid: 1, startedAt: 1_000, name: "shell" },
+      { pid: B, ppid: A, startedAt: 1_500, name: "node" },
+      { pid: C, ppid: A, startedAt: 900, name: "older" },
+      { pid: C + 4, ppid: B, startedAt: 1_600, name: "worker" },
+    ];
+    const k = kills();
+    await endTree(A, { platform: "linux", procs, signal: k.signal });
+    assert.deepEqual(k.sent, [C + 4, B, A]);
+  });
+});
+
+describe("a tree frozen from the top and killed from the bottom (freezeUnder)", () => {
+  const ROOT = 2_000_000_100;
+  /**
+   * The system as the walk meets it: each read answers the next table (the last for good), each signal is kept, and
+   * one to an id in `refuses` is refused. @param {any[][]} tables @param {number[]} [refuses]
+   */
+  const system = (tables, refuses = []) => {
+    /** @type {string[]} */
+    const sent = [];
+    let reads = 0;
+    return {
+      sent,
+      reads: () => reads,
+      list: async () => tables[Math.min(reads++, tables.length - 1)],
+      signal: (/** @type {number} */ pid, /** @type {string} */ s) => {
+        if (refuses.includes(pid)) throw Object.assign(new Error("kill EPERM"), { code: "EPERM" });
+        sent.push(`${s} ${pid - ROOT}`);
+      },
+    };
+  };
+  const row = (/** @type {number} */ n, /** @type {number} */ parent, /** @type {number} */ startedAt) => ({ pid: ROOT + n, ppid: ROOT + parent, startedAt, name: `p${n}` });
+
+  // (fails before: yes — elsewhere than Windows a kill ended the child alone: what it had started ran on, nobody's child)
+  test("each level is frozen once the one above it is, read again each time — a child made late under a frozen one too —; then all are killed, the deepest first, and the root is left for its caller", async () => {
+    const first = [row(0, -1, 100), row(1, 0, 200), row(2, 0, 50)];
+    const second = [...first, row(3, 1, 300), row(4, 0, 250)];
+    const s = system([first, second, second]);
+    assert.equal(await freezeUnder(ROOT, { waitMs: 10_000, list: s.list, signal: s.signal }), true);
+    assert.deepEqual(s.sent, ["SIGSTOP 0", "SIGSTOP 1", "SIGSTOP 4", "SIGSTOP 3", "SIGKILL 3", "SIGKILL 4", "SIGKILL 1"], "2 began before its parent: another's");
+    assert.equal(s.reads(), 3, "read again until nothing new is under a frozen one");
+  });
+
+  // (fails before: yes — as above: no walk froze or killed anything under the child)
+  test("one it may not stop is taken no further, nor killed; a root it may not stop is not walked; a table not read ends the walk", async () => {
+    const t = [row(0, -1, 100), row(1, 0, 200), row(5, 1, 300), row(2, 0, 200)];
+    const refused = system([t], [ROOT + 1]);
+    await freezeUnder(ROOT, { waitMs: 10_000, list: refused.list, signal: refused.signal });
+    assert.deepEqual(refused.sent, ["SIGSTOP 0", "SIGSTOP 2", "SIGKILL 2"]);
+    const root = system([t], [ROOT]);
+    assert.equal(await freezeUnder(ROOT, { waitMs: 10_000, list: root.list, signal: root.signal }), false);
+    assert.deepEqual([root.sent, root.reads()], [[], 0]);
+    const unread = system([[]]);
+    assert.equal(await freezeUnder(ROOT, { waitMs: 10_000, list: unread.list, signal: unread.signal }), true);
+    assert.deepEqual(unread.sent, ["SIGSTOP 0"]);
   });
 });
 

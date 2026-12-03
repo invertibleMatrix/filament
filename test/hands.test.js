@@ -532,6 +532,12 @@ test("a command's spill files and a background command's log are their owner's a
   const spills = made.filter(([p]) => /filament-bash-[0-9a-z]+-[0-9a-z]+\.log$/.test(p));
   assert.ok(spills.length >= 3, `the byte budget's stream, the line cap's file and the background log: ${JSON.stringify(spills)}`);
   for (const [p, o] of spills) assert.equal(o?.mode, 0o600, p);
+  // (fails before: yes — each was named by the time and 4 characters of Math.random, and opened over whatever stood at
+  // its name: another account could put a file or a link there first, and read what it held)
+  for (const [p, o] of spills) {
+    assert.equal(o?.flags ?? o?.flag, "wx", `made, never one already there: ${p}`);
+    assert.match(p, /filament-bash-[0-9a-z]+-[0-9a-f]{16}\.log$/, "named past guessing");
+  }
   for (const [p, o] of made.filter(([p]) => /filament-ps-[0-9a-z]+-[0-9a-f]+\.ps1$/.test(p))) assert.equal(o?.mode, 0o600, p);
 });
 

@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { SHELL_STOP_MS } from "../../core/stop-limits.js";
 import { TASKKILL_MS, endWindowsTrees, keepEnding, killTree } from "./kill-tree.js";
-import { listProcesses, orphansOf } from "../agents/left-running.js";
+import { LIST_WAIT_MS, listProcesses, orphansOf } from "../agents/left-running.js";
 
 /**
  * @typedef {object} Shell
@@ -434,15 +434,16 @@ function startWatcher() {
   return true;
 }
 /**
- * A line to the watcher, started where none runs: where none can be, the commands are Filament's own stop's alone to
- * end, and those still listed are told the next one.
+ * A line to the watcher, started where none runs and a command is listed: where none can be, the commands are
+ * Filament's own stop's alone to end, and those still listed are told the next one. With nothing listed none is
+ * started: a watcher starts knowing only what is listed, so a drop is nothing to it.
  * @param {WatchLine} line
  */
 function toWatcher(line) {
   const p = watcher.proc;
   if (!p || p.exitCode !== null || p.signalCode !== null || p.stdin?.destroyed) {
     watcher.proc = null;
-    if (!startWatcher()) return;
+    if (!watcher.listed.size || !startWatcher()) return;
   }
   send(line);
 }
@@ -502,16 +503,20 @@ export function flushWatcher(ms = 1_000) {
     }
   });
 }
+/** How many listings with the watcher there have been: each one's key ends with its own count. */
+let listings = 0;
 /**
  * A command started, listed with the watcher, which ends it where Filament ends without stopping it (shell-reaper.js):
- * its tag and its shell's id on Windows, its process group elsewhere, and when it started. → `ended` (its shell ended:
- * when, kept, so no process given its id since is taken for it), `stopping` (a stop of it begins: it is listed again
- * where it was let go) and `done` (it needs no more stopping).
+ * its tag and its shell's id on Windows, its process group elsewhere, and when it started. Its key is `key` and a
+ * count of its own: a process group's id may be a later command's once the group is empty, and a drop of the earlier
+ * one never lets the later one go. → `ended` (its shell ended: when, kept, so no process given its id since is taken
+ * for it), `stopping` (a stop of it begins: it is listed again where it was let go) and `done` (it needs no more
+ * stopping).
  * @param {{ key: string, tag?: string, pid?: number, group?: number, at: number }} add
  */
 export function listWithWatcher(add) {
   /** @type {typeof add & { ended?: number }} */
-  const e = { ...add };
+  const e = { ...add, key: `${add.key}#${++listings}` };
   const list = () => {
     watcher.listed.set(e.key, e);
     toWatcher({ add: e });
@@ -565,11 +570,14 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
   // it left running then is no stop's but one Filament may begin later, which lists it again), or a stop ended it all.
   // A stop that could not tell leaves it for the watcher.
   const watched = proc.pid ? listWithWatcher({ key: tag || `group-${proc.pid}`, at, pid: proc.pid, ...(tag ? { tag } : { group: proc.pid }) }) : null;
+  // Elsewhere than Windows its shell leads a process group, which a stop signals while it is the command's.
+  const group = platform !== "win32" && proc.pid ? commandGroup(proc.pid) : null;
   let stopping = false;
   /** When its shell was seen to end. @type {number | null} */
   let exitedAt = null;
   proc.once("exit", () => {
     exitedAt = Date.now();
+    group?.shellEnded();
     watched?.ended();
     if (!stopping) watched?.done();
   });
@@ -592,19 +600,81 @@ export function startCommand(shell, command, { cwd, env, platform = process.plat
   /** @returns {Promise<string>} */
   const carry = async () => {
     stopping = true;
+    // Elsewhere than Windows, its process group at once, while it is the command's (`commandGroup`): one seen empty
+    // since its shell ended may be another's by now, and is signalled no more.
+    if (platform !== "win32") {
+      group?.kill("SIGKILL");
+      letGo();
+      watched?.done();
+      return "";
+    }
     // A stop after its shell ended (exec's at every end, a kept background shell's at the shutdown, bash_kill's) ends
     // what the shell left: Filament's end meanwhile leaves that to the watcher.
     watched?.stopping();
-    // A Windows shell outside MSYS that ended before its stop leaves what it started nobody's child, carrying a tag
-    // MSYS cannot read (a program PowerShell's Start-Process or cmd's start ran): its children made while it ran are
-    // looked for in Windows' table. A Git Bash's are MSYS's, which its tag finds; a shell that runs takes its tree.
-    const gone = platform === "win32" && shell.kind !== "git-bash" && exitedAt !== null && proc.pid ? { pid: proc.pid, at, ended: exitedAt } : null;
-    const left = await stopTree(proc, tag, at, platform, letGo, gone);
+    // A Windows shell outside MSYS leaves what it started nobody's child once it ends, carrying a tag MSYS cannot read (a
+    // program PowerShell's Start-Process or cmd's start ran): its children made while it ran are looked for in Windows'
+    // table once its end is seen, whenever that comes (`stopTree`). A Git Bash's are MSYS's, which its tag finds.
+    const outside = shell.kind !== "git-bash" && proc.pid ? () => ({ pid: Number(proc.pid), at, ended: Number(exitedAt) }) : null;
+    const left = await stopTree(proc, tag, at, letGo, outside);
     letGo();
     if (!left) watched?.done();
     return left;
   };
   return { proc, stop };
+}
+
+/** How often a POSIX command's process group is looked at once its shell has ended, until it is seen empty. */
+const GROUP_LOOK_MS = 500;
+
+/**
+ * A POSIX command's process group, led by its shell `pid` (spawned `detached`), as a stop signals it: the command's
+ * while Node has not seen the shell end — Node holds the shell's id until then —; from that end, only while the group
+ * has held a process at every look — as the shell ends, every GROUP_LOOK_MS after, and just before a signal. The system
+ * gives no group's id to another while the group holds a process; once seen empty it may, a later command's among
+ * them, so the group is never signalled again. `signal`: the system's kill (`process.kill`), for tests.
+ * @param {number} pid @param {{ signal?: (pid: number, sig: NodeJS.Signals | 0) => unknown, every?: number }} [o]
+ */
+export function commandGroup(pid, { signal = (p, sig) => process.kill(p, sig), every = GROUP_LOOK_MS } = {}) {
+  /** "runs" while its shell is not seen to end; "held" while the group has held a process at every look since. */
+  let state = /** @type {"runs" | "held" | "gone"} */ ("runs");
+  /** @type {ReturnType<typeof setInterval> | undefined} */
+  let timer;
+  const holds = () => {
+    try {
+      signal(-pid, 0);
+      return true;
+    } catch (/** @type {any} */ e) {
+      // One the system refuses to signal holds a process all the same.
+      return e?.code === "EPERM";
+    }
+  };
+  const look = () => {
+    if (state !== "held" || holds()) return;
+    state = "gone";
+    clearInterval(timer);
+  };
+  return {
+    /** Its shell's end, seen. */
+    shellEnded: () => {
+      if (state !== "runs") return;
+      state = "held";
+      look();
+      if (state !== "held") return;
+      timer = setInterval(look, every);
+      timer.unref?.();
+    },
+    /** `sig` sent to the group where it is the command's. → whether it was. @param {NodeJS.Signals} sig */
+    kill: (sig) => {
+      look();
+      if (state === "gone") return false;
+      try {
+        signal(-pid, sig);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 /**
@@ -923,45 +993,80 @@ export async function stopRounds(proc, io) {
 }
 
 /**
- * Stop a started command with everything it started (TL-D3), within STOP_MS. POSIX: its process group. Windows:
- * `stopRounds` — first every MSYS process carrying its tag, killed the MSYS way (TAG_STOP): Git Bash's forks are
- * orphaned in Windows' process tree, so a tree's end from the shell alone misses them; then the tagged Windows
- * programs and the shell itself, each with its tree (`endTreesOf`); beside them, where its shell outside MSYS had ended (`gone`), its children made while
- * it ran, with all under them (left-running.js `orphansOf`). Only the process Filament spawned — while Node still holds
- * it, so its id cannot have been reused —, processes carrying its random tag, and those Windows says that shell made
- * between its spawn and its end are ever stopped. `at`: when it was spawned (ms since the epoch). `killed`: told once
- * its first kill has run. → what it could not tell ended ("" for nothing).
+ * Stop a started command on Windows with everything it started (TL-D3), within STOP_MS: `stopRounds` — first every
+ * MSYS process carrying its tag, killed the MSYS way (TAG_STOP): Git Bash's forks are orphaned in Windows' process
+ * tree, so a tree's end from the shell alone misses them; then the tagged Windows programs and the shell itself, each
+ * with its tree (`endTreesOf`). Beside them, for a shell outside MSYS (`outside`: its id, its spawn and its end as
+ * seen), what it left (`leftByShell`): its children made while it ran, with all under them, read from Windows' table
+ * once its end is seen — before the stop, while a look runs, or as its tree's end begins, which then finds it gone and
+ * walks nothing under it —; never where it outlives the rounds, which say so. Only the process Filament spawned — while
+ * Node still holds it, so its id cannot have been reused —, processes carrying its random tag, and those Windows says
+ * that shell made between its spawn and its end are ever stopped. `at`: when it was spawned (ms since the epoch).
+ * `killed`: told once its first kill has run. → what it could not tell ended ("" for nothing).
  * @param {import("node:child_process").ChildProcess} proc @param {string | null} tag @param {number} at
- * @param {string} platform @param {() => void} [killed] @param {{ pid: number, at: number, ended: number } | null} [gone]
+ * @param {() => void} [killed] @param {(() => { pid: number, at: number, ended: number }) | null} [outside]
  * @returns {Promise<string>}
  */
-async function stopTree(proc, tag, at, platform, killed, gone = null) {
-  if (platform !== "win32") {
-    try {
-      if (proc.pid != null) process.kill(-proc.pid, "SIGKILL");
-    } catch {}
-    return "";
-  }
+async function stopTree(proc, tag, at, killed, outside = null) {
+  const by = Date.now() + STOP_MS;
   const rounds = stopRounds(proc, {
     scan: (round, until, last) => (GIT_BASH && tag ? tagRound(tag, GIT_BASH, round, until, { at, last }) : Promise.resolve({ seen: [], programs: [], sure: true })),
     kill: endTreesOf,
     gone: (p) => goneWithin(p, GONE_MS),
     killed,
   });
-  return (await Promise.all([rounds, gone ? leftByShell(gone) : ""])).filter(Boolean).join("; ");
+  const left = outside ? onceEnded(proc, rounds, () => leftByShell(outside(), by)) : "";
+  return (await Promise.all([rounds, left])).filter(Boolean).join("; ");
 }
 
 /**
- * What a shell that ended left running, stopped: its children made while it ran, with all under them, read from
- * Windows' table (within its wait, LIST_WAIT_MS, well inside STOP_MS). → what could not be told ended ("" for nothing).
- * @param {{ pid: number, at: number, ended: number }} shell
+ * `then`'s answer once `proc` is seen to end, at once where it has; "" where it outlives `rounds`, which say so.
+ * @param {import("node:child_process").ChildProcess} proc @param {Promise<string>} rounds
+ * @param {() => Promise<string>} then @returns {Promise<string>}
+ */
+async function onceEnded(proc, rounds, then) {
+  if (!ended(proc)) {
+    /** @type {() => void} */
+    let on = () => {};
+    await Promise.race([new Promise((r) => proc.once("exit", (on = () => r(undefined)))), rounds]);
+    proc.off("exit", on);
+  }
+  return ended(proc) ? then() : "";
+}
+
+/** The least time Windows' table is waited for near a stop's end: with less, what a shell left is not looked for. */
+const TABLE_LEAST_MS = 1_000;
+
+/**
+ * What a shell that ended left running, stopped (`endOrphans`) by `by` (ms since the epoch), the stop's end: Windows'
+ * table is waited for LIST_WAIT_MS at most, and no longer than leaves the end of what it holds its TASKKILL_MS. → what
+ * could not be told ended ("" for nothing).
+ * @param {{ pid: number, at: number, ended: number }} shell @param {number} by
  * @returns {Promise<string>}
  */
-async function leftByShell(shell) {
+async function leftByShell(shell, by) {
+  const waitMs = Math.min(LIST_WAIT_MS, by - Date.now() - TASKKILL_MS);
+  if (waitMs < TABLE_LEAST_MS) return "no time was left to look in Windows' table for what its shell left running";
+  return (await endOrphans([shell], Date.now(), { waitMs })).left;
+}
+
+/**
+ * What shells of Filament's that ended left running, stopped: each one's children made while it ran, with all under
+ * them, read from Windows' table (left-running.js `orphansOf`, within `waitMs`), each ended as the table saw it — one
+ * made under its id later is another (kill-tree.js `Root`'s `notAfter`). `endedAt`: the latest any of them can have
+ * made a process. `list` reads the table and `end` ends the trees: the system's, for tests. → how many it found to
+ * end, and what could not be told ended ("" for nothing).
+ * @param {{ pid?: number, at: number, ended?: number }[]} shells @param {number} endedAt
+ * @param {{ waitMs?: number, list?: typeof listProcesses, end?: typeof endTreesOf }} [o]
+ * @returns {Promise<{ processes: number, left: string }>}
+ */
+export async function endOrphans(shells, endedAt, { waitMs = LIST_WAIT_MS, list = listProcesses, end = endTreesOf } = {}) {
   /** @type {string[]} */
   const unread = [];
-  const read = Date.now();
-  const pids = orphansOf(await listProcesses({ log: (_l, t) => unread.push(t) }), [shell], read);
-  const kill = pids.length ? await endTreesOf(pids.map((pid) => ({ pid, notAfter: read }))) : { through: true, why: "" };
-  return [...unread, kill.through ? "" : kill.why].filter(Boolean).join("; ");
+  const table = await list({ waitMs, log: (_l, t) => unread.push(t) });
+  const pids = orphansOf(table, shells, endedAt);
+  const made = new Map(table.map((r) => [r.pid, r.startedAt]));
+  // To the millisecond each table says it, the one read through WMI rounded its own way.
+  const kill = pids.length ? await end(pids.map((pid) => ({ pid, notAfter: Number(made.get(pid)) + 1 }))) : { through: true, why: "" };
+  return { processes: pids.length, left: [...unread, kill.through ? "" : kill.why].filter(Boolean).join("; ") };
 }

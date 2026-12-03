@@ -4,6 +4,7 @@
 import { spawn } from "node:child_process";
 import { win32 } from "node:path";
 import { durationWords } from "../../core/text.js";
+import { freezeUnder, listProcesses } from "../agents/left-running.js";
 import { endTrees } from "./proc-tree.js";
 
 /**
@@ -140,16 +141,18 @@ const endSeen = (child, ms) =>
   });
 
 /**
- * End `child` with its tree. On Windows a bare kill leaves what the child started running, so the tree is ended while
+ * End `child` with its tree. A bare kill leaves what the child started running. On Windows the tree is ended while
  * the child still runs (`endWindowsTrees`: its children are found through their parent's id, which Node's hold on the
  * child keeps its own). What that end did is read: one that failed, could not start, or did not finish in its time
  * (`waitMs`) leaves the child to the direct kill and says why through `warn` — a process Filament believes gone must
  * not keep running, nor hold its pipes open. A child Node has already seen end gets no tree's end: its id may be
- * another process's by now; and one that ended while its tree was looked for is not a failure. Elsewhere there is
- * only the direct kill. Settles once the kill is carried out and, on Windows, the child itself is seen to end
- * (END_SEEN_MS at most, after which one still running is killed directly, and said; what it started, its tree's end
- * ended, unwatched) — so what its exit sets going (an agent's terminals ended with it) has begun by then; kept among
- * the ends under way till then (`endsCarriedOut`). KILL_MS in all.
+ * another process's by now; and one that ended while its tree was looked for is not a failure. Elsewhere, where no id
+ * is held while the table is read, its tree is frozen from the top and killed from the bottom (left-running.js
+ * `freezeUnder`), then the child takes the direct kill and is let go on (SIGCONT) to take it — unless it ended
+ * meanwhile. Settles once the kill is carried out and, on Windows, the child itself is seen to end (END_SEEN_MS at
+ * most, after which one still running is killed directly, and said; what it started, its tree's end ended,
+ * unwatched) — so what its exit sets going (an agent's terminals ended with it) has begun by then; kept among the ends
+ * under way till then (`endsCarriedOut`). KILL_MS in all.
  * @param {import("node:child_process").ChildProcess | null | undefined} child
  * @param {object} [o]
  * @param {boolean} [o.gone]  the caller already knows the child ended, or has a kill under way
@@ -158,9 +161,11 @@ const endSeen = (child, ms) =>
  *   2", "taskkill could not start (…)", "its tree's end did not settle in 10 s", "it still ran after its tree's end"
  * @param {() => void} [o.direct]  the kill of the child alone; its own `kill()` when not given
  * @param {number} [o.waitMs]  how long its tree's end may take, `TASKKILL_MS`
+ * @param {typeof listProcesses} [o.list]  what reads the table elsewhere than Windows: the system's, for tests
+ * @param {(pid: number, signal: NodeJS.Signals) => unknown} [o.signal]  what sends a signal there: `process.kill`, for tests
  * @returns {Promise<void>}
  */
-export function killTree(child, { gone = false, warn = () => {}, direct, platform = process.platform, waitMs = TASKKILL_MS } = {}) {
+export function killTree(child, { gone = false, warn = () => {}, direct, platform = process.platform, waitMs = TASKKILL_MS, list = listProcesses, signal = (p, s) => process.kill(p, s) } = {}) {
   if (!child) return Promise.resolve();
   const kill = () => {
     try {
@@ -169,9 +174,25 @@ export function killTree(child, { gone = false, warn = () => {}, direct, platfor
     } catch {}
   };
   const ended = () => child.exitCode != null || child.signalCode != null;
-  if (platform !== "win32" || !child.pid || gone || ended()) {
+  if (!child.pid || gone || ended()) {
     kill();
     return Promise.resolve();
+  }
+  if (platform !== "win32") {
+    const pid = child.pid;
+    return keepEnding(
+      freezeUnder(pid, { waitMs, list, signal })
+        .catch(() => true)
+        .then((frozen) => {
+          // Ended meanwhile (another's kill), its id may be another process's by now.
+          if (ended()) return;
+          kill();
+          if (frozen)
+            try {
+              signal(pid, "SIGCONT");
+            } catch {}
+        }),
+    );
   }
   // Named with the moment it was: Node lets go of the child as it ends, and its id may be another's by the time its
   // tree is looked for.

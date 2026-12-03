@@ -7,7 +7,7 @@
 // programs that names (shell.js `stopRounds` over `stopTagged`, its shell already gone); then what Windows' own process
 // table still holds under each command's shell — Node's job object ends the shell with Filament, and Windows lets what
 // the shell started live on, orphaned —: the shell's children made between its start and its end (so a process given
-// its id since is never one), with everything under them (left-running.js `orphansOf`). Elsewhere, each command's
+// its id since is never one), with everything under them (shell.js `endOrphans`). Elsewhere, each command's
 // process group. Filament's own stop
 // ends its commands first, so at its end nothing is listed, and this ends at once. What it stopped it writes where
 // Filament said (`report`), for the next start's log. It exits once the ends it began are carried out (kill-tree.js
@@ -18,8 +18,7 @@ import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { listProcesses, orphansOf } from "../agents/left-running.js";
-import { SHELL, endTreesOf, stopRounds, tagRound } from "./shell.js";
+import { SHELL, endOrphans, endTreesOf, stopRounds, tagRound } from "./shell.js";
 import { KILL_MS, endsCarriedOut } from "./kill-tree.js";
 
 /**
@@ -61,13 +60,8 @@ export async function reap(listed, endedAt) {
         }),
       ),
   );
-  /** @type {string[]} */
-  const unread = [];
-  const read = Date.now();
-  const table = await listProcesses({ waitMs: TABLE_WAIT_MS, log: (_l, t) => unread.push(t) });
-  const pids = orphansOf(table, listed, endedAt);
-  const kill = pids.length ? await endTreesOf(pids.map((pid) => ({ pid, notAfter: read }))) : { through: true, why: "" };
-  return { processes: pids.length, left: [...left.filter(Boolean), ...unread, kill.through ? "" : kill.why].filter(Boolean).join("; ") };
+  const orphans = await endOrphans(listed, endedAt, { waitMs: TABLE_WAIT_MS });
+  return { processes: orphans.processes, left: [...left, orphans.left].filter(Boolean).join("; ") };
 }
 
 /** Whether a process with this id runs: one the system refuses to signal runs too. @param {number} pid */

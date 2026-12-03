@@ -11,9 +11,9 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, utimesSync, exis
 import { tmpdir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, startCommand, stopRounds, stopTagged, endTreesOf } from "../src/adapters/tools/shell.js";
+import { findGitBash, resolveShell, resolvePowerShell, msysQuote, psScriptText, SHELL, POWERSHELL, SHELL_TAG, PS_SCRIPT_NAME, STOP_MS, commandGroup, startCommand, stopRounds, stopTagged, endTreesOf } from "../src/adapters/tools/shell.js";
 import { EventEmitter } from "node:events";
 import { KILL_MS, TASKKILL_MS, endsCarriedOut } from "../src/adapters/tools/kill-tree.js";
 import { runHand as runHandRaw, safeEnv, sweepSpills, disposeBackgroundShells, powershellDescription, SHELLS_STOP_MS } from "../src/adapters/tools/hands.js";
@@ -727,6 +727,48 @@ describe("the Windows stop's passes (stopRounds)", () => {
     }
   });
 
+  // (fails before: yes — the stop took PowerShell for running as it began, so read nothing of Windows' table for what it
+  // left: PowerShell ended while the first look ran, the round's kill found no shell to take, and the node it had started
+  // with Start-Process — nobody's child from then, its tag one MSYS cannot read — ran on)
+  test("a stop of a PowerShell command whose shell ends while the stop's first look runs stops what it left running", { skip: (!GIT_BASH || !POWERSHELL) && "no Git Bash or PowerShell on this machine" }, async () => {
+    const m = marker();
+    const dir = mkdtempSync(join(root, "ends-mid-"));
+    const [fifo, go, gone, env] = ["hold", "go", "gone", "env.sh"].map((n) => join(dir, n).replace(/\\/g, "/"));
+    assert.equal(await bashOut(`mkfifo '${fifo}' && echo made`), "made");
+    const c = startCommand(
+      /** @type {any} */ (POWERSHELL),
+      `Start-Process -WindowStyle Hidden -FilePath '${process.execPath}' -ArgumentList '-e', '"setTimeout(() => {}, 40000) /*${m}*/"'; while (-not (Test-Path '${go}')) { Start-Sleep -Milliseconds 50 }`,
+      { cwd: root, env: safeEnv() },
+    );
+    /** @type {Promise<string> | undefined} */
+    let stopped;
+    try {
+      await until(async () => (await running(m)).length === 1, "the node it started to run", { timeoutMs: 15_000 });
+      // What the first look's bash runs before its line (bash reads the file BASH_ENV names first): it tells PowerShell
+      // to end, then keeps the look from going quiet until the test has seen that end.
+      writeFileSync(env, `exec 3<>'${fifo}'; : > '${go}'; while [ ! -e '${gone}' ]; do echo; read -t 0.1 -u 3; done; exec 3<&-\n`);
+      const was = process.env.BASH_ENV;
+      process.env.BASH_ENV = env;
+      try {
+        // The look spawns its Git Bash within the call: the variable reaches that bash alone.
+        stopped = c.stop();
+      } finally {
+        if (was === undefined) delete process.env.BASH_ENV;
+        else process.env.BASH_ENV = was;
+      }
+      await new Promise((r) => (c.proc.exitCode !== null ? r(undefined) : c.proc.once("exit", r)));
+      writeFileSync(gone, "");
+      assert.equal(await stopped, "");
+      assert.deepEqual(await running(m), [], "nothing left the moment the stop answered");
+    } finally {
+      writeFileSync(gone, "");
+      await stopped;
+      const read = Date.now();
+      const rest = await running(m);
+      if (rest.length) await endTreesOf(rest.map((p) => ({ pid: p.pid, notAfter: read })));
+    }
+  });
+
   test("a shell nothing ends: five rounds, then words that say so and why", async () => {
     const p = shellProc();
     const { io, calls } = ioOf(p, [CLEAN], { kill: () => ({ through: false, why: "taskkill did not finish in 10 s" }) });
@@ -736,6 +778,103 @@ describe("the Windows stop's passes (stopRounds)", () => {
     q.end();
     const busy = ioOf(q, [{ seen: ["msys1"], programs: [], sure: true }]);
     assert.equal(await stopRounds(q, busy.io), "what it started was still being found on the last pass", "a shell gone, its forks still turning up");
+  });
+});
+
+describe("a POSIX command's process group (commandGroup)", () => {
+  /**
+   * The system's kill as a group of id 77 answers it: a probe (signal 0) as `holds()` says, each other signal kept.
+   * @param {() => boolean} holds
+   */
+  const system = (holds) => {
+    /** @type {[number, string | number][]} */
+    const sent = [];
+    const signal = (/** @type {number} */ pid, /** @type {NodeJS.Signals | 0} */ sig) => {
+      if (sig !== 0) return void sent.push([pid, sig]);
+      if (!holds()) throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+    };
+    return { sent, signal };
+  };
+  /** Ten looks' time at a look each 10 ms. */
+  const looks = () => new Promise((r) => setTimeout(r, 100));
+
+  // (fails before: yes — a stop sent SIGKILL to the group of its shell's id however long since that shell ended: a kept
+  // background shell's stop up to 5 minutes on, by which time that id may lead a later command's group)
+  test("its group is signalled while its shell runs, and after it ended only while the group holds a process at every look: once seen empty, never again, though its id leads a group again", async () => {
+    const running = system(() => true);
+    assert.equal(commandGroup(77, { signal: running.signal, every: 10 }).kill("SIGKILL"), true);
+    assert.deepEqual(running.sent, [[-77, "SIGKILL"]], "its shell runs: the group is its own");
+
+    const left = system(() => true);
+    const g = commandGroup(77, { signal: left.signal, every: 10 });
+    g.shellEnded();
+    await looks();
+    assert.equal(g.kill("SIGKILL"), true);
+    assert.deepEqual(left.sent, [[-77, "SIGKILL"]], "its shell ended, what it left still in the group: the group is still the command's");
+
+    let holds = true;
+    const reused = system(() => holds);
+    const h = commandGroup(77, { signal: reused.signal, every: 10 });
+    h.shellEnded();
+    holds = false;
+    await looks();
+    holds = true;
+    assert.equal(h.kill("SIGKILL"), false);
+    assert.deepEqual(reused.sent, [], "seen empty by a look, then holding again under another's lead: never signalled");
+
+    const empty = system(() => false);
+    const e = commandGroup(77, { signal: empty.signal, every: 10 });
+    e.shellEnded();
+    assert.equal(e.kill("SIGKILL"), false);
+    assert.deepEqual(empty.sent, [], "empty as its shell ended");
+  });
+
+  /** A shell that runs here as a POSIX one does: Git Bash on Windows, the bash tool's own elsewhere. */
+  const posix = WIN ? (GIT_BASH ? { kind: /** @type {const} */ ("bash"), name: "bash", file: SHELL.file } : null) : SHELL;
+  // (fails before: yes — as above, through a command's own stop: the stop of a command whose shell had ended, its group
+  // seen empty since and its id leading another's group, sent that group SIGKILL)
+  test("a command's stop after its shell ended: SIGKILL to its group while it holds what the command left, nothing once it was seen empty", { skip: !posix && "no POSIX shell here" }, async () => {
+    const dir = mkdtempSync(join(root, "group-"));
+    const watcher = join(dir, "watcher.mjs");
+    // A watcher that reads what it is told and ends nothing: the commands here are stand-ins'.
+    writeFileSync(watcher, `process.stdin.resume();\n`);
+    // Each command's group as the system answers for it: a probe as `holding` says (holding, unless set), each other
+    // signal to a group kept; signals to a process go to the system.
+    const code = `
+const { startCommand, watcherReports } = await import(${JSON.stringify(pathToFileURL(fileURLToPath(new URL("../src/adapters/tools/shell.js", import.meta.url))).href)});
+watcherReports({ script: ${JSON.stringify(watcher)} });
+const real = process.kill.bind(process);
+const holding = new Map();
+const sent = [];
+process.kill = (pid, sig) => {
+  if (pid >= 0) return real(pid, sig);
+  if (sig !== 0) return void sent.push([-pid, sig]);
+  if (holding.get(-pid) === false) throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+  return true;
+};
+const shell = ${JSON.stringify(posix)};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ended = async (setUp) => {
+  const c = startCommand(shell, "exit 0", { cwd: ${JSON.stringify(dir)}, env: process.env, platform: "linux" });
+  await new Promise((r) => (c.proc.exitCode !== null ? r() : c.proc.once("exit", r)));
+  await setUp(c.proc.pid);
+  sent.length = 0;
+  await c.stop();
+  return sent.map(([pid, sig]) => (pid === c.proc.pid ? sig : "another"));
+};
+const out = {
+  holds: await ended(async () => {}),
+  reused: await ended(async (pid) => {
+    holding.set(pid, false);
+    await sleep(1200);
+    holding.set(pid, true);
+  }),
+};
+holding.clear();
+console.log(JSON.stringify(out));
+process.exit(0);`;
+    const out = execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", windowsHide: true, timeout: 60_000 });
+    assert.deepEqual(JSON.parse(out.trim().split("\n").pop() || "{}"), { holds: ["SIGKILL"], reused: [] });
   });
 });
 

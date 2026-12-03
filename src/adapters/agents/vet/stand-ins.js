@@ -21,6 +21,8 @@ export const HELD = Symbol("held");
 async function listen(answer) {
   const server = createServer((req, res) => {
     let raw = "";
+    // Decoded as it streams: a character split between two pieces comes through whole.
+    req.setEncoding("utf8");
     req.on("data", (d) => (raw += d));
     req.on("end", () => {
       const url = String(req.url || "");
