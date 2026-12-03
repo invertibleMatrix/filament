@@ -640,6 +640,19 @@ describe("a coding agent's own turns (HarnessV3-ACP AC3-9)", () => {
     assert.ok(JSON.stringify(await runEvents(runId)).includes("One more thing."), "the next turn shows it");
   });
 
+  // (fails before: yes — the session held the newest 2,000 pieces alone: the first of 2,102 was dropped, and no turn
+  // showed it)
+  test("what Claude says between turns is held whole for the turn that shows it, however much it says", async () => {
+    const id = await session();
+    await turn(id, "~trailmany please");
+    open(convOf(id).sessionId);
+    await titled(id, "Trail many said");
+    const runId = await turn(id, "and then?");
+    const shown = JSON.stringify(await runEvents(runId));
+    assert.ok(shown.includes("First of many."), "the first thing it said");
+    assert.equal(shown.split(" more").length - 1, 2100, "and every word after it");
+  });
+
   // (fails before: yes — the owner's of 11-05: what the session said after the turn, held for the next, read as a turn
   // of the agent's own on its way: a chat whose command outlived its turn stood under Working an hour after the person
   // stopped that command)

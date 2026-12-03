@@ -1947,6 +1947,20 @@ async function handle(m) {
       });
       return;
     }
+    // `~trail`'s words, many of them: the first, 2,100 more after it, then the title.
+    if (/~trailmany\b/i.test(text)) {
+      raw({ type: "system", subtype: "status", status: "requesting" });
+      say(sessionId, "agent_message_chunk", "Done.", "tm1");
+      asst("tm1", [{ type: "text", text: "Done." }]);
+      raw({ type: "result", subtype: "success", num_turns: 1, origin: { kind: "human" } });
+      reply({ stopReason: "end_turn" });
+      opened(sessionId, () => {
+        say(sessionId, "agent_message_chunk", "First of many.", "tm2");
+        for (let i = 0; i < 2100; i++) say(sessionId, "agent_message_chunk", " more", "tm2");
+        notify(sessionId, { sessionUpdate: "session_info_update", title: "Trail many said" });
+      });
+      return;
+    }
     // A cycle Claude ends idle with no result (claude-agent-acp's issue #825: a model stream dropped mid-turn): its
     // model call, a word, the session gone idle — idle is the adapter's "authoritative turn-over signal".
     if (/~noresult\b/i.test(text)) {

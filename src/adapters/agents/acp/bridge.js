@@ -65,8 +65,6 @@ const REPLAY_MAX_MS = 5000;
  * Claude's SDK ends its input, waits 2 s, and ends it then — 5 s after that on Windows.
  */
 const CLOSE_SAVES_MS = 7000;
-/** How many pieces a harness chat's session says while no turn reads it are held for the turn that shows them (the newest). */
-const HELD_BETWEEN = 2000;
 /** The services the agent asks of its client that a turn judges (`permitLocal`): one asked between turns draws a turn. */
 const JUDGED_SERVICES = new Set(["fs/read_text_file", "fs/write_text_file", "terminal/create"]);
 /** How many of the background tasks that ended a cycle of the agent's own names (the newest). */
@@ -3316,8 +3314,9 @@ export class AcpBridge extends TurnBridge {
   }
   /**
    * Hold what a harness chat's session says while no turn reads it, or past the one cycle an own turn reads (AC3-9),
-   * the newest HELD_BETWEEN pieces: the first piece of work a cycle of the agent's own draws asks for its own turn —
-   * past an own turn's cycle, that turn's end asks for it (`ownAgain`). False for a session no harness chat shows.
+   * all of it, until a turn takes it or the session goes (`#forgetBetween`): the first piece of work a cycle of the
+   * agent's own draws asks for its own turn — past an own turn's cycle, that turn's end asks for it (`ownAgain`). False
+   * for a session no harness chat shows.
    * @param {string} sessionId @param {HeldPiece} piece
    */
   #hold(sessionId, piece) {
@@ -3329,7 +3328,6 @@ export class AcpBridge extends TurnBridge {
       this.#between.set(sessionId, (h = { items: [], asked: this.#listeners.has(sessionId), again: false, tasks: null, waiting: [] }));
     }
     h.items.push(piece);
-    if (h.items.length > HELD_BETWEEN) h.items.splice(0, h.items.length - HELD_BETWEEN);
     if (piece.draws && !h.asked) this.#askOwn(sessionId, h);
     return true;
   }
