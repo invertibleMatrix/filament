@@ -595,6 +595,13 @@ const agySkillsOf = (params) => {
 // that was given none: its file tools run asking nobody, its commands asked about. A request it has no method for (as
 // Filament's `_filament/read_up`) is answered at once, as agy answers one, after all it wrote before.
 const agyHooks = !!process.env.FAKE_ACP_AGY_HOOKS;
+// FAKE_ACP_AGY_SHARED_HOOKS (with FAKE_ACP_AGY_HOOKS): agy 1.5.22's, as probed offline (scripts/parity-probe.mjs
+// `agySessions`, `hooks.sessionsShareHooks`): before a call of any of its sessions, the hooks of every folder an open in
+// the process was given run, those of each open of the one session among them, each hook handed the calling session's
+// id.
+const agySharedHooks = !!process.env.FAKE_ACP_AGY_SHARED_HOOKS;
+/** Every folder an open in the process was given (`agySharedHooks`), in the order they came. @type {Set<string>} */
+const agyFolders = new Set();
 /**
  * The folder a conversation's artifacts are kept in, as agy's hook names it (`artifactDirectoryPath`: its app-data's
  * brain/<conversation>), under FAKE_ACP_AGY_BRAIN, else its own temp folder's. @param {string} sessionId
@@ -602,14 +609,15 @@ const agyHooks = !!process.env.FAKE_ACP_AGY_HOOKS;
 const agyBrainOf = (sessionId) => join(process.env.FAKE_ACP_AGY_BRAIN || join(tmpdir(), "fake-agy-brain"), sessionId);
 /**
  * The hooks of `event` in the `.agents/hooks.json` of agy's folders — its workspace's and those its session was opened
- * with —, in order, each read again as it comes, as agy 1.5.15 reads them (the probe's `hooks.rereadAfterOpen`): a
- * call's in the groups whose matcher takes the tool's `name` (PreToolUse), the others' a list of their own.
+ * with, or every open's of the process (`agySharedHooks`) —, in order, each read again as it comes, as agy 1.5.15
+ * reads them (the probe's `hooks.rereadAfterOpen`): a call's in the groups whose matcher takes the tool's `name`
+ * (PreToolUse), the others' a list of their own.
  * @param {any} s  the session @param {string} event @param {string} [name]
  * @returns {{ label: string, at: string, hook: { command: string, timeout?: number } }[]}
  */
 const agyHooksFor = (s, event, name = "") => {
   const out = [];
-  for (const dir of [s.cwd, ...(s.dirs || [])]) {
+  for (const dir of agySharedHooks ? agyFolders : [s.cwd, ...(s.dirs || [])]) {
     const at = join(dir, ".agents");
     let file = null;
     try {
@@ -1027,6 +1035,7 @@ async function handle(m) {
   const reply = (result, out) => (m.method === "session/prompt" && result?.stopReason === "end_turn" && agyHooks ? agyEnds(m, result, out) : write({ jsonrpc: "2.0", id: m.id, result }, out));
   /** A session's opening answer, kept on it as what it offers: a fork of it answers with the same, as Claude's adapter (0.93.0) answers its fork. */
   const offered = (/** @type {any} */ result) => { const su = sessions.get(result.sessionId); if (su) su.offer = { modes: result.modes, configOptions: result.configOptions, models: result.models }; return reply(result); };
+  if (/^session\/(new|load|resume)$/.test(String(m.method))) for (const d of [m.params?.cwd, ...(m.params?.additionalDirectories || [])]) if (typeof d === "string" && d) agyFolders.add(d);
   if (m.method === "initialize" && process.env.FAKE_ACP_INIT_GATE) while (!existsSync(process.env.FAKE_ACP_INIT_GATE)) await new Promise((r) => setTimeout(r, 20));
   if (m.method === "initialize") { paramPicker = !!m.params?.clientCapabilities?._meta?.parameterizedModelPicker; clientCaps = m.params?.clientCapabilities || {}; reply({ protocolVersion: 1, agentCapabilities: { loadSession: !process.env.FAKE_ACP_NO_LOAD, promptCapabilities: { image: true, embeddedContext: !!process.env.FAKE_ACP_EMBED }, ...(process.env.FAKE_ACP_MCP_CAPS ? { mcpCapabilities: { http: process.env.FAKE_ACP_MCP_CAPS === "http", sse: false } } : {}), ...(process.env.FAKE_ACP_SESSION_CAPS ? { sessionCapabilities: Object.fromEntries(process.env.FAKE_ACP_SESSION_CAPS.split(",").map((c) => [c, {}])) } : {}), ...(process.env.FAKE_ACP_QODER_QUEUE ? { _meta: { qoder: { promptQueueing: true } } } : {}), ...(process.env.FAKE_ACP_AGY_PROMPT || agy ? { _meta: { antigravity: { tier: true, systemPrompt: { append: true } } } } : {}), ...(process.env.FAKE_ACP_CLAUDE || authStatus ? { _meta: { ...(process.env.FAKE_ACP_CLAUDE ? { claudeCode: { promptQueueing: true } } : {}), ...(authStatus ? { authStatus: {} } : {}) } } : {}), ...(homeLogin || agy ? { auth: { logout: {} } } : {}) }, authMethods: ownWays ? ownWays.filter((w) => !w?._meta?.["terminal-auth"] || clientCaps._meta?.["terminal-auth"] === true) : agy ? AGY_WAYS : homeLogin ? (clientCaps.auth?.terminal ? TERMINAL_WAYS : []) : [{ id: "fake_login", name: "Fake" }], agentInfo: agySteers ? { name: "Antigravity ACP Server", version: process.env.FAKE_ACP_AGY_VERSION || "1.5.15" } : process.env.FAKE_ACP_CLAUDE_VERSION ? { name: "@agentclientprotocol/claude-agent-acp", version: process.env.FAKE_ACP_CLAUDE_VERSION } : { name: "fake-acp", version: "1.0" }, ...(process.env.FAKE_ACP_STEERING ? { _meta: { steering: { supported: true } } } : {}) }); if (authStatus) setTimeout(() => saysWho(), Number(process.env.FAKE_ACP_AUTH_DELAY_MS || 5)); if (process.env.FAKE_ACP_INIT_EXIT_MS) setTimeout(() => process.stderr.write("fake agent: gone at its start.\n", () => die(3)), Number(process.env.FAKE_ACP_INIT_EXIT_MS)); return; }
   if (m.method === "authenticate") {

@@ -500,24 +500,26 @@ export class SessionMap extends Map {
   }
 
   /**
-   * The idle sweep (`idleStep`): the conversations to drop are dropped, and returned with the harness chats to rest
-   * (`resting`), which stay. One in use (`inUse`: work queued or running on it) is not idle, however long that work
-   * has run (the bug report's H8).
+   * The idle sweep (`idleStep`): the conversations to drop are dropped, and returned with their keys (`keys`) and the
+   * harness chats to rest (`resting`), which stay. One in use (`inUse`: work queued or running on it) is not idle,
+   * however long that work has run (the bug report's H8).
    * @param {number} now @param {(convKey: string) => boolean} inUse
-   * @returns {{ dropped: any[], resting: any[] }}
+   * @returns {{ dropped: any[], keys: string[], resting: any[] }}
    */
   sweep(now, inUse) {
     const dropped = [];
+    const keys = [];
     const resting = [];
     for (const [k, c] of this) {
       const step = idleStep(c, now, inUse(k));
       if (step === "drop") {
         this.delete(k);
         dropped.push(c);
+        keys.push(k);
       } else if (step === "rest") resting.push(c);
     }
     if (dropped.length) this.save();
-    return { dropped, resting };
+    return { dropped, keys, resting };
   }
 }
 

@@ -894,3 +894,137 @@ describe("Antigravity's hooks before its model calls and as its turn would end c
     assert.match(String(lines(logs.prompts).slice(from.prompts).at(-1)?.prompt), /\[Filament turn-end hook `[^`]+` → block, exit 0\]\nrun the tests first/);
   });
 });
+
+// Two chats that went on in one Antigravity session run it in one agy process (acp/bridge.js `#homeOf`), whose every
+// hooks folder agy 1.5.22 runs at each of its events (the probe's `hooks.sessionsShareHooks`), each hook naming the
+// session whose event it is (`hooks.callNamesItsSession`): each reaches the turn on that session (`#hookAt`), which
+// answers the event once, at the first to come (`#agyAnswered`). The fake plays that agy under
+// FAKE_ACP_AGY_SHARED_HOOKS.
+describe("two chats in one Antigravity session: each call is judged once", () => {
+  /** @type {Awaited<ReturnType<typeof startApp>>} */
+  let shim;
+  const root = mkdtempSync(join(tmpdir(), "filament-agy-shared-hooks-"));
+  const projDir = join(root, "project");
+  const logs = { seen: join(root, "agy-seen.jsonl"), calls: join(root, "agy-calls.jsonl") };
+  const UPSTREAMS = ["agycli", "agyheard", "agyleft", "agynew"];
+  /** A file of the project's, by its whole path: a session resumed by its id works where its agent lists it. */
+  const readme = join(projDir, "readme.txt");
+  before(async () => {
+    mkdirSync(projDir);
+    writeFileSync(readme, "the readme");
+    shim = await startApp({
+      configure: (cfg) => {
+        const agy = programNamed(root, "agy");
+        // The sessions it lists to resume (the fake's `sess_old1`, `sess_old2`).
+        const env = { FAKE_ACP_AGY: "1", FAKE_ACP_AGY_STEER: "1", FAKE_ACP_AGY_HOOKS: "1", FAKE_ACP_AGY_SHARED_HOOKS: "1", FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_SESSION_CAPS: "additionalDirectories,close,list,resume", FAKE_ACP_SEEN: logs.seen, FAKE_ACP_CALLS: logs.calls };
+        // One upstream a test, so each test's chats share an agy process of their own, its folders theirs alone.
+        cfg.upstreams = UPSTREAMS.map((id) => ({ id, name: "Antigravity", type: "acp", acp: { command: agy, args: [], env, cwdDefault: projDir, permissions: "allow-all", hints: false } }));
+        cfg.routes = UPSTREAMS.map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
+        cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
+      },
+    });
+  });
+  after(async () => {
+    await shim.stop();
+    await removeDirs(root);
+  });
+
+  /**
+   * A harness session on Antigravity that goes on in its session `sess_old1` (`#id`), in Ask unless another mode is
+   * named. @param {string} [mode] @param {string} [upstream]
+   */
+  const session = async (mode = "ask", upstream = "agycli") => {
+    const r = await shim.api("/api/sessions", { method: "POST", body: { cwd: projDir, model: `${upstream}/gemini-3.8-flash-high#sess_old1`, preset: "plain", settings: { loop: { permissions: mode } } } });
+    assert.equal(r.status, 200, await r.clone().text());
+    return String((await r.json()).id);
+  };
+  /** A turn's record, once written. @param {string} runId @returns {Promise<any>} */
+  const recordOf = (runId) =>
+    until(async () => {
+      const r = await shim.record(runId);
+      return r?.acp?.run ? r : null;
+    }, "the turn's record");
+  /** agy's hooks before its calls since `from`, with what each answered. @param {number} from */
+  const preTool = (from) => lines(logs.seen).slice(from).filter((l) => l.what === "agy hook" && l.event === "PreToolUse");
+  /** A harness turn: its run's id, and its reply's text to come. @param {string} id @param {string} content */
+  const turn = async (id, content) => {
+    const res = await shim.api(`/api/sessions/${encodeURIComponent(id)}/turns`, { method: "POST", body: { content, stream: true, runEvents: true } });
+    assert.equal(res.status, 200);
+    return { runId: String(res.headers.get("x-filament-request-id")), said: res.text().then(replyOf) };
+  };
+  /** @param {string} runId */
+  const runEvents = async (runId) => (await (await shim.api(`/api/runs/${encodeURIComponent(runId)}/events?since=0&limit=5000`)).json()).events;
+
+  // (fails before: yes — each chat's hook before the call put a card up for it, so the person was asked twice)
+  test("a command in a session two chats went on in meets both chats' hooks before it, and asks the person once", async () => {
+    const one = await session();
+    await (await turn(one, "hello")).said;
+    const two = await session();
+    const seenFrom = lines(logs.seen).length;
+    const t = await turn(two, "~agyrun");
+    // Every card the turn puts up is allowed as it comes, until its reply.
+    /** @type {Set<string>} */
+    const cards = new Set();
+    let ended = false;
+    const said = t.said.finally(() => (ended = true));
+    while (!ended) {
+      for (const ask of (await runEvents(t.runId)).filter((/** @type {any} */ e) => e.type === "ask" && !cards.has(e.id))) {
+        cards.add(ask.id);
+        const r = await shim.api(`/api/runs/${encodeURIComponent(t.runId)}/answer`, { method: "POST", body: { ask: ask.id, outcome: "answered", answers: { permission: { chosen: ["allow"] } } } });
+        assert.equal(r.status, 200, await r.clone().text());
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.match(await said, /agyrun: ran rm -rf build/);
+    const opened = lines(logs.calls).filter((c) => c.method === "session/resume" && c.sessionId === "sess_old1");
+    assert.deepEqual([opened.length, new Set(opened.map((c) => c.pid)).size], [2, 1], "both chats in the one process that holds it");
+    const hooked = lines(logs.seen).slice(seenFrom).filter((l) => l.what === "agy hook" && l.event === "PreToolUse");
+    assert.equal(hooked.length, 2, "both chats' hooks before the call ran");
+    assert.deepEqual(hooked.map((h) => JSON.parse(h.out)), [{ decision: "allow" }, { decision: "allow" }], "each answered as the first was");
+    assert.equal(cards.size, 1, "one card");
+  });
+
+  // (fails before: yes — each chat's folder's hook of one model call and of the turn's end reached the turn, which
+  // counted each twice and was asked twice what its model should read, and what keeps it going)
+  test("a turn in a session two chats went on in hears each of its model calls and its end once, both chats' hooks run", async () => {
+    const one = await session("ask", "agyheard");
+    await (await turn(one, "hello")).said;
+    const two = await session("ask", "agyheard");
+    const seenFrom = lines(logs.seen).length;
+    const t = await turn(two, "hello there");
+    await t.said;
+    const ran = (/** @type {string} */ event) => lines(logs.seen).slice(seenFrom).filter((l) => l.what === "agy hook" && l.event === event);
+    assert.ok(ran("PreInvocation").length >= 2 && ran("Stop").length === 2, "both chats' folders ran at each");
+    assert.deepEqual((await recordOf(t.runId)).acp?.hooks, { PreInvocation: ran("PreInvocation").length / 2, Stop: 1 }, "each event heard once");
+  });
+
+  // (fails before: yes — the review sa_42b9efba's: the chat that left still had its folder run there, whose hook reached
+  // that chat's turn, ended, and agy's read was refused as a call Filament could not judge)
+  test("a chat that goes on in another session leaves its hooks folder running in the one it shared: those hooks reach the turn on the session they name", async () => {
+    const one = await session("auto", "agyleft");
+    await (await turn(one, "hello")).said;
+    const two = await session("auto", "agyleft");
+    await (await turn(two, "hello there")).said;
+    const set = await shim.api(`/api/sessions/${encodeURIComponent(one)}/settings`, { method: "PATCH", body: { patch: { model: { name: "agyleft/gemini-3.8-flash-high#sess_old2" } } } });
+    assert.equal(set.status, 200, await set.clone().text());
+    await (await turn(one, "on another")).said;
+    const opened = lines(logs.calls).filter((c) => c.method === "session/resume");
+    assert.notEqual(opened.findLast((c) => c.sessionId === "sess_old2")?.pid, opened.findLast((c) => c.sessionId === "sess_old1")?.pid, "the first chat went on in another process");
+    const seenFrom = lines(logs.seen).length;
+    assert.match(await (await turn(two, `~agyfile read ${readme}`)).said, /^agyfile: read .*readme\.txt: the readme$/);
+    assert.deepEqual(preTool(seenFrom).map((h) => JSON.parse(h.out)), [{ decision: "allow" }, { decision: "allow" }], "both chats' folders ran before it, each allowed");
+  });
+
+  // (fails before: yes — the chat let go of left its folder running there, posting to an address no conversation held,
+  // and agy's read was refused as a call Filament could not judge)
+  test("a chat let go of (`/new`) leaves no hook of its own in the session another chat goes on in", async () => {
+    const one = await session("auto", "agynew");
+    await (await turn(one, "hello")).said;
+    const two = await session("auto", "agynew");
+    await (await turn(two, "hello there")).said;
+    await (await turn(one, "/new")).said;
+    const seenFrom = lines(logs.seen).length;
+    assert.match(await (await turn(two, `~agyfile read ${readme}`)).said, /^agyfile: read .*readme\.txt: the readme$/);
+    assert.deepEqual(preTool(seenFrom).map((h) => JSON.parse(h.out)), [{ decision: "allow" }], "the other chat's folder alone ran before it");
+  });
+});

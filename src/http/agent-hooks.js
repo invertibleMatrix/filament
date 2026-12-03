@@ -2,8 +2,9 @@
 // The hook door (k1): a coding agent's hooks, each event POSTed under its session's own MCP door —
 // `/mcp/<token>/hooks/<Event>` (adapters/agents/turn-bridge.js `hookAddress`), which Filament hands Claude Code in its
 // session's settings (acp/toolset.js `claudeHooks`). The token opens the hooks as it opens the session's tools, and finds
-// the session's running turn (each bridge's `contextForMcpToken`), whose own handle answers (`hookAnswer`, put on the
-// turn by app/acp-turn.js). Under `/mcp/<token>/` the front door's guards already hold: this machine alone, a Host that
+// the session's running turn (each bridge's `contextForMcpToken`) — or, where its agent runs one session's hooks before
+// another's calls, the turn on the session the hook names (`hookFor`) —, whose own handle answers (`hookAnswer`, put on
+// the turn by app/acp-turn.js). Under `/mcp/<token>/` the front door's guards already hold: this machine alone, a Host that
 // names it, no page of another site, the drain's 503, the log's path without its token. Generic by design: the door
 // reads the event from its address and the payload as it came, never the agent, so any agent whose hooks POST their
 // event's payload takes it. Codex's hooks come as calls of a tool of Filament's MCP server instead (codex/hooks.js),
@@ -133,13 +134,15 @@ export function createAgentHookDoor({ contextFor, server, redactOf = null, log =
   };
   /**
    * What a hook is answered: the session its token names looked up as its payload is in — the turn may have ended
-   * meanwhile, or the next one taken the session —, carrying on with what the turn said over it, and the call's result
-   * rewritten beside its words where the chat's redaction owes one, known before the turn is asked, so it never waits on
-   * the turn's answer, and said whatever that answer is.
+   * meanwhile, or the next one taken the session —, or the session the payload names where its agent runs this
+   * address's hooks before other sessions' calls too (`hookFor`), carrying on with what the turn said over it, and the
+   * call's result rewritten beside its words where the chat's redaction owes one, known before the turn is asked, so it
+   * never waits on the turn's answer, and said whatever that answer is.
    * @type {HookAnswer}
    */
   const answer = async (token, event, payload, { signal, sent }) => {
-    const ctx = contextFor(token);
+    const at = contextFor(token);
+    const ctx = at?.hookFor?.(payload) ?? at;
     const rewrite = event === "PostToolUse" ? owedRewrite(ctx, payload) : null;
     const { answer: said, own } = await answerOf(ctx, event, payload, signal, sent, !!rewrite);
     const s = /** @type {any} */ (said);

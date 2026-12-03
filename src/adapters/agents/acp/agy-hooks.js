@@ -115,6 +115,20 @@ export function writeAgyHooks(folder, o) {
 }
 
 /**
+ * A hooks folder that judges nothing more: its hooks file holding none, which agy reads again at each event (the
+ * probe's `hooks.rereadAfterOpen`). For a conversation let go of: a session it was opened in may stay open in agy's
+ * process for another conversation that went on in it, running every folder it was opened with (bridge.js `#homeOf`),
+ * and this one's would post to an address no conversation holds, which refuses every call of agy's own file tools
+ * there; the other's folder judges them. Written as it should stand again once the conversation opens a session
+ * (`writeAgyHooks`). Throws where it cannot.
+ * @param {string} folder
+ */
+export function quietAgyHooks(folder) {
+  const file = join(folder, ".agents", "hooks.json");
+  if (existsSync(file)) writeFileSync(file, "{}\n", { mode: 0o600 });
+}
+
+/**
  * The hooks folders under `root` that no conversation of `keep` holds, let go of with their address files: a chat let
  * go of takes its folder with it. → the folders removed.
  * @param {string} root @param {Set<string>} keep  the folders still held

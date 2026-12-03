@@ -322,7 +322,11 @@
  * `hookAnswer`: what the running turn answers one of its agent's hooks (http/agent-hooks.js), none between turns or
  * where its bridge takes none — told the agent hung the hook up (`signal`), how to hold it for the person's answer
  * (`holding`) and whether its answer reached the agent (`sent`: adapters/agents/turn-bridge.js `HookHold`);
- * `hookFault`: a fault of Filament's own in answering one, said once on the turn's record. `hookTool`: where the
+ * `hookFault`: a fault of Filament's own in answering one, said once on the turn's record. `hookFor`: where the
+ * session's agent runs the hooks given at this address before other sessions' calls too (Antigravity's process runs
+ * every hooks folder it was given before a call of any of its sessions), the context a hook is answered in, by the
+ * session its payload names: that session's conversation, with the turn on it; none where it names this one's, or one
+ * no conversation holds. `hookTool`: where the
  * session's agent calls a tool of Filament's server for its hooks (Codex's, codex/hooks.js), the door's answer in the
  * words it takes; none elsewhere, and the tool is none of the session's (http/mcp.js `#hook`). `privacyChain`: the chat the
  * session's answers go by where `chain` names none — between its turns, the one its conversation was last given — and
@@ -348,7 +352,7 @@
  *   askPerson?: AgentToolCtx["askPerson"], rulesAsk?: AgentToolCtx["rulesAsk"],
  *   emit: ((ev: any) => void) | null, chat?: boolean, settled?: () => Promise<McpContext>, listed?: (names: string[]) => void,
  *   hookAnswer?: ((event: string, payload: any, o?: { signal?: AbortSignal | null, holding?: (() => number) | null, sent?: Promise<boolean> | null }) => Promise<object>) | null, hookFault?: ((why: string) => void) | null,
- *   hookTool?: ((event: string, body: any) => object) | null }} McpContext
+ *   hookFor?: ((payload: any) => McpContext | null) | null, hookTool?: ((event: string, body: any) => object) | null }} McpContext
  */
 /**
  * What Filament's server answered a session's own address as its agent listed it (McpContext `opened`): `initialize`'s

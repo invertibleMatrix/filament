@@ -80,6 +80,15 @@
  *   `.agents/hooks.json` — as probed offline on agy 1.5.15 (scripts/parity-probe.mjs `agyHooks`): a deny keeps its turn
  *   going, its model reading the reason; an allow leaves its own ask standing. Filament's own folder judges every call
  *   by the chat's switch, its own file tools among them
+ * @property {boolean} [sessionsShareProcess]  its sessions in one process share what each holds, as probed offline on
+ *   agy 1.5.22 (scripts/parity-probe.mjs `agySessions`): before a call of any of them every session's hooks folder
+ *   runs, each answered by its own session's turn; each session's system prompt names every other's folders; and a
+ *   server named as another session's is offered under a name of its own. Each conversation runs in a process of its
+ *   own (acp/bridge.js `getProcess`), whatever the version: no chat's calls are judged by another's turn, nor its
+ *   folders named to another. But a session lives in one process: a conversation that goes on in one another holds
+ *   goes where it is, as each process's copy would go on without the other's turns and save over them, and leaves it
+ *   there for a process of its own as it goes on in another; both chats' hooks folders run before each of its calls,
+ *   which is judged once (acp/bridge.js `#agyAnswered`)
  * @property {boolean} [askPlugin]  its sessions take a plugin folder of Filament's (`_meta.pluginDirs`) whose hook before
  *   every call answers `ask`, so each call comes to the chat's switch, those its own rules run unasked among them:
  *   Grok Build's (acp/grok-ask.js)
@@ -399,6 +408,9 @@ export const KNOWN_AGENTS = [
     usageCommandFrom: "1.5.22",
     refusalEndsTurnFrom: "1.5.15",
     toolHooksFrom: "1.5.15",
+    // Probed on 1.5.22 (agySessions, offline): two sessions of one process run each other's hooks and are told each
+    // other's folders.
+    sessionsShareProcess: true,
     // Probed on 1.5.15: AGENTS.md and GEMINI.md, not CLAUDE.md.
     ownInstructions: { files: ["AGENTS.md", "GEMINI.md"] },
     // Probed on 1.5.15: its ask_question, which reaches Filament as ACP's elicitation form, Filament's ask on the page.
@@ -835,11 +847,12 @@ function folderVars(u) {
  * version), and the version from which a refusal at its ask ends its turn (`refusalEndsTurnFrom`, the same
  * program's), and whether such a refusal ends it as ACP's `cancelled` (`refusalCancelsTurn`, the same program's), and
  * the version from which its session runs an added folder's hooks before its tool calls (`toolHooksFrom`, the same
- * program's), and whether its sessions take Filament's plugin whose hook asks before every call (`askPlugin`) — an
+ * program's), and whether its sessions take Filament's plugin whose hook asks before every call (`askPlugin`), and
+ * whether its sessions in one process share what each holds (`sessionsShareProcess`, whichever program it runs) — an
  * agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
  * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean }}
+ * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean }}
  */
 export function confirmedOf(u) {
   const acp = (u?.type || "acp") === "acp";
@@ -861,6 +874,7 @@ export function confirmedOf(u) {
     refusalCancelsTurn: !!now && now.refusalCancelsTurn === true,
     toolHooksFrom: (now && now.toolHooksFrom) || null,
     askPlugin: known?.askPlugin === true,
+    sessionsShareProcess: known?.sessionsShareProcess === true,
   };
 }
 /**
