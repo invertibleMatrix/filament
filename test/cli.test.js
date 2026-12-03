@@ -5,11 +5,11 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LISTENING_FILE, START_LOCK, STARTED_ALREADY, listeningUrl, readListening, removeListening, takeStartLock, writeListening } from "../src/cli/listening.js";
+import { LISTENING_FILE, START_LOCK, STARTED_ALREADY, listeningUrl, processMade, readListening, removeListening, takeStartLock, writeListening } from "../src/cli/listening.js";
 import { CliError, EXIT, busyOf, clientAt, connect, readEvents, refusalWords, whereFilament } from "../src/cli/client.js";
 import { limitOf, limitsOf, signedInWords } from "../src/cli/flows.js";
 import http from "node:http";
@@ -42,18 +42,18 @@ describe("where Filament listens", () => {
 
   // (fails before: yes — the hunt on x46: nothing kept a second start off a data folder whose Filament still opened
   // memory, before it listened: both opened its config, devices and archive)
-  test("the start lock: one process holds it, a second is refused while that one runs, a gone one's is taken over", () => {
+  test("the start lock: one process holds it, a second is refused while that one runs, a gone one's is taken over", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-cli-lock-"));
     const file = join(dir, START_LOCK);
     /** @type {Set<number>} */
     const running = new Set([10, 20]);
     const alive = (/** @type {number} */ pid) => running.has(pid);
     try {
-      const first = takeStartLock(dir, { pid: 10, alive, now: () => 5 });
+      const first = await takeStartLock(dir, { pid: 10, alive, now: () => 5 });
       assert.ok(first.ok);
       assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { pid: 10, startedAt: 5 });
-      assert.deepEqual(takeStartLock(dir, { pid: 20, alive }), { ok: false, pid: 10, startedAt: 5, file });
-      const other = takeStartLock(dir, { pid: 20, alive: () => false });
+      assert.deepEqual(await takeStartLock(dir, { pid: 20, alive }), { ok: false, pid: 10, startedAt: 5, file });
+      const other = await takeStartLock(dir, { pid: 20, alive: () => false });
       assert.ok(other.ok, "its process gone: taken over");
       if (first.ok) first.release();
       assert.equal(JSON.parse(readFileSync(file, "utf8")).pid, 20, "a release lets go of its own lock alone");
@@ -63,11 +63,11 @@ describe("where Filament listens", () => {
       writeFileSync(file, "");
       /** @type {number[]} */
       const paused = [];
-      const late = takeStartLock(dir, { pid: 20, alive, pause: (ms) => (paused.push(ms), paused.length === 2 && writeFileSync(file, JSON.stringify({ pid: 10, startedAt: 7 }))) });
+      const late = await takeStartLock(dir, { pid: 20, alive, pause: (ms) => (paused.push(ms), paused.length === 2 && writeFileSync(file, JSON.stringify({ pid: 10, startedAt: 7 }))) });
       assert.deepEqual([late.ok, paused], [false, [100, 100]]);
       rmSync(file);
       writeFileSync(file, `${JSON.stringify({ pid: 30, startedAt: 1 })}\n`);
-      assert.ok(takeStartLock(dir, { pid: 30, alive: () => true }).ok, "one with this very process's pid is a gone one's, its pid used again");
+      assert.ok((await takeStartLock(dir, { pid: 30, alive: () => true })).ok, "one with this very process's pid is a gone one's, its pid used again");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -75,7 +75,7 @@ describe("where Filament listens", () => {
 
   // (fails before: yes — two starts that found the same gone lock each removed what was there: the second removed the lock
   // the first had just taken over, and took it too, so both started on the folder)
-  test("the start lock: a gone one's lock that another start takes over first is never removed in its place — the late one is refused, the first's lock stands", () => {
+  test("the start lock: a gone one's lock that another start takes over first is never removed in its place — the late one is refused, the first's lock stands", async () => {
     const dir = mkdtempSync(join(tmpdir(), "filament-cli-lock-race-"));
     const file = join(dir, START_LOCK);
     try {
@@ -90,10 +90,62 @@ describe("where Filament listens", () => {
         }
         return p === 20;
       };
-      assert.deepEqual(takeStartLock(dir, { pid: 30, alive, pause: () => {} }), { ok: false, pid: 20, startedAt: 2, file });
+      assert.deepEqual(await takeStartLock(dir, { pid: 30, alive, pause: () => {} }), { ok: false, pid: 20, startedAt: 2, file });
       assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { pid: 20, startedAt: 2 }, "the first's lock stands");
       assert.deepEqual(readdirSync(dir), [START_LOCK], "nothing left beside it");
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — of three starts that met one gone lock, the late one moved aside the lock the first had just
+  // taken over, a third took its place meanwhile, and the late one removed the first's: two held it)
+  test("the start lock: three starts that meet one gone lock — one holds it, its lock stands, nothing is left beside it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-cli-lock-three-"));
+    const file = join(dir, START_LOCK);
+    try {
+      writeFileSync(file, `${JSON.stringify({ pid: 10, startedAt: 1 })}\n`);
+      const runs = (/** @type {number} */ p) => p !== 10;
+      /** @type {Map<number, { ok: boolean }>} */
+      const took = new Map();
+      // As the late start (30) judges the gone lock, the first (20) takes it over whole; as it judges the first's, a
+      // third (40) starts.
+      const asked = new Set();
+      const alive = async (/** @type {number} */ p) => {
+        if (!asked.has(p)) {
+          asked.add(p);
+          if (p === 10) took.set(20, await takeStartLock(dir, { pid: 20, alive: runs, pause: () => {} }));
+          if (p === 20) took.set(40, await takeStartLock(dir, { pid: 40, alive: runs, pause: () => {} }));
+        }
+        return runs(p);
+      };
+      took.set(30, await takeStartLock(dir, { pid: 30, alive, pause: () => {} }));
+      assert.deepEqual([...took].filter(([, l]) => l.ok).map(([p]) => p), [20], "the first alone holds it");
+      assert.equal(JSON.parse(readFileSync(file, "utf8")).pid, 20, "its lock stands");
+      assert.deepEqual(readdirSync(dir), [START_LOCK], "nothing left beside it");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — a lock was judged by its pid alone: one whose process was gone, its pid another's since — Windows
+  // gives one again soon, a boot after a power loss its first processes the last's —, was never taken over)
+  test("the start lock: one whose pid another process holds now — made after the lock was written, or in another boot — is taken over; its holder's own is not", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-cli-lock-again-"));
+    const file = join(dir, START_LOCK);
+    const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    try {
+      const pid = /** @type {number} */ (other.pid);
+      const made = processMade(pid);
+      writeFileSync(file, `${JSON.stringify({ pid, startedAt: Date.now(), ...(made ? { made } : {}) })}\n`);
+      assert.deepEqual(await takeStartLock(dir), { ok: false, pid, startedAt: JSON.parse(readFileSync(file, "utf8")).startedAt, file }, "its holder's own");
+      writeFileSync(file, `${JSON.stringify({ pid, startedAt: Date.now() - 60_000, made: "a-boot-before:1" })}\n`);
+      const lock = await takeStartLock(dir);
+      assert.ok(lock.ok, "taken over");
+      assert.equal(JSON.parse(readFileSync(file, "utf8")).pid, process.pid);
+      assert.deepEqual(readdirSync(dir), [START_LOCK], "nothing left beside it");
+    } finally {
+      other.kill();
       rmSync(dir, { recursive: true, force: true });
     }
   });

@@ -16,7 +16,7 @@
 // pointed back, that one started, said in one line with what stands. On a Windows host its scheduled task's runner does
 // what systemd does here (service.js), and on a Mac launchd's, and its restart says "service". Before a version starts
 // on the data folder another wrote, the update says which stores' files it does not read and what it does with them
-// (`sayUnread`). A checkout updates with git pull; the Filament app updates itself.
+// (`unreadOf`). A checkout updates with git pull; the Filament app updates itself.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
@@ -408,21 +408,36 @@ async function storesOf(dir) {
   }
 }
 
+/** How long the start lock of a Filament just stopped is waited for: Windows ends a process a moment after it is told to. */
+const LOCK_WAIT_MS = 5_000;
+
+/**
+ * The data folder's start lock, taken for the update; asked again for up to LOCK_WAIT_MS where a Filament holds it, as
+ * the one just stopped may yet. @param {string} dataDir @param {AbortSignal} [signal]
+ */
+async function startLockOf(dataDir, signal) {
+  for (const until = Date.now() + LOCK_WAIT_MS; ; await pause(250, signal)) {
+    const lock = await takeStartLock(dataDir);
+    if (lock.ok || Date.now() >= until) return lock;
+  }
+}
+
 /**
  * Before Filament `to` starts on the data folder `from` ran on (r-itself, 11-12): each store's files of a version
  * `to` does not read, a line a store — the version they are, the one it reads, and what it does with them (`said`). A
  * build that carries the rule (services/store-files.js) sets each aside whole and starts with none, or with its own
- * from before. One from before the rule starts empty over it, and takes nothing back: `keep` keeps a copy of each beside
- * it, under the name the rule gives one set aside, and puts its own file in place for it, where a build that carries
- * the rule set it aside (a copy; the one set aside stays), once what is in place has its copy beside it. It looks at the
- * data folder as it stands then, the Filament that ran stopped: its files in place are put in place only once no
- * Filament runs on the data folder (`stopped`, its start lock held meanwhile, so none starts), and under one that runs,
- * what to put in place once it stops is said. → what to say and what to keep, null where neither. Nothing here stops an
- * update: what cannot be read or copied is said, or goes unsaid.
- * @param {string} dataDir @param {string} dir  `to`'s folder @param {string} to @param {string} from
- * @returns {Promise<{ said: string[], keep: ((stopped: boolean) => string[]) | null } | null>}
+ * from before. One from before the rule starts empty over it, and takes nothing back: a copy of each is kept beside it
+ * here, first — a copy is safe while a Filament runs, and an update cut off later (its session dropped) leaves it kept —
+ * under the name the rule gives one set aside. `keep` looks at the data folder again once the Filament that ran has
+ * stopped: a copy of what was saved since, and its own file put in place for it, where a build that carries the rule set
+ * it aside (a copy; the one set aside stays), once what is in place has its copy beside it. Its files in place are put
+ * in place only once no Filament runs on the data folder (`stopped`, its start lock held meanwhile, so none starts), and
+ * under one that runs, what to put in place once it stops is said. → what to say and what to keep, null where neither.
+ * Nothing here stops an update: what cannot be read or copied is said, or goes unsaid.
+ * @param {string} dataDir @param {string} dir  `to`'s folder @param {string} to @param {string} from @param {AbortSignal} [signal]
+ * @returns {Promise<{ said: string[], keep: ((stopped: boolean) => Promise<string[]>) | null } | null>}
  */
-async function unreadOf(dataDir, dir, to, from) {
+async function unreadOf(dataDir, dir, to, from, signal) {
   const theirs = await storesOf(dir);
   if (!theirs) return null;
   /**
@@ -450,6 +465,35 @@ async function unreadOf(dataDir, dir, to, from) {
   };
   /** @param {string[]} names @param {number} [most] */
   const named = (names, most = FILES_NAMED) => (names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0]);
+  /** The files in place a copy of what each holds now is beside: one kept here, or before. @type {Set<string>} */
+  const copied = new Set();
+  /**
+   * A copy of each of `files` kept beside it, where the newest beside it does not hold what it holds now. → the copy of
+   * each that holds it (`at`), those kept here, and those that could not be, with why.
+   * @param {ReturnType<typeof unreadBy>} files
+   */
+  const copyOf = (files) => {
+    /** @type {string[]} */
+    const at = [];
+    /** @type {{ name: string, aside: string }[]} */
+    const kept = [];
+    /** @type {string[]} */
+    const not = [];
+    for (const f of files)
+      try {
+        const last = asidesOf(f.path, f.found)[0];
+        if (last && readFileSync(join(dirname(f.path), last)).equals(readFileSync(f.path))) at.push(last);
+        else {
+          const aside = setAside(f.path, f.found, { copy: true });
+          at.push(aside);
+          kept.push({ name: f.name, aside });
+        }
+        copied.add(f.path);
+      } catch (e) {
+        not.push(`${f.name} (${whyNot(e)})`);
+      }
+    return { at, kept, not };
+  };
   const now = look();
   /** @type {string[]} */
   const said = [];
@@ -466,36 +510,27 @@ async function unreadOf(dataDir, dir, to, from) {
       said.push(`${head} it sets ${many ? "each" : "the file"} aside whole under its version's name (${files[0].name}.v${found}.<when>), saves nothing over it, and starts with ${own === files.length ? "the one it saved before" : own ? `the one it saved before where it has one, else ${starts}` : starts}. ${taker[0].toUpperCase()}${taker.slice(1)} takes ${many ? "each" : "it"} back when it runs again.`);
       continue;
     }
-    said.push(`${head} ${many ? "for each, " : ""}it ${row.does}. A copy of ${many ? "each" : "it"} is kept beside it before Filament ${to} starts, which ${taker} takes back when it runs again.`);
+    const { at, not } = copyOf(files);
+    const copies = at.length ? ` A copy of ${many ? "each" : "it"} is kept beside it first (${named(at)}), which ${taker} takes back when it runs again.` : "";
+    const none = not.length ? ` No copy of ${named(not)} could be kept: copy ${not.length > 1 ? "them" : "it"} away before Filament ${to} starts.` : "";
+    said.push(`${head} ${many ? "for each, " : ""}it ${row.does}.${copies}${none}`);
   }
   if (!theirs.before || (!now.groups.length && !now.owns.length)) return said.length ? { said, keep: null } : null;
   /** @param {boolean} stopped */
-  const keep = (stopped) => {
+  const keep = async (stopped) => {
     const { groups, owns } = look();
     /** @type {string[]} */
     const lines = [];
-    /** The files in place a copy of which was kept beside them here. @type {Set<string>} */
-    const copied = new Set();
+    copied.clear();
     for (const files of groups) {
-      /** @type {string[]} */
-      const kept = [];
-      /** @type {string[]} */
-      const not = [];
-      for (const f of files)
-        try {
-          kept.push(setAside(f.path, f.found, { copy: true }));
-          copied.add(f.path);
-        } catch (e) {
-          not.push(`${f.name} (${whyNot(e)})`);
-        }
-      const done = files.filter((f) => copied.has(f.path));
-      if (kept.length) lines.push(`A copy of ${named(done.map((f) => f.name))} is kept beside ${done.length > 1 ? "each" : "it"}: ${named(kept)}.`);
+      const { kept, not } = copyOf(files);
+      if (kept.length) lines.push(`A copy of ${named(kept.map((k) => k.name))} as ${kept.length > 1 ? "they are" : "it is"} now is kept beside ${kept.length > 1 ? "each" : "it"}: ${named(kept.map((k) => k.aside))}.`);
       if (not.length) lines.push(`No copy of ${named(not)} could be kept: copy ${not.length > 1 ? "them" : "it"} away before Filament ${to} starts.`);
     }
     const put = owns.filter((o) => !existsSync(o.path) || copied.has(o.path));
     if (!put.length) return lines;
     const them = put.length > 1;
-    const lock = stopped ? takeStartLock(dataDir) : null;
+    const lock = stopped ? await startLockOf(dataDir, signal) : null;
     if (!lock?.ok) {
       const over = put.map((o) => `${o.name.slice(0, o.name.lastIndexOf("/") + 1)}${o.own} over ${o.name}`);
       lines.push(`${named(put.map((o) => o.name))} ${them ? "are" : "is"} not put in place for Filament ${to} while a Filament may run on this data folder: once none runs, and before ${to} starts, copy ${named(over, Infinity)} in ${dataDir} — ${to} is from before this rule, and takes nothing back by itself.`);
@@ -548,10 +583,10 @@ const restartNow = () => (onWindows() || onMac() ? "filament restart --force" : 
  * else goes on, said (exit 1): it cannot be asked to stop once idle. One started by hand is told to start again; none
  * that runs, said. One systemd started that did not come up is left for `from`, the version before (`goBack`); where
  * another version than `version` answers, current stays and that is said. What `version` does not read of the data
- * folder is said first (`unreadOf`). What is kept of it for a build from before the stores' rule is done once the
- * Filament that ran has stopped, before `version` starts — between the restart's stop and its start —, or where none
- * runs; where one runs on (a turn runs, it was started by hand, it does not answer), nothing it reads is touched, and
- * what is left to do is said. → how it went.
+ * folder is said first, a copy of each newer file kept then (`unreadOf`). The rest kept of it for a build from before
+ * the stores' rule is done once the Filament that ran has stopped, before `version` starts — between the restart's stop
+ * and its start —, or where none runs; where one runs on (a turn runs, it was started by hand, it does not answer),
+ * nothing it reads is touched, and what is left to do is said. → how it went.
  * @param {import("./commands.js").Run} r @param {{ base: string, version: string, from: string }} to @param {(s: string) => void} say
  * @returns {Promise<"systemd" | "service" | "by-hand" | "not-running">}
  */
@@ -559,25 +594,25 @@ async function restartOn(r, to, say) {
   /** @type {Awaited<ReturnType<typeof unreadOf>>} */
   let unread = null;
   try {
-    unread = await unreadOf(r.dataDir, join(to.base, to.version), to.version, to.from);
+    unread = await unreadOf(r.dataDir, join(to.base, to.version), to.version, to.from, r.signal);
   } catch {}
   for (const s of unread?.said || []) say(s);
   const keeps = unread?.keep;
   let kept = false;
   /** What is kept of the data folder for `to.version`, done once and said: files in place touched only where `stopped`. @param {boolean} stopped */
   const keep = keeps
-    ? (/** @type {boolean} */ stopped) => {
+    ? async (/** @type {boolean} */ stopped) => {
         if (kept) return;
         kept = true;
         try {
-          for (const s of keeps(stopped)) say(s);
+          for (const s of await keeps(stopped)) say(s);
         } catch {}
       }
     : null;
   try {
     return await restarted(r, to, say, keep);
   } finally {
-    keep?.(false);
+    await keep?.(false);
   }
 }
 
@@ -585,7 +620,7 @@ async function restartOn(r, to, say) {
  * `restartOn`'s restart, its ways and words. `keep`, where something is kept of the data folder: done with `stopped`
  * between the restart's stop and its start (service.js `underSystemd`'s `between`), or where no Filament runs.
  * @param {import("./commands.js").Run} r @param {{ base: string, version: string, from: string }} to @param {(s: string) => void} say
- * @param {((stopped: boolean) => void) | null} keep
+ * @param {((stopped: boolean) => Promise<void>) | null} keep
  * @returns {Promise<"systemd" | "service" | "by-hand" | "not-running">}
  */
 async function restarted(r, { base, version, from }, say, keep) {
@@ -610,7 +645,7 @@ async function restarted(r, { base, version, from }, say, keep) {
     const pid = await unitPid(r.signal, r.dataDir);
     if (pid === 0) {
       say(`No Filament answers now: it runs ${version} at its next start.`);
-      keep?.(true);
+      await keep?.(true);
       return "not-running";
     }
     const url = whereFilament(r.dataDir).url;
@@ -657,7 +692,7 @@ async function restarted(r, { base, version, from }, say, keep) {
       now ??= await cameBack(r, { base, version, from }, old);
       if (now === "not-running") {
         say(`No Filament answers now: it runs ${version} at its next start.`);
-        keep?.(true);
+        await keep?.(true);
         return "not-running";
       }
       // Started again meanwhile — systemd's, after a crash or someone's restart — on the version current points at.

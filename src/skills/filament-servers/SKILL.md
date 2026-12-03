@@ -80,8 +80,15 @@ Each build has its feed: `latest-server.yml` (Linux x86_64), `latest-server-arm6
 - If Filament does not answer within a minute of install, the service is stopped and its last log lines printed.
 - A data folder, or a path to Filament, holding a line break or another control character is refused at install (exit
   2): give one without.
+- A unit or plist an older install wrote gives a stop less than Filament's may take (systemd 60 s, launchd 90 s), so
+  it was killed mid-stop: its next start brings the unit up and systemd reads it at once; a Mac's LaunchAgent takes it
+  at its next load (a login, or `service install` now); its LaunchDaemon is root's: `runner.log` says the `sudo` line.
 - `stop`, `restart` and `service uninstall` are refused (exit 5) while a turn, a compaction, a sub-agent or a coding
   agent's task runs; `--force` cuts them. A Filament started by hand has nothing to restart it.
+- On Windows and a Mac, `<data folder>/service/runner.json` names the runner and its Filament, and nothing else is
+  ever ended: one whose pid another process holds now is said and left alone; one nothing tells from another (the
+  process table unreadable) is waited on for the stop's limit, and `stop` exits 1 naming it — end it where it is
+  Filament's (`taskkill /T /F /PID <pid>`, `kill <pid>`), else delete runner.json.
 
 ## Reach it and pair it
 
@@ -143,9 +150,10 @@ up says *Nothing to do*. Buttons: **Retry**, **Run in a terminal**.
 - A version that cannot read a file another saved (teams, agents, a Space, usage) sets it aside whole under a name
   with its version (`teams.json.v3.<when>`) and starts that store empty; the version that saved it takes it back.
   `filament update` names those files before it restarts. A build from before that rule takes nothing back: going
-  back to one keeps a copy of each newer file beside it, and puts its own set-aside file in place only once the
-  Filament that ran has stopped; where one runs on (a turn runs, or it was started by hand), the update says which file
-  to copy over which once it stops.
+  back to one keeps a copy of each newer file beside it first, before anything stops — one cut off later (its SSH
+  session dropped) leaves them kept —, and puts its own set-aside file in place only once the Filament that ran has
+  stopped; where one runs on (a turn runs, or it was started by hand), the update says which file to copy over which
+  once it stops.
 - Refused: a git checkout (`git pull`, then `filament restart`), the desktop app (it updates itself), a build not in
   the installer's layout.
 - **From the desk**: the machines menu's `Update Filament on <name> to <version>…`, or **Update all machines…**: the

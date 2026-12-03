@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError, EXIT } from "./client.js";
-import { processRuns, STARTED_ALREADY, takeLock, writeWhole } from "./listening.js";
+import { holderOf, ownMade, processMade, processRuns, STARTED_ALREADY, takeLock, writeWhole } from "./listening.js";
 import { pause } from "./flows.js";
 
 /** The task's path in Task Scheduler's library. */
@@ -58,29 +58,61 @@ export const fitFor = (s, file) => {
 };
 
 /**
- * The runner that runs the data folder's Filament, where one runs: its pid, the Filament it runs now (0 between its
- * starts), how many times it has started one — so a start whose Filament ended at once is seen all the same —, the
- * task's command line it was started by (null where it does not say), when it started (0 where it does not say), and
- * whether it is parked: a Mac's, stopped as asked, waiting for filament start.
- * @param {string} dataDir @returns {{ pid: number, server: number, starts: number, task: string[] | null, since: number, parked: boolean } | null}
+ * The runner that runs the data folder's Filament: its pid, the Filament it runs now (0 between its starts), how many
+ * times it has started one — so a start whose Filament ended at once is seen all the same —, the task's command line it
+ * was started by (null where it does not say), when it started (0 where it does not say), and whether it is parked: a
+ * Mac's, stopped as asked, waiting for filament start.
+ * @typedef {{ pid: number, server: number, starts: number, task: string[] | null, since: number, parked: boolean }} Runner
  */
-export function runnerOf(dataDir) {
+/**
+ * A process as runner.json names it, by what tells it from another given its pid since (listening.js `holderOf`): when
+ * the row was written — each process it names was made before — and its making, where the system tells it.
+ * @typedef {{ pid: number, startedAt: unknown, made: unknown }} Named
+ */
+
+/**
+ * What runner.json says, and whose the processes it names are now (listening.js `holderOf`, its word kept a while).
+ * `run`: the runner that runs the data folder's Filament, where one runs — its Filament 0 where that one's pid is
+ * another's. `other`: the pid it names where another process holds it now — no runner, never signalled, and said where
+ * a command reports it —, else 0. `sure`: whether the runner is surely its own; where nothing tells (a row that says
+ * neither its making nor when it was written, a table that could not be read) it is taken by its pid alone, waited on
+ * and never ended. `named` and
+ * `serverNamed`: the runner and its Filament as it names them, for an end (service.js `endNamed`).
+ * @param {string} dataDir
+ * @returns {Promise<{ run: Runner | null, other: number, sure: boolean, named: Named | null, serverNamed: Named | null }>}
+ */
+export async function runnerAt(dataDir) {
+  /** @type {any} */
+  let r = null;
   try {
-    const r = JSON.parse(readFileSync(serviceFiles(dataDir).runner, "utf8"));
-    if (!Number.isInteger(r?.pid) || r.pid <= 0 || !processRuns(r.pid)) return null;
-    const server = Number(r.server);
-    return {
+    r = JSON.parse(readFileSync(serviceFiles(dataDir).runner, "utf8"));
+  } catch {}
+  const none = { run: null, other: 0, sure: false, named: null, serverNamed: null };
+  if (!Number.isInteger(r?.pid) || r.pid <= 0) return none;
+  const who = await holderOf(r.pid, r);
+  if (who === "gone") return { ...none, other: processRuns(r.pid) ? r.pid : 0 };
+  const server = Number(r.server);
+  /** @type {Named | null} */
+  const serverNamed = Number.isInteger(server) && server > 0 ? { pid: server, startedAt: r.startedAt, made: r.serverMade } : null;
+  const serverRuns = !!serverNamed && (await holderOf(server, serverNamed)) !== "gone";
+  return {
+    run: {
       pid: r.pid,
-      server: Number.isInteger(server) && server > 0 && processRuns(server) ? server : 0,
+      server: serverRuns ? server : 0,
       starts: Number.isInteger(r.starts) ? r.starts : 0,
       task: Array.isArray(r.task) ? r.task.map(String) : null,
       since: Number.isFinite(r.since) ? r.since : 0,
       parked: r.parked === true,
-    };
-  } catch {
-    return null;
-  }
+    },
+    other: 0,
+    sure: who === "holder",
+    named: { pid: r.pid, startedAt: r.startedAt, made: r.made },
+    serverNamed: serverRuns ? serverNamed : null,
+  };
 }
+
+/** The runner that runs the data folder's Filament, where one runs (`runnerAt`'s `run`): null where none does, or where runner.json's pid is another's now. @param {string} dataDir */
+export const runnerOf = async (dataDir) => (await runnerAt(dataDir)).run;
 
 /** A word of a Windows command line, as a program's argv reads it back: quoted where it holds a space or a quote. @param {string} w */
 export const argWord = (w) => (w && !/[\s"]/.test(w) ? w : `"${w.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`);
@@ -241,23 +273,25 @@ export function logTail(dataDir, n) {
  * again `againMs` after it ends by itself; longer where it ended as it started (doubled each time, a minute at most),
  * and half a minute where another Filament of the data folder runs (exit 6: started by hand). It ends once the stop file
  * is there as Filament ends, or while it waits, or where another runner runs the data folder already: runner.json is
- * its lock (listening.js `takeLock`), so of two started at once one runs it. A stop asked as it starts Filament, past
- * its look at the stop file, ends that Filament at once. With `park`
- * (launchd's, on a Mac) it stays instead while the stop file is there, marked parked, and starts Filament again once the
- * file is taken back; a stop of its own (`signal`: launchd's SIGTERM) asks the Filament it runs to end, and waits for it.
- * Its pid and Filament's are in runner.json while it runs, with `task`, the task's command line that started it (an
- * install of another one starts it again on the new one), and `since`, when it started.
- * @param {{ dataDir: string, launch: () => { command: string, args: string[] }, port?: number | null, againMs?: number, signal?: AbortSignal, env?: NodeJS.ProcessEnv, task?: string[] | null, park?: boolean }} o
+ * its lock (listening.js `takeLock`), so of two started at once one runs it. A stop asked before it began (`began`, its
+ * process's start: at boot, one from before) stands no more, as its start is asked for; one asked since stands, though
+ * runner.json did not say it ran yet. A stop asked as it starts Filament, past its look at the stop file, ends that
+ * Filament at once. With `park` (launchd's, on a Mac) it stays instead while the stop file is there, marked parked, and
+ * starts Filament again once the file is taken back; a stop of its own (`signal`: launchd's SIGTERM) asks the Filament
+ * it runs to end, and waits for it. Its pid and Filament's are in runner.json while it runs, with `task`, the task's
+ * command line that started it (an install of another one starts it again on the new one), `since`, when it started,
+ * and `made` and `serverMade`, its making and its Filament's where the system tells it (listening.js `holderOf`).
+ * @param {{ dataDir: string, launch: () => { command: string, args: string[] }, port?: number | null, againMs?: number, signal?: AbortSignal, env?: NodeJS.ProcessEnv, task?: string[] | null, park?: boolean, began?: number }} o
  * @returns {Promise<void>}
  */
-export async function runRunner({ dataDir, launch, port = null, againMs = AGAIN_MS, signal, env = process.env, task = null, park = false }) {
+export async function runRunner({ dataDir, launch, port = null, againMs = AGAIN_MS, signal, env = process.env, task = null, park = false, began = performance.timeOrigin }) {
   const f = serviceFiles(dataDir);
   mkdirSync(f.dir, { recursive: true });
   let starts = 0;
   const since = Date.now();
   /** What runner.json says. @param {number} server @param {boolean} [parked] */
-  const row = (server, parked = false) => ({ pid: process.pid, server, starts, task, since, ...(parked ? { parked } : {}), startedAt: Date.now() });
-  const lock = takeLock(f.runner, { row: row(0) });
+  const row = (server, parked = false) => ({ pid: process.pid, server, starts, task, since, ...(parked ? { parked } : {}), startedAt: Date.now(), made: ownMade(), serverMade: server ? (processMade(server) ?? undefined) : undefined });
+  const lock = await takeLock(f.runner, { row: row(0) });
   if (!lock.ok) return;
   /** A line of the runner's own in the log. @param {string} s */
   const note = (s) => {
@@ -267,8 +301,10 @@ export async function runRunner({ dataDir, launch, port = null, againMs = AGAIN_
   };
   /** @param {number} server @param {boolean} [parked] */
   const mark = (server, parked = false) => writeWhole(f.runner, JSON.stringify(row(server, parked)));
-  // A start of the task's own (at boot, filament start) is asked for: a stop asked before it stands no more.
-  rmSync(f.stop, { force: true });
+  // A start of the task's own (at boot, filament start) is asked for: a stop asked before it stands no more. One asked
+  // since its process began found no runner.json to wait on, and was said done: it stands.
+  const asked = stopAskedAt(f.stop);
+  if (asked !== null && asked < began) rmSync(f.stop, { force: true });
   mark(0);
   let wait = againMs;
   /** @type {import("node:child_process").ChildProcess | null} */
@@ -340,6 +376,16 @@ export async function runRunner({ dataDir, launch, port = null, againMs = AGAIN_
     rmSync(f.stop, { force: true });
   }
 }
+
+/** When the stop was asked for, as its file says (`askStop`), else as the file system does; null where none is. @param {string} file */
+const stopAskedAt = (file) => {
+  try {
+    const at = Number(readFileSync(file, "utf8"));
+    return Number.isFinite(at) && at > 0 ? at : statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
+};
 
 /** A note of the stop asked for, which the runner reads as Filament ends: it starts Filament no more. @param {string} dataDir */
 export function askStop(dataDir) {

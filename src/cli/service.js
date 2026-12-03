@@ -18,11 +18,13 @@ import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { isCheckout, portOption } from "../services/config/store.js";
 import { CliError, EXIT, clientAt, connect, whereFilament } from "./client.js";
-import { listeningUrl, writeWhole } from "./listening.js";
+import { MADE_SLACK_MS, holderOf, listeningUrl, writeWhole } from "./listening.js";
+import { TASKKILL_MS } from "../adapters/tools/kill-tree.js";
+import { endTrees } from "../adapters/tools/proc-tree.js";
 import { ownerHeaders } from "../services/owner.js";
 import { pause } from "./flows.js";
 import { STOP_WAIT_MS } from "../core/stop-limits.js";
-import { AGAIN_MS, CONTROL, SUPERVISOR as TASK_SUPERVISOR, TASK, argWord, askStop, fitFor, logTail, readTaskXml, runRunner, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml } from "./service-task.js";
+import { AGAIN_MS, CONTROL, SUPERVISOR as TASK_SUPERVISOR, TASK, argWord, askStop, fitFor, logTail, readTaskXml, runRunner, runnerAt, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml } from "./service-task.js";
 
 /** launchd's label for Filament's job on a Mac: its LaunchAgent's, and its LaunchDaemon's. */
 export const LABEL = "com.filamentdev.server";
@@ -39,6 +41,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
  * ending.
  */
 const STOP_SEC = Math.ceil(STOP_WAIT_MS / 1000) + 10;
+/** launchd's: its runner's end after Filament's, with room. */
+const EXIT_SEC = STOP_SEC + 30;
 
 /** The folders a PATH holds at least: systemd's own for a user's service. */
 const SYSTEM_PATH = ["/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin"];
@@ -253,10 +257,10 @@ const agentTargets = () => [`gui/${tools.uid()}/${LABEL}`, `user/${tools.uid()}/
 async function loadAgent(dom, dataDir, signal) {
   for (const t of agentTargets()) await runTool("launchctl", ["bootout", t], signal);
   // A parked runner ends at once: one that still runs a few seconds on, parked, is not the LaunchAgent's.
-  for (const from = Date.now(); runnerOf(dataDir) && Date.now() - from < tools.stopMs; await pause(100, signal)) {
-    if (Date.now() - from > 3000 && runnerOf(dataDir)?.parked) break;
+  for (const from = Date.now(); (await runnerOf(dataDir)) && Date.now() - from < tools.stopMs; await pause(100, signal)) {
+    if (Date.now() - from > 3000 && (await runnerOf(dataDir))?.parked) break;
   }
-  if (runnerOf(dataDir)) return (unaskStop(dataDir), false);
+  if (await runnerOf(dataDir)) return (unaskStop(dataDir), false);
   await launchctl(["enable", `${dom}/${LABEL}`], signal);
   await launchctl(["bootstrap", dom, agentFile()], signal);
   return true;
@@ -310,7 +314,7 @@ export function plistText({ argv, nodeBin, dataDir, port = null, user = "" }) {
     "  <key>ProcessType</key>",
     "  <string>Standard</string>",
     "  <key>ExitTimeOut</key>",
-    `  <integer>${STOP_SEC + 30}</integer>`,
+    `  <integer>${EXIT_SEC}</integer>`,
     "  <key>StandardOutPath</key>",
     `  ${plistString(log)}`,
     "  <key>StandardErrorPath</key>",
@@ -544,6 +548,79 @@ const userOf = (env) => {
 /** A path to compare by: on Windows, in any case. @param {string} p */
 const pathKey = (p) => (onWindows() ? resolve(p).toLowerCase() : resolve(p));
 
+/** The stop limit's line in a unit, and in a plist. */
+const UNIT_STOP = /^(TimeoutStopSec=)(\d+)()$/m;
+const PLIST_STOP = /(<key>ExitTimeOut<\/key>\s*<integer>)(\d+)(<\/integer>)/;
+
+/**
+ * A service file's stop limit, as `re` finds it, where it is below `want`: the limit it gives, and its text with `want`
+ * in its place; null where it gives as much, or none Filament wrote. @param {string | null} text @param {RegExp} re @param {number} want
+ */
+const lowLimit = (text, re, want) => {
+  const m = text === null ? null : re.exec(text);
+  return m && Number(m[2]) < want ? { was: Number(m[2]), text: String(text).replace(re, `$1${want}$3`) } : null;
+};
+
+/** A file written whole: "" where it was, else why not. @param {string} file @param {string} text */
+const wrote = (file, text) => {
+  try {
+    writeWhole(file, text);
+    return "";
+  } catch (/** @type {any} */ e) {
+    return String(e?.message || e);
+  }
+};
+
+/**
+ * Filament's own service for `dataDir`, its stop limit brought up to this build's where it gives less: a unit or plist
+ * an older install wrote, which `filament service install` alone writes — systemd kills a Filament 60 s into a stop
+ * that may take 85 s. Only that line changes, and only where lower: the systemd unit's TimeoutStopSec, the user's own, which its manager
+ * reads again at once; the LaunchAgent's ExitTimeOut, which launchd reads at its next load — a login, or `filament
+ * service install`, which loads it again, as a runner that began before it was written runs the job loaded before —;
+ * and the LaunchDaemon's copy beside the data folder, the one installed being root's: its sudo line is said. Windows'
+ * task has no limit of its own. → what it did or could not, a line each; none where nothing was lower.
+ * @param {string} dataDir @param {AbortSignal} [signal]
+ * @returns {Promise<string[]>}
+ */
+export async function raiseStopLimit(dataDir, signal) {
+  /** Whether a service file names this data folder. @param {string | null} dir */
+  const ours = (dir) => !!dir && pathKey(dir) === pathKey(dataDir);
+  if (onWindows()) return [];
+  if (!onMac()) {
+    // The manager's environment: systemd started this process with it.
+    const file = unitFile(/** @type {Record<string, string>} */ (process.env));
+    const text = textOf(file);
+    const low = ours(dataDirOf(text)) ? lowLimit(text, UNIT_STOP, STOP_SEC) : null;
+    if (!low) return [];
+    const not = wrote(file, low.text);
+    if (not) return [`Filament's unit (${file}) gives its stop ${low.was} s, less than it may take, and could not be written (${not}): filament service install writes it anew.`];
+    const reload = await runTool("systemctl", ["--user", "daemon-reload"], signal).catch((/** @type {any} */ e) => ({ code: 1, out: "", err: String(e?.message || e) }));
+    return [`Filament's unit (${file}) gave its stop ${low.was} s, less than it may take: it gives ${STOP_SEC} s ${reload.code === 0 ? "now" : `once systemd reads it again (systemctl --user daemon-reload: ${firstLine(reload.err || reload.out) || `exit ${reload.code}`})`}.`];
+  }
+  /** @type {string[]} */
+  const said = [];
+  const agent = agentFile();
+  const text = textOf(agent);
+  const low = ours(plistDataDir(text)) ? lowLimit(text, PLIST_STOP, EXIT_SEC) : null;
+  const not = low ? wrote(agent, low.text) : "";
+  if (low)
+    said.push(
+      not
+        ? `Filament's LaunchAgent (${agent}) gives its stop ${low.was} s, less than it may take, and could not be written (${not}): filament service install writes it anew.`
+        : `Filament's LaunchAgent (${agent}) gave its stop ${low.was} s, less than it may take: it gives ${EXIT_SEC} s from launchd's next load of it — the next login, or filament service install now.`,
+    );
+  const copy = serviceFiles(dataDir).daemon;
+  const kept = lowLimit(textOf(copy), PLIST_STOP, EXIT_SEC);
+  if (kept) wrote(copy, kept.text);
+  const there = textOf(daemonFile());
+  const installed = ours(plistDataDir(there)) ? lowLimit(there, PLIST_STOP, EXIT_SEC) : null;
+  // The copy, brought up, is what its sudo line installs.
+  const ready = textOf(copy) !== null && !lowLimit(textOf(copy), PLIST_STOP, EXIT_SEC);
+  if (installed)
+    said.push(`Its LaunchDaemon (${daemonFile()}) gives its stop ${installed.was} s, less than it may take, and is root's: ${ready ? `to give it ${EXIT_SEC} s, run: ${daemonLine(copy)}` : "filament service install writes its copy anew, and says the sudo line that installs it"}.`);
+  return said;
+}
+
 /**
  * The Filament at `url`, where one answers: its /api/state, asked with `dataDir`'s owner key where its Filament listens there (services/owner.js); null
  * where none does. @param {string} url @param {string} dataDir
@@ -566,7 +643,7 @@ const ownClient = (url, state, dataDir) => clientAt(url, state, fetch, undefined
  * @param {AbortSignal} [signal] @param {string} [dataDir]
  */
 export const mainPid = async (signal, dataDir = "") => {
-  if (byRunner()) return runnerOf(dataDir)?.server ?? 0;
+  if (byRunner()) return (await runnerOf(dataDir))?.server ?? 0;
   const p = await runTool("systemctl", ["--user", "show", UNIT, "-p", "MainPID", "--value"], signal);
   return p.code === 0 && /^\d+$/.test(p.out) ? Number(p.out) : null;
 };
@@ -578,7 +655,10 @@ export const mainPid = async (signal, dataDir = "") => {
  * @param {AbortSignal} [signal] @param {string} [dataDir] @returns {Promise<{ pid: number, active: string }>}
  */
 export async function serviceNow(signal, dataDir = "") {
-  if (byRunner()) return { pid: runnerOf(dataDir)?.server || 0, active: runnerActive(runnerOf(dataDir)) };
+  if (byRunner()) {
+    const run = await runnerOf(dataDir);
+    return { pid: run?.server || 0, active: runnerActive(run) };
+  }
   if (!onPath("systemctl")) return { pid: 0, active: "" };
   const p = await runTool("systemctl", ["--user", "show", UNIT, "-p", "MainPID", "-p", "ActiveState"], signal);
   if (p.code !== 0) return { pid: 0, active: "" };
@@ -586,28 +666,102 @@ export async function serviceNow(signal, dataDir = "") {
   return { pid: Number(v.MainPID) || 0, active: String(v.ActiveState || "") };
 }
 
-/** What a runner's Filament is doing, as systemd's ActiveState says it: runs (active), waits to start again (activating), or none, or a Mac's parked (inactive). @param {ReturnType<typeof runnerOf>} run */
+/** What a runner's Filament is doing, as systemd's ActiveState says it: runs (active), waits to start again (activating), or none, or a Mac's parked (inactive). @param {import("./service-task.js").Runner | null} run */
 const runnerActive = (run) => (!run ? "inactive" : run.server ? "active" : run.parked ? "inactive" : "activating");
+
+/** Why a process runner.json names was not ended where nothing tells it from another given its pid since. */
+const UNSURE_WHY = "nothing tells it from another process given its pid since (its row says neither its making nor when it was written, or the system's process table could not be read)";
+
+/**
+ * A process runner.json names, ended only where it is surely that one: never another's given its pid since, nor one
+ * nothing tells from such — its pid alone is no proof. On Windows through its own handle, checked to have been made
+ * before the row was written (proc-tree.js `endTrees`, with what it started under it), so no pid is read and then
+ * ended once given to another; elsewhere, and where that type cannot run, once its making or the system's table read
+ * now says it is (listening.js `holderOf`). → "" where it is ended or gone, else why not, in words.
+ * @param {import("./service-task.js").Named} named
+ * @returns {Promise<string>}
+ */
+async function endNamed(named) {
+  const written = typeof named.startedAt === "number" && Number.isFinite(named.startedAt) && named.startedAt > 0 ? named.startedAt : 0;
+  if (onWindows() && written) {
+    const r = await endTrees([{ pid: named.pid, notAfter: written + MADE_SLACK_MS }], { waitMs: TASKKILL_MS });
+    if (r.ran) return r.through || r.ended ? "" : r.why;
+  }
+  const who = await holderOf(named.pid, named, { fresh: true });
+  if (who === "unsure") return UNSURE_WHY;
+  if (who === "holder")
+    try {
+      process.kill(named.pid);
+    } catch {}
+  return "";
+}
+
+/** What a command says of the service's runner (`taskAct`'s words), each line once. @param {Pick<import("./commands.js").Run, "out">} r */
+const sayOnce = (r) => {
+  /** @type {Set<string>} */
+  const heard = new Set();
+  return (/** @type {string[]} */ lines) => {
+    for (const l of lines)
+      if (!heard.has(l)) {
+        heard.add(l);
+        r.out(l);
+      }
+  };
+};
+
+/** runner.json where the pid it names is another's now, in words: no runner, and that process left alone. @param {string} dataDir @param {number} pid */
+const otherWords = (dataDir, pid) => `${serviceFiles(dataDir).runner} names process ${pid}, which is another program's now (made after it was written): no runner of Filament's runs, and that process is left alone.`;
+
+/**
+ * What a status says of runner.json beside its state: one whose pid is another's now (`otherWords`), or a runner taken
+ * by its pid alone, which Filament waits on and never ends.
+ * @param {string} dataDir @param {Awaited<ReturnType<typeof runnerAt>>} at
+ */
+const runnerWords = (dataDir, at) =>
+  at.other ? [otherWords(dataDir, at.other)] : at.run && !at.sure ? [`${serviceFiles(dataDir).runner} names process ${at.run.pid}, taken for its runner by its pid alone: ${UNSURE_WHY}. Filament waits on it, and never ends it.`] : [];
 
 /**
  * The runner (Windows' task's, or a Mac's LaunchAgent's) told to `verb` the data folder's Filament, as systemctl is told
  * on Linux. start: the task run where no runner runs — on a Mac, the LaunchAgent kickstarted, or loaded where launchd
  * has it not. stop: the stop file left, each Filament the runner runs while it is waited for asked to stop (its turns
  * get what a stop gives them) — one it started as the stop came too —, and the runner waited for to end (a Mac's to
- * park); what is left after the stop's limit is ended. restart: the
- * stop file taken back, the Filament that runs asked to stop, and the runner starts it again. Each start waited for
- * until the runner runs a Filament other than `old`, so a look that follows sees it start or end.
+ * park), a Windows runner's process to end as well — `ran`, where its caller read it before the stop was asked, as
+ * runner.json may be gone by now; what is left after the stop's limit is ended, where it is surely what runner.json
+ * names (`endNamed`): one nothing tells from another process given its pid since is waited for, never ended, and
+ * refused in words (exit 1). restart: the stop file taken back, the Filament that runs asked to stop, and the runner
+ * starts it again. Each start waited for until the runner runs a Filament other than `old`, so a look that follows sees
+ * it start or end. A runner.json whose pid is another's now names no runner: nothing of it is waited on or signalled.
+ * → what to say of it: such a runner.json, in words.
  * @param {"start" | "stop" | "restart"} verb @param {string} dataDir @param {AbortSignal} [signal] @param {number | null} [old]
+ * @param {import("./service-task.js").Named | null} [ran]  the runner, as runner.json named it before the stop was asked
+ * @returns {Promise<string[]>}
  */
-async function taskAct(verb, dataDir, signal, old = null) {
+async function taskAct(verb, dataDir, signal, old = null, ran = null) {
+  /** What runner.json names that a stop left running, by pid, with why it was not ended. @type {Map<number, string>} */
+  const left = new Map();
+  /** @param {string} what @param {import("./service-task.js").Named | null} named */
+  const ending = async (what, named) => {
+    const why = named ? await endNamed(named) : "";
+    if (named && why) left.set(named.pid, `${what} (process ${named.pid}): ${why}`);
+  };
+  /** The stop refused in words where it left running what it could not end. */
+  const leftOver = () => {
+    if (!left.size) return;
+    const many = left.size > 1;
+    const pids = [...left.keys()];
+    throw new CliError(
+      `The stop's limit passed, and what runner.json names runs on — ${[...left.values()].join("; ")}. Filament ends no process it cannot tell is the one runner.json names, as its pid may be another's by now: where ${many ? "they are" : "it is"} Filament's, end ${many ? "them" : "it"} (${onWindows() ? `taskkill /T /F ${pids.map((p) => `/PID ${p}`).join(" ")}` : `kill ${pids.join(" ")}`}); where not, delete ${serviceFiles(dataDir).runner}.`,
+      EXIT.failed,
+    );
+  };
   /**
-   * The Filament that runs asked to stop, and waited for: ended by force past the stop's limit. One that does not answer
-   * yet — just started, before it listens — is asked again until it does.
+   * The Filament that runs asked to stop, and waited for: ended past the stop's limit, where it is surely runner.json's.
+   * One that does not answer yet — just started, before it listens — is asked again until it does.
    * @param {number} pid
    */
   const end = async (pid) => {
     let asked = false;
-    for (const until = Date.now() + tools.stopMs; Date.now() < until && runnerOf(dataDir)?.server === pid; await pause(250, signal)) {
+    for (const until = Date.now() + tools.stopMs; Date.now() < until && (await runnerOf(dataDir))?.server === pid; await pause(250, signal)) {
       if (asked) continue;
       const url = whereFilament(dataDir).url;
       asked = await ownClient(url, null, dataDir)
@@ -617,45 +771,52 @@ async function taskAct(verb, dataDir, signal, old = null) {
           (/** @type {any} */ e) => e?.status != null,
         );
     }
-    if (runnerOf(dataDir)?.server === pid) {
-      try {
-        process.kill(pid);
-      } catch {}
-    }
+    const now = await runnerAt(dataDir);
+    if (now.run?.server === pid) await ending("its Filament", now.serverNamed);
   };
+  const at = await runnerAt(dataDir);
+  const said = at.other ? [otherWords(dataDir, at.other)] : [];
   if (verb === "stop") {
     askStop(dataDir);
-    if (!runnerOf(dataDir)) return;
+    const runner = at.named ?? ran;
+    if (!runner) return said;
     // A Mac's runner parks: launchd would start one that ended again.
-    const going = () => (onMac() ? runnerOf(dataDir)?.parked === false : !!runnerOf(dataDir));
+    const going = async () => {
+      const run = await runnerOf(dataDir);
+      return onMac() ? run?.parked === false : !!run;
+    };
     // runner.json read at each look: a Filament the runner started as the stop came is in it only after the first. The
     // stop stands meanwhile — a runner that starts takes back one asked before it.
-    for (const until = Date.now() + tools.stopMs; Date.now() < until && going(); ) {
+    const until = Date.now() + tools.stopMs;
+    while (Date.now() < until && (await going())) {
       if (!existsSync(serviceFiles(dataDir).stop)) askStop(dataDir);
-      const server = runnerOf(dataDir)?.server;
+      const server = (await runnerOf(dataDir))?.server;
       if (server) await end(server);
       else await pause(250, signal);
     }
-    if (onMac()) return;
-    // What is left, ended: its Filament, then the runner.
-    const left = runnerOf(dataDir);
-    for (const pid of [left?.server, left?.pid])
-      if (pid)
-        try {
-          process.kill(pid);
-        } catch {}
-    return;
+    if (onMac()) return (leftOver(), said);
+    // Its process too, which ends a moment after runner.json goes: Task Scheduler runs one of the task at a time, and a
+    // start while it runs would be ignored, said as run all the same. Waited for while it is the runner it was: with
+    // runner.json gone, its pid may be another's by now.
+    while (Date.now() < until && (await holderOf(runner.pid, runner)) !== "gone") await pause(50, signal);
+    // What is left, ended where it is surely runner.json's: its Filament, then the runner.
+    const rest = await runnerAt(dataDir);
+    if (rest.run?.server) await ending("its Filament", rest.serverNamed);
+    if (rest.run) await ending("its runner", rest.named);
+    leftOver();
+    return said;
   }
   unaskStop(dataDir);
-  let run = runnerOf(dataDir);
+  const run = at.run;
   // The runner's starts so far: one more, or a new runner's first, is the start waited for — whether its Filament runs
   // on or ended at once (which upOf then says).
   const from = { pid: run?.pid ?? 0, starts: run?.starts ?? 0 };
   if (verb === "restart" && run?.server) {
     old = run.server;
     await end(run.server);
+    leftOver();
   }
-  if (!runnerOf(dataDir)) {
+  if (!(await runnerOf(dataDir))) {
     if (!onMac()) await schtasks(["/Run", "/TN", TASK], signal);
     else {
       const dom = await domainOf(signal);
@@ -664,6 +825,7 @@ async function taskAct(verb, dataDir, signal, old = null) {
     }
   }
   await startOf(dataDir, from, old, signal);
+  return said;
 }
 
 /**
@@ -674,17 +836,20 @@ async function taskAct(verb, dataDir, signal, old = null) {
  */
 async function startOf(dataDir, from, old, signal) {
   for (const until = Date.now() + tools.againMs + 15_000; Date.now() < until; await pause(100, signal)) {
-    const run = runnerOf(dataDir);
+    const run = await runnerOf(dataDir);
     if (run?.server && run.server !== old) return;
     if (run && (run.pid !== from.pid ? run.starts > 0 : run.starts > from.starts)) return;
   }
 }
 
 /**
- * The service told to `verb` the data folder's Filament: systemctl, or the runner of Windows' task or a Mac's launchd (`taskAct`).
+ * The service told to `verb` the data folder's Filament: systemctl, or the runner of Windows' task or a Mac's launchd
+ * (`taskAct`). → what to say of it (`taskAct`'s).
  * @param {"start" | "stop" | "restart"} verb @param {string} dataDir @param {AbortSignal} [signal] @param {number | null} [old]  the Filament that ran before
+ * @param {import("./service-task.js").Named | null} [ran]  the runner, as runner.json named it before the stop was asked
+ * @returns {Promise<string[]>}
  */
-const act = (verb, dataDir, signal, old = null) => (byRunner() ? taskAct(verb, dataDir, signal, old) : systemctl([verb, UNIT], signal));
+const act = async (verb, dataDir, signal, old = null, ran = null) => (byRunner() ? taskAct(verb, dataDir, signal, old, ran) : (await systemctl([verb, UNIT], signal), []));
 
 /**
  * Whether something takes a connection at `url`'s address within 1.5 s — a program of any kind, HTTP or not.
@@ -783,12 +948,15 @@ export async function underSystemd(r, client, verb, version, between) {
   const dataDir = String(client.state?.dataDir || r.dataDir);
   // The runner's Filament before: its start after this one is the one waited for (systemctl waits by itself).
   const before = win ? await mainPid(r.signal, dataDir) : null;
+  // Its runner, read before a stop is asked: one that ends on it takes runner.json with it.
+  const ran = win ? (await runnerAt(dataDir)).named : null;
+  const hear = sayOnce(r);
   /** The service told to `how` its Filament: with `between`, a start or a restart is a stop, that, then a start. @param {"start" | "stop" | "restart"} how */
   const tell = async (how) => {
-    if (!between || how === "stop") return act(how, dataDir, r.signal, before);
-    await act("stop", dataDir, r.signal, before);
+    if (!between || how === "stop") return hear(await act(how, dataDir, r.signal, before, ran));
+    hear(await act("stop", dataDir, r.signal, before, ran));
     await between();
-    await act("start", dataDir, r.signal, before);
+    hear(await act("start", dataDir, r.signal, before));
   };
   if (r.flags.force === true) await tell(verb);
   else {
@@ -864,7 +1032,7 @@ async function unitFor(dataDir, signal) {
 export async function startUnit(r) {
   const unit = await unitFor(resolve(r.dataDir), r.signal);
   if (!unit) return false;
-  await act("start", unit.dataDir, r.signal);
+  for (const l of await act("start", unit.dataDir, r.signal)) r.out(l);
   const up = await upOf(r, unit.dataDir);
   if (!up.client) throw notUp(up.ended);
   r.out(`Filament ${up.client.version} runs at ${up.client.url}, ${underWords()}: filament stop stops it, filament service status says how it runs.`);
@@ -1098,7 +1266,10 @@ async function installTask(r) {
   r.out(`Wrote ${f.xml}${was === null ? "" : was === xml ? " (as it was)" : " (in place of the one there)"}. It runs ${launcher.words}; its data folder is ${dataDir}${port != null ? `, its port ${port}` : ""}.`);
   await schtasks(["/Create", "/TN", TASK, "/XML", f.xml, "/F"], r.signal, ". Registering a task that starts Filament at boot, with no one logged in, takes an administrator: run filament service install in a PowerShell opened as administrator, or over SSH as an administrator (its sessions are elevated).");
   const want = taskOf(xml);
-  const ran = runnerOf(dataDir);
+  const at = await runnerAt(dataDir);
+  const ran = at.run;
+  const say = sayOnce(r);
+  if (at.other) say([otherWords(dataDir, at.other)]);
   if (ran && !sameWords(ran.task, want ? [want.command, ...want.args] : [])) {
     // The runner goes on with the task as it started it — the one before, or one an install refused while a turn ran
     // left registered —: ended once no turn runs, and the task started on the new one.
@@ -1110,14 +1281,14 @@ async function installTask(r) {
       if (e?.code !== EXIT.busy) throw e;
       throw new CliError(`The task is registered; the Filament it runs goes on with the old one, as ${e.message.replace(/^not stopped: /, "")} — filament restart, once it ends, starts it on the new one.`, EXIT.busy);
     }
-    await taskAct("stop", dataDir, r.signal);
+    say(await taskAct("stop", dataDir, r.signal, null, at.named));
   }
-  await taskAct("start", dataDir, r.signal);
+  say(await taskAct("start", dataDir, r.signal));
   const { client, ended } = await upOf(r, dataDir);
   if (!client) {
     // Left enabled, its runner would start it again and again, and at each boot: stopped and disabled, its task kept
     // for status to show, and its log said.
-    await taskAct("stop", dataDir, r.signal);
+    say(await taskAct("stop", dataDir, r.signal));
     await schtasks(["/Change", "/TN", TASK, "/DISABLE"], r.signal);
     const tail = logTail(dataDir, 10);
     const log = tail.length
@@ -1151,7 +1322,7 @@ async function uninstallTask(r) {
       throw e;
     }
   }
-  await taskAct("stop", dataDir, r.signal);
+  for (const l of await taskAct("stop", dataDir, r.signal)) r.out(l);
   await schtasks(["/Delete", "/TN", TASK, "/F"], r.signal, ". Removing Filament's task takes an administrator, as registering it did: run filament service uninstall in a PowerShell opened as administrator, or over SSH as an administrator.");
   rmSync(serviceFiles(dataDir).xml, { force: true });
   const still = await stateAt(whereFilament(dataDir).url, dataDir);
@@ -1166,7 +1337,8 @@ async function statusTask(r) {
   scheduler(r);
   const task = await taskNow(r.signal);
   const dataDir = task?.dataDir || r.dataDir;
-  const run = runnerOf(dataDir);
+  const at = await runnerAt(dataDir);
+  const run = at.run;
   const answers = task ? await connect(dataDir, { timeoutMs: 1500 }).catch(() => null) : null;
   const s = {
     installed: !!task,
@@ -1195,6 +1367,7 @@ async function statusTask(r) {
     ].join("\n"),
   );
   r.out(s.journal.length ? `Its log's last lines (${serviceFiles(dataDir).log}):\n${s.journal.map((l) => `  ${l}`).join("\n")}` : "Its log holds nothing yet.");
+  for (const l of runnerWords(dataDir, at)) r.out(l);
 }
 
 /**
@@ -1242,7 +1415,10 @@ async function installAgent(r) {
   mkdirSync(f.dir, { recursive: true });
   writeWhole(f.daemon, daemonText);
   r.out(`Wrote ${file}${was === null ? "" : was === text ? " (as it was)" : " (in place of the one there)"}. It runs ${launcher.words}; its data folder is ${dataDir}${port != null ? `, its port ${port}` : ""}.`);
-  const ran = runnerOf(dataDir);
+  const at = await runnerAt(dataDir);
+  const ran = at.run;
+  const say = sayOnce(r);
+  if (at.other) say([otherWords(dataDir, at.other)]);
   const stale = !!ran && ran.since < writtenAt(file);
   if (stale) {
     askStop(dataDir);
@@ -1253,18 +1429,18 @@ async function installAgent(r) {
       if (e?.code !== EXIT.busy) throw e;
       throw new CliError(`The LaunchAgent is written; the Filament launchd runs goes on with the one before, as ${e.message.replace(/^not stopped: /, "")} — filament service install, once it ends, starts it on the new one.`, EXIT.busy);
     }
-    await taskAct("stop", dataDir, r.signal);
+    say(await taskAct("stop", dataDir, r.signal));
   }
   if (stale || !ran) {
-    const parked = runnerOf(dataDir);
+    const parked = await runnerOf(dataDir);
     await loadAgent(dom, dataDir, r.signal);
     await startOf(dataDir, { pid: parked?.pid ?? 0, starts: parked?.starts ?? 0 }, null, r.signal);
-  } else await taskAct("start", dataDir, r.signal);
+  } else say(await taskAct("start", dataDir, r.signal));
   const { client, ended } = await upOf(r, dataDir);
   if (!client) {
     // Left loaded, its runner would start it again and again, and at each login: stopped, booted out and disabled, its
     // plist kept for status to show, and its log said.
-    await taskAct("stop", dataDir, r.signal);
+    say(await taskAct("stop", dataDir, r.signal));
     for (const t of agentTargets()) await runTool("launchctl", ["bootout", t], r.signal);
     await launchctl(["disable", `${dom}/${LABEL}`], r.signal);
     const tail = logTail(dataDir, 10);
@@ -1300,7 +1476,7 @@ async function uninstallAgent(r) {
       throw e;
     }
   }
-  await taskAct("stop", dataDir, r.signal);
+  for (const l of await taskAct("stop", dataDir, r.signal)) r.out(l);
   for (const t of agentTargets()) await runTool("launchctl", ["bootout", t], r.signal);
   rmSync(file, { force: true });
   rmSync(serviceFiles(dataDir).daemon, { force: true });
@@ -1319,13 +1495,14 @@ async function statusAgent(r) {
   const dom = await domainOf(r.signal);
   const disabled = text !== null && (await disabledIn(dom, r.signal));
   const answers = text !== null ? await connect(dataDir, { timeoutMs: 1500 }).catch(() => null) : null;
+  const at = text !== null ? await runnerAt(dataDir) : null;
   const boot = existsSync(daemonFile());
   const copy = serviceFiles(dataDir).daemon;
   const bootWanted = text !== null && existsSync(copy) && textOf(daemonFile()) !== textOf(copy);
   const s = {
     installed: text !== null,
     unit: file,
-    active: runnerActive(text !== null ? runnerOf(dataDir) : null),
+    active: runnerActive(at?.run ?? null),
     enabled: text === null ? "not-found" : disabled ? "disabled" : "enabled",
     execStart: text !== null ? plistArgs(text).map(shWord).join(" ") : null,
     dataDir: text !== null ? dataDir : null,
@@ -1352,6 +1529,7 @@ async function statusAgent(r) {
     ].join("\n"),
   );
   r.out(s.journal.length ? `Its log's last lines (${serviceFiles(dataDir).log}):\n${s.journal.map((l) => `  ${l}`).join("\n")}` : "Its log holds nothing yet.");
+  if (at) for (const l of runnerWords(dataDir, at)) r.out(l);
 }
 
 /** `filament service logs` on a Windows host or a Mac: server.log's last lines, then what comes, until Ctrl+C. @param {import("./commands.js").Run} r */
@@ -1425,7 +1603,7 @@ async function runTask(r) {
   const onTerm = () => term.abort();
   if (onMac()) process.on("SIGTERM", onTerm);
   try {
-    await runRunner({
+    const running = runRunner({
       dataDir: resolve(r.dataDir),
       port,
       againMs: tools.againMs,
@@ -1438,6 +1616,10 @@ async function runTask(r) {
         return { command: argv[0], args: argv.slice(1) };
       },
     });
+    // Its plist's stop limit brought up once the runner began (its `since`): one written since says this runner runs the
+    // job launchd loaded before, which filament service install loads again.
+    if (onMac()) for (const l of await raiseStopLimit(resolve(r.dataDir), r.signal).catch(() => [])) r.out(l);
+    await running;
   } finally {
     process.off("SIGTERM", onTerm);
   }

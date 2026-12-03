@@ -105,12 +105,16 @@ async function start(dataDir) {
   // before it listens, raced it on the folder's files (the hunt on x46). Its end lets the lock go; one killed leaves a lock
   // whose process is gone, which the next start takes over.
   const { STARTED_ALREADY, takeStartLock } = await import("../src/cli/listening.js");
-  const lock = takeStartLock(dataDir);
+  const lock = await takeStartLock(dataDir);
   if (!lock.ok) {
     console.error(`Filament: another Filament of this data folder ${lock.pid ? `(pid ${lock.pid}) ` : ""}is starting or runs, so this one does not start: \`filament status\` says how it stands. Where no Filament runs, delete ${lock.file} and start again.`);
     process.exit(STARTED_ALREADY);
   }
   process.on("exit", lock.release);
+  // A unit an install from before this build wrote gives systemd's stop less than this Filament's may take: brought up
+  // as it starts, said in its log, never in its way.
+  if (supervisor === "systemd")
+    void import("../src/cli/service.js").then((s) => s.raiseStopLimit(dataDir)).then((lines) => lines.forEach((l) => console.log(l)), (e) => console.error(`Filament: its unit's stop limit was not looked at (${e?.message || e})`));
   // What an Electron program sets for itself — the desktop app, or a VS Code or Cursor terminal Filament was started from —
   // goes the same way: a program Filament runs would start as plain Node by it (HarnessV3-Native NA-D5).
   dropElectronVars(process.env);

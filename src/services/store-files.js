@@ -67,7 +67,7 @@ export const asideName = (file, label, at) => {
 
 /**
  * The files of `version` set aside beside `file`, the newest first: by when each was, as its name says.
- * @param {string} file @param {number} version @returns {string[]} their names
+ * @param {string} file @param {number | string} version @returns {string[]} their names
  */
 export const asidesOf = (file, version) => {
   const head = `${basename(file)}.v${version}.`;

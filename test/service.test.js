@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { processRuns, writeListening } from "../src/cli/listening.js";
 import { EXIT } from "../src/cli/client.js";
 import { runCli } from "../src/cli/main.js";
-import { LABEL, launcherOf, plistArgs, plistText, runService, startUnit, tools, unitText, unitWords } from "../src/cli/service.js";
+import { LABEL, launcherOf, plistArgs, plistText, raiseStopLimit, runService, startUnit, tools, unitText, unitWords } from "../src/cli/service.js";
 import { TASK, argWord, readTaskXml, runnerOf, serviceFiles, taskOf, taskXml } from "../src/cli/service-task.js";
 import { STOP_WAIT_MS } from "../src/core/stop-limits.js";
 import { restartWords } from "../src/ui/harness/settings/about.js";
@@ -553,6 +553,29 @@ describe("filament service, on a Linux server with systemd's user manager", () =
     assert.equal(r.out, `Removed ${m.unitFile}: systemd starts Filament no more, at boot or after a crash. A Filament of its data folder still runs at ${m.url}, started by hand: filament stop stops it.`);
   });
 
+  // (fails before: yes — filament service install alone wrote the unit: one an install from before wrote kept
+  // TimeoutStopSec=60 through every update, and systemd killed Filament 60 s into a stop that may take 85 s)
+  test("a unit an older install wrote, its stop limit lower: brought up as its Filament starts, and systemd reads it again — its stop line alone; one that gives as much or more, or another data folder's, left as it is", async () => {
+    const text = unitText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: m.data });
+    const stopSec = Number(/^TimeoutStopSec=(\d+)$/m.exec(text)?.[1]);
+    /** @param {string} t @param {number} sec */
+    const giving = (t, sec) => t.replace(/^TimeoutStopSec=\d+$/m, `TimeoutStopSec=${sec}`);
+    mkdirSync(dirname(m.unitFile), { recursive: true });
+    writeFileSync(m.unitFile, giving(text, 60));
+    assert.deepEqual(await raiseStopLimit(m.data), [`Filament's unit (${m.unitFile}) gave its stop 60 s, less than it may take: it gives ${stopSec} s now.`]);
+    assert.equal(readFileSync(m.unitFile, "utf8"), text, "its stop line alone changed");
+    assert.deepEqual(m.calls(), [["systemctl", "--user", "daemon-reload"]]);
+    assert.equal(m.read().loaded, text, "systemd read it again");
+    assert.deepEqual(await raiseStopLimit(m.data), [], "as much: nothing");
+    writeFileSync(m.unitFile, giving(text, 600));
+    assert.deepEqual(await raiseStopLimit(m.data), [], "more, the person's own: left");
+    const other = giving(unitText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: join(m.dir, "other") }), 60);
+    writeFileSync(m.unitFile, other);
+    assert.deepEqual(await raiseStopLimit(m.data), [], "another data folder's");
+    assert.equal(readFileSync(m.unitFile, "utf8"), other);
+    assert.deepEqual(m.calls(), [], "systemd asked nothing more");
+  });
+
   test("install reads systemd's own environment, not this shell's: its HOME's ~/.local/bin and its PATH in the unit's, its USER's lingering; systemctl found in the system's folders where the PATH has none", async () => {
     const shellHome = join(m.dir, "shell-home");
     mkdirSync(shellHome);
@@ -606,7 +629,20 @@ function fakeSchtasks(require) {
   if (verb === "/Change") return (s.enabled = !args.includes("/DISABLE")), save(), end('SUCCESS: The parameters of scheduled task "\\Filament\\Filament" have been changed.');
   if (verb === "/Delete") return (s.xml = null), save(), end('SUCCESS: The scheduled task "\\Filament\\Filament" was successfully deleted.');
   if (verb === "/Run") {
-    spawn(process.execPath, [String(process.env.FAKE_RUNNER)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    // One of the task at a time (its MultipleInstancesPolicy, IgnoreNew): a run while the runner it ran runs is ignored,
+    // and said as run all the same.
+    let runs = false;
+    try {
+      runs = !!s.ran && process.kill(s.ran, 0);
+    } catch (/** @type {any} */ e) {
+      runs = e?.code === "EPERM";
+    }
+    if (!runs) {
+      const runner = spawn(process.execPath, [String(process.env.FAKE_RUNNER)], { detached: true, stdio: "ignore", windowsHide: true });
+      runner.unref();
+      s.ran = runner.pid;
+      save();
+    }
     return end('SUCCESS: Attempted to run the scheduled task "\\Filament\\Filament".');
   }
   return end("", 1, `ERROR: Invalid argument/option - '${verb}'.`);
@@ -704,6 +740,8 @@ const windowsHost = async () => {
       'const t = taskOf(JSON.parse(readFileSync(String(process.env.FAKE_TASKS), "utf8")).xml);',
       'const at = t.args.indexOf("--port");',
       `await runRunner({ dataDir: String(t.dataDir), port: at >= 0 ? Number(t.args[at + 1]) : null, againMs: 100, task: [t.command, ...t.args], launch: () => ({ command: process.execPath, args: [${JSON.stringify(filament)}] }) });`,
+      // Its process ends a moment after runner.json goes, as a Node ending does: FAKE_RUNNER_LINGER makes the moment long.
+      'await new Promise((r) => setTimeout(r, Number(process.env.FAKE_RUNNER_LINGER || 0)));',
       "",
     ].join("\n"),
   );
@@ -743,13 +781,13 @@ const windowsHost = async () => {
     },
     async close() {
       // The runner and its Filament ended, so their files go with the folder.
-      const r = runnerOf(data);
+      const r = await runnerOf(data);
       for (const pid of [r?.server, r?.pid])
         if (pid)
           try {
             process.kill(pid);
           } catch {}
-      for (const end = Date.now() + 5000; Date.now() < end && runnerOf(data); ) await new Promise((res) => setTimeout(res, 50));
+      for (const end = Date.now() + 5000; Date.now() < end && (await runnerOf(data)); ) await new Promise((res) => setTimeout(res, 50));
       await removeDirs(dir);
     },
   };
@@ -762,7 +800,7 @@ const RUN = SCHTASKS("/Run", "/TN", TASK);
 describe("filament service, on a Windows host with Task Scheduler", () => {
   /** @type {PropertyDescriptor | undefined} */
   const platform = Object.getOwnPropertyDescriptor(process, "platform");
-  const NAMES = ["PATH", "FAKE_TASKS", "FAKE_TASKS_CALLS", "FAKE_TASKS_CAME", "FAKE_RUNNER", "FILAMENT_MACHINE"];
+  const NAMES = ["PATH", "FAKE_TASKS", "FAKE_TASKS_CALLS", "FAKE_TASKS_CAME", "FAKE_RUNNER", "FAKE_RUNNER_LINGER", "FILAMENT_MACHINE"];
   /** @type {Record<string, string | undefined>} */
   const was = Object.fromEntries(NAMES.map((n) => [n, process.env[n]]));
   const own = { spawn: tools.spawn, windows: tools.windows, stopMs: tools.stopMs, upMs: tools.upMs };
@@ -789,6 +827,7 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     m = await windowsHost();
     xmlFile = serviceFiles(m.data).xml;
     delete process.env.FILAMENT_MACHINE;
+    delete process.env.FAKE_RUNNER_LINGER;
     Object.assign(process.env, { PATH: m.bin, ...m.env });
   });
   afterEach(async () => {
@@ -807,13 +846,13 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     assert.match(r.out, /It runs this checkout, with this Node/);
     assert.ok(r.out.includes(`Filament 9.9.9 runs at ${url} under its scheduled task (${TASK}): started at boot, with no one logged in, and again 3 s after it ends by itself.`), r.out);
     assert.ok(r.out.includes("It runs as you without your password (Task Scheduler's S4U): it reaches no network share, and Windows' Credential Manager is closed to it."), r.out);
-    const first = runnerOf(m.data);
+    const first = await runnerOf(m.data);
     assert.ok(first?.server);
     const same = await m.run(["service", "install"]);
     assert.equal(same.code, EXIT.ok, `${same.out}\n${same.err}`);
     assert.match(same.out, /task\.xml \(as it was\)\./);
     assert.deepEqual(m.calls(), [QUERY, SCHTASKS("/Create", "/TN", TASK, "/XML", xmlFile, "/F")], "its runner runs: nothing run again");
-    assert.deepEqual(runnerOf(m.data), first);
+    assert.deepEqual(await runnerOf(m.data), first);
     assert.deepEqual(m.stops(), []);
   });
 
@@ -882,30 +921,47 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     const busy = await m.run(["stop"]);
     assert.equal(busy.code, EXIT.busy, `${busy.out}\n${busy.err}`);
     assert.ok(!existsSync(serviceFiles(m.data).stop), "the stop asked is taken back");
-    assert.ok(runnerOf(m.data)?.server, "it goes on");
+    assert.ok((await runnerOf(m.data))?.server, "it goes on");
     m.set({ busy: false });
     const r = await m.run(["stop"]);
     assert.equal(r.code, EXIT.ok, `${r.out}\n${r.err}`);
     assert.equal(r.out, "Filament is stopped, and its scheduled task with it: it starts again at the next boot, or now with filament start.");
-    assert.equal(runnerOf(m.data), null, "its runner ended with it: it starts nothing again");
+    assert.equal(await runnerOf(m.data), null, "its runner ended with it: it starts nothing again");
     assert.deepEqual(m.calls(), [], "Task Scheduler is not asked: the runner's stop file does it");
     assert.deepEqual(m.stops(), [{ ifIdle: true }, { ifIdle: true }]);
     const said = /** @type {string[]} */ ([]);
     assert.equal(await startUnit({ dataDir: m.data, flags: {}, out: (s) => said.push(s) }), true);
     assert.deepEqual(m.calls(), [QUERY, RUN]);
     assert.equal(said.join("\n"), `Filament 9.9.9 runs at http://127.0.0.1:${m.port}, under its scheduled task: filament stop stops it, filament service status says how it runs.`);
-    const before = runnerOf(m.data);
+    const before = await runnerOf(m.data);
     const again = await m.run(["restart"]);
     assert.equal(again.code, EXIT.ok, `${again.out}\n${again.err}`);
     assert.equal(again.out, `Filament 9.9.9 runs again at http://127.0.0.1:${m.port}, under its scheduled task.`);
-    const after_ = runnerOf(m.data);
+    const after_ = await runnerOf(m.data);
     assert.equal(after_?.pid, before?.pid, "the same runner started it again");
     assert.ok(after_?.server && after_.server !== before?.server);
     assert.deepEqual(m.calls(), [], "its runner started it: the task is not run again");
     const forced = await m.run(["restart", "--force"]);
     assert.equal(forced.code, EXIT.ok, `${forced.out}\n${forced.err}`);
-    assert.ok(runnerOf(m.data)?.server !== after_?.server);
+    assert.ok((await runnerOf(m.data))?.server !== after_?.server);
     assert.deepEqual(m.stops().slice(-2), [{ ifIdle: true }, {}], "--force asks it to stop now");
+  });
+
+  // (fails before: yes — the stop ended once runner.json was gone, which the runner removes a moment before its process
+  // ends: Task Scheduler, which runs one of the task at a time, ignored a start in that moment, and said it ran)
+  test("filament stop ends once its runner's process has, so a start right after runs the task again", async () => {
+    process.env.FAKE_RUNNER_LINGER = "1500";
+    assert.equal((await m.run(["service", "install"])).code, EXIT.ok);
+    const runner = /** @type {number} */ ((await runnerOf(m.data))?.pid);
+    const r = await m.run(["stop"]);
+    assert.equal(r.code, EXIT.ok, `${r.out}\n${r.err}`);
+    assert.ok(!processRuns(runner), "its runner's process ended");
+    m.calls();
+    const said = /** @type {string[]} */ ([]);
+    assert.equal(await startUnit({ dataDir: m.data, flags: {}, out: (s) => said.push(s) }), true);
+    assert.deepEqual(m.calls(), [QUERY, RUN]);
+    assert.notEqual((await runnerOf(m.data))?.pid, runner, "a runner of its own runs it");
+    assert.equal(said.join("\n"), `Filament 9.9.9 runs at http://127.0.0.1:${m.port}, under its scheduled task: filament stop stops it, filament service status says how it runs.`);
   });
 
   // (fails before: yes — the stop looked once at what the runner ran, between its starts: the Filament it started just
@@ -938,12 +994,12 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     let server;
     try {
       await new Promise((r) => setTimeout(r, 50));
-      for (const end = Date.now() + 10_000; Date.now() < end && runnerOf(m.data)?.pid !== late.pid; ) await new Promise((r) => setTimeout(r, 20));
-      assert.equal(runnerOf(m.data)?.server, 0, "between its starts");
+      for (const end = Date.now() + 10_000; Date.now() < end && (await runnerOf(m.data))?.pid !== late.pid; ) await new Promise((r) => setTimeout(r, 20));
+      assert.equal((await runnerOf(m.data))?.server, 0, "between its starts");
       const said = /** @type {string[]} */ ([]);
       const done = runService({ words: ["uninstall"], flags: { force: true }, dataDir: m.data, term: /** @type {any} */ ({}), out: (s) => said.push(s), err: () => {}, write: () => {} });
       for (const end = Date.now() + 10_000; Date.now() < end && !server; ) {
-        server = runnerOf(m.data)?.server || undefined;
+        server = (await runnerOf(m.data))?.server || undefined;
         await new Promise((r) => setTimeout(r, 10));
       }
       assert.ok(server, "its runner started Filament as the stop came");
@@ -960,6 +1016,69 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     }
   });
 
+  /**
+   * The task registered, its Filament running as its runner started it, and runner.json `row` of a process of the
+   * test's own (`row(pid)`), which nothing ends but the test: as a runner that ended left them.
+   * @param {(pid: number) => Record<string, unknown>} row
+   */
+  const leftBehind = async (row) => {
+    m.set({ xml: taskXml({ argv: [process.execPath, "filament.js"], dataDir: m.data, user: "ada" }), enabled: true });
+    const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const filament = spawn(process.execPath, [join(m.dir, "fake-filament.cjs"), "start", "--data-dir", m.data], { stdio: "ignore", env: { ...process.env, FILAMENT_SUPERVISOR: "service" } });
+    for (const end = Date.now() + 10_000; Date.now() < end && !(existsSync(join(m.data, "listening.json")) && processRuns(Number(other.pid))); ) await new Promise((r) => setTimeout(r, 20));
+    const pid = /** @type {number} */ (other.pid);
+    mkdirSync(serviceFiles(m.data).dir, { recursive: true });
+    writeFileSync(serviceFiles(m.data).runner, JSON.stringify(row(pid)));
+    return { pid, end: () => [other, filament].forEach((c) => c.kill()) };
+  };
+
+  // (fails before: yes — runner.json was judged by its pid alone: one whose pid another process holds now was taken for
+  // its runner, waited on for the stop's limit, and that process then ended)
+  test("runner.json whose pid is another process's now names no runner: filament stop neither waits on that process nor ends it, and says so, as status does", { skip: !WIN && "a Windows host's own process table tells it, which one played elsewhere cannot read" }, async () => {
+    // Its runner's, which ended a minute ago: its pid another process's since.
+    const left = await leftBehind((pid) => ({ pid, server: 0, starts: 1, since: Date.now() - 60_000, startedAt: Date.now() - 60_000, made: "another-boot:1" }));
+    const stopMs = tools.stopMs;
+    try {
+      tools.stopMs = 60_000;
+      const from = Date.now();
+      const r = await m.run(["stop"]);
+      assert.equal(r.code, EXIT.ok, `${r.out}\n${r.err}`);
+      assert.ok(processRuns(left.pid), "that process runs on");
+      assert.ok(Date.now() - from < 30_000, `not waited on: ${Date.now() - from} ms`);
+      const words = `${serviceFiles(m.data).runner} names process ${left.pid}, which is another program's now (made after it was written): no runner of Filament's runs, and that process is left alone.`;
+      assert.equal(r.out, `${words}\nFilament is stopped, and its scheduled task with it: it starts again at the next boot, or now with filament start.`);
+      const status = await m.run(["service", "status"]);
+      assert.ok(status.out.startsWith("Filament's service: inactive, enabled\n") && status.out.endsWith(`\n${words}`), status.out);
+    } finally {
+      tools.stopMs = stopMs;
+      left.end();
+    }
+  });
+
+  // (fails before: yes — what runner.json named and ran on past the stop's limit was ended by its pid alone, which may
+  // be another process's by then)
+  test("runner.json that says neither its runner's making nor when it was written: filament stop waits on that process for the stop's limit, ends nothing, and says what runs on and how to end it", async () => {
+    const left = await leftBehind((pid) => ({ pid, server: 0, starts: 1 }));
+    const stopMs = tools.stopMs;
+    try {
+      tools.stopMs = 1500;
+      const from = Date.now();
+      const r = await m.run(["stop"]);
+      assert.equal(r.code, EXIT.failed, `${r.out}\n${r.err}`);
+      assert.ok(processRuns(left.pid), "nothing ended");
+      assert.ok(Date.now() - from >= tools.stopMs, `waited on for the stop's limit: ${Date.now() - from} ms`);
+      assert.equal(
+        r.err,
+        `filament stop: The stop's limit passed, and what runner.json names runs on — its runner (process ${left.pid}): nothing tells it from another process given its pid since (its row says neither its making nor when it was written, or the system's process table could not be read). Filament ends no process it cannot tell is the one runner.json names, as its pid may be another's by now: where it is Filament's, end it (taskkill /T /F /PID ${left.pid}); where not, delete ${serviceFiles(m.data).runner}.`,
+      );
+      const status = await m.run(["service", "status"]);
+      assert.ok(status.out.endsWith(`\n${serviceFiles(m.data).runner} names process ${left.pid}, taken for its runner by its pid alone: nothing tells it from another process given its pid since (its row says neither its making nor when it was written, or the system's process table could not be read). Filament waits on it, and never ends it.`), status.out);
+    } finally {
+      tools.stopMs = stopMs;
+      left.end();
+    }
+  });
+
   test("uninstall: stopped once idle, the task deleted and its task.xml removed; again, nothing installed is said", async () => {
     assert.equal((await m.run(["service", "install"])).code, EXIT.ok);
     m.calls();
@@ -967,7 +1086,7 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     assert.equal(r.code, EXIT.ok, `${r.out}\n${r.err}`);
     assert.deepEqual(m.calls(), [QUERY, SCHTASKS("/Delete", "/TN", TASK, "/F")]);
     assert.deepEqual(m.stops(), [{ ifIdle: true }]);
-    assert.equal(runnerOf(m.data), null);
+    assert.equal(await runnerOf(m.data), null);
     assert.ok(!existsSync(xmlFile));
     assert.equal(m.read().xml, null);
     assert.equal(r.out, `Removed ${TASK}: Filament is stopped, and starts no more at boot or after a crash. filament start runs it by hand.`);
@@ -982,7 +1101,7 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
     assert.equal(r.code, EXIT.failed, `${r.out}\n${r.err}`);
     assert.deepEqual(m.calls(), [QUERY, SCHTASKS("/Create", "/TN", TASK, "/XML", xmlFile, "/F"), RUN, SCHTASKS("/Change", "/TN", TASK, "/DISABLE")]);
     assert.equal(m.read().enabled, false);
-    assert.equal(runnerOf(m.data), null, "its runner stopped");
+    assert.equal(await runnerOf(m.data), null, "its runner stopped");
     assert.ok(
       r.err.startsWith(`filament service: Filament's scheduled task started Filament, and it ended as it started — so it is stopped and disabled, and nothing starts it again and again; its task stays (${TASK}). Once its cause is fixed, filament service install starts it again.\nIts log's last lines (${serviceFiles(m.data).log}):\n`),
       r.err,
@@ -1007,7 +1126,7 @@ describe("filament service, on a Windows host with Task Scheduler", () => {
       `filament service: schtasks /Create /TN ${TASK} /XML ${xmlFile} /F failed: ERROR: Access is denied. Registering a task that starts Filament at boot, with no one logged in, takes an administrator: run filament service install in a PowerShell opened as administrator, or over SSH as an administrator (its sessions are elevated).`,
     );
     assert.deepEqual(m.calls(), [QUERY, SCHTASKS("/Create", "/TN", TASK, "/XML", xmlFile, "/F")], "nothing run");
-    assert.equal(runnerOf(m.data), null);
+    assert.equal(await runnerOf(m.data), null);
     assert.equal((await m.run(["service", "install", "--machine", "srv"])).code, EXIT.usage);
     const electron = Object.getOwnPropertyDescriptor(process.versions, "electron");
     Object.defineProperty(process.versions, "electron", { value: "99.0.0", configurable: true, enumerable: true });
@@ -1148,8 +1267,8 @@ const macHost = async () => {
     stops: () => lines(cameFile).filter((c) => c.path === "/api/shutdown").map((c) => c.body),
     /** Until the data folder's runner has ended (launchd's job booted out, or its process ended). */
     async ended() {
-      for (const end = Date.now() + 5000; Date.now() < end && runnerOf(data); ) await new Promise((res) => setTimeout(res, 50));
-      return runnerOf(data) === null;
+      for (const end = Date.now() + 5000; Date.now() < end && (await runnerOf(data)); ) await new Promise((res) => setTimeout(res, 50));
+      return (await runnerOf(data)) === null;
     },
     /** @param {string[]} argv */
     async run(argv) {
@@ -1160,13 +1279,13 @@ const macHost = async () => {
       return { code, out: said.out.join("\n"), err: said.err.join("\n"), wrote: said.wrote };
     },
     async close() {
-      const r = runnerOf(data);
+      const r = await runnerOf(data);
       for (const pid of [r?.server, r?.pid])
         if (pid)
           try {
             process.kill(pid);
           } catch {}
-      for (const end = Date.now() + 5000; Date.now() < end && runnerOf(data); ) await new Promise((res) => setTimeout(res, 50));
+      for (const end = Date.now() + 5000; Date.now() < end && (await runnerOf(data)); ) await new Promise((res) => setTimeout(res, 50));
       await removeDirs(dir);
     },
   };
@@ -1244,14 +1363,42 @@ describe("filament service, on a Mac host with launchd", () => {
       ),
       r.out,
     );
-    const first = runnerOf(m.data);
+    const first = await runnerOf(m.data);
     assert.ok(first?.server);
     const same = await m.run(["service", "install"]);
     assert.equal(same.code, EXIT.ok, `${same.out}\n${same.err}`);
     assert.match(same.out, /\.plist \(as it was\)\./);
     assert.deepEqual(m.calls(), [PRINT_GUI], "its runner runs: launchd loads nothing again");
-    assert.deepEqual(runnerOf(m.data), first);
+    assert.deepEqual(await runnerOf(m.data), first);
     assert.deepEqual(m.stops(), []);
+  });
+
+  // (fails before: yes — filament service install alone wrote the plists: a LaunchAgent an install from before wrote kept
+  // ExitTimeOut 90 through every update, and its LaunchDaemon too, with no word of the sudo line that brings it up)
+  test("a LaunchAgent an older install wrote, its stop limit lower: brought up as its runner starts, from launchd's next load; its LaunchDaemon's copy too, and the installed one, root's, said with its sudo line until it is run", async () => {
+    const agentText = plistText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: m.data });
+    const daemonText = plistText({ argv: ["/opt/filament/bin/filament"], nodeBin: "/opt/filament/node/bin", dataDir: m.data, user });
+    const exit = Number(/<key>ExitTimeOut<\/key>\s*<integer>(\d+)/.exec(agentText)?.[1]);
+    /** @param {string} t */
+    const older = (t) => t.replace(/(<key>ExitTimeOut<\/key>\s*<integer>)\d+/, "$190");
+    const copy = serviceFiles(m.data).daemon;
+    mkdirSync(dirname(agent), { recursive: true });
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(agent, older(agentText));
+    writeFileSync(copy, older(daemonText));
+    writeFileSync(daemon, older(daemonText));
+    const said = await raiseStopLimit(m.data);
+    assert.deepEqual(said, [
+      `Filament's LaunchAgent (${agent}) gave its stop 90 s, less than it may take: it gives ${exit} s from launchd's next load of it — the next login, or filament service install now.`,
+      `Its LaunchDaemon (${daemon}) gives its stop 90 s, less than it may take, and is root's: to give it ${exit} s, run: sudo launchctl bootout system/${LABEL} 2>/dev/null; sudo install -m 644 -o root -g wheel ${shWord(copy)} ${shWord(daemon)} && sudo launchctl bootstrap system ${shWord(daemon)}.`,
+    ]);
+    assert.equal(readFileSync(agent, "utf8"), agentText, "its stop line alone changed");
+    assert.equal(readFileSync(copy, "utf8"), daemonText, "the copy its sudo line installs");
+    assert.equal(readFileSync(daemon, "utf8"), older(daemonText), "root's: left as it is");
+    assert.deepEqual(m.calls(), [], "launchd asked nothing");
+    assert.deepEqual(await raiseStopLimit(m.data), [said[1]], "the LaunchDaemon's line, until it is run");
+    writeFileSync(daemon, daemonText);
+    assert.deepEqual(await raiseStopLimit(m.data), []);
   });
 
   test("install over SSH with no one logged in at the Mac: loaded in the user's own domain; again with --port, refused while a turn runs and its runner left as it was; once idle, its Filament ended, its runner parked and the LaunchAgent loaded again on the new one", async () => {
@@ -1265,7 +1412,7 @@ describe("filament service, on a Mac host with launchd", () => {
     assert.equal(busy.code, EXIT.busy, `${busy.out}\n${busy.err}`);
     assert.match(busy.err, /The LaunchAgent is written; the Filament launchd runs goes on with the one before, as 1 turn running in “Fix the build” \(HTTP 409\) — filament service install, once it ends, starts it on the new one\./);
     assert.ok(!existsSync(serviceFiles(m.data).stop), "the stop asked is taken back: its runner goes on");
-    assert.ok(runnerOf(m.data)?.server);
+    assert.ok((await runnerOf(m.data))?.server);
     m.set({ busy: false });
     m.calls();
     const r = await m.run(["service", "install", "--port", String(port)]);
@@ -1324,12 +1471,12 @@ describe("filament service, on a Mac host with launchd", () => {
     const busy = await m.run(["stop"]);
     assert.equal(busy.code, EXIT.busy, `${busy.out}\n${busy.err}`);
     assert.ok(!existsSync(serviceFiles(m.data).stop), "the stop asked is taken back");
-    assert.ok(runnerOf(m.data)?.server, "it goes on");
+    assert.ok((await runnerOf(m.data))?.server, "it goes on");
     m.set({ busy: false });
     const r = await m.run(["stop"]);
     assert.equal(r.code, EXIT.ok, `${r.out}\n${r.err}`);
     assert.equal(r.out, "Filament is stopped, and its launchd service with it: it starts again at the next boot or login, or now with filament start.");
-    const parked = runnerOf(m.data);
+    const parked = await runnerOf(m.data);
     assert.equal(parked?.parked, true, "its runner parks: launchd would start one that ended again");
     assert.equal(parked?.server, 0);
     assert.deepEqual(m.calls(), [], "launchd is not asked: the runner's stop file does it");
@@ -1339,28 +1486,28 @@ describe("filament service, on a Mac host with launchd", () => {
     assert.equal(await startUnit({ dataDir: m.data, flags: {}, out: (s) => said.push(s) }), true);
     assert.deepEqual(m.calls(), [PRINT_GUI, LAUNCHCTL("print-disabled", "gui/501")], "its LaunchAgent read, and nothing asked of launchd: the parked runner starts it");
     assert.equal(said.join("\n"), `Filament 9.9.9 runs at http://127.0.0.1:${m.port}, under launchd: filament stop stops it, filament service status says how it runs.`);
-    const before = runnerOf(m.data);
+    const before = await runnerOf(m.data);
     assert.equal(before?.pid, parked?.pid, "the same runner");
     assert.equal(before?.parked, false);
     const again = await m.run(["restart"]);
     assert.equal(again.code, EXIT.ok, `${again.out}\n${again.err}`);
     assert.equal(again.out, `Filament 9.9.9 runs again at http://127.0.0.1:${m.port}, under launchd.`);
-    const after_ = runnerOf(m.data);
+    const after_ = await runnerOf(m.data);
     assert.equal(after_?.pid, before?.pid, "the same runner started it again");
     assert.ok(after_?.server && after_.server !== before?.server);
     assert.deepEqual(m.calls(), [], "its runner started it: launchd is not asked");
     const forced = await m.run(["restart", "--force"]);
     assert.equal(forced.code, EXIT.ok, `${forced.out}\n${forced.err}`);
-    assert.ok(runnerOf(m.data)?.server !== after_?.server);
+    assert.ok((await runnerOf(m.data))?.server !== after_?.server);
     assert.deepEqual(m.stops().slice(-2), [{ ifIdle: true }, {}], "--force asks it to stop now");
     // the runner gone, as a job ends where nothing loads it again: start kickstarts the LaunchAgent
-    const gone = runnerOf(m.data);
+    const gone = await runnerOf(m.data);
     for (const pid of [gone?.server, gone?.pid]) if (pid) process.kill(pid);
     assert.ok(await m.ended());
     m.calls();
     assert.equal(await startUnit({ dataDir: m.data, flags: {}, out: () => {} }), true);
     assert.deepEqual(m.calls(), [PRINT_GUI, LAUNCHCTL("print-disabled", "gui/501"), PRINT_GUI, LAUNCHCTL("print", `gui/501/${LABEL}`), LAUNCHCTL("kickstart", `gui/501/${LABEL}`)]);
-    assert.ok(runnerOf(m.data)?.server);
+    assert.ok((await runnerOf(m.data))?.server);
   });
 
   test("uninstall: stopped once idle, the LaunchAgent booted out of the user's domains and its plist removed, with the LaunchDaemon's copy; an installed LaunchDaemon said, with how sudo removes it; again, nothing installed is said", async () => {

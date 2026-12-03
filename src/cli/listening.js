@@ -4,7 +4,8 @@
 // and its version — and takes it away as it stops. `filament status` and every command that asks the server reads it,
 // so a port picked at start (`--port 0`) or changed since is found, never guessed from the config. A file whose process
 // is gone (Filament was killed) is no Filament.
-import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** The file's name, in the data folder. */
@@ -96,21 +97,110 @@ export const START_LOCK = "filament.lock";
 /** The exit of a start refused because another Filament of its data folder starts or runs there (the app waits for it). */
 export const STARTED_ALREADY = 6;
 
-/** What the lock says, or null: none, or not (yet) a lock. @param {string} file @returns {{ pid: number, startedAt: number | null } | null} */
-const lockOf = (file) => {
+/**
+ * A lock's words, as a lock reads them: its pid, when it was taken (null where it does not say) and the rest it says.
+ * @typedef {{ pid: number, startedAt: number | null } & Record<string, unknown>} LockRow
+ */
+
+/** What is at `file`: its words, and the lock they are (null where they are not, or not yet); null where nothing is. @param {string} file @returns {{ text: string, row: LockRow | null } | null} */
+const readLock = (file) => {
+  /** @type {string} */
+  let text;
   try {
-    const row = JSON.parse(readFileSync(file, "utf8"));
-    return row && Number.isInteger(row.pid) && row.pid > 0 ? { pid: row.pid, startedAt: Number.isFinite(row.startedAt) ? row.startedAt : null } : null;
+    text = readFileSync(file, "utf8");
   } catch {
     return null;
   }
+  try {
+    const row = JSON.parse(text);
+    return { text, row: row && Number.isInteger(row.pid) && row.pid > 0 ? { ...row, startedAt: Number.isFinite(row.startedAt) ? row.startedAt : null } : null };
+  } catch {
+    return { text, row: null };
+  }
 };
+
+/** What the lock says, or null: none, or not (yet) a lock. @param {string} file */
+const lockOf = (file) => readLock(file)?.row ?? null;
+
+/** The boot this machine runs, as Linux names it. */
+const BOOT_ID = "/proc/sys/kernel/random/boot_id";
+
+/**
+ * A process's making, as Linux tells it: the boot it was made in and its start in that boot's ticks — another process
+ * has the same pid, never the same making, and no clock is read. Null elsewhere, and where it cannot be read.
+ * @param {number} pid
+ */
+export function processMade(pid) {
+  if (process.platform === "win32") return null;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // Its fields past its name, which may hold spaces and parentheses: the 22nd, its start, is the 20th of them.
+    const ticks = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+    const boot = readFileSync(BOOT_ID, "utf8").trim();
+    return boot && /^\d+$/.test(ticks) ? `${boot}:${ticks}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This process's making (`processMade`), read once: its locks say it. @type {string | null | undefined} */
+let madeHere;
+/** This process's making, as its locks say it (`made`); none where the system does not tell it. */
+export const ownMade = () => (madeHere === undefined ? (madeHere = processMade(process.pid)) : madeHere) ?? undefined;
+
+/**
+ * How much later than its lock was written its holder may read as made, by the machine's clock: ps says a whole
+ * second's age, read a moment after it looked, and a clock may be set back a little.
+ */
+export const MADE_SLACK_MS = 5_000;
+
+/**
+ * Whose a pid a lock or a row names is now: "holder", its process's yet; "gone", ended, or another process's, given
+ * that pid since (Windows gives one again soon, and the next boot gives its first processes the last boot's);
+ * "unsure", where nothing tells.
+ * @typedef {"holder" | "gone" | "unsure"} Holder
+ */
+
+/** How long the system's table's word on a holder that runs is kept: a look that comes often reads it once a while. */
+const TOLD_MS = 5_000;
+/** The table's words, by pid and when the row was written: a gone one's for good, the rest for TOLD_MS. @type {Map<string, { who: Holder, at: number }>} */
+const told = new Map();
+
+/**
+ * Whose the pid a lock or a row names is (`Holder`). A row that says its holder's making (`made`) is told by it; on
+ * Windows and macOS one written before the process under its pid was made (its `startedAt`, past MADE_SLACK_MS) is
+ * another's, as the system's table says when each was made (left-running.js `listProcesses`) — its word kept a while,
+ * but where `fresh` asks it now (before an end). Never by Linux's table, which counts from its boot by a clock that may
+ * have been set since (a Pi's, at its first network). Unsure: a row that says neither, or a table that could not be read.
+ * @param {number} pid @param {{ startedAt?: unknown, made?: unknown }} [row] @param {{ fresh?: boolean }} [o]
+ * @returns {Promise<Holder>}
+ */
+export async function holderOf(pid, row = {}, { fresh = false } = {}) {
+  if (!processRuns(pid)) return "gone";
+  const made = typeof row.made === "string" ? processMade(pid) : null;
+  if (made) return made === row.made ? "holder" : "gone";
+  if ((process.platform !== "win32" && process.platform !== "darwin") || typeof row.startedAt !== "number" || !Number.isFinite(row.startedAt)) return "unsure";
+  const key = `${pid}:${row.startedAt}`;
+  const kept = fresh ? null : told.get(key);
+  if (kept && (kept.who === "gone" || Date.now() - kept.at < TOLD_MS)) return kept.who;
+  const { listProcesses } = await import("../adapters/agents/left-running.js");
+  const table = await listProcesses();
+  const p = table.find((x) => x.pid === pid);
+  // Not in a table read whole: it ended meanwhile. A table that could not be read says nothing.
+  /** @type {Holder} */
+  const who = p ? (p.startedAt <= row.startedAt + MADE_SLACK_MS ? "holder" : "gone") : table.length ? "gone" : "unsure";
+  told.set(key, { who, at: Date.now() });
+  return who;
+}
+
+/** Whether a lock's holder runs (`holderOf`): where nothing tells, the pid alone. @param {number} pid @param {{ startedAt?: unknown, made?: unknown }} [row] */
+export const holderRuns = async (pid, row = {}) => (await holderOf(pid, row)) !== "gone";
 
 /**
  * Take the data folder's start lock for this process, before anything in the folder is opened: a second Filament on one
  * folder raced the first on its files while the first opened memory, before either listened (`takeLock`).
  * @param {string} dataDir
- * @param {{ pid?: number, alive?: (pid: number) => boolean, now?: () => number, pause?: (ms: number) => void }} [o]
+ * @param {{ pid?: number, alive?: (pid: number, row: LockRow) => boolean | Promise<boolean>, now?: () => number, pause?: (ms: number) => unknown }} [o]
  */
 export function takeStartLock(dataDir, o = {}) {
   try {
@@ -121,48 +211,71 @@ export function takeStartLock(dataDir, o = {}) {
 
 /**
  * A lock file taken for this process: made only where none is, and on the disk at once, as a file renamed is (`row`,
- * its words — the pid and when, or a caller's own that say the pid). A lock whose process is gone (killed, crashed) is taken over; one just made, its words not yet
- * written, is read again a moment later first. One taken over is moved aside before it goes, and judged again there:
- * another process's that took it over first is put back, never removed in its place — two that found the same gone
- * lock never both hold it. A folder that takes no lock file (read-only, say) is unlocked: what fails there says itself.
+ * its words — the pid, when and its making, or a caller's own that say the pid). A lock whose holder is gone (killed,
+ * crashed: `holderRuns`) is taken over; one just made, its words not yet written, is read again a moment later first.
+ * One taken over is removed under a claim on its very words, which one process holds at a time, and only where it
+ * says them still: another's lock — one that took it over first — is never removed, nor moved, so two that found the
+ * same gone lock never both hold it. A folder that takes no lock file (read-only, say) is unlocked: what fails there
+ * says itself.
  * @param {string} file
- * @param {{ pid?: number, alive?: (pid: number) => boolean, now?: () => number, pause?: (ms: number) => void, row?: { pid: number } & Record<string, any> }} [o]
- * @returns {{ ok: true, release: () => void } | { ok: false, pid: number, startedAt: number | null, file: string }}
+ * @param {{ pid?: number, alive?: (pid: number, row: LockRow) => boolean | Promise<boolean>, now?: () => number, pause?: (ms: number) => unknown, row?: { pid: number } & Record<string, any> }} [o]
+ * @returns {Promise<{ ok: true, release: () => void } | { ok: false, pid: number, startedAt: number | null, file: string }>}
  */
-export function takeLock(file, { pid = process.pid, alive = processRuns, now = Date.now, pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms), row } = {}) {
+export async function takeLock(file, { pid = process.pid, alive = holderRuns, now = Date.now, pause = (ms) => new Promise((r) => setTimeout(r, ms)), row } = {}) {
+  const words = `${JSON.stringify(row || { pid, startedAt: now(), made: pid === process.pid ? ownMade() : undefined })}\n`;
   const release = () => {
     if (lockOf(file)?.pid === pid) rmSync(file, { force: true });
   };
-  /** The lock at `at`, where another process that runs holds it: read again a moment later where its words are not yet written. @param {string} at */
-  const heldAt = (at) => {
-    let held = lockOf(at);
-    for (let looks = 0; !held && looks < 5 && existsSync(at); looks++) {
-      pause(100);
-      held = lockOf(at);
+  /** What is at `at`, read again a moment later where its words are not yet a lock's; null where nothing is. @param {string} at */
+  const look = async (at) => {
+    let seen = readLock(at);
+    for (let looks = 0; seen && !seen.row && looks < 5; looks++) {
+      await pause(100);
+      seen = readLock(at);
     }
-    return held && held.pid !== pid && alive(held.pid) ? held : null;
+    return seen;
+  };
+  /** Whether what was seen is another process's that runs. @param {{ row: LockRow | null } | null} seen */
+  const holds = async (seen) => !!seen?.row && seen.row.pid !== pid && (await alive(seen.row.pid, seen.row));
+  /**
+   * The gone lock that says `text` removed, where it says it still, under a claim on those words: made only where none
+   * is, so of those that found it one at a time removes it. A claim whose process is gone is passed for the next, never
+   * removed while the lock may stand; once it does not, no claim on its words holds anything, and each goes. False where
+   * the lock stands: another's claim on it that runs, or one that could not be removed.
+   * @param {string} text
+   */
+  const clear = async (text) => {
+    const key = createHash("sha256").update(text).digest("hex").slice(0, 16);
+    for (let n = 0; ; n++) {
+      try {
+        writeFileSync(`${file}.${key}.${n}.claim`, words, { flag: "wx", flush: true });
+      } catch (/** @type {any} */ e) {
+        if (e?.code !== "EEXIST" || (await holds(await look(`${file}.${key}.${n}.claim`)))) return false;
+        continue;
+      }
+      try {
+        if (readLock(file)?.text === text) rmSync(file, { force: true });
+      } catch {}
+      const gone = readLock(file)?.text !== text;
+      for (let k = gone ? 0 : n; k <= n; k++)
+        try {
+          rmSync(`${file}.${key}.${k}.claim`, { force: true });
+        } catch {}
+      return gone;
+    }
   };
   for (let tries = 0; tries < 4; tries++) {
     try {
-      writeFileSync(file, `${JSON.stringify(row || { pid, startedAt: now() })}\n`, { flag: "wx", flush: true });
+      writeFileSync(file, words, { flag: "wx", flush: true });
       return { ok: true, release };
     } catch (/** @type {any} */ e) {
       if (e?.code !== "EEXIST") return { ok: true, release: () => {} };
     }
-    const held = heldAt(file);
-    if (held) return { ok: false, pid: held.pid, startedAt: held.startedAt, file };
-    // Its process gone, never a lock, or this very process's (a pid used again): taken over.
-    const aside = `${file}.${pid}.gone`;
-    try {
-      renameSync(file, aside);
-    } catch {
-      continue;
-    }
-    if (heldAt(aside))
-      try {
-        copyFileSync(aside, file, constants.COPYFILE_EXCL);
-      } catch {}
-    rmSync(aside, { force: true });
+    const seen = await look(file);
+    if (!seen) continue;
+    if (seen.row && (await holds(seen))) return { ok: false, pid: seen.row.pid, startedAt: seen.row.startedAt, file };
+    // Its holder gone, never a lock, or this very process's (a pid used again): taken over.
+    if (!(await clear(seen.text))) await pause(100);
   }
   const held = lockOf(file);
   return { ok: false, pid: held?.pid ?? 0, startedAt: held?.startedAt ?? null, file };

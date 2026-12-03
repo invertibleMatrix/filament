@@ -10,7 +10,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SUPERVISOR, TASK, argWord, argWords, askStop, logTail, readTaskXml, runRunner, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml } from "../src/cli/service-task.js";
+import { ownMade, processMade } from "../src/cli/listening.js";
+import { SUPERVISOR, TASK, argWord, argWords, askStop, logTail, readTaskXml, runRunner, runnerAt, runnerOf, serviceFiles, taskOf, taskXml, unaskStop, writeTaskXml } from "../src/cli/service-task.js";
 import { removeDirs } from "./helpers/wait.js";
 
 /** Whether a process runs. @param {number} pid */
@@ -26,7 +27,7 @@ const alive = (pid) => {
 /** Waited for until `ok` holds, a few seconds at most. @param {() => any} ok @param {string} what */
 const until = async (ok, what, ms = 8000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 25))) {
-    const v = ok();
+    const v = await ok();
     if (v) return v;
   }
   assert.fail(`waited ${ms} ms for ${what}`);
@@ -65,7 +66,7 @@ const machine = () => {
     run: (o = {}) => runRunner({ dataDir: data, launch: () => ({ command: process.execPath, args: [script] }), againMs: 50, signal: ac.signal, ...o }),
     async close() {
       ac.abort();
-      const r = runnerOf(data);
+      const r = await runnerOf(data);
       if (r?.server) process.kill(r.server);
       await removeDirs(dir);
     },
@@ -112,15 +113,18 @@ test("the runner: Filament started with its supervisor said and its output in se
   const m = machine();
   try {
     const done = m.run({ port: 20555 });
-    const first = await until(() => runnerOf(m.data)?.server, "Filament started");
-    const run = runnerOf(m.data);
+    const first = await until(async () => (await runnerOf(m.data))?.server, "Filament started");
+    const run = await runnerOf(m.data);
     assert.ok(run && run.since > 0 && run.since <= Date.now(), "when it started");
     assert.deepEqual({ ...run, since: 0 }, { pid: process.pid, server: first, starts: 1, task: null, since: 0, parked: false });
     await until(() => logTail(m.data, 5).some((l) => l.startsWith(`filament ${first} `)), "its output in the log");
     assert.ok(logTail(m.data, 5).includes(`filament ${first} ${SUPERVISOR} start --data-dir ${m.data} --port 20555`), logTail(m.data, 5).join("\n"));
     process.kill(first);
-    const second = await until(() => runnerOf(m.data)?.server !== first && runnerOf(m.data)?.server, "started again");
-    assert.equal(runnerOf(m.data)?.starts, 2);
+    const second = await until(async () => {
+      const s = (await runnerOf(m.data))?.server;
+      return s !== first && s;
+    }, "started again");
+    assert.equal((await runnerOf(m.data))?.starts, 2);
     assert.ok(logTail(m.data, 10).some((l) => /^\[service\] \S+ Filament ended \(exit code \d+\): started again in 0 s$/.test(l)), logTail(m.data, 10).join("\n"));
     askStop(m.data);
     process.kill(second);
@@ -137,16 +141,16 @@ test("the runner: one that ends as it starts is started less and less often, eac
   try {
     m.mode("crash");
     const done = m.run();
-    await until(() => (runnerOf(m.data)?.starts ?? 0) >= 3, "three starts");
+    await until(async () => ((await runnerOf(m.data))?.starts ?? 0) >= 3, "three starts");
     const waits = logTail(m.data, 50)
       .map((l) => /started again in (\d+) s$/.exec(l)?.[1])
       .filter(Boolean);
     assert.ok(waits.length >= 2, logTail(m.data, 50).join("\n"));
     // A start under way may read the new mode yet: the count from here on is at least the one now.
-    const crashed = /** @type {number} */ (runnerOf(m.data)?.starts);
+    const crashed = /** @type {number} */ ((await runnerOf(m.data))?.starts);
     m.mode("taken");
     await until(() => logTail(m.data, 1)[0]?.endsWith("another Filament of this data folder runs (exit code 6): tried again in 30 s"), "exit 6 said");
-    const starts = runnerOf(m.data)?.starts;
+    const starts = (await runnerOf(m.data))?.starts;
     askStop(m.data);
     await done;
     assert.ok(!existsSync(m.f.runner));
@@ -160,10 +164,12 @@ test("the runner: a stop asked before it starts stands no more (a start is asked
   const m = machine();
   const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
   try {
+    // Asked before this runner's process began.
     askStop(m.data);
+    writeFileSync(m.f.stop, String(Math.floor(performance.timeOrigin) - 60_000));
     const done = m.run();
-    await until(() => runnerOf(m.data)?.server, "Filament started, the old stop taken back");
-    const server = /** @type {number} */ (runnerOf(m.data)?.server);
+    await until(async () => (await runnerOf(m.data))?.server, "Filament started, the old stop taken back");
+    const server = /** @type {number} */ ((await runnerOf(m.data))?.server);
     m.ac.abort();
     process.kill(server);
     await done;
@@ -178,24 +184,71 @@ test("the runner: a stop asked before it starts stands no more (a start is asked
   }
 });
 
+// (fails before: yes — runner.json was judged by its pid alone: one whose pid another process holds now named a runner,
+// which filament stop waited on for the stop's limit and then ended)
+test("runner.json, judged by what tells the processes it names from others given their pids since: written before the process under its pid was made, it names no runner, that pid said; its own, surely, its Filament too; one that says neither its runner's making nor when it was written, by its pid alone", async () => {
+  const m = machine();
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+  try {
+    const pid = /** @type {number} */ (other.pid);
+    await until(() => alive(pid), "the other started");
+    mkdirSync(m.f.dir, { recursive: true });
+    // A runner's that ended a minute ago, in another boot: its pid another process's since.
+    writeFileSync(m.f.runner, JSON.stringify({ pid, server: 0, starts: 1, since: Date.now() - 60_000, startedAt: Date.now() - 60_000, made: "another-boot:1" }));
+    assert.equal(await runnerOf(m.data), null, "no runner");
+    assert.deepEqual(await runnerAt(m.data), { run: null, other: pid, sure: false, named: null, serverNamed: null });
+    const startedAt = Date.now();
+    writeFileSync(m.f.runner, JSON.stringify({ pid: process.pid, server: pid, starts: 2, since: startedAt, startedAt, made: ownMade(), serverMade: processMade(pid) ?? undefined }));
+    const own = await runnerAt(m.data);
+    assert.deepEqual({ ...own, named: null, serverNamed: null }, { run: { pid: process.pid, server: pid, starts: 2, task: null, since: startedAt, parked: false }, other: 0, sure: true, named: null, serverNamed: null });
+    assert.deepEqual([own.named?.pid, own.serverNamed?.pid], [process.pid, pid]);
+    writeFileSync(m.f.runner, JSON.stringify({ pid, server: 0, starts: 3 }));
+    assert.deepEqual(await runnerAt(m.data), { run: { pid, server: 0, starts: 3, task: null, since: 0, parked: false }, other: 0, sure: false, named: { pid, startedAt: undefined, made: undefined }, serverNamed: null });
+  } finally {
+    other.kill();
+    await until(() => !alive(/** @type {number} */ (other.pid)), "the other gone");
+    await m.close();
+  }
+});
+
+// (fails before: yes — a stop asked while the runner's process started, before runner.json said it ran, found no runner
+// to wait for; the runner then took it back as one asked before it, and started Filament: filament stop said it was
+// stopped, and it ran)
+test("the runner: a stop asked once its process began, before runner.json says it runs, stands — it starts no Filament, and ends; a Mac's parks", async () => {
+  const m = machine();
+  try {
+    askStop(m.data);
+    await m.run({ launch: () => assert.fail("no Filament started: a stop was asked") });
+    assert.ok(!existsSync(m.f.runner) && !existsSync(m.f.stop), "nothing left behind");
+    askStop(m.data);
+    const parked = m.run({ park: true, launch: () => assert.fail("no Filament started: a stop was asked") });
+    await until(async () => (await runnerOf(m.data))?.parked, "parked");
+    assert.ok(existsSync(m.f.stop), "the stop stands while it is parked");
+    m.ac.abort();
+    await parked;
+  } finally {
+    await m.close();
+  }
+});
+
 // (fails before: yes — a runner asked to stop ended: under launchd, which starts again a job that ends, nothing would
 // have kept it stopped, nor started it at filament start)
 test("the runner, parked (a Mac's, under launchd): a stop asked ends Filament and parks it, as runner.json says; the stop taken back, it starts Filament again; its signal (launchd's SIGTERM) asks Filament to end, and it ends after", async () => {
   const m = machine();
   try {
     const done = m.run({ park: true });
-    const first = await until(() => runnerOf(m.data)?.server, "Filament started");
+    const first = await until(async () => (await runnerOf(m.data))?.server, "Filament started");
     askStop(m.data);
     process.kill(first);
-    await until(() => runnerOf(m.data)?.parked, "parked");
-    assert.deepEqual({ ...runnerOf(m.data), since: 0 }, { pid: process.pid, server: 0, starts: 1, task: null, since: 0, parked: true });
+    await until(async () => (await runnerOf(m.data))?.parked, "parked");
+    assert.deepEqual({ ...(await runnerOf(m.data)), since: 0 }, { pid: process.pid, server: 0, starts: 1, task: null, since: 0, parked: true });
     assert.ok(existsSync(m.f.stop), "the stop stands while it is parked");
     assert.match(logTail(m.data, 1)[0], /Filament stays stopped, as asked, until filament start$/);
     unaskStop(m.data);
-    const second = await until(() => runnerOf(m.data)?.server, "started again");
+    const second = await until(async () => (await runnerOf(m.data))?.server, "started again");
     assert.notEqual(second, first);
-    assert.equal(runnerOf(m.data)?.parked, false);
-    assert.equal(runnerOf(m.data)?.starts, 2);
+    assert.equal((await runnerOf(m.data))?.parked, false);
+    assert.equal((await runnerOf(m.data))?.starts, 2);
     m.ac.abort();
     await done;
     await until(() => !alive(second), "its Filament asked to end, and ended");
@@ -263,7 +316,10 @@ test("the runner: of two started at once on one data folder, one runs it and the
     const exits = runners.map((c) => new Promise((r) => c.once("exit", () => r(c.pid))));
     const first = await Promise.race([...exits, new Promise((r) => setTimeout(() => r(0), 8000))]);
     assert.ok(first, "one of the two ended");
-    const run = await until(() => runnerOf(m.data)?.server && runnerOf(m.data), "the other runs Filament");
+    const run = await until(async () => {
+      const r = await runnerOf(m.data);
+      return r?.server && r;
+    }, "the other runs Filament");
     assert.notEqual(run.pid, first, "runner.json is the one that runs");
     assert.ok(alive(run.pid));
     await new Promise((r) => setTimeout(r, 500));
@@ -271,7 +327,7 @@ test("the runner: of two started at once on one data folder, one runs it and the
     assert.equal(started.length, 1, logTail(m.data, 20).join("\n"));
     askStop(m.data);
     process.kill(run.server);
-    await until(() => !runnerOf(m.data), "the runner ended as asked");
+    await until(async () => !(await runnerOf(m.data)), "the runner ended as asked");
   } finally {
     for (const c of runners) c.kill();
     await m.close();
@@ -284,7 +340,7 @@ test("the runner: a log past 5 MB is set aside as server.log.1 at a start", asyn
     mkdirSync(m.f.dir, { recursive: true });
     writeFileSync(m.f.log, "x".repeat(5 * 1024 * 1024 + 1));
     const done = m.run();
-    const server = await until(() => runnerOf(m.data)?.server, "Filament started");
+    const server = await until(async () => (await runnerOf(m.data))?.server, "Filament started");
     assert.ok(existsSync(`${m.f.log}.1`));
     await until(() => readFileSync(m.f.log, "utf8").length > 0, "a new log begun");
     assert.ok(readFileSync(m.f.log, "utf8").length < 1000);
