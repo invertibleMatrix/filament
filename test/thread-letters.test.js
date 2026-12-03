@@ -22,7 +22,7 @@ import { removeDirs } from "./helpers/wait.js";
 import { LETTER_LINES, OWN_AGENT, cardKey, cardsInWork, leftAfter, letterHead, letterNote, runnerWords, startedHead, startedRowWords, threadsWaitWords, threadsWaiting } from "../src/ui/harness/lib/thread-letters.js";
 import { letterCard, startCard, threadsWaitRow } from "../src/ui/harness/conversation/thread-cards.js";
 import { briefRow } from "../src/ui/harness/conversation/turn.js";
-import { placeBoundary, transcriptTurns } from "../src/ui/harness/conversation/history.js";
+import { holdsRow, mergedTurns, placeBoundary, transcriptTurns } from "../src/ui/harness/conversation/history.js";
 import { createTimeline } from "../src/ui/harness/conversation/timeline.js";
 
 /** What each element waits to be seen to do (lib/when-shown.js): the page's watcher, which a test fires. @type {{ fn: (entries: any[]) => void, el: any }[]} */
@@ -349,6 +349,40 @@ describe("the cards drawn", () => {
     assert.match(server, /started: \(starterId\) => events\.publish\("turns", \{ type: "thread-cards", chainIds: \[starterId\] \}\),/);
     const threads = readFileSync(new URL("../src/app/threads.js", import.meta.url), "utf8");
     assert.match(threads, /kept = \{ \.\.\.kept, answered: true \};\n\s+keepStart\(chat\.id, kept\);\n\s+deps\.started\?\.\(starter\.id, chat\.id\);/, "said once its brief's post is taken");
+  });
+});
+
+describe("the cards' rows when the page reads the chat again (history.js)", () => {
+  const started = (/** @type {number} */ afterTurn, /** @type {string[]} */ ids) => ({ type: "threads", afterTurn, at: afterTurn * 1000, mode: "edit", threads: ids.map((id) => ({ id, title: id, at: afterTurn * 1000, on: null, effort: null, mode: "edit" })) });
+  /** Each row of a turn's, by what it is. @param {any} t */
+  const rowsOf = (t) => [...t.boundaries, ...t.boundariesAfter].map((/** @type {any} */ b) => (b.type === "letter" ? b.id : `${b.type}:${b.afterTurn}:${b.threads.map((/** @type {any} */ x) => x.id).join(",")}`));
+
+  // (fails before: yes — a letter's row and the row of the threads a turn started had no key of their own, so every one
+  // was the same row as every other (`settings:undefined`) wherever one of the two had no id: a read that held any
+  // letter dropped the page's card of threads the read lacked, one that held the threads a turn started dropped the
+  // page's letters, and the threads one turn started dropped those another turn started)
+  test("a read keeps the page's cards it does not hold yet, and holds each it does once: a letter by its id, the threads a turn started by that turn", () => {
+    const old = letter({ id: "lt_old", afterTurn: 1 });
+    const fresh = letter({ id: "lt_new", afterTurn: 2 });
+    const server = [
+      { n: 1, boundaries: [], boundariesAfter: [old, started(1, ["a", "b"])] },
+      { n: 2, boundaries: [], boundariesAfter: [] },
+    ];
+    const page = [
+      { n: 1, past: true, boundaries: [], boundariesAfter: [] },
+      { n: 2, mine: true, status: "done", boundaries: [], boundariesAfter: [started(2, ["c"]), fresh] },
+    ];
+    const turns = mergedTurns(page, server);
+    assert.deepEqual(turns.map(rowsOf), [["lt_old", "threads:1:a,b"], ["threads:2:c", "lt_new"]], "the page's letter and its card of threads, beside the read's");
+    const again = mergedTurns(turns, [server[0], { ...server[1], boundariesAfter: [{ ...fresh }, started(2, ["c", "d"])] }]);
+    assert.deepEqual(again.map(rowsOf), [["lt_old", "threads:1:a,b"], ["lt_new", "threads:2:c,d"]], "once the read holds them, one row each: the read's, a thread more on it");
+    const at = (/** @type {any[]} */ rows) => [{ n: 1, boundaries: [], boundariesAfter: rows }];
+    assert.equal(holdsRow(at([old]), started(1, ["a"])), false, "a letter is no card of threads");
+    assert.equal(holdsRow(at([started(1, ["a"])]), fresh), false, "nor the other way");
+    assert.equal(holdsRow(at([started(1, ["a"])]), started(2, ["a"])), false, "the threads another turn started");
+    assert.equal(holdsRow(at([started(1, ["a"])]), started(1, ["a", "b"])), true, "the same turn's, a thread more");
+    assert.equal(holdsRow(at([old]), letter({ id: "lt_old", afterTurn: 1, text: "Changed." })), true, "the same letter");
+    assert.equal(holdsRow(at([{ type: "settings", beforeTurn: 3, from: "a", to: "b" }]), { type: "unheard", beforeTurn: 3 }), false, "a kind with no key of its own is no settings change");
   });
 });
 

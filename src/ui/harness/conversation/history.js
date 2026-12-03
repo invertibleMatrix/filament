@@ -226,7 +226,9 @@ export function endedOn(tr, pageTurns, turn) {
 /**
  * What makes two copies of a boundary row the same row. Two compactions can span the same turns — a coding agent's own
  * in the middle of a turn (C28) and Filament's at the line before it, the agent's own at the line and the summary
- * Filament writes for its copy (C29) —: a compaction's is its turns and whose it is.
+ * Filament writes for its copy (C29) —: a compaction's is its turns and whose it is. A thread's letter is its id; the
+ * threads a turn started are one row, that turn's, however many it names by then (sessions/service.js
+ * `threadsStartedRows`, `placeBoundary`). A kind with no rule here is the same row only as a copy of it whole.
  * @param {any} b
  */
 const boundaryKey = (b) =>
@@ -238,7 +240,10 @@ const boundaryKey = (b) =>
   : b.type === "engine" ? `engine:${b.afterTurn}:${b.to ?? ""}`
   : b.type === "side" ? `side:${b.at}`
   : b.type === "held" ? `held:${b.id}`
-  : `settings:${b.beforeTurn}`;
+  : b.type === "letter" ? `letter:${b.id}`
+  : b.type === "threads" ? `threads:${b.afterTurn}`
+  : b.type === "settings" ? `settings:${b.beforeTurn}`
+  : `${b.type}:${JSON.stringify(b)}`;
 
 /**
  * Whether two copies are one row: one key (`boundaryKey`), and where both carry the server's id, or a compaction's
