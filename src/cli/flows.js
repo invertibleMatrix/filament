@@ -333,9 +333,10 @@ const aheadWords = (ms) => {
 export function limitOf(row, { several, now }) {
   const a = row?.account;
   const account = several ? ` --account ${accountWord(row)}` : "";
+  // Its program gone is said first: a check reads nothing of an agent that isn't here.
+  if (row.here === false) return { state: "gone", window: null, freeAt: null, words: `its program isn't on this computer: filament agents install ${row.agent || row.upstream}` };
   if (!a || !(a.signedOut || a.identity || a.identitySource))
     return { state: "unknown", window: null, freeAt: null, words: `nothing said yet: filament agents check ${row.agent || row.upstream}${account} reads it` };
-  if (row.here === false) return { state: "gone", window: null, freeAt: null, words: `its program isn't on this computer: filament agents install ${row.agent || row.upstream}` };
   if (a.signedOut) return { state: "out", window: null, freeAt: null, words: `nobody is signed in: filament agents sign-in ${row.agent || row.upstream}${account}` };
   const w = (a.windows || []).find((/** @type {any} */ x) => x.id === a.fullest) || null;
   const window = w ? { label: String(w.label || w.id), usedPercent: typeof w.usedPercent === "number" ? w.usedPercent : null, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt : null } : null;

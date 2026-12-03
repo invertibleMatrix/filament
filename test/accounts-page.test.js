@@ -230,6 +230,9 @@ test("Accounts & limits' glance: red where no account can run, amber where each 
     "its program gone: a bar of its own that cannot run, whatever its plan says");
   assert.deepEqual([away.ready, away.on, away.gone.map((r) => r.upstream), away.out], [1, 2, ["codex"], []]);
   assert.equal(limitsGlance(/** @type {any} */ ([gone])).tone, "error", "none can run here: red");
+  // (fails before: yes — the outside review of 12-03: one whose program isn't here and that was never heard from was
+  // left out, as if nothing were known of it)
+  assert.deepEqual(limitsGlance(/** @type {any} */ ([{ ...unknown, here: false }])).gone.map((r) => r.upstream), ["kiro"], "its program gone, said first");
 
   const many = Array.from({ length: 10 }, (_, i) =>
     row({ upstream: `a${i}`, account: acct({ windows: [win({ usedPercent: i * 10, state: i === 7 ? "warning" : "ok" })], fullest: "five", ...(i === 2 ? { spent: true } : {}) }) }));

@@ -344,10 +344,10 @@ export const LIMIT_BARS = 8;
 /**
  * How every account on reads at a glance, as the Library's Accounts & limits row shows it (the owner's of 12-02: the
  * row showed the fullest window alone, one spent account's 100 % in red, "even though i have many other providers and
- * accounts setup"): a bar per account that has said how it stands — signed out, or someone signed in, named or not;
- * one nothing is known of yet is left out — in the accounts' order (`bars`: at most `LIMIT_BARS`, those nearest their
- * limit kept past that); how many of them a turn can run on now out of how many (`ready`, `on`); the tone the row's
- * figure takes — red where none can run, amber where each that can is near its limit —; and the accounts that are
+ * accounts setup"): a bar per account that has said how it stands — signed out, or someone signed in, named or not —
+ * or whose agent's program isn't here, whatever is known of it; one nothing is known of yet is left out —, in the
+ * accounts' order (`bars`: at most `LIMIT_BARS`, those nearest their limit kept past that); how many of them a turn can
+ * run on now out of how many (`ready`, `on`); the tone the row's figure takes — red where none can run, amber where each that can is near its limit —; and the accounts that are
  * spent, each with when it is free again, those nobody is signed in to, and those whose agent's program isn't on this
  * computer (no turn runs on them here, whatever their plan says).
  * @param {AgentRow[]} rows
@@ -360,11 +360,13 @@ export function limitsGlance(rows) {
   const spent = [];
   for (const r of rows) {
     const a = r.account;
-    if (r.off || !a || !(a.signedOut || a.identity || a.identitySource)) continue;
+    if (r.off) continue;
+    // Its program gone is said first, whatever is known of the account: no turn runs on it here.
     if (r.here === false) {
       all.push({ row: r, share: null, tone: "", out: false, gone: true, ready: false });
       continue;
     }
+    if (!a || !(a.signedOut || a.identity || a.identitySource)) continue;
     if (a.signedOut) {
       all.push({ row: r, share: null, tone: "", out: true, gone: false, ready: false });
       continue;

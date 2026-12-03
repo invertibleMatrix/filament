@@ -599,6 +599,10 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
     const groupsSpent = { identity: id("bo@g"), windows: [win({ id: "pro", label: "Gemini Pro", usedPercent: 100, state: "spent", models: ["gemini-*"], resetsAt: now + 60 * 60_000 }), win({ id: "3p", label: "Claude and GPT", usedPercent: 100, state: "spent", models: ["claude-*", "gpt-*"] })], fullest: "3p", spent: true, freeAt: now + 60 * 60_000 };
     assert.deepEqual(limitOf({ upstream: "ag", account: groupsSpent }, { several: false, now }).words, "every model group spent: one has room again in 1 h");
     assert.deepEqual(limitsOf([{ upstream: "x", off: true }]), { accounts: [], ready: 0, on: 0 });
+    // (fails before: yes — the outside review of 12-03: an agent never installed and never heard from was told to run
+    // `agents check`, which reads nothing of a program that isn't here)
+    assert.deepEqual(limitOf({ upstream: "kiro", agent: "kiro", here: false, account: { identity: null, identitySource: null } }, { several: false, now }), { state: "gone", window: null, freeAt: null, words: "its program isn't on this computer: filament agents install kiro" });
+    assert.equal(limitOf({ upstream: "kiro", agent: "kiro", here: false }, { several: false, now }).state, "gone", "no account read at all");
     const none = await fakeFilament({ "GET /agent-accounts": () => ({ agents: [] }) });
     try {
       assert.deepEqual((await run(none.dir, ["agents", "limits"])).out, ["No coding agent account is on: filament agents lists the agents, and agents connect <id> lets Filament run one."]);
