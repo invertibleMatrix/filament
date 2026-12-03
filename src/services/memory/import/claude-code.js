@@ -19,6 +19,7 @@ import { closeSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { desktopVisualOf, messageKind, ownTurnText, textOfMessage } from "../../../core/messages.js";
+import { createKeptMarks, keptOfBoundary } from "../../../core/kept-marks.js";
 import { Sink, breather, expandHome, inTag, noop, parseJson, pct, previewOf, readLines, scrub, shapeTurn, summary, taskOfNotice, throwIfStopped, toMs, turnFacts, unansweredLine } from "./sink.js";
 
 export const CONTINUATION_PREFIX = "This session is being continued from a previous conversation";
@@ -188,6 +189,9 @@ function factsOf(t) {
  *   A compaction's summary is never a turn's message. Inside a turn the turn goes on, and the summary is kept as the
  *   agent's own compaction during it (`during`, `cutAfter`: the last call before it), as Filament keeps one of a coding
  *   agent it runs; between turns it stands for the turns before; first in the file it stands for the chat before.
+ *   Where the boundary line before it names the messages Claude kept whole outside it (`compactMetadata`), they are
+ *   placed among the turn's (core/kept-marks.js), as a turn Filament runs places them: inside a turn the summary stands
+ *   for its work up to the call before the first of them, and between turns for the turn before up to there (`kept`).
  *   Sidechain, meta and transcript-only lines are skipped, as is a line that does not parse (a file still being
  *   written).
  */
@@ -219,8 +223,12 @@ export function claudeCodeReader() {
   let askedToCompact = false;
   /** @type {any} the compaction the message line before this one left */
   let justCompacted = null;
+  /** @type {string[] | null} what Claude kept whole outside the summary to come, as its boundary line named it */
+  let boundaryKept = null;
+  /** @type {ReturnType<typeof createKeptMarks> | null} the marks of the turn closed last */
+  let lastMarks = null;
   const open = (/** @type {string} */ kind, /** @type {any} */ user, /** @type {number | null} */ at, extra = {}) => {
-    cur = { kind, user, at, items: [], model: null, calls: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, last: null, stop: null, failed: null, failedAt: null, stopped: null, own: null, ...extra };
+    cur = { kind, user, at, items: [], marks: createKeptMarks(), model: null, calls: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, last: null, stop: null, failed: null, failedAt: null, stopped: null, own: null, ...extra };
     return cur;
   };
   const flush = () => {
@@ -232,6 +240,7 @@ export function claudeCodeReader() {
     // A command a model answers is a prompt of the person's (a skill's), no command of Claude Code's own.
     if (cur.kind === "command") cur.kind = "typed";
     cur.items.push({ msg: reply(p.content), at: p.at, model: p.model });
+    for (const l of p.lines) cur.marks.heard(l);
     cur.model = p.model ?? cur.model;
     cur.calls++;
     const u = p.usage || {};
@@ -251,6 +260,7 @@ export function claudeCodeReader() {
     if (!cur) return;
     const t = cur;
     cur = null;
+    lastMarks = t.marks;
     s.turns++;
     if (t.kind === "command" && !t.items.length) t.items.push({ msg: reply([{ type: "text", text: "" }]), at: t.at });
     const facts = factsOf(t);
@@ -303,17 +313,24 @@ export function claudeCodeReader() {
       case "continued-in":
         if (typeof o.continuedInSessionId === "string") s.continuedIn.push(o.continuedInSessionId);
         return;
+      case "system":
+        // The line ahead of a compaction's summary: what Claude kept whole outside it.
+        if (o.subtype === "compact_boundary" && !o.isSidechain) boundaryKept = keptOfBoundary(o.compactMetadata);
+        return;
       case "user":
       case "assistant":
         break;
       default:
-        return; // system, attachment, queue-operation, file-history-*, mode, cost-state …: bookkeeping, not messages
+        return; // attachment, queue-operation, file-history-*, mode, cost-state …: bookkeeping, not messages
     }
     // Compact summaries are flagged transcript-only too (they are shown, and become the first message of the new context).
     if (!spoken(o)) {
       s.skipped++;
       return;
     }
+    // What a boundary named is its summary's, the message line right after it.
+    const kept = boundaryKept;
+    boundaryKept = null;
     if (typeof o.cwd === "string" && o.cwd && !s.cwd) s.cwd = o.cwd;
     if (typeof o.gitBranch === "string" && !s.gitBranch) s.gitBranch = o.gitBranch;
     if (typeof o.version === "string" && !s.version) s.version = o.version;
@@ -335,19 +352,22 @@ export function claudeCodeReader() {
           : [];
       if (pending && msg.id && pending.id === msg.id) {
         pending.content = pending.content.concat(content);
+        pending.lines.push(o);
         pending.at = at ?? pending.at;
         pending.usage = msg.usage ?? pending.usage;
         pending.stop = msg.stop_reason ?? pending.stop;
         return;
       }
       flush();
-      pending = { id: msg.id ?? null, content, at, model, usage: msg.usage ?? null, stop: msg.stop_reason ?? null };
+      pending = { id: msg.id ?? null, content, lines: [o], at, model, usage: msg.usage ?? null, stop: msg.stop_reason ?? null };
       return;
     }
     flush();
     if (messageKind(msg, "user") === "tool_result") {
-      if (cur) cur.items.push({ msg: { role: "user", content: msg.content }, at });
-      else s.skipped++;
+      if (cur) {
+        cur.items.push({ msg: { role: "user", content: msg.content }, at });
+        cur.marks.heard(o);
+      } else s.skipped++;
       return;
     }
     const said = userLineKind(o, msg);
@@ -361,11 +381,13 @@ export function claudeCodeReader() {
         const lastSaid = cur?.items.at(-1)?.msg;
         if (cur && cur.kind !== "command" && lastSaid?.role === "assistant" && !lastSaid.content.some((/** @type {any} */ b) => b?.type === "tool_use")) close();
         const inside = cur && cur.kind !== "command";
+        // Between turns, what it kept places where the summary stops in the turn before (`kept`, compaction.js `keptTurn`).
+        const placed = !inside && s.turns && kept?.length ? lastMarks?.cutOf(kept) : null;
         /** @type {any} */
         const c = inside
-          ? { during: s.turns + 1, cutAfter: lastCall(), toTurn: s.turns, text: said.text, at, manual: compactWas }
+          ? { during: s.turns + 1, cutAfter: kept?.length ? (cur.marks.cutOf(kept)?.cutAfter ?? null) : lastCall(), toTurn: s.turns, text: said.text, at, manual: compactWas }
           : s.turns || cur
-            ? { toTurn: s.turns, text: said.text, at, manual: compactWas }
+            ? { toTurn: s.turns, text: said.text, at, manual: compactWas, ...(placed ? { kept: placed } : {}) }
             : { during: 1, cutAfter: null, toTurn: 0, text: said.text, at, manual: compactWas };
         if (!s.turns && !cur) s.startsFromSummary = true;
         s.compactions.push(c);
@@ -393,15 +415,19 @@ export function claudeCodeReader() {
           open("own", null, at, { own: { agent: AGENT, tasks: [said.task] } });
         }
         cur.user = { role: "user", content: [{ type: "text", text: ownTurnText(AGENT, cur.own.tasks) }] };
+        cur.marks.heard(o);
         return;
       }
       case "stopped":
-        if (cur) cur.stopped = { by: CLIENT, at: at ?? cur.at ?? null };
-        else s.skipped++;
+        if (cur) {
+          cur.stopped = { by: CLIENT, at: at ?? cur.at ?? null };
+          cur.marks.heard(o);
+        } else s.skipped++;
         return;
       default:
         close();
         open("typed", { role: "user", content: msg.content }, at);
+        cur.marks.heard(o);
     }
   };
   return {
@@ -552,7 +578,9 @@ export async function importClaudeCode({
         // sent again is one turn there, and turns made in Filament may stand before the file's newest).
         const ns = /** @type {ReturnType<Sink["writer"]>} */ (writer).end();
         const numberOf = (/** @type {number} */ count) => (count ? ns[count - 1] : 0);
-        // Each summary stands for the whole chat before it, as the agent wrote it: Claude Code's own compaction.
+        // Each summary stands for the whole chat before it, as the agent wrote it: Claude Code's own compaction. One made
+        // between turns that kept the turn before's end whole keeps where (`kept`), as one Filament's own run of it makes
+        // does (sessions/compactor.js `own`).
         for (const c of s.compactions)
           sink.compaction(chain, {
             fromTurn: 1,
@@ -560,7 +588,13 @@ export async function importClaudeCode({
             text: c.text,
             kind: c.manual ? "manual" : "plain",
             method: "own",
-            detail: { ...(c.during ? { during: numberOf(c.during), cutAfter: c.cutAfter } : {}), by: AGENT, exact: true, how: "agent-own" },
+            detail: {
+              ...(c.during ? { during: numberOf(c.during), cutAfter: c.cutAfter } : {}),
+              by: AGENT,
+              exact: true,
+              how: "agent-own",
+              ...(c.kept ? { kept: { turn: numberOf(c.toTurn), cutAfter: c.kept.cutAfter, ...(c.kept.placed ? {} : { placed: false }) } } : {}),
+            },
             at: c.at,
           });
         sink.close(chain, { at: s.lastAt ?? f.mtime, title: s.title, mark: read });

@@ -32,7 +32,7 @@ import { compactionModelOf, compactionHead, copyWindow, cutTurn, earlierOf, earl
 import { methodName } from "../../core/context-words.js";
 import { compactedShapeOf, roundsCut } from "./shapes.js";
 import { backAfterSummary } from "./reattach.js";
-import { placeKept } from "../../adapters/agents/acp/updates.js";
+import { placeKept } from "../../core/kept-marks.js";
 import { MORE_WAIT_MS } from "../agent/still-open.js";
 import { CHATS_AGENT, createSkillsBack } from "../agent/skills-back.js";
 import { agentSessionOf, codingAgentOf } from "../engine.js";
@@ -873,7 +873,7 @@ export function createCompactor({ memory, config, ops, log, subagents = null, sp
    * starts from the copy is handed the files, the plan, the task graph and what is still open (the review of cb2d2d1f0).
    * What the agent kept whole outside that summary, the newest turn's end (`facts.kept`: Claude keeps its newest
    * answer, which its summary was written without), the row keeps (`detail.kept`), placed by that turn's record
-   * (`meta.keptMarks`, updates.js `placeKept`; the whole turn where it cannot be): the copy keeps that turn from there
+   * (`meta.keptMarks`, core/kept-marks.js `placeKept`; the whole turn where it cannot be): the copy keeps that turn from there
    * on (compaction.js `keptTurn`), so what starts from it knows what the agent last said, and the block after the
    * summary is of the turns before what it keeps.
    * @param {{ chain: any, turns: any[], compactions: any[], model: string, by?: string | null, trigger: "line" | "manual", words?: string, fork: boolean,

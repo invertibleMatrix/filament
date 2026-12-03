@@ -1917,7 +1917,7 @@ const CLAUDE = {
   },
 
   // Claude Code compacting its own context (HarnessV3-ACP AC5-5), with no model called (`claudeStandIn`): which of its
-  // messages it keeps whole outside the summary it writes, which Filament's copy of the chat keeps too (updates.js
+  // messages it keeps whole outside the summary it writes, which Filament's copy of the chat keeps too (core/kept-marks.js
   // `createKeptMarks`, compaction.js `keptTurn`). One session, opened with the raw messages and the auto-compact window
   // Filament asks for (the least window it takes). Two turns, each a call and an answer; `/compact` between turns, as
   // Filament asks for it on Compact now; a third turn; then a fourth whose second answer says its request held past

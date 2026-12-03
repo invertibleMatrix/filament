@@ -16,7 +16,8 @@ import { cut, clip, squash } from "../core/text.js";
 import { spaceFields } from "../core/space.js";
 import { saysCache } from "../core/cache-facts.js";
 import { announceable, notRunWords } from "./acp-render.js";
-import { createKeptMarks, rawType } from "../adapters/agents/acp/updates.js";
+import { rawType } from "../adapters/agents/acp/updates.js";
+import { createKeptMarks } from "../core/kept-marks.js";
 import { askedOf } from "../adapters/agents/asks.js";
 import { LAUNCH_TOOL } from "../adapters/agents/context.js";
 import { imageBlock, picturesIn } from "../core/media.js";
@@ -333,7 +334,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
   const rawThread = [];
   /**
    * The same messages by their uuids, each with the call its summary would stand for the work up to were it the first
-   * the agent kept whole outside a compaction's (updates.js `createKeptMarks`): for a compaction in the turn, and the
+   * the agent kept whole outside a compaction's (core/kept-marks.js `createKeptMarks`): for a compaction in the turn, and the
    * turn's newest for its record (`ends`), for one after it.
    */
   const keptMarks = createKeptMarks();
@@ -1831,7 +1832,7 @@ export function createAgentRun({ publish, sink, rawMessages = false, callsUnname
      * turn keeps whole of it (sessions/compactor.js `own`).
      * @returns {{ work: any[], final: any[],
      *   compacted: { summary: string, cutAfter: string | null, manual: boolean, before: number, after: number, ms: number } | null,
-     *   left: "partial" | "unsaid" | null, ends: import("../adapters/agents/acp/updates.js").KeptMarks }}
+     *   left: "partial" | "unsaid" | null, ends: import("../core/kept-marks.js").KeptMarks }}
      */
     archive() {
       const msgs = rawThread.length ? answered() : rebuilt();
