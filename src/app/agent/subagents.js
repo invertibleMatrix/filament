@@ -144,8 +144,11 @@ const LOGGED_REPORT = "(It ended before it sent a report. From its run's log, wh
  */
 export const otherModelLine = (o) =>
   o.otherModel ? `(Filament: this report came from ${o.otherModel.answered}, not ${o.otherModel.chosen}, the model this sub-agent was launched on: its agent answered on another model. Weigh it as ${o.otherModel.answered}'s work.)\n\n` : "";
-/** A report's own words, or what its run's log shows where it ended before it reported. @param {Outcome} o @param {string} none  the words for no report */
-const reportWords = (o, none) => (o.fromLog ? `${LOGGED_REPORT}\n\n${o.report}` : o.report || none);
+/**
+ * A report's own words, or what its run's log shows where it ended before it reported: its agent's, with no notice of
+ * Filament's in them (core/notices.js `unnoticed`). @param {Outcome} o @param {string} none  the words for no report
+ */
+const reportWords = (o, none) => (o.fromLog ? `${LOGGED_REPORT}\n\n${unnoticed(o.report)}` : unnoticed(o.report) || none);
 /** A report as whoever launched its sub-agent reads it: the model that answered first, where it is another (`otherModelLine`). @param {Outcome} o @param {string} none */
 const reportOf = (o, none) => `${otherModelLine(o)}${reportWords(o, none)}`;
 /**
@@ -1875,9 +1878,11 @@ export const madeLine = (made, reads = false) => {
 };
 /**
  * A task in a line, for the cards and rows: the description it came with, else its (trimmed) prompt's first line —
- * one rule for a launch's and a follow-up's. @param {unknown} description @param {string} prompt
+ * one rule for a launch's and a follow-up's. Filament's lines say it to other agents than the one that wrote it — a
+ * letter's reader, a lead's watch —, so it opens no notice of Filament's (core/notices.js `unnoticed`).
+ * @param {unknown} description @param {string} prompt
  */
-const lineOf = (description, prompt) => clip(String(description || "").trim() || prompt.split("\n")[0], 60);
+const lineOf = (description, prompt) => unnoticed(clip(String(description || "").trim() || prompt.split("\n")[0], 60));
 /**
  * How a run ended, in a line: a stop names whose it was (`by`, its `stoppedBy`), as its run's last line did (`whoseStop`):
  * its lead's, the agent's own, Filament's, else the developer's. @param {string} status @param {string | null} [by]
@@ -4487,7 +4492,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
     const batch = [...subs.values()].filter((s) => s.chainId === sa.chainId && s.team?.role === role && s.exchanges[0]?.sentIn?.run === run && !settled.has(s));
     if (batch.some((s) => s !== sa && s.status === "running")) return "";
     for (const s of batch) settled.add(s);
-    const reports = batch.map((s) => ({ by: s.id, text: listedReport(s, s === sa ? o : null) }));
+    // Their findings are their words inside Filament's: with no notice of Filament's in them (core/notices.js).
+    const reports = batch.map((s) => ({ by: s.id, text: unnoticed(listedReport(s, s === sa ? o : null)) }));
     const roots = [...new Set(batch.flatMap((s) => [s.cwd, s.work?.wt?.workdir || ""]).filter(Boolean))];
     const m = mergeFindings(reports, { roots });
     return m.workers >= 2 ? mergedWords({ role, workers: m.workers, items: m.items }) : "";
@@ -5786,14 +5792,16 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       parent?.signal?.removeEventListener("abort", onHangUp);
       parent?.stopSignal?.removeEventListener("abort", onParentStop);
       const ms = now() - ex.startedAt;
+      // Its report is its agent's words, kept with the exchange and said again — whole to its lead (`show_report`), as a
+      // graph task's last words, to memory —: it opens no notice of Filament's (core/notices.js `unnoticed`).
       /** @type {Outcome} */
       const o = fin
-        ? { status: fin.status, ok: fin.status === "done", report: fin.report, error: fin.error, ms, rounds: fin.rounds, toolCalls: fin.toolCalls, tokensIn: fin.tokensIn, tokensOut: fin.tokensOut, spentUsd: fin.spentUsd, roundIds: fin.roundIds, wrote: run.wrote, commands: run.ran.length > 0, stoppedBy: fin.stoppedBy ?? run.stoppedBy, taskReport: fin.taskReport ?? null, ...(fin.failure ? { failure: fin.failure } : {}), ...(fin.held ? { held: fin.held } : {}), ...answeredKept(fin) }
+        ? { status: fin.status, ok: fin.status === "done", report: unnoticed(fin.report), error: fin.error, ms, rounds: fin.rounds, toolCalls: fin.toolCalls, tokensIn: fin.tokensIn, tokensOut: fin.tokensOut, spentUsd: fin.spentUsd, roundIds: fin.roundIds, wrote: run.wrote, commands: run.ran.length > 0, stoppedBy: fin.stoppedBy ?? run.stoppedBy, taskReport: fin.taskReport ?? null, ...(fin.failure ? { failure: fin.failure } : {}), ...(fin.held ? { held: fin.held } : {}), ...answeredKept(fin) }
         : (() => {
             // The host never reported: it refused before its loop ran (its words are the reply), or the call failed.
             const said = r?.ok ? textOf(r.json) : "";
             const error = abort.signal.aborted ? "stopped before it finished" : said ? "refused before it started" : thrown ? String(thrown?.message || thrown) : r?.json?.error?.message || `HTTP ${r?.status ?? 0}`;
-            return { status: abort.signal.aborted ? "aborted" : "failed", ok: false, report: said, error, ms, rounds: 0, toolCalls: run.toolCalls, tokensIn: 0, tokensOut: 0, spentUsd: 0, roundIds: [], wrote: run.wrote, commands: run.ran.length > 0, stoppedBy: run.stoppedBy, taskReport: null };
+            return { status: abort.signal.aborted ? "aborted" : "failed", ok: false, report: unnoticed(said), error, ms, rounds: 0, toolCalls: run.toolCalls, tokensIn: 0, tokensOut: 0, spentUsd: 0, roundIds: [], wrote: run.wrote, commands: run.ran.length > 0, stoppedBy: run.stoppedBy, taskReport: null };
           })();
       // Filament cut it as it stopped: that is its end, whatever the cut call said (a hang-up, a refusal) (BUG-26).
       // A host that finished its work as the cut landed keeps its "done" (the round's code review).
@@ -9310,7 +9318,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       // A saved agent's answer (HarnessV4_Tasks E15 step 3): whose view it is, and what it is worth.
       const tail = `\n\n[Filament: ${sa.card.name} (${sa.id})${modelWords(sa)} answered.${choseWords(sa)}${freshNote(sa)} ${ADVICE_WORTH} ${never ? NEVER_RAN : `To ask it more in the same thread, call agent with agent_id "${sa.id}".`} ${count}]`;
       return o.ok
-        ? `${otherModelLine(o)}${o.report || `(${sa.card.name} finished without an answer)`}${shownText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`
+        ? `${reportOf(o, `(${sa.card.name} finished without an answer)`)}${shownText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`
         : `[Filament: ${sa.card.name} ${how}; what it wrote is below]\n${reportOf(o, "(no answer)")}${shownText(sa, o)}${workText(sa)}${handedNone(sa, true)}${tail}`;
     }
     const tail = `\n\n[Filament: sub-agent ${sa.id}${modelWords(sa)} — ${never ? NEVER_RAN : `to ask it more in the same context, call agent with agent_id "${sa.id}".`}${choseWords(sa)}${freshNote(sa)} ${count}]`;
@@ -11227,9 +11235,10 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (!q.plan && !c.turn && !c.paused) return { ok: false, error: "your lead's turn has ended, so no question reaches it now: go on with what you judge best, and say in your report what you would have asked" };
       sa.questions += 1;
       // While its changes wait for its lead's review (TG2-D50), its plan is what it sends as one: a go to that lets them
-      // run. A question then is a question, its answer no go nor no go, and the hold stays.
+      // run. A question then is a question, its answer no go nor no go, and the hold stays. Its words and its options' are
+      // its own inside Filament's notice at its lead's door: with no notice of Filament's in them (core/notices.js).
       /** @type {LeadAsk} */
-      const asked = { n: sa.questions, question: q.question, options: [...(q.options || [])], plan: q.plan === true, at: now(), done: null, answer: null, wake: new Set() };
+      const asked = { n: sa.questions, question: unnoticed(q.question), options: (q.options || []).map((o) => unnoticed(o)), plan: q.plan === true, at: now(), done: null, answer: null, wake: new Set() };
       run.leadAsk = asked;
       run.asking = { n: asked.n, lead: true, settle: (a) => endLead(sa, run, asked, "answered", a) };
       run.progress.asking = { to: "lead", tool: "ask_lead", args: "", question: asked.question, options: asked.options, n: asked.n, at: asked.at, plan: asked.plan };
@@ -11475,7 +11484,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       if (run.watch) for (const s of watchStep(run.watch, e)) if (s.kind === "failing" && s.command !== undefined) stuck(sa, s.command);
       if (e?.type === "tool-start") {
         run.toolCalls++;
-        p.tool = sa.remote ? { name: thereWord(e.name, NAME_THERE), args: thereWord(e.args) } : { name: String(e.name || ""), args: String(e.args || "") };
+        // Its target, which its lead's watch says, opens no notice of Filament's, as its words do (below).
+        p.tool = sa.remote ? { name: thereWord(e.name, NAME_THERE), args: thereWord(e.args) } : { name: String(e.name || ""), args: unnoticed(e.args || "") };
         moved = true;
         if (FOREGROUND_SHELLS.has(e.name)) run.shells.set(String(e.id), sa.remote ? thereWord(e.args) : String(e.args ?? ""));
         // One on another machine's: in words, and never movable — its call is no run of this machine's to send aside.
@@ -11535,8 +11545,9 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
         p.call = { round: p.round, began: now(), thinking: 0, text: 0, lastAt: null };
         moved = true;
       } else if (e?.type === "round-text") {
-        // Its reply is in (its thinking and its text are said after the call): no call runs.
-        p.words = sa.remote ? unnoticed(clip(e.text, WORDS_CHARS)) : clip(e.text, WORDS_CHARS);
+        // Its reply is in (its thinking and its text are said after the call): no call runs. Its words, which its lead's
+        // watch says, with no notice of Filament's in them, whichever machine it runs on.
+        p.words = unnoticed(clip(e.text, WORDS_CHARS));
         p.call = null;
         moved = true;
       } else if (e?.type === "round-thinking") {

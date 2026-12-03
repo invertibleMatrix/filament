@@ -84,7 +84,8 @@ export function toolRow(o) {
  *  (`drewOf`, HarnessV4_Visuals_Plan VS-D50), and a picture opened under it writes its words into the message box
  *  (`visualWords`, VS-D51). An envelope's card (HarnessV4_Envelopes_Plan EN5) reads how it stands in the chat now
  *  (`envelopeState`: still sealed, as the store says, and the later turn that opened it) and opens whoever sent it — a
- *  team's chat beside this one (`openTeam`), a flow (`openFlow`), else the sub-agent. An agent's card the person
+ *  team's chat beside this one (`openTeam`), a flow (`openFlow`), a chat here (`openChat`) or the open chat's lead on
+ *  another machine there (`chatThere`, by its letters' key), else the sub-agent. An agent's card the person
  *  hid stays off the chat, its answer seen (`cardClosed`, HarnessV4_Tasks_Logs E37), and one whose answer reached the
  *  main agent leaves it by itself, once (`handedOn`); one whose agent runs again stands
  *  and says so at each paint, and once its row has left the document (`standing`). A sub-agent on another machine
@@ -125,13 +126,14 @@ export function toolRow(o) {
  *   openTeam: ((id: string) => void) | null,
  *   openFlow: ((id: string) => void) | null,
  *   openChat: ((chain: string) => void) | null,
+ *   chatThere: ((from: string) => { chat: string, title: string, machine: import("../../lib/labels.js").ThereMachine } | null) | null,
  *   openOnMachine: ((machine: { id: string, name: string }, chat: string, title?: string) => void) | null }}
  */
 export const chipActions = {
   open: null, readFile: null, openSubagent: null, subagentDelivery: null, sendSubagent: null, watchSubagents: null, subagentWork: null, reviewSubagent: null,
   subagentRow: null, subagentsKnown: null, subagentLogged: null, subagentCard: null, cardMarks: null, cardAnswer: null, cardOpen: null, cardClosed: null, stopSubagent: null, askAgain: null, outsideClient: null,
   overrule: null, overruledOf: null, drewOf: null, visualWords: null, madeOf: null, openArtifact: null, toBackground: null, readCalls: null,
-  envelopeState: null, openTeam: null, openFlow: null, openChat: null, openOnMachine: null,
+  envelopeState: null, openTeam: null, openFlow: null, openChat: null, chatThere: null, openOnMachine: null,
 };
 
 /**

@@ -11,7 +11,8 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { alignEvents, envelopeFrom, envelopeWords, envelopeOpenedWords, envelopeNoteWords, settingChangeWords, mergedCell } from "../src/ui/harness/lib/labels.js";
+import { alignEvents, envelopeFrom, envelopeWords, envelopeOpenedWords, envelopeNoteWords, settingChangeWords, mergedCell, threadsLinked } from "../src/ui/harness/lib/labels.js";
+import { setThereWay } from "../src/ui/harness/lib/chat-open.js";
 import { roundRows } from "../src/ui/harness/conversation/tools/render.js";
 import { argSummary } from "../src/app/agent/tools.js";
 import { chipActions } from "../src/ui/harness/conversation/tools/layout.js";
@@ -147,6 +148,69 @@ describe("the cards on the page", () => {
       Object.assign(chipActions, was);
       dom.restore();
     }
+  });
+
+  // (fails before: yes — on a thread's machine, a letter of its lead on another machine had Open on the key its letters
+  // go by, `chat@device`, which opens no chat here)
+  test("a letter of the open chat's lead on another machine: its card and the row where it opened open that chat there through the page's way, else say where it is in words; another chat's opens here", async () => {
+    const dom = stubDocument();
+    const was = { ...chipActions };
+    try {
+      const KEY = "lead0001@dev-mac";
+      const MAC = { id: "0b7e4c1a-2f3d-4e5a-9b8c-7d6e5f4a3b2c", name: "Mac" };
+      const LEAD = { agentId: KEY, description: "Ship it", sender: 'the chat "Ship it" on Mac', via: "chat" };
+      const run = [
+        { type: "round-start", round: 0 },
+        { type: "envelope-sealed", round: 0, envelope: 1, ...LEAD, subject: "Hi" },
+        { type: "envelope-sealed", round: 0, envelope: 2, agentId: "c2", description: "Other", sender: 'the chat "Other" (c2)', via: "chat", subject: "Yo" },
+        { type: "round-start", round: 1 },
+        { type: "envelope-opened", round: 1, envelope: 5, ...LEAD, by: "tool" },
+      ];
+      /** @type {string[]} */
+      const here = [];
+      Object.assign(chipActions, {
+        envelopeState: () => ({ sealed: true, later: null }),
+        openChat: (/** @type {string} */ chain) => void here.push(chain),
+        chatThere: (/** @type {string} */ from) => (from === KEY ? { chat: "lead0001", title: "Ship it", machine: MAC } : null),
+      });
+      const a = alignEvents(run);
+      /** @returns {any[]} the stub's elements: the two cards, then the row where the lead's opened */
+      const draw = () => [...cardsEl(a.byRound.get(0), { runId: "run-1" }).filter((r) => r.classList.contains("env-card")), ...cardsEl(a.byRound.get(1), { runId: "run-1" }).filter((r) => r.classList.contains("env-opened"))];
+      // A page with no way to another machine's chat (a browser): where it is, in words, and no button.
+      const [lead, other, opened] = draw();
+      for (const el of [lead, opened]) {
+        assert.equal(el.querySelector(".subagent-open"), null);
+        const words = el.querySelector(".env-there");
+        assert.deepEqual([words.tagName, words.textContent, words.getAttribute("title")], ["SPAN", "on Mac", "Ship it is a chat on Mac: open it there"]);
+      }
+      other.querySelector(".subagent-open").dispatch("click");
+      assert.deepEqual(here, ["c2"], "another chat's letter opens here");
+      // A page that opens it there.
+      /** @type {string[][]} */
+      const went = [];
+      setThereWay((m, chat) => (went.push([m.id, chat]), true));
+      const [card, , row] = draw();
+      for (const el of [card, row]) {
+        const open = el.querySelector(".subagent-open");
+        assert.deepEqual([open.textContent, open.getAttribute("title")], ["Open", "Open Ship it on Mac, where it is"]);
+        open.dispatch("click");
+      }
+      await new Promise((ok) => setImmediate(ok));
+      assert.deepEqual(went, [[MAC.id, "lead0001"], [MAC.id, "lead0001"]], "opened on the Mac");
+      assert.deepEqual(here, ["c2"], "never as a chat of this machine's");
+    } finally {
+      setThereWay(null);
+      Object.assign(chipActions, was);
+      dom.restore();
+    }
+  });
+
+  // (fails before: yes — the page knew no letter as its lead's on another machine: the transcript said not how they go)
+  test("the page knows its lead's letters by the key the transcript says, the open chat's alone", () => {
+    const read = { from: { id: "lead0001", title: "Ship it", machine: "Mac", machineId: "0B7E", key: "lead0001@dev-mac" }, started: [] };
+    assert.deepEqual(threadsLinked("t1", read, []).from, { id: "lead0001", title: "Ship it", machine: { id: "0b7e", name: "Mac" }, key: "lead0001@dev-mac" });
+    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    assert.match(app, /\nchipActions\.chatThere = \(from\) => \{\n  const chat = chatOf\(state\.currentId\);\n  const lead = threadsLinked\(chat\?\.chainId, chat\?\.threads, state\.sessions \|\| \[\]\)\.from;\n  return lead\?\.machine && lead\.key && lead\.key === from \? \{ chat: lead\.id, title: lead\.title, machine: lead\.machine \} : null;\n\};\n/);
   });
 
   test("the envelope tool's own row: how many it asked for, and what it read behind the row — Filament's tool and a coding agent's call of it", () => {

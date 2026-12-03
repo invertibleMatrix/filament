@@ -36,6 +36,7 @@ import { overruleMark } from "../composer/overrule-line.js";
 import { compactingRow } from "./compacting.js";
 import { waitingOnRow } from "./waiting-on.js";
 import { letterCard, startCard, threadsWaitRow } from "./thread-cards.js";
+import { openChatThere, opensThere } from "../lib/chat-open.js";
 import { cardKey, cardsInWork, leftAfter } from "../lib/thread-letters.js";
 import { createLiveLine } from "./live-line.js";
 import { memoryNoteEl } from "./cards.js";
@@ -305,11 +306,17 @@ export function cardsEl(cell, { onPlan, onUndo, onPrompt, runId, turnAt = null, 
 
 /**
  * Open on an envelope's card or row: whoever sent it — a team's chat beside this one, a flow, the chat that wrote a
- * letter, else the sub-agent's thread, where its report is whole, or the letter it wrote among its work. Null where the
- * page offers no way there.
+ * letter, else the sub-agent's thread, where its report is whole, or the letter it wrote among its work. A letter of the
+ * open chat's lead on another machine opens that chat there, as its name does on a letter's card (lib/chat-open.js
+ * `chatThereEl`), and says where it is in words where this page opens none there. Null where the page offers no way.
  * @param {{ agentId: string, via?: "team" | "flow" | "chat" | "steer" | "agent" }} e
  */
 function envelopeOpen(e) {
+  const far = e.via === "chat" && e.agentId ? chipActions.chatThere?.(e.agentId) : null;
+  if (far)
+    return opensThere(far.machine)
+      ? h("button", { class: "subagent-open", type: "button", title: `Open ${far.title} on ${far.machine.name}, where it is`, onclick: () => void openChatThere(far.machine, far.chat, far.title) }, "Open")
+      : h("span", { class: "env-there", title: `${far.title} is a chat on ${far.machine.name}: open it there` }, `on ${far.machine.name}`);
   const go = e.via === "team" ? chipActions.openTeam : e.via === "flow" ? chipActions.openFlow : e.via === "chat" ? chipActions.openChat : chipActions.openSubagent;
   if (!go || !e.agentId) return null;
   const title = e.via === "team" ? "Open the team's chat: its result whole" : e.via === "flow" ? "Open the flow: its end whole" : e.via === "chat" ? "Open the chat that wrote it" : e.via === "agent" ? "Open the sub-agent that wrote it" : "Open its conversation: its report whole";

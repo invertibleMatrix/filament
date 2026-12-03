@@ -11,6 +11,7 @@
 // (`newsOf`, what moved since its `NewsMark`), and what it is told after a restart.
 // app/flow-runner.js runs a flow; the page draws it.
 import { foldedWords } from "./roster.js";
+import { unnoticed } from "./notices.js";
 import { SUBAGENT_EFFORTS } from "./schema.js";
 import { foldedTeamWords } from "./folded-teams.js";
 import { TEAMS_OFF_WHY } from "./teams-on.js";
@@ -201,6 +202,11 @@ export const lineOf = (s, n) => {
 };
 /** An attribute's value as a block's head carries it. @param {unknown} s */
 const attr = (s) => lineOf(s, 120).replace(/"/g, "'");
+/**
+ * A box's result as another agent reads it — a box it is handed to, the main agent —: its agent's words, with no notice
+ * of Filament's in them (core/notices.js `unnoticed`). @param {FlowBox} b
+ */
+const resultWords = (b) => unnoticed(clean(b.result?.text));
 /** Names in a list: "Product", "Product and End user", "Product, End user and Reviewer". @param {readonly string[]} names */
 const listed = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 /** What a box's id may be: a word of letters, digits and dashes. */
@@ -448,7 +454,7 @@ export function handOff(flow, at) {
       parts.push({ step, box, body: "", note: "The person skipped this box: it hands on nothing." });
       continue;
     }
-    const text = clean(box.result?.text);
+    const text = resultWords(box);
     const made = (box.result?.made || []).map((m) => `- ${lineOf(m.title, 160)} — ${m.address}`);
     const tail = [
       made.length ? `It published ${made.length === 1 ? "an artifact" : `${made.length} artifacts`}, which you can open by its address:\n${made.join("\n")}` : "",
@@ -644,7 +650,7 @@ export function endMessage(flow, roster = null, pictures = null) {
   const results = (flow.steps[lastAt]?.boxes || [])
     .filter((b) => b.state === "done")
     .map((b) => {
-      const t = clean(b.result?.text);
+      const t = resultWords(b);
       const body = t.length > FLOW_LIMITS.result ? `${t.slice(0, FLOW_LIMITS.result)}\n…[Filament: the rest is left out; its box holds it whole]` : t;
       return `<flow-result step="${lastAt + 1}" box="${attr(b.name)}">\n${body || "(it gave no words)"}\n</flow-result>`;
     });
@@ -740,7 +746,7 @@ export const newsMark = (flow) => ({
 
 /** A box's result as the main agent driving its flow reads it, whole up to FLOW_LIMITS.result. @param {FlowBox} b @param {number} step */
 const resultBlock = (b, step) => {
-  const t = clean(b.result?.text);
+  const t = resultWords(b);
   const body = t.length > FLOW_LIMITS.result ? `${t.slice(0, FLOW_LIMITS.result)}\n…[Filament: the rest is left out; its box holds it whole]` : t;
   return `<flow-result step="${step + 1}" box="${attr(b.name)}" id="${b.id}">\n${body || "(it gave no words)"}\n</flow-result>`;
 };

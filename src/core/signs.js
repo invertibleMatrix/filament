@@ -16,6 +16,7 @@
 // Read one event at a time (`signStep`), as a run goes, or off a whole log (`signsOf`). Pure.
 import { writeNames } from "./task-graph.js";
 import { listOf } from "./lists.js";
+import { unnoticed } from "./notices.js";
 
 /** @typedef {"plan" | "change" | "outside" | "failure" | "asks" | "one-way" | "compacted"} SignKind */
 /**
@@ -23,7 +24,8 @@ import { listOf } from "./lists.js";
  * @property {SignKind} kind
  * @property {number} round  the round it showed in
  * @property {number} at  the event that showed it (0 where the event carried no number)
- * @property {string} words  how a look names it
+ * @property {string} words  how a look names it: a command or a path in them is the worker's, and opens no notice of
+ *   Filament's (core/notices.js `unnoticed`)
  */
 /**
  * @typedef {object} WorkerFiles  what a worker's task says of its files
@@ -132,7 +134,7 @@ export function signStep(state, e, files = null) {
   /** @type {Sign[]} */
   const out = [];
   /** @param {SignKind} kind @param {string} words @param {number} [inRound] */
-  const sign = (kind, words, inRound = round) => void out.push({ kind, round: inRound, at, words });
+  const sign = (kind, words, inRound = round) => void out.push({ kind, round: inRound, at, words: unnoticed(words) });
   /** A step that cannot be undone, the first time the run shows it: asked to run, or started. @param {string} command @param {string} how */
   const oneWay = (command, how) => {
     const what = oneWayOf(command);

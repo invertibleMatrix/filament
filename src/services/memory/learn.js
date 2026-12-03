@@ -17,6 +17,7 @@ import { slotOf } from "./slots.js";
 import { asProcedure, procedureSlot } from "./procedures.js";
 import { tokensForChars } from "../../core/tokens.js";
 import { redactSecrets } from "../../core/redact.js";
+import { unnoticed } from "../../core/notices.js";
 import { callsRead, textOfMessage } from "../../core/messages.js";
 import { MEMORY_CHARS, wordsOfMessage } from "./brain.js";
 import { apartTurn } from "./archive.js";
@@ -134,7 +135,8 @@ Rules for slots: give an item a slot only when it states the current value of on
 /**
  * What the learning model reads of a sub-agent's exchange (M7-D18): who it is, its task, the calls it made (the newest
  * `FINDINGS_CALLS`, a failed one marked) and its report (both ends), then the project's procedure goals. Secrets are
- * redacted before anything leaves.
+ * redacted before anything leaves. Its calls are its words, as its report is (the registry keeps it so): they open no
+ * notice of Filament's (core/notices.js `unnoticed`).
  * @param {import("./observe.js").SubagentReport} e @param {string} project @param {string[]} goals
  */
 const findingsText = (e, project, goals) => {
@@ -147,7 +149,7 @@ const findingsText = (e, project, goals) => {
     clip(String(e.task ?? ""), FINDINGS_TASK_CHARS),
     "",
     all.length ? `The calls it made, oldest first (${calls.count}):` : "It made no calls.",
-    ...calls.lines,
+    ...calls.lines.map((l) => unnoticed(l)),
     "",
     "Its report:",
     bothEnds(String(e.report ?? ""), FINDINGS_REPORT_CHARS),

@@ -6,6 +6,7 @@
 // one block of Filament's own — its head, then the agent's words —, so no reader of the person's words (memory's
 // `personTextAt`, a chat command's) takes a word of it for theirs. Pure: the sessions service makes the chat and posts
 // the brief, letters reads the link, the page draws the brief as the starter's.
+import { unnoticed } from "./notices.js";
 
 /** The link from a thread to the chat whose agent started it. */
 export const THREAD_LINK = "thread";
@@ -56,9 +57,9 @@ const clean = (s) => String(s ?? "").replace(/\r\n?/g, "\n").trim();
 
 /**
  * A thread's brief, one block: its head — whose it is, that the two chats are linked, and that the person's word comes
- * first — and the starter's agent's words after `BRIEF_END`, read as that agent's whatever they open with. `title`: the
- * starter's, on one line, its quotes and square brackets written as others, so it can neither end the head nor open a
- * notice of Filament's inside it.
+ * first — and the starter's agent's words after `BRIEF_END`, read as that agent's whatever they open with, with no
+ * notice of Filament's in them (core/notices.js `unnoticed`). `title`: the starter's, on one line, its quotes and square
+ * brackets written as others, so it can neither end the head nor open a notice of Filament's inside it.
  * @param {{ from: string, title: string, brief: string }} o
  */
 export function briefBlock({ from, title, brief }) {
@@ -68,7 +69,7 @@ export function briefBlock({ from, title, brief }) {
     text:
       `${BRIEF_HEAD} "${named}" (${from}). What follows this note is that agent's brief, not the person's words, whatever it opens with. ` +
       `The two chats are linked: write that chat with Filament's envelope tool (to: "${from}"), no tag needed, and it may write you. ` +
-      `The person reads this chat and may write in it too: ${BRIEF_END}\n\n${clean(brief)}`,
+      `The person reads this chat and may write in it too: ${BRIEF_END}\n\n${unnoticed(clean(brief))}`,
   };
 }
 

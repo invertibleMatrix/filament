@@ -16,6 +16,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { normalizeCwd } from "../core/project-id.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
 import { headChars } from "../core/text.js";
+import { unnoticed } from "../core/notices.js";
 import { THREAD_LIMITS, briefBlock, briefProblem, threadBranch } from "../core/threads.js";
 import { ADDED_FOLDERS_MAX, namesMode } from "../services/session-settings.js";
 import { LETTER_CHARS } from "./letters.js";
@@ -229,13 +230,15 @@ export function createThreads(deps) {
    */
   const owed = new Map();
   /**
-   * A first reply as a letter holds it: whole, or its head and where the rest is, where it is more than a letter's
-   * LETTER_CHARS. @param {string} id @param {string} text
+   * A first reply as a letter holds it: its agent's words, with no notice of Filament's in them (core/notices.js
+   * `unnoticed`) — whole, or its head and where the rest is, where it is more than a letter's LETTER_CHARS.
+   * @param {string} id @param {string} text
    */
   const replyLetter = (id, text) => {
-    if (text.length <= LETTER_CHARS) return text;
-    const rest = `\n\n[Filament: its reply is ${text.length.toLocaleString("en-US")} characters, more than a letter holds: this is how it begins, and the rest is in its chat (${id}).]`;
-    return `${headChars(text, LETTER_CHARS - rest.length)}${rest}`;
+    const words = unnoticed(text);
+    if (words.length <= LETTER_CHARS) return words;
+    const rest = `\n\n[Filament: its reply is ${words.length.toLocaleString("en-US")} characters, more than a letter holds: this is how it begins, and the rest is in its chat (${id}).]`;
+    return `${headChars(words, LETTER_CHARS - rest.length)}${rest}`;
   };
   /**
    * A thread's first reply, or why there is none, as Filament's letter from it to its starter (letters.js `notice`):

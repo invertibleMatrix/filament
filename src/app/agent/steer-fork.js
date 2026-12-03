@@ -7,6 +7,7 @@
 // no fork can weigh — none could start, or the fork came to no verdict — goes straight in, as it would have unweighed.
 
 import { clip } from "../../core/text.js";
+import { unnoticed } from "../../core/notices.js";
 import { STEER_FORK_VERDICTS, forkLineOf, forkPays } from "./subagents.js";
 
 /** @typedef {import("../../services/runs.js").SteerMessage} SteerMessage */
@@ -37,11 +38,12 @@ const GOAL_CHARS = 300;
 /**
  * A fork's final message read for its verdict (subagents.js STEER_FORK_NOTE): its kind, the answer for the person or
  * the letter for the agent, and the tasks it planned. Null where it gave none Filament can read — a question without an
- * answer, work with neither a plan nor a letter.
+ * answer, work with neither a plan nor a letter. All of it is the fork's words, read with no notice of Filament's in
+ * them (core/notices.js `unnoticed`): its answer, its letter and its tasks' words reach the agent.
  * @param {string} report @returns {Verdict | null}
  */
 export function readVerdict(report) {
-  const text = String(report || "");
+  const text = unnoticed(report || "");
   const head = VERDICT_LINE.exec(text);
   if (!head) return null;
   const as = /** @type {"correction" | "question" | "work"} */ (head[1].toLowerCase());

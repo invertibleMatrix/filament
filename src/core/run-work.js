@@ -8,6 +8,7 @@
 // It is a record, not the conversation. A call's input is the target the log kept (`input`: the run log never holds a
 // call's own arguments), and its result is the log's preview of it. So a turn rebuilt this way is never sent raw
 // (app/sessions/shapes.js `trajectoryProblem`): it folds, a line for each call.
+import { unnoticed } from "./notices.js";
 
 /** The archive's answer for a call the log shows no end of. */
 export const CALL_CUT = "(Filament stopped before this call finished: its result was never recorded.)";
@@ -354,7 +355,8 @@ const endOf = (c) => {
  * gained after that event, so nothing is shown twice: a round's words once, a call that was running then by its end
  * alone. What came before the mark is counted (`before`), and its first words are kept whole (`plan`), so a look stands
  * without the one before it. Pure; as everything read off a run log, a call is its target and a result the log's
- * preview of it.
+ * preview of it. Its words, its calls' targets and their results are the worker's, read by another agent: none opens a
+ * notice of Filament's (core/notices.js `unnoticed`).
  * @param {readonly any[]} events  the run's events in order (services/runs.js `RUN_EVENT_FIELDS`)
  * @param {{ since?: number }} [o]
  * @returns {Trail}
@@ -384,7 +386,7 @@ export function trailOfLog(log, { since = 0 } = {}) {
   for (const n of ns) {
     const r = /** @type {LoggedRound} */ (log.rounds.get(n));
     const own = r.calls.map((id) => /** @type {LoggedCall} */ (log.calls.get(id)));
-    if (!plan && r.said.length) plan = { round: n, text: r.said.map((s) => s.text).join("\n\n") };
+    if (!plan && r.said.length) plan = { round: n, text: unnoticed(r.said.map((s) => s.text).join("\n\n")) };
     // What the mark already covers, counted.
     const old = [...r.said, ...own, ...r.read].some((x) => !fresh(x));
     if (old) {
@@ -397,11 +399,11 @@ export function trailOfLog(log, { since = 0 } = {}) {
       const done = c.endAt > 0 && c.endAt <= since;
       if (kind === "read") reads.add(c.subject || c.args);
       else if (kind === "write" || kind === "edit") {
-        if (done && c.end.ok === true) changed.add(c.subject || c.args);
+        if (done && c.end.ok === true) changed.add(unnoticed(c.subject || c.args));
       } else if (isCommand(c)) {
         const k = c.args || c.subject;
         const was = commands.get(k) || { command: k, runs: 0, exit: null };
-        commands.set(k, { command: k, runs: was.runs + 1, exit: done && typeof c.end.exitCode === "number" ? c.end.exitCode : was.exit });
+        commands.set(k, { command: unnoticed(k), runs: was.runs + 1, exit: done && typeof c.end.exitCode === "number" ? c.end.exitCode : was.exit });
       } else before.others++;
     }
     // Filament's own word to it (HarnessV3-TaskGraph-v2 TG2-D59) is neither its lead's nor the developer's.
@@ -412,16 +414,16 @@ export function trailOfLog(log, { since = 0 } = {}) {
       .map((c) => ({
         id: c.id,
         name: c.name,
-        args: c.args,
+        args: unnoticed(c.args),
         kind: kindOf(c),
-        subject: c.subject || c.args,
+        subject: unnoticed(c.subject || c.args),
         fresh: fresh(c),
         ended: endOf(c),
         exit: typeof c.end?.exitCode === "number" ? c.end.exitCode : null,
         chars: Number.isFinite(Number(c.end?.chars)) && c.end?.chars != null ? Number(c.end.chars) : null,
-        preview: String(c.end?.preview ?? ""),
+        preview: unnoticed(c.end?.preview),
       }));
-    const round = { n, continued: old, said: r.said.filter(fresh).map((s) => s.text), calls, read: r.read.filter(fresh) };
+    const round = { n, continued: old, said: r.said.filter(fresh).map((s) => unnoticed(s.text)), calls, read: r.read.filter(fresh) };
     if (round.said.length || round.calls.length || round.read.length) rounds.push(round);
   }
   before.reads = reads.size;

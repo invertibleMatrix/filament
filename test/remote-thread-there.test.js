@@ -358,7 +358,9 @@ describe("a thread from another machine, on the machine it runs on", () => {
     assert.equal(metaOf(id, ["agentLead"]).agentLead.machine, MAC.toLowerCase(), "kept as a Filament's id");
     const named = { id: LEAD.chat, title: LEAD.title, machine: "Laptop", machineId: MAC.toLowerCase() };
     const read = await (await there.api(`${S(id)}/transcript`)).json();
-    assert.deepEqual(read.threads, { from: named, started: [] }, "a thread here, of a chat there");
+    // …and the key its letters here go by (letters.js `fromLead`), by which the page knows them as that chat's.
+    const key = `${LEAD.chat}@${deviceId}`;
+    assert.deepEqual(read.threads, { from: { ...named, key }, started: [] }, "a thread here, of a chat there");
     assert.deepEqual(read.turns[0].brief, { from: LEAD.chat });
     const row = (await (await there.api(`/api/memory/sessions?ids=${encodeURIComponent(id)}`)).json()).sessions[0];
     assert.deepEqual(row.fromAgents, { name: "Laptop", lead: { chat: LEAD.chat, title: LEAD.title }, machineId: MAC.toLowerCase() });
@@ -370,7 +372,7 @@ describe("a thread from another machine, on the machine it runs on", () => {
     assert.deepEqual(cards.letters.map((/** @type {any} */ l) => [l.way, l.with]).sort(), [["in", { ...named, lead: true }], ["out", { ...named, lead: true }]]);
     // A thread whose machine said no id: named there all the same, by name alone.
     const plain = await thread({ notify: false });
-    assert.deepEqual((await (await there.api(`${S(plain)}/transcript`)).json()).threads.from, { id: LEAD.chat, title: LEAD.title, machine: "Laptop" });
+    assert.deepEqual((await (await there.api(`${S(plain)}/transcript`)).json()).threads.from, { id: LEAD.chat, title: LEAD.title, machine: "Laptop", key });
   });
 
   // (fails before: yes — rt5's second read: a lead's title was kept as sent, and said inside Filament's notices to the

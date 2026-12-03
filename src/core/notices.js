@@ -1,6 +1,7 @@
 // @ts-check
-// Filament's own notices — `[Filament: …]` — in words another machine sent: never one of Filament's. A report, a field,
-// a Space's line from another machine is kept as data, its notice's bracket made a parenthesis, so it opens none.
+// Filament's own notices — `[Filament: …]` — in words not Filament's: never one of Filament's. Another machine's — a
+// report, a field, a Space's line — and another agent's — a letter, a reply, a brief, a report, a result — are kept as
+// data, a notice's bracket made a parenthesis, so it opens none where the agent they reach reads them.
 
 /**
  * What a reader does not see, or may break a line at: controls (NEL among them), format characters (a soft hyphen, the
@@ -12,12 +13,12 @@ const UNSEEN = "\\p{C}\\p{Default_Ignorable_Code_Point}";
 /** What may stand between a notice's bracket, its name and its colon: spaces and line breaks, and what no reader sees. */
 const GAP = `[\\s${UNSEEN}]*`;
 /**
- * A notice of this Filament's in another machine's words — `[Filament:`, in any case, spaced or not, a full-width
+ * A notice of this Filament's in words not its own — `[Filament:`, in any case, spaced or not, a full-width
  * bracket or colon too, what no reader sees anywhere in it —, by its bracket.
  */
 const NOTICE = new RegExp(`[[［](?=${GAP}${[..."filament"].join(`[${UNSEEN}]*`)}${GAP}[:：])`, "giu");
 
-/** Another machine's words with no notice of Filament's in them. @param {unknown} s */
+/** Words not Filament's — another machine's, another agent's — with no notice of Filament's in them. @param {unknown} s */
 export const unnoticed = (s) => String(s ?? "").replace(NOTICE, "(");
 
 /** What a notice is read past (`NOTICE`), each taken out as a piece is weighed. */

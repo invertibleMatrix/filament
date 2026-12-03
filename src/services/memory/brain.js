@@ -16,6 +16,7 @@ import { isAbsolute, resolve } from "node:path";
 import { shortHash as sha, sha256 } from "../../core/hash.js";
 import { estimateTokens as est } from "../../core/tokens.js";
 import { clip, durationWords, looksLikeCode } from "../../core/text.js";
+import { unnoticed } from "../../core/notices.js";
 import { inBrief, isAskLine, withoutArtifactFiles } from "../../core/messages.js";
 import { answersCallsOnly, flattenMessages, isUserTurn, stripReminders } from "../../core/wire/flatten.js";
 import { carriesReturned } from "../../core/wire/responses.js";
@@ -5861,7 +5862,10 @@ export class MemoryBrain {
     const kinds = model ? REMEMBERED_KINDS : [...CLAIM_KINDS];
     if (!kinds.includes(kind)) throw new Error(`${KIND_REFUSAL}${kinds.slice(0, -1).join(", ")} or ${kinds.at(-1)}, not "${clip(String(kind), 40)}"`);
     // Kept as it was said, whole: trimmed, its lines kept. One longer than a memory holds is refused, saying by how much.
-    const body = String(text ?? "").trim();
+    // A model's or an agent's words reach other agents as memory gives them back: they open no notice of Filament's
+    // (core/notices.js `unnoticed`). The person's are theirs to write.
+    const given = String(text ?? "").trim();
+    const body = model ? unnoticed(given) : given;
     if (body.length > MEMORY_CHARS) throw new Error(lengthRefusal(body));
     // A procedure (M5-6) is kept as one reads, "How to <goal>: 1. … 2. …", in its goal's slot.
     const p = kind === "procedure" ? asProcedure(body) : null;
@@ -5962,12 +5966,14 @@ export class MemoryBrain {
    * no decision of theirs.
    * `saidAt`: when the session said it (its turn's start), so a session learned late does not overrule a newer one.
    * `origin`: the learner's reading of a session (`learner`) or of a sub-agent's report (`subagent`, with its `finder`,
-   * M7-D19).
+   * M7-D19). Its words are a model's, read from other agents' and given back to agents: they open no notice of
+   * Filament's (core/notices.js `unnoticed`).
    * @param {{ projectId: string | null, chainId: string, turnId?: number | null, saidAt?: number | null, kind: string, text: string, importance: number, slot?: { slot: string, value: string, multi: boolean } | null }} c
    * @param {{ via?: string, alike?: (claim: any) => boolean, origin?: "learner" | "subagent", finder?: Finder | null }} [o]
    * @returns {Promise<{ id: number, filed: "added" | "evidence" | "known" | "dismissed" | "superseded" }>}
    */
-  async fileLearned({ projectId, chainId, turnId = null, saidAt = null, kind: asLearned, text, importance, slot = null }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null } = {}) {
+  async fileLearned({ projectId, chainId, turnId = null, saidAt = null, kind: asLearned, text: given, importance, slot = null }, { via = "filament-learn", alike = () => true, origin = "learner", finder = null } = {}) {
+    const text = unnoticed(given);
     const kind = AUTHORITY_KINDS.has(asLearned) && !this.#saidByPerson(turnId, text) ? "fact" : asLearned;
     const said = { chainId, turnId, text };
     const same = this.archive.items.withText(projectId, kind, text);
@@ -6708,9 +6714,11 @@ export class MemoryBrain {
     if (isRetired(old.status)) return { ok: false, error: this.#whatStands(old, by) };
     const said = clip(String(reason || "").trim(), 300);
     const why = said || "corrected";
-    // The new words are kept as `remember` keeps them: whole, refused past what a memory holds, and a procedure's read as
-    // one (M5-6), so a correction never leaves a procedure that no longer reads as one.
-    const words = String(text || "").trim();
+    // The new words are kept as `remember` keeps them: whole — a model's or an agent's with no notice of Filament's in
+    // them —, refused past what a memory holds, and a procedure's read as one (M5-6), so a correction never leaves a
+    // procedure that no longer reads as one.
+    const given = String(text || "").trim();
+    const words = speaksForUser(by) ? given : unnoticed(given);
     if (!words) return { ...(await this.forget(id, { by, reason: why, chainId, finder })), retired: true };
     if (words.length > MEMORY_CHARS) return { ok: false, error: lengthRefusal(words) };
     const p = old.kind === "procedure" ? asProcedure(words) : null;

@@ -18,6 +18,7 @@ import { pinHashOf } from "../../core/fold.js";
 import { RESULT_PREVIEW_CHARS, tallyOfWork } from "../../core/tool-vocab.js";
 import { tokensForChars } from "../../core/tokens.js";
 import { headChars, tailChars } from "../../core/text.js";
+import { unnoticed } from "../../core/notices.js";
 import { normalizeCwd, projectIdOf, projectNameOf } from "../../core/project-id.js";
 import { cryptLayer } from "../mcp-servers.js";
 import { hasUnspaced, shortUnspaced, trigramsOf } from "./words.js";
@@ -2761,8 +2762,13 @@ export class Archive {
     this.#q("UPDATE chains SET state_json = ? WHERE id = ?").run(s ? JSON.stringify(s) : null, chainId);
     return s;
   }
+  /**
+   * A chat's title, as it is kept: whoever named it — the person, memory's model, an agent that started a thread, an
+   * import —, Filament's lines name the chat by it to other agents (a letter's, a thread's), so it opens no notice of
+   * Filament's (core/notices.js `unnoticed`).
+   */
   setTitle(chainId, title) {
-    this.#q("UPDATE chains SET title = ? WHERE id = ?").run(title ?? null, chainId);
+    this.#q("UPDATE chains SET title = ? WHERE id = ?").run(title == null ? null : unnoticed(title), chainId);
   }
   /** The chain's model column alone — a settings change, not a request, so `last_at` and the project stay put. */
   setChainModel(chainId, model) {
@@ -3155,13 +3161,14 @@ export class Archive {
             ).changes,
           ) > 0;
       // A harness session asked to be named by its first message (`autoTitle`): that message's first line, the first
-      // time one reaches the model. The title is kept whether or not the index is on, as the create call's was. The ask
-      // is read as its one key of the meta, which grows with the chat, and taken off in place. A title it gave is marked
-      // Filament's (`autoNamed`), which the side model may name again once (app/chat-namer.js).
+      // time one reaches the model, kept as `setTitle` keeps a title. The title is kept whether or not the index is on,
+      // as the create call's was. The ask is read as its one key of the meta, which grows with the chat, and taken off
+      // in place. A title it gave is marked Filament's (`autoNamed`), which the side model may name again once
+      // (app/chat-namer.js).
       if (!command && ownText.trim() && this.metaOf(chainId, ["autoTitle"])?.autoTitle) {
         const untitled = !this.#q("SELECT title FROM chains WHERE id = ?").get(chainId)?.title;
         if (untitled) {
-          this.#q("UPDATE chains SET title = ? WHERE id = ?").run(firstLineTitle(ownText), chainId);
+          this.#q("UPDATE chains SET title = ? WHERE id = ?").run(unnoticed(firstLineTitle(ownText)), chainId);
           named = true;
         }
         this.mergeMeta(chainId, { autoTitle: undefined, ...(untitled ? { autoNamed: true } : {}) });

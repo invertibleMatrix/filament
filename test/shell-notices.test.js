@@ -757,7 +757,8 @@ test("a message that only starts like a command is the model's: the exit rides a
 test("a sub-agent hears of its own shell while it works; the one it left running is told to the main agent's next turn", async () => {
   const a = await newSession();
   const t = await turn(a, "sub shells");
-  assert.match(t, /CHILD HEARD: \[Filament: background shell bg_[0-9a-z]+ \(node -e .*exit\(5\).*\) exited with code 5/, t);
+  // Its report quotes the notice it heard: its words, which reach the main agent with that notice's bracket a parenthesis.
+  assert.match(t, /CHILD HEARD: \(Filament: background shell bg_[0-9a-z]+ \(node -e .*exit\(5\).*\) exited with code 5/, t);
   // At its end it was reminded once of the shell still running, by name, and ended again leaving it (g3b, 11-09).
   const reminded = asked.map((m) => m.at(-1)).flatMap((m) => textsOf(m)).filter((x) => x.startsWith(SHELLS_LEFT));
   assert.equal(reminded.length, 1, reminded.join("\n"));

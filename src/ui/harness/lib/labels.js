@@ -2728,11 +2728,12 @@ export function threadsFolded(marks, max) {
  * started it, and those its own agent started. Read from its transcript (`read`: every one, whatever the list holds) and
  * from the sessions list's `threadOf` (a thread started since the read); each named as the list names it now, else as
  * the read did. A thread of a chat on another machine (`machine` in the read, `fromAgents.lead` in the list) names it
- * as that machine's agents did, with that machine (`ThereMachine`): never a chat of this machine's.
+ * as that machine's agents did, with that machine (`ThereMachine`): never a chat of this machine's; and as its letters
+ * here name it (`key`), where the read says it.
  * @param {string | null | undefined} chain  the chat shown's
- * @param {{ from?: { id: string, title?: string, machine?: string, machineId?: string } | null, started?: { id: string, title?: string }[] } | null | undefined} read
+ * @param {{ from?: { id: string, title?: string, machine?: string, machineId?: string, key?: string } | null, started?: { id: string, title?: string }[] } | null | undefined} read
  * @param {any[]} sessions  the sessions list's rows
- * @returns {{ from: { id: string, title: string, machine?: ThereMachine } | null, started: { id: string, title: string }[] }}
+ * @returns {{ from: { id: string, title: string, machine?: ThereMachine, key?: string } | null, started: { id: string, title: string }[] }}
  */
 export function threadsLinked(chain, read, sessions) {
   const id = chain ? String(chain) : "";
@@ -2750,7 +2751,7 @@ export function threadsLinked(chain, read, sessions) {
   if (far || agents?.lead) {
     const title = String((far ? far.title : agents.lead.title) || "") || "a chat";
     const machine = { id: String((far ? far.machineId : agents.machineId) || "").toLowerCase(), name: String((far ? far.machine : "") || agents?.name || "") || "another machine" };
-    return { from: { id: String(far ? far.id : agents.lead.chat), title, machine }, started };
+    return { from: { id: String(far ? far.id : agents.lead.chat), title, machine, ...(far?.key ? { key: String(far.key) } : {}) }, started };
   }
   const from = read?.from?.id || rows.get(id)?.threadOf || null;
   return { from: from ? named(String(from)) : null, started };

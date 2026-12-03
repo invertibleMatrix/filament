@@ -6,6 +6,7 @@
 
 import { CHAT_LINK } from "../../services/agent-cards.js";
 import { clip } from "../../core/text.js";
+import { unnoticed } from "../../core/notices.js";
 
 /** @typedef {import("./subagents.js").Envelope} Envelope */
 /** @typedef {import("./subagents.js").Taken} Taken */
@@ -18,11 +19,12 @@ const SUBJECT_LINE = /^(?:[*_#>\s]*)subject(?:[*_]*)\s*:\s*(?:[*_]+\s*)?(.+?)(?:
  * A report's subject line, its sender's own (EN-D3): its first line that is not empty, where it reads `Subject: …` —
  * bold or not — else the last line that does. A team's result is its lead's whole turn, whose earlier steps' words
  * come before the final message that starts with its subject (EN-D22, the drive of 10-24); the first one wins over a
- * quote further down. Cut to `SUBJECT_CHARS`; "" where it has none.
+ * quote further down. Cut to `SUBJECT_CHARS`; "" where it has none. Filament's envelope line says it: its sender's
+ * words with no notice of Filament's in them (core/notices.js `unnoticed`).
  * @param {string} report
  */
 export function subjectOf(report) {
-  const lines = String(report || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = unnoticed(report || "").split("\n").map((l) => l.trim()).filter(Boolean);
   const first = SUBJECT_LINE.exec(lines[0] || "");
   const m = first || lines.slice(1).reverse().map((l) => SUBJECT_LINE.exec(l)).find(Boolean) || null;
   const s = m ? m[1].trim() : "";

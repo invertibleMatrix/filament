@@ -91,7 +91,6 @@ import { createStretches, goesOn } from "./stretch.js";
 import { isSyncMessage } from "../../core/space.js";
 import { isRecordBlock, isTeamResult, recordBlock } from "../../core/beside.js";
 import { THREAD_LINK, briefBlock, briefFrom, briefWords, isThreadBrief, leadKeyOf } from "../../core/threads.js";
-import { unnoticed } from "../../core/notices.js";
 import { WAKE_HEAD, guidanceParts, isGuidance, isWatchWake } from "../../core/watchers.js";
 import { flowAskLine, isFlowDrive, isFlowEnd, isFlowNews, isFlowSaid, isFlowStart, isHandoffBlock } from "../../core/flow.js";
 import { openGraphText, planAskLine, planReadyOf } from "../../core/task-graph.js";
@@ -2809,9 +2808,9 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       const newest = archive().turnBodies(chain.id, { last: 1 })[0] || null;
       if (newest && (newest.final || !(newest.meta?.brief === true || briefSaidIn(newest)))) throw refusal(409, "a thread's brief is its first message, and this chat has turns: write it a letter instead");
       // One from that chat on another machine: its head this Filament's own, from the lead it keeps, and its agent's words
-      // with no notice of Filament's in them (core/notices.js `unnoticed`) — that machine's words, never Filament's, as
+      // with no notice of Filament's in them (core/threads.js `briefBlock`) — that machine's words, never Filament's, as
       // its letters are (app/letters.js `fromLead`).
-      if (far) input = { ...input, content: [briefBlock({ from: far.chat, title: far.title, brief: unnoticed(briefWords({ content: input?.content })) })] };
+      if (far) input = { ...input, content: [briefBlock({ from: far.chat, title: far.title, brief: briefWords({ content: input?.content }) })] };
     }
     // A watcher's wake of the chat that proposed it (app/routines.js `wakeChat`, the plan of 11-11) is Filament's to post
     // too: the watcher's block, what it heard and its words — a turn beside the person's, never a message of theirs. It
@@ -5062,15 +5061,16 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * (`permissions`), which a thread's brief's foot sets beside the thread's own; none for one deleted since. A thread
    * archived says so (`archived`): the lead's Threads pane leaves it out, as the sessions list does. A thread of a chat
    * on another machine names it as that machine's agents did (`agentLeadOf`), with its machine's name and its
-   * Filament's id where known (`leadThere`): never a chat of this machine's, and no mode of its own read here.
+   * Filament's id where known (`leadThere`), and how its letters here name it (`key`), by which the page knows them as
+   * that chat's: never a chat of this machine's, and no mode of its own read here.
    * @param {string} chainId
-   * @returns {{ from: { id: string, title: string, permissions?: string, machine?: string, machineId?: string } | null, started: { id: string, title: string, archived?: true }[] }}
+   * @returns {{ from: { id: string, title: string, permissions?: string, machine?: string, machineId?: string, key?: string } | null, started: { id: string, title: string, archived?: true }[] }}
    */
   function threadsNamed(chainId) {
     const a = archive();
     const link = a.threadsOf?.(chainId) || { from: null, started: [] };
     const there = link.from ? null : agentLeadOf(a, chainId);
-    const lead = there ? { id: there.chat, title: there.title, ...leadThere(there) } : null;
+    const lead = there ? { id: there.chat, title: there.title, ...leadThere(there), key: there.key } : null;
     const ids = [...(link.from ? [link.from] : []), ...link.started];
     if (!ids.length) return { from: lead, started: [] };
     const rows = new Map(a.listChains({ ids, archived: "all", limit: ids.length, keys: ["archived"] }).map((/** @type {any} */ c) => [String(c.id), c]));

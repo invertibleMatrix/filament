@@ -36,6 +36,7 @@ import { CHAT_LINK, codeBlanked } from "../services/agent-cards.js";
 import { SUBJECT_CHARS, chatNamed } from "./agent/envelopes.js";
 import { fencedThere, wordsThere } from "./agent/remote-agents.js";
 import { leadKeyOf } from "../core/threads.js";
+import { unnoticed } from "../core/notices.js";
 
 /** The most letters a chat sends while its person says nothing in it. Replies are not counted. */
 export const LETTERS_ALONE = 20;
@@ -421,16 +422,25 @@ export function createLetters(deps) {
   /** A letter's or a reply's words past the most a letter holds, said so; else "". @param {string} body @param {string} what */
   const tooLong = (body, what) => (body.length > LETTER_CHARS ? `Not sent: ${what} is ${body.length.toLocaleString("en-US")} characters, past the ${LETTER_CHARS.toLocaleString("en-US")} a letter holds. Say it shorter.` : "");
   /**
-   * A letter's subject — its first line — and its words, or why it goes not.
+   * A letter's or a reply's words as its reader takes them, or why it goes not: an agent's words, with no notice of
+   * Filament's in them (core/notices.js `unnoticed`), so none reads as Filament's own in the chat or the run it reaches.
+   * @param {unknown} text @param {string} what @returns {{ body: string, error?: undefined } | { error: string }}
+   */
+  const worded = (text, what) => {
+    const body = unnoticed(String(text ?? "").trim());
+    if (!body) return { error: `Not sent: ${what} has no text.` };
+    const long = tooLong(body, what);
+    return long ? { error: long } : { body };
+  };
+  /**
+   * A letter's subject — its first line, which Filament's own lines say — and its words (`worded`), or why it goes not.
    * @param {LetterInput} input @returns {{ subject: string, body: string, error?: undefined } | { error: string }}
    */
   const lettered = (input) => {
-    const subject = String(input.subject ?? "").split("\n")[0].trim().slice(0, SUBJECT_CHARS);
+    const subject = unnoticed(String(input.subject ?? "").split("\n")[0].trim().slice(0, SUBJECT_CHARS));
     if (!subject) return { error: "Not sent: a letter needs a subject, in one line." };
-    const body = String(input.text ?? "").trim();
-    if (!body) return { error: "Not sent: the letter has no text." };
-    const long = tooLong(body, "the letter");
-    return long ? { error: long } : { subject, body };
+    const w = worded(input.text, "the letter");
+    return w.error !== undefined ? w : { subject, body: w.body };
   };
   /**
    * Why the chat sends no more letters now — LETTERS_ALONE since its person last wrote, whoever in it wrote them — or "".
@@ -606,10 +616,9 @@ export function createLetters(deps) {
     const id = String(input.answer ?? "").trim();
     const asked = read(from).asks[id];
     if (!asked || (asked.for || null) !== agent) return { ok: false, text: `Not sent: no letter ${id || "of that id"} waits for your reply. Answer a letter that asked for one, by the id its last line gives.` };
-    const body = String(input.text ?? "").trim();
-    if (!body) return { ok: false, text: "Not sent: the reply has no text." };
-    const long = tooLong(body, "the reply");
-    if (long) return { ok: false, text: long };
+    const w = worded(input.text, "the reply");
+    if (w.error !== undefined) return { ok: false, text: w.error };
+    const { body } = w;
     const subject = `Re: ${asked.subject}`.slice(0, SUBJECT_CHARS);
     const signed = (/** @type {string} */ by) => `${body}\n\n[Filament: the reply to your letter ${id} ("${asked.subject}"), from ${by}.]`;
     const answered = () =>

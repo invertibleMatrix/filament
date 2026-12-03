@@ -68,6 +68,7 @@ import { globToRegExp } from "./path-glob.js";
 import { aOrAn, cut, durationWords, listed, squash } from "./text.js";
 import { SUBAGENT_EFFORTS } from "./schema.js";
 import { isList } from "./lists.js";
+import { unnoticed } from "./notices.js";
 
 /** A graph's backstop: the most tasks it holds, done and dropped ones included. */
 export const MAX_TASKS = 400;
@@ -5506,6 +5507,9 @@ export function taskEnded(graph, id, end, at) {
   if (!w || w.t.state !== "running" || w.t.agent !== end.agent) return null;
   const { next, t } = w;
   const r = end.report;
+  // The commands it ran and its calls are its words, said again to whoever plans and to the worker after it: they open
+  // no notice of Filament's (core/notices.js `unnoticed`). Its report and its last words come so (`readReport`, the
+  // registry's outcome).
   /** @type {Attempt} */
   const tried = {
     status: r ? r.status : null,
@@ -5516,8 +5520,8 @@ export function taskEnded(graph, id, end, at) {
     words: r ? "" : cut(prose(end.words), KEEP.words),
     files: end.files.slice(0, KEEP_FILES).map(({ path, added, removed }) => ({ path, added, removed })),
     unnamed: end.files.filter((f) => !t.writes.some((w) => names(norm(w), norm(f.path)))).slice(0, KEEP_FILES).map((f) => f.path),
-    ran: end.ran.slice(-KEEP_RAN).map(({ command, exit }) => ({ command: cut(squash(command), KEEP.command), exit })),
-    calls: end.calls.slice(-KEEP_CALLS).map((c) => cut(squash(c), KEEP.call)),
+    ran: end.ran.slice(-KEEP_RAN).map(({ command, exit }) => ({ command: cut(squash(unnoticed(command)), KEEP.command), exit })),
+    calls: end.calls.slice(-KEEP_CALLS).map((c) => cut(squash(unnoticed(c)), KEEP.call)),
     callsMade: end.calls.length,
     inFolder: end.shared,
     written: end.shared ? end.written : [],
@@ -6174,19 +6178,21 @@ export const REPORT_ASK = "[Filament: your task ends with your report, and you h
 
 /**
  * A `report` call's input, read (G2-4): its status, what it did, whether the acceptance check passed with the evidence,
- * and what is left — or the first problem, in the words the sub-agent reads.
+ * and what is left — or the first problem, in the words the sub-agent reads. Its did, evidence and left are kept with
+ * the task and said again to whoever plans and to the workers after it: they open no notice of Filament's
+ * (core/notices.js `unnoticed`). Its checked runs, so its commands stay as written.
  * @param {unknown} input @returns {{ ok: true, report: TaskReport } | Refusal}
  */
 export function readReport(input) {
   const i = /** @type {Record<string, any>} */ (input && typeof input === "object" && !Array.isArray(input) ? input : {});
   if (!REPORT_STATUSES.includes(i.status)) return refused(`report needs status: ${REPORT_STATUSES.slice(0, -1).join(", ")} or ${REPORT_STATUSES.at(-1)}`);
-  const did = prose(i.did);
+  const did = unnoticed(prose(i.did));
   if (!did) return refused("report needs did: what you did, in a few lines");
   if (typeof i.met !== "boolean") return refused("report needs met: true when the acceptance check passed, false when it did not");
-  const evidence = prose(i.evidence);
+  const evidence = unnoticed(prose(i.evidence));
   if (!evidence) return refused("report needs evidence: the check you ran and what it showed");
   if (i.left !== undefined && i.left !== null && typeof i.left !== "string") return refused("left is text: what is left — or leave it out");
-  const left = prose(i.left);
+  const left = unnoticed(prose(i.left));
   const long = over("did", did, LIMIT.did) || over("evidence", evidence, LIMIT.evidence) || over("left", left, LIMIT.left);
   if (long) return refused(long);
   const checked = checkedOf(i.checked);

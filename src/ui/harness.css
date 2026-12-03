@@ -4133,6 +4133,8 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .env-state { flex: none; font-size: var(--text-ui-sm); color: var(--color-sys-orange-text); white-space: nowrap; }
 .env-card.is-opened .env-state { color: var(--color-foreground-subtlest); }
 .tool-note.env-card .subagent-open { margin-left: 0; flex: none; }
+/* A letter of the lead on another machine where this page opens none there: where it is, in words. */
+.env-there { flex: none; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); white-space: nowrap; }
 .env-opened .sub-mark-ic { display: inline-flex; height: 12px; align-self: center; color: var(--color-sys-green-text); }
 .tool-note.env-note { color: var(--color-foreground-subtlest); }
 /* Between turns (no turn ran): the same row, centred between dashes like the other boundaries. */

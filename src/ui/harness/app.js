@@ -1352,8 +1352,14 @@ chipActions.envelopeState = (n) => {
 };
 chipActions.openTeam = (id) => { void openBesideChat(id); };
 chipActions.openFlow = (id) => openFlowRow(id);
-// …and the chat that wrote a letter (app/letters.js).
+// …and the chat that wrote a letter (app/letters.js); the open chat's lead on another machine, by the key its letters
+// here go by (the transcript's `threads.from.key`), is that chat on its machine — never a chat of this one's.
 chipActions.openChat = (chain) => openChain(chain);
+chipActions.chatThere = (from) => {
+  const chat = chatOf(state.currentId);
+  const lead = threadsLinked(chat?.chainId, chat?.threads, state.sessions || []).from;
+  return lead?.machine && lead.key && lead.key === from ? { chat: lead.id, title: lead.title, machine: lead.machine } : null;
+};
 /**
  * How a chat on another machine named on this page opens — a thread's lead there (lib/chat-open.js `chatThereEl`): the
  * app's own page shows it as a row of that machine's would, where the window keeps that machine; another machine's page

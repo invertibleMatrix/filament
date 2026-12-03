@@ -5,6 +5,7 @@
 // ask BugHunters checks a result by, and its state as its card says it. Pure: app/teams-beside.js fires, follows and
 // hands off, the sessions service keeps the chat, the page draws the cards.
 import { possessive } from "./text.js";
+import { unnoticed } from "./notices.js";
 
 /**
  * How much a team beside holds: the person's words, its result as a hand-off carries it, the short a card shows, a
@@ -126,14 +127,15 @@ export const openingContent = ({ record, ask, handoff = null, range = null }) =>
 export const isRecordBlock = (b) => b?.type === "text" && String(b.text || "").startsWith(RECORD_HEAD);
 
 /**
- * The message a team's result reaches the main agent in (§5.4): who did it, what it was asked, then the result whole.
- * One text block, appended to the main chat: its earlier turns stay as its cache holds them. `checked`: the team whose
- * result this one checked (a check's). `pictures`: the line naming what its lead and its crew drew, after the result
- * (HarnessV4_DesignPass_Plan, case 13) — never the pictures.
+ * The message a team's result reaches the main agent in (§5.4): who did it, what it was asked, then the result whole —
+ * its lead's words, with no notice of Filament's in them (core/notices.js `unnoticed`). One text block, appended to the
+ * main chat: its earlier turns stay as its cache holds them. `checked`: the team whose result this one checked (a
+ * check's). `pictures`: the line naming what its lead and its crew drew, after the result (HarnessV4_DesignPass_Plan,
+ * case 13) — never the pictures.
  * @param {{ name: string, ask: string, firedBy: FiredBy, result: string, checked?: { name: string } | null, auto: boolean, pictures?: string }} o
  */
 export function resultMessage({ name, ask, firedBy, result, checked = null, auto, pictures = "" }) {
-  const body = clean(result);
+  const body = unnoticed(clean(result));
   const cut = body.length > BESIDE_LIMITS.result;
   const said = [
     checked
@@ -181,8 +183,9 @@ export function isTeamResult(message) {
  */
 export function verifyAsk({ name, ask, result }) {
   // The result whole, as its hand-off carries it (found on the Bug Hunter's own result, 10-19: it was cut to fit the
-  // person's 4000 characters, and its check took the first five claims of fifteen).
-  const body = clean(result);
+  // person's 4000 characters, and its check took the first five claims of fifteen) — its lead's words, with no notice of
+  // Filament's in them.
+  const body = unnoticed(clean(result));
   const room = BESIDE_LIMITS.result;
   return [
     `Check what the ${name} team found (it was asked: "${shortOf(ask, 200)}") against the code as it is now.`,
