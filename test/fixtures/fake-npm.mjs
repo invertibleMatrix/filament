@@ -8,9 +8,11 @@
 // named), installed into its `node_modules` as npm's `ci` does
 // — refused where the lock's top doesn't ask for what package.json does, as npm refuses it —, each package that names
 // a command at the top given it in `node_modules/.bin` (npm's local shim on Windows, a link elsewhere), which runs the
-// fake ACP agent.
-// FAKE_NPM_BIN: the command's name (the package's name without its scope otherwise). FAKE_NPM_FAIL: it says npm's 404
-// and ends with code 1. FAKE_NPM_WAIT: it waits, its install half done, until it's stopped. FAKE_NPM_LOG: a JSONL file
+// fake ACP agent. `install --package-lock-only` (scripts/pin-agents.mjs): the tree of the package.json it runs beside,
+// written into package-lock.json as npm writes it, installing nothing: each dependency alone, its tarball npm's
+// registry's, naming its command as an install's does.
+// FAKE_NPM_BIN: the command's name (the package's name without its scope otherwise). FAKE_NPM_FAIL: it says npm's error
+// (a 404; a resolve's, no matching version) and ends with code 1. FAKE_NPM_WAIT: it waits, its install half done, until it's stopped. FAKE_NPM_LOG: a JSONL file
 // each run appends its arguments and the variables an install reads to.
 import { appendFileSync, chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -75,6 +77,27 @@ if (argv[0] === "ci") {
   }
   await sleep(100);
   say(`added ${folders.length} packages in 0.3s`);
+  process.exit(0);
+}
+
+if (argv[0] === "install" && argv.includes("--package-lock-only")) {
+  /** @type {any} */
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  const deps = manifest.dependencies || {};
+  say("npm http fetch GET 200 https://registry.npmjs.org/ 12ms");
+  if (process.env.FAKE_NPM_FAIL) {
+    say(`npm ERR! code ETARGET`);
+    say(`npm ERR! notarget No matching version found for ${Object.entries(deps).map(([n, v]) => `${n}@${v}`).join(", ")}.`);
+    process.exit(1);
+  }
+  const packages = Object.fromEntries(
+    Object.entries(deps).map(([n, v]) => {
+      const bin = process.env.FAKE_NPM_BIN || n.split("/").pop() || n;
+      return [`node_modules/${n}`, { version: v, resolved: `https://registry.npmjs.org/${n}/-/${n.split("/").pop()}-${v}.tgz`, integrity: `sha512-${"A".repeat(86)}==`, license: "MIT", bin: { [bin]: "dist/bin.mjs" } }];
+    }),
+  );
+  writeFileSync("package-lock.json", JSON.stringify({ name: manifest.name, version: manifest.version, lockfileVersion: 3, requires: true, packages: { "": { name: manifest.name, version: manifest.version, dependencies: deps }, ...packages } }, null, 2));
+  say(`up to date, audited ${Object.keys(packages).length + 1} packages in 0.3s`);
   process.exit(0);
 }
 

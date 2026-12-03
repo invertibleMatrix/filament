@@ -23,6 +23,17 @@ app it built. What it makes, in `dist/<system>/<version>/`:
 The update file lists each install file with its SHA-512. An installed Filament checks a download against it and
 keeps nothing that doesn't match.
 
+**The coding agents' programs a release was tested with.** Filament installs and updates three coding agents'
+programs itself: Claude Code's ACP adapter and Codex from npm, and Antigravity from Google's release feed. Each release
+names the exact programs it was tested with, in `src/adapters/agents/tested-agents.json`. For Claude Code and Codex
+that is the whole tree of npm packages, each with its tarball's checksum, so every computer installs the tree that was
+tested rather than whatever npm picks that day; for Antigravity, its download for each system with its SHA-512. The
+programs ran Filament's check on the computer that pinned them; the other systems' builds are the same releases, named
+by their checksums.
+`npm run pin:agents` writes it (section 6). The release carries the same file as its asset `tested-agents.json`: an
+installed Filament reads it as it downloads the update, and installs and checks those programs meanwhile, so the new
+Filament starts with them ready.
+
 **Each system is built on its own machine.** Cross-building doesn't work here, for three reasons:
 
 - The memory engine's bundle (`npm run engine:bundle`, about 500 MB to download, once per engine version) is Python
@@ -349,25 +360,38 @@ again.
 
 **A release:**
 
-1. Set the version: `npm version 0.9.1 --no-git-tag-version`. Commit it and push it to main.
-2. Tag that commit and push the tag:
+1. Pin the coding agents' programs this release is tested with: `npm run pin:agents`. For each agent it takes the
+   newest release Filament may move to (or the one you name: `npm run pin:agents -- claude-code@0.114.0 codex`),
+   installs it in a throwaway folder as a person's Filament would, runs Filament's offline check on it (its model a
+   stand-in on your machine: nothing of yours is read, signed in or spent), and writes
+   `src/adapters/agents/tested-agents.json`. It needs npm and the internet, and takes a few minutes. Antigravity is
+   pinned at the release Google's feed names for your computer's system, with each system's download of it. Google
+   ships a release to its systems a few at a time: while the feed names it for only some of the systems Filament is
+   built for, Antigravity keeps the release the file named before, and the command says so. Any agent that fails keeps
+   what the file named before, and the command says why. It ends without an error only where every agent was pinned and
+   the file can go into a release; `npm run pin:agents -- --check` reads the file as the release will.
+2. Set the version: `npm version 0.9.1 --no-git-tag-version`. Commit it with `tested-agents.json` and push them to
+   main.
+3. Tag that commit and push the tag:
 
    ```sh
    git tag v0.9.1
    git push origin v0.9.1
    ```
 
-   A tag that isn't `v` plus `package.json`'s version stops the run at once.
-3. The run drafts the release **Filament 0.9.1** in `filament` and in the mirror, `filament-releases`, then builds all
-   three systems and the server tarballs, x64's and arm64's (unless `SERVER_ARM64` is `off`), each putting its files
-   into both drafts as it ends. The Mac build is signed and notarized; without the five Mac secrets it fails rather than
-   make a release Macs refuse. The run then checks that every installer, every update file and `install.sh` are in
-   both drafts, and writes the notes in `filament`'s.
-4. Look at the draft: github.com › `filament` › **Releases**. Download and try what you want to, edit the notes, then
+   A tag that isn't `v` plus `package.json`'s version stops the run at once, and so does a `tested-agents.json` an
+   installed Filament couldn't read, or one that leaves out an agent or a system Filament is built for.
+4. The run drafts the release **Filament 0.9.1** in `filament` and in the mirror, `filament-releases`, puts
+   `tested-agents.json` into both, then builds all three systems and the server tarballs, x64's and arm64's (unless
+   `SERVER_ARM64` is `off`), each putting its files into both drafts as it ends. The Mac build is signed and notarized;
+   without the five Mac secrets it fails rather than make a release Macs refuse. The run then checks that every
+   installer, every update file, `install.sh` and `tested-agents.json` are in both drafts, and writes the notes in
+   `filament`'s.
+5. Look at the draft: github.com › `filament` › **Releases**. Download and try what you want to, edit the notes, then
    press **Publish release** (or `gh release edit v0.9.1 --repo invertibleMatrix/filament --draft=false --latest`).
    The **Mirror release** workflow then publishes the mirror's draft with the same notes. Publish it yourself: a
    release published by a workflow's own token starts no other workflow.
-5. Installed apps find it within six hours, or a minute after they start, or at once with **Settings › About › Updates ›
+6. Installed apps find it within six hours, or a minute after they start, or at once with **Settings › About › Updates ›
    Check now**. Until the release is published, nothing sees it.
 
 If a build fails, the drafts keep the files that got up, without notes: **Re-run failed jobs** puts the rest in,
@@ -406,6 +430,7 @@ When signing is worth it:
 | A Mac build ends: `… and notarized …, but stapler validate didn't confirm the ticket here` | Apple notarized it and the ticket was stapled, but `stapler validate` said no on the build machine (GitHub's runners have, of a stapled app) | On a Mac: `spctl -a -vv /Applications/Filament.app`. `source=Notarized Developer ID` means it opens on any Mac |
 | The Mac job fails: `Some of the Mac signing secrets are set, not all` | One of the five is missing | `gh secret list` and set the missing one (section 5) |
 | The version job or a build's **Into the draft release** fails: `No RELEASES_TOKEN secret`, or `HTTP 403` on `filament-releases` | The mirror's token is missing, expired, or can't write `filament-releases` | Make a new token (section 5) and set it again |
+| The version job fails at **The coding agents' tested programs**: `tested-agents.json can't go into a release: …` | The file names no program of an agent Filament checks, leaves out a system's Antigravity download, or holds something an installed Filament refuses (the words after the colon say which) | Delete the tag (`git push origin :v<version>` and `git tag -d v<version>`), run `npm run pin:agents`, commit the file, then tag again (section 6) |
 | The version job fails: `… is published in … already` | The tag's release was published before this run | Bump the version and tag that (section 6) |
 | A release is published in `filament`, but `filament-releases` still has it as a draft | The **Mirror release** run failed (its token?), or the release was published by a workflow's own token | Fix the token, then **Re-run** the Mirror release run, or `gh release edit v<version> --repo invertibleMatrix/filament-releases --draft=false --latest` |
 | A build by hand fails on `Artifact storage quota has been hit` | Earlier runs' artifacts fill the account's 2 GB | Delete them (section 6), and wait up to 12 hours for GitHub to count again |

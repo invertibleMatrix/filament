@@ -9,8 +9,9 @@
 // (`tested-agents.json`, written by scripts/pin-agents.mjs); a release carries it as an asset of the same name, which
 // the Filament before reads as it updates to that release (app/agent-updates.js `prepare`). Both are read by `readTested`,
 // which takes nothing it can't vouch for: a package from anywhere but npm's registry, a dependency asked for anywhere
-// else (an address, a git repository, a folder), a tarball without a SHA-512 integrity, a download outside Google's
-// bucket or of another version, a field of a lock it doesn't know, a path that leaves the folder.
+// else (an address, a git repository, a folder), a tarball without a SHA-512 integrity, a tree that leaves out a
+// package its packages need, a download outside Google's bucket or of another version, a field of a lock it doesn't
+// know, a path that leaves the folder.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { KNOWN_AGENTS, TESTED_ASSET } from "../../core/catalogues.js";
@@ -71,6 +72,18 @@ const isRegistrySpec = (spec) => {
 };
 /** A map of packages' names to what each is asked for at npm's registry. @param {unknown} v */
 const isRegistryDeps = (v) => isObject(v) && Object.entries(v).every(([k, x]) => k.length <= 214 && PACKAGE.test(k) && isRegistrySpec(x));
+/**
+ * Whether Node finds the package `name` from the one in `folder`: in that one's own node_modules, or in one above it.
+ * @param {Record<string, unknown>} lock @param {string} folder @param {string} name
+ */
+const foundFrom = (lock, folder, name) => {
+  for (let at = folder; ; ) {
+    if (lock[`${at}/node_modules/${name}`]) return true;
+    const up = at.lastIndexOf("/node_modules/");
+    if (up < 0) return !!lock[`node_modules/${name}`];
+    at = at.slice(0, up);
+  }
+};
 
 /**
  * A lock entry checked, or why it isn't one.
@@ -121,6 +134,14 @@ function agentOf(id, raw) {
     for (const [folder, e] of Object.entries(r.npm.lock)) lock[folder] = entryOf(folder, e);
     const top = lock[`node_modules/${pkg}`];
     if (!top || top.name !== undefined || top.version !== r.version) throw new Error(`its tree doesn't hold ${pkg} ${r.version}`);
+    // Every package its packages need is in it, where Node finds it from theirs: a tree npm left one out of (a system's
+    // optional program, say) installs without it, and only the people on that system would find out. A peer its package
+    // marks optional may be left out.
+    for (const [folder, e] of Object.entries(lock)) {
+      const needs = [...Object.keys(e.dependencies || {}), ...Object.keys(e.optionalDependencies || {}), ...Object.keys(e.peerDependencies || {}).filter((n) => !e.peerDependenciesMeta?.[n]?.optional)];
+      const lacking = needs.find((n) => !foundFrom(lock, folder, n));
+      if (lacking) throw new Error(`${folder} needs ${lacking}, which its tree doesn't hold`);
+    }
     return { id, version: r.version, at: r.at, npm: { package: pkg, lock }, feed: null };
   }
   if (id !== AGY_ID) throw new Error(`Filament doesn't install ${id} from a tested set`);

@@ -75,6 +75,17 @@ jobs:
             exit 1
           fi
 
+      # A release brings the coding agents' programs it was tested with (tested-agents.json, which `npm run pin:agents`
+      # writes before the tag; docs/releasing.md): a set a Filament can't read, or one that leaves out an agent Filament
+      # checks or a system its builds run on, stops the run here. The check runs on Node alone, before any npm ci.
+      - uses: actions/setup-node@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          node-version: 24
+      - name: The coding agents' tested programs
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node scripts/pin-agents.mjs --check
+
       # The drafts each build puts its files into, made before any build starts, so no two race to make them: here, with
       # the run's own token, and in the mirror, with RELEASES_TOKEN (the run's own reaches this repository alone). Run
       # again ("Re-run all jobs"), it finds a draft and leaves it: each build's files replace what got up the first
@@ -106,6 +117,11 @@ jobs:
           }
           draft "$RELEASES_REPO" "$OWN_TOKEN"
           if [ -n "$MIRROR_REPO" ]; then draft "$MIRROR_REPO" "$MIRROR_TOKEN"; fi
+          # The tested programs, as their own asset: the Filament before reads it as it downloads this one, and installs
+          # them meanwhile (app/agent-updates.js `prepare`).
+          set=src/adapters/agents/tested-agents.json
+          GH_TOKEN="$OWN_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --clobber "$set"
+          if [ -n "$MIRROR_REPO" ]; then GH_TOKEN="$MIRROR_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$MIRROR_REPO" --clobber "$set"; fi
 
   windows:
     name: Windows installer
@@ -751,7 +767,8 @@ jobs:
       # release without a system's latest*.yml offers that system no update. The servers' install.sh reads
       # latest-server.yml (a Mac's, latest-server-darwin-arm64.yml), and Windows hosts' install.ps1
       # latest-server-win32-x64.yml: neither installs from a release without its file. arm64's servers' files are asked for where
-      # their job ran. A file counts once it is whole: an upload cut off leaves an asset GitHub has not marked uploaded.
+      # their job ran. tested-agents.json, which the version job put in, too: without it the Filament before readies none
+      # of the coding agents' programs this release was tested with. A file counts once it is whole: an upload cut off leaves an asset GitHub has not marked uploaded.
       - name: Every system's files are here
         env:
           OWN_TOKEN: ${{ github.token }}
@@ -776,7 +793,8 @@ jobs:
                      "Filament-$VERSION-linux-x86_64.AppImage" "Filament-$VERSION-linux-amd64.deb" latest-linux.yml \
                      "filament-server-$VERSION-linux-x64.tar.gz" "filament-server-$VERSION-linux-x64-no-engine.tar.gz" latest-server.yml install.sh \
                      "filament-server-$VERSION-win32-x64.tar.gz" "filament-server-$VERSION-win32-x64-no-engine.tar.gz" latest-server-win32-x64.yml install.ps1 \
-                     "filament-server-$VERSION-darwin-arm64.tar.gz" "filament-server-$VERSION-darwin-arm64-no-engine.tar.gz" latest-server-darwin-arm64.yml $arm64; do
+                     "filament-server-$VERSION-darwin-arm64.tar.gz" "filament-server-$VERSION-darwin-arm64-no-engine.tar.gz" latest-server-darwin-arm64.yml \
+                     tested-agents.json $arm64; do
               grep -qxF "$f" <<< "$there" || { echo "::error::$f is not in $repo's draft."; missing=1; }
             done
             echo "$repo:"

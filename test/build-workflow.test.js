@@ -7,10 +7,13 @@
 // artifact storage: the owner's of 11-16), and every file an installed app fetches from that release is one the run
 // builds and checks is there. Filament for servers is built beside them, and its release carries its tarballs,
 // latest-server.yml and install.sh (the remote-agents plan's sv-ci) — x64's, arm64's with latest-server-arm64.yml
-// where its job ran (sv-arm), Windows hosts' with install.ps1 (s3f) and Mac hosts' (s3e).
+// where its job ran (sv-arm), Windows hosts' with install.ps1 (s3f) and Mac hosts' (s3e). The coding agents' programs
+// the release was tested with (tested-agents.json) are checked before any build and go into both drafts as their own
+// asset, which the Filament before reads as it updates.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { TESTED_ASSET } from "../src/core/catalogues.js";
 import { ASSETS } from "../desktop/lib/updates.js";
 import { FEED, feedName, tarballName } from "../scripts/dist-server.mjs";
 
@@ -79,6 +82,26 @@ test("a tag's run drafts the release here and in the mirror before any build: on
     for (const line of UPLOADS) assert.ok(send.includes(line), `${name}: ${line.trim()}`);
     assert.ok(sends(j).length > 0, `${name}'s files replace one of their names an earlier attempt put there`);
   }
+});
+
+// (fails before: yes — no release carried the coding agents' tested programs, so the Filament before found none to
+// ready as it updated, and nothing stopped a release whose set a Filament can't read)
+test("a tag's run checks the coding agents' tested programs before any build, puts them into both drafts as their own asset, and the release finds them there", async () => {
+  const text = await yml();
+  const version = job(text, "version");
+  const at = version.indexOf("- name: The coding agents' tested programs");
+  assert.ok(at > 0, "the version job checks the set");
+  assert.ok(version.indexOf("- name: The tag names this version") < at && at < version.indexOf("- name: The draft release"), "after the tag's check, before the drafts");
+  // On Node alone, as the builds' own: no npm ci spends minutes before the check.
+  assert.match(version, /- uses: actions\/setup-node@v7\n {8}if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n {8}with:\n {10}node-version: 24\n {6}- name: The coding agents' tested programs\n {8}if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n {8}run: node scripts\/pin-agents\.mjs --check\n/);
+  assert.doesNotMatch(version, /run: npm ci/);
+  const draft = version.slice(version.indexOf("- name: The draft release"));
+  assert.ok(draft.includes(`\n          set=src/adapters/agents/${TESTED_ASSET}\n`), "the build's own set, under the name a Filament looks for");
+  assert.ok(draft.includes('\n          GH_TOKEN="$OWN_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$RELEASES_REPO" --clobber "$set"\n'), "into the draft here");
+  assert.ok(draft.includes('\n          if [ -n "$MIRROR_REPO" ]; then GH_TOKEN="$MIRROR_TOKEN" gh release upload "$GITHUB_REF_NAME" --repo "$MIRROR_REPO" --clobber "$set"; fi\n'), "and the mirror's");
+  assert.ok(draft.indexOf('draft "$RELEASES_REPO"') < draft.indexOf("set="), "once the drafts are there");
+  assert.match(checkStep(text), new RegExp(`\\n\\s+${TESTED_ASSET.replace(".", "\\.")} \\$arm64; do\\n`), "the release finds it in both drafts");
+  for (const name of BUILDS) assert.ok(!sends(job(text, name)).some((f) => f.endsWith(`/${TESTED_ASSET}`)), `${name} puts in no set of its own`);
 });
 
 // (fails before: yes — the notes were written as the release job made the draft, and the job read the files from artifacts)

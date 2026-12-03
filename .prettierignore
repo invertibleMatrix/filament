@@ -2,10 +2,12 @@
 # measures it. This file only keeps a formatter — Prettier from the IDE, or `npm run format` — off the files that are
 # GENERATED and compared byte-for-byte by a gate: the docs `npm run docs` writes (the docs-drift check), the golden wire
 # corpus (`UPDATE_GOLDEN=1` rewrites it in the generator's shape), the agents' probed tool limits
-# (`node scripts/tool-limits.mjs --write`, held to their records by test/tool-limits.test.js), and npm's lock file.
+# (`node scripts/tool-limits.mjs --write`, held to their records by test/tool-limits.test.js), and npm's lock file; and
+# the coding agents' programs a release was tested with, which `npm run pin:agents` writes in its own shape.
 /docs/PARAMETERS.md
 /docs/TEMPLATES.md
 /docs/COMMANDS.md
 /test/fixtures/golden/expected
 /src/core/tool-limits-probed.js
+/src/adapters/agents/tested-agents.json
 /package-lock.json

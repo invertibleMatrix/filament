@@ -18,7 +18,7 @@ export const AGY_FEED_URL = "https://antigravity-cli-auto-updater-974169037036.u
 /** The registry's id for Antigravity, the catalogue's too: the entry the feed's release is laid over. */
 export const AGY_ID = "antigravity-acp";
 /** A feed's answer at most: a few lines of JSON. */
-const FEED_MAX_BYTES = 16 * 1024;
+export const FEED_MAX_BYTES = 16 * 1024;
 /** A copy older than this is read again when Settings → Coding agents opens: Google ships a release most weeks. */
 export const AGY_FEED_STALE_MS = 3600_000;
 /** Where the feed's downloads are: Google's own bucket for the CLI. */

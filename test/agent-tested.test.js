@@ -34,6 +34,8 @@ function goodSet() {
               engines: { node: ">=22" },
             },
             "node_modules/zod": { version: "4.6.7", resolved: "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz", integrity: SHA("B") },
+            "node_modules/any": { version: "2.0.0", resolved: "https://registry.npmjs.org/any/-/any-2.0.0.tgz", integrity: SHA("G") },
+            "node_modules/tagged": { version: "1.0.0", resolved: "https://registry.npmjs.org/tagged/-/tagged-1.0.0.tgz", integrity: SHA("H") },
             "node_modules/JSONStream": { version: "1.3.5", resolved: "https://registry.npmjs.org/JSONStream/-/JSONStream-1.3.5.tgz", integrity: SHA("F") },
             "node_modules/sdk-win": { name: "@anthropic-ai/sdk", version: "0.93.1", resolved: "https://registry.npmjs.org/@anthropic-ai/sdk/-/sdk-0.93.1.tgz", integrity: SHA("C"), optional: true, os: ["win32"], cpu: ["x64"] },
             "node_modules/zod/node_modules/zod": { version: "3.25.76", resolved: "https://registry.npmjs.org/zod/-/zod-3.25.76.tgz", integrity: SHA("D"), peer: true },
@@ -66,7 +68,7 @@ describe("the release's tested programs", () => {
     const c = set.agents["claude-code"];
     assert.equal(c.version, "0.114.0");
     assert.equal(c.npm?.package, CLAUDE_PKG);
-    assert.equal(Object.keys(c.npm?.lock || {}).length, 5);
+    assert.equal(Object.keys(c.npm?.lock || {}).length, 7);
     assert.equal(c.npm?.lock["node_modules/sdk-win"].name, "@anthropic-ai/sdk");
     // (fails before: yes — the review of tv-lock: an old package's capitals, which npm's registry still serves, refused the set)
     assert.equal(c.npm?.lock["node_modules/JSONStream"].version, "1.3.5");
@@ -126,6 +128,40 @@ describe("the release's tested programs", () => {
     refused((s) => (s.agents["antigravity-acp"].feed = {}), /antigravity-acp: it names no download/);
     refused((s) => (s.agents["antigravity-acp"].npm = s.agents["claude-code"].npm), /it installs from Google's feed, not with npm/);
     refused((s) => (s.agents = []), /it lists no agents/);
+  });
+
+  test("a tree that leaves out a package one of its packages needs is refused; one Node finds from it, or a peer marked optional, is not", () => {
+    // (fails before: yes — the review of tv-script: a tree npm left a system's optional program out of read whole, and
+    // the people on that system would have installed Codex with no program to run)
+    /** @param {(s: any) => void} change */
+    const read = (change) => {
+      const s = goodSet();
+      change(s);
+      return () => readTested(s);
+    };
+    const lock = (/** @type {any} */ s) => s.agents["claude-code"].npm.lock;
+    const top = `node_modules/${CLAUDE_PKG}`;
+    assert.throws(read((s) => delete lock(s)["node_modules/zod"]), new RegExp(`claude-code: ${top} needs zod, which its tree doesn't hold`));
+    assert.throws(read((s) => (lock(s)[top].optionalDependencies = { "sdk-linux": "npm:@anthropic-ai/sdk@0.93.1" })), /needs sdk-linux, which its tree doesn't hold/);
+    assert.throws(read((s) => (lock(s)["node_modules/zod/node_modules/zod"].peerDependencies = { ghost: "1.x" })), /node_modules\/zod\/node_modules\/zod needs ghost/);
+    // A peer marked optional may be missing; one at the top is found from a nested package, as Node finds it.
+    read((s) => {
+      lock(s)["node_modules/zod/node_modules/zod"].peerDependencies = { ghost: "1.x", JSONStream: "*" };
+      lock(s)["node_modules/zod/node_modules/zod"].peerDependenciesMeta = { ghost: { optional: true } };
+    })();
+    // A package nested under one is found from that one alone.
+    const nested = (/** @type {any} */ s) => (lock(s)["node_modules/JSONStream/node_modules/inner"] = { version: "1.0.0", resolved: "https://registry.npmjs.org/inner/-/inner-1.0.0.tgz", integrity: SHA("I") });
+    read((s) => {
+      nested(s);
+      lock(s)["node_modules/JSONStream"].dependencies = { inner: "1.0.0" };
+    })();
+    assert.throws(
+      read((s) => {
+        nested(s);
+        lock(s)["node_modules/zod"].dependencies = { inner: "1.0.0" };
+      }),
+      /node_modules\/zod needs inner, which its tree doesn't hold/,
+    );
   });
 
   test("a tested program's hash: the same whatever order it was written in, another where anything it installs differs", () => {

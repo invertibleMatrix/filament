@@ -43,6 +43,7 @@
     "dist:linux": "node scripts/dist.mjs linux",
     "dist:server": "node scripts/dist-server.mjs",
     "engine:bundle": "node scripts/build-memory-bundle.mjs",
+    "pin:agents": "node scripts/pin-agents.mjs",
     "reset": "node scripts/reset.mjs"
   },
   "devDependencies": {
