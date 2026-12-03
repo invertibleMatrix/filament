@@ -7,6 +7,10 @@
 import { describe, test, after } from "node:test";
 import assert from "node:assert/strict";
 import { CENSUS_EVERY_MS, censusOf, convoChars, postCensus, registryCensus } from "../src/services/memory-log.js";
+import { UsageStore, rotateLog } from "../src/services/records.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { startApp } from "./helpers/app.js";
 
 describe("the server's memory census", () => {
@@ -107,5 +111,55 @@ describe("the registry's census on a real server", () => {
     const c = /** @type {any} */ (censusOf({ runs: app.runs, subagents: app.subagents }));
     assert.deepEqual(c.subagents, { kept: 0, keptCharsM: 0, running: 0, runningCharsM: 0 });
     assert.ok(c.runs && typeof c.runs === "object", "the run store's figures are read");
+  });
+
+  test("UsageStore offloads persisted bodies to disk and re-hydrates detail() before and after rotation; censusOf reports extra caches", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-offload-"));
+    try {
+      const store = new UsageStore({ dataDir: dir, options: { logFile: "requests.jsonl", keepLastRequests: 50, broadcast: false } });
+      const rec = store.start({ model: "m", upstream: "u", api: "anthropic" });
+      rec.inboundBody = JSON.stringify({ prompt: "x".repeat(4096) });
+      rec.shapedBody = JSON.stringify({ shaped: "y".repeat(4096) });
+      rec.shapedHeaders = { "x-test": "1" };
+      rec.translation = { from: "anthropic", to: "openai" };
+      store.finish(rec, { status: "ok", tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, thinking: 0 } });
+      await store.flush();
+      assert.equal(rec.inboundBody, undefined, "inboundBody stripped from RAM once on disk");
+      assert.equal(rec.shapedBody, undefined, "shapedBody stripped from RAM once on disk");
+      assert.equal(rec.shapedHeaders, undefined, "shapedHeaders stripped from RAM once on disk");
+      assert.equal(rec.translation, undefined, "translation stripped from RAM once on disk");
+      assert.deepEqual(store.memory(), { records: 1, offloaded: 1 });
+      const pub = store.publicRecord(rec);
+      assert.equal(pub.hasBodies, true);
+      assert.equal(pub.hasTranslation, true);
+      const det = store.detail(rec.id);
+      assert.equal(det?.inboundBody, JSON.stringify({ prompt: "x".repeat(4096) }));
+      assert.equal(det?.shapedBody, JSON.stringify({ shaped: "y".repeat(4096) }));
+      assert.deepEqual(det?.shapedHeaders, { "x-test": "1" });
+      assert.deepEqual(det?.translation, { from: "anthropic", to: "openai" });
+      // After rotation, detail() still finds the record at the same offset in .1.
+      assert.equal(await rotateLog(join(dir, "requests.jsonl")), true);
+      const afterRotate = store.detail(rec.id);
+      assert.equal(afterRotate?.shapedBody, JSON.stringify({ shaped: "y".repeat(4096) }));
+      // Restart restores the record offloaded from the start.
+      const reloaded = new UsageStore({ dataDir: dir, options: { logFile: "requests.jsonl", keepLastRequests: 50, broadcast: false } });
+      assert.deepEqual(reloaded.memory(), { records: 1, offloaded: 1 });
+      assert.equal(reloaded.detail(rec.id)?.inboundBody, JSON.stringify({ prompt: "x".repeat(4096) }));
+      // censusOf includes optional caches when supplied.
+      const c = /** @type {any} */ (censusOf({
+        usage: store,
+        sessions: { keptTextLists: () => 4 },
+        results: { memory: () => ({ folders: 2, bytes: 2 * 1048576, lastReadBytes: 1048576 }) },
+        archive: { memory: () => ({ stmts: 12, chainLayers: 3, projectLayers: 1, chainFacts: 3, shown: 2 }) },
+        staticFiles: () => ({ files: 10, aliases: 10, bytes: 3 * 1048576 }),
+      }));
+      assert.deepEqual(c.usage, { records: 1, offloaded: 1 });
+      assert.deepEqual(c.sessions, { keptTexts: 4 });
+      assert.deepEqual(c.results, { folders: 2, diskMB: 2, lastReadMB: 1 });
+      assert.deepEqual(c.archive, { stmts: 12, chainLayers: 3, projectLayers: 1, chainFacts: 3, shown: 2 });
+      assert.deepEqual(c.static, { files: 10, aliases: 10, mb: 3 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1088,18 +1088,8 @@ export class MemoryCurator {
     /** Each claim looked up, with every pair by meaning it is in. @type {{ id: number, pairs: any[] }[]} */
     const asked = [];
     let fails = 0;
-    for (const c of due.slice(0, hello.vec === false ? NEAR_QUERIES_SLOW : NEAR_QUERIES)) {
-      if (ctx.cut) break;
-      let rows;
-      try {
-        rows = await store.dense(clip(String(c.text), NEAR_CHARS), { topK: NEAR_SCAN, minSim: NEAR_MIN_SIM, strict: true });
-        fails = 0;
-        failed.delete(c.id);
-      } catch {
-        failed.add(c.id);
-        if (++fails >= NEAR_FAILS) break;
-        continue;
-      }
+    const target = due.slice(0, hello.vec === false ? NEAR_QUERIES_SLOW : NEAR_QUERIES);
+    const takeRows = (/** @type {any} */ c, /** @type {any[]} */ rows) => {
       const gave = [];
       for (const r of rows || []) {
         if (gave.length >= NEAR_TOP_K) break;
@@ -1122,6 +1112,43 @@ export class MemoryCurator {
         }
       }
       asked.push({ id: c.id, pairs: gave });
+    };
+    if (typeof store.denseBatch === "function") {
+      // Chunk batches so cancellation (`ctx.cut`) stays responsive while reusing stored embeddings in one sidecar call.
+      const CHUNK = 20;
+      for (let i = 0; i < target.length; i += CHUNK) {
+        if (ctx.cut) break;
+        const slice = target.slice(i, i + CHUNK);
+        let batchRows;
+        try {
+          batchRows = await store.denseBatch(
+            slice.map((c) => ({ memoryId: c.memory_id, text: clip(String(c.text), NEAR_CHARS) })),
+            { topK: NEAR_SCAN, minSim: NEAR_MIN_SIM, strict: true },
+          );
+          fails = 0;
+          for (const c of slice) failed.delete(c.id);
+        } catch {
+          for (const c of slice) failed.add(c.id);
+          if (++fails >= NEAR_FAILS) break;
+          continue;
+        }
+        for (let j = 0; j < slice.length; j++) takeRows(slice[j], batchRows?.[j] || []);
+      }
+    } else {
+      for (const c of target) {
+        if (ctx.cut) break;
+        let rows;
+        try {
+          rows = await store.dense(clip(String(c.text), NEAR_CHARS), { topK: NEAR_SCAN, minSim: NEAR_MIN_SIM, strict: true });
+          fails = 0;
+          failed.delete(c.id);
+        } catch {
+          failed.add(c.id);
+          if (++fails >= NEAR_FAILS) break;
+          continue;
+        }
+        takeRows(c, rows || []);
+      }
     }
     if (asked.length) ctx.steps.nearLooked = asked.length;
     if (pairs.length) ctx.steps.nearPairs = pairs.length;

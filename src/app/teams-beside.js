@@ -179,7 +179,7 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
       /** @type {string[]} */
       let kept = [];
       try {
-        const v = archive().getChain(mainId)?.meta?.heardTeams;
+        const v = archive().metaOf ? archive().metaOf(mainId, ["heardTeams"])?.heardTeams : archive().getChain(mainId)?.meta?.heardTeams;
         if (Array.isArray(v)) kept = v.map(String);
       } catch {}
       heardTeams.set(mainId, (s = new Set(kept)));
@@ -624,7 +624,7 @@ export function createTeamsBeside({ archive, sessions, teams, registry, postTurn
     const b = besideOf(chain);
     if (!chain || !b) throw refused(404, "no team beside answers to that id");
     const main = a.mainOf(chain.id);
-    if (!main || !a.getChain(main)) throw refused(409, "its main chat is gone");
+    if (!main || !(a.hasChain ? a.hasChain(main) : a.getChain(main))) throw refused(409, "its main chat is gone");
     const f = sessions.besideFacts(chain.id);
     if (!f.last?.final) throw refused(409, "the team has no result yet");
     const n = Number(f.last.n) || 0;

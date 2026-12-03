@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 
@@ -37,6 +38,8 @@ ENGINE_WRITTEN = "substr(source, 1, 6) = 'sleep_'"
 EMBEDDING_IDLE_S = float(os.environ.get("FILAMENT_EMBEDDING_IDLE_S") or 600)
 _model_used = [0.0]
 _out_lock = threading.Lock()
+_q_cache = OrderedDict()
+_Q_CACHE_MAX = 64
 
 
 def emit(obj):
@@ -100,6 +103,7 @@ def let_model_go(why):
     if getattr(emb, "_embedding_model", None) is None:
         return False
     emb._embedding_model = None
+    _q_cache.clear()
     import gc
     gc.collect()
     log("info", f"embedding model let go: {why}")
@@ -178,6 +182,7 @@ class Engine:
             "dbPath": self.db_path,
             "bank": self.bank or "default",
             "sessionId": self.session_id,
+            "caps": ["recall_and_dense", "dense_batch", "priority"],
             "counts": self._counts(),
         }
 
@@ -202,6 +207,131 @@ class Engine:
             pass
         return out
 
+    def _embed_query_cached(self, embeddings, text, np):
+        model = getattr(embeddings, "_DEFAULT_MODEL", None) or ""
+        key = (model, text)
+        hit = _q_cache.get(key)
+        if hit is not None:
+            _q_cache.move_to_end(key)
+            return hit
+        q = embeddings.embed_query(text)
+        if q is None:
+            return None
+        qn = np.asarray(q, dtype=np.float32)
+        qn = qn / (float(np.linalg.norm(qn)) or 1.0)
+        pair = (q, qn)
+        _q_cache[key] = pair
+        while len(_q_cache) > _Q_CACHE_MAX:
+            _q_cache.popitem(last=False)
+        return pair
+
+    def _load_stored_vecs(self, conn, ids, model, np, cache=None):
+        """Fetch stored float embeddings for `ids` in one SQLite query, populating `cache`."""
+        need = [mid for mid in dict.fromkeys(ids) if mid and (cache is None or mid not in cache)]
+        out = {} if cache is None else cache
+        if not need:
+            return out
+        for i in range(0, len(need), 400):
+            chunk = need[i:i + 400]
+            ph = ",".join("?" * len(chunk))
+            try:
+                rows = conn.execute(
+                    f"SELECT memory_id, embedding_json, model FROM memory_embeddings WHERE memory_id IN ({ph})",
+                    chunk,
+                ).fetchall()
+            except Exception:
+                rows = []
+            for mid, raw, row_model in rows:
+                if raw and (not row_model or row_model == model):
+                    try:
+                        out[mid] = np.asarray(json.loads(raw), dtype=np.float32)
+                    except Exception:
+                        pass
+            for mid in chunk:
+                out.setdefault(mid, None)
+        return out
+
+    def _hydrate_rows(self, conn, ids):
+        """Batch-fetch working_memory rows by id; fall back to `self.m.get` for rows stored elsewhere."""
+        uniq = list(dict.fromkeys(mid for mid in ids if mid))
+        rows = {}
+        if not uniq:
+            return rows
+        try:
+            for i in range(0, len(uniq), 400):
+                chunk = uniq[i:i + 400]
+                ph = ",".join("?" * len(chunk))
+                cur = conn.execute(
+                    f"SELECT id, content, source, importance, scope, veracity, timestamp, metadata_json, memory_type "
+                    f"FROM working_memory WHERE id IN ({ph})",
+                    chunk,
+                )
+                for r in cur.fetchall():
+                    md = None
+                    if r[7]:
+                        try:
+                            md = json.loads(r[7])
+                        except Exception:
+                            md = None
+                    rows[r[0]] = {
+                        "id": r[0], "content": r[1], "source": r[2], "importance": r[3],
+                        "scope": r[4], "veracity": r[5], "timestamp": r[6],
+                        "metadata": md, "memory_type": r[8], "tier": "working",
+                    }
+        except Exception:
+            rows = {}
+        for mid in uniq:
+            if mid not in rows:
+                try:
+                    got = self.m.get(mid)
+                    if got:
+                        rows[mid] = got
+                except Exception:
+                    pass
+        return rows
+
+    def _dense_from_vec(self, conn, embeddings, beam, np, q, qn, top_k, floor, vec_cache=None):
+        model = getattr(embeddings, "_DEFAULT_MODEL", None)
+        hits = beam._wm_vec_search(conn, q, k=top_k) or []
+        if not hits:
+            return []
+        hit_ids = [h["id"] for h in hits if h.get("id")]
+        rows = self._hydrate_rows(conn, hit_ids)
+        vecs = self._load_stored_vecs(conn, hit_ids, model, np, vec_cache)
+        # Batch-embed any hit that lacked a stored float vector for the active model.
+        missing = []
+        for mid in hit_ids:
+            row = rows.get(mid)
+            if not row or not row.get("content"):
+                continue
+            v = vecs.get(mid)
+            if v is None or v.shape != qn.shape:
+                missing.append((mid, row["content"]))
+        if missing:
+            made = embeddings.embed([c for _, c in missing])
+            if made is not None:
+                for (mid, _), raw_v in zip(missing, made):
+                    vecs[mid] = np.asarray(raw_v, dtype=np.float32)
+        out = []
+        for hit in hits:
+            mid = hit.get("id")
+            row = rows.get(mid)
+            if not row or not row.get("content"):
+                continue
+            vec = vecs.get(mid)
+            if vec is None or vec.shape != qn.shape:
+                continue
+            sim = float(np.dot(qn, vec / (float(np.linalg.norm(vec)) or 1.0)))
+            if sim < floor:
+                continue
+            item = dict(row)
+            item["id"] = mid
+            item["score"] = sim
+            item["dense"] = True
+            out.append(item)
+        out.sort(key=lambda x: -x["score"])
+        return out
+
     def op_dense(self, a):
         """The working memories nearest a text by meaning alone (Filament's memory plan, c2): recall keeps a row only
         where it shares words with the query, so a memory in another language, or worded otherwise, never comes. Each
@@ -216,49 +346,94 @@ class Engine:
             if a.get("strict"):
                 raise RuntimeError("no embeddings: nothing can be looked up by meaning")
             return []
-        q = embeddings.embed_query(text)
-        if q is None:
+        import numpy as np
+        pair = self._embed_query_cached(embeddings, text, np)
+        if pair is None:
             if a.get("strict"):
                 raise RuntimeError("the text could not be embedded")
             return []
+        conn = getattr(self.m, "conn", None) or getattr(self.m.beam, "conn", None)
+        return self._dense_from_vec(conn, embeddings, beam, np, pair[0], pair[1], int(a.get("top_k") or 8), float(a.get("min_sim") or 0.0))
+
+    def op_dense_batch(self, a):
+        """Batched dense lookup for background curation: reuses stored memory_embeddings when `memory_id` is given
+        (zero query re-embedding), batches any missing embeddings in one ONNX call, and shares the vector cache."""
+        items = a.get("items") or []
+        if not isinstance(items, list):
+            raise ArgsError("items must be a list")
+        if not items:
+            return []
+        from mnemosyne.core import embeddings
+        from mnemosyne.core import beam
+        if not embeddings.available():
+            if a.get("strict"):
+                raise RuntimeError("no embeddings: nothing can be looked up by meaning")
+            return [[] for _ in items]
         import numpy as np
         conn = getattr(self.m, "conn", None) or getattr(self.m.beam, "conn", None)
-        floor = float(a.get("min_sim") or 0.0)
         model = getattr(embeddings, "_DEFAULT_MODEL", None)
-        qn = np.asarray(q, dtype=np.float32)
-        qn = qn / (float(np.linalg.norm(qn)) or 1.0)
-        out = []
-        # The vector table finds the nearest; its own figure is no cosine (int8 or binary vectors squeeze every row into a
-        # narrow band, an unrelated one too), so each hit's similarity is the cosine of its float vector, the active
-        # model's (memory_embeddings), else of its text embedded now.
-        for hit in beam._wm_vec_search(conn, q, k=int(a.get("top_k") or 8)):
-            row = self.m.get(hit["id"])
-            if not row or not row.get("content"):
+        top_k = int(a.get("top_k") or 8)
+        floor = float(a.get("min_sim") or 0.0)
+        strict = bool(a.get("strict"))
+        vec_cache = {}
+        mids = [str(it.get("memory_id") or "") for it in items if isinstance(it, dict) and it.get("memory_id")]
+        if mids:
+            self._load_stored_vecs(conn, mids, model, np, vec_cache)
+        # Collect query vectors: reuse stored embedding by memory_id when present, else batch-embed missing texts.
+        q_vecs = [None] * len(items)
+        need_embed = []
+        for idx, it in enumerate(items):
+            if not isinstance(it, dict):
                 continue
-            vec = None
+            mid = str(it.get("memory_id") or "")
+            stored = vec_cache.get(mid) if mid else None
+            if stored is not None:
+                qn = stored / (float(np.linalg.norm(stored)) or 1.0)
+                q_vecs[idx] = (stored.tolist(), qn)
+                continue
+            text = str(it.get("text") or "").strip()
+            if text:
+                need_embed.append((idx, text))
+        if need_embed:
+            made = embeddings.embed([t for _, t in need_embed])
+            if made is None:
+                if strict:
+                    raise RuntimeError("the texts could not be embedded")
+            else:
+                for (idx, _), raw_v in zip(need_embed, made):
+                    arr = np.asarray(raw_v, dtype=np.float32)
+                    qn = arr / (float(np.linalg.norm(arr)) or 1.0)
+                    q_vecs[idx] = (raw_v, qn)
+        results = []
+        for pair in q_vecs:
+            if pair is None:
+                if strict:
+                    raise RuntimeError("the text could not be embedded")
+                results.append([])
+                continue
+            results.append(self._dense_from_vec(conn, embeddings, beam, np, pair[0], pair[1], top_k, floor, vec_cache))
+        return results
+
+    def op_recall_and_dense(self, a):
+        """Combined interactive recall + dense lookup in a single IPC round-trip."""
+        recalled = self.op_recall(a)
+        dense_text = str(a.get("dense_text") or "").strip()
+        near = []
+        if dense_text:
             try:
-                got = conn.execute("SELECT embedding_json, model FROM memory_embeddings WHERE memory_id = ?", (hit["id"],)).fetchone()
-                if got and got[0] and (not got[1] or got[1] == model):
-                    vec = np.asarray(json.loads(got[0]), dtype=np.float32)
+                near = self.op_dense({
+                    "text": dense_text,
+                    "top_k": int(a.get("dense_top_k") or a.get("top_k") or 8),
+                    "min_sim": float(a.get("min_sim") or 0.0),
+                    "strict": False,
+                })
             except Exception:
-                vec = None
-            if vec is None or vec.shape != qn.shape:
-                made = embeddings.embed([row["content"]])
-                if made is None:
-                    continue
-                vec = np.asarray(made[0], dtype=np.float32)
-            sim = float(np.dot(qn, vec / (float(np.linalg.norm(vec)) or 1.0)))
-            if sim < floor:
-                continue
-            item = dict(row)
-            item["id"] = hit["id"]
-            item["score"] = sim
-            item["dense"] = True
-            out.append(item)
-        out.sort(key=lambda x: -x["score"])
-        return out
+                near = []
+        return {"recall": recalled, "dense": near}
 
     def op_recall(self, a):
+        if a.get("with_dense"):
+            return self.op_recall_and_dense({k: v for k, v in a.items() if k != "with_dense"})
         query = str(a.get("query") or "").strip()
         if not query:
             raise ArgsError("query is required")
@@ -270,18 +445,20 @@ class Engine:
         if isinstance(rows, dict):  # explain shape
             rows = rows.get("results") or []
         hydrate = a.get("hydrate", True)
+        need_hydrate = [r.get("id") for r in rows if hydrate and r.get("id") and len(r.get("content") or "") >= 500]
+        full_by_id = {}
+        if need_hydrate:
+            conn = getattr(self.m, "conn", None) or getattr(self.m.beam, "conn", None)
+            full_by_id = self._hydrate_rows(conn, need_hydrate)
         out = []
         for r in rows:
             item = dict(r)
             if hydrate and item.get("id") and len(item.get("content") or "") >= 500:
-                try:
-                    full = self.m.get(item["id"])
-                    if full and full.get("content"):
-                        item["content"] = full["content"]
-                        if full.get("metadata") is not None and "metadata" not in item:
-                            item["metadata"] = full.get("metadata")
-                except Exception:
-                    pass
+                full = full_by_id.get(item["id"])
+                if full and full.get("content"):
+                    item["content"] = full["content"]
+                    if full.get("metadata") is not None and "metadata" not in item:
+                        item["metadata"] = full.get("metadata")
             md = item.get("metadata")
             if isinstance(md, str):
                 try:
@@ -549,11 +726,14 @@ class ArgsError(Exception):
 
 
 QUICK = {
-    "hello": "op_hello", "recall": "op_recall", "dense": "op_dense", "remember": "op_remember", "get": "op_get", "update": "op_update",
+    "hello": "op_hello", "recall": "op_recall", "dense": "op_dense", "recall_and_dense": "op_recall_and_dense",
+    "dense_batch": "op_dense_batch", "remember": "op_remember", "get": "op_get", "update": "op_update",
     "forget": "op_forget", "pin": "op_pin", "canonical_list": "op_canonical_list", "canonical_set": "op_canonical_set",
     "canonical_forget": "op_canonical_forget", "stats": "op_stats", "hygiene_audit": "op_hygiene_audit", "tool": "op_tool",
     "invalidate": "op_invalidate", "restore": "op_restore", "fence": "op_fence", "rows": "op_rows",
 }
+HIGH_PRIORITY_OPS = {"hello", "recall", "recall_and_dense", "get", "canonical_list"}
+LOW_PRIORITY_OPS = {"dense_batch"}
 LONG = {
     "export": "long_export", "import": "long_import", "backup": "long_backup",
     "reindex": "long_reindex", "diagnose": "long_diagnose", "hygiene_clean": "long_hygiene_clean",
@@ -600,10 +780,31 @@ class Worker:
                     self.engine.settle(inst, op, ok)
 
 
+def _priority_of(req):
+    if req is None:
+        return 3
+    op = str(req.get("op") or "")
+    if op == "shutdown":
+        return 3
+    args = req.get("args") if isinstance(req.get("args"), dict) else {}
+    explicit = args.get("priority")
+    if explicit == "high":
+        return 0
+    if explicit == "low":
+        return 2
+    if op in HIGH_PRIORITY_OPS:
+        return 0
+    if op in LOW_PRIORITY_OPS:
+        return 2
+    return 1
+
+
 def read_requests(inbox):
     """Stdin, read on a thread of its own from the start, the engine's own start included: a ping is answered at once,
     so Filament can tell an engine at work on a long call from one that answers nothing; every other request goes to
-    the main thread, in order. The end of stdin is said with None."""
+    the main thread, ordered by priority (interactive recall ahead of background curation/writes) and FIFO within a tier.
+    The end of stdin is said with None."""
+    seq = 0
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -618,14 +819,16 @@ def read_requests(inbox):
         if req.get("op") == "ping":
             emit({"id": req.get("id"), "ok": True, "result": {}})
             continue
-        inbox.put(req)
-    inbox.put(None)
+        seq += 1
+        inbox.put((_priority_of(req), seq, req))
+    seq += 1
+    inbox.put((3, seq, None))
 
 
 def main():
     setup_logging()
     t0 = time.time()
-    inbox = queue.Queue()
+    inbox = queue.PriorityQueue()
     threading.Thread(target=read_requests, args=(inbox,), daemon=True).start()
     try:
         engine = Engine()
@@ -638,7 +841,7 @@ def main():
     log("info", f"sidecar ready in {int((time.time() - t0) * 1000)} ms, db {engine.db_path}")
     while True:
         try:
-            req = inbox.get(timeout=idle_wait())
+            _, _, req = inbox.get(timeout=idle_wait())
         except queue.Empty:
             if model_loaded() and time.time() - _model_used[0] >= EMBEDDING_IDLE_S:
                 let_model_go(f"unused for {EMBEDDING_IDLE_S:g} s")

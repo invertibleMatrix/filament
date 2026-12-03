@@ -15,7 +15,8 @@ import { TRIM_DEFAULTS } from "../core/trim.js";
 import { DEFAULT_POOL, byCardProblem, byTeamProblem, poolKept, poolProblem } from "../core/pool.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../core/schema.js";
 import { modelKeepsThinking } from "../core/routing.js";
-import { sessionWindowFor } from "../core/model-families.js";
+import { sessionWindowFor, windowOptionsFor } from "../core/model-families.js";
+import { redactorOf } from "../core/redact.js";
 import { COPY_MAX, copyPathProblem } from "../core/worktree-copy.js";
 import { LOADS, LSP_KNOB, MCP_KNOB, NOTE_MAX, holdsCredentials, isPick, isSwitch, maskKnob, mergeServers, restoreList, restoreLspList, serversOn, startsServer } from "./mcp-servers.js";
 import { keysSentTo } from "./config/secrets.js";
@@ -1541,13 +1542,88 @@ export function deriveDeps(resolved, { keepsThinking = false, windowTokens = 0 }
  * @param {{ chainHead: (id: string) => { id: string, project_id: string | null, model: string | null, native: boolean } | null, projectSettings: (id: string) => any, chainSettings: (id: string) => any, spaceOf?: (projectId: string) => string | null, fenced?: (id: string) => boolean, metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null }} archive
  * @param {any} cfg @param {string} chainId
  */
+/** Bounded memoization of resolved chain documents + compiled redactors per live Archive instance. */
+const RESOLVED_CHAINS_MAX = 256;
+/** @type {WeakMap<object, Map<string, { key: string, resolved: Resolved & { derived: DerivedKnob[] }, redactor: ((text: string) => string) | null | undefined }>>} */
+const resolvedChainCache = new WeakMap();
+
+/**
+ * Lightweight fingerprint of the config slice `resolveChainSettings` reads for `(cfg, native, model)`. Captures both
+ * store replacements and in-place mutations (such as tests mutating `cfg.sessions.defaults`).
+ * @param {any} cfg @param {boolean} native @param {string | null} model
+ */
+function resolveCfgKey(cfg, native, model) {
+  const g = globalLayer(cfg);
+  const defaults = native ? (cfg?.sessions?.defaults ?? null) : null;
+  const name = model ? String(model) : "";
+  const keeps = !!name && modelKeepsThinking(cfg, name);
+  const win = name ? [sessionWindowFor(cfg, name, null).tokens, windowOptionsFor(cfg, name)] : null;
+  return JSON.stringify([g, defaults, keeps, win]);
+}
+
+/**
+ * Resolve and memoize a chain's settings document against a live Archive's `settingsSnapshot`. Returns both the
+ * resolved document and the shared cache slot so `redactorForChain` reuses the compiled RegExp redactor too.
+ * @param {any} archive @param {any} cfg @param {string} chainId
+ */
+function resolveChainEntry(archive, cfg, chainId) {
+  if (typeof archive?.settingsSnapshot !== "function") return null;
+  const id = String(chainId || "");
+  const snap = archive.settingsSnapshot(id);
+  if (!snap) return { entry: null, found: false };
+  const key = `${snap.key}|${resolveCfgKey(cfg, snap.native, snap.model)}`;
+  let byChain = resolvedChainCache.get(archive);
+  if (!byChain) resolvedChainCache.set(archive, (byChain = new Map()));
+  const hit = byChain.get(id);
+  if (hit && hit.key === key) {
+    byChain.delete(id);
+    byChain.set(id, hit);
+    return { entry: hit, found: true };
+  }
+  const session = snap.fenced ? { ...snap.own, memory: { ...(snap.own?.memory && typeof snap.own.memory === "object" ? snap.own.memory : {}), enabled: false, tools: false, briefing: false } } : snap.own;
+  const resolved = resolveSettings({
+    global: snap.native ? harnessGlobalLayer(cfg) : globalLayer(cfg),
+    space: snap.space,
+    project: snap.project,
+    session,
+    keeps: snap.keeps ? flatten(snap.keeps) : null,
+  });
+  const entry = { key, resolved: derivedFor(resolved, cfg, { model: snap.model }), redactor: /** @type {((text: string) => string) | null | undefined} */ (undefined) };
+  byChain.delete(id);
+  byChain.set(id, entry);
+  if (byChain.size > RESOLVED_CHAINS_MAX) {
+    const oldest = byChain.keys().next().value;
+    if (oldest !== undefined) byChain.delete(oldest);
+  }
+  return { entry, found: true };
+}
+
 export function resolveChainSettings(archive, cfg, chainId) {
+  const cached = resolveChainEntry(archive, cfg, chainId);
+  if (cached) return cached.entry ? cached.entry.resolved : null;
   const chain = archive.chainHead(String(chainId || ""));
   if (!chain) return null;
   const own = archive.chainSettings(chain.id);
   const session = archive.fenced?.(chain.id) ? { ...own, memory: { ...(own?.memory && typeof own.memory === "object" ? own.memory : {}), enabled: false, tools: false, briefing: false } } : own;
   const resolved = resolveSettings({ ...chainBeneath(archive, cfg, chain), session, keeps: leadKeepsOf(archive, chain.id) });
   return derivedFor(resolved, cfg, { model: chain.model });
+}
+
+/**
+ * The compiled privacy redactor for a chain (`privacy.redact`), cached alongside its resolved settings document so
+ * per-tool-call redaction avoids re-resolving settings and recompiling RegExps.
+ * @param {any} archive @param {any} cfg @param {string} chainId
+ * @returns {((text: string) => string) | null}
+ */
+export function redactorForChain(archive, cfg, chainId) {
+  const cached = resolveChainEntry(archive, cfg, chainId);
+  if (cached) {
+    if (!cached.entry) return null;
+    if (cached.entry.redactor === undefined) cached.entry.redactor = redactorOf(cached.entry.resolved.effective?.privacy?.redact);
+    return cached.entry.redactor;
+  }
+  const resolved = resolveChainSettings(archive, cfg, chainId);
+  return resolved ? redactorOf(resolved.effective?.privacy?.redact) : null;
 }
 
 /**

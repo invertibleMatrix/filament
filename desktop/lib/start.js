@@ -4,7 +4,7 @@
 // else — it starts nothing and says which port is taken and where to change it. Plain Node: no Electron here (NA-D13).
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { defaultPort, portOption } from "../../src/config.js";
+import { defaultPort, portOption } from "../../src/services/config/paths.js";
 import { ownerHeaders } from "../../src/services/owner.js";
 
 /**

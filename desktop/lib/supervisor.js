@@ -50,13 +50,27 @@ const OTHER_POLL_MS = 1000;
  *   shutdown: (ifIdle: boolean) => Promise<Asked>,
  *   vacant?: () => Promise<import("./start.js").Found>,
  *   later?: (fn: () => void, ms: number) => unknown,
+ *   cancel?: (handle: any) => void,
  *   now?: () => number,
  *   onState?: (state: State, facts: Facts) => void,
  *   log?: (line: string) => void,
  * }} o
  *   `vacant`: who holds the port now, asked before each start again (the launch asked before the first)
  */
-export function createSupervisor({ fork, answers, shutdown, vacant = async () => ({ kind: "start" }), later = (fn, ms) => setTimeout(fn, ms), now = Date.now, onState = () => {}, log = () => {} }) {
+export function createSupervisor({ fork, answers, shutdown, vacant = async () => ({ kind: "start" }), later, cancel, now = Date.now, onState = () => {}, log = () => {} }) {
+  const defaultLater = !later;
+  const schedule = later || ((fn, ms) => setTimeout(fn, ms));
+  const cancelTimer = cancel || (defaultLater ? (/** @type {any} */ h) => clearTimeout(h) : null);
+  /** @type {any} */
+  let pollHandle = null;
+  let pollGen = 0;
+  const clearPoll = () => {
+    pollGen += 1;
+    if (pollHandle != null) {
+      cancelTimer?.(pollHandle);
+      pollHandle = null;
+    }
+  };
   /** @type {Child | null} */
   let child = null;
   /** @type {State} */
@@ -89,13 +103,16 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
   const waitedOn = (mine) => !!mine && child === mine && (state === "starting" || state === "late");
   /** It answers: up. */
   const answeredNow = () => {
+    clearPoll();
     answered = true;
     become("up");
   };
 
   const poll = () => {
+    pollHandle = null;
     const mine = child;
-    const asking = () => waitedOn(mine);
+    const gen = pollGen;
+    const asking = () => gen === pollGen && waitedOn(mine);
     if (!asking()) return;
     void answers().then(
       (yes) => {
@@ -105,10 +122,10 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
           log(`Filament has not answered ${Math.round(LATE_MS / 1000)} s after its start; still waiting`);
           become("late");
         }
-        later(poll, POLL_MS);
+        pollHandle = schedule(poll, POLL_MS);
       },
       () => {
-        if (asking()) later(poll, POLL_MS);
+        if (asking()) pollHandle = schedule(poll, POLL_MS);
       },
     );
   };
@@ -124,6 +141,7 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
     log(`Filament started${c.pid ? ` (pid ${c.pid})` : ""}`);
     c.onExit((exit) => {
       if (child !== c) return;
+      clearPoll();
       child = null;
       const waiters = ended;
       ended = [];
@@ -150,7 +168,7 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
       // Whatever ended it — the page's Restart, a crash — the app starts it again, the gap kept.
       const wait = Math.max(0, startedAt + RESTART_GAP_MS - now());
       log(`Filament ended (exit ${exit ?? "?"}); starting it again${wait ? ` in ${Math.ceil(wait / 1000)} s` : ""}`);
-      later(() => void again(), wait);
+      schedule(() => void again(), wait);
     });
     poll();
   };
@@ -191,7 +209,7 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
       pending = false;
       return took(f);
     }
-    if (now() - from < OTHER_START_MS) return void later(() => void waitOther(from), OTHER_POLL_MS);
+    if (now() - from < OTHER_START_MS) return void schedule(() => void waitOther(from), OTHER_POLL_MS);
     pending = false;
     code = STARTED_ALREADY;
     log(`the other Filament of this data folder gave no answer in ${Math.round(OTHER_START_MS / 60_000)} minutes; not started again: try again from the tray`);
@@ -203,12 +221,24 @@ export function createSupervisor({ fork, answers, shutdown, vacant = async () =>
 
   /** Resolve once the child ends; end it at `END_WAIT_MS` where it has not. */
   const untilEnded = () => {
+    clearPoll();
     const c = child;
     if (!c) return Promise.resolve();
     return new Promise((resolve) => {
-      ended.push(() => resolve(undefined));
-      later(() => {
-        if (child === c) {
+      let done = false;
+      /** @type {any} */
+      let handle = null;
+      ended.push(() => {
+        done = true;
+        if (handle != null) {
+          cancelTimer?.(handle);
+          handle = null;
+        }
+        resolve(undefined);
+      });
+      handle = schedule(() => {
+        handle = null;
+        if (!done && child === c) {
           log(`Filament did not end ${Math.round(END_WAIT_MS / 1000)} s after its stop; ending it`);
           c.kill();
         }

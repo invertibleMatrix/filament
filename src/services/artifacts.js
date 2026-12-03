@@ -7,11 +7,12 @@
 // read is skipped and said, never thrown over (AFC-60). One process writes its data folder, and its writes here are
 // synchronous, so two publishes at once are one after the other (AFC-30). The store also reads a project's folder for
 // a publish by its path (AFC-6), only from inside the folders it is given.
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { PAGE_FILE, artifactPath, isArtifactName, nameFor } from "../core/artifacts.js";
 import { createArtifactData } from "./artifact-data.js";
+import { statKey, statStands } from "./kept-reads.js";
 
 export const ARTIFACTS_DIR = "artifacts";
 const RECORD = "artifact.json";
@@ -85,6 +86,26 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
    * @type {Map<string, Artifact>}
    */
   const records = new Map();
+  /** Cached directory listing of artifact folders under `dir`, keyed by `dir`'s stat while it stands. @type {{ key: string, names: string[] } | null} */
+  let dirCache = null;
+  /** Deleted artifact folder names seen without an `artifact.json` so `list()` avoids repeated ENOENT reads. @type {Set<string>} */
+  const goneNames = new Set();
+  /** Read artifact folder names under `dir`, stat-cached while the folder stands. @returns {string[]} */
+  const listNames = () => {
+    let st;
+    try {
+      st = statSync(dir);
+    } catch (/** @type {any} */ e) {
+      if (e?.code === "ENOENT") return [];
+      throw e;
+    }
+    const key = statKey(st);
+    if (dirCache && dirCache.key === key) return dirCache.names;
+    const names = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && isArtifactName(d.name)).map((d) => d.name);
+    goneNames.clear();
+    dirCache = statStands(st, now()) ? { key, names } : null;
+    return names;
+  };
   /** A record as the store keeps it — its own, never handed out: `record` copies it. @param {string} name @returns {Artifact | null | "broken"} */
   const kept = (name) => {
     if (!isArtifactName(name)) return null;
@@ -224,18 +245,14 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
     broken: (name) => kept(name) === "broken",
     /** Every artifact that reads, the most recently changed first. @returns {Artifact[]} */
     list() {
-      let names;
-      try {
-        names = readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && isArtifactName(d.name)).map((d) => d.name);
-      } catch (/** @type {any} */ e) {
-        if (e?.code === "ENOENT") return [];
-        throw e;
-      }
+      const names = listNames();
       /** @type {Artifact[]} */
       const out = [];
       for (const n of names) {
+        if (goneNames.has(n)) continue;
         const a = record(n);
         if (a && a !== "broken") out.push(a);
+        else if (a === null) goneNames.add(n);
       }
       return out.sort((x, y) => y.updatedAt - x.updatedAt || x.name.localeCompare(y.name));
     },
@@ -271,8 +288,11 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
       try {
         writeVersion(name, 1, p.files);
         save(a);
+        dirCache = null;
+        goneNames.delete(name);
       } catch (e) {
         records.delete(name);
+        dirCache = null;
         rmSync(join(dir, name), { recursive: true, force: true });
         throw e;
       }
@@ -358,6 +378,8 @@ export function createArtifactStore({ dataDir, log = () => {}, now = () => Date.
       } finally {
         // Its record went with the rest — or, where a removal failed part way, is the disk's to say.
         records.delete(name);
+        dirCache = null;
+        goneNames.add(name);
       }
       saidBroken.delete(name);
       changed(name, "deleted");

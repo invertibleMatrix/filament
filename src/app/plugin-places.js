@@ -105,7 +105,7 @@ export function placeLayers({ sessions, memory, config, ownName = () => null }, 
     drop(placeOf("all"), listIn(config.get()?.sessions?.defaults));
     const a = memory?.archive;
     for (const pr of a?.projects?.() || []) drop({ place: `project:${pr.id}`, at: "project", projectId: pr.id, chainId: null, label: "" }, listIn(a.projectSettings(pr.id)));
-    for (const c of a?.chainLayers?.() || []) drop({ place: `chat:${c.id}`, at: "session", projectId: null, chainId: c.id, label: "" }, listIn(c.settings));
+    for (const c of a?.chainLayers?.({ has: knob.split(".")[0] }) || []) drop({ place: `chat:${c.id}`, at: "session", projectId: null, chainId: c.id, label: "" }, listIn(c.settings));
   }
 
   return { placeOf, placesOf, layersOf, write, kept, forget };

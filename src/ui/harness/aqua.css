@@ -137,7 +137,6 @@
 }
 .composer-shell::before {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
-  -webkit-backdrop-filter: blur(28px) saturate(1.7); backdrop-filter: blur(28px) saturate(1.7);
 }
 .composer-shell:hover { border-color: var(--aq-hairline-strong); }
 .composer-shell:focus-within {
@@ -321,7 +320,7 @@
 .zc-menu {
   padding: 5px; gap: 1px; border-radius: 12px;
   background: var(--aq-menu); color: var(--aq-label);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
   border: 1px solid var(--inst-border);
   box-shadow: inset 0 1px 0 var(--inst-edge), var(--inst-shadow);
   animation: aq-menu-in 170ms var(--aq-ease) both;
@@ -375,7 +374,7 @@
 .zc-popover {
   border-radius: 14px; color: var(--aq-label);
   background: var(--inst-bg);
-  -webkit-backdrop-filter: blur(44px) saturate(1.9); backdrop-filter: blur(44px) saturate(1.9);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
   border: 1px solid var(--inst-border);
   box-shadow: inset 0 1px 0 var(--inst-edge), var(--inst-shadow);
   animation: inst-in 240ms var(--ease-spring) both; --inst-rise: 6px;
@@ -578,7 +577,7 @@
   bottom: calc(100% + 10px); left: 0; right: 0; width: min(600px, 100%); max-height: none; margin: 0 auto; padding: 0;
   display: flex; flex-direction: column; overflow: hidden; border-radius: 16px;
   background: var(--aq-panel); color: var(--aq-label);
-  -webkit-backdrop-filter: blur(44px) saturate(1.9); backdrop-filter: blur(44px) saturate(1.9);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
   border: 1px solid var(--inst-border);
   box-shadow: inset 0 1px 0 var(--inst-edge), var(--inst-shadow);
   animation: inst-in 240ms var(--ease-spring) both; --inst-rise: 8px; transform-origin: bottom center;
@@ -1329,12 +1328,11 @@ button.boundary-row:focus-visible .boundary-label { outline: 2px solid color-mix
 /* The status capsule and its panel: glass. */
 .sp-capsule {
   border-color: var(--inst-border); background: var(--aq-panel); color: var(--aq-label-2);
-  -webkit-backdrop-filter: blur(24px) saturate(1.8); backdrop-filter: blur(24px) saturate(1.8);
   box-shadow: inset 0 1px 0 var(--inst-edge), 0 4px 14px -6px rgba(0, 0, 0, 0.35);
 }
 .status-panel.expanded .sp-body {
   border-color: var(--inst-border); border-radius: 16px; background: var(--inst-bg);
-  -webkit-backdrop-filter: blur(44px) saturate(1.9); backdrop-filter: blur(44px) saturate(1.9);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6);
   box-shadow: inset 0 1px 0 var(--inst-edge), var(--inst-shadow);
 }
 .sp-pill { background: color-mix(in oklab, var(--color-sys-green) 16%, transparent); color: var(--color-sys-green-text); }
@@ -1474,7 +1472,7 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
 .pane-frame { background: var(--aq-sidebar); border-left-color: var(--aq-hairline); }
 .app-shell.pane-float .pane-frame {
   border-color: var(--inst-border); border-radius: 16px; background: var(--inst-bg);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
   box-shadow: inset 0 1px 0 var(--inst-edge), var(--inst-shadow);
 }
 .tile { background: var(--aq-panel-solid); border-color: var(--aq-hairline); }
@@ -1509,7 +1507,7 @@ html.app-frame-left .collapsed-rail::after { background: var(--aq-hairline); }
 .zc-dialog-overlay { background: rgba(0, 0, 0, 0.34); }
 .zc-dialog {
   gap: 14px; padding: 20px 20px 16px; border-color: var(--inst-border); border-radius: 16px; background: var(--aq-panel);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
   box-shadow: inset 0 1px 0 var(--aq-edge), 0 24px 70px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(0, 0, 0, 0.22);
 }
 .zc-dialog-title { font-size: calc(var(--ui-font-size) + 1px); font-weight: 650; letter-spacing: -0.01em; color: var(--aq-label); }
@@ -1539,11 +1537,11 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 
 .zc-tooltip {
   border-color: var(--inst-border); border-radius: 8px; background: var(--aq-panel); color: var(--aq-label);
-  -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8); box-shadow: var(--aq-lift);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); box-shadow: var(--aq-lift);
 }
 .zc-toast {
   border-color: var(--inst-border); border-radius: 14px; background: var(--aq-panel); color: var(--aq-label);
-  -webkit-backdrop-filter: blur(40px) saturate(1.8); backdrop-filter: blur(40px) saturate(1.8);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
   box-shadow: inset 0 1px 0 var(--aq-edge), var(--inst-shadow);
 }
 .zc-toast.err { border-color: color-mix(in oklab, var(--color-sys-red) 50%, var(--inst-border)); }
@@ -1777,7 +1775,7 @@ textarea.zc-input { height: auto; padding: 8px 10px; }
 .find-bar {
   top: 10px; right: 16px; width: 336px; gap: 6px; padding: 6px; z-index: 21;
   border: 1px solid var(--inst-border); border-radius: 14px; background: var(--aq-panel); color: var(--aq-label);
-  -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
   box-shadow: inset 0 1px 0 var(--inst-edge), var(--aq-lift);
   animation: inst-in 200ms var(--ease-spring) both; --inst-rise: -6px; transform-origin: top right;
 }

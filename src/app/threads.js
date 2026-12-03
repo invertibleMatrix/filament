@@ -13,6 +13,7 @@
 // none.
 import { mkdirSync, rmdirSync, statSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { commonOf } from "../adapters/git/worktree-records.js";
 import { normalizeCwd } from "../core/project-id.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
 import { headChars } from "../core/text.js";
@@ -490,15 +491,21 @@ export function createThreads(deps) {
     if ("cannot" in got && got.cannot === "lacks") return { tree: null, shares: "its last commit lacks the folder this chat works in" };
     throw refused(500, `its worktree could not be made (${got.error}): put right what git says, or name this chat's folder (folder: "${folder}") for it to work on this chat's files`);
   };
-  /** The worktree being made now: one at a time, so starts side by side of one title each find the next free name. */
-  let making = Promise.resolve();
+  /** Per-repository worktree-creation queues: starts in one repo serialize so duplicate titles pick free names, while unrelated repos run in parallel. @type {Map<string, Promise<void>>} */
+  const makingByRepo = new Map();
   /** @param {string} folder @param {string} title */
-  const ownTree = (folder, title) => {
-    const made = making.then(() => treeOf(folder, title));
-    making = made.then(
+  const ownTree = async (folder, title) => {
+    const key = await commonOf(folder);
+    const prev = makingByRepo.get(key) || Promise.resolve();
+    const made = prev.then(() => treeOf(folder, title));
+    const tail = made.then(
       () => {},
       () => {},
     );
+    makingByRepo.set(key, tail);
+    tail.finally(() => {
+      if (makingByRepo.get(key) === tail) makingByRepo.delete(key);
+    });
     return made;
   };
   /** The folder a place asks the person for; null for its starter's own, a project's. @param {ReturnType<typeof placeOf>} p @returns {ThreadFolder | null} */
@@ -512,7 +519,8 @@ export function createThreads(deps) {
    */
   const checked = async (starterId, input) => {
     const a = deps.archive();
-    const starter = a?.getChain?.(String(starterId || ""));
+    const id = String(starterId || "");
+    const starter = a?.chainHead?.(id) ?? a?.getChain?.(id);
     if (!starter) throw refused(404, "no such session");
     if (starter.kind === "team") throw refused(400, "a team's chat starts no thread: its main chat's agent does");
     const theirs = a.metaOf?.(starter.id, ["agentDevice", "routine", "remoteThread"]) || {};

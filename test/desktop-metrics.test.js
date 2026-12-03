@@ -174,8 +174,32 @@ describe("the memory log", () => {
     const preload = readFileSync(new URL("../desktop/harness-preload.cjs", import.meta.url), "utf8");
     assert.match(preload, /ipcRenderer\.on\("filament:census", \(\) => \{\n\s+ipcRenderer\.send\("filament:census", \{\n\s+heap: process\.getHeapStatistics\(\),\n\s+blink: process\.getBlinkMemoryInfo\(\),/);
     const main = readFileSync(new URL("../desktop/main.js", import.meta.url), "utf8");
-    assert.match(main, /ipcMain\.on\("filament:census", \(e, c\) => void \(paneOf\(e\) && sampler\.pageHeard\(e\.sender\.getOSProcessId\(\), c\)\)\);/);
-    assert.match(main, /for \(const w of harnessWindows\(\)\) \{\n\s+try \{\n\s+w\.webContents\.send\("filament:census"\);/);
+    assert.match(main, /ipcMain\.on\("filament:census", \(e, c\) => \{\n\s+if \(!paneOf\(e\)\) return;\n\s+sampler\.pageHeard\(e\.sender\.getOSProcessId\(\), c, e\.sender\.id\);/);
+    assert.match(main, /if \(!sampler\.willWrite\(\)\)/);
+    assert.match(main, /for \(const w of targets\) \{\n\s+try \{\n\s+w\.webContents\.send\("filament:census"\);/);
+  });
+
+  test("windows() is only called on write ticks, and shared-PID popout pages aggregate elements and frames", () => {
+    let windowCalls = 0;
+    /** @type {string[]} */
+    const lines = [];
+    const s = createMemorySampler({
+      metrics: () => [proc(5, "Tab", 400)],
+      windows: () => ((windowCalls += 1), [{ name: "the harness window", pid: 5 }, { name: "the popped-out Plan pane", pid: 5 }]),
+      write: (l) => lines.push(l),
+      now: () => 10_000,
+    });
+    assert.equal(s.willWrite(), true);
+    s.pageHeard(5, { heap: { usedHeapSize: 20 * 1024, totalHeapSize: 30 * 1024 }, blink: { allocated: 8 * 1024, total: 10 * 1024 }, elements: 1000, frames: 1 }, 101);
+    s.pageHeard(5, { heap: { usedHeapSize: 22 * 1024, totalHeapSize: 30 * 1024 }, blink: { allocated: 9 * 1024, total: 10 * 1024 }, elements: 450, frames: 2 }, 102);
+    s.sample();
+    assert.equal(windowCalls, 1);
+    assert.equal(s.willWrite(), false);
+    for (let i = 0; i < LINE_EVERY - 1; i++) s.sample();
+    assert.equal(windowCalls, 1, "windows() skipped on non-write ticks");
+    assert.equal(s.willWrite(), true);
+    const p = JSON.parse(lines[0]).procs[0].page;
+    assert.deepEqual([p.jsMB, p.elements, p.frames], [22, 1450, 3]);
   });
 
   test("a reading that fails is said and keeps nothing; what was seen last of a process is there for a crash's line", () => {

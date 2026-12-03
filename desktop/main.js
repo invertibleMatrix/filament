@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { isCheckout, resolveDataDir } from "../src/config.js";
+import { isCheckout, resolveDataDir } from "../src/services/config/paths.js";
 import { attachWatch, followPort, foundAt, hostOf, portOf, refusedWords } from "./lib/start.js";
 import { createSupervisor } from "./lib/supervisor.js";
 import { askedByPerson, isPress, mayGrant, openedByOwn, ownerSessionGoes, ownerSessionUrls, routeOf, serverArgs, serverEnv } from "./lib/policy.js";
@@ -56,7 +56,7 @@ import { createMachines } from "../src/services/machines/index.js";
 import { usePinBook } from "../src/services/machines/key-pins.js";
 import { OWNER_HEADER, OWNER_SESSION_HEADER, ownerHeaders } from "../src/services/owner.js";
 import { pageLabelOf } from "../src/services/machine.js";
-import { mergedPath, readShellPath } from "./lib/shell-path.js";
+import { mergedPath, readShellPath, useShellPathCache } from "./lib/shell-path.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MAIN = fileURLToPath(import.meta.url);
@@ -86,9 +86,9 @@ const placesFile = join(own, "windows.json");
 const settingsFile = join(own, "settings.json");
 /** The machines the harness window drives beside this computer (lib/machines.js). */
 const machinesFile = join(own, MACHINES_FILE);
-const log = createLog(join(own, "server.log"));
+const log = createLog(join(own, "server.log"), { async: true });
 /** Filament's memory as it goes (lib/metrics.js): a file of its own, which the server's output never rotates away. */
-const memLog = createLog(join(own, "memory.log"));
+const memLog = createLog(join(own, "memory.log"), { async: true });
 /**
  * The SSH tunnels this computer holds to the machines kept that are reached by SSH (lib/ssh-route.js): brought up as a
  * machine's way is picked — the window's, the tray's watch, the Add sheet's check —, ended as no machine kept goes through
@@ -142,6 +142,7 @@ if (!app.requestSingleInstanceLock()) {
 async function run() {
   // The login shell's PATH, read while Electron gets ready, in place before the server starts: what it runs then finds
   // npm, git and the agents' commands as a terminal does (lib/shell-path.js).
+  useShellPathCache(join(own, "shell-path.json"));
   const shellPathRead = readShellPath();
   const given = opt("--port");
   /** Where Filament listens: `--port`, else its config's port, on its config's host — read again before each start, so
@@ -155,6 +156,8 @@ async function run() {
   }
   let host = hostOf(dataDir);
   let origin = `http://${host}:${port}`;
+  // Probe whether Filament already listens in parallel with Electron's ready and the login shell read.
+  const foundRead = foundAt(port, { host, dataDir });
   await app.whenReady();
   // Which build this is, in the log a report is read from: one rebuild of a version told from another (lib/build-info.js).
   const built = app.isPackaged ? readBuild() : null;
@@ -166,7 +169,7 @@ async function run() {
     log.line(`PATH from ${shellPath.shell}: ${process.env.PATH.split(":").length - before} folders added`);
   } else if (shellPath.shell) log.line(`no PATH from ${shellPath.shell} (${shellPath.why}): the app's own kept`);
 
-  const found = await foundAt(port, { host, dataDir });
+  const found = await foundRead;
   if (found.kind === "refuse") {
     const w = refusedWords(port, found.why, dataDir, { given: given != null });
     log.line(`refused: ${found.why}`);
@@ -376,6 +379,7 @@ async function run() {
     own: (url) => filamentsOwn(url, port, [host]),
     // Its page placed in the harness window: the machines' Ctrl+1..9 from there too.
     keys: (w, e, input) => void (rail && w === windows.get("harness") && rail.keys(e, input)),
+    holdDebounceMs: 50,
   });
   const link = createLink({
     url: () => `ws://${host}:${port}${LINK_PATH}`,
@@ -621,17 +625,49 @@ async function run() {
     write: (line) => memLog.write(`${line}\n`),
   });
   // A harness page's census (harness-preload.cjs), from Filament's own page in a harness window alone.
-  ipcMain.on("filament:census", (e, c) => void (paneOf(e) && sampler.pageHeard(e.sender.getOSProcessId(), c)));
+  /** Pending census reply waiter for the current write tick so tick 0 and subsequent lines carry fresh counts. @type {{ left: Set<number>, done: () => void } | null} */
+  let censusWait = null;
+  ipcMain.on("filament:census", (e, c) => {
+    if (!paneOf(e)) return;
+    sampler.pageHeard(e.sender.getOSProcessId(), c, e.sender.id);
+    if (censusWait && censusWait.left.delete(e.sender.id) && censusWait.left.size === 0) censusWait.done();
+  });
   const sampling = setInterval(() => {
-    // Each harness page is asked each minute; a line carries the newest it heard, with its age.
-    for (const w of harnessWindows()) {
+    if (!sampler.willWrite()) {
+      try {
+        sampler.sample();
+      } catch {}
+      return;
+    }
+    // Only ask harness pages for their DOM/heap census on write ticks (every 10 min), and wait briefly for replies
+    // before sampling so tick 0 isn't empty and subsequent lines aren't 60 s stale.
+    const targets = harnessWindows().filter((w) => !w.isDestroyed());
+    const finish = () => {
+      censusWait = null;
+      try {
+        sampler.sample();
+      } catch {}
+    };
+    if (!targets.length) return finish();
+    const left = new Set(targets.map((w) => w.webContents.id));
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(cap);
+      finish();
+    };
+    const cap = setTimeout(done, 250);
+    cap.unref?.();
+    censusWait = { left, done };
+    for (const w of targets) {
       try {
         w.webContents.send("filament:census");
-      } catch {}
+      } catch {
+        left.delete(w.webContents.id);
+      }
     }
-    try {
-      sampler.sample();
-    } catch {}
+    if (left.size === 0) done();
   }, SAMPLE_EVERY_MS);
   sampling.unref?.();
   /** A window's load after its page's process went: one a window, its newest plan's. @type {WeakMap<BrowserWindow, ReturnType<typeof setTimeout>>} */
@@ -895,6 +931,7 @@ async function run() {
    * @param {string} tab @param {string} route
    */
   const popOut = (tab, route) => {
+    if (leavingNow()) return;
     const had = popped.get(tab);
     if (had && !had.isDestroyed()) {
       if (had.isMinimized()) had.restore();
@@ -1042,6 +1079,7 @@ async function run() {
    * again, it takes its old pairing's place.
    */
   const openInBrowser = async () => {
+    if (leavingNow()) return;
     try {
       const r = await ask("/api/remote/pair", { method: "POST", body: JSON.stringify({ scope: "full", here: true }), headers: { "x-filament-press": pressKey } });
       const p = /** @type {any} */ (r.ok ? await r.json() : await r.json().catch(() => null));
@@ -1184,8 +1222,10 @@ async function run() {
     cardMoved();
     rail?.paint();
     // A Quit taken: every window goes at once — none drawing, its pages a hidden window's, while Filament finishes what
-    // is in flight (up to its stop's own limit) — and the tray says it stops.
+    // is in flight (up to its stop's own limit) — and background pollers/SSE stop immediately instead of running through
+    // the drain.
     if (leavingNow()) for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
+    if (leavingNow()) stopBackgroundWork();
     // A Restart the person asked from the tray or the card: said as Filament takes it, and once it is back.
     if (state === "restarting" && restartAsked) say(restartingNote(restartAsked.inFlight));
     if (state === "up" && restartAsked) {
@@ -1215,6 +1255,7 @@ async function run() {
   }
   /** It could not start: said, with what Filament said last; Try again starts it anew. @param {number | null | undefined} code */
   async function failed(code) {
+    log.flushSync();
     const file = join(own, "server.log");
     const said = serverTail(file);
     const { response } = await dialog.showMessageBox({
@@ -1419,8 +1460,9 @@ async function run() {
   const facts = () => ({ owned, state: owned ? sup.now().state : /** @type {const} */ ("attached"), port, gone, logonOn: process.platform === "linux" ? null : logonOn(), notify: settings.notify, needs: needsCount, machines: machineRows, updates: updater ? settings.updates : null, update: updateView() });
   function paintTray() {
     if (tray.isDestroyed()) return;
-    tray.setToolTip(trayTip(facts()));
-    trayMenu = Menu.buildFromTemplate(trayRows(facts()).map((row) => ("type" in row ? row : { label: row.label, enabled: row.enabled !== false, ...(row.checked === undefined ? {} : { type: /** @type {const} */ ("checkbox"), checked: row.checked }), ...(row.swatch ? { icon: swatchOf(row.swatch) } : {}), click: () => void act(row.id) })));
+    const f = facts();
+    tray.setToolTip(trayTip(f));
+    trayMenu = Menu.buildFromTemplate(trayRows(f).map((row) => ("type" in row ? row : { label: row.label, enabled: row.enabled !== false, ...(row.checked === undefined ? {} : { type: /** @type {const} */ ("checkbox"), checked: row.checked }), ...(row.swatch ? { icon: swatchOf(row.swatch) } : {}), click: () => void act(row.id) })));
     // A Mac's menu bar opens a tray's menu at any click, over the card the click opened (the owner's of 11-08): there it
     // opens at a right-click alone.
     if (process.platform !== "darwin") tray.setContextMenu(trayMenu);
@@ -1445,6 +1487,8 @@ async function run() {
   let card = null;
   /** The card's window shows the app's own page (Filament gave none), not Filament's card. */
   let cardDown = false;
+  /** The state last rendered onto `downPage`, so an open card refreshes as state transitions while down. */
+  let cardDownState = "";
   /** The card's theme, as its page last said: the app's own page wears it. */
   let cardLight = false;
   /** When the card last hid as it lost the focus (lib/card.js `trayClick`). */
@@ -1455,7 +1499,8 @@ async function run() {
   const loadCard = () => {
     if (!card || card.isDestroyed()) return;
     cardDown = !cardAnswers();
-    void card.loadURL(cardDown ? downPage(downWords(appFacts().state, port), !cardLight) : `${origin}/ui/tray-card.html`).catch(() => {});
+    cardDownState = cardDown ? appFacts().state : "";
+    void card.loadURL(cardDown ? downPage(downWords(cardDownState, port), !cardLight) : `${origin}/ui/tray-card.html`).catch(() => {});
   };
   function openCard() {
     const fresh = !card || card.isDestroyed();
@@ -1522,7 +1567,7 @@ async function run() {
     try {
       at = new URL(card.webContents.getURL()).origin;
     } catch {}
-    if (cardAnswers() ? cardDown || (at !== "null" && at !== origin) : cardDown) loadCard();
+    if (cardAnswers() ? cardDown || (at !== "null" && at !== origin) : !cardDown || cardDownState !== appFacts().state) loadCard();
     cardState();
   }
   ipcMain.on("filament:card-act", (e, id, route) => {
@@ -1582,15 +1627,24 @@ async function run() {
 
   // ---- start at logon ------------------------------------------------------------------------------------------------
   const item = logonItem({ exe: process.execPath, packaged: app.isPackaged, main: MAIN, dataDir: opt("--data-dir") ? dataDir : undefined, port: given });
+  /** Cached login-item value so frequent `paintTray()` calls avoid repeated Win32 Registry reads. */
+  let logonCached = /** @type {{ value: boolean, at: number } | null} */ (null);
   function logonOn() {
+    const nowMs = Date.now();
+    if (logonCached && nowMs - logonCached.at < 30_000) return logonCached.value;
     try {
-      return app.getLoginItemSettings({ path: item.path, args: item.args }).openAtLogin;
+      const value = !!app.getLoginItemSettings({ path: item.path, args: item.args }).openAtLogin;
+      logonCached = { value, at: nowMs };
+      return value;
     } catch {
-      return false;
+      return logonCached?.value ?? false;
     }
   }
   /** @param {boolean} on */
-  const setLogon = (on) => app.setLoginItemSettings({ openAtLogin: on, path: item.path, args: item.args });
+  const setLogon = (on) => {
+    app.setLoginItemSettings({ openAtLogin: on, path: item.path, args: item.args });
+    logonCached = { value: !!on, at: Date.now() };
+  };
   // A login item Windows keeps under the app's id before com.filamentdev.desktop: moved to the new id, once — left, it
   // would start the app at logon still once Start at logon's check is turned off.
   if (process.platform === "win32")
@@ -1730,6 +1784,7 @@ async function run() {
         named: guards.named,
         landed: guards.landed,
         keys: (w, e, input) => void (rail && w === windows.get("harness") && rail.keys(e, input)),
+        holdDebounceMs: 50,
       });
       return made;
     },
@@ -2077,7 +2132,7 @@ async function run() {
   });
   ipcMain.handle("filament:ssh-setup", (e, input) => (paneOf(e) ? sshSetup.run(input) : null));
   ipcMain.on("filament:add-machine", (e) => {
-    if (!paneOf(e) || !rail) return;
+    if (leavingNow() || !paneOf(e) || !rail) return;
     const w = windows.get("harness");
     if (w && !w.isDestroyed()) {
       if (w.isMinimized()) w.restore();
@@ -2179,23 +2234,36 @@ async function run() {
     await sup.stop({ force: true });
     return true;
   }
+  /** Idempotent teardown of background pollers, SSE streams, and updater once Quit commits to stopping. */
+  let backgroundStopped = false;
+  function stopBackgroundWork() {
+    if (backgroundStopped) return;
+    backgroundStopped = true;
+    updater?.stop();
+    clearInterval(sampling);
+    clearInterval(looks);
+    clearInterval(watches);
+    if (soon) {
+      clearTimeout(soon);
+      soon = null;
+    }
+    link.stop();
+    desk.close();
+  }
   async function leave() {
     if (quitting) return;
     if (!(await stopAsked())) return;
     quitting = true;
     tunnels.close();
-    updater?.stop();
+    stopBackgroundWork();
     const squirrel = updateAs ? installUpdate(updateAs === "restart") : false;
-    clearInterval(sampling);
-    clearInterval(looks);
-    clearInterval(watches);
-    if (soon) clearTimeout(soon);
-    link.stop();
     pages.destroy();
     machineBrowsers.destroy();
     desk.close();
     card?.destroy();
     tray.destroy();
+    log.flushSync();
+    memLog.flushSync();
     // A Mac's Restart to update ends the app by Squirrel.Mac, which installs the new one and starts it; where Squirrel
     // fails instead, the app ends as a Quit does — its tray and Filament are gone by now — and the update waits.
     if (squirrel) {

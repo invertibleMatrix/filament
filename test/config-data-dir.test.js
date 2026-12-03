@@ -91,7 +91,7 @@ test("the checkout's folder starts on 20301 — its first config holds it, and t
 // (fails before: yes — both apps were filament.desktop to Windows, one taskbar button and one Start-at-logon entry)
 test("a checkout's desktop app is another app to Windows: its own id, so its taskbar button and Start-at-logon entry are never the installed app's", () => {
   const main = read("desktop/main.js");
-  assert.match(main, /import \{ isCheckout, resolveDataDir \} from "\.\.\/src\/config\.js";/);
+  assert.match(main, /import \{ isCheckout, resolveDataDir \} from "\.\.\/src\/services\/config\/paths\.js";/);
   assert.match(main, /app\.setAppUserModelId\(appIdOf\(isCheckout\(\)\)\);/);
   assert.equal(appIdOf(true), "com.filamentdev.desktop.dev");
   assert.equal(appIdOf(false), "com.filamentdev.desktop");

@@ -412,20 +412,25 @@ export function keysSentTo(cfg) {
   return out;
 }
 
-/** The key files' texts, kept while each stands (services/kept-reads.js): a value opened at every model round reads its key once. */
-const keyTexts = keptReads((text) => text);
+/** The decoded 32-byte key buffers, kept while each `secret.key` stands (services/kept-reads.js): a value opened at every model round decodes its key once. */
+const keptKeys = keptReads((text) => {
+  const key = Buffer.from(text.trim(), "base64");
+  return key.length === 32 ? key : null;
+});
 
 export function loadKey(dataDir, { create = true } = {}) {
   const file = join(dataDir, "secret.key");
-  let raw = null;
+  let exists = false;
+  /** @type {Buffer | null} */
+  let decoded = null;
   try {
-    raw = keyTexts.read(file).trim();
+    decoded = keptKeys.read(file);
+    exists = true;
   } catch (/** @type {any} */ e) {
     if (e?.code !== "ENOENT" && e?.code !== "ENOTDIR") throw e;
   }
-  if (raw !== null) {
-    const key = Buffer.from(raw, "base64");
-    if (key.length === 32) return key;
+  if (exists) {
+    if (decoded) return decoded;
     // Never replace an unreadable key: every stored secret was encrypted with it, and a fresh key would silently turn
     // them all into empty strings and mint a new inbound key nobody knows.
     throw new Error(

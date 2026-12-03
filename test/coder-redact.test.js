@@ -37,14 +37,21 @@ describe("Filament's side of a coding agent's results", () => {
   test("a whole result through the chat's redaction: every string at any depth, its keys and shape kept; none where nothing matched", () => {
     const result = { type: "text", file: { filePath: "/w/a.env", content: `key=${SECRET}\n`, numLines: 2 }, list: [SECRET, 3, null, { k: `a ${SECRET}` }] };
     assert.deepEqual(redactedValue(result, redact), { type: "text", file: { filePath: "/w/a.env", content: "key=[redacted]\n", numLines: 2 }, list: ["[redacted]", 3, null, { k: "a [redacted]" }] });
-    assert.equal(redactedValue({ a: "plain", n: 1 }, redact), null, "nothing to take out: no rewrite");
+    assert.equal(redactedValue({ a: "plain", n: 1, x: Number.NaN }, redact), null, "nothing to take out: no rewrite, NaN preserved");
     assert.equal(redactedValue("plain", redact), null);
+    const untouched = { keep: "plain" };
+    const partial = { a: untouched, b: [SECRET] };
+    const out = /** @type {any} */ (redactedValue(partial, redact));
+    assert.equal(out.a, untouched, "copy-on-write keeps untouched subtrees by reference");
+    assert.deepEqual(out.b, ["[redacted]"]);
   });
 
   // (fails before: yes — a part's text alone went through it: a resource's address and a link's address, name, title and
   // words reached the model as they were)
   test("an MCP tool's answer through the chat's redaction: every word of each part, its addresses, names and titles among them; its bytes, their type and its kind as they are", () => {
     const pic = Buffer.from(`${SECRET}-png`).toString("base64");
+    const cleanAnswer = { content: [{ type: "text", text: "plain" }], structuredContent: { k: "plain" } };
+    assert.equal(redactedResult(cleanAnswer, redact), cleanAnswer, "copy-on-write returns unchanged MCP answer by reference");
     const answer = {
       content: [
         { type: "text", text: `t ${SECRET}` },

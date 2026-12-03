@@ -26,7 +26,7 @@
 import { WEIGH_REFUSAL } from "../adapters/agents/turn-bridge.js";
 import { ASK_LEAD_OWN_TOOL, ASK_OWN_TOOL, CODER_CHECKLIST_TOOL, CODER_TASKS_TOOL, CODER_WAIT_TOOL, ENVELOPE_MAIN_TOOL, ENVELOPE_SUB_TOOL, ENVELOPE_TOOL, FORK_REFUSALS, REPORT_TOOL, WEIGH_REFUSALS, TEAM_AGENT_TOOL, TEAM_WAIT_OWN_TOOL, TEAM_WAIT_TOOL, WORKER_TOOL, checklistOf, coderAgentToolFor, keepsAgentsMachine, leadAnswerWords, leadQuestionOf, leadToolsOf, teamAgentToolFor } from "./agent/tools.js";
 import { agentMemoryMcpTools, callAgentMemoryTool, isMemoryTool, isRecallTool, memoryToolDefs, recallToolDef } from "./memory-tools.js";
-import { recall } from "./sessions/recall.js";
+import { recallAsync } from "./sessions/recall.js";
 import { REPORT_IN, readReport, stepsRefused } from "../core/task-graph.js";
 import { MCP_PATIENCE_MS, heldFor } from "./agent-inbox.js";
 import { createHeldAsks } from "./agent/held-asks.js";
@@ -466,7 +466,7 @@ export function createAgentTools({ memory, memoryToolsOn, graphs, turns, subagen
         // a time within what the agent's program hands its model whole.
         const results = ctx.results && memory?.results ? memory.results : null;
         if (!results && (!ctx.chain || !memory?.archive)) return { text: "Not run: recall reads a chat's own record, and this call stands in no chat.", isError: true };
-        return { text: recall(memory?.archive ?? null, ctx.chain ?? null, args || {}, { results, key: ctx.results ?? null, partBytes: ctx.resultBytes ?? null }) };
+        return { text: await recallAsync(memory?.archive ?? null, ctx.chain ?? null, args || {}, { results, key: ctx.results ?? null, partBytes: ctx.resultBytes ?? null }) };
       }
       if (isMemoryTool(name)) {
         if (ctx.leftOut) return { text: MEMORY_LEFT_OUT, isError: true };

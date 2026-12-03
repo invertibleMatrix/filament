@@ -12,14 +12,39 @@ const watchers = new WeakMap();
 /** The watcher of what scrolls with the window. @type {IntersectionObserver | null} */
 let windowWatcher = null;
 
+/** Microtask-scoped cache of each ancestor's resolved scroller so batch-mounted cards share one `getComputedStyle` walk. @type {WeakMap<Element, Element | null> | null} */
+let scrollerCache = null;
+const cacheForTick = () => {
+  if (!scrollerCache) {
+    scrollerCache = new WeakMap();
+    queueMicrotask(() => { scrollerCache = null; });
+  }
+  return scrollerCache;
+};
+
 /** The nearest element above `el` that scrolls it; null where none does but the window. @param {Element} el */
 function scrollerOf(el) {
   if (typeof getComputedStyle !== "function") return null;
+  const cache = cacheForTick();
+  /** @type {Element[]} */
+  const visited = [];
+  /** @type {Element | null} */
+  let found = null;
   for (let n = el.parentElement; n; n = n.parentElement) {
+    if (cache.has(n)) {
+      found = cache.get(n) ?? null;
+      break;
+    }
     const o = getComputedStyle(n).overflowY;
-    if (o === "auto" || o === "scroll" || o === "overlay") return n;
+    if (o === "auto" || o === "scroll" || o === "overlay") {
+      found = n;
+      cache.set(n, n);
+      break;
+    }
+    visited.push(n);
   }
-  return null;
+  for (const v of visited) cache.set(v, found);
+  return found;
 }
 
 /** A watcher of what nears `root`'s view. @param {Element | null} root */

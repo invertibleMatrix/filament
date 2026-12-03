@@ -451,7 +451,7 @@ export function createRemoteThreads(deps) {
   const linkOf = (id) => {
     try {
       const a = deps.archive();
-      return { lead: /** @type {string | null} */ (a.threadsOf(id)?.from ?? null), title: String(a.getChain(id)?.title || "") };
+      return { lead: /** @type {string | null} */ (a.threadsOf(id)?.from ?? null), title: String((a.chainHead ? a.chainHead(id) : a.getChain(id))?.title || "") };
     } catch {
       return { lead: null, title: "" };
     }

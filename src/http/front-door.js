@@ -258,14 +258,17 @@ export function createFrontDoor({
    * the most (guards.js `cookieAgain`), so a browser in use never lets it run out.
    * @param {any} r @param {string} path
    */
+  /** Clean public subresource paths (`.js`, `.css`, icons, fonts) skip `whoIs` while `serveStatic` still enforces `ANYONES` on the canonical disk path. */
+  const PUBLIC_UI_ASSET = /^\/ui\/(?:b\/[0-9a-f]{12}\/)?[A-Za-z0-9_./-]+\.(?:js|mjs|css|svg|png|ico|woff2)$/i;
   const page = (r, path) => {
+    if (PUBLIC_UI_ASSET.test(path) && !path.includes("..")) return serveStatic(r.res, path, ownPort(), { stranger: PAIR_PAGE, req: r.req });
     const who = whoIs(r.req, config.get().server, devices);
-    if (!who) return serveStatic(r.res, path, ownPort(), { stranger: PAIR_PAGE });
+    if (!who) return serveStatic(r.res, path, ownPort(), { stranger: PAIR_PAGE, req: r.req });
     // The device its cookie signs in as, whoever lets it in — a tailnet login, a browser here on this computer — too.
     const named = who.kind === "device" ? who.device : cookieDevice(r.req, devices);
     const again = named ? cookieAgain(r.req, named.id) : "";
     if (again) r.res.setHeader("set-cookie", again);
-    return serveStatic(r.res, path, ownPort());
+    return serveStatic(r.res, path, ownPort(), { req: r.req });
   };
   /** The port Filament listens on now. */
   const ownPort = () => (deps.selfPort ? deps.selfPort() : config.get().server.port);
@@ -315,7 +318,7 @@ export function createFrontDoor({
     ["GET", "/", (r) => page(r, "/")],
     ["GET", "/ui", (r) => page(r, "/ui")],
     ["GET", "/ui/:rest*", (r) => page(r, r.path)],
-    ["GET", "/docs/:rest*", (r) => serveDoc(r.res, r.path)],
+    ["GET", "/docs/:rest*", (r) => serveDoc(r.res, r.path, { req: r.req })],
   ]);
   return async function frontDoor(req, res) {
     // A request-target no address reads (`GET http://x:999999/`) is answered 400 here: its parse would otherwise throw

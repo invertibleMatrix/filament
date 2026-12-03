@@ -15,7 +15,7 @@ import { SKILL_NAME_RE, SKILLS_ON_SHIPPED } from "../services/session-settings.j
 import { git as runGit } from "../adapters/git/snapshot.js";
 import { DEVICE } from "../adapters/tools/read-only-commands.js";
 import { resolvedPath } from "../adapters/tools/fs-fence.js";
-import { keptReads } from "../services/kept-reads.js";
+import { keptReads, statKey, statStands } from "../services/kept-reads.js";
 import { clip } from "../core/text.js";
 
 /**
@@ -175,8 +175,8 @@ function headOfText(text, dir) {
   return { name: SKILL_NAME_RE.test(raw) ? raw : slugOf(raw), description, body };
 }
 
-/** Each store's skills.json as its text, kept while the file stands: the list is read at every look. */
-const listsKept = keptReads((text) => text);
+/** Each store's skills.json parsed, kept while the file stands: the list is read at every look; callers must not mutate it. */
+const listsKept = keptReads((text) => JSON.parse(text));
 /**
  * Each SKILL.md's name and description, kept while the file stands: every model round lists the skills at its place —
  * every one of the Library's, which holds STORE_MAX, beside Filament's own.
@@ -251,7 +251,7 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     /** @type {any[]} */
     let listed;
     try {
-      const doc = JSON.parse(listsKept.read(listFile));
+      const doc = listsKept.read(listFile);
       listed = Array.isArray(doc?.skills) ? doc.skills.filter((/** @type {any} */ s) => s && typeof s.name === "string" && typeof s.path === "string") : [];
     } catch {
       return [];
@@ -275,14 +275,33 @@ export function createSkillStore({ dataDir, shippedDir = null, git = runGit, now
     listsKept.forget(listFile);
   };
 
+  /** Cached sorted subdirectory names of `shippedDir`, keyed by its stat while it stands. @type {{ key: string, dirs: string[] } | null} */
+  let shippedDirs = null;
   /** The skills Filament ships: each folder of its own with a SKILL.md, by its name. @returns {SkillView[]} */
   const shipped = () => {
     /** @type {SkillView[]} */
     const out = [];
     if (!shippedDir) return out;
-    for (const e of entriesOf(shippedDir).sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!e.isDirectory() || e.name.startsWith(".") || e.name === "node_modules") continue;
-      const dir = join(shippedDir, e.name);
+    /** @type {string[]} */
+    let dirs;
+    let st = null;
+    try {
+      st = statSync(shippedDir);
+    } catch {
+      return out;
+    }
+    const key = statKey(st);
+    if (shippedDirs && shippedDirs.key === key) {
+      dirs = shippedDirs.dirs;
+    } else {
+      dirs = entriesOf(shippedDir)
+        .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
+        .map((e) => e.name)
+        .sort((a, b) => a.localeCompare(b));
+      shippedDirs = statStands(st, now()) ? { key, dirs } : null;
+    }
+    for (const name of dirs) {
+      const dir = join(shippedDir, name);
       const head = keptHead(dir);
       if (head) out.push({ name: head.name, kind: "shipped", from: "filament", fromWords: FROM_WORDS.filament, path: dir, description: head.description, there: true, at: 0 });
     }

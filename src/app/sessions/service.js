@@ -3,7 +3,7 @@
 // and the harness is a view. This service is what the admin rows call: create a session, run a turn (compose, hand
 // the body to the pipeline, stamp the turn), read the transcript, read and change the settings document, compact,
 // fork. One live turn per session; a second sender gets 409 and the steer mailbox.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { outputCeiling, findRoute, findUpstream, renderUpstreamModel, priceCardFor, upstreamSupports, oneMToAdd } from "../../core/routing.js";
 import { agentKey, agentTitle } from "../../core/catalogues.js";
 import { leadingTeams, teamsOn } from "../../core/teams-on.js";
@@ -74,7 +74,7 @@ import { agentOwnPlugins, ownPluginsOf, readsOwnPlugins, withoutPlugins } from "
 const onNames = (eff) => (Array.isArray(eff?.skills?.on) ? eff.skills.on : []).map((/** @type {any} */ s) => String(s?.name));
 import { draftEngine, startAnatomy } from "./draft-start.js";
 import { storedEnvironment } from "../agent/environment.js";
-import { KNOBS, readsAlong, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionEngineOf, teamMembersOf, agentTeamsOf, unmarkedRules } from "../../services/session-settings.js";
+import { KNOBS, readsAlong, BUILT_PHASE, RESULTS_BY_FORM, CARRY_FORMS, COMPACTION_METHODS, COMPACTION_WRITERS, RULE_VERDICTS, resolveChainSettings, redactorForChain, resolveSettings, spaceLayerOf, globalLayer, harnessGlobalLayer, ownDefaults, applyPatch, flatten, scopeOf, sessionEngineOf, teamMembersOf, agentTeamsOf, unmarkedRules } from "../../services/session-settings.js";
 import { chatCommandOf } from "../commands/recognize.js";
 import { setAsksLess } from "../commands/settings.js";
 import { memAsksLess } from "../commands/mem.js";
@@ -1737,8 +1737,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    * @param {string} id @returns {((text: string) => string) | null}
    */
   function redactorFor(id) {
-    const resolved = resolveChainSettings(archive(), config.get(), String(id || ""));
-    return resolved ? redactorOf(resolved.effective?.privacy?.redact) : null;
+    return redactorForChain(archive(), config.get(), String(id || ""));
   }
 
   /**
@@ -4671,13 +4670,13 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
 
   /**
    * The archive's hash of each text a session keeps for its agents — a waiting message, a report kept aside, a thread's
-   * words — by the text, for the list it was last kept in: a list kept again (at every message that comes or is taken,
-   * at every change of an agent) archives none of the texts it kept last time anew, nor serializes and hashes them. A
-   * message stays in the archive once there (its rows are content-addressed; none is deleted), so its hash stands. Each
-   * keep holds the texts it kept alone: a list kept empty holds none, nor does a chat deleted (`forgetKeptTexts`).
-   * @type {Map<string, { a: any, hashes: Map<string, string> }>}
+   * words — for the list it was last kept in: a list kept again (at every message that comes or is taken, at every
+   * change of an agent) archives none of the texts it kept last time anew. Short strings (< 512 chars) key directly;
+   * longer texts key by their SHA-256 digest so multi-KB/MB reports and thread prompts are never pinned in RAM.
+   * @type {Map<string, { a: any, short: Map<string, string>, long: Map<string, string> }>}
    */
   const keptTexts = new Map();
+  const KEPT_TEXT_HASH_AT = 512;
   /**
    * The list `key`'s texts as this keep archives them: each the hash the archive keeps it under, as `putMessage` says it.
    * `any`: whether the list keeps any text; one that keeps none lets go of what it kept.
@@ -4685,15 +4684,25 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
    */
   const textsKept = (a, key, any = true) => {
     const was = keptTexts.get(key);
-    const old = was && was.a === a ? was.hashes : null;
+    const oldShort = was && was.a === a ? was.short : null;
+    const oldLong = was && was.a === a ? was.long : null;
     /** @type {Map<string, string>} */
-    const hashes = new Map();
-    if (any) keptTexts.set(key, { a, hashes });
+    const short = new Map();
+    /** @type {Map<string, string>} */
+    const long = new Map();
+    if (any) keptTexts.set(key, { a, short, long });
     else keptTexts.delete(key);
     return (text) => {
-      let hash = hashes.get(text) ?? old?.get(text);
+      if (text.length < KEPT_TEXT_HASH_AT) {
+        let hash = short.get(text) ?? oldShort?.get(text);
+        if (hash === undefined) hash = /** @type {string} */ (a.putMessage("user", { role: "user", content: [{ type: "text", text }] }).hash);
+        short.set(text, hash);
+        return hash;
+      }
+      const digest = createHash("sha256").update(text).digest("base64url");
+      let hash = long.get(digest) ?? oldLong?.get(digest);
       if (hash === undefined) hash = /** @type {string} */ (a.putMessage("user", { role: "user", content: [{ type: "text", text }] }).hash);
-      hashes.set(text, hash);
+      long.set(digest, hash);
       return hash;
     };
   };
@@ -6068,7 +6077,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     const finished = modelTurns(chain.id);
     const head = compactionHead(compactions);
     const from = head ? Number(head.to_turn) || 0 : 0;
-    const held = Number(archive().getChain(chain.id)?.meta?.copyHeld) || 0;
+    const held = Number(archive().metaOf(chain.id, ["copyHeld"])?.copyHeld) || 0;
     const behind = copyBehind({ turns: finished, compactions, held });
     const why = behind ? "agent" : overLine && held <= from ? "line" : null;
     const newest = finished.at(-1);
@@ -7407,7 +7416,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     if (!head) return null;
     const modelName = String(effectiveOf(head.id).model?.name || head.model || "").trim();
     const info = { cwd: cwdOf({ project_id: head.project_id, meta: a.metaOf(head.id, ["tree", "cwd"]) }), model: parseAgentModel(modelName)?.model || modelName, full: modelName, projectId: head.project_id || null, kind: head.kind || null };
-    return lazy(info, "client", () => /** @type {string | null} */ (a.getChain(head.id)?.client || null));
+    return { ...info, client: /** @type {string | null} */ (head.client || null) };
   }
 
   /**
@@ -7510,7 +7519,7 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
     // The plan, carried (piece E): the fork exists by now, so a carry that fails says why beside it. Judged again as it
     // goes (the review of 58cfe9b31): a turn that began while the brief was written, or ran, keeps the plan here.
     const late = plan && forkId ? busyOf(chain) || (Number(archive().getTurns(chain.id).at(-1)?.n) !== n ? "a turn of this chat ran meanwhile" : null) : null;
-    const carried = plan && forkId && plans?.carry ? (late ? { ok: false, error: `${late}: the plan stays in this chat` } : plans.carry(chain.id, forkId, { title: String(chain.title || ""), toTitle: String(archive().getChain(forkId)?.title || chain.title || "") })) : null;
+    const carried = plan && forkId && plans?.carry ? (late ? { ok: false, error: `${late}: the plan stays in this chat` } : plans.carry(chain.id, forkId, { title: String(chain.title || ""), toTitle: String(archive().chainHead(forkId)?.title || chain.title || "") })) : null;
     return { ...out, settingsCopied: layerMode === "inherit", strategy: applied, ...(carried ? { plan: carried } : {}) };
   }
 

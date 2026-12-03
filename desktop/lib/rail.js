@@ -40,6 +40,10 @@ export const UNDRAG_CSS = "*, *::before, *::after { -webkit-app-region: no-drag 
 export const UNDRAG_COLUMN_CSS = ".content-col, .content-col *, .content-col *::before, .content-col *::after { -webkit-app-region: no-drag !important; }";
 /** The chats one view shows in place before it is made anew: a page moved from chat to chat for long keeps nodes it drew (the leak hunt of 11-19). */
 export const GUEST_MOVES = 24;
+/** Maximum hidden idle remote machine views kept warm before LRU eviction reclaims Chromium renderer RAM. */
+export const MAX_IDLE_VIEWS = 3;
+/** Idle timeout (ms) after which a hidden remote machine view is evicted on periodic rail ticks. */
+export const IDLE_VIEW_MS = 15 * 60_000;
 /** An address of a machine's harness: `#/`, one part after the mark, no space. */
 const HARNESS_HASH = /^#\/[^\s#]*$/;
 /**
@@ -369,7 +373,7 @@ button{margin-top:8px;font:inherit;font-weight:600;padding:6px 14px;border-radiu
 /**
  * @typedef {{ view: any, at: string | null, page?: string, shown: string, opening: boolean, popups: Set<any>, wanted?: { hash: string, asked: number } | null,
  *   only?: string, chat?: string, moves?: number, update?: import("./machines.js").Update | null, updating?: boolean,
- *   typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string, renewing?: { keys: boolean } | null }} RemoteView
+ *   typed?: number, pressed?: number, carry?: [string, string][] | null, loadedAt?: string, updateWhy?: string, renewing?: { keys: boolean } | null, lastUsed?: number }} RemoteView
  *   `at`: the origin its page is Filament's at, null while it shows the app's own page; `page`: the harness's address
  *   it was sent to there, its hash left out; `shown`: the app's page shown, as last drawn; `popups`: the windows its
  *   pages opened, in its partition — closed with it; `wanted`: the address of its harness it opens at next, asked for
@@ -627,6 +631,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       } catch {}
     }
   };
+  /** Last serialized `filament:rail-state` payload sent to `rail`, so unchanged repaints skip IPC and innerHTML. */
+  let lastRailSent = "";
   const paint = () => {
     tell();
     if (!alive(rail)) return;
@@ -634,7 +640,11 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     const z = zoomOf(rail.webContents);
     const at = popping ? { x: popping.at.x / z, y: popping.at.y / z, width: popping.at.width / z, height: popping.at.height / z } : null;
     const n = behind().length;
-    rail.webContents.send("filament:rail-state", railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, at, update: n ? { count: n, to: appVersion } : null, leftBar: !!leftBar }));
+    const next = railState(rowsNow(), { dark, colors, mod: platform === "darwin" ? "⌘" : "Ctrl+", bar, adding, at, update: n ? { count: n, to: appVersion } : null, leftBar: !!leftBar });
+    const sig = JSON.stringify(next);
+    if (sig === lastRailSent) return;
+    lastRailSent = sig;
+    rail.webContents.send("filament:rail-state", next);
   };
 
   /** A key that names a slot, from any page of the window: that machine shown. @param {any} e @param {any} input */
@@ -656,7 +666,10 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     rail.webContents.on("will-navigate", (/** @type {any} */ e) => e.preventDefault());
     rail.webContents.setWindowOpenHandler?.(() => ({ action: "deny" }));
     rail.webContents.on("before-input-event", keys);
-    rail.webContents.on("did-finish-load", paint);
+    rail.webContents.on("did-finish-load", () => {
+      lastRailSent = "";
+      paint();
+    });
     void Promise.resolve(rail.webContents.loadURL(railPage)).catch((/** @type {any} */ e) => log(`rail: its page did not load (${String(e?.message || e)})`));
     win.contentView.addChildView(rail);
     return rail;
@@ -995,10 +1008,48 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     }
   };
 
+  /** Evict a hidden idle remote view without discarding its machine's watched status or update state. @param {string} id */
+  const evictView = (id) => {
+    const v = views.get(id);
+    if (!v) return;
+    views.delete(id);
+    told.delete(id);
+    tints.delete(id);
+    browserOf(id)?.parkAll(win);
+    try {
+      win.contentView.removeChildView(v.view);
+    } catch {}
+    try {
+      if (alive(v.view)) v.view.webContents.close();
+    } catch {}
+    closePopups(v);
+  };
+  /** Reclaim idle hidden remote views past `IDLE_VIEW_MS` or over `MAX_IDLE_VIEWS` (oldest-used first). @param {string | null} [keepId] */
+  const evictIdleViews = (keepId = null) => {
+    const ts = now();
+    /** @type {[string, RemoteView][]} */
+    const idle = [];
+    for (const [id, v] of views) {
+      if (id === active || id === keepId || guest?.id === id || pairing.has(id) || v.opening || v.popups.size > 0) continue;
+      if (ts - (v.lastUsed ?? 0) >= IDLE_VIEW_MS) {
+        evictView(id);
+        continue;
+      }
+      idle.push([id, v]);
+    }
+    if (idle.length > MAX_IDLE_VIEWS) {
+      idle.sort((a, b) => (a[1].lastUsed ?? 0) - (b[1].lastUsed ?? 0));
+      for (let i = 0; i < idle.length - MAX_IDLE_VIEWS; i++) evictView(idle[i][0]);
+    }
+  };
+
   /** @param {Machine} m @returns {RemoteView} */
   const viewOf = (m) => {
     const had = views.get(m.id);
-    if (had && alive(had.view)) return had;
+    if (had && alive(had.view)) {
+      had.lastUsed = now();
+      return had;
+    }
     arm(m);
     const prefs = remotePrefs(m);
     // Its one bridge, its page's alone: the windows its pages open are made with `prefs`, none of it.
@@ -1006,7 +1057,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     nameRenderer(view.webContents, `the page of ${m.name}`);
     view.setBackgroundColor?.(look().dark ? "#1e1e1e" : "#ffffff");
     /** @type {RemoteView} */
-    const v = { view, at: null, shown: "", opening: false, popups: new Set(), only: "", chat: "", moves: 0 };
+    const v = { view, at: null, shown: "", opening: false, popups: new Set(), only: "", chat: "", moves: 0, lastUsed: now() };
     guard(view.webContents, {
       originOf: () => v.at,
       prefs,
@@ -1018,6 +1069,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     view.webContents.on("before-input-event", keys);
     // The person's hand on it — a key, a press, a scroll —: its page left where it is a while (`calm`).
     view.webContents.on("input-event", (/** @type {any} */ _e, /** @type {any} */ input) => {
+      v.lastUsed = now();
       if (HAND.test(String(input?.type))) v.typed = now();
       if (PRESS.test(String(input?.type))) v.pressed = now();
     });
@@ -1046,6 +1098,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     view.setVisible(false);
     win.contentView.addChildView(view);
     views.set(m.id, v);
+    evictIdleViews(m.id);
     return v;
   };
   /** @param {string} id */
@@ -1078,6 +1131,25 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     unkept.delete(id);
   };
 
+  /** Last applied bounds and visibility per view so resize ticks skip redundant native setBounds/setVisible calls. @type {WeakMap<object, { bounds: string, visible: boolean | null }>} */
+  const viewBox = new WeakMap();
+  /** @param {any} view @param {{ x: number, y: number, width: number, height: number } | null} bounds @param {boolean} visible */
+  const applyView = (view, bounds, visible) => {
+    let prev = viewBox.get(view);
+    if (!prev) viewBox.set(view, (prev = { bounds: "", visible: null }));
+    if (bounds) {
+      const b = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}`;
+      if (prev.bounds !== b) {
+        view.setBounds(bounds);
+        prev.bounds = b;
+      }
+    }
+    if (prev.visible !== visible) {
+      view.setVisible(visible);
+      prev.visible = visible;
+    }
+  };
+
   /**
    * The view showing on top of the window's pages — the agent's browser page placed after them included —, that
    * machine's chats' pages this app holds over its view (`browserOf`), and the app's page over everything while the
@@ -1087,11 +1159,27 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     if (gone || win.isDestroyed()) return;
     const id = showing();
     const v = views.get(id);
-    if (id !== LOCAL_ID && v && alive(v.view)) {
-      win.contentView.addChildView(v.view);
+    const wantView = id !== LOCAL_ID && v && alive(v.view) ? v.view : null;
+    const wantRail = alive(rail) && (adding || popping) ? rail : null;
+    const kids = Array.isArray(win.contentView?.children) ? win.contentView.children : null;
+    const alreadyTop =
+      kids !== null &&
+      (wantView && wantRail
+        ? kids.length >= 2 && kids[kids.length - 2] === wantView && kids[kids.length - 1] === wantRail
+        : wantRail
+          ? kids[kids.length - 1] === wantRail
+          : wantView
+            ? kids[kids.length - 1] === wantView
+            : true);
+    if (alreadyTop) {
+      if (wantView) browserOf(id)?.lift(win);
+      return;
+    }
+    if (wantView) {
+      win.contentView.addChildView(wantView);
       browserOf(id)?.lift(win);
     }
-    if (alive(rail) && (adding || popping)) win.contentView.addChildView(rail);
+    if (wantRail) win.contentView.addChildView(wantRail);
   };
   /**
    * The window takes a press on a view over its own page as a drag wherever that page's top row drags: a Mac's (Electron
@@ -1150,13 +1238,12 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     undrag();
     if (at.over) {
       const r = railOf();
-      r.setBounds(at.over);
-      r.setVisible(true);
-    } else if (alive(rail)) rail.setVisible(false);
+      applyView(r, at.over, true);
+    } else if (alive(rail)) applyView(rail, null, false);
     for (const [id, v] of views) {
       const bounds = id === active && at.view ? at.view : placed?.id === id ? placed.rect : null;
-      if (bounds) v.view.setBounds(bounds);
-      v.view.setVisible(!!bounds);
+      if (bounds) v.lastUsed = now();
+      applyView(v.view, bounds, !!bounds);
       // Its chats' pages drawn over its Browser pane go from sight with it.
       if (!bounds) browserOf(id)?.parkAll(win);
     }
@@ -1204,6 +1291,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       looking = false;
     }
     if (gone) return;
+    evictIdleViews();
     layout();
     paint();
   };

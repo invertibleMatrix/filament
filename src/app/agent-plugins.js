@@ -23,14 +23,15 @@ export const readsOwnPlugins = (upstream) => !!upstream && agentKey(upstream) ==
 /**
  * The plugins `upstream`'s own program has on where a session of it opens in `cwd`, read where its process reads them
  * (an added account's folder among them); none for an agent whose plugins Filament does not read. `fenced`: its session
- * opens without the person's own settings (another machine's agents' chat without Full control).
- * @param {any} upstream @param {{ cwd?: string, fenced?: boolean }} [o]
+ * opens without the person's own settings (another machine's agents' chat without Full control). `env`: the agent's
+ * already-built launch environment, when the caller computed it once.
+ * @param {any} upstream @param {{ cwd?: string, fenced?: boolean, env?: Record<string, string | undefined> }} [o]
  * @returns {OwnPlugins}
  */
-export function agentOwnPlugins(upstream, { cwd = "", fenced = false } = {}) {
+export function agentOwnPlugins(upstream, { cwd = "", fenced = false, env } = {}) {
   if (!readsOwnPlugins(upstream)) return NONE;
   try {
-    const { on, hooks } = claudePluginsOn({ cwd: cwd || null, env: agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env, user: !fenced });
+    const { on, hooks } = claudePluginsOn({ cwd: cwd || null, env: env ?? agentEnv(agentLaunchEnv(upstream), upstream.acp?.envRemove).env, user: !fenced });
     return { ids: on, hooks };
   } catch {
     return NONE;

@@ -519,7 +519,7 @@ export function createMcpServers({ sessions, memory, config, tests = new Map(), 
     const lists = [
       listIn(config.get()?.sessions?.defaults),
       ...(a ? a.projects().map((/** @type {any} */ pr) => listIn(a.projectSettings(pr.id))) : []),
-      ...(a?.chainLayers ? a.chainLayers({ open: true }).map((/** @type {any} */ c) => listIn(c.settings)) : []),
+      ...(a?.chainLayers ? a.chainLayers({ open: true, has: "mcp" }).map((/** @type {any} */ c) => listIn(c.settings)) : []),
     ];
     return lists.some((l) => l.some(same));
   }

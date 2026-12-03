@@ -348,7 +348,7 @@ export async function runLsp(input, { root, servers, pool, signal = null, waitMs
     };
     /** @param {{ path: string, line: number, character: number }} at */
     const placeWords = (at) => `${shown(at.path)}:${at.line + 1}:${at.character + 1}`;
-    const { uri, mark } = s.sync(file);
+    const { uri, mark } = s.syncAsync ? await s.syncAsync(file) : s.sync(file);
     const asked = place ? `${place.name} at ${placeWords({ path: file, ...place })}` : shown(file);
     const young = held.fresh ? ` It started just now and may still be reading the project: ask again in a moment.` : "";
 
@@ -546,7 +546,8 @@ export async function projectSymbols(query, { root, files, servers, pool, signal
         let couldNot = "";
         for (const file of tried) {
           try {
-            s.sync(join(s.root, file));
+            if (s.syncAsync) await s.syncAsync(join(s.root, file));
+            else s.sync(join(s.root, file));
             couldNot = "";
             break;
           } catch (/** @type {any} */ e) {

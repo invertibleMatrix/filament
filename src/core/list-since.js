@@ -12,9 +12,11 @@ const sigOf = (row) => createHash("sha1").update(JSON.stringify(row)).digest("ba
 /** @param {Map<string, string>} a @param {Map<string, string>} b */
 const same = (a, b) => {
   if (a.size !== b.size) return false;
-  let i = 0;
-  const order = [...b.keys()];
-  for (const [id, sig] of a) if (order[i++] !== id || b.get(id) !== sig) return false;
+  const bi = b.entries();
+  for (const [id, sig] of a) {
+    const next = bi.next().value;
+    if (!next || next[0] !== id || next[1] !== sig) return false;
+  }
   return true;
 };
 

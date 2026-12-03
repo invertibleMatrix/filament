@@ -4,7 +4,7 @@
 // Streaming updates only the open block (md-stream's cache); the follow rule re-arms inside 40px of the bottom and
 // never fights an upward read; a finished turn's fold stays open until the chat's next turn starts, unless the
 // developer opened or closed it by hand.
-import { h, setHtml, placeChildren, isAside, moveIn, morph } from "../../lib/dom.js";
+import { h, setHtml, placeChildren, isAside, moveIn, morph, takeApart } from "../../lib/dom.js";
 import { catchUp, whenBack } from "../lib/follow-drawn.js";
 import { fmt } from "../../lib/format.js";
 import { mdChat } from "../lib/md-stream.js";
@@ -1068,13 +1068,17 @@ export function createTimeline(host, cb) {
   // composer").
   /** How far the transcript's box stands from the frame's top and foot, as last read. */
   const gaps = { head: 0, tail: 0 };
+  /** Cached bounding rect of `host` while the pointer moves inside it; cleared on resize or pointerleave. @type {DOMRect | null} */
+  let hostRect = null;
   const placeOver = () => {
+    hostRect = null;
     gaps.head = scroller.offsetTop;
     gaps.tail = Math.max(0, host.clientHeight - gaps.head - scroller.offsetHeight);
     pill.style.setProperty("--tail-gap", `${gaps.tail}px`);
     nav.place(gaps.head, gaps.tail);
   };
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeOver).observe(scroller);
+  globalThis.window?.addEventListener?.("resize", () => { hostRect = null; });
   // A markdown image shimmers until it loads (the class is the CSS's signal): heard over the shelf too, where one that
   // loads while its chat is set aside lands.
   host.addEventListener("load", (e) => {
@@ -1360,11 +1364,14 @@ export function createTimeline(host, cb) {
 
   // The rail shows while the pointer is near the frame's left 48px, beside the transcript: not by the dock under it.
   host.addEventListener("pointermove", (e) => {
-    const r = host.getBoundingClientRect();
+    const r = (hostRect ||= host.getBoundingClientRect());
     const y = e.clientY - r.top;
     nav.arm(e.clientX - r.left < 48 && y >= gaps.head && y <= r.height - gaps.tail);
   });
-  host.addEventListener("pointerleave", () => nav.arm(false));
+  host.addEventListener("pointerleave", () => {
+    hostRect = null;
+    nav.arm(false);
+  });
 
   // Code block buttons (Copy code, Wrap lines) and the table toolbar live in the markdown HTML.
   scroller.addEventListener("click", (e) => {
@@ -1824,6 +1831,7 @@ export function createTimeline(host, cb) {
    * parent, held a whole drawing off the page for as long as the page kept the chat. @param {any} turn @param {any} v
    */
   function dropView(turn, v) {
+    takeApart(v.root);
     v.root.remove();
     nearScreen?.unobserve(v.root);
     loadsOf.delete(v.root);
@@ -1839,6 +1847,7 @@ export function createTimeline(host, cb) {
    *  @param {any} c @param {Map<any, any>} drawn */
   function letDrawingGo(c, drawn) {
     for (const [t, v] of drawn) {
+      takeApart(v.root);
       v.root.remove();
       nearScreen?.unobserve(v.root);
       loadsOf.delete(v.root);

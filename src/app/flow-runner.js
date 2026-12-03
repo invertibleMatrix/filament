@@ -802,7 +802,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     try {
       const a = archive();
       for (const id of a.besideOf?.(flow.chainId) || []) {
-        const b = a.getChain(id)?.meta?.beside;
+        const b = a.metaOf ? a.metaOf(id, ["beside"])?.beside : a.getChain(id)?.meta?.beside;
         if (!b || b.flow?.id !== flow.id || b.flow?.box !== box.id) continue;
         const place = b.place && typeof b.place === "object" ? b.place : null;
         if (place && !flow.place) flow.place = place;
@@ -836,7 +836,7 @@ export function createFlowRunner({ store, archive, registry, besides, sessions, 
     const r = roster();
     let teamChat = false;
     try {
-      teamChat = archive().getChain(flow.chainId)?.kind === "team";
+      teamChat = (archive().chainHead ? archive().chainHead(flow.chainId) : archive().getChain(flow.chainId))?.kind === "team";
     } catch {}
     const usd = boxesOf(flow).reduce((n, x) => n + (x.box.run?.team && live(x.box) ? usdOf(x.box.run.team, x.box.usd) : x.box.usd), 0);
     const broken = brokenNeeds(flow);

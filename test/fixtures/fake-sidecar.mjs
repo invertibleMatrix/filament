@@ -53,8 +53,9 @@ const logOp = (op, args) => { if (env.FAKE_SIDECAR_LOG) { try { appendFileSync(e
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const ops = {
-  hello: () => ({ protocol: 1, version: "fake-3.15.1", python: "3.12.0", sqlite: "3.49.1", embeddings: env.FAKE_SIDECAR_EMBEDDINGS !== "0", embeddingModel: env.MNEMOSYNE_EMBEDDING_MODEL || "BAAI/bge-small-en-v1.5", vec: true, dbPath: env.MNEMOSYNE_DATA_DIR ? env.MNEMOSYNE_DATA_DIR + "/mnemosyne.db" : ":memory:", bank: env.MNEMOSYNE_BANK || "default", sessionId: env.FILAMENT_MEMORY_SESSION || "filament", counts: { working: state.memories.length, episodic: 0, triples: 0, canonical: state.canonical.length } }),
+  hello: () => ({ protocol: 1, version: "fake-3.15.1", python: "3.12.0", sqlite: "3.49.1", embeddings: env.FAKE_SIDECAR_EMBEDDINGS !== "0", embeddingModel: env.MNEMOSYNE_EMBEDDING_MODEL || "BAAI/bge-small-en-v1.5", vec: true, dbPath: env.MNEMOSYNE_DATA_DIR ? env.MNEMOSYNE_DATA_DIR + "/mnemosyne.db" : ":memory:", bank: env.MNEMOSYNE_BANK || "default", sessionId: env.FILAMENT_MEMORY_SESSION || "filament", caps: ["recall_and_dense", "dense_batch", "priority"], counts: { working: state.memories.length, episodic: 0, triples: 0, canonical: state.canonical.length } }),
   recall: (a) => {
+    if (a.with_dense) return ops.recall_and_dense({ ...a, with_dense: false });
     if (!a.query) throw Object.assign(new Error("query is required"), { kind: "args" });
     const scored = state.memories.filter((m) => !m.forgotten && !m.superseded_by && !m.valid_until).map((m) => ({ ...m, score: env.FAKE_SIDECAR_RECALL_ALL === "1" && typeof m.fixedScore === "number" ? m.fixedScore : Math.round(score(a.query, m.content) * (0.5 + 0.5 * (m.importance ?? 0.5)) * 1000) / 1000 })).filter((m) => m.score > 0);
     scored.sort((x, y) => y.score - x.score);
@@ -66,6 +67,27 @@ const ops = {
     const near = env.FAKE_SIDECAR_NEAR_FILE && existsSync(env.FAKE_SIDECAR_NEAR_FILE) ? JSON.parse(readFileSync(env.FAKE_SIDECAR_NEAR_FILE, "utf8")) : [];
     const sim = (m) => Math.max(0, ...near.filter((g) => g.texts.includes(a.text) && g.texts.includes(m.content)).map((g) => g.sim));
     return state.memories.filter((m) => !m.forgotten && !m.superseded_by && !m.valid_until).map((m) => ({ ...m, score: sim(m), dense: true })).filter((m) => m.score >= (a.min_sim || 0) && m.score > 0).sort((x, y) => y.score - x.score).slice(0, a.top_k || 8);
+  },
+  recall_and_dense: (a) => {
+    const recall = ops.recall(a);
+    let dense = [];
+    if (a.dense_text) {
+      logOp("dense", { text: a.dense_text, top_k: a.dense_top_k || a.top_k || 8, min_sim: a.min_sim || 0 });
+      const failList = env.FAKE_SIDECAR_FAIL_FILE && existsSync(env.FAKE_SIDECAR_FAIL_FILE) ? readFileSync(env.FAKE_SIDECAR_FAIL_FILE, "utf8").split(/\r?\n/) : [];
+      if (!failList.includes("dense")) {
+        dense = ops.dense({ text: a.dense_text, top_k: a.dense_top_k || a.top_k || 8, min_sim: a.min_sim || 0 });
+      }
+    }
+    return { recall, dense };
+  },
+  dense_batch: (a) => {
+    const items = Array.isArray(a.items) ? a.items : [];
+    const failList = env.FAKE_SIDECAR_FAIL_FILE && existsSync(env.FAKE_SIDECAR_FAIL_FILE) ? readFileSync(env.FAKE_SIDECAR_FAIL_FILE, "utf8").split(/\r?\n/) : [];
+    if (failList.includes("dense")) throw new Error("dense failed (FAKE_SIDECAR_FAIL_FILE)");
+    return items.map((it) => {
+      logOp("dense", { text: it.text, memory_id: it.memory_id || null, top_k: a.top_k || 8, min_sim: a.min_sim || 0, strict: !!a.strict });
+      return ops.dense({ text: it.text, top_k: a.top_k || 8, min_sim: a.min_sim || 0, strict: !!a.strict });
+    });
   },
   remember: (a) => {
     if (!a.content) throw Object.assign(new Error("content is required"), { kind: "args" });
@@ -112,13 +134,19 @@ process.stdin.on("data", async (d) => {
     let req; try { req = JSON.parse(line); } catch { emit({ id: null, ok: false, error: "not JSON", kind: "args" }); continue; }
     // A ping is answered at once and never reaches the ops, as the real sidecar's stdin thread answers it.
     if (req?.op === "ping") { emit({ id: req.id, ok: true, result: {} }); continue; }
-    const { id, op, args = {} } = req; logOp(op, args);
+    const { id, op, args = {} } = req;
+    if (op === "recall_and_dense") logOp("recall", { query: args.query, top_k: args.top_k, temporal_weight: args.temporal_weight });
+    else if (op !== "dense_batch") logOp(op, args);
+    const aliases = op === "recall_and_dense" ? [op, "recall"] : op === "dense_batch" ? [op, "dense"] : [op];
     // Frozen for good, without a cycle spent: nothing more is read or answered until the process is killed.
-    if (env.FAKE_SIDECAR_FREEZE_ON === op) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
-    if (env.FAKE_SIDECAR_CRASH_ON === op) process.exit(7);
-    if (env.FAKE_SIDECAR_THROW_ON === op) throw new Error(`thrown on ${op}`);
-    if (env.FAKE_SIDECAR_HANG_ON === op) continue;
-    if (env.FAKE_SIDECAR_FAIL_FILE && existsSync(env.FAKE_SIDECAR_FAIL_FILE) && readFileSync(env.FAKE_SIDECAR_FAIL_FILE, "utf8").split(/\r?\n/).includes(op)) { emit({ id, ok: false, error: `${op} failed (FAKE_SIDECAR_FAIL_FILE)`, kind: "mnemosyne" }); continue; }
+    if (aliases.includes(env.FAKE_SIDECAR_FREEZE_ON)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+    if (aliases.includes(env.FAKE_SIDECAR_CRASH_ON)) process.exit(7);
+    if (aliases.includes(env.FAKE_SIDECAR_THROW_ON)) throw new Error(`thrown on ${op}`);
+    if (aliases.includes(env.FAKE_SIDECAR_HANG_ON)) continue;
+    if (env.FAKE_SIDECAR_FAIL_FILE && existsSync(env.FAKE_SIDECAR_FAIL_FILE)) {
+      const fails = readFileSync(env.FAKE_SIDECAR_FAIL_FILE, "utf8").split(/\r?\n/);
+      if (aliases.some((x) => fails.includes(x))) { emit({ id, ok: false, error: `${op} failed (FAKE_SIDECAR_FAIL_FILE)`, kind: "mnemosyne" }); continue; }
+    }
     if (op === "shutdown") { emit({ id, ok: true, result: { bye: true } }); process.exit(0); }
     if (op === "hello" && env.FAKE_SIDECAR_HELLO_DELAY_MS) await sleep(Number(env.FAKE_SIDECAR_HELLO_DELAY_MS));
     const fn = ops[op];

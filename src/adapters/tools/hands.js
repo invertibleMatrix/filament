@@ -16,7 +16,7 @@ import {
   createWriteStream,
 } from "node:fs";
 import { open, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash, randomBytes } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
@@ -3059,18 +3059,12 @@ const opBashKill = async (input, opts = {}) => {
 
 // rg is probed lazily (never at import) and run asynchronously: a synchronous child process would freeze every
 // in-flight stream, heartbeat and dashboard request for as long as the search takes.
+/** @type {Promise<boolean> | null} */
 let rgProbe = null;
-const hasRg = () => {
-  if (rgProbe === null) {
-    try {
-      execFileSync("rg", ["--version"], { stdio: "ignore" });
-      rgProbe = true;
-    } catch {
-      rgProbe = false;
-    }
-  }
-  return rgProbe;
-};
+const hasRg = () =>
+  (rgProbe ??= new Promise((done) => {
+    execFile("rg", ["--version"], { windowsHide: true }, (err) => done(!err));
+  }));
 
 // ---- grep: matching lines with their context, the files, or the counts; sorted by path and paged (TL-D8) ----
 const GREP_FILES_MAX = 500;
@@ -3387,7 +3381,7 @@ const opGrep = async (input, root, opts = {}) => {
   const timeoutMs = Math.max(0, Number(opts.grepTimeoutMs ?? GREP_TIMEOUT_MS));
   /** @type {GrepHow} */
   const how = { before: around(input.before, context), after: around(input.after, context), wanted: offset + limit + 1, multiline: input.multiline === true, timeoutMs, signal: opts.signal || null, readRules: opts.readRules || null, kept: theirsKept(abs, root, opts) };
-  const found = hasRg() && !opts.noRg ? await rgFind(input, pattern, abs, mode, how) : await walkFind(input, pattern, abs, mode, how);
+  const found = !opts.noRg && (await hasRg()) ? await rgFind(input, pattern, abs, mode, how) : await walkFind(input, pattern, abs, mode, how);
   // A search outside the working folder (an added folder, or anywhere in auto) names its files whole: a path from
   // the working folder would climb out of it.
   const away = relative(resolve(root), abs);
@@ -3404,6 +3398,8 @@ const mtimeOf = async (p) => {
     return 0;
   }
 };
+/** How many directories `opGlob` lists concurrently while walking. */
+const GLOB_DIRS_AT_ONCE = 8;
 /** @param {any} input @param {string} root @param {any} [opts] */
 const opGlob = async (input, root, opts = {}) => {
   const pattern = String(input?.pattern || "").trim();
@@ -3411,7 +3407,7 @@ const opGlob = async (input, root, opts = {}) => {
   const base = resolveInside(root, String(input?.path || "."), { fenced: opts.fenced, reads: opts.reads, theirs: opts.theirs });
   let st;
   try {
-    st = statSync(base);
+    st = await stat(base);
   } catch {
     throw new HandError(`no such folder: ${input?.path || "."}`);
   }
@@ -3426,26 +3422,41 @@ const opGlob = async (input, root, opts = {}) => {
   const matches = [];
   let seen = 0;
   const stack = [base];
-  while (stack.length && seen < GLOB_WALK_MAX_FILES) {
-    const dir = /** @type {string} */ (stack.pop());
-    let entries;
-    try {
-      // Without holding the event loop, as a read: a reply's globs run side by side.
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      const full = join(dir, e.name);
-      if (e.isDirectory()) {
-        if (!GLOB_SKIP_DIRS.has(e.name)) stack.push(full);
-      } else if (e.isFile()) {
-        seen++;
-        const rel = relative(base, full).split(sep).join("/");
-        if (re.test(byName ? e.name : rel) && !out?.(full) && !kept?.(full)) matches.push(rel);
+  let active = 0;
+  await new Promise((done) => {
+    const pump = () => {
+      while (active < GLOB_DIRS_AT_ONCE && stack.length && seen < GLOB_WALK_MAX_FILES) {
+        const dir = /** @type {string} */ (stack.pop());
+        active++;
+        // Without holding the event loop, bounded in parallel so deep trees finish faster without flooding libuv.
+        readdir(dir, { withFileTypes: true })
+          .then(
+            (entries) => {
+              for (const e of entries) {
+                const full = join(dir, e.name);
+                if (e.isDirectory()) {
+                  if (!GLOB_SKIP_DIRS.has(e.name) && seen < GLOB_WALK_MAX_FILES) stack.push(full);
+                } else if (e.isFile()) {
+                  if (seen >= GLOB_WALK_MAX_FILES) break;
+                  seen++;
+                  const rel = relative(base, full).split(sep).join("/");
+                  if (re.test(byName ? e.name : rel) && !out?.(full) && !kept?.(full)) matches.push(rel);
+                }
+              }
+            },
+            () => {},
+          )
+          .finally(() => {
+            active--;
+            if (seen >= GLOB_WALK_MAX_FILES) stack.length = 0;
+            if (active === 0 && !stack.length) done(undefined);
+            else pump();
+          });
       }
-    }
-  }
+      if (active === 0 && (!stack.length || seen >= GLOB_WALK_MAX_FILES)) done(undefined);
+    };
+    pump();
+  });
   matches.sort();
   if (sort === "modified") {
     // The newest first (TL-D20): a log, a build's output, a file a tool just wrote. A tie keeps path order (the sort

@@ -37,6 +37,7 @@ import { createEventBus } from "./services/events.js";
 import { createRunLog, runRetentionDays } from "./services/runs.js";
 import { createChangesKept } from "./services/changes-kept.js";
 import { censusOf, postCensus } from "./services/memory-log.js";
+import { staticMemory } from "./http/static.js";
 import { createLiveWords } from "./services/live-words.js";
 import { createAgentAccounts } from "./services/agent-accounts.js";
 import { createMachine } from "./services/machine.js";
@@ -1672,9 +1673,13 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // /subagent launch into it, and a sub-agent's own request is served against it. It reads the sessions it serves
   // through a context bound below, once the sessions service exists.
   const subagents = createSubagentRegistry({ config: config.get, log, events, runs, liveWords, selfBase, machines, cli: cliLine, sendsFile: join(dataDir, "remote-sends.json"), dataDir });
+  /** Bound once `sessions` is created below so periodic memory censuses report session cache counts too. @type {any} */
+  let sessionsForCensus = null;
   // Its memory's census each minute to the desktop app, which keeps it in its memory log (services/memory-log.js); none
   // where Filament runs under no app.
-  const stopCensus = postCensus(/** @type {any} */ (process).parentPort, () => censusOf({ runs, subagents }));
+  const stopCensus = postCensus(/** @type {any} */ (process).parentPort, () =>
+    censusOf({ runs, subagents, usage, sessions: sessionsForCensus, results, archive: memory.archive, staticFiles: staticMemory }),
+  );
   // The copies its helpers and checks take name this data folder on their records: Filament's footprint in a repository
   // tells its own copies from another Filament's by it (the footprint plan).
   setCopiesHome(dataDir);
@@ -2250,7 +2255,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     const up = agentTaskUpstreams.get(chainId);
     if (!up) return true;
     // The chat's model as its turns read it: its settings', else the one its chain was opened on (another client's).
-    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.getChain(String(chainId))?.model || "").trim();
+    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim();
     const inner = parseAgentModel(name)?.model || name;
     return !!inner && agentSessionOf(config.get(), inner) === up;
   };
@@ -2433,6 +2438,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // A turn on a coding agent that moves to the program this release was tested with, at its first start, waits for it.
     agentHold: (upstreamId) => agentUpdates?.heldFor(upstreamId) ?? null,
   });
+  sessionsForCensus = sessions;
   // A chat another machine's agents work in, in a copy here, holds it while its sub-agents or background commands go on
   // past its turns, its coding agent's own among them: no newer launch takes it from under them (services/copies.js
   // `setWorking`).
@@ -2566,7 +2572,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     // Off, a new task for a sub-agent that changes files waits on the chat's card for the person's yes (held-launch.js).
     holdsWriters: holdsWritersNow,
     // The chat's own model, as its turns read it: a side-by-side card in a coding agent's chat runs its tasks on it.
-    chatModel: (chainId) => String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.getChain(String(chainId))?.model || "").trim() || null,
+    chatModel: (chainId) => String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim() || null,
   });
   deps.graphs = graphs;
   /** The waker's way to a chat a report came for (10-28): set once the waker stands, below; none is woken before. */
@@ -2887,7 +2893,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   const wakeHold = (chainId) => {
     const cfg = config.get();
-    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.getChain(String(chainId))?.model || "").trim();
+    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim();
     const inner = parseAgentModel(name)?.model || name;
     if (!inner) return null;
     const wall = walledUntil(cfg, inner, (id) => health.wallOf(id));
@@ -3026,7 +3032,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
    */
   const quotaSkip = (chainId) => {
     const cfg = config.get();
-    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.getChain(String(chainId))?.model || "").trim();
+    const name = String(sessions.effectiveOf(chainId)?.model?.name || memory.archive?.chainHead(String(chainId))?.model || "").trim();
     const inner = parseAgentModel(name)?.model || name;
     if (!inner) return null;
     const walled = walledProblem(cfg, inner, (id) => health.wallOf(id));

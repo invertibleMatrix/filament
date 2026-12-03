@@ -10,7 +10,7 @@
 // (`server.loopbackTrust` "token", the schema's own), or answered all the same where it is "legacy"; either way they are
 // counted by the program that sent them (`tokenless`), which Settings › Remote access and `filament doctor` say.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** The file in Filament's data folder the key is kept in, while Filament runs. */
@@ -37,12 +37,42 @@ const same = (a, b) => {
   return A.length > 0 && A.length === B.length && timingSafeEqual(A, B);
 };
 
+/** Stat-keyed file caches for `owner.key` and `listening.json` so repeated `ownerHeaders()` calls avoid sync file reads. */
+/** @type {Map<string, { sig: string, key: string }>} */
+const ownerKeyCache = new Map();
+/** @type {Map<string, { sig: string, row: { port: number, pid: number, host: string } | null }>} */
+const listeningCache = new Map();
+/** @param {string} p */
+const statSig = (p) => {
+  try {
+    const st = statSync(p);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return "";
+  }
+};
+
 /** The key a data folder's Filament holds now, as its file says; "" for none. @param {string} dataDir */
 export function ownerKeyOf(dataDir) {
+  const file = join(dataDir, OWNER_FILE);
+  const sig = statSig(file);
+  if (!sig) {
+    ownerKeyCache.delete(file);
+    return "";
+  }
+  const hit = ownerKeyCache.get(file);
+  if (hit && hit.sig === sig) return hit.key;
   try {
-    const k = readFileSync(join(dataDir, OWNER_FILE), "utf8").trim();
-    return k.startsWith(KEY_PREFIX) ? k : "";
+    const k = readFileSync(file, "utf8").trim();
+    const key = k.startsWith(KEY_PREFIX) ? k : "";
+    ownerKeyCache.set(file, { sig, key });
+    if (ownerKeyCache.size > 32) {
+      const oldest = ownerKeyCache.keys().next().value;
+      if (oldest !== undefined) ownerKeyCache.delete(oldest);
+    }
+    return key;
   } catch {
+    ownerKeyCache.delete(file);
     return "";
   }
 }
@@ -59,11 +89,31 @@ const EVERY_ADDRESS = new Set(["", "0.0.0.0", "::", "*"]);
  * @param {string} dataDir @returns {{ port: number, host: string } | null}
  */
 const listeningAt = (dataDir) => {
+  const file = join(dataDir, "listening.json");
+  const sig = statSig(file);
+  if (!sig) {
+    listeningCache.delete(file);
+    return null;
+  }
+  let entry = listeningCache.get(file);
+  if (!entry || entry.sig !== sig) {
+    /** @type {{ port: number, pid: number, host: string } | null} */
+    let parsed = null;
+    try {
+      const row = JSON.parse(readFileSync(file, "utf8"));
+      if (Number.isInteger(row?.port) && Number.isInteger(row?.pid)) parsed = { port: row.port, pid: row.pid, host: bare(row.host) };
+    } catch {}
+    entry = { sig, row: parsed };
+    listeningCache.set(file, entry);
+    if (listeningCache.size > 32) {
+      const oldest = listeningCache.keys().next().value;
+      if (oldest !== undefined) listeningCache.delete(oldest);
+    }
+  }
+  if (!entry.row) return null;
   try {
-    const row = JSON.parse(readFileSync(join(dataDir, "listening.json"), "utf8"));
-    if (!Number.isInteger(row?.port) || !Number.isInteger(row?.pid)) return null;
-    process.kill(row.pid, 0);
-    return { port: row.port, host: bare(row.host) };
+    process.kill(entry.row.pid, 0);
+    return { port: entry.row.port, host: entry.row.host };
   } catch {
     return null;
   }

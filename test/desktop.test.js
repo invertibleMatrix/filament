@@ -358,6 +358,41 @@ describe("the app's own server", () => {
     assert.deepEqual([r.children.length, r.sup.now().state], [2, "up"], "tried again on the person's word");
   });
 
+  test("untilEnded cancels its END_WAIT_MS timer once the child exits, and answeredNow cancels pending poll timers", async () => {
+    /** @type {{ id: number, ms: number, cancelled: boolean, fn: () => void }[]} */
+    const scheduled = [];
+    let nextId = 1;
+    const exit = { fn: /** @type {((code: number | null) => void) | null} */ (null) };
+    let ans = false;
+    const sup = createSupervisor({
+      fork: () => ({ pid: 42, kill: () => true, onExit: (f) => { exit.fn = f; } }),
+      answers: async () => ans,
+      shutdown: async () => ({ ok: true }),
+      later: (fn, ms) => {
+        const entry = { id: nextId++, ms, cancelled: false, fn };
+        scheduled.push(entry);
+        return entry;
+      },
+      cancel: (h) => {
+        if (h) h.cancelled = true;
+      },
+    });
+    sup.start();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(scheduled.length, 1, "poll scheduled");
+    ans = true;
+    sup.heard();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(scheduled[0].cancelled, true, "pending poll timer cancelled once server answered");
+    const stopping = sup.stop();
+    await new Promise((r) => setImmediate(r));
+    const killTimer = scheduled.find((x) => x.ms === END_WAIT_MS);
+    assert.ok(killTimer && !killTimer.cancelled, "END_WAIT_MS timer scheduled on stop");
+    exit.fn?.(0);
+    await stopping;
+    assert.equal(killTimer.cancelled, true, "END_WAIT_MS timer cancelled when child exited");
+  });
+
   test("a failed start's facts carry its exit; one whose port a Filament took meanwhile is that Filament's, not a failure", async () => {
     /** @type {any[]} */
     const seen = [];
@@ -675,7 +710,7 @@ test("a Quit taken: the windows go at once, none opens while Filament stops, the
 });
 
 // (fails before: yes — no desktop app; HarnessV3-Native NA2)
-test("the server's log: its lines and the app's, started again past its size with the old one kept once", () => {
+test("the server's log: its lines and the app's, started again past its size with the old one kept once", async () => {
   const dir = fresh();
   try {
     const file = join(dir, "desktop", "server.log");
@@ -691,6 +726,21 @@ test("the server's log: its lines and the app's, started again past its size wit
     const tail = serverTail(file, 6);
     assert.deepEqual([tail.length, tail[0], tail[1].length, tail[1].endsWith("…")], [2, "line one", 200, true]);
     assert.deepEqual(serverTail(join(dir, "none.log")), [], "a log that does not read is none");
+    // Async mode coalesces writes off the main thread, rotates past max, and flushes cleanly via flushSync().
+    const aFile = join(dir, "desktop", "async.log");
+    const aLog = createLog(aFile, { max: 50, async: true, now: () => new Date("2026-10-22T08:00:00Z") });
+    aLog.write("a".repeat(30));
+    aLog.flushSync();
+    assert.equal(readFileSync(aFile, "utf8"), "a".repeat(30));
+    aLog.write("b".repeat(30));
+    aLog.flushSync();
+    assert.equal(readFileSync(aFile, "utf8"), "b".repeat(30));
+    assert.equal(readFileSync(`${aFile}.1`, "utf8"), "a".repeat(30));
+    // And drains asynchronously on its own without flushSync().
+    aLog.write("c".repeat(10));
+    aLog.write("d".repeat(10));
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(readFileSync(aFile, "utf8"), `${"b".repeat(30)}${"c".repeat(10)}${"d".repeat(10)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

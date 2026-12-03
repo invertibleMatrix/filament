@@ -132,6 +132,8 @@ CREATE INDEX IF NOT EXISTS items_chain ON items (chain_id, turn_id);
 CREATE INDEX IF NOT EXISTS items_superseded ON items (superseded_by) WHERE superseded_by IS NOT NULL;
 CREATE INDEX IF NOT EXISTS compactions_chain ON compactions (chain_id, id);
 CREATE INDEX IF NOT EXISTS links_dst ON links (dst, type);
+CREATE INDEX IF NOT EXISTS injections_created ON injections (created_at);
+CREATE INDEX IF NOT EXISTS engine_outbox_item ON engine_outbox (item_id, id);
 `;
 // The turn rows written through this connection since it opened (`turnsVersion`), kept by SQLite itself: each row begun
 // or changed — by any statement, through any of the archive's writers — takes the next write's number, and a write a
@@ -416,6 +418,14 @@ export class Archive {
    * @type {Map<string, boolean>}
    */
   #native = new Map();
+  /** Monotonic revision stamped on cached settings layers and chain facts so resolved documents invalidate cleanly. */
+  #settingsRev = 0;
+  /** Opened settings layer (`settings_json`) per chain id, bounded LRU; cleared on chain settings writes and rollback. @type {Map<string, { rev: number, layer: Record<string, any>, empty: boolean }>} */
+  #chainLayer = new Map();
+  /** Opened settings layer (`settings_json`) per project id, bounded LRU; cleared on project settings writes and rollback. @type {Map<string, { rev: number, layer: Record<string, any>, empty: boolean }>} */
+  #projectLayer = new Map();
+  /** Chain head & fencing/keeps facts per chain id for `settingsSnapshot`, bounded LRU. @type {Map<string, { rev: number, project_id: string | null, model: string | null, native: boolean, agentDevice: string | null, leadKeeps: Record<string, any> | null }>} */
+  #chainFacts = new Map();
   /**
    * The archive items each chain's injection log showed it by their `i<n>` refs, as read through its row `through`
    * (`#itemsShownIn`), by chain id: a check reads the rows logged since the last one, never the whole log again. The
@@ -875,6 +885,70 @@ export class Archive {
         )
           .all(listParam(this.#itemsShownIn(chainId)))
           .map((r) => String(r.path)),
+      /**
+       * Standing anchored claims shown in a session together with their anchors in ONE SQL query, avoiding N+1
+       * `items.get` + `anchors.of` lookups in `#checkShown` and enabling async pre-hashing via `warmAnchors`.
+       * @param {string} chainId @returns {{ claim: any, anchors: any[] }[]}
+       */
+      rowsShownIn: (chainId) => {
+        const ids = this.#itemsShownIn(chainId);
+        if (!ids.length) return [];
+        const rows = this.#q(
+          `SELECT c.id AS c_id, c.project_id AS c_project_id, c.chain_id AS c_chain_id, c.turn_id AS c_turn_id, c.kind AS c_kind, c.text AS c_text, c.text_norm AS c_text_norm, c.status AS c_status, c.importance AS c_importance, c.memory_id AS c_memory_id, c.created_at AS c_created_at, c.updated_at AS c_updated_at, c.origin AS c_origin, c.superseded_by AS c_superseded_by, c.invalid_reason AS c_invalid_reason, c.invalid_at AS c_invalid_at, c.slot AS c_slot, c.slot_value AS c_slot_value, c.slot_multi AS c_slot_multi,
+                  a.item_id, a.path, a.name, a.kind, a.hash, a.size, a.mtime, a.head, a.symbols_json, a.state, a.at, a.checked_at
+           FROM item_anchors a JOIN items c ON c.id = a.item_id
+           WHERE a.item_id ${IN_LIST} AND c.status NOT IN ('dismissed', 'superseded')
+           ORDER BY c.id, a.at, a.path`,
+        ).all(listParam(ids));
+        /** @type {Map<number, { claim: any, anchors: any[] }>} */
+        const by = new Map();
+        for (const r of rows) {
+          const id = Number(r.c_id);
+          let entry = by.get(id);
+          if (!entry) {
+            entry = {
+              claim: {
+                id,
+                project_id: r.c_project_id,
+                chain_id: r.c_chain_id,
+                turn_id: r.c_turn_id,
+                kind: r.c_kind,
+                text: r.c_text,
+                text_norm: r.c_text_norm,
+                status: r.c_status,
+                importance: r.c_importance,
+                memory_id: r.c_memory_id,
+                created_at: r.c_created_at,
+                updated_at: r.c_updated_at,
+                origin: r.c_origin,
+                superseded_by: r.c_superseded_by,
+                invalid_reason: r.c_invalid_reason,
+                invalid_at: r.c_invalid_at,
+                slot: r.c_slot,
+                slot_value: r.c_slot_value,
+                slot_multi: r.c_slot_multi,
+              },
+              anchors: [],
+            };
+            by.set(id, entry);
+          }
+          entry.anchors.push({
+            item_id: r.item_id,
+            path: r.path,
+            name: r.name,
+            kind: r.kind,
+            hash: r.hash,
+            size: r.size,
+            mtime: r.mtime,
+            head: r.head,
+            state: r.state,
+            at: r.at,
+            checked_at: r.checked_at,
+            symbols: parseJson(r.symbols_json, []),
+          });
+        }
+        return [...by.values()];
+      },
     };
     // HarnessV3-Memory M4-1: the curator's passes. Each is a row its actions name (`item_events.run_id`), so a pass can
     // be undone; undoing marks the events it reverses (M4-D6), and an undone event stops counting.
@@ -1279,6 +1353,8 @@ export class Archive {
       markUsed: (r, u, ids, judged) => this.#injMarkUsed(r, u, ids, judged),
       recent: (l) => this.#injRecent(l),
       neverUsedCount: (id) => this.#injNeverUsed(id),
+      /** Batched `neverUsedCount` across many memory refs in ONE SQL query. @param {readonly string[]} refs @returns {Map<string, number>} */
+      neverUsedCounts: (refs) => this.#injNeverUsedMany(refs),
       /**
        * How each memory's showings in a turn's related memory were judged (the memory plan's d5): the showings judged,
        * those used, and the sessions of the judged ones. A briefing's are not counted: a dossier line shows the claims it
@@ -1295,15 +1371,23 @@ export class Archive {
        * @returns {{ requestId: string, ids: string[], open: string[] }[]}
        */
       shownByRequest: (chainId, turnId) => {
-        const open = this.#q("SELECT memory_id AS ref FROM injection_ids WHERE injection_id = ? AND used IS NULL");
+        /** @type {Map<number, { requestId: string, idsJson: any, open: Set<string> }>} */
+        const injs = new Map();
+        for (const r of this.#q(
+          "SELECT i.id, i.request_id, i.ids_json, j.memory_id AS open_ref FROM injections i LEFT JOIN injection_ids j ON j.injection_id = i.id AND j.used IS NULL WHERE i.chain_id = ? AND i.turn_id = ? AND i.request_id IS NOT NULL ORDER BY i.id",
+        ).all(String(chainId), turnId)) {
+          const injId = Number(r.id);
+          let entry = injs.get(injId);
+          if (!entry) injs.set(injId, (entry = { requestId: String(r.request_id), idsJson: r.ids_json, open: new Set() }));
+          if (r.open_ref != null) entry.open.add(String(r.open_ref));
+        }
         /** @type {Map<string, { requestId: string, ids: string[], open: string[] }>} */
         const by = new Map();
-        for (const r of this.#q("SELECT id, request_id, ids_json FROM injections WHERE chain_id = ? AND turn_id = ? AND request_id IS NOT NULL ORDER BY id").all(String(chainId), turnId)) {
-          const unjudged = new Set(open.all(r.id).map((/** @type {any} */ x) => String(x.ref)));
-          const req = by.get(String(r.request_id)) || { requestId: String(r.request_id), ids: [], open: [] };
-          for (const id of parseJson(r.ids_json, []).map(String)) {
+        for (const entry of injs.values()) {
+          const req = by.get(entry.requestId) || { requestId: entry.requestId, ids: [], open: [] };
+          for (const id of parseJson(entry.idsJson, []).map(String)) {
             if (!req.ids.includes(id)) req.ids.push(id);
-            if (unjudged.has(id) && !req.open.includes(id)) req.open.push(id);
+            if (entry.open.has(id) && !req.open.includes(id)) req.open.push(id);
           }
           by.set(req.requestId, req);
         }
@@ -1330,13 +1414,21 @@ export class Archive {
        * @returns {{ kind: string, tokens: number, ids: { ref: string, used: boolean | null }[] }[]}
        */
       ofTurn: (chainId, turnId) => {
-        const used = this.#q("SELECT memory_id AS ref, used FROM injection_ids WHERE injection_id = ?");
-        return this.#q("SELECT id, kind, tokens, ids_json FROM injections WHERE chain_id = ? AND turn_id = ? ORDER BY id")
-          .all(chainId, turnId)
-          .map((r) => {
-            const judged = new Map(used.all(r.id).map((u) => [String(u.ref), u.used == null ? null : !!u.used]));
-            return { kind: String(r.kind ?? ""), tokens: Number(r.tokens || 0), ids: parseJson(r.ids_json, []).map((/** @type {any} */ ref) => ({ ref: String(ref), used: judged.get(String(ref)) ?? null })) };
-          });
+        /** @type {Map<number, { kind: string, tokens: number, idsJson: any, judged: Map<string, boolean | null> }>} */
+        const injs = new Map();
+        for (const r of this.#q(
+          "SELECT i.id, i.kind, i.tokens, i.ids_json, j.memory_id AS ref, j.used FROM injections i LEFT JOIN injection_ids j ON j.injection_id = i.id WHERE i.chain_id = ? AND i.turn_id = ? ORDER BY i.id",
+        ).all(chainId, turnId)) {
+          const injId = Number(r.id);
+          let entry = injs.get(injId);
+          if (!entry) injs.set(injId, (entry = { kind: String(r.kind ?? ""), tokens: Number(r.tokens || 0), idsJson: r.ids_json, judged: new Map() }));
+          if (r.ref != null) entry.judged.set(String(r.ref), r.used == null ? null : !!r.used);
+        }
+        return [...injs.values()].map((entry) => ({
+          kind: entry.kind,
+          tokens: entry.tokens,
+          ids: parseJson(entry.idsJson, []).map((/** @type {any} */ ref) => ({ ref: String(ref), used: entry.judged.get(String(ref)) ?? null })),
+        }));
       },
       /** A session's briefing as it was logged when built: its turn, ids and tokens, or null. @param {string} chainId */
       briefingOf: (chainId) => {
@@ -1427,9 +1519,16 @@ export class Archive {
   }
   #q(sql) {
     let s = this.#stmts.get(sql);
-    if (!s) {
-      s = this.db.prepare(sql);
+    if (s) {
+      this.#stmts.delete(sql);
       this.#stmts.set(sql, s);
+      return s;
+    }
+    s = this.db.prepare(sql);
+    this.#stmts.set(sql, s);
+    if (this.#stmts.size > 256) {
+      const oldest = this.#stmts.keys().next().value;
+      if (oldest !== undefined) this.#stmts.delete(oldest);
     }
     return s;
   }
@@ -1457,6 +1556,10 @@ export class Archive {
       } catch {}
       // The row ids the rollback took back are given out again: what a check read inside it may never have been.
       this.#shown.clear();
+      this.#native.clear();
+      this.#chainFacts.clear();
+      this.#chainLayer.clear();
+      this.#projectLayer.clear();
       throw e;
     } finally {
       this.#inTx = false;
@@ -1528,6 +1631,8 @@ export class Archive {
       this.#noteGone("c.id = ?", ch.id);
       this.#q("DELETE FROM chains WHERE id = ?").run(ch.id);
       this.#native.delete(String(ch.id));
+      this.#chainFacts.delete(String(ch.id));
+      this.#chainLayer.delete(String(ch.id));
       this.#shown.delete(String(ch.id));
       out.memoryIds = memoryIds;
       return out;
@@ -1565,6 +1670,8 @@ export class Archive {
       this.#q("DELETE FROM chains WHERE project_id = ?").run(p.id);
       for (const id of chains) {
         this.#native.delete(String(id));
+        this.#chainFacts.delete(String(id));
+        this.#chainLayer.delete(String(id));
         this.#shown.delete(String(id));
       }
       // Its dossiers and topic pages hold its claims' words, and its questions theirs (the global ones that cite none of
@@ -1576,6 +1683,7 @@ export class Archive {
         for (const id of this.#questionClaims(q)) if (this.#q("SELECT 1 AS x FROM items WHERE id = ?").get(id)) this.#feedRow(id, "decided", { by: "owner" });
       this.#q("DELETE FROM inbox WHERE project_id = ?").run(p.id); // the open-question map was cleared by #dropItems above
       this.#q("DELETE FROM projects WHERE id = ?").run(p.id);
+      this.#projectLayer.delete(String(p.id));
       // The project went (M7-D32): `deleted` with no claim, in it, so a page that lists it reads its scopes again, though
       // it held no claim and no dossier.
       this.#feedRow(null, "deleted", { projectId: p.id, by: "owner" });
@@ -1598,6 +1706,7 @@ export class Archive {
         ch.id,
       ).changes;
       this.#q("UPDATE chains SET project_id = ? WHERE id = ?").run(p.id, ch.id);
+      this.#chainFacts.delete(String(ch.id));
       // Each claim it carries to another project says so in its history (HarnessV3-Memory M7-D33).
       for (const r of was)
         if ((r.project_id ?? null) !== p.id)
@@ -1849,7 +1958,7 @@ export class Archive {
       unmark: String(line),
     });
     if (r?.error) return r;
-    const cwd = this.getChain(chainId)?.meta?.cwd;
+    const cwd = this.metaOf(chainId, ["cwd"])?.cwd;
     this.mergeMeta(r.id, { native: true, ...(typeof cwd === "string" && cwd ? { cwd } : {}) });
     return { ...r, ...this.getChain(r.id) };
   }
@@ -2136,6 +2245,7 @@ export class Archive {
         this.#q(
           "UPDATE chains SET last_at = ?, model = COALESCE(?, model), client = COALESCE(?, client) WHERE id = ?",
         ).run(t, model, client, haveId);
+        if (model != null) this.#chainFacts.delete(String(haveId));
         return this.#keyedChain(haveId, false);
       }
       const id = this.#newChainId(t);
@@ -2167,26 +2277,139 @@ export class Archive {
     return this.#q("UPDATE chains SET kind = ? WHERE id = ?").run(kind, String(chainId)).changes > 0;
   }
   /**
+   * LRU touch & insert helper for bounded in-memory settings caches.
+   * @template K @template V @param {Map<K, V>} map @param {K} key @param {V} value @param {number} max
+   */
+  #keepBounded(map, key, value, max) {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > max) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+    return value;
+  }
+  /** Cached opened chain settings entry (read-only internal view). @param {string} chainId */
+  #chainLayerEntry(chainId) {
+    const id = String(chainId);
+    const hit = this.#chainLayer.get(id);
+    if (hit) {
+      this.#chainLayer.delete(id);
+      this.#chainLayer.set(id, hit);
+      return hit;
+    }
+    const row = this.#q("SELECT settings_json FROM chains WHERE id = ?").get(id);
+    const layer = cryptLayer((row && parseJson(row.settings_json, null)) || {}, this.secretKey, "open");
+    const empty = !layer || typeof layer !== "object" || Object.keys(layer).length === 0;
+    return this.#keepBounded(this.#chainLayer, id, { rev: ++this.#settingsRev, layer: empty ? {} : layer, empty }, 512);
+  }
+  /** Cached opened project settings entry (read-only internal view). @param {string} projectId */
+  #projectLayerEntry(projectId) {
+    const id = String(projectId);
+    const hit = this.#projectLayer.get(id);
+    if (hit) {
+      this.#projectLayer.delete(id);
+      this.#projectLayer.set(id, hit);
+      return hit;
+    }
+    const row = this.#q("SELECT settings_json FROM projects WHERE id = ?").get(id);
+    const layer = cryptLayer((row && parseJson(row.settings_json, null)) || {}, this.secretKey, "open");
+    const empty = !layer || typeof layer !== "object" || Object.keys(layer).length === 0;
+    return this.#keepBounded(this.#projectLayer, id, { rev: ++this.#settingsRev, layer: empty ? {} : layer, empty }, 256);
+  }
+  /** Cached chain head + fencing/keeps metadata for `settingsSnapshot`. @param {string} chainId */
+  #chainFactsEntry(chainId) {
+    const id = String(chainId);
+    const hit = this.#chainFacts.get(id);
+    if (hit) {
+      this.#chainFacts.delete(id);
+      this.#chainFacts.set(id, hit);
+      return hit;
+    }
+    const row = this.#q(
+      `SELECT project_id, model,
+        CASE WHEN json_valid(meta_json) THEN json_type(meta_json, '$.native') = 'true' ELSE 0 END AS native,
+        CASE WHEN json_valid(meta_json) AND json_type(meta_json, '$.agentDevice') = 'text' THEN json_extract(meta_json, '$.agentDevice') END AS agent_device,
+        CASE WHEN json_valid(meta_json) AND json_type(meta_json, '$.agentDevice') = 'text' AND json_type(meta_json, '$.leadKeeps') = 'object' THEN meta_json -> '$.leadKeeps' END AS lead_keeps
+      FROM chains WHERE id = ?`,
+    ).get(id);
+    if (!row) return null;
+    const native = !!row.native;
+    this.#native.set(id, native);
+    const agentDevice = typeof row.agent_device === "string" ? row.agent_device : null;
+    const rawKeeps = agentDevice !== null && row.lead_keeps != null ? parseJson(row.lead_keeps, null) : null;
+    const leadKeeps = rawKeeps && typeof rawKeeps === "object" && !Array.isArray(rawKeeps) ? rawKeeps : null;
+    return this.#keepBounded(
+      this.#chainFacts,
+      id,
+      {
+        rev: ++this.#settingsRev,
+        project_id: /** @type {string | null} */ (row.project_id ?? null),
+        model: /** @type {string | null} */ (row.model ?? null),
+        native,
+        agentDevice,
+        leadKeeps,
+      },
+      512,
+    );
+  }
+  /**
+   * All archive inputs needed by `resolveChainSettings`, read from bounded in-memory caches with revision tracking so
+   * hot per-tool resolutions avoid repeated SQLite queries, JSON parsing, and credential opening. Live hooks
+   * (`spaceOf`, `fullControlOf`, or an overridden `fenced`) are always read fresh.
+   * @param {string} chainId
+   */
+  settingsSnapshot(chainId) {
+    if (this.#closed) throw new Error("Archive is closed");
+    const id = String(chainId || "");
+    const facts = this.#chainFactsEntry(id);
+    if (!facts) return null;
+    const own = this.#chainLayerEntry(id);
+    const proj = facts.project_id ? this.#projectLayerEntry(facts.project_id) : null;
+    const spaceId = facts.project_id ? (this.spaceOf?.(facts.project_id) || null) : null;
+    const sp = spaceId && spaceId !== facts.project_id ? this.#projectLayerEntry(spaceId) : null;
+    const fenced =
+      this.fenced !== Archive.prototype.fenced
+        ? !!this.fenced(id)
+        : facts.agentDevice !== null && this.fullControlOf(facts.agentDevice) !== true;
+    const key = `${facts.rev}:${own.rev}:${proj ? proj.rev : 0}:${sp ? sp.rev : 0}:${fenced ? 1 : 0}`;
+    return {
+      id,
+      project_id: facts.project_id,
+      model: facts.model,
+      native: facts.native,
+      own: own.layer,
+      project: proj ? proj.layer : {},
+      space: sp ? sp.layer : {},
+      fenced,
+      keeps: facts.leadKeeps,
+      key,
+    };
+  }
+  /**
    * The chain's own settings layer (`settings_json`), `{}` when none or no such chain. Its MCP servers' credentials
    * are kept sealed with `secretKey` and come back open (HarnessV4_Settings_Plan HS-D8).
    * @param {string} chainId
    */
   chainSettings(chainId) {
-    const row = this.#q("SELECT settings_json FROM chains WHERE id = ?").get(String(chainId));
-    return cryptLayer((row && parseJson(row.settings_json, null)) || {}, this.secretKey, "open");
+    const entry = this.#chainLayerEntry(chainId);
+    return entry.empty ? {} : structuredClone(entry.layer);
   }
   /**
    * Every chain's own settings layer as stored, its credentials left sealed — or opened (`open`), where a look across
    * the chats reads a server's address, which is sealed whole where it holds a credential (secrets.js `serverSlots`;
-   * app/sessions/mcp-servers.js `addressNamed`, found by the Hunter on S4b).
-   * @param {{ open?: boolean }} [o] @returns {{ id: string, settings: Record<string, unknown> }[]}
+   * app/sessions/mcp-servers.js `addressNamed`, found by the Hunter on S4b). Optional `has` filters SQL-side to layers
+   * whose raw JSON mentions that substring so callers looking for one knob skip unrelated chains.
+   * @param {{ open?: boolean, has?: string }} [o] @returns {{ id: string, settings: Record<string, unknown> }[]}
    */
-  chainLayers({ open = false } = {}) {
-    return this.#q("SELECT id, settings_json FROM chains WHERE settings_json IS NOT NULL").all()
-      .map((/** @type {any} */ r) => {
-        const settings = parseJson(r.settings_json, null) || {};
-        return { id: String(r.id), settings: open ? cryptLayer(settings, this.secretKey, "open") : settings };
-      });
+  chainLayers({ open = false, has = "" } = {}) {
+    const rows = has
+      ? this.#q("SELECT id, settings_json FROM chains WHERE settings_json IS NOT NULL AND settings_json != '' AND settings_json != '{}' AND instr(settings_json, ?) > 0").all(String(has))
+      : this.#q("SELECT id, settings_json FROM chains WHERE settings_json IS NOT NULL AND settings_json != '' AND settings_json != '{}'").all();
+    return rows.map((/** @type {any} */ r) => {
+      const settings = parseJson(r.settings_json, null) || {};
+      return { id: String(r.id), settings: open ? cryptLayer(settings, this.secretKey, "open") : settings };
+    });
   }
   /**
    * Whether any chat's or project's own settings layer chooses memory's tools (`memory.tools`, nested or dotted), on or
@@ -2206,12 +2429,14 @@ export class Archive {
    * @param {string} chainId @param {Record<string, unknown> | null} settings
    */
   setChainSettings(chainId, settings) {
-    return (
+    const id = String(chainId);
+    const ok =
       this.#q("UPDATE chains SET settings_json = ? WHERE id = ?").run(
         settings ? JSON.stringify(cryptLayer(settings, this.secretKey, "seal")) : null,
-        String(chainId),
-      ).changes > 0
-    );
+        id,
+      ).changes > 0;
+    if (ok) this.#chainLayer.delete(id);
+    return ok;
   }
   // 8 base36 chars: 4 from the time (seconds) so ids sort roughly by age, 4 random; regenerated on the rare collision.
   #newChainId(t) {
@@ -2418,8 +2643,8 @@ export class Archive {
    * @param {string} projectId
    */
   projectSettings(projectId) {
-    const row = this.#q("SELECT settings_json FROM projects WHERE id = ?").get(projectId);
-    return cryptLayer((row && parseJson(row.settings_json, null)) || {}, this.secretKey, "open");
+    const entry = this.#projectLayerEntry(projectId);
+    return entry.empty ? {} : structuredClone(entry.layer);
   }
   /**
    * Merge `patch` into the project's settings (top-level keys replaced). The row must exist; false when it does not.
@@ -2427,10 +2652,12 @@ export class Archive {
    */
   setProjectSettings(projectId, patch) {
     return this.#tx(() => {
-      const row = this.#q("SELECT settings_json FROM projects WHERE id = ?").get(projectId);
+      const id = String(projectId);
+      const row = this.#q("SELECT settings_json FROM projects WHERE id = ?").get(id);
       if (!row) return false;
       const next = cryptLayer({ ...(parseJson(row.settings_json, null) || {}), ...patch }, this.secretKey, "seal");
-      this.#q("UPDATE projects SET settings_json = ? WHERE id = ?").run(JSON.stringify(next), projectId);
+      this.#q("UPDATE projects SET settings_json = ? WHERE id = ?").run(JSON.stringify(next), id);
+      this.#projectLayer.delete(id);
       return true;
     });
   }
@@ -2773,6 +3000,7 @@ export class Archive {
   /** The chain's model column alone — a settings change, not a request, so `last_at` and the project stay put. */
   setChainModel(chainId, model) {
     this.#q("UPDATE chains SET model = ? WHERE id = ?").run(model ?? null, chainId);
+    this.#chainFacts.delete(String(chainId));
   }
   setBriefing(chainId, text) {
     this.#q("UPDATE chains SET briefing = ? WHERE id = ?").run(text ?? null, chainId);
@@ -2788,6 +3016,7 @@ export class Archive {
   setMeta(chainId, meta) {
     this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(meta ? JSON.stringify(meta) : null, chainId);
     this.#native.delete(String(chainId));
+    this.#chainFacts.delete(String(chainId));
   }
   /**
    * The chain's meta as it is NOW, changed by `change` in place and written back, in one transaction. With `keys` — the
@@ -2822,6 +3051,7 @@ export class Archive {
       const native = meta.native === true;
       change(meta);
       if ((meta.native === true) !== native) this.#native.delete(id);
+      this.#chainFacts.delete(id);
       this.#q("UPDATE chains SET meta_json = ? WHERE id = ?").run(JSON.stringify(meta), id);
       return meta;
     });
@@ -2908,6 +3138,7 @@ export class Archive {
       ).run(...set.flatMap(([k, t]) => [metaPath(k), t]), ...gone.map(metaPath), ...set.flatMap(([k, t]) => [k, t]), id);
     }
     if (keys.includes("native")) this.#native.delete(id);
+    if (keys.includes("native") || keys.includes("agentDevice") || keys.includes("leadKeeps")) this.#chainFacts.delete(id);
   }
   // The chains whose task graph is open (HarnessV3-TaskGraph G2-9): as Filament starts, its runner fails what a restart
   // cut in each.
@@ -3471,7 +3702,7 @@ export class Archive {
   // 10-29): the chat's own row, turn 0, which `roundChangesIn` reads by its place and no turn's rounds count.
   /** @param {string} chainId @param {RoundChange} c */
   addChainChange(chainId, { place, agent = "", own = [], base }) {
-    if (!this.getChain(String(chainId))) throw new Error(`Archive: no chain ${chainId}`);
+    if (!this.hasChain(String(chainId))) throw new Error(`Archive: no chain ${chainId}`);
     const seq = Number(this.#q("SELECT MAX(seq) AS m FROM round_changes WHERE turn_id = 0").get()?.m ?? 0) + 1;
     this.#q(
       "INSERT INTO round_changes (chain_id, turn_id, seq, place, round, agent, before_commit, after_commit, base, own_json, command, at) VALUES (?, 0, ?, ?, NULL, ?, NULL, NULL, ?, ?, 0, ?)",
@@ -3618,7 +3849,7 @@ export class Archive {
    * @param {string} chainId @param {string} id @returns {ReturnType<Archive["turnVisual"]>}
    */
   chainVisual(chainId, id) {
-    return this.#visualIn(this.getChain(String(chainId))?.meta?.visuals, id);
+    return this.#visualIn(this.metaOf(String(chainId), ["visuals"])?.visuals, id);
   }
   /** @param {any} listed @param {string} id */
   #visualIn(listed, id) {
@@ -4234,6 +4465,7 @@ export class Archive {
         Object.keys(s).length ? JSON.stringify(s) : null,
         String(projectId),
       );
+      this.#projectLayer.delete(String(projectId));
       return true;
     });
   }
@@ -4730,7 +4962,7 @@ export class Archive {
    * @returns {{ turns: { n: number, id: number, startedAt: number | null, text: string }[], through: number } | null}
    */
   turnsToRead(chainId, { fromTurn = 1, calls = 0, words = null } = {}) {
-    if (!this.getChain(chainId)) return null;
+    if (!this.hasChain(chainId)) return null;
     const all = this.getTurns(chainId, { from: fromTurn });
     const through = all.reduce((n, t) => (t.final_hash ? Math.max(n, t.n) : n), fromTurn - 1);
     const agents = this.agentsChat(chainId);
@@ -5294,6 +5526,31 @@ export class Archive {
     }
     return n;
   }
+  /** @param {readonly string[]} refs @returns {Map<string, number>} */
+  #injNeverUsedMany(refs) {
+    /** @type {Map<string, number>} */
+    const out = new Map();
+    const list = [...new Set((refs || []).map(String).filter(Boolean))];
+    if (!list.length) return out;
+    /** @type {Set<string>} */
+    const stopped = new Set();
+    for (const r of this.#q(
+      `SELECT memory_id, used FROM (
+         SELECT memory_id, used, ROW_NUMBER() OVER (PARTITION BY memory_id ORDER BY injection_id DESC) AS rn
+         FROM injection_ids
+         WHERE memory_id ${IN_LIST}
+       ) WHERE rn <= 400 ORDER BY memory_id, rn`,
+    ).all(listParam(list))) {
+      const id = String(r.memory_id);
+      if (stopped.has(id) || r.used == null) continue;
+      if (r.used) {
+        stopped.add(id);
+        continue;
+      }
+      out.set(id, (out.get(id) || 0) + 1);
+    }
+    return out;
+  }
   /**
    * The archive items a chain was ever shown by their `i<n>` refs, as its injection log has them (M3-3: the claims whose
    * files its turns check). The rows logged since the chain's last check are read and added to what that check found
@@ -5412,11 +5669,25 @@ export class Archive {
   async messagesCounted() {
     await this.#counting?.done;
   }
+  /** Resident SQLite statement and LRU cache sizes for `services/memory-log.js` census. */
+  memory() {
+    return {
+      stmts: this.#stmts.size,
+      chainLayers: this.#chainLayer.size,
+      projectLayers: this.#projectLayer.size,
+      chainFacts: this.#chainFacts.size,
+      shown: this.#shown.size,
+    };
+  }
   close() {
     if (this.#closed) return;
     this.#closed = true;
     if (this.#counting) Atomics.store(this.#counting.stop, 0, 1);
     this.#stmts.clear();
+    this.#native.clear();
+    this.#chainFacts.clear();
+    this.#chainLayer.clear();
+    this.#projectLayer.clear();
     this.db.close();
   }
 }

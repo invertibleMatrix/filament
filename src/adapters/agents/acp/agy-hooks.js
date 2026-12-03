@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scriptNode } from "../agent-process.js";
 import { hookTimeoutS } from "../turn-bridge.js";
 import { AGY_UNASKED } from "./agy-hook-relay.js";
 
@@ -66,15 +67,17 @@ const shQuoted = (p) => `'${p.replace(/'/g, `'\\''`)}'`;
  * @param {{ address: string, execPath?: string, electron?: boolean, platform?: NodeJS.Platform, relay?: string }} o
  * @returns {{ files: Record<string, string>, launcher: string | null } | { why: string }}
  */
-export function agyHookFiles(folder, { address, execPath = process.execPath, electron = !!process.versions.electron, platform = process.platform, relay = AGY_HOOK_RELAY }) {
+export function agyHookFiles(folder, { address, execPath, electron, platform = process.platform, relay = AGY_HOOK_RELAY }) {
+  const cmd = execPath ?? scriptNode() ?? process.execPath;
+  const asElectron = electron ?? (cmd === process.execPath && !!process.versions.electron);
   const win = platform === "win32";
   const launcher = win ? null : join(folder, ".agents", "filament-hook.sh");
   const addressFile = addressFileOf(folder);
-  for (const p of [execPath, relay, addressFile, ...(launcher ? [launcher] : [])]) {
+  for (const p of [cmd, relay, addressFile, ...(launcher ? [launcher] : [])]) {
     const why = unnamable(p, platform);
     if (why) return { why };
   }
-  const command = win ? `set "ELECTRON_RUN_AS_NODE=1"&& "${execPath}" "${relay}" "${addressFile}"` : shQuoted(/** @type {string} */ (launcher));
+  const command = win ? `set "ELECTRON_RUN_AS_NODE=1"&& "${cmd}" "${relay}" "${addressFile}"` : shQuoted(/** @type {string} */ (launcher));
   /** The relay for one event, given the time Filament's door may hold it. @param {string} event */
   const handler = (event) => ({ type: "command", command, timeout: hookTimeoutS(event) });
   // Before each call, by a matcher of every tool; before each model call and as its turn would end, a list of their own
@@ -83,7 +86,7 @@ export function agyHookFiles(folder, { address, execPath = process.execPath, ele
   const hooks = { [GROUP]: { PreToolUse: [{ matcher: "*", hooks: [handler("PreToolUse")] }], PreInvocation: [handler("PreInvocation")], Stop: [handler("Stop")] } };
   /** @type {Record<string, string>} */
   const files = { [join(folder, ".agents", "hooks.json")]: `${JSON.stringify(hooks, null, 2)}\n`, [addressFile]: `${address}\n` };
-  if (launcher) files[launcher] = `#!/bin/sh\n${electron ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${shQuoted(execPath)} ${shQuoted(relay)} ${shQuoted(addressFile)}\n`;
+  if (launcher) files[launcher] = `#!/bin/sh\n${asElectron ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${shQuoted(cmd)} ${shQuoted(relay)} ${shQuoted(addressFile)}\n`;
   return { files, launcher };
 }
 
@@ -203,15 +206,18 @@ export function agyHookCall(payload) {
 /** A path as the system's own file system tells names apart: without case on Windows (Node's `relative` folds it there) and macOS. @param {string} p */
 const named = (p) => (process.platform === "darwin" ? p.toLowerCase() : p);
 
+/** Whether already-resolved `realP` is `realDir` or inside it. @param {string} realDir @param {string} realP */
+const insideReal = (realDir, realP) => {
+  const r = relative(named(realDir), named(realP));
+  return r === "" || (!isAbsolute(r) && !/^\.\.(?:[\\/]|$)/.test(r));
+};
+
 /**
  * Whether `p` is `dir` or inside it, as the system compares paths, each where it lives: a link or junction on the way
  * is followed as far as the path exists, so none leads a call out of a folder or into one.
  * @param {string} dir @param {string} p
  */
-export const insideOf = (dir, p) => {
-  const r = relative(named(realOf(dir)), named(realOf(p)));
-  return r === "" || (!isAbsolute(r) && !/^\.\.(?:[\\/]|$)/.test(r));
-};
+export const insideOf = (dir, p) => insideReal(realOf(dir), realOf(p));
 
 /** A whole path where it lives: its deepest part that exists, links followed, with the rest as it is named. @param {string} p */
 function realOf(p) {
@@ -260,6 +266,12 @@ export function agyOwnArtifact(payload, workspaces) {
   const at = resolve(dir);
   const same = (/** @type {string} */ a, /** @type {string} */ b) => (process.platform === "win32" || process.platform === "darwin" ? a.toLowerCase() === b.toLowerCase() : a === b);
   if (!same(basename(at), conversation) || !same(basename(dirname(at)), "brain")) return false;
-  if (workspaces.some((w) => !!w && (insideOf(w, at) || insideOf(at, w)))) return false;
-  return relative(realOf(at), realOf(file)) !== "" && insideOf(at, file);
+  const realAt = realOf(at);
+  for (const w of workspaces) {
+    if (!w) continue;
+    const realW = realOf(w);
+    if (insideReal(realW, realAt) || insideReal(realAt, realW)) return false;
+  }
+  const realFile = realOf(file);
+  return relative(realAt, realFile) !== "" && insideReal(realAt, realFile);
 }

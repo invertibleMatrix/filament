@@ -65,6 +65,7 @@ import { PINNED_TEXT, PINS_FILE, WEB_DIR, isWebFile, pinnedText, pinsOf } from "
 import { FILAMENT_MARK } from "../core/headers.js";
 import { createLanListener, lanPortOf } from "../services/lan-tls.js";
 import { tailnetDoor } from "../services/tailscale.js";
+import { writeHeld } from "./events.js";
 import { agentsDevice, callerAddress, endsWithDevice, hostNameOf, isLocalCaller, loopbackTrusted, readBody, whoIs } from "./guards.js";
 
 /** The names a chart's script reads as colors: every name of the look but the type's and the corners'. */
@@ -463,9 +464,17 @@ export function createArtifactsHandler({ store, server, port, feeds = null, dash
       if (req.method !== "GET") return json(405, { error: "The changes are read by GET." }, { allow: "GET" });
       if (!name || !store.get(name)) return say(404, `No artifact is named ${name}.`);
       res.writeHead(200, { ...head, "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
-      res.write(": following\n\n");
-      const stop = pageData.follow(name, (news) => res.write(`data: ${JSON.stringify(news)}\n\n`));
-      req.on("close", stop);
+      writeHeld(res, ": following\n\n");
+      let stopped = false;
+      const done = () => {
+        if (stopped) return;
+        stopped = true;
+        stop();
+      };
+      const stop = pageData.follow(name, (news) => {
+        if (!writeHeld(res, `data: ${JSON.stringify(news)}\n\n`)) done();
+      });
+      req.on("close", done);
     };
 
     /**
@@ -514,12 +523,18 @@ export function createArtifactsHandler({ store, server, port, feeds = null, dash
       if (!("a" in d)) return json(d.status, { error: d.error });
       if (!d.reads.length || !feeds) return json(404, { error: `v${d.v} of ${d.a.title} reads none of Filament's numbers.` });
       res.writeHead(200, { ...head, "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
-      res.write(": following\n\n");
+      writeHeld(res, ": following\n\n");
+      let stopped = false;
+      const done = () => {
+        if (stopped) return;
+        stopped = true;
+        stop();
+      };
       const stop = feeds.follow((names) => {
         const mine = names.filter((n) => d.reads.includes(n));
-        if (mine.length) res.write(`data: ${JSON.stringify({ feeds: mine })}\n\n`);
+        if (mine.length && !writeHeld(res, `data: ${JSON.stringify({ feeds: mine })}\n\n`)) done();
       });
-      req.on("close", stop);
+      req.on("close", done);
     };
 
     /**
@@ -574,11 +589,17 @@ export function createArtifactsHandler({ store, server, port, feeds = null, dash
       const a = name ? store.get(name) : null;
       if (!a || !runsItself(a.type) || !dashboards) return json(404, { error: `${a ? a.title : "This address"} runs no button.` });
       res.writeHead(200, { ...head, "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
-      res.write(": following\n\n");
+      writeHeld(res, ": following\n\n");
+      let stopped = false;
+      const done = () => {
+        if (stopped) return;
+        stopped = true;
+        stop();
+      };
       const stop = dashboards.followJobs((n, e) => {
-        if (n === name) res.write(`data: ${JSON.stringify(e)}\n\n`);
+        if (n === name && !writeHeld(res, `data: ${JSON.stringify(e)}\n\n`)) done();
       });
-      req.on("close", stop);
+      req.on("close", done);
     };
 
     /**
@@ -615,11 +636,17 @@ export function createArtifactsHandler({ store, server, port, feeds = null, dash
       const a = name ? store.get(name) : null;
       if (!a || !runsItself(a.type) || !dashboards) return json(404, { error: `${a ? a.title : "This address"} reads no source.` });
       res.writeHead(200, { ...head, "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" });
-      res.write(": following\n\n");
+      writeHeld(res, ": following\n\n");
+      let stopped = false;
+      const done = () => {
+        if (stopped) return;
+        stopped = true;
+        stop();
+      };
       const stop = dashboards.follow((n, source) => {
-        if (n === name) res.write(`data: ${JSON.stringify({ source })}\n\n`);
+        if (n === name && !writeHeld(res, `data: ${JSON.stringify({ source })}\n\n`)) done();
       });
-      req.on("close", stop);
+      req.on("close", done);
     };
 
     if (!network && !isLocalCaller(req)) return say(403, "An artifact answers only this machine.");

@@ -23,7 +23,7 @@ import { createSseEventReader } from "../core/wire/sse.js";
 import { clip, durationWords, headChars, tailChars } from "../core/text.js";
 import { withTrace } from "../services/memory/trace.js";
 import { MEMORY_CHARS, MEMORY_WAIT_MS, REMEMBERED_KINDS, projectOf } from "../services/memory/brain.js";
-import { RECALL_TOOL, recall } from "./sessions/recall.js";
+import { RECALL_TOOL, recallAsync } from "./sessions/recall.js";
 // The recall tool (HarnessV2 §6.4) rides the same loop: the model asks for an archived turn or tool result by its
 // pointer, Filament answers from the session's archive and asks the upstream again. Offered by the session's document
 // (any shape but raw in force), not by memory's switch — a muted session still gets it.
@@ -330,7 +330,7 @@ export async function executeMemoryTool(scope, name, input = {}, tally = {}) {
       // A result Filament kept whole for the chat (app/result-store.js, s6 g-results) by its key, as the native loop keeps
       // its tools' answers (agent/turn.js), a part at a time within the reply's room.
       const key = scope.chain ? `chain:${scope.chain}` : null;
-      return cap(recall(scope.archive || null, scope.conversation || null, a, { results: scope.results ?? null, key }), 60000);
+      return cap(await recallAsync(scope.archive || null, scope.conversation || null, a, { results: scope.results ?? null, key }), 60000);
     } catch (/** @type {any} */ e) {
       return JSON.stringify({ error: e.message.slice(0, 300) });
     }

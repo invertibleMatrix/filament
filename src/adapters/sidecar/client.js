@@ -612,7 +612,7 @@ export class MemoryEngine {
       this.calls += 1;
       const r = await this.#send(op, args);
       tr?.engineCall(op, performance.now() - t, true, {
-        rows: Array.isArray(r) ? r.length : undefined,
+        rows: Array.isArray(r) ? r.length : Array.isArray(r?.recall) ? r.recall.length : undefined,
         started: cold || undefined,
       });
       this.#callOp(op, true, performance.now() - t, cold, r);
@@ -642,7 +642,7 @@ export class MemoryEngine {
           op,
           ok: !!ok,
           cold: cold || undefined,
-          rows: Array.isArray(r) ? r.length : undefined,
+          rows: Array.isArray(r) ? r.length : Array.isArray(r?.recall) ? r.recall.length : undefined,
           error: err ? String(err?.message || err).slice(0, 160) : undefined,
         },
       });
@@ -768,6 +768,58 @@ export class MemoryEngine {
    */
   async dense(text, { topK = 8, minSim = 0, strict = false } = {}) {
     return this.call("dense", { text, top_k: topK, min_sim: minSim, ...(strict ? { strict: true } : {}) });
+  }
+  /**
+   * Combined interactive `recall` + `dense` lookup in one sidecar RPC round-trip when supported, falling back to
+   * sequential `recall` + `dense` for older or custom sidecars.
+   * @param {string} query @param {string} denseText
+   * @param {{ topK?: number, temporalWeight?: number, minSim?: number, source?: string | null, fromDate?: string | null, toDate?: string | null, hydrate?: boolean }} [o]
+   * @returns {Promise<{ recall: any[], dense: any[] }>}
+   */
+  async recallAndDense(query, denseText, { topK = 8, temporalWeight = 0, minSim = 0, source, fromDate, toDate, hydrate = true } = {}) {
+    await this.ensure();
+    if (Array.isArray(this.hello?.caps) && this.hello.caps.includes("recall_and_dense")) {
+      return this.call("recall", {
+        query,
+        with_dense: true,
+        dense_text: denseText,
+        top_k: topK,
+        dense_top_k: topK,
+        temporal_weight: temporalWeight,
+        min_sim: minSim,
+        source,
+        from_date: fromDate,
+        to_date: toDate,
+        hydrate,
+        priority: "high",
+      });
+    }
+    const recall = await this.recall(query, { topK, temporalWeight, source, fromDate, toDate, hydrate });
+    const dense = denseText ? await this.dense(denseText, { topK, minSim }).catch(() => []) : [];
+    return { recall, dense };
+  }
+  /**
+   * Batched low-priority `dense` lookup for background curation, reusing stored `memory_embeddings` when `memoryId`
+   * is supplied; falls back to sequential `dense` calls on sidecars without `dense_batch`.
+   * @param {{ memoryId?: string | null, text: string }[]} items
+   * @param {{ topK?: number, minSim?: number, strict?: boolean }} [o]
+   * @returns {Promise<any[][]>}
+   */
+  async denseBatch(items, { topK = 8, minSim = 0, strict = false } = {}) {
+    if (!items.length) return [];
+    await this.ensure();
+    if (Array.isArray(this.hello?.caps) && this.hello.caps.includes("dense_batch")) {
+      return this.call("dense_batch", {
+        items: items.map((it) => ({ memory_id: it.memoryId || null, text: it.text })),
+        top_k: topK,
+        min_sim: minSim,
+        ...(strict ? { strict: true } : {}),
+        priority: "low",
+      });
+    }
+    const out = [];
+    for (const it of items) out.push(await this.dense(it.text, { topK, minSim, strict }));
+    return out;
   }
   /**
    * @param {{ content?: string, source?: string, importance?: number, scope?: string, veracity?: string, memoryType?: string | null,

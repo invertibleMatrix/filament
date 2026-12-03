@@ -823,6 +823,7 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 4px 4px 4px 10px; border: 0; background: none; color: inherit;
   font-size: var(--text-ui-base); text-align: left; cursor: pointer; border-radius: 8px;
+  contain: style;
   transition: background-color var(--t-fast) var(--ease);
 }
 .sess-row:hover { background: var(--color-surface-hover); }
@@ -1399,7 +1400,7 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
   background: var(--color-card); color: inherit; font-size: var(--text-ui-sm); cursor: pointer;
 }
 
-.turn { display: flex; flex-direction: column; gap: 20px; }
+.turn { display: flex; flex-direction: column; gap: 20px; contain: layout style; }
 /* A turn off the screen is neither laid out nor painted (HarnessV4_Worktrees_Plan S2): a chat's sixty turns cost only
    the few in view, when it opens and on each frame a running turn changes. One never drawn holds a turn's usual
    height, one drawn before its own; what pokes past its edge (a focus ring) is painted a little way out. */

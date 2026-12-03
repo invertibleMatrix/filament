@@ -9,7 +9,7 @@
 // Each one that writes or reads git's records of the repository's worktrees runs in the line of those records
 // (worktree-records.js), a new worktree's files written after it. No git, no repository: answered in words, never thrown.
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { lstat, rm } from "node:fs/promises";
+import { lstat, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { normalizeCwd } from "../../core/project-id.js";
 import { firstLine, git, gitAbove, gitWithoutHooks, refNameOf, refusedWords, snapshotTree } from "./snapshot.js";
@@ -211,26 +211,31 @@ export function madeFrom(path) {
  */
 export async function readWorktree(w, { refused = null, into = null } = {}) {
   const own = { path: w.path, name: basename(w.path), main: !!w.main, locked: w.locked, prunable: w.prunable, commit: w.head };
-  const missing = w.prunable !== null || (!refused && !existsSync(w.path));
+  const folderStat = w.prunable !== null || refused ? null : await stat(w.path).catch(() => null);
+  const missing = w.prunable !== null || (!refused && !folderStat);
   if (missing || refused) {
     const unread = noPlace(w.path, missing ? "its folder is gone" : String(refused), { whole: true });
     const listed = { place: w.path, worktree: !w.main, branch: w.branch, detached: w.detached, head: w.head ? w.head.slice(0, 8) : null };
     return { ...unread, ...listed, ...own, missing, submodules: false, refused: !missing, age: { commit: null, folder: null }, mergedInto: null, merged: null };
   }
-  const from = w.main ? null : ownRecord(recordAt(w.path), FROM_FILE);
+  const rec = recordAt(w.path);
+  const from = w.main ? null : ownRecord(rec, FROM_FILE);
   const base = typeof from?.branch === "string" && from.branch ? from.branch : into;
-  const [info, dir, when, merged] = await Promise.all([
+  const dotGit = join(w.path, ".git");
+  const gitDirTask = rec
+    ? Promise.resolve(rec)
+    : stat(dotGit).then(
+        (s) => (s.isDirectory() ? dotGit : null),
+        () => null,
+      ).then((d) => d ?? git(["rev-parse", "--path-format=absolute", "--git-dir"], { cwd: w.path }).then((r) => (r.code === 0 && r.out ? r.out.split(/\r?\n/)[0] : null)));
+  const [info, gitDir, when, merged] = await Promise.all([
     placeInfo(w.path, { whole: true }),
-    git(["rev-parse", "--path-format=absolute", "--git-dir"], { cwd: w.path }),
+    gitDirTask,
     w.head ? git(["show", "-s", "--format=%ct", "HEAD"], { cwd: w.path }) : null,
     mergedInto(w, base),
   ]);
-  const submodules = dir.code === 0 && !!dir.out && existsSync(join(dir.out.split(/\r?\n/)[0], "modules"));
-  /** @type {number | null} */
-  let folder = null;
-  try {
-    folder = statSync(w.path).mtimeMs;
-  } catch {}
+  const submodules = !!gitDir && (await stat(join(gitDir, "modules")).then(() => true, () => false));
+  const folder = folderStat ? folderStat.mtimeMs : null;
   const age = { commit: when && when.code === 0 && /^\d+$/.test(when.out) ? Number(when.out) * 1000 : null, folder };
   return { ...info, ...own, missing: false, submodules, refused: false, age, mergedInto: w.branch && base && w.branch !== base ? base : null, merged };
 }
@@ -563,13 +568,17 @@ export async function planWorktree(folder, name, { refuse = () => null } = {}) {
 /**
  * What a new worktree made from `folder` starts from, whatever its name (`planWorktree`), over the worktrees of its
  * repository as `worktreesOf` read them: read ahead of a make's turn, as nothing of it is the name's.
- * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder
+ * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder @param {string | null} [commitId]
  * @returns {Promise<StartFacts | { ok: false, error: string }>}
  */
-async function factsIn(wt, folder) {
+async function factsIn(wt, folder, commitId = null) {
   if (!wt.ok) return { ok: false, error: wt.error || "not in a git repository" };
   if (!wt.main) return { ok: false, error: "a bare repository has no main folder to put a worktree beside" };
-  const [at, commit, left] = await Promise.all([placeInfo(folder), git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], { cwd: folder }), leftBehind(folder)]);
+  const [at, commit, left] = await Promise.all([
+    placeInfo(folder),
+    commitId ? Promise.resolve({ code: 0, out: commitId, err: "", error: null }) : git(["rev-parse", "-q", "--verify", "HEAD^{commit}"], { cwd: folder }),
+    leftBehind(folder),
+  ]);
   if (!at.ok || !at.place) return { ok: false, error: at.error || "not in a git repository" };
   if (commit.code !== 0 || !commit.out) return { ok: false, error: "its branch has no commit yet: a worktree starts at a commit" };
   const id = commit.out.split(/\r?\n/)[0];
@@ -655,7 +664,18 @@ async function namedIn(facts, name, refuse, read = null) {
  */
 export async function makeWorktree(folder, name, { refuse = () => null, orFree = false } = {}) {
   const wt = await worktreesOf(folder);
-  const facts = await factsIn(wt, folder);
+  return makeWorktreeWith(wt, folder, name, { refuse, orFree });
+}
+
+/**
+ * Shared implementation of `makeWorktree` and `ownWorktree`, reusing already-resolved `wt` and `commitId` so callers
+ * that verified the repository and HEAD commit do not spawn `git worktree list` and `git rev-parse` twice.
+ * @param {Awaited<ReturnType<typeof worktreesOf>>} wt @param {string} folder @param {string} name
+ * @param {{ refuse?: (folder: string) => string | null, orFree?: boolean, commitId?: string | null }} [o]
+ * @returns {Promise<MadeWorktree>}
+ */
+async function makeWorktreeWith(wt, folder, name, { refuse = () => null, orFree = false, commitId = null } = {}) {
+  const facts = await factsIn(wt, folder, commitId);
   if (!facts.ok) return facts;
   const made = await worktreeRecords(folder, { alone: true }, () => makeIn(facts, name, refuse, orFree));
   if (!made.ok) return made;
@@ -743,7 +763,7 @@ export async function ownWorktree(folder, name, { refuse = () => null } = {}) {
     const said = all || head;
     return { ok: false, error: `git could not read its last commit: ${firstLine(said.err || said.error || said.out || `git exited ${said.code}`)}` };
   }
-  return makeWorktree(folder, name, { refuse, orFree: true });
+  return makeWorktreeWith(wt, folder, name, { refuse, orFree: true, commitId: head.out.split(/\r?\n/)[0] });
 }
 
 /**

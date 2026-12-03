@@ -24,9 +24,9 @@ function scaleFor(distance) {
  */
 export function createNavigator(cb) {
   const ticks = h("div", { class: "nav-ticks" });
-  const preview = h("div", { class: "nav-preview hidden" },
-    h("p", { class: "nav-q" }),
-    h("p", { class: "nav-a" }));
+  const navQ = h("p", { class: "nav-q" });
+  const navA = h("p", { class: "nav-a" });
+  const preview = h("div", { class: "nav-preview hidden" }, navQ, navA);
   const el = h("nav", { class: "turn-nav hidden", "aria-label": "turn navigator" }, ticks, preview);
   /** @type {HTMLElement[]} */
   let dots = [];
@@ -34,36 +34,74 @@ export function createNavigator(cb) {
   let marks = [];
   let hover = -1;
   let active = -1;
+  let lastFocus = -1;
+  let lastActive = -1;
+  let lastHover = -1;
+  let lastHead = NaN;
+  let lastTail = NaN;
 
-  const paint = () => {
+  /** @param {number} i @param {number} focus */
+  const paintDot = (i, focus) => {
+    const dot = dots[i];
+    if (!dot) return;
+    const d = focus < 0 ? 99 : Math.abs(i - focus);
+    dot.style.transform = `scale(${scaleFor(d)})`;
+    dot.classList.toggle("focus", hover >= 0 && i === hover);
+    dot.classList.toggle("current", i === active);
+  };
+
+  /** @param {boolean} [all] */
+  const paint = (all = false) => {
     const focus = hover >= 0 ? hover : active;
-    dots.forEach((dot, i) => {
-      const d = focus < 0 ? 99 : Math.abs(i - focus);
-      dot.style.transform = `scale(${scaleFor(d)})`;
-      dot.classList.toggle("focus", hover >= 0 && i === hover);
-      dot.classList.toggle("current", i === active);
-    });
+    if (all || dots.length <= 16) {
+      for (let i = 0; i < dots.length; i++) paintDot(i, focus);
+    } else {
+      // Only dots within the swell radius (±2) of the old/new focus, old/new active, or old/new hover can change.
+      /** @type {Set<number>} */
+      const dirty = new Set();
+      for (const center of [lastFocus, focus]) {
+        if (center < 0) continue;
+        for (let k = Math.max(0, center - 2); k <= Math.min(dots.length - 1, center + 2); k++) dirty.add(k);
+      }
+      if (lastActive >= 0 && lastActive < dots.length) dirty.add(lastActive);
+      if (active >= 0 && active < dots.length) dirty.add(active);
+      if (lastHover >= 0 && lastHover < dots.length) dirty.add(lastHover);
+      if (hover >= 0 && hover < dots.length) dirty.add(hover);
+      for (const i of dirty) paintDot(i, focus);
+    }
+    lastFocus = focus;
+    lastActive = active;
+    lastHover = hover;
   };
 
   /** A fade at each end of the column with more ticks past it. */
   const edges = () => {
-    ticks.classList.toggle("up", ticks.scrollTop > 0);
-    ticks.classList.toggle("down", ticks.scrollTop + ticks.clientHeight < ticks.scrollHeight - 1);
+    const st = ticks.scrollTop;
+    const ch = ticks.clientHeight;
+    const sh = ticks.scrollHeight;
+    ticks.classList.toggle("up", st > 0);
+    ticks.classList.toggle("down", st + ch < sh - 1);
   };
   ticks.addEventListener("scroll", edges);
 
   /** The current turn's tick in sight: a rail shorter than its ticks scrolls them, and the tick of the turn the
-   *  transcript stands on is never left off its end, nor under the fade there. */
+   *  transcript stands on is never left off its end, nor under the fade there. Batches reads before writes. */
   const showActive = () => {
+    const st = ticks.scrollTop;
+    const ch = ticks.clientHeight;
+    const sh = ticks.scrollHeight;
+    let next = st;
     const mark = marks[active];
     if (mark) {
       const top = mark.offsetTop - FADE;
       const bottom = mark.offsetTop + mark.offsetHeight + FADE;
-      const most = Math.max(0, ticks.scrollHeight - ticks.clientHeight);
-      if (top < ticks.scrollTop) ticks.scrollTop = Math.max(0, top);
-      else if (bottom > ticks.scrollTop + ticks.clientHeight) ticks.scrollTop = Math.min(most, bottom - ticks.clientHeight);
+      const most = Math.max(0, sh - ch);
+      if (top < st) next = Math.max(0, top);
+      else if (bottom > st + ch) next = Math.min(most, bottom - ch);
     }
-    edges();
+    if (next !== st) ticks.scrollTop = next;
+    ticks.classList.toggle("up", next > 0);
+    ticks.classList.toggle("down", next + ch < sh - 1);
   };
 
   /** @param {number} n */
@@ -72,6 +110,9 @@ export function createNavigator(cb) {
     if (dots.length === n) return;
     dots = [];
     marks = [];
+    lastFocus = -1;
+    lastActive = -1;
+    lastHover = -1;
     ticks.replaceChildren();
     for (let i = 0; i < n; i++) {
       const dot = h("span", { class: "nav-dot" });
@@ -85,12 +126,13 @@ export function createNavigator(cb) {
       btn.addEventListener("pointerenter", () => {
         hover = i;
         const p = cb.previewOf(i);
-        preview.querySelector(".nav-q").textContent = p.query || "(no text)";
-        preview.querySelector(".nav-a").textContent = p.answer || "…";
-        preview.classList.remove("hidden");
-        // By its dot, wherever the column stands in the rail: the card's top on the dot's, within the rail.
+        // Read layout geometry BEFORE mutating preview text/visibility so we never trigger a forced synchronous layout.
         const top = btn.getBoundingClientRect().top - el.getBoundingClientRect().top;
-        preview.style.top = `${Math.max(0, Math.min(top, el.clientHeight - 96))}px`;
+        const maxTop = el.clientHeight - 96;
+        navQ.textContent = p.query || "(no text)";
+        navA.textContent = p.answer || "…";
+        preview.classList.remove("hidden");
+        preview.style.top = `${Math.max(0, Math.min(top, maxTop))}px`;
         paint();
       });
       btn.addEventListener("pointerleave", () => { hover = -1; preview.classList.add("hidden"); paint(); });
@@ -99,7 +141,7 @@ export function createNavigator(cb) {
       dots.push(dot);
       marks.push(btn);
     }
-    paint();
+    paint(true);
     showActive();
   }
 
@@ -107,8 +149,9 @@ export function createNavigator(cb) {
   function setActive(i) {
     if (i === active) return;
     active = i;
-    paint();
+    // Read/scroll before mutating dot transforms so we never force layout after style invalidation.
     showActive();
+    paint();
   }
 
   /** The rail shows only while the pointer is near the frame's left edge. @param {boolean} on */
@@ -122,6 +165,9 @@ export function createNavigator(cb) {
    * @param {number} head @param {number} tail
    */
   function place(head, tail) {
+    if (head === lastHead && tail === lastTail) return;
+    lastHead = head;
+    lastTail = tail;
     el.style.setProperty("--head-gap", `${head}px`);
     el.style.setProperty("--tail-gap", `${tail}px`);
     showActive();

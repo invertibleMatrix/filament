@@ -102,6 +102,15 @@ test("through the front door: the harness and the console name their files under
       assert.equal(css.status, 200);
       assert.equal(css.headers.get("cache-control"), "private, max-age=31536000, immutable");
       assert.match(String(css.headers.get("content-type")), /^text\/css/);
+      // Conditional ETag / 304 and Brotli/gzip compression when requested.
+      const etag = css.headers.get("etag");
+      assert.ok(etag, "ETag header present");
+      const notMod = await fetch(`${t.url}/ui/b/${m[1]}/harness.css`, { headers: { "if-none-match": etag } });
+      assert.equal(notMod.status, 304);
+      const gz = await fetch(`${t.url}/ui/b/${m[1]}/harness/app.js`, { headers: { "accept-encoding": "gzip" } });
+      assert.equal(gz.status, 200);
+      assert.equal(gz.headers.get("content-encoding"), "gzip");
+      assert.ok(Number(gz.headers.get("content-length")) > 0);
     }
   } finally {
     await t.stop();

@@ -4,7 +4,6 @@
 // stage, no discard, no commit, no checkout; those are the developer's, by hand. Every call runs in the repository the
 // folder belongs to through snapshot.js's `git()`, so an inherited GIT_DIR cannot redirect it, and a missing git or a
 // folder outside any repository is answered in words.
-import { statSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { firstLine, git, repoOf } from "./snapshot.js";
@@ -151,9 +150,11 @@ export async function statusOf(folder, { eachFile = false } = {}) {
   if (eachFile && st.code === 0 && parsePorcelainV2(st.out).files.some((f) => f.kind === "untracked" && f.path.endsWith("/"))) st = await read(["--untracked-files=all"]);
   if (st.code !== 0) return { ok: false, repo, error: firstLine(st.err || st.error || `git status exited ${st.code}`) };
   const parsed = parsePorcelainV2(st.out);
+  const hasUnstaged = parsed.files.some((f) => f.kind === "unstaged" || f.kind === "both" || f.kind === "conflicted");
+  const hasStaged = parsed.files.some((f) => f.kind === "staged" || f.kind === "both" || f.kind === "conflicted");
   const [unstaged, staged] = await Promise.all([
-    git(["diff-files", "--numstat", "-z", "-M"], { cwd: repo }),
-    git(["diff-index", "--cached", "--numstat", "-z", "-M", found.head || EMPTY_TREE], { cwd: repo }),
+    hasUnstaged ? git(["diff-files", "--numstat", "-z", "-M"], { cwd: repo }) : Promise.resolve({ out: "" }),
+    hasStaged ? git(["diff-index", "--cached", "--numstat", "-z", "-M", found.head || EMPTY_TREE], { cwd: repo }) : Promise.resolve({ out: "" }),
   ]);
   const counts = { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 };
   for (const f of parsed.files) {
@@ -229,11 +230,13 @@ export async function placeInfo(folder, { whole = false, sinceBase = false } = {
   if (dirs.code !== 0 || !place) return none(dirs.code !== 0 ? "not in a git repository" : "git named no top folder");
   const worktree = !!gitDir && !!common && gitDir !== common;
   const main = !worktree ? place : basename(common) === ".git" ? dirname(common) : null;
-  const [sym, at] = await Promise.all([
-    git(["symbolic-ref", "-q", "--short", "HEAD"], { cwd: place }),
+  const [headRead, at] = await Promise.all([
+    readBranchFromHead(gitDir),
     git(["rev-parse", "-q", "--verify", "--short", "HEAD"], { cwd: place }),
   ]);
-  const branch = sym.code === 0 && sym.out ? sym.out : null;
+  const branch = headRead.known
+    ? headRead.branch
+    : await git(["symbolic-ref", "-q", "--short", "HEAD"], { cwd: place }).then((sym) => (sym.code === 0 && sym.out ? sym.out : null));
   const head = at.code === 0 && at.out ? at.out : null;
   /** @type {PlaceInfo} */
   const info = { ok: true, cwd: folder, place, worktree, main, branch, detached: !branch, head, error: null, ...extra };
@@ -258,20 +261,26 @@ async function sinceBaseOnto(info, { listed, based }) {
   info.sinceBase = null;
   const [st, base] = await Promise.all([listed, based]);
   if (st.code !== 0) return;
+  const stFiles = parsePorcelainV2(st.out).files;
+  const untracked = stFiles.filter((f) => f.kind === "untracked").map((f) => f.path);
   let from = head ? "HEAD" : EMPTY_TREE;
   if (head && base && branch !== base.name) {
     const mb = await git(["merge-base", base.ref, "HEAD"], { cwd: place });
     if (mb.code !== 0 || !mb.out) return;
     from = mb.out.trim();
   }
-  const num = await git(["diff-index", "--numstat", "-z", "-M", from], { cwd: place });
-  if (num.code !== 0) return;
-  // A file listed with no line changed and its path on its row is one git lists for its stat alone — touched, its
-  // bytes as they were (the index is never refreshed, GW-D23) —: no change. A rename's row names its paths apart.
-  const rows = String(num.out || "").split("\0").filter((l) => /^(-|\d+)\t(-|\d+)\t/.test(l));
-  const tracked = rows.filter((l) => !/^0\t0\t./.test(l)).length;
-  const untracked = parsePorcelainV2(st.out).files.filter((f) => f.kind === "untracked").map((f) => f.path);
-  const totals = numstatTotals(num.out);
+  const hasTracked = stFiles.some((f) => f.kind !== "untracked" && f.kind !== "ignored");
+  let tracked = 0;
+  let totals = { added: 0, removed: 0 };
+  if (hasTracked || (head && from !== "HEAD")) {
+    const num = await git(["diff-index", "--numstat", "-z", "-M", from], { cwd: place });
+    if (num.code !== 0) return;
+    // A file listed with no line changed and its path on its row is one git lists for its stat alone — touched, its
+    // bytes as they were (the index is never refreshed, GW-D23) —: no change. A rename's row names its paths apart.
+    const rows = String(num.out || "").split("\0").filter((l) => /^(-|\d+)\t(-|\d+)\t/.test(l));
+    tracked = rows.filter((l) => !/^0\t0\t./.test(l)).length;
+    totals = numstatTotals(num.out);
+  }
   info.sinceBase = { files: tracked + untracked.length, added: totals.added + (await untrackedLines(place, untracked)), removed: totals.removed };
 }
 
@@ -359,9 +368,12 @@ async function wholeOnto(info, { listed, based }) {
   const { head, branch } = info;
   const [st, base] = await Promise.all([listed, based]);
   if (st.code === 0) {
-    const files = parsePorcelainV2(st.out).files.filter((f) => f.kind !== "ignored").length;
-    const lines = await git(["diff-index", "--numstat", "-z", ...(head ? ["HEAD"] : ["--cached", EMPTY_TREE])], { cwd: place });
-    info.uncommitted = { files, ...numstatTotals(lines.out) };
+    const parsedFiles = parsePorcelainV2(st.out).files.filter((f) => f.kind !== "ignored");
+    const hasTracked = parsedFiles.some((f) => f.kind !== "untracked");
+    const lines = hasTracked
+      ? await git(["diff-index", "--numstat", "-z", ...(head ? ["HEAD"] : ["--cached", EMPTY_TREE])], { cwd: place })
+      : { out: "" };
+    info.uncommitted = { files: parsedFiles.length, ...numstatTotals(lines.out) };
   }
   if (!base) return;
   info.base = base.name;
@@ -1090,7 +1102,7 @@ export async function clonesOf(folders, url) {
   const key = remoteKey(url);
   if (!key) return [];
   const read = await fewAtOnce(folders, async (folder) => {
-    if (!folder || !isFolder(folder)) return null;
+    if (!folder || !(await isFolder(folder))) return null;
     const remote = await remoteOf(folder);
     if (!remote || remoteKey(remote.url) !== key) return null;
     const c = await cloneOf(folder, { remote });
@@ -1119,7 +1131,7 @@ export async function clonesOf(folders, url) {
  */
 export async function folderFacts(folder, url) {
   const none = { gone: false, git: false, same: false, path: null, head: null, branch: null, dirty: null };
-  if (!folder || !isFolder(folder)) return { ...none, gone: true };
+  if (!folder || !(await isFolder(folder))) return { ...none, gone: true };
   const remote = await remoteOf(folder);
   const c = await cloneOf(folder, { remote });
   if (!c.ok) return none;
@@ -1128,13 +1140,34 @@ export async function folderFacts(folder, url) {
 }
 
 /** Whether a folder stands at `path`. @param {string} path */
-const isFolder = (path) => {
+const isFolder = (path) =>
+  stat(path).then(
+    (s) => s.isDirectory(),
+    () => false,
+  );
+
+/**
+ * The current branch read straight from `<gitDir>/HEAD`, avoiding a `git symbolic-ref` spawn on the common path.
+ * Returns `{ known: true, branch }` when HEAD is a plain `refs/heads/<name>` symref (excluding reftable's `.invalid`
+ * placeholder) or a raw commit SHA (detached), else `{ known: false }` so callers fall back to git.
+ * @param {string | undefined} gitDir
+ * @returns {Promise<{ known: true, branch: string | null } | { known: false }>}
+ */
+async function readBranchFromHead(gitDir) {
+  if (!gitDir) return { known: false };
   try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-};
+    const raw = (await readFile(join(gitDir, "HEAD"), "utf8")).trim();
+    if (raw.startsWith("ref:")) {
+      const target = raw.slice(4).trim();
+      if (target.startsWith("refs/heads/") && target !== "refs/heads/.invalid") {
+        return { known: true, branch: target.slice("refs/heads/".length) };
+      }
+      return { known: false };
+    }
+    if (/^[0-9a-f]{40}([0-9a-f]{24})?$/i.test(raw)) return { known: true, branch: null };
+  } catch {}
+  return { known: false };
+}
 
 /**
  * Which of a place's files git ignores (HarnessV4_Four_Plan FO-D22): files no snapshot holds, so Changes never shows

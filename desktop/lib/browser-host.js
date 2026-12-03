@@ -285,7 +285,7 @@ export function drawnIn(size, rect) {
  *   every?: (fn: () => void, ms: number) => any, stopEvery?: (t: any) => void, own?: (url: string) => boolean | string,
  *   keys?: (win: any, e: any, input: any) => void, partition?: string,
  *   named?: ((url: string, resolve: (host: string) => Promise<string[] | null>) => string | Promise<string>) | null,
- *   landed?: ((url: string, ip: string) => string) | null }} o
+ *   landed?: ((url: string, ip: string) => string) | null, holdDebounceMs?: number }} o
  *   `send`: a word to Filament; `menu`: the page's right-click; `wait`, `clock`: the capture's tries; `pointer`: where the
  *   pointer is on the screen; `tellPane`: a word to a window's Browser pane, of the developer's hand (BS3); `veilPreload`:
  *   the veil's bridge; `every`, `stopEvery`: the hand's watch — the tests' stand-ins; `own`: whether an address is
@@ -296,11 +296,11 @@ export function drawnIn(size, rect) {
  *   reaches, asked before it goes (another machine's pages: a name for this computer's loopback); `landed`: words for a
  *   request that reached an address it never should — its tab closes, the words its agent's
  */
-export function createPages({ electron, send, log = () => {}, newId = () => `t-${randomUUID().slice(0, 8)}`, menu = null, wait = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, pointer = () => null, tellPane = () => {}, veilPreload = "", every = setInterval, stopEvery = clearInterval, own = () => false, keys = () => {}, partition = PARTITION, named = null, landed = null }) {
+export function createPages({ electron, send, log = () => {}, newId = () => `t-${randomUUID().slice(0, 8)}`, menu = null, wait = (ms) => new Promise((r) => setTimeout(r, ms)), clock = Date.now, pointer = () => null, tellPane = () => {}, veilPreload = "", every = setInterval, stopEvery = clearInterval, own = () => false, keys = () => {}, partition = PARTITION, named = null, landed = null, holdDebounceMs = 0 }) {
   const { WebContentsView, BrowserWindow, session, nativeImage = null } = electron;
   /**
    * @typedef {{ id: string, view: any, wc: any, host: any, size: { width: number, height: number }, fit: boolean, scale: number,
-   *   rect: Rect | null, drawn: Rect | null, held: string, cast: Cast | null, castSeq: number, turn: Promise<void> | null }} Page
+   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, turn: Promise<void> | null, busy: number, throttled: boolean }} Page
    *   `size`: the page's own, in CSS pixels; `fit`: it takes the pane's size instead, as before BS1 (Fit the pane,
    *   BS-D5); `scale`: the view's pixels per page pixel now; `rect`: the pane's rectangle it is drawn in, while it is,
    *   and `drawn` where in it; `held`: the size and scale the page's protocol was last told; `cast`: its cast to
@@ -413,15 +413,12 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     nameRenderer(park.webContents, "the Browser pane's parking window");
     return park;
   };
-  /**
-   * The page's own size held, whatever its view's (BS0, BS-D1): Chromium's device-metrics override at the size, drawn
-   * at the view's scale, so the page lays itself out at its size in any pane — the app's own command, never one of the
-   * driver's (`CDP_METHODS`). A page that fits the pane has none: it takes its view's size. Told again only when it
-   * changes; a page whose protocol is not attached yet is told as it attaches (`open`).
-   * @param {Page} t @param {number} scale
-   */
-  const hold = (t, scale) => {
-    t.scale = t.fit ? 1 : scale;
+  /** Send the current device-metrics override immediately (clearing any pending resize debounce). @param {Page} t */
+  const applyHold = (t) => {
+    if (t.holdTimer) {
+      clearTimeout(t.holdTimer);
+      t.holdTimer = null;
+    }
     const key = t.fit ? "fit" : `${t.size.width}x${t.size.height}@${t.scale}`;
     if (t.held === key || !t.wc.debugger.isAttached()) return;
     t.held = key;
@@ -434,6 +431,34 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     });
   };
   /**
+   * The page's own size held, whatever its view's (BS0, BS-D1): Chromium's device-metrics override at the size, drawn
+   * at the view's scale, so the page lays itself out at its size in any pane — the app's own command, never one of the
+   * driver's (`CDP_METHODS`). A page that fits the pane has none: it takes its view's size. Told again only when it
+   * changes; a page whose protocol is not attached yet is told as it attaches (`open`).
+   * @param {Page} t @param {number} scale @param {boolean} [debounce]
+   */
+  const hold = (t, scale, debounce = false) => {
+    t.scale = t.fit ? 1 : scale;
+    const key = t.fit ? "fit" : `${t.size.width}x${t.size.height}@${t.scale}`;
+    if (t.held === key || !t.wc.debugger.isAttached()) {
+      if (t.holdTimer) {
+        clearTimeout(t.holdTimer);
+        t.holdTimer = null;
+      }
+      return;
+    }
+    if (debounce && holdDebounceMs > 0 && !t.fit && t.held) {
+      if (t.holdTimer) clearTimeout(t.holdTimer);
+      t.holdTimer = setTimeout(() => {
+        t.holdTimer = null;
+        if (tabs.get(t.id) === t) applyHold(t);
+      }, holdDebounceMs);
+      t.holdTimer.unref?.();
+      return;
+    }
+    applyHold(t);
+  };
+  /**
    * The page's mouse and Chrome's screenshot of it, one at a time (`turn`). While Chrome takes its screenshot of a page
    * drawn at another scale it draws the page at scale 1, so a mouse's point sent meanwhile, in the view's pixels, is
    * read as the page's own and lands at the scale's share of it: a press from a cast, whose pictures are taken every
@@ -442,6 +467,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
    * @template T @param {Page} t @param {() => Promise<T>} fn @returns {Promise<T>}
    */
   const inTurn = async (t, fn) => {
+    if (t.holdTimer) applyHold(t);
     const before = t.turn;
     /** @type {() => void} */
     let end = () => {};
@@ -462,6 +488,15 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const leave = (t) => {
     if (t.host && t.host !== park && !t.host.isDestroyed?.()) unveil(t.host);
   };
+  /** Dynamically throttle Chromium timers/rendering on hidden parked tabs that are neither casting nor mid-command. @param {Page} t */
+  const syncThrottling = (t) => {
+    const want = t.host === park && !t.cast && t.busy <= 0;
+    if (t.throttled === want) return;
+    t.throttled = want;
+    try {
+      if (!t.wc.isDestroyed?.()) t.wc.setBackgroundThrottling?.(want);
+    } catch {}
+  };
   /** @param {Page} t */
   const parkOne = (t) => {
     const p = parking();
@@ -473,14 +508,16 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     t.view.setBounds({ x: 0, y: 0, ...t.size });
     hold(t, 1);
     if (t.cast) castOn(t);
+    syncThrottling(t);
   };
   /** A page over a pane, drawn at its size in the pane's rectangle — or, fitting the pane, at the pane's. @param {Page} t @param {Rect} rect */
   const drawOver = (t, rect) => {
     t.rect = rect;
     t.drawn = t.fit ? rect : drawnIn(t.size, rect);
     t.view.setBounds(t.drawn);
-    hold(t, scaleIn(t.size, rect));
+    hold(t, scaleIn(t.size, rect), true);
     if (t.cast) castOn(t);
+    syncThrottling(t);
   };
 
   // ---- the cast (the owner's remote Filament of 11-06, Part 4): the page, live, for a pane with no app of its own ----
@@ -563,6 +600,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     if (!c) return;
     t.cast = null;
     if (c.way === "screencast") void Promise.resolve(t.wc.debugger.isAttached() && t.wc.debugger.sendCommand("Page.stopScreencast", {})).catch(() => {});
+    syncThrottling(t);
   };
   /**
    * A page cast to Filament by the way its place allows — Chrome's screencast over a pane that draws it at its own size
@@ -579,6 +617,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     /** @type {Cast} */
     const c = { way, key, last: "", said: false, sentAt: 0 };
     t.cast = c;
+    syncThrottling(t);
     if (way === "shots") return shots(t, c);
     const started = t.wc.debugger.isAttached()
       ? t.wc.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: CAST_QUALITY, maxWidth: size.width, maxHeight: size.height, everyNthFrame: 1 })
@@ -720,7 +759,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const wc = view.webContents;
     nameRenderer(wc, () => `the Browser tab ${tab}${siteOf(wc) ? ` at ${siteOf(wc)}` : ""}`);
     /** @type {Page} */
-    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", cast: null, castSeq: 0, turn: null };
+    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, turn: null, busy: 0, throttled: false };
     tabs.set(tab, t);
     parkOne(t);
     guard(tab, wc);
@@ -764,6 +803,10 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   function drop(tab) {
     const t = tabs.get(tab);
     if (!t) return;
+    if (t.holdTimer) {
+      clearTimeout(t.holdTimer);
+      t.holdTimer = null;
+    }
     castOff(t);
     tabs.delete(tab);
     leave(t);
@@ -870,15 +913,35 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
         const t = tabs.get(tab);
         if (!t) throw new Error(`the app has no tab ${tab} now`);
         const params = m.params && typeof m.params === "object" ? m.params : {};
-        // The agent's mouse at the page's own point: the protocol reads a mouse's point in the view's pixels, and the
-        // view draws the page at its scale (BS0) — times the scale, it lands where the agent aimed. Its quads, its layout
-        // and its keys are the page's own, as they are. A mouse's point waits for Chrome's screenshot under way, which
-        // draws the page at scale 1 meanwhile (`inTurn`), and takes the scale as it is then.
-        if (method !== "Input.dispatchMouseEvent") return t.wc.debugger.sendCommand(method, params);
-        return inTurn(t, () => t.wc.debugger.sendCommand(method, t.scale !== 1 ? { ...params, x: Number(params.x) * t.scale, y: Number(params.y) * t.scale } : params));
+        t.busy++;
+        syncThrottling(t);
+        try {
+          // The agent's mouse at the page's own point: the protocol reads a mouse's point in the view's pixels, and the
+          // view draws the page at its scale (BS0) — times the scale, it lands where the agent aimed. Its quads, its layout
+          // and its keys are the page's own, as they are. A mouse's point waits for Chrome's screenshot under way, which
+          // draws the page at scale 1 meanwhile (`inTurn`), and takes the scale as it is then.
+          if (method !== "Input.dispatchMouseEvent") return await t.wc.debugger.sendCommand(method, params);
+          return await inTurn(t, () => t.wc.debugger.sendCommand(method, t.scale !== 1 ? { ...params, x: Number(params.x) * t.scale, y: Number(params.y) * t.scale } : params));
+        } finally {
+          t.busy = Math.max(0, t.busy - 1);
+          syncThrottling(t);
+        }
       }
-      case "capture":
-        return capture(tab, m.width, m.height);
+      case "capture": {
+        const t = tabs.get(tab);
+        if (t) {
+          t.busy++;
+          syncThrottling(t);
+        }
+        try {
+          return await capture(tab, m.width, m.height);
+        } finally {
+          if (t) {
+            t.busy = Math.max(0, t.busy - 1);
+            syncThrottling(t);
+          }
+        }
+      }
       case "size": {
         const t = tabs.get(tab);
         if (!t) throw new Error(`the app has no tab ${tab} now`);

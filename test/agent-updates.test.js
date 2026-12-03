@@ -689,6 +689,26 @@ describe("npm's newest release", () => {
     assert.equal(await newestRelease(npm("1.1.0", versions), "pkg"), "1.1.0");
     assert.equal(await newestRelease(npm("1.2.0", versions), "pkg", "1.1.0"), "1.0.0");
   });
+
+  test("sends If-None-Match on subsequent checks and reuses the cached document on 304 Not Modified", async () => {
+    /** @type {string[]} */
+    const sent = [];
+    const get = /** @type {any} */ (async (/** @type {any} */ url, /** @type {any} */ init) => {
+      const inm = init?.headers?.["if-none-match"] || "";
+      sent.push(`${url}|${inm}`);
+      if (String(url).endsWith("/latest")) {
+        if (inm === '"v-latest"') return new Response(null, { status: 304 });
+        return new Response(JSON.stringify({ version: "2.0.0" }), { headers: { etag: '"v-latest"' } });
+      }
+      if (inm === '"v-doc"') return new Response(null, { status: 304 });
+      return new Response(JSON.stringify({ versions: { "1.5.0": {}, "2.0.0": {} } }), { headers: { etag: '"v-doc"' } });
+    });
+    assert.equal(await newestRelease(get, "etag-pkg", "2.0.0"), "1.5.0");
+    assert.equal(await newestRelease(get, "etag-pkg", "2.0.0"), "1.5.0");
+    assert.equal(sent.length, 4);
+    assert.match(sent[2], /\|"v-latest"$/);
+    assert.match(sent[3], /\|"v-doc"$/);
+  });
 });
 
 describe("Settings › Coding agents beside Filament's own copy", () => {

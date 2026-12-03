@@ -118,20 +118,18 @@ export function gitProgramUnless(signal) {
 }
 /** The key `env` holds `name` under, in any case — Windows' variables have none —, else `name`. @param {Env} env @param {string} name */
 const keyIn = (env, name) => Object.keys(env).find((k) => k.toUpperCase() === name) ?? name;
-/**
- * `name`'s one key in `env`, as Windows has one variable of a name in any case: of its spellings the last given stands
- * — the call's own over the base's —, the others go. Two would reach the process as Node picks, the first in sorting
- * order, whatever was set on the other.
- * @param {Env} env @param {string} name
- */
-const oneKey = (env, name) => {
-  const keys = Object.keys(env).filter((k) => k.toUpperCase() === name);
-  if (keys.length < 2) return keys[0] ?? name;
-  const last = /** @type {string} */ (keys.at(-1));
-  const value = env[last];
-  for (const k of keys) delete env[k];
-  env[last] = value;
-  return last;
+/** Cached directory checks for `launcherEnv` HOME lookups (avoids a sync stat on every Windows git spawn). @type {Map<string, { ok: boolean, at: number }>} */
+const homeDirs = new Map();
+const HOME_DIR_TTL_MS = 60_000;
+/** @param {string} p */
+const isHomeDir = (p) => {
+  const now = performance.now();
+  const hit = homeDirs.get(p);
+  if (hit && now - hit.at < HOME_DIR_TTL_MS) return hit.ok;
+  const ok = isDir(p);
+  if (homeDirs.size >= 32) homeDirs.clear();
+  homeDirs.set(p, { ok, at: now });
+  return ok;
 };
 /** @param {string} p */
 const isFile = (p) => {
@@ -203,18 +201,37 @@ async function findGit() {
  */
 function launcherEnv(env, { prefix, mingw, msystem }) {
   const out = { ...env };
-  out[oneKey(out, "MSYSTEM")] = msystem;
-  const msys = oneKey(out, "MSYS");
-  out[msys] = out[msys] ? `disable_pcon ${out[msys]}` : "disable_pcon";
-  const plink = oneKey(out, "PLINK_PROTOCOL");
-  if (!out[plink]) out[plink] = "ssh";
-  const home = oneKey(out, "HOME");
-  if (!out[home]) {
-    const path = out[oneKey(out, "HOMEPATH")];
-    const at = `${out[oneKey(out, "HOMEDRIVE")] || ""}${path || ""}`;
-    out[home] = path && isDir(at) ? at : out[oneKey(out, "USERPROFILE")];
+  /** @type {Map<string, string[]>} */
+  const byUpper = new Map();
+  for (const k of Object.keys(out)) {
+    const u = k.toUpperCase();
+    const list = byUpper.get(u);
+    if (list) list.push(k);
+    else byUpper.set(u, [k]);
   }
-  const path = oneKey(out, "PATH");
+  /** Collapse duplicate case-insensitive spellings to the last given, matching Windows env semantics. @param {string} name */
+  const keyOf = (name) => {
+    const keys = byUpper.get(name);
+    if (!keys || keys.length < 2) return keys?.[0] ?? name;
+    const last = /** @type {string} */ (keys.at(-1));
+    const value = out[last];
+    for (const k of keys) delete out[k];
+    out[last] = value;
+    byUpper.set(name, [last]);
+    return last;
+  };
+  out[keyOf("MSYSTEM")] = msystem;
+  const msys = keyOf("MSYS");
+  out[msys] = out[msys] ? `disable_pcon ${out[msys]}` : "disable_pcon";
+  const plink = keyOf("PLINK_PROTOCOL");
+  if (!out[plink]) out[plink] = "ssh";
+  const home = keyOf("HOME");
+  if (!out[home]) {
+    const path = out[keyOf("HOMEPATH")];
+    const at = `${out[keyOf("HOMEDRIVE")] || ""}${path || ""}`;
+    out[home] = path && isHomeDir(at) ? at : out[keyOf("USERPROFILE")];
+  }
+  const path = keyOf("PATH");
   const first = [join(mingw, "bin"), join(prefix, "usr", "bin"), ...(out[home] ? [`${String(out[home]).replace(/[\\/]+$/, "")}\\bin`] : [])];
   out[path] = [...first, out[path] || ""].join(";");
   return out;

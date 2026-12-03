@@ -258,8 +258,11 @@ export function shapeServer(limits, server, tools, { core = [], door = true } = 
     // never makes a tool its program declared typed an untyped one.
     const listed = t.inputSchema ?? { type: "object" };
     const schemaCap = schemaCapOf(limits);
-    const sizeOf = (/** @type {any} */ x) => new TextEncoder().encode(JSON.stringify(x)).length;
-    const within = (/** @type {any} */ x) => schemaCap === null || sizeOf(x) <= schemaCap || sizeOf(listed) > schemaCap;
+    const sizeOf = (/** @type {any} */ x) => Buffer.byteLength(JSON.stringify(x), "utf8");
+    /** @type {number | null} */
+    let listedBytes = null;
+    const listedSize = () => (listedBytes ??= sizeOf(listed));
+    const within = (/** @type {any} */ x) => schemaCap === null || sizeOf(x) <= schemaCap || listedSize() > schemaCap;
     const sayOf = (/** @type {any} */ x) => (drops.size ? keywordsSaid(x, drops) : { schema: x, root: /** @type {string[]} */ ([]), said: new Set() });
     const refs = drops.has("$defs") && listed && typeof listed === "object" && (listed.$defs || listed.definitions) ? refsWritten(listed) : null;
     let said = sayOf(refs ?? listed);
@@ -279,15 +282,17 @@ export function shapeServer(limits, server, tools, { core = [], door = true } = 
     let words = String(t.description ?? "");
     if (said.root.length) words = `${words}${words ? "\n\n" : ""}Its input: ${said.root.join("; ")}.`;
     // A schema past what the program declares: its words say where it is whole, where the session has the door.
-    const bytes = sizeOf(schema);
-    if (schemaCap !== null && bytes > schemaCap && door) {
-      if (limits.schema.past === "left out") {
-        out.door.push({ tool: t.name, why: `its schema, ${bytes.toLocaleString("en-US")} bytes, is past the ${schemaCap.toLocaleString("en-US")} its agent's program declares` });
-        continue;
+    if (schemaCap !== null && door) {
+      const bytes = schema === listed ? listedSize() : sizeOf(schema);
+      if (bytes > schemaCap) {
+        if (limits.schema.past === "left out") {
+          out.door.push({ tool: t.name, why: `its schema, ${bytes.toLocaleString("en-US")} bytes, is past the ${schemaCap.toLocaleString("en-US")} its agent's program declares` });
+          continue;
+        }
+        words = `${words}\n\n[Filament: its input schema, ${bytes.toLocaleString("en-US")} bytes, is past what this program declares; ${doorLoad(server, t.name)}.]`;
+        shaped.push("its schema's place at the door said");
+        out.cut.push(t.name);
       }
-      words = `${words}\n\n[Filament: its input schema, ${bytes.toLocaleString("en-US")} bytes, is past what this program declares; ${doorLoad(server, t.name)}.]`;
-      shaped.push("its schema's place at the door said");
-      out.cut.push(t.name);
     }
     // Its words: whole within the cap where the program reads them — up front, or once its search loads the tool.
     const upfront = up.has(t.name) || t._meta?.["anthropic/alwaysLoad"] === true;

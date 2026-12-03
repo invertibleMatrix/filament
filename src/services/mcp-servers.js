@@ -131,11 +131,70 @@ export function specOf(e) {
  */
 const heldSlots = (e) => serverSlots(e).filter(([held, k]) => holdsCredential(held[k]));
 
+/**
+ * The cloned container in `out` corresponding to `held` in `e` (`serverSlots`), so a single scan suffices without
+ * re-running regexes on the clone. @param {Record<string, any>} e @param {Record<string, any>} out @param {any} held
+ */
+function slotTarget(e, out, held) {
+  if (held === e) return out;
+  if (held === e.env) return out.env;
+  if (held === e.headers) return out.headers;
+  if (held === e.args) return out.args;
+  if (Array.isArray(e.env)) {
+    const i = e.env.indexOf(held);
+    if (i >= 0) return out.env[i];
+  }
+  if (Array.isArray(e.headers)) {
+    const i = e.headers.indexOf(held);
+    if (i >= 0) return out.headers[i];
+  }
+  return null;
+}
+
+/** Write `value` into `root` along an `lspSecretSlots` path `way`. @param {any} root @param {(string | number)[]} way @param {string} value */
+function setAtWay(root, way, value) {
+  let at = root;
+  for (let i = 0; i < way.length - 1; i++) at = at[way[i]];
+  at[way[way.length - 1]] = value;
+}
+
+/**
+ * The sealed (`enc:v1:`) credential slots of one MCP server entry (`env`, `headers`, `args`, `url`), checked directly
+ * without running regexes: exact match for what `cryptList(..., "open")` touches.
+ * @param {Record<string, any>} e @returns {[any, string | number][]}
+ */
+function sealedServerSlots(e) {
+  /** @type {[any, string | number][]} */
+  const out = [];
+  for (const field of /** @type {const} */ (["env", "headers"])) {
+    const held = e[field];
+    if (Array.isArray(held)) {
+      for (const item of held) {
+        if (Array.isArray(item) && item.length === 2 && typeof item[0] === "string") {
+          if (isSealed(item[1])) out.push([item, 1]);
+        } else if (item && typeof item === "object" && typeof item.name === "string" && isSealed(item.value)) out.push([item, "value"]);
+      }
+    } else if (held && typeof held === "object") {
+      for (const k of Object.keys(held)) if (isSealed(held[k])) out.push([held, k]);
+    }
+  }
+  if (Array.isArray(e.args)) {
+    for (let i = 0; i < e.args.length; i++) if (isSealed(e.args[i])) out.push([e.args, i]);
+  }
+  if (isSealed(e.url)) out.push([e, "url"]);
+  return out;
+}
+
 /** One entry with its credentials as shown (secrets.js `shownCredential`): the placeholder, in a text where it was. @param {unknown} e */
 export function maskEntry(e) {
-  if (!isObject(e) || !heldSlots(e).length) return e;
+  if (!isObject(e)) return e;
+  const slots = heldSlots(e);
+  if (!slots.length) return e;
   const out = structuredClone(e);
-  for (const [held, k, , within] of heldSlots(out)) held[k] = shownCredential(held[k], within);
+  for (const [held, k, , within] of slots) {
+    const dst = slotTarget(e, out, held);
+    if (dst) dst[k] = shownCredential(held[k], within);
+  }
   return out;
 }
 
@@ -165,9 +224,11 @@ const lspCopyOf = (e) => ({
 
 /** One language server's entry with its credentials (`lspSecretSlots`) as the placeholder. @param {unknown} e */
 export function maskLspEntry(e) {
-  if (!isObject(e) || !lspSecretSlots(e).some(([held, k]) => held[k])) return e;
+  if (!isObject(e)) return e;
+  const slots = lspSecretSlots(e).filter(([held, k]) => !!held[k]);
+  if (!slots.length) return e;
   const out = lspCopyOf(e);
-  for (const [held, k] of lspSecretSlots(out)) if (held[k]) held[k] = SECRET_MARK;
+  for (const [, , way] of slots) setAtWay(out, way, SECRET_MARK);
   return out;
 }
 
@@ -203,43 +264,44 @@ export function maskKnob(path, v) {
  * @returns {any}
  */
 export function maskAnswer(x) {
+  if (!x || typeof x !== "object") return x;
   if (Array.isArray(x)) {
     /** @type {any[] | null} */
     let out = null;
     for (let i = 0; i < x.length; i++) {
       const v = maskAnswer(x[i]);
       if (!out && v !== x[i]) out = x.slice(0, i);
-      out?.push(v);
+      if (out) out.push(v);
     }
     return out || x;
   }
   // Only a plain object is walked: a Date, a Buffer or anything with its own toJSON is written as it is.
-  const proto = isObject(x) ? Object.getPrototypeOf(x) : undefined;
+  const proto = Object.getPrototypeOf(x);
   if (proto !== Object.prototype && proto !== null) return x;
   /** @type {Record<string, any> | null} */
   let out = null;
   const change = ENTRY_MASKS.get(x.path);
   const keys = Object.keys(x);
-  /** Each value as it was read, so a copy begun part way takes the ones before it unread again. @type {any[]} */
-  const seen = [];
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
     const v = x[k];
     /** @type {any} */
     let m;
-    const own = ENTRY_MASKS.get(k), nested = NESTED_MASKS.get(k);
+    const own = ENTRY_MASKS.get(k);
     if (own) m = listMasked(v, own);
     else if (change && (k === "from" || k === "to" || k === "value")) m = listMasked(v, change);
-    else if (nested && isObject(v) && Array.isArray(v[nested.key])) {
-      const inner = maskAnswer(v), list = listMasked(v[nested.key], nested.mask);
-      m = inner === v && list === v[nested.key] ? v : { ...inner, [nested.key]: list };
-    } else m = maskAnswer(v);
+    else {
+      const nested = NESTED_MASKS.get(k);
+      if (nested && isObject(v) && Array.isArray(v[nested.key])) {
+        const inner = maskAnswer(v), list = listMasked(v[nested.key], nested.mask);
+        m = inner === v && list === v[nested.key] ? v : { ...inner, [nested.key]: list };
+      } else m = typeof v === "object" && v !== null ? maskAnswer(v) : v;
+    }
     if (!out && m !== v) {
       out = {};
-      for (let j = 0; j < i; j++) out[keys[j]] = seen[j];
+      for (let j = 0; j < i; j++) out[keys[j]] = x[keys[j]];
     }
     if (out) out[k] = m;
-    else seen.push(v);
   }
   return out || x;
 }
@@ -329,21 +391,36 @@ export function restoreLspList(next, sources) {
  */
 function cryptList(list, key, way) {
   if (!Array.isArray(list)) return list;
-  return list.map((e) => {
-    if (!isObject(e) || !serverSlots(e).some(([held, k]) => holdsCredential(held[k]))) return e;
-    const out = structuredClone(e);
-    for (const [held, k] of serverSlots(out)) {
-      const v = held[k];
-      if (way === "seal") held[k] = holdsCredential(v) ? seal(String(v), key) : v;
-      else if (isSealed(v))
+  let changed = false;
+  const next = list.map((e) => {
+    if (!isObject(e)) return e;
+    if (way === "open") {
+      const slots = sealedServerSlots(e);
+      if (!slots.length) return e;
+      changed = true;
+      const out = structuredClone(e);
+      for (const [held, k] of slots) {
+        const dst = slotTarget(e, out, held);
+        if (!dst) continue;
         try {
-          held[k] = open(v, key);
+          dst[k] = open(held[k], key);
         } catch {
-          held[k] = "";
+          dst[k] = "";
         }
+      }
+      return out;
+    }
+    const slots = serverSlots(e).filter(([held, k]) => holdsCredential(held[k]));
+    if (!slots.length) return e;
+    changed = true;
+    const out = structuredClone(e);
+    for (const [held, k] of slots) {
+      const dst = slotTarget(e, out, held);
+      if (dst) dst[k] = seal(String(held[k]), key);
     }
     return out;
   });
+  return changed ? next : list;
 }
 
 /**
@@ -353,21 +430,27 @@ function cryptList(list, key, way) {
  */
 function cryptLspList(list, key, way) {
   if (!Array.isArray(list)) return list;
-  return list.map((e) => {
-    if (!isObject(e) || !lspSecretSlots(e).some(([held, k]) => held[k])) return e;
+  let changed = false;
+  const next = list.map((e) => {
+    if (!isObject(e)) return e;
+    const slots = lspSecretSlots(e).filter(([held, k]) => (way === "open" ? isSealed(held[k]) : !!held[k]));
+    if (!slots.length) return e;
+    changed = true;
     const out = lspCopyOf(e);
-    for (const [held, k] of lspSecretSlots(out)) {
+    for (const [held, k, path] of slots) {
       const v = held[k];
-      if (way === "seal") held[k] = seal(v, key);
-      else if (isSealed(v))
+      if (way === "seal") setAtWay(out, path, seal(v, key));
+      else {
         try {
-          held[k] = open(v, key);
+          setAtWay(out, path, open(v, key));
         } catch {
-          held[k] = "";
+          setAtWay(out, path, "");
         }
+      }
     }
     return out;
   });
+  return changed ? next : list;
 }
 
 /**
@@ -382,8 +465,14 @@ export function cryptLayer(layer, key, way) {
   for (const [knob, crypt] of /** @type {const} */ ([[MCP_KNOB, cryptList], [LSP_KNOB, cryptLspList]])) {
     const [section, name] = knob.split(".");
     const inner = out[section];
-    if (isObject(inner) && Array.isArray(inner[name])) out = { ...out, [section]: { ...inner, [name]: crypt(inner[name], key, way) } };
-    if (Array.isArray(out[knob])) out = { ...out, [knob]: crypt(out[knob], key, way) };
+    if (isObject(inner) && Array.isArray(inner[name])) {
+      const next = crypt(inner[name], key, way);
+      if (next !== inner[name]) out = { ...out, [section]: { ...inner, [name]: next } };
+    }
+    if (Array.isArray(out[knob])) {
+      const next = crypt(out[knob], key, way);
+      if (next !== out[knob]) out = { ...out, [knob]: next };
+    }
   }
   return out;
 }

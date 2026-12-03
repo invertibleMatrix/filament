@@ -81,12 +81,26 @@ const reachOf = (u) => JSON.stringify([u.type, upstreamBaseUrl(u), ownModelsUrl(
  *   (agent/space.js `spaceProjectOf`) — apart from the space tool, which has no way to them
  */
 export function createSecretAsks({ config, providers, test, logins, apps = null, signInWaitMs = SIGN_IN_WAIT_MS }) {
+  /** Most inactive chats kept in the per-chat secret-ask state map. */
+  const CHATS_MAX = 512;
   /** Each chat's card open now, and the places the person said Not now to in a turn. @type {Map<string, { open: boolean, turn: string | null, declined: Set<string> }>} */
   const chats = new Map();
   /** @param {string} chain */
   const chatOf = (chain) => {
     let c = chats.get(chain);
-    if (!c) chats.set(chain, (c = { open: false, turn: null, declined: new Set() }));
+    if (c) {
+      chats.delete(chain);
+      chats.set(chain, c);
+      return c;
+    }
+    c = { open: false, turn: null, declined: new Set() };
+    chats.set(chain, c);
+    if (chats.size > CHATS_MAX) {
+      for (const [k, v] of chats) {
+        if (chats.size <= CHATS_MAX) break;
+        if (k !== chain && !v.open) chats.delete(k);
+      }
+    }
     return c;
   };
   /** A place as one word, for what was declined. @param {SecretWant} w */

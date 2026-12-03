@@ -832,18 +832,18 @@ export function sessionRoutes(a) {
     ],
     // Who runs a turn in the session now, as its transcript says it (`live`), its turns unread: what a page asks again
     // and again while a chat it shows runs. `?after=<run>`: the turn after that run's too, by its newest request (`next`).
-    ["GET", "/sessions/:id/live-state", guard((r) => sendJson(r.res, 200, native().liveState(r.params.id, { after: r.url.searchParams.get("after") || null })))],
+    ["GET", "/sessions/:id/live-state", guard((r) => send(r.res, 200, native().liveState(r.params.id, { after: r.url.searchParams.get("after") || null })))],
     [
       "GET",
       "/sessions/:id/requests",
       guard((r) => {
         if (!memory.archive) throw new Error(`no archive: ${memory.archiveWhy()}`);
-        if (!memory.archive.hasChain(r.params.id)) return sendJson(r.res, 404, { error: "no such session" });
+        if (!memory.archive.hasChain(r.params.id)) return send(r.res, 404, { error: "no such session" });
         const limit = Math.min(500, Math.max(1, Number(r.url.searchParams.get("limit")) || 100));
         const { records, capped } = recordsOf(r.params.id);
         // Newest first, like /api/requests; each row is the public record (the bytes are on /api/requests/:id).
         const rows = records.slice(-limit).reverse().map((rec) => usage.publicRecord(rec));
-        return sendJson(r.res, 200, { chainId: r.params.id, requests: rows, total: records.length, capped });
+        return send(r.res, 200, { chainId: r.params.id, requests: rows, total: records.length, capped });
       }),
     ],
     // Sub-agents (HarnessV3 §15 item 86): the session's sub-agents and how warm the main agent's cache is, the
@@ -873,7 +873,7 @@ export function sessionRoutes(a) {
         // that name a version too: the page reads the list whole once, then by version.
         reg.settleWaiting(r.params.id, { person: true });
         const seats = reg.seatsNow(r.params.id);
-        return sendJson(r.res, 200, { chainId: r.params.id, version: sent.version, ...(sent.ids ? { since, ids: sent.ids } : {}), subagents: sent.rows, own: guests ? guests.list(r.params.id) : [], queued: reg.queued(r.params.id), envelopes: reg.envelopes ? reg.envelopes(r.params.id) : [], cache: reg.cacheOf(r.params.id), limit: seats.limit, nextSeat: seats.nextSeat, refusedPictures: reg.refusedPictures() });
+        return send(r.res, 200, { chainId: r.params.id, version: sent.version, ...(sent.ids ? { since, ids: sent.ids } : {}), subagents: sent.rows, own: guests ? guests.list(r.params.id) : [], queued: reg.queued(r.params.id), envelopes: reg.envelopes ? reg.envelopes(r.params.id) : [], cache: reg.cacheOf(r.params.id), limit: seats.limit, nextSeat: seats.nextSeat, refusedPictures: reg.refusedPictures() });
       }),
     ],
     [
@@ -1617,16 +1617,16 @@ export function sessionRoutes(a) {
         const store = artifacts ? { ...artifacts, list: () => listed } : artifacts;
         const made = madeIn(store, t.chainId);
         const helpers = helpersMade(store, t.chainId);
-        return sendJson(r.res, 200, { ...t, ...(made.length ? { artifacts: made } : {}), ...(helpers.length ? { helpersMade: helpers } : {}) });
+        return send(r.res, 200, { ...t, ...(made.length ? { artifacts: made } : {}), ...(helpers.length ? { helpersMade: helpers } : {}) });
       }),
     ],
     // A chat's cards of its threads, as its transcript's rows say them (the owner's design of 11-30): its letters with its
     // threads and the chat whose agent started it, and the threads its agent started — what a page reads again as the
     // `turns` topic says a letter was kept or a thread started.
-    ["GET", "/sessions/:id/thread-cards", guard((r) => sendJson(r.res, 200, native().threadCards(r.params.id)))],
+    ["GET", "/sessions/:id/thread-cards", guard((r) => send(r.res, 200, native().threadCards(r.params.id)))],
     // A chat's threads as `filament threads` lists them (sessions/service.js `threadList`); one on another machine with
     // what its follower knows of it now (app/remote-threads.js `standIn`): its state there, or that machine away.
-    ["GET", "/sessions/:id/threads", guard((r) => sendJson(r.res, 200, native().threadList(r.params.id)))],
+    ["GET", "/sessions/:id/threads", guard((r) => send(r.res, 200, native().threadList(r.params.id)))],
     // A thread of the chat, started as its agent's thread tool starts one (`filament threads start`; app/threads.js
     // `start`): the same checks, its slot among the starts the person's last message allows, the chat's switch for the
     // tool, each refusal with its own status (none reads as a busy chat). No turn runs to ask the person, so the body
