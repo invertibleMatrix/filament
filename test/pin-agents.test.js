@@ -14,7 +14,8 @@ import { join } from "node:path";
 import { KNOWN_AGENTS, TESTED_MAX_BYTES } from "../src/core/catalogues.js";
 import { AGY_FEED_URL, feedTarget } from "../src/adapters/agents/agy-feed.js";
 import { readTested } from "../src/adapters/agents/tested.js";
-import { checkSet, downloadsOf, FEED_SYSTEMS, lockOf, pinAgents, readFeed, realSteps, setText, SHIPPED_SYSTEMS } from "../scripts/pin-agents.mjs";
+import { checkSet, downloadsOf, FEED_SYSTEMS, lockOf, pinAgents, readFeed, realSteps, SET_FILE, setText, SHIPPED_SYSTEMS } from "../scripts/pin-agents.mjs";
+import { CHECKED } from "../src/adapters/agents/vet/check.js";
 import { SERVER_TARGETS } from "../scripts/dist-server.mjs";
 import { npmOnPath } from "./helpers/npm-on-path.js";
 
@@ -209,6 +210,12 @@ describe("--check, the release's gate", () => {
     const bad = said();
     assert.equal(await pinAgents({ args: ["--check"], file: setFile(noCodex), ...bad }), 1);
     assert.match(bad.o.err, /tested-agents\.json can't go into a release: it names no tested program of codex/);
+  });
+
+  test("the set this build ships passes the gate a release's tag runs", () => {
+    // (fails before: yes — the build shipped an empty set, which the gate refuses: no tested program of claude-code,
+    // antigravity-acp, codex)
+    assert.deepEqual(Object.keys(checkSet(readFileSync(SET_FILE, "utf8")).agents).sort(), Object.keys(CHECKED).sort());
   });
 });
 
