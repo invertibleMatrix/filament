@@ -341,6 +341,27 @@ test("errata are said with the session's per-turn block off: the block holds the
     assert.ok(!/Memory correction/.test(after.r.body.messages.at(-1).content), "said once");
   }));
 
+// (fails before: yes — a message with no word to look up by had no per-turn block at all, so the errata queued for the
+// session waited on, past the turn its words were about)
+test("errata are said on a message with no word to look up by: 'ok, go on' carries them, and re-attaches as it went", () =>
+  world({}, async (w) => {
+    await w.session("a").remember("the staging server is in region eu-west-2");
+    const s = w.session("s");
+    const first = await s.send("which region is the staging server in?");
+    assert.ok(first.seen.includes("eu-west-2"));
+    await w.session("b").correct("no, the staging server is in region eu-central-1 now.", { of: "eu-west-2", claim: "the staging server is in region eu-central-1 now" });
+    const errata = () => JSON.parse(w.svc.archive.getChain(first.prep.chain).meta_json || "{}").errata || [];
+    assert.equal(errata().length, 1);
+    const next = await s.send("ok, go on");
+    const newest = next.r.body.messages.at(-1).content;
+    assert.match(newest, /^ok, go on\n\n<filament-memory kind="turn">\nMemory correction: \[i\d+\] "[^"]*eu-west-2[^"]*" no longer holds — now \[i\d+\] "[^"]*eu-central-1[^"]*" \(the user, \d{4}-\d\d-\d\d\)\.\n<\/filament-memory>$/);
+    assert.equal(errata().length, 0, "taken");
+    assert.ok(!next.prep.notes.some((n) => /no per-turn recall/.test(n)), next.prep.notes.join(" | "));
+    const after = await s.send("thanks");
+    assert.equal(after.r.body.messages.at(-3).content, newest, "the block re-attaches byte for byte");
+    assert.equal(after.r.body.messages.at(-1).content, "thanks", "said once: a message with nothing to say goes bare");
+  }));
+
 // (fails before: no — a guard the mutation pass asked for: a message mid-history takes no errata, as it takes no
 // lookup: its bytes are in the provider's cache)
 test("with the per-turn block off, errata wait for a person's message at the request's end: one mid-history takes none", () =>

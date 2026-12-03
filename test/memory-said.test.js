@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { world } from "./fixtures/memory-world.mjs";
-import { saidSentence, sentencesOf } from "../src/services/memory/said.js";
+import { readsAsSentence, saidSentence, sentencesOf } from "../src/services/memory/said.js";
 
 // The owner's turns, as their briefing quoted them: an answer listing the files it wrote, and a permission card's data.
 const LINKS = [
@@ -48,6 +48,44 @@ test("a long sentence is cut around its first searched word, at spaces, each cut
 
 test("any script: a sentence in a script written without spaces is one, by its pairs of characters", () => {
   assert.equal(saidSentence("本番へのリリースは金曜日です。テストは全部通りました。", "リリース 金曜日"), "本番へのリリースは金曜日です。");
+});
+
+// (fails before: yes — a long sentence was cut at spaces alone: one with none was cut from its start, and the searched
+// word, past the cut, was lost)
+test("a long sentence in a script written without spaces is cut around its searched word, between its characters", () => {
+  const long = `${"本番環境のリリース作業では全部の確認を三つのシステムで順番に実行して".repeat(4)}署名証明書が必要になる前にインストーラーを作ります。`;
+  const got = saidSentence(long, "署名証明書", 60);
+  assert.ok(got.length <= 60, got);
+  assert.match(got, /^….*署名証明書/);
+  assert.ok(long.includes(got.slice(1).replace(/…$/, "")), "the characters between as they stand");
+});
+
+// (fails before: yes — cut at spaces alone, the searched word was lost; and cut around the first pair the search shares
+// with the sentence, ั้ of an earlier ทั้ง, it would be lost still)
+test("a long sentence in Thai is cut around where it holds the searched word, never between a letter and its mark", () => {
+  const long = `${"ทีมของเราตรวจสอบทุกอย่างบนเครื่องทั้งสามระบบก่อนที่จะปล่อยเวอร์ชันใหม่ทุกครั้ง".repeat(3)}ใบรับรองการลงนามต้องพร้อมก่อนสร้างตัวติดตั้งเสมอ`;
+  for (let max = 30; max < 120; max++) {
+    const got = saidSentence(long, "ตัวติดตั้ง", max);
+    assert.ok(got.includes("ตัวติดตั้ง") && got.length <= max, `${max}: ${got}`);
+    const inner = got.replace(/^…/, "").replace(/…$/, "");
+    const at = long.indexOf(inner);
+    assert.ok(at >= 0, `${max}: the characters between as they stand: ${got}`);
+    assert.ok(!/\p{M}/u.test(long[at]) && !/\p{M}/u.test(long[at + inner.length] || ""), `${max}: a mark kept with its letter: ${got}`);
+  }
+});
+
+/** Half of a character past the first 65,536, its other half cut away. */
+const PARTED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+// (fails before: yes — such a character counted twice against the letters, so a sentence of them read as none)
+test("a sentence in characters past the first 65,536 reads as one, and a cut never parts one", () => {
+  const rare = `${"𠮷𩸽𡈽𡌛𡑮𡢽𠮟𡚴𡸴𣇄".repeat(4)}の𤸎𤸷を${"𥒎𥔎𥝱𥧄𥶡𦫿𦹀𧃴𧚄𨉷".repeat(4)}です。`;
+  assert.ok(readsAsSentence(rare));
+  for (const max of [40, 41, 42, 43]) {
+    const got = saidSentence(rare, "𤸎𤸷", max);
+    assert.ok(got.includes("𤸎𤸷") && got.length <= max, got);
+    assert.doesNotMatch(got, PARTED);
+  }
 });
 
 // (fails before: yes — the briefing's "Words from past sessions" quoted `turn 1: …[antigravity-acp]/[mcp]/[filament]/…`

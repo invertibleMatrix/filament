@@ -2771,6 +2771,11 @@ export class Archive {
   setBriefing(chainId, text) {
     this.#q("UPDATE chains SET briefing = ? WHERE id = ?").run(text ?? null, chainId);
   }
+  /** The chain's briefing as it stands now, null for none: what a briefing that replaces it reads (brain.js `#keepBriefing`). @param {string} chainId @returns {string | null} */
+  briefingNow(chainId) {
+    const row = this.#q("SELECT briefing FROM chains WHERE id = ?").get(String(chainId));
+    return row?.briefing == null ? null : String(row.briefing);
+  }
   rekeyChain(chainId, newKey) {
     this.#q("UPDATE chains SET key = ? WHERE id = ?").run(newKey, chainId);
   }
@@ -3177,16 +3182,6 @@ export class Archive {
     if (stored && Object.hasOwn(stored, window) && stored[window]?.client === named) return;
     windows[window] = { client: named };
     this.mergeMeta(String(chainId), { windows });
-  }
-  /**
-   * Keys of a chain's meta written in place (`mergeMeta`), the rest of its stored text kept and never opened whole: what
-   * a request writes of a meta that grows with the chat (brain.js `applyGoal`'s pin). A key whose value is undefined is
-   * left as it stands.
-   * @param {string} chainId @param {Record<string, any>} patch
-   */
-  setMetaKeys(chainId, patch) {
-    const keys = Object.fromEntries(Object.entries(patch || {}).filter(([, v]) => v !== undefined));
-    if (Object.keys(keys).length) this.mergeMeta(chainId, keys);
   }
   // The chain's window list (D2), as it stands — built from the turns the first time it is needed and persisted, then
   // kept up to date by beginTurn. → { [window]: { client } }

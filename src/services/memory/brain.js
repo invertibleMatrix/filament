@@ -2560,7 +2560,6 @@ export class MemoryBrain {
             "setBriefing",
             "setBlock",
             "setMeta",
-            "setMetaKeys",
             "setParent",
             "link",
             "addCompaction",
@@ -3140,6 +3139,7 @@ export class MemoryBrain {
         tr?.step(b?.text ? "briefing renewed" : "briefing not renewed", b?.text ? { items: b.count, tokens: b.tokens, sources: b.sources || "none", note: "built anew on the compaction this tick goes out after, on the person's words its turn works on" } : { why: !words ? "the history holds none of the person's words" : built && "letGo" in built ? "let go" : "nothing found", note: "the one the chat had stands until the next compaction" });
         if (b?.text) {
           this.#keepBriefing(sit, chain, meta, b, { requestId, turnId: out.loopTurn ?? out.turn ?? null });
+          if (tick && requestId) this.#renewedIn(String(sit.headers["x-filament-agent-of"]), requestId, /** @type {[string, string][]} */ (b.pairs || []));
           renewed = b.text;
           notes.push(`memory: briefing renewed after the chat's compaction, in the system prompt (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`);
         }
@@ -3401,7 +3401,7 @@ export class MemoryBrain {
             ? `memory: briefing renewed after the chat's compaction, in the system prompt (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`
             : `memory: briefing added to ${seated ? "the system prompt" : "this message — the system prompt went out without one and takes it at the next compaction"} (${b.count} item${b.count === 1 ? "" : "s"}, ~${b.tokens} tokens, ${b.sources})`,
         );
-      } else if (!renews) this.archive.mergeMeta(chain.id, { briefingTries: briefingTries + 1 });
+      } else if (!renews) this.#changeMeta(chain.id, meta, "briefingTries", (/** @type {unknown} */ n) => (Number(n) || 0) + 1);
     }
     if (briefing && !carried && this.briefingSeated(sit, chain, meta, briefing, !!carried)) {
       applySystemBlock(sit.format, sit.body, sit.responsesBody, briefing);
@@ -3421,9 +3421,11 @@ export class MemoryBrain {
 
     // 2. Per-turn block on the newest user message. With `memory.turnBlock: false` no new lookup runs, and the block
     // holds only what corrects what the session was shown; a block an earlier request stored for this same message
-    // still re-attaches (history stays byte-identical). A message with no word to look up by ("ok", "thanks") has none.
+    // still re-attaches (history stays byte-identical). So does a message with no word to look up by ("ok", "thanks"):
+    // what the session was shown and is retired since reaches it on its next turn, whatever that turn says.
     const turnBlockOff = session ? !session.turnBlock : false;
-    if (sit.newestIndex >= 0 && signals.keywords.length) {
+    const lookupBy = signals.keywords.length > 0;
+    if (sit.newestIndex >= 0) {
       const hash = sit.scan
         ? sit.scan.hashAt(sit.newestIndex)
         : messageHash(sit.body.messages[sit.newestIndex]);
@@ -3465,9 +3467,15 @@ export class MemoryBrain {
       };
       // The try's message, which goes as its request sent it (`goesOn`): one the try's lookup gave nothing stays bare.
       if (text === undefined && goesOn) text = "";
-      if (text === undefined && turnBlockOff) {
-        tr?.step("turn block skipped", { note: "the session's document turns the per-turn block off (memory.turnBlock)" });
-        notes.push("memory: no per-turn recall — the session turned it off");
+      if (text === undefined && (turnBlockOff || !lookupBy)) {
+        tr?.step("turn block skipped", {
+          note: turnBlockOff
+            ? "the session's document turns the per-turn block off (memory.turnBlock)"
+            : personSpoke
+              ? "no word in the message to look up by"
+              : "not the person's words to look up by (a turn Filament began)",
+        });
+        if (turnBlockOff) notes.push("memory: no per-turn recall — the session turned it off");
         // What corrects what the session was shown is no recall: it is still said (the bug report's L12).
         text = isTail ? await withErrata("") : "";
         fresh = isTail;
@@ -3564,12 +3572,9 @@ export class MemoryBrain {
           note: "this message was seen before (retry or tool loop): the same block, no new lookup",
         });
       }
-      if (!fresh && !text && !turnBlockOff)
+      if (!fresh && !text && !turnBlockOff && lookupBy)
         tr?.step("turn block skipped", { note: "this message was looked up before and had nothing to add" });
-    } else
-      tr?.step("no turn block", {
-        why: sit.newestIndex < 0 ? "a tool-loop leg" : personSpoke ? "no word in the message to look up by" : "not the person's words to look up by (a turn Filament began, or a chat set apart)",
-      });
+    } else tr?.step("no turn block", { why: "a tool-loop leg" });
 
     // 2b. A session the user asked to load (@mem load or a header) waits under the chat's key for the request it is
     // attached to, on the newest user message, once: a request memory says nothing new into (above) leaves it waiting,
@@ -3660,14 +3665,48 @@ export class MemoryBrain {
    * @type {Map<string, { requests: { requestId: string, ids: string[], open: string[] }[], judged: string[] }>}
    */
   #tried = new Map();
-  /** What a session's later replies credited already, by chain, so a reply judges only the rest. */
+  /** What a session's later replies credited already of its briefing's showing, by chain, so a reply judges only the rest. */
   #briefingCredited = new Map();
+  /**
+   * The briefings a loop's ticks renewed (the loop compacted mid-turn), by the request of the turn they are ticks of:
+   * each tick's request and what its briefing showed, as `noteInjected` keeps a request's texts. The newest 200.
+   * @type {Map<string, { requestId: string, pairs: [string, string][] }[]>}
+   */
+  #renewed = new Map();
+  /**
+   * A briefing a loop's tick renewed, judged by the reply of the turn it is a tick of (`afterReply`, `#judgeRenewed`), as
+   * one built on a person's message is by its request's reply: a tick is one round of the loop, often a call alone, and
+   * is never judged itself; the turn's reply holds the rounds and the words that follow it. A turn that never replies
+   * judges none: a showing never judged is counted neither used nor unused.
+   * @param {string} turnRequest @param {string} requestId  the tick's @param {[string, string][]} pairs
+   */
+  #renewedIn(turnRequest, requestId, pairs) {
+    this.#renewed.set(turnRequest, [...(this.#renewed.get(turnRequest) || []), { requestId, pairs }]);
+    if (this.#renewed.size > 200) this.#renewed.delete(/** @type {string} */ (this.#renewed.keys().next().value));
+  }
+  /**
+   * The briefings a turn's ticks renewed (`#renewedIn`), each judged by the turn's reply as a request's showing is
+   * (`afterReply`): each id used where the reply repeats a phrase of it or its calls carry a word of it rare across
+   * memory, and the tick's request used where any was.
+   * @param {{ requestId: string, pairs: [string, string][] }[]} renewed @param {string} replyText @param {any[]} workMessages
+   */
+  #judgeRenewed(renewed, replyText, workMessages) {
+    const terms = workMessages.length ? workTermsOf(workMessages) : new Set();
+    const rare = terms.size ? this.rareTerms() : () => false;
+    const replyGrams = replyText ? grams(replyText, 5) : null;
+    for (const r of renewed) {
+      const used = [...new Set(r.pairs.filter(([, t]) => (replyText && usedInReply(t, replyText, replyGrams)) || usedInWork(t, terms, rare)).map(([id]) => id))];
+      this.archive.injections.markUsed(r.requestId, used.length ? 1 : 0, used);
+    }
+    currentTrace()?.step("renewed briefing's use judged", { briefings: renewed.length, note: "a briefing the loop's tick renewed after a compaction mid-turn, judged by the turn's reply" });
+  }
   /**
    * A later reply of a session judged against what its briefing showed (the memory plan's f3): the briefing's showing
    * was judged on the session's first reply alone, and a claim in it is not shown again that session, so a claim the
    * session went on to use counted as never used. A reply that repeats a phrase of one, or a call that carries a word
    * of it rare across memory (`usedInReply`, `usedInWork`, as `afterReply` judges), credits the briefing's showing
-   * (`creditShownIn`, its kind `briefing`), once a session, and every use sets its last use (`usedNow`): a fork, whose
+   * (`creditShownIn`, its kind `briefing`), once a briefing — one renewed at a compaction is a showing of its own
+   * (`#keepBriefing`) —, and every use sets its last use (`usedNow`): a fork, whose
    * briefing was its parent's, has no showing to credit, and a session's later use counts as late as it came. Its texts
    * are the ones the briefing was judged by, else, where Filament started since, the claims' own.
    * @param {string} requestId @param {string} replyText @param {any[]} workMessages
@@ -4055,10 +4094,13 @@ export class MemoryBrain {
         note: "items learned from past sessions of this project and every project's (all where asked), matched by word overlap (a procedure by its goal)",
       });
     } catch {}
-    // Past sessions matching what the user typed before — none of a chat Memory settings leave out (`keptToItself`).
+    // Past sessions matching what the user typed before — none of a chat Memory settings leave out (`keptToItself`). A
+    // chat in no folder quotes none: what was typed in no folder is every app's and every chat's (HarnessV3-AtHome
+    // AH-D1), and what was typed in a project is that project's, so nothing is searched only to be thrown away.
     /** @type {Map<string, boolean>} */
     const keptAside = new Map();
-    for (const q of all) {
+    if (home === null) tr?.step("past sessions not searched", { note: "a chat in no folder: the words of no other session are its memory" });
+    for (const q of home === null ? [] : all) {
       try {
         const t = this.now();
         // Excluded in SQL: fetching 8 rows and discarding the ones from this very session meant the busiest chain in
@@ -4067,7 +4109,6 @@ export class MemoryBrain {
         const hits = this.archive.searchInputs(q, { limit: 8, notChainId: excludeChainId || unquoted, distinct: true, kinds: QUOTED_KINDS, project: home ?? null, apartToo: false, texts: true });
         hits.forEach((h, i) => {
           if (excludeChainId && h.chainId === excludeChainId) return;
-          if (home === null && h.projectId != null) return; // no project's memory: what was typed in none
           // What the turn said, in its sentence that holds the most of the search's words (said.js); none where they
           // stand only in a path, a command, a link or data: a quote of those tells the reader nothing (the owner's of
           // 12-02).
@@ -5278,12 +5319,32 @@ export class MemoryBrain {
   briefingSeated(sit, chain, meta, text, carried) {
     const w = windowOf(sit);
     const head = this.#headOf(sit, chain);
-    const seat = meta.briefingSeat?.[w];
-    if (seat && seat.head === head) return !!seat.system;
-    const system = !!text && !carried && (!!seat || !!chain.briefing || !!chain.isNew || !(Number(chain.turns) > 0));
-    meta.briefingSeat = { ...(meta.briefingSeat || {}), [w]: { head, system } };
-    this.archive.setMetaKeys(chain.id, { briefingSeat: meta.briefingSeat });
-    return system;
+    const here = (/** @type {any} */ seats) => (seats?.[w] && seats[w].head === head ? seats[w] : null);
+    if (here(meta.briefingSeat)) return !!meta.briefingSeat[w].system;
+    // Seated as the seats stand now: another request of the window may have seated it at this head since, and one of
+    // another window its own.
+    const seats = this.#changeMeta(chain.id, meta, "briefingSeat", (/** @type {any} */ now) => {
+      if (here(now)) return now;
+      const system = !!text && !carried && (!!now?.[w] || !!chain.briefing || !!chain.isNew || !(Number(chain.turns) > 0));
+      // The chat's briefing as this request read it, which another window renewed since: the seat keeps what went out.
+      const renewed = system && text === (chain.briefing || "") && text !== (this.archive.briefingNow(chain.id) ?? "");
+      return { ...(now || {}), [w]: { head, system, ...(renewed ? { text } : {}) } };
+    });
+    return !!seats[w].system;
+  }
+
+  /**
+   * One key of the chain's meta changed as it stands now (archive `updateMeta`, the key alone), never as the request read
+   * it: `meta` was read as the request began, before memory's lookups were awaited, and another window's request may
+   * have written the key since — a copy of it written back would undo that, and a seat or a pin lost moves bytes of that
+   * window's system prompt. `change` is handed the key's stored value and gives the new one, which the request's `meta`
+   * takes too; a dry run, which writes nothing, changes the request's alone. → the key's value as it stands now.
+   * @param {string} chainId @param {any} meta @param {string} key @param {(now: any) => any} change
+   */
+  #changeMeta(chainId, meta, key, change) {
+    const got = this.archive.updateMeta(chainId, (/** @type {Record<string, any>} */ m) => void (m[key] = change(m[key])), [key]);
+    meta[key] = got ? got[key] : change(meta[key]);
+    return meta[key];
   }
 
   /** The newest compaction of the request's window (`newestCompactionId`): the head its seat and its goal's pin stand on. @param {any} sit @param {any} chain */
@@ -5309,7 +5370,7 @@ export class MemoryBrain {
 
   /**
    * The briefing a request's window places: the text its system prompt went out with at the head it stands on, which its
-   * seat keeps where another window renewed the chat's since (`#keepBriefing`), else the chat's.
+   * seat keeps where another window renewed the chat's since (`#keepBriefing`, `briefingSeated`), else the chat's.
    * @param {any} sit @param {any} chain @param {any} meta @returns {string}
    */
   #briefingOf(sit, chain, meta) {
@@ -5329,18 +5390,19 @@ export class MemoryBrain {
    * @param {{ requestId: string | null, turnId: number | null }} o @returns {string[]}
    */
   #keepBriefing(sit, chain, meta, b, { requestId, turnId }) {
-    const was = chain.briefing || "";
+    // The briefing and the seats as they stand now: another window's renewal may have replaced the one this request read.
+    const was = this.archive.briefingNow(chain.id) ?? "";
     const w = windowOf(sit);
-    const seats = { ...(meta.briefingSeat || {}) };
-    const others = was ? Object.keys(seats).filter((k) => k !== w && seats[k]?.system && typeof seats[k].text !== "string") : [];
-    if (others.length) {
-      for (const k of others) seats[k] = { ...seats[k], text: was };
-      meta.briefingSeat = seats;
-      this.archive.setMetaKeys(chain.id, { briefingSeat: seats });
-    }
+    if (was)
+      this.#changeMeta(chain.id, meta, "briefingSeat", (/** @type {any} */ seats) => {
+        const others = Object.keys(seats || {}).filter((k) => k !== w && seats[k]?.system && typeof seats[k].text !== "string");
+        return others.length ? { ...seats, ...Object.fromEntries(others.map((k) => [k, { ...seats[k], text: was }])) } : seats;
+      });
     this.noteInjected(requestId, b.pairs);
     this.#briefingPairs.set(chain.id, b.pairs);
     if (this.#briefingPairs.size > 200) this.#briefingPairs.delete(this.#briefingPairs.keys().next().value);
+    // A showing of its own, which the session's later replies credit as they did the one it replaces (`#judgeBriefing`).
+    this.#briefingCredited.delete(chain.id);
     this.archive.setBriefing(chain.id, b.text);
     const listed = b.listed || [];
     meta.briefingIds = b.ids.filter((/** @type {string} */ id) => !listed.includes(id));
@@ -5366,11 +5428,10 @@ export class MemoryBrain {
     if (!run) {
       const w = windowOf(sit);
       const head = this.archive.newestCompactionId?.(chainId, sit.window || null) ?? 0;
-      const pin = meta.goalPinned?.[w];
-      if (!pin || pin.head !== head) {
-        meta.goalPinned = { ...(meta.goalPinned || {}), [w]: { head, text: goalNow(meta.goal) } };
-        this.archive.setMetaKeys(chainId, { goalPinned: meta.goalPinned });
-      }
+      const here = (/** @type {any} */ pins) => (pins?.[w] && pins[w].head === head ? pins[w] : null);
+      // Pinned as the pins stand now: another request of the window may have pinned it at this head since, and one of
+      // another window its own.
+      if (!here(meta.goalPinned)) this.#changeMeta(chainId, meta, "goalPinned", (/** @type {any} */ now) => (here(now) ? now : { ...(now || {}), [w]: { head, text: goalNow(meta.goal) } }));
       text = String(meta.goalPinned[w].text || "");
     }
     if (!text) return 0;
@@ -5436,6 +5497,9 @@ export class MemoryBrain {
       // A session that learns nothing judges nothing either (`#unjudged`): its showings keep no verdict, and what was kept
       // to judge them by goes.
       const unjudged = requestId ? this.#unjudged(chainId) : null;
+      // The briefings the turn's ticks renewed, judged by its reply (`#renewedIn`).
+      const renewed = requestId ? this.#renewed.get(requestId) : undefined;
+      if (renewed) this.#renewed.delete(/** @type {string} */ (requestId));
       if (unjudged) {
         this.lastTexts.delete(requestId);
         this.#tried.delete(/** @type {string} */ (requestId));
@@ -5473,6 +5537,7 @@ export class MemoryBrain {
         });
       } else if (requestId) tr?.step("nothing to judge", { note: "no memory was added to this request" });
       if (requestId && !unjudged) this.#judgeBriefing(requestId, replyText, workMessages);
+      if (renewed && !unjudged) this.#judgeRenewed(renewed, replyText, workMessages);
     } catch (/** @type {any} */ e) {
       this.log("warn", `memory: afterReply bookkeeping failed (${e.message.slice(0, 120)})`);
       tr?.step("bookkeeping failed", { error: e.message.slice(0, 120) });

@@ -102,6 +102,24 @@ test("a chat in no folder is recalled what holds in every project alone: neither
     assert.deepEqual([all.find((r) => r.id === none)?.project, all.find((r) => r.id === alpha)?.project], ["(no folder)", "alpha"], JSON.stringify(all));
   }));
 
+// (fails before: yes — a chat in no folder searched the words typed in every project's sessions and in every chat in
+// none, then quoted none of them: each was read only to be thrown away)
+test("a chat in no folder reads no session's words for its recall, none being its memory; a chat in a folder reads its project's alone", () =>
+  world({ cwd: ALPHA }, async (w) => {
+    const typed = await w.session("alpha-1").send("the egret mirror syncs the release folder at dusk");
+    await w.session("loose-1", { cwd: null }).send("the egret mirror syncs the release folder at dusk");
+    /** @type {(string | null)[]} */
+    const searched = [];
+    const searchInputs = w.svc.archive.searchInputs.bind(w.svc.archive);
+    w.svc.archive.searchInputs = (/** @type {string} */ q, /** @type {any} */ o) => (searched.push(o?.project ?? null), searchInputs(q, o));
+    const loose = await w.session("loose-2", { cwd: null }).send("when does the egret mirror sync the release folder?");
+    assert.deepEqual(searched, [], "no session's words read");
+    assert.ok(!/\[s:/.test(loose.seen), loose.seen);
+    const home = await w.session("alpha-2").send("when does the egret mirror sync the release folder?");
+    assert.ok(searched.length && searched.every((p) => p === typed.sit.project.id), `its project's alone: ${JSON.stringify(searched)}`);
+    assert.ok(home.seen.includes(`[s:${typed.prep.chain}:`), `its project's words quoted: ${home.seen}`);
+  }));
+
 // (fails before: yes — the learner was handed every claim the session was shown, another project's from a search too,
 // and could file evidence or a suspicion on it from a session that knows nothing of that project)
 test("the learner judges the claims its session was shown of its own project and every project's, never another project's", () =>

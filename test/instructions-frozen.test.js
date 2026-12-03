@@ -185,3 +185,42 @@ test("instructionsChanged: a file changed, gone or new is a note once its text; 
   ]);
   assert.deepEqual(instructionsChanged(kept, putBack, { ...told, ...Object.fromEntries(back.map((c) => [c.path, c.hash])) }), [], "and that once");
 });
+
+// (fails before: yes — a file gone and an empty one hashed alike, so one told gone and put back empty, or told as it
+// appeared empty and gone again, was said no more: the agent's last word of it was the change)
+test("instructionsChanged: an empty file and none are told apart — one told gone and put back empty, or appeared empty and gone again, is said so", () => {
+  const kept = { "/r/E.md": { file: "E.md", text: "" }, "/r/N.md": { file: "N.md", text: null } };
+  const now = { "/r/E.md": { file: "E.md", text: null }, "/r/N.md": { file: "N.md", text: "" } };
+  const got = instructionsChanged(kept, now, {});
+  assert.deepEqual(got.map((c) => c.path), ["/r/E.md", "/r/N.md"]);
+  const told = Object.fromEntries(got.map((c) => [c.path, c.hash]));
+  assert.deepEqual(instructionsChanged(kept, now, told), [], "said once a text");
+  const back = instructionsChanged(kept, kept, told);
+  assert.deepEqual(back.map((c) => c.text), [
+    "[Filament: E.md reads again as this chat's instructions have it: what was said of it since no longer holds.]",
+    "[Filament: N.md is gone again, as it was when this chat's instructions were written: what was said of it since no longer holds.]",
+  ]);
+});
+
+// (fails before: yes — paths compared by their spelling: on Windows a file listed or renamed in another case was said
+// gone, a rule in a rules folder spelled so too, and what was told of it was told again)
+test("instructionsChanged: on Windows a path in another case names the same file, a rules folder's rule among them", { skip: process.platform !== "win32" && "Windows names a file the same in any case" }, () => {
+  /** @type {Record<string, { file: string, text: string | null, folder?: true }>} */
+  const kept = {
+    "C:\\r\\AGENTS.md": { file: "AGENTS.md", text: "a\n" },
+    "C:\\r\\.claude\\rules": { file: ".claude/rules", text: "style.md", folder: true },
+    "C:\\r\\.claude\\rules\\style.md": { file: ".claude/rules/style.md", text: "Use tabs.\n" },
+  };
+  /** @type {Record<string, { file: string, text: string | null, folder?: true }>} */
+  const now = {
+    "c:\\R\\agents.md": { file: "agents.md", text: "a\n" },
+    "c:\\R\\.claude\\rules": { file: ".claude/rules", text: "Style.md", folder: true },
+    "c:\\R\\.claude\\rules\\Style.md": { file: ".claude/rules/Style.md", text: "Use tabs.\n" },
+  };
+  assert.deepEqual(instructionsChanged(kept, now, {}), [], "the same files, the same texts");
+  const edited = { ...now, "c:\\R\\agents.md": { file: "agents.md", text: "b\n" } };
+  const got = instructionsChanged(kept, edited, {});
+  assert.deepEqual(got.map((c) => c.path), ["C:\\r\\AGENTS.md"]);
+  assert.match(got[0].text, /^\[Filament: AGENTS\.md changed since/);
+  assert.deepEqual(instructionsChanged(kept, edited, { "c:\\r\\agents.md": got[0].hash }), [], "told once, whatever the spelling told");
+});

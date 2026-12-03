@@ -550,6 +550,30 @@ test("what a session's briefing showed is judged on every reply of the session, 
   });
 });
 
+// (fails before: yes — the review's: what a session's replies credited of its briefing was kept for the session, so the
+// briefing renewed at a compaction, which showed the claim again, was never credited, and its showing stayed unused)
+test("a briefing renewed at a compaction is judged as the first was: a later reply credits its showing, though it credited the first's", async () => {
+  await world({}, async (w) => {
+    const { projectId } = await project(w);
+    const said = { projectId, kind: "fact", text: "the nightly export writes csv files to the shared drive", importance: 0.7 };
+    const x = Number((await w.svc.brain.fileLearned({ ...said, chainId: "e1" })).id);
+    await w.svc.brain.fileLearned({ ...said, chainId: "e2" });
+    await w.settle();
+    const echo = "The nightly export writes csv files to the shared drive, under exports/.";
+    const s = w.session("renewed");
+    const first = await s.send("let's look at the upload test", { reply: "Sure, opening it." });
+    await s.send("where do the exports land?", { reply: echo });
+    const showings = () => w.svc.archive.db.prepare("SELECT j.used AS used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.kind = 'briefing' AND i.chain_id = ? AND j.memory_id = ? ORDER BY i.id").all(first.prep.chain, `i${x}`).map((/** @type {any} */ r) => r.used);
+    assert.deepEqual(showings(), [1], "the first briefing's showing, credited");
+    w.svc.archive.addCompaction(first.prep.chain, { fromTurn: 1, toTurn: 2, summaryText: "the upload test and the exports", kind: "client", method: "summary" });
+    const renewed = await s.send("back to the upload test", { reply: "Opening it again." });
+    assert.ok(renewed.prep.notes.some((/** @type {string} */ n) => n.startsWith("memory: briefing renewed")), renewed.prep.notes.join("\n"));
+    assert.deepEqual(showings(), [1, 0], "its first reply did not use it");
+    await s.send("and the exports, once more?", { reply: echo });
+    assert.deepEqual(showings(), [1, 1], "a later reply did: the renewed briefing's showing is credited too");
+  });
+});
+
 // (fails before: yes — the review's second look: once a session's later reply credited its briefing's claim, its later
 // uses were judged no more, so a use that came after five sessions began counted for nothing; and a fork, whose briefing
 // was its parent's, had no showing to credit, so its uses set nothing)

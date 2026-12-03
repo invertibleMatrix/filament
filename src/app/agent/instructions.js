@@ -494,19 +494,26 @@ export function instructionsBlock(doc, root, { extra = [], home = homedir(), kep
 export function instructionsChanged(kept, now, told) {
   /** @type {{ path: string, hash: string, text: string }[]} */
   const out = [];
-  /** @param {string | null} text */
-  const hashOf = (text) => createHash("sha256").update(text ?? "").digest("hex").slice(0, 12);
+  /** A text's hash; none — a file gone, or a rule no prompt holds — is told apart from an empty file. @param {string | null} text */
+  const hashOf = (text) => (text == null ? "gone" : createHash("sha256").update(text).digest("hex").slice(0, 12));
+  // Each path as two spellings of one file compare (`keyOf`): a file renamed in case alone, or listed so, is the same
+  // file on Windows.
+  /** @template T @param {Record<string, T>} o @returns {Map<string, T>} */
+  const byKey = (o) => new Map(Object.entries(o).map(([p, v]) => [keyOf(p), v]));
+  const keptAt = byKey(kept);
+  const nowAt = byKey(now);
+  const toldAt = byKey(told);
   // A listed folder's mark is no file — nor is a place the chat found nothing that holds a folder now —: what it holds
   // that the chat did not look at, a rule put there since, is one that appeared (n5); one said so and gone since is
   // said gone (`told`).
-  const dirs = Object.keys(kept).filter((p) => kept[p].folder || (kept[p].text == null && now[p]?.folder));
+  const dirs = Object.keys(kept).filter((p) => kept[p].folder || (kept[p].text == null && nowAt.get(keyOf(p))?.folder));
   /** @param {string} p */
-  const dirOf = (p) => dirs.find((d) => p.startsWith(`${d}${sep}`)) ?? null;
+  const dirOf = (p) => dirs.find((d) => keyOf(p).startsWith(`${keyOf(d)}${sep}`)) ?? null;
   /** @type {[string, { file: string, text: string | null }][]} */
   const files = Object.entries(kept).filter(([p]) => !dirs.includes(p));
-  for (const [p, r] of Object.entries(now)) if (!r.folder && !Object.hasOwn(kept, p) && dirOf(p)) files.push([p, { file: r.file, text: null }]);
+  for (const [p, r] of Object.entries(now)) if (!r.folder && !keptAt.has(keyOf(p)) && dirOf(p)) files.push([p, { file: r.file, text: null }]);
   for (const p of Object.keys(told)) {
-    const d = !Object.hasOwn(kept, p) && !Object.hasOwn(now, p) ? dirOf(p) : null;
+    const d = !keptAt.has(keyOf(p)) && !nowAt.has(keyOf(p)) ? dirOf(p) : null;
     if (d) files.push([p, { file: `${slashed(kept[d].file)}/${relative(d, p).split(sep).join("/")}`, text: null }]);
   }
   // A rule is in the prompt by its body, and only one that holds always: one that holds for the files it names is told
@@ -518,17 +525,18 @@ export function instructionsChanged(kept, now, told) {
   };
   for (const [path, r] of files) {
     const rule = !!dirOf(path);
-    const nowText = now[path]?.text ?? null;
+    const nowText = nowAt.get(keyOf(path))?.text ?? null;
     const was = rule ? always(r.text) : r.text;
     const is = rule ? always(nowText) : nowText;
+    const toldOf = toldAt.get(keyOf(path));
     if (is === was || (is != null && was != null && sameKey(is) === sameKey(was))) {
       const back = hashOf(was);
-      if (told[path] && told[path] !== back)
+      if (toldOf && toldOf !== back)
         out.push({ path, hash: back, text: was == null ? `[Filament: ${r.file} is gone again, as it was when this chat's instructions were written: what was said of it since no longer holds.]` : `[Filament: ${r.file} reads again as this chat's instructions have it: what was said of it since no longer holds.]` });
       continue;
     }
     const hash = hashOf(is);
-    if (told[path] === hash) continue;
+    if (toldOf === hash) continue;
     // A rule whose front matter now names the files it holds for, or names them no more: said in its own words.
     if (rule && r.text != null && nowText != null && (was == null) !== (is == null)) {
       out.push({
@@ -567,6 +575,13 @@ export function yourFilesCheck(paths, home = homedir()) {
 
 /** The line a folder's file is told under — what the conversation is searched for, so it is told once while it holds it. @param {string} file */
 export const folderNoteHead = (file) => `<folder-instructions file="${file}">`;
+
+/**
+ * A file's words as its note tells them: a `folder-instructions` tag among them is written as text (`&lt;`), as memory's
+ * blocks write a Filament tag (brain.js `memoryBlock`), so none ends its note early, nor reads as another file told.
+ * @param {string} text
+ */
+const asNoteText = (text) => text.replace(/<(\s*\/?\s*folder-instructions)/gi, "&lt;$1");
 
 /**
  * A file told as the work reached it (`folderInstructions`): `holds`, the folder below the chat's whose file it is;
@@ -716,7 +731,7 @@ export function folderInstructions(root, names, worked, told, { redact = (s) => 
   }
   const notes = out.map(
     (t) =>
-      `${folderNoteHead(t.file)}\nTold as you ${DID[t.how]} ${t.as}: ${t.paths ? `this rule holds for your work on the files that match ${t.paths.join(", ")}` : `these hold for your work in ${t.holds} and the folders below it`}, beside the project's instructions.\n\n${t.text.trimEnd()}\n</folder-instructions>`,
+      `${folderNoteHead(t.file)}\nTold as you ${DID[t.how]} ${t.as}: ${t.paths ? `this rule holds for your work on the files that match ${t.paths.join(", ")}` : `these hold for your work in ${t.holds} and the folders below it`}, beside the project's instructions.\n\n${asNoteText(t.text.trimEnd())}\n</folder-instructions>`,
   );
   if (left.length) notes.push(`The folders you worked in also hold ${left.join(", ")}, not told here for room: read ${left.length === 1 ? "it" : "them"} before you change files there.`);
   return { text: notes.join("\n\n"), told: out, left };

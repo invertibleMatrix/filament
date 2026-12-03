@@ -785,6 +785,118 @@ test("briefing: a loop's tick that first goes out on a compaction renews it on i
   });
 });
 
+// (fails before: yes — a tick is memory-quiet and no reply judged the briefing it renewed: its showing kept no verdict,
+// used or not)
+test("briefing: one a loop's tick renewed is judged by the reply of the turn the tick is of, as one built on a person's message is by its request's", async () => {
+  await world({}, async (w) => {
+    const svc = w.svc;
+    const UA = { "user-agent": "claude-cli/2.1.258 (external, cli)" };
+    const SYSTEM = "You are Claude Code.\n<env>\nWorking directory: C:\\evals\nIs a git repo: yes\n</env>";
+    let n = 0;
+    svc.brain.buildBriefing = async () => {
+      n++;
+      /** @type {[string, string][]} */
+      const pairs = [[`b${n}x`, `the parser of round ${n} lives in src/parse.js and exports one function`], [`b${n}y`, `the lexer of round ${n} reads whitespace lazily and keeps no state`]];
+      return { text: pairs.map(([, t]) => t).join("\n"), count: 2, tokens: 20, sources: "test", pairs, ids: pairs.map(([id]) => id), listed: [] };
+    };
+    let k = 0;
+    /** @param {any[]} messages @param {Record<string, string>} [headers] */
+    const prepare = async (messages, headers = {}) => {
+      const body = { model: "claude-x", max_tokens: 100, system: SYSTEM, messages: structuredClone(messages) };
+      const requestId = `jt-${++k}`;
+      const prep = await svc.prepare(svc.situate({ format: "anthropic", body, headers: { ...UA, "x-session-id": "judged-tick", "x-filament-cwd": "C:\\evals", "x-filament-client": "harness", ...headers }, model: "claude-x" }), { requestId, upstream: "anthropic" });
+      return { prep, requestId };
+    };
+    const u = (/** @type {string} */ t) => ({ role: "user", content: t });
+    const turn = await prepare([u("look at the parser")]);
+    const chain = turn.prep.chain;
+    // The loop compacts mid-turn: its next tick renews the briefing.
+    svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 1, summaryText: "the loop's work", kind: "autofit", method: "summary", window: "harness" });
+    const leg = [u("look at the parser"), { role: "assistant", content: [{ type: "tool_use", id: "r1", name: "Read", input: { file_path: "src/parse.js" } }] }, { role: "user", content: [{ type: "tool_result", tool_use_id: "r1", content: "export function parse() {}" }] }];
+    const tick = await prepare(leg, { "x-filament-chain": chain, "x-filament-memory": "tools", "x-filament-agent-of": turn.requestId });
+    assert.ok(tick.prep.notes.some((/** @type {string} */ x) => x.startsWith("memory: briefing renewed")), tick.prep.notes.join("\n"));
+    const verdicts = () => /** @type {any[]} */ (svc.archive.db.prepare("SELECT j.memory_id AS id, j.used AS used FROM injection_ids j JOIN injections i ON i.id = j.injection_id WHERE i.request_id = ? AND i.kind = 'briefing' ORDER BY j.memory_id").all(tick.requestId)).map((r) => [r.id, r.used]);
+    assert.deepEqual(verdicts(), [["b2x", null], ["b2y", null]], "no verdict while the turn runs");
+    const reply = "The parser of round 2 lives in src/parse.js, as it did.";
+    svc.afterReply({ chainId: chain, turnId: turn.prep.turn, requestId: turn.requestId, finalMessage: { role: "assistant", content: [{ type: "text", text: reply }] }, replyText: reply, injectedIds: turn.prep.ids, outputChars: reply.length });
+    assert.deepEqual(verdicts(), [["b2x", 1], ["b2y", 0]], "the turn's reply judges what the tick's briefing showed");
+  });
+});
+
+// (fails before: yes — a request wrote back the seats and the pins it read before its briefing's lookups were awaited,
+// and the briefing it read: another window's seat and pin, written meanwhile, went, and that window's next request moved
+// the briefing and the goal its system prompt went out with)
+test("briefing: a request whose lookups were awaited keeps what another window seated and pinned meanwhile; that window's next request goes out as its last did", async () => {
+  await world({}, async (w) => {
+    const svc = w.svc;
+    const UA = { "user-agent": "claude-cli/2.1.258 (external, cli)" };
+    const SYSTEM = "You are Claude Code.\n<env>\nWorking directory: C:\\evals\nIs a git repo: yes\n</env>";
+    /** @type {{ held: Promise<void>, entered: () => void, empty?: boolean } | null} */
+    let gate = null;
+    let n = 0;
+    svc.brain.buildBriefing = async () => {
+      const text = `briefing ${++n}`;
+      const g = gate;
+      gate = null;
+      if (g) {
+        g.entered();
+        await g.held;
+      }
+      return { text: g?.empty ? "" : text, count: 1, tokens: 3, sources: "test", pairs: [], ids: [], listed: [] };
+    };
+    /** The next build held until `release`, its words none where `empty`. @param {boolean} [empty] */
+    const hold = (empty = false) => {
+      /** @type {() => void} */
+      let release = () => {};
+      const entered = new Promise((/** @type {(v?: any) => void} */ r) => (gate = { held: new Promise((go) => (release = () => go())), entered: () => r(), empty }));
+      return { entered, release: () => release() };
+    };
+    let k = 0;
+    /** @param {any[]} messages @param {Record<string, string>} [headers] */
+    const ask = async (messages, headers = {}) => {
+      const body = { model: "claude-x", max_tokens: 100, system: SYSTEM, messages: structuredClone(messages) };
+      const sit = svc.situate({ format: "anthropic", body, headers: { ...UA, "x-session-id": "two-windows", "x-filament-cwd": "C:\\evals", ...headers }, model: "claude-x" });
+      const requestId = `tw-${++k}`;
+      const prep = await svc.prepare(sit, { requestId, upstream: "anthropic" });
+      svc.afterReply({ chainId: prep.chain, turnId: prep.turn, requestId, finalMessage: { role: "assistant", content: [{ type: "text", text: "Done." }] }, replyText: "Done.", injectedIds: prep.ids, outputChars: 5 });
+      svc.turnStopped({ id: requestId, memory: { turnId: prep.turn } });
+      return { body, prep, window: sit.window };
+    };
+    const u = (/** @type {string} */ t) => ({ role: "user", content: t });
+    const a = { role: "assistant", content: "Done." };
+    const c1 = await ask([u("set up the parser module please")]);
+    const chain = c1.prep.chain;
+    const harness = { "x-filament-chain": chain, "x-filament-client": "harness" };
+    await ask([u("look at the parser")], harness);
+    svc.setGoal(chain, { text: "Ship the parser", createdAt: 1, status: "active", estimate: null, slice: "the lexer and the parser, wired", acceptedAt: 2, closedAt: null });
+    svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 1, summaryText: "the harness's work", kind: "plain", method: "summary", window: "harness" });
+    svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 1, summaryText: "the client's work", kind: "client", method: "summary", window: c1.window });
+    // The client's next message renews the briefing, its lookups held; meanwhile the harness's renews it and goes out.
+    const first = hold();
+    const held = ask([u("the client's work"), a, u("now the lexer")]);
+    await first.entered;
+    const h2 = await ask([u("the harness's work"), a, u("go on")], harness);
+    assert.match(String(h2.body.system), /kind="goal"/);
+    svc.setGoal(chain, { text: "Ship the lexer", createdAt: 3, status: "active", estimate: null, slice: "the lexer alone", acceptedAt: 4, closedAt: null });
+    first.release();
+    await held;
+    const h3 = await ask([u("the harness's work"), a, u("go on"), a, u("and then?")], harness);
+    assert.equal(h3.body.system, h2.body.system, "the harness's system prompt, byte for byte");
+    // Compacted again, the client's renewal finds nothing while the harness's renews it: the client places the briefing
+    // it read, and its next request goes out as that one did.
+    svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 3, summaryText: "more of the harness's work", kind: "plain", method: "summary", window: "harness" });
+    svc.archive.addCompaction(chain, { fromTurn: 1, toTurn: 3, summaryText: "more of the client's work", kind: "client", method: "summary", window: c1.window });
+    const second = hold(true);
+    const found = ask([u("more of the client's work"), a, u("now the tests")]);
+    await second.entered;
+    await ask([u("more of the harness's work"), a, u("go on")], harness);
+    second.release();
+    const c3 = await found;
+    const c4 = await ask([u("more of the client's work"), a, u("now the tests"), a, u("and the docs")]);
+    assert.equal(c4.body.system, c3.body.system, "the client's system prompt, byte for byte");
+  });
+});
+
 // (fails before: yes — the review of t418: a chain's one pin was moved by each window's compactions, so a harness
 // compaction re-pinned the goal of the client's window, whose system prompt went out without it)
 test("goal: each window of a chain keeps a pin of its own, moved by its own compactions", async () => {
