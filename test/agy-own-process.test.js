@@ -675,5 +675,160 @@ describe("each conversation of Antigravity runs in an agy process of its own", (
         await b.shutdown();
       }
     });
+
+    describe("an open outside a turn holds its process as a turn's does", () => {
+      /** The agent as agy listing its sessions, whose resumes are answered once `gate` is there. @param {string} id @param {string} gate */
+      const gated = (id, gate) => agyUpstream(id, { FAKE_ACP_ALLOW_LOAD: "1", FAKE_ACP_RESUME_GATE: gate });
+      /** Until the agent was asked to resume `sid` since `mark`. @param {string} calls @param {number} mark @param {string} sid */
+      const asked = (calls, mark, sid) => until(() => lines(calls).slice(mark).some((c) => c.method === "session/resume" && c.sessionId === sid) || null, `${sid}'s resume to be asked`);
+
+      // (fails before: yes — the look registered nothing: the process it opened the session in held none by any record, so
+      // the other chat's `#id` resumed its session there, beside the one being looked at)
+      test("a `/resume`'s look at a session: another chat's `#id` opens beside it no session", async () => {
+        const b = new AcpBridge(/** @type {any} */ ({ log: quiet }));
+        const gate = join(dir, "agy-look-gate");
+        writeFileSync(gate, "");
+        const up = gated("agy-look", gate);
+        const calls = join(dir, "agy-look-calls.jsonl");
+        try {
+          await resume(b, up, "chat", "hello", "sess_old1");
+          const where = opensOf(calls, "sess_old1")[0].pid;
+          b.forgetByRequest({ upstream: up, format: "anthropic", body: bodyOf(""), cwdHint: null, conversationId: "chat" });
+          rmSync(gate);
+          const mark = lines(calls).length;
+          const look = b.attach({ upstream: up, modelId: "fake-a", format: "anthropic", body: bodyOf("hello"), cwdHint: null, conversationId: "chat", sessionId: "sess_old2" });
+          await asked(calls, mark, "sess_old2");
+          const two = resume(b, up, "other", "hello there", "sess_old1");
+          await asked(calls, mark, "sess_old1");
+          writeFileSync(gate, "");
+          const [at, r] = await Promise.all([look, two]);
+          assert.equal(at.ok, true, JSON.stringify(at));
+          assert.equal(r.sessionId, "sess_old1", r.notes.join("\n"));
+          assert.equal(opensOf(calls, "sess_old2").at(-1).pid, where, "looked at in the chat's own process");
+          assert.notEqual(opensOf(calls, "sess_old1").at(-1).pid, where, "the other's not beside it");
+          assert.equal(b.procs.size, 2);
+        } finally {
+          await b.shutdown();
+        }
+      });
+
+      // (fails before: yes — the open for the summary registered nothing: the chat's record said no process as it rested,
+      // so the other chat's `#id` resumed its session in the process the summary was opening the chat's in)
+      test("a summary's open of a chat's session: another chat's `#id` opens beside it no session", async () => {
+        const b = new AcpBridge(/** @type {any} */ ({ log: quiet }));
+        const gate = join(dir, "agy-reopen-gate");
+        writeFileSync(gate, "");
+        const up = gated("agy-reopen", gate);
+        const calls = join(dir, "agy-reopen-calls.jsonl");
+        try {
+          await resume(b, up, "chat", "hello", "sess_old1");
+          const p = procOf(b, "sess_old1");
+          const where = opensOf(calls, "sess_old1")[0].pid;
+          await resume(b, up, "chat", "go on in the other", "sess_old2");
+          assert.equal(procOf(b, "sess_old2"), p);
+          await rest(b, up, "chat");
+          rmSync(gate);
+          const mark = lines(calls).length;
+          const summary = b.summarize({ upstream: up, conversationId: "chat", instruction: "Summarize the conversation." });
+          await asked(calls, mark, "sess_old2");
+          const two = resume(b, up, "other", "hello there", "sess_old1");
+          await asked(calls, mark, "sess_old1");
+          writeFileSync(gate, "");
+          const [, r] = await Promise.all([summary, two]);
+          assert.equal(r.sessionId, "sess_old1", r.notes.join("\n"));
+          assert.equal(opensOf(calls, "sess_old2").at(-1).pid, where, "the chat's opened again in its own process");
+          assert.notEqual(opensOf(calls, "sess_old1").at(-1).pid, where, "the other's not beside it");
+        } finally {
+          await b.shutdown();
+        }
+      });
+
+      // (fails before: yes — the close counted the records alone: the chat that let the session go was its last, and the
+      // other's turn, resuming it there, had no record yet, so it was closed under that resume)
+      test("a chat that lets go of a session another chat's turn is opening there leaves it open for that turn", async () => {
+        const b = new AcpBridge(/** @type {any} */ ({ log: quiet }));
+        const gate = join(dir, "agy-closing-gate");
+        writeFileSync(gate, "");
+        const up = gated("agy-closing", gate);
+        const calls = join(dir, "agy-closing-calls.jsonl");
+        try {
+          await resume(b, up, "chat", "hello", "sess_old1");
+          const p = procOf(b, "sess_old1");
+          rmSync(gate);
+          const mark = lines(calls).length;
+          const two = resume(b, up, "other", "hello there", "sess_old1");
+          await asked(calls, mark, "sess_old1");
+          b.forgetByRequest({ upstream: up, format: "anthropic", body: bodyOf(""), cwdHint: null, conversationId: "chat" });
+          writeFileSync(gate, "");
+          const r = await two;
+          assert.equal(r.sessionId, "sess_old1", r.notes.join("\n"));
+          assert.deepEqual(opensSince(calls, mark).map((c) => [c.method, c.sessionId]), [["session/resume", "sess_old1"]], "never closed under the other's open");
+          assert.equal(procOf(b, "sess_old1"), p);
+        } finally {
+          await b.shutdown();
+        }
+      });
+
+      // (fails before: yes — the first chat's record still named its old session in its process, so that process held
+      // another's session for the second chat, which resumed the same one as a second copy in a process of its own)
+      test("two chats naming one session no chat holds, at once: the second goes on in it where the first is opening it, as the first's open stands for its record there", async () => {
+        const b = new AcpBridge(/** @type {any} */ ({ log: quiet }));
+        const gate = join(dir, "agy-named-gate");
+        const up = gated("agy-named", gate);
+        const calls = join(dir, "agy-named-calls.jsonl");
+        try {
+          const own = await say(b, up, "chat", "hello");
+          const where = opensOf(calls, own.sessionId)[0].pid;
+          const mark = lines(calls).length;
+          const one = resume(b, up, "chat", "go on there", "sess_old1");
+          await asked(calls, mark, "sess_old1");
+          // Its process chosen, it waits for the first's open, under the session's lock.
+          let resuming = false;
+          const two = b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body: bodyOf("hello there"), conversationId: "other", resumeSessionId: "sess_old1", signal: null, onEvent: (/** @type {any} */ e) => void (e.type === "step" && e.step === "resuming" && (resuming = true)) });
+          await until(() => resuming, "the other's `#id` to be resuming");
+          writeFileSync(gate, "");
+          const [a, r] = await Promise.all([one, two]);
+          assert.deepEqual([a.sessionId, r.sessionId], ["sess_old1", "sess_old1"], r.notes.join("\n"));
+          assert.deepEqual([...new Set(opensOf(calls, "sess_old1").map((c) => c.pid))], [where], "one copy of it, in the first's process");
+          assert.equal(b.procs.size, 1);
+        } finally {
+          await b.shutdown();
+        }
+      });
+    });
+
+    // (fails before: yes — the words matched no record, and the agent's list was not read since the restart, so the
+    // turn's process was chosen as for a session no chat holds; its list found the chat's own session, open for the other
+    // chat elsewhere, and the turn said it went on without it as it went on in it there)
+    test("a `#id` that names the chat's own session by the title its agent's list gives it, after a restart, goes on in it where another chat holds it, and says nothing of going without it", async () => {
+      const stateFile = join(dir, "agy-own-title-state.json");
+      const up = listing("agy-own-title");
+      const calls = join(dir, "agy-own-title-calls.jsonl");
+      const first = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
+      try {
+        await resume(first, up, "chat", "hello", "sess_old1");
+        await resume(first, up, "other", "hello there", "sess_old1");
+        for (const chat of ["chat", "other"]) chatOf(first, up, chat).title = `${chat}'s own name for it`;
+        await first.convs.flush();
+      } finally {
+        await first.shutdown();
+      }
+      const b = new AcpBridge(/** @type {any} */ ({ log: quiet, stateFile }));
+      try {
+        await say(b, up, "other", "on after the restart");
+        const q = b.procs.get(chatOf(b, up, "other").procKey);
+        assert.ok(q);
+        /** @type {string[]} */
+        const said = [];
+        const r = await b.run({ upstream: up, modelId: "fake-a", format: "anthropic", body: bodyOf("go on"), conversationId: "chat", resumeSessionId: "old chat", signal: null, onEvent: (/** @type {any} */ e) => void (e.type === "text" && said.push(e.text)) });
+        assert.equal(r.sessionId, "sess_old1", r.notes.join("\n"));
+        assert.ok(!said.some((t) => /goes on without it/.test(t)), said.join("\n"));
+        assert.ok(!r.notes.some((/** @type {string} */ n) => /is open for another chat in another/.test(n)), r.notes.join("\n"));
+        assert.deepEqual([chatOf(b, up, "chat").procKey, chatOf(b, up, "other").procKey], [q.key, q.key], "both go on in it where it is");
+        assert.equal(new Set(opensOf(calls, "sess_old1").slice(-2).map((c) => c.pid)).size, 1, "one copy of it since the restart");
+      } finally {
+        await b.shutdown();
+      }
+    });
   });
 });
