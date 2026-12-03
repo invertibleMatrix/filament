@@ -7,6 +7,7 @@ import { costWords, listDiffers } from "../../lib/cost.js";
 import { cacheSaid } from "../../lib/cache-facts.js";
 import { methodOf, wayName, nameIn, SUBAGENT_VIEW_WORDS, FORK_TRANSCRIPT_WORDS, CARRY_WORDS } from "../../lib/context-words.js";
 import { ART_DOMAIN } from "./artifacts.js";
+import { beforeTurnsWords } from "./coding-agents.js";
 import { prettyModel } from "./families.js";
 
 /**
@@ -2118,12 +2119,14 @@ export function compactionFacts(b) {
 /**
  * What Send without it does, by the wait it lets go — the button's tooltip (HarnessV4_Tasks U1): the summary Filament
  * writes is folded instead; memory's recall is gone without; a worktree's copy carries
- * on beside the turn (HarnessV4_Four_Plan FO-D36). The button said the summary's words over a memory wait too.
- * @param {{ kind?: string } | null | undefined | false} phase
+ * on beside the turn (HarnessV4_Four_Plan FO-D36); the coding agent's move at this Filament's first start comes later,
+ * as its card says (app/agent-updates.js `heldFor`). The button said the summary's words over a memory wait too.
+ * @param {{ kind?: string, agent?: string, to?: string } | null | undefined | false} phase
  */
 export function skipWaitWords(phase) {
   if (phase && phase.kind === "recalling") return "Send your message now, without what memory would recall for it";
   if (phase && phase.kind === "copying") return "Send your message now: the copy into the worktree carries on beside the turn";
+  if (phase && phase.kind === "updating") return `Send your message now, to the ${phase.agent || "agent"} that runs: it moves to ${phase.to || "the new version"} later, as its card says`;
   return "Stop writing the summary and send your message now: the older turns are folded instead, which needs no model";
 }
 
@@ -2255,11 +2258,13 @@ export const outsideGitWords = (n, alone) => (alone ? `${n} file${n === 1 ? "" :
  * What a turn does before its request reaches the model, beside the live fold's timer (HarnessV3-CodebasePass
  * decision 1): a compaction at the line runs first, and a summary can take minutes; memory recalls; a coding agent
  * starts, opens its session, switches its mode (HarnessV3-FailurePoints §5.1 item 2); a new worktree's template is
- * copied in (HarnessV4_Four_Plan FO-D36). Empty when there is no phase.
+ * copied in (HarnessV4_Four_Plan FO-D36); at this Filament's first start, the coding agent moves to its new program
+ * (app/agent-updates.js `beforeTurns`). Empty when there is no phase.
  * @param {{ kind?: string, method?: string | null, step?: string, agent?: string, to?: string,
  *   copy?: { done: number, total: number, entry?: string } | null } | null | undefined} phase
  */
 export function turnPhaseWords(phase) {
+  if (phase?.kind === "updating") return `updating ${phase.agent || "the agent"} first — ${beforeTurnsWords({ version: phase.to || "its new version", step: phase.step })}; your message goes to it once it's in`;
   if (phase?.kind === "agent") {
     const who = phase.agent || "the agent";
     const to = phase.to || "";

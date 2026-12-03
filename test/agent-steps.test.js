@@ -8,7 +8,7 @@
 // the app and the fake agent in Claude's shape (fixtures/fake-acp-agent.mjs).
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,8 +39,9 @@ describe("a coding agent's turn says what it waits on", () => {
           { id: "claude", name: "Claude Code", type: "acp", acp: { command: process.execPath, args: [FAKE], env: { FAKE_ACP_CLAUDE: "1", FAKE_ACP_WAKE_GATE: gates }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "crashy", name: "Crashy", type: "acp", acp: { command: process.execPath, args: [FAKE], env: { FAKE_ACP_NEW_CRASH: "1" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "dying", name: "Dying", type: "acp", acp: { command: process.execPath, args: [FAKE], cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "mover", name: "Mover", type: "acp", acp: { command: process.execPath, args: [FAKE, "--old"], env: { FAKE_ACP_ARGV: join(root, "mover-argv.log") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
         ];
-        cfg.routes = ["claude", "crashy", "dying"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
+        cfg.routes = ["claude", "crashy", "dying", "mover"].map((id) => ({ match: `${id}/*`, upstream: id, upstreamModel: "{1}", enabled: true }));
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
     });
@@ -213,6 +214,82 @@ describe("a coding agent's turn says what it waits on", () => {
   // (fails before: yes — HarnessV4_Tasks B6: the wait for a new session's commands said nothing)
   test("the wait for a session's commands is a step with words of its own", () => {
     assert.equal(turnPhaseWords({ kind: "agent", step: "commands", agent: "Claude Code" }), "waiting for Claude Code to say its commands");
+  });
+
+  // (fails before: yes — the owner's of 12-03: a turn a restart cut went on at once, on the program that ran, while the
+  // agent's new one waited for an hour nobody used it, and nothing said so)
+  test("at a release's first start, a turn on an agent that moves waits for it, each step its phase, and starts the program moved to; Send without it goes on with the one that runs", async () => {
+    const updates = shim.app.agentUpdates;
+    const real = updates.heldFor;
+    /** A stand-in of the updater's hold (app/agent-updates.js `heldFor`): its steps told, its end the test's. */
+    const holdOf = () => {
+      /** @type {Set<() => void>} */
+      const heard = new Set();
+      /** @type {() => void} */
+      let end = () => {};
+      const done = new Promise((r) => (end = () => r(undefined)));
+      const at = { step: /** @type {"waiting" | "installing" | "checking" | "moving"} */ ("installing"), skipped: false };
+      /** @param {"installing" | "checking" | "moving"} step */
+      const tell = (step) => {
+        at.step = step;
+        for (const f of heard) f();
+      };
+      const hold = {
+        agent: "Mover",
+        version: "2.0.0",
+        step: () => at.step,
+        done,
+        on: (/** @type {() => void} */ f) => (heard.add(f), () => void heard.delete(f)),
+        skip: () => ((at.skipped = true), Promise.resolve()),
+      };
+      return { at, end, tell, hold };
+    };
+    /** @type {ReturnType<typeof holdOf>["hold"] | null} */
+    let current = null;
+    updates.heldFor = (upstreamId) => (upstreamId === "mover" ? current : null);
+    const argv = join(root, "mover-argv.log");
+    /** The session's newest phase. @param {string} id */
+    const phaseNow = (id) => phases(id).at(-1);
+    try {
+      const id = await session("mover/m1");
+      const x = holdOf();
+      current = x.hold;
+      const going = turn(id, "hello mover");
+      await until(() => phaseNow(id)?.step === "installing", "the turn to wait on the install");
+      x.tell("checking");
+      await until(() => phaseNow(id)?.step === "checking", "the check said");
+      x.tell("moving");
+      await until(() => phaseNow(id)?.step === "moving", "the move said");
+      assert.equal(existsSync(argv), false, "no process started while it waited");
+      // The move, as app/coding-agents.js makes it: the account's arguments changed, in a configuration of its own.
+      const cfg = (await (await shim.api("/api/state")).json()).config;
+      const upstreams = cfg.upstreams.map((/** @type {any} */ u) => (u.id === "mover" ? { ...u, acp: { ...u.acp, args: [FAKE, "--moved"] } } : u));
+      assert.equal((await shim.api("/api/config", { method: "PUT", body: { ...cfg, upstreams } })).status, 200);
+      current = null;
+      x.end();
+      await going;
+      const said = phases(id).filter((p) => p?.kind === "updating");
+      assert.deepEqual(
+        [...new Set(said.map((p) => `${p.step}:${p.skippable === true}:${turnPhaseWords(p)}`))],
+        [
+          "installing:true:updating Mover first — installing 2.0.0, the version this Filament was tested with; your message goes to it once it's in",
+          "checking:true:updating Mover first — checking 2.0.0, the version this Filament was tested with; your message goes to it once it's in",
+          "moving:false:updating Mover first — moving to 2.0.0, the version this Filament was tested with; your message goes to it once it's in",
+        ],
+      );
+      assert.deepEqual(readFileSync(argv, "utf8").trim().split("\n").map((l) => JSON.parse(l)[0]), ["--moved"], "the program moved to, not the one the turn began on");
+      // Send without it: the turn goes on with the program that runs.
+      const other = await session("mover/m1");
+      const y = holdOf();
+      current = y.hold;
+      const sent = turn(other, "hello again");
+      await until(() => phaseNow(other)?.kind === "updating", "the second turn to wait");
+      assert.equal((await shim.api(`/api/sessions/${other}/wait/skip`, { method: "POST" })).status, 200);
+      await sent;
+      assert.equal(y.at.skipped, true, "the updater told: the agent moves later, as any version waiting does");
+    } finally {
+      updates.heldFor = real;
+    }
   });
 
   /** A turn's work, each message by its role and its blocks: a text's words, a call or a result by its id. @param {any[]} work */

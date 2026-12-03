@@ -2430,6 +2430,8 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     turnEnded: (chainId, t) => watchEvents?.turnEnded(chainId, t),
     // A thread's folder archiving put away, made again before a turn of it runs (app/thread-archive.js).
     threadReady: (chainId) => (threadArchive ? threadArchive.ready(chainId) : Promise.resolve(/** @type {{ ok: true }} */ ({ ok: true }))),
+    // A turn on a coding agent that moves to the program this release was tested with, at its first start, waits for it.
+    agentHold: (upstreamId) => agentUpdates?.heldFor(upstreamId) ?? null,
   });
   // A chat another machine's agents work in, in a copy here, holds it while its sub-agents or background commands go on
   // past its turns, its coding agent's own among them: no newer launch takes it from under them (services/copies.js
@@ -4420,6 +4422,9 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     stillOpen,
     // The coding agents' accounts, for the same reason: a test hears an agent's report as its bridge passes it on.
     accounts,
+    // Filament's own updates of the coding agents, for the same reason: a test holds a chat's turn as an agent's move at
+    // a release's first start does.
+    agentUpdates,
     // The chats' browsers, for the same reason: a test drives a chat's pages as the browser tool does.
     browsers,
     log,
@@ -4468,7 +4473,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
           procTreeReports({ log: (l, t) => log(l, t) });
           makeHelperSoon();
           // The coding agents' folders no install names: an update's old version, an install stopped half way.
-          void installs.sweep();
+          const agentsSwept = installs.sweep().catch((/** @type {any} */ e) => log("warn", `agents: the coding agents' folders could not be swept as Filament started (${e?.message || e})`));
+          // At a release's first start, each agent moves to the program it was tested with before its turns go on: the
+          // cut turns below, which go on once memory has opened, wait for it in their chats, as any turn on it does. Its
+          // installs begin once the sweep is done, which would take a folder they write into.
+          void agentUpdates?.beforeTurns(agentsSwept);
           // Their newer versions looked for, two minutes from now and every six hours (Settings › Coding agents).
           agentUpdates?.start();
           // The models a sub-agent's launch reads (HarnessV4_Tasks E23): read now, so the first launch finds its

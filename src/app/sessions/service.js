@@ -531,10 +531,14 @@ export function settingsChangeOfLine(line) {
  *   letters?: { heard: (chainId: string, typed: unknown) => void } | null,
  *   turnEnded?: ((chainId: string, t: { turn: number | null, failed: boolean, stopped: boolean, since: number | null }) => void) | null,
  *   threadReady?: ((chainId: string) => Promise<{ ok: true } | { ok: false, error: string }>) | null,
+ *   agentHold?: ((upstreamId: string) => { agent: string, version: string, step: () => "waiting" | "installing" | "checking" | "moving",
+ *     done: Promise<void>, on: (f: () => void) => () => void, skip: () => Promise<void> } | null) | null,
  *   weightsKept?: number,
  *   now?: () => number }} SessionsDeps
  *   `threadReady` makes a thread's folder again where archiving put it away (app/thread-archive.js `ready`), before a
  *   turn of it runs: why not, in words, refuses the turn. Absent, a turn runs in its folder as it finds it.
+ *   `agentHold` names what a turn on a coding agent's account waits for at a release's first start: its agent moving to
+ *   the program that release was tested with (app/agent-updates.js `heldFor`). Absent, nothing holds a turn so.
  *   `roomMade` asks a chat's wakes and its goal's round again once the room made for it is no person's message's (the
  *   server's wakers; the owner's of 11-09): none ran while it was made (`roomNow`). `roomHoldMs`: how long a room made
  *   for a message waits for it (ROOM_SEND_MS).
@@ -607,7 +611,7 @@ export function settingsChangeOfLine(line) {
  */
 
 /** @param {SessionsDeps} deps */
-export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, weightsKept = 150_000, now = Date.now }) {
+export function createSessions({ memory, config, pipeline, ops, log, forkSession, sessionTurns = null, subagents = null, records = null, publish = null, parks = null, runs = null, modelProblem = null, environment = null, teams = null, besides = null, flows = null, agentSelf = null, agentTasks = null, agentTaskStop = null, mcpTests = null, spaceMade = null, chatWatchers = null, chatWatching = null, copies = null, copyLease = null, agentTakesMcp = null, agentReopensOn = null, agentsFenced = null, graphKept = null, graphWhere = null, stillOpen = null, sideOffers = null, plans = null, withPlugins = null, wakeComing = null, remoteAtWork = null, remoteStandIn = null, wakeEnded = null, graphChecks = null, goalRound = null, roomMade = null, cardUnanswered = null, roomHoldMs = ROOM_SEND_MS, idleWake = null, letters = null, turnEnded = null, threadReady = null, agentHold = null, weightsKept = 150_000, now = Date.now }) {
   /** A document with what its plugins on bring (B3), as a turn's request reads it. @param {any} doc @param {{ project?: string | null, chat?: string | null, cwd?: string }} where */
   const pluginsIn = (doc, where) => (withPlugins && doc ? withPlugins(doc, where) : doc);
   // One turn at a time in a chat is SessionTurns' (HarnessV3 Step 3 D12), keyed by the chain key and shared with the
@@ -3001,6 +3005,11 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
       }
       const copying = copies?.running(chain.id) || null;
       if (copying) await waitForCopy(chain, lock, live, copying);
+      // The chat's coding agent moving to the program this release was tested with, at its first start: the turn waits
+      // for it, and its agent then starts the program moved to, which its account names from then on.
+      const movingOn = agentHold ? agentSessionOf(cfg, inner) : null;
+      const moving = movingOn ? agentHold?.(movingOn) : null;
+      if (moving) await waitForAgentMove(chain, lock, live, moving);
       // A block its first message waits for — a hunt's range, read from git as its lead starts (the plan's p6) — set in
       // after the record and a flow's hand-off, ahead of the person's words.
       const opening = who.line ? null : openings.get(chain.id);
@@ -4483,10 +4492,40 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
   }
 
   /**
+   * A turn waits for its coding agent to move to the program this release was tested with, at the release's first start
+   * (app/agent-updates.js `heldFor`): said as its phase, the agent, the version and each step as it comes. Send without
+   * it (`skipWait`) goes on with the program that runs, as every turn on that agent does then, but for a move under
+   * way, which it waits out; the turn's Stop ends the wait, never the move.
+   * @param {any} chain @param {string | null | undefined} lock @param {LiveTurn} live
+   * @param {NonNullable<ReturnType<NonNullable<SessionsDeps["agentHold"]>>>} held
+   */
+  async function waitForAgentMove(chain, lock, live, held) {
+    const since = now();
+    live.skip = new AbortController();
+    const say = () => {
+      const step = held.step();
+      if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, { kind: "updating", method: null, agent: held.agent, to: held.version, step, since, skippable: step !== "moving" });
+    };
+    say();
+    const off = held.on(say);
+    /** @param {AbortSignal} s */
+    const aborted = (s) => new Promise((r) => s.addEventListener("abort", r, { once: true }));
+    try {
+      await Promise.race([held.done, aborted(live.skip.signal).then(() => held.skip()), aborted(live.cancel.signal)]);
+    } finally {
+      off();
+      live.skip = null;
+      if (sessionTurns && lock) sessionTurns.setPhase(chain.key, lock, null);
+    }
+    if (live.cancel.signal.aborted) throw refusal(409, "the turn was stopped from the harness before it was sent to the model");
+  }
+
+  /**
    * Send without it: what the session's running turn waits on is let go, and the turn goes on at once — a summary
    * Filament writes (the filament-agent plan's D6: folded, where what goes out is Filament's composition), memory's
-   * lookups and its capture (HarnessV3-FailurePoints §5.1 item 3: without them), or a worktree's copy (FO-D36: it
-   * carries on). → whether it waited on any.
+   * lookups and its capture (HarnessV3-FailurePoints §5.1 item 3: without them), a worktree's copy (FO-D36: it
+   * carries on), or its coding agent's move at a release's first start (it goes on with the program that runs). →
+   * whether it waited on any.
    * @param {string} id
    */
   function skipWait(id) {

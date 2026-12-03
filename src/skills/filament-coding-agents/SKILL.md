@@ -86,7 +86,9 @@ name and stays: `agents off <id>` turns it off.
    they come. Filament's own update
    hands the next release's list to the Filament that runs as it downloads: those install beside it, wait for that
    release apart from what the one that runs moves to (the card says so), and that release takes them as its own,
-   installed and checked already. The card says how it
+   installed and checked already. At a release's first start each agent moves to its tested program (installed and
+   checked then where it wasn't) before its chats go on: a turn on it waits, its chat and card saying so, and **Send
+   without it** goes on with the program that runs. The card says how it
    goes, with **Put back**, and a version that fails to start twice goes back by itself. **Update** takes the newest
    at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off. A first **Install** takes the tested
    version too, switch or not: npm's for the whole computer at it, Antigravity's tested download.

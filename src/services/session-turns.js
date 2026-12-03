@@ -27,14 +27,15 @@
  * compaction at the line writes its summary first, which can take minutes, and the page has no run to draw yet;
  * memory recalls (HarnessV3-FailurePoints §5.1 item 3); a coding agent starts, opens or
  * resumes its session, and switches its mode, model or effort (§5.1 item 2); a worktree just made gets its project's
- * template copied in (HarnessV4_Four_Plan FO-D36).
+ * template copied in (HarnessV4_Four_Plan FO-D36); at a release's first start, the coding agent moves to the program
+ * that release was tested with (app/agent-updates.js `beforeTurns`).
  * @typedef {object} TurnPhase
- * @property {"compacting" | "recalling" | "agent" | "copying"} kind
+ * @property {"compacting" | "recalling" | "agent" | "copying" | "updating"} kind
  * @property {string | null} method  the session's compaction method (`context.compaction.method`)
  * @property {number} since  when the phase began (ms)
- * @property {AgentStep} [step]  the agent's step, by name (`agent`)
- * @property {string} [agent]  the agent's name, as the turn says it (`agent`)
- * @property {string} [to]  the mode, model or effort the step switches to
+ * @property {AgentStep | UpdatingStep} [step]  the agent's step, by name (`agent`), or its move's (`updating`)
+ * @property {string} [agent]  the agent's name, as the turn says it (`agent`, `updating`)
+ * @property {string} [to]  the mode, model or effort the step switches to; the version the agent moves to (`updating`)
  * @property {boolean} [skippable]  Send without it lets the wait go: a summary Filament writes (the filament-agent plan's
  *   D6), memory's lookups and its capture (`sendWithout`), a worktree's copy — the sessions service's `skipWait`
  * @property {{ done: number, total: number, entry: string }} [copy]  the copy's bytes so far, of all, and the path
@@ -45,6 +46,11 @@
  * A coding agent's step before its session is up: its process starting (and its handshake), its session resumed or
  * opened, its commands waited for (HarnessV4_Tasks B6), its mode, model or effort switched.
  * @typedef {"starting" | "resuming" | "opening" | "commands" | "mode" | "model" | "effort"} AgentStep
+ */
+/**
+ * A coding agent's move at a release's first start: waiting for its turn among the installs, its program installed,
+ * checked, then its accounts moved to it.
+ * @typedef {"waiting" | "installing" | "checking" | "moving"} UpdatingStep
  */
 
 /**

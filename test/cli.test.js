@@ -590,21 +590,32 @@ describe("the review of 9fc83b83a, against a Filament that answers as told", () 
     assert.equal(signedInWords({ account: null }), "");
   });
 
-  test("Filament's own updates of an agent, in a line of `filament agents`, in its card's order: checking, for this Filament or the next; waiting; asked; its Update's that failed; unread; then readied for the next", () => {
+  test("Filament's own updates of an agent, in a line of `filament agents`, in its card's order: its move before its chats go on; checking, for this Filament or the next; waiting; asked; its Update's that failed; unread; then readied for the next", () => {
     // (fails before: yes — the command line said nothing of them)
     const none = { checking: null, checkingFor: null, waiting: null, ahead: null, failed: null };
     /** @param {Record<string, any> | null} u @param {string | null} [update] */
     const say = (u, update = "0.100.0") => updatesLine({ name: "Codex", update, updates: u && { ...none, ...u } });
     assert.equal(say({ checking: "0.100.0" }), "Codex: checking 0.100.0 before it moves to it.");
     assert.equal(say({ waiting: { version: "0.100.0", asked: true } }), "Codex: 0.100.0 passed Filament's check: it moves to it once no turn runs on it.");
-    assert.equal(say({ ahead: { version: "0.101.0", for: "0.9.88" } }), "Codex: 0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: it moves to it under Filament 0.9.88.");
+    assert.equal(say({ ahead: { version: "0.101.0", for: "0.9.88" } }), "Codex: 0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: it moves to it as Filament 0.9.88 starts, before its chats go on.");
+    // (fails before: yes — the command line said nothing of an agent's move its chats wait for at this Filament's first start)
+    const before = (/** @type {string} */ step) => say({ beforeTurns: { version: "0.100.0", step }, checking: "0.100.0", waiting: { version: "0.99.0", asked: false } });
+    assert.deepEqual(
+      [before("waiting"), before("installing"), before("checking"), before("moving")],
+      [
+        "Codex: getting 0.100.0 ready, the version this Filament was tested with, before its chats go on.",
+        "Codex: installing 0.100.0, the version this Filament was tested with, before its chats go on.",
+        "Codex: checking 0.100.0, the version this Filament was tested with, before its chats go on.",
+        "Codex: moving to 0.100.0, the version this Filament was tested with, before its chats go on.",
+      ],
+    );
     const failed = { version: "0.100.0", step: "mcp", why: "its model never heard the tool's answer", at: 1, again: true };
     assert.equal(say({ failed }), "Codex: 0.100.0 didn't pass Filament's check (its model never heard the tool's answer): Filament tries it again later.");
     assert.equal(say({ failed: { ...failed, again: false } }), "Codex: 0.100.0 didn't pass Filament's check (its model never heard the tool's answer).");
     assert.equal(say({ failed }, "0.101.0"), null, "a failure of an older version than its Update's is past");
     assert.equal(say({ failed, checking: "0.100.0" }), "Codex: checking 0.100.0 before it moves to it.", "checked again: the check under way alone");
     // As its card says them: one thing under way or waiting, in the card's order, then what waits for the next Filament.
-    assert.equal(say({ failed, waiting: { version: "0.99.0", asked: false }, ahead: { version: "0.101.0", for: "0.9.88" } }), "Codex: 0.99.0 passed Filament's check: it moves to it once nobody has used it for an hour; 0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: it moves to it under Filament 0.9.88.");
+    assert.equal(say({ failed, waiting: { version: "0.99.0", asked: false }, ahead: { version: "0.101.0", for: "0.9.88" } }), "Codex: 0.99.0 passed Filament's check: it moves to it once nobody has used it for an hour; 0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: it moves to it as Filament 0.9.88 starts, before its chats go on.");
     assert.equal(say({ failed, asked: true }), "Codex: looking for a newer version.");
     assert.equal(say({ unread: "npm answered 503" }), "Codex: Filament couldn't look for a newer version (npm answered 503).");
     assert.deepEqual([say({}), say(null)], [null, null]);

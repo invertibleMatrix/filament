@@ -825,7 +825,7 @@ describe("a first install from its card", () => {
  * Where Filament's own updates of an agent stand, as `of` says it: nothing under way unless `o` says so.
  * @param {Record<string, any>} [o] @returns {import("../src/app/agent-updates.js").UpdatesView}
  */
-const viewOf = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, checkingFor: null, waiting: null, ahead: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
+const viewOf = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, checkingFor: null, beforeTurns: null, waiting: null, ahead: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
 
 /**
  * Settings › Coding agents over `installs`, with nothing else of the computer's: `updates` says where Filament's own
@@ -1274,5 +1274,209 @@ describe("the version this Filament was tested with", () => {
     await back.updates.lookAll();
     assert.deepEqual([back.checks.length, slots(back)], [1, [null, null]]);
     assert.ok(back.logs.some((l) => /claude-code 0\.99\.0, the version Filament 0\.9\.87 was tested with, isn't readied: it was put back/.test(l)), "said");
+  });
+
+  test("at a release's first start, the program the Filament before readied is moved to before its turns go on, whoever used it last: a turn on its account waits for it, said on its card; a start of the same Filament holds nothing", async () => {
+    // (fails before: yes — the owner's of 12-03: Filament went on with the chats a restart cut at once, on the program
+    // that ran, and moved to the new one only once nobody had used it for an hour)
+    const t = setup({ newest: false });
+    t.updates.prepare("0.9.87", rawClaude("0.99.0"));
+    await t.updates.lookAll();
+    t.state.tested = testedClaude("0.99.0");
+    t.state.lastUsed = t.now();
+    t.make("0.9.87");
+    assert.equal(t.updates.heldFor("claude-code"), null, "nothing holds a turn before the start's work begins");
+    const going = t.updates.beforeTurns();
+    assert.equal(t.updates.beforeTurns(), going, "begun once");
+    const held = t.updates.heldFor("claude-code");
+    /** The steps its turn was told of. @type {string[]} */
+    const steps = [];
+    held?.on(() => steps.push(held.step()));
+    assert.deepEqual([held?.agent, held?.version, held?.step()], ["Claude Code", "0.99.0", "waiting"]);
+    assert.deepEqual(t.updates.of("claude-code")?.beforeTurns, { version: "0.99.0", step: "waiting" });
+    assert.equal(t.updates.heldFor("codex"), null, "another agent's account");
+    await held?.done;
+    await going;
+    assert.deepEqual(t.moves, [{ id: "claude-code", version: "0.99.0", command: testedAt(t.dir, "0.99.0") }], "used a moment ago, and moved");
+    assert.deepEqual([steps, t.checks.length], [["moving"], 1], "nothing installed again");
+    assert.deepEqual([t.updates.heldFor("claude-code"), t.updates.of("claude-code")?.beforeTurns], [null, null]);
+    assert.equal(JSON.parse(readFileSync(join(t.dir, "updates.json"), "utf8")).filament, "0.9.87", "the next start of 0.9.87 is no release's first");
+    // A turn's Send without it over a move under way waits it out.
+    const m = setup({ newest: false });
+    m.updates.prepare("0.9.87", rawClaude("0.99.0"));
+    await m.updates.lookAll();
+    m.state.tested = testedClaude("0.99.0");
+    /** @type {() => void} */
+    let open = () => {};
+    m.state.moveGate = new Promise((r) => (open = () => r(undefined)));
+    m.make("0.9.87");
+    const moving = m.updates.beforeTurns();
+    const h = m.updates.heldFor("claude-code");
+    await until(() => h?.step() === "moving", "moving");
+    let past = false;
+    const skipped = h?.skip().then(() => (past = true));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(past, false, "the move under way is waited out");
+    open();
+    await skipped;
+    await moving;
+    assert.deepEqual(m.moves.map((x) => x.version), ["0.99.0"]);
+    // The same Filament started again, a tested version waiting: nothing holds its turns; it moves at a quiet hour.
+    const same = setup({ newest: false, tested: testedClaude("0.99.0") });
+    same.state.lastUsed = same.now();
+    await same.updates.lookAll();
+    same.make();
+    const again = same.updates.beforeTurns();
+    assert.equal(same.updates.heldFor("claude-code"), null);
+    await again;
+    assert.deepEqual([same.moves, same.updates.of("claude-code")?.waiting], [[], { version: "0.99.0", asked: false }]);
+  });
+
+  test("at a release's first start with nothing readied, its program is installed and checked first, once the start's sweep is done, each step said; one that fails its check lets its turns go on with the program that ran", async () => {
+    // (fails before: yes — as above; and the review of tv-restart: the install began beside the start's sweep of the
+    // agents' folders, which could take the folder it wrote into)
+    const t = setup({ newest: false });
+    await t.updates.lookAll();
+    t.state.tested = testedClaude("0.99.0");
+    t.state.lastUsed = t.now();
+    t.make("0.9.87");
+    /** What the card said at each step. @type {any[]} */
+    const said = [];
+    /** @type {() => void} */
+    let swept = () => {};
+    const going = t.updates.beforeTurns(new Promise((r) => (swept = () => r(undefined))));
+    const held = t.updates.heldFor("claude-code");
+    held?.on(() => said.push([held.step(), t.updates.of("claude-code")?.beforeTurns?.step]));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual([said, t.checks, held?.step()], [[], [], "waiting"], "nothing installed while the sweep runs");
+    swept();
+    await going;
+    assert.deepEqual(said, [["installing", "installing"], ["checking", "checking"], ["moving", "moving"]]);
+    assert.deepEqual([t.checks.map((c) => c.command), t.moves.map((x) => x.version)], [[testedAt(t.dir, "0.99.0")], ["0.99.0"]]);
+    // Its check fails: said on its card, and its turns go on with the program that ran.
+    const failing = setup({ newest: false, verdict: () => ({ ok: false, step: "mcp", why: "its model never heard the tool's answer", slow: false }) });
+    await failing.updates.lookAll();
+    failing.state.tested = testedClaude("0.99.0");
+    failing.make("0.9.87");
+    const f = failing.updates.beforeTurns();
+    const fh = failing.updates.heldFor("claude-code");
+    await fh?.done;
+    await f;
+    assert.deepEqual([failing.moves, failing.updates.of("claude-code")?.failed?.version, failing.updates.heldFor("claude-code")], [[], "0.99.0", null]);
+    // Sent without it before its install began: the turn goes on with the program that runs, and so does every turn
+    // that waited beside it; the install is left to the first look, and the move to a quiet hour.
+    // (fails before: yes — the review of tv-restart: the other turns waited out the install and check for no move, and
+    // the install held up the next agent's turns)
+    const s = setup({ newest: false });
+    await s.updates.lookAll();
+    s.state.tested = testedClaude("0.99.0");
+    s.state.lastUsed = s.now();
+    s.make("0.9.87");
+    const sent = s.updates.beforeTurns();
+    const beside = s.updates.heldFor("claude-code");
+    await s.updates.heldFor("claude-code")?.skip();
+    assert.equal(await beside?.done.then(() => s.checks.length), 0, "the turn waiting beside it goes on at once, before any install or check");
+    assert.deepEqual([s.updates.heldFor("claude-code"), s.updates.of("claude-code")?.beforeTurns], [null, null], "no other turn waits");
+    await sent;
+    assert.deepEqual([s.checks.length, s.moves], [0, []], "nothing installed at the start");
+    await s.updates.lookAll();
+    assert.deepEqual([s.checks.length, s.updates.of("claude-code")?.waiting], [1, { version: "0.99.0", asked: false }], "the first look takes it");
+    s.advance(QUIET_MS);
+    await s.updates.moveWaiting();
+    assert.deepEqual(s.moves.map((x) => x.version), ["0.99.0"]);
+  });
+
+  test("what makes a release's first start: an updates.json another Filament wrote, or one written before it named any; none at all is none, and the switch off holds only the person's own Update", async () => {
+    // (fails before: yes — as above)
+    /** @param {ReturnType<typeof setup>} x */
+    const holds = async (x) => {
+      const going = x.updates.beforeTurns();
+      const said = x.updates.heldFor("claude-code")?.version ?? null;
+      await going;
+      return said;
+    };
+    // No updates.json: Filament's first start here; its first look takes what it was tested with.
+    const fresh = setup({ newest: false, tested: testedClaude("0.99.0") });
+    assert.equal(await holds(fresh), null);
+    // One a Filament before this record wrote, which names none.
+    const older = setup({ newest: false });
+    writeFileSync(join(older.dir, "updates.json"), JSON.stringify({ agents: {} }));
+    older.state.tested = testedClaude("0.99.0");
+    older.make("0.9.87");
+    assert.equal(await holds(older), "0.99.0");
+    // The switch off: this Filament's own program isn't taken; the person's Update that waits is moved to.
+    const off = setup({ newest: false, auto: false });
+    writeFileSync(join(off.dir, "updates.json"), JSON.stringify({ filament: "0.9.86", agents: {} }));
+    off.state.tested = testedClaude("0.99.0");
+    off.make("0.9.87");
+    assert.equal(await holds(off), null);
+    assert.deepEqual([off.checks, off.moves], [[], []]);
+    assert.equal(JSON.parse(readFileSync(join(off.dir, "updates.json"), "utf8")).filament, "0.9.87", "nothing moved: its next start is no release's first all the same");
+    const asked = setup({ newest: false, auto: false, tested: testedClaude("0.100.0") });
+    asked.state.running = true;
+    await asked.updates.update("claude-code");
+    asked.state.running = false;
+    asked.make("0.9.87");
+    assert.equal(await holds(asked), "0.100.0");
+    assert.deepEqual(asked.moves.map((x) => x.version), ["0.100.0"]);
+  });
+
+  test("a release's first start cut short is its first again; an agent that can't be read holds nothing, said in the log", async () => {
+    // (fails before: yes — the review of tv-restart: every write of updates.json named this Filament, so a stop before
+    // the move made the next start no release's first; and a throw while reading an agent left its turns waiting)
+    const t = setup({ newest: false });
+    await t.updates.lookAll();
+    t.state.tested = testedClaude("0.99.0");
+    t.make("0.9.87");
+    /** @type {() => void} */
+    let swept = () => {};
+    const going = t.updates.beforeTurns(new Promise((r) => (swept = () => r(undefined))));
+    const held = t.updates.heldFor("claude-code");
+    t.updates.stop();
+    await held?.done;
+    swept();
+    await going;
+    /** The Filament updates.json is written under. @param {ReturnType<typeof setup>} x */
+    const writtenAs = (x) => JSON.parse(readFileSync(join(x.dir, "updates.json"), "utf8")).filament;
+    assert.deepEqual([t.moves, writtenAs(t)], [[], "0.9.86"]);
+    t.make("0.9.87");
+    const again = t.updates.beforeTurns();
+    assert.equal(t.updates.heldFor("claude-code")?.version, "0.99.0", "its first start again");
+    await again;
+    assert.deepEqual([t.moves.map((x) => x.version), writtenAs(t)], [["0.99.0"], "0.9.87"]);
+    // Installed and checked, its move not made yet: what was kept meanwhile is still under the Filament before.
+    const m = setup({ newest: false });
+    await m.updates.lookAll();
+    m.state.tested = testedClaude("0.99.0");
+    m.make("0.9.87");
+    /** @type {() => void} */
+    let open = () => {};
+    m.state.moveGate = new Promise((r) => (open = () => r(undefined)));
+    const moving = m.updates.beforeTurns();
+    const h = m.updates.heldFor("claude-code");
+    await until(() => h?.step() === "moving", "installed, checked, moving");
+    assert.deepEqual([m.checks.length, m.updates.of("claude-code")?.waiting?.version, writtenAs(m)], [1, "0.99.0", "0.9.86"]);
+    m.updates.stop();
+    open();
+    await moving;
+    assert.equal(writtenAs(m), "0.9.86", "stopped before its end");
+    // Its receipt unreadable as the start reads it: said, and nothing held.
+    const r = setup({ newest: false });
+    await r.updates.lookAll();
+    r.state.tested = testedClaude("0.99.0");
+    r.make("0.9.87");
+    const receipt = r.installs.receipt;
+    r.installs.receipt = () => {
+      throw new Error("its receipt can't be read");
+    };
+    let read;
+    try {
+      read = r.updates.beforeTurns();
+    } finally {
+      r.installs.receipt = receipt;
+    }
+    assert.equal(r.updates.heldFor("claude-code"), null);
+    await read;
+    assert.ok(r.logs.some((l) => /claude-code could not be read at Filament 0\.9\.87's first start here \(its receipt can't be read\): its turns go on as they are/.test(l)), "said");
   });
 });

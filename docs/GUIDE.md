@@ -1497,11 +1497,21 @@ a newer release, the release's list of them (`tested-agents.json`) goes to the F
 checks those newer than what each agent runs, beside the download; `filament update` waits a few seconds past its own
 work at most for the list to be handed over. The card says each is waiting for that Filament, apart from what waits for
 the one that runs: the Filament that runs never moves to a program it wasn't tested with, and still moves to its own.
-The new Filament takes them as its own as it starts, installed and checked already, and moves each agent to its
-program as to any, once nobody has used it for an hour. What wasn't ready by the restart (on a server, `filament
-update` restarts Filament at once, which cuts the installs short) the new Filament installs itself at its first look.
-Where a readying can't go on, the log says why: a program put back, no download for this system, another tree of that
-version waiting here, an install from the card under way, or a check it didn't pass, which the new Filament runs again.
+The new Filament takes them as its own as it starts, installed and checked already. Where a readying can't go on, the
+log says why: a program put back, no download for this system, another tree of that version waiting here, an install
+from the card under way, or a check it didn't pass, which the new Filament runs again.
+
+At a release's first start, Filament moves each agent to the program that release was tested with before that agent's
+chats go on: the turns a restart cut, which Filament sends on by itself, wakes, routines and your own messages. What
+wasn't readied by the restart (on a server, `filament update` restarts Filament at once, which cuts the installs short)
+is installed and checked first. A turn on the agent waits meanwhile, and its chat says so ("updating Claude Code first —
+installing 0.114.0, the version this Filament was tested with"), as the agent's card does. Agents go one after
+another, those readied first. **Send without it** sends the turn, and every other turn waiting on that agent, to the
+program that runs; the agent then moves later, as any version waiting does, which its card says. A program that fails
+its install or its check is said on its card, and the chats go on with the one that ran. With **Keep coding agents up
+to date** off, nothing moves so but an **Update** you asked for of that same program. A chat used within the hour
+before the restart may write its prompt cache once more, where the new program words its requests to the model
+differently.
 
 The agent's card says how it goes: the version being checked (for the next Filament, where Filament's own update
 readies it), one waiting to be moved to, one that didn't pass and why (it stays on the version it runs; a check that ran

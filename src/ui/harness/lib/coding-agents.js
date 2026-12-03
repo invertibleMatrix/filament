@@ -25,7 +25,8 @@
 /**
  * Where Filament's own updates of an agent stand, as the server sends them (app/agent-updates.js `UpdatesView`).
  * @typedef {{ newest: string | null, readAt: number | null, unread: string | null, asked: boolean, checking: string | null,
- *   checkingFor: string | null, waiting: { version: string, asked: boolean } | null, ahead: { version: string, for: string } | null,
+ *   checkingFor: string | null, beforeTurns: { version: string, step: "waiting" | "installing" | "checking" | "moving" } | null,
+ *   waiting: { version: string, asked: boolean } | null, ahead: { version: string, for: string } | null,
  *   failed: { version: string, step: string, why: string, at: number, again: boolean } | null,
  *   moved: { version: string, from: string, at: number, command: string, proven: boolean, failures: number,
  *     why: string | null, due: boolean } | null,
@@ -113,11 +114,24 @@ export function keepCodingAgents(subscribe, read) {
 }
 
 /**
- * Where Filament's own updates of an agent stand, as its card says them: what is under way or waits (`now`: a version
- * checked now, for this Filament or readied for the next, or its Update asked for and not yet there, which spin; one waiting to be moved to; its Update's version
+ * An agent's move at this Filament's first start, which its chats wait for (app/agent-updates.js `beforeTurns`), as its
+ * card and each chat that waits say it: the step it is at, and the version this Filament was tested with.
+ * @param {{ version: string, step?: string }} b
+ */
+export function beforeTurnsWords(b) {
+  const v = b.version;
+  const step = b.step === "installing" ? `installing ${v}` : b.step === "checking" ? `checking ${v}` : b.step === "moving" ? `moving to ${v}` : `getting ${v} ready`;
+  return `${step}, the version this Filament was tested with`;
+}
+
+/**
+ * Where Filament's own updates of an agent stand, as its card says them: what is under way or waits (`now`: its move
+ * at this Filament's first start, which its chats wait for; a version checked now, for this Filament or readied for
+ * the next, or its Update asked for and not yet there, which spin; one waiting to be moved to; its Update's version
  * that failed its check; its newest release unread), what waits for the next Filament (`ahead`: the version that one
- * was tested with, readied as it downloads) and what was done (`then`: the last move — `failing` where its program
- * failed to start since —, or the last put back). Null where Filament doesn't update the agent.
+ * was tested with, readied as it downloads, which it moves to as it starts) and what was done (`then`: the last move —
+ * `failing` where its program failed to start since —, or the last put back). Null where Filament doesn't update the
+ * agent.
  * @param {CodingAgent} e @param {(at: number) => string} when  a moment as the page says it ("3 d ago")
  * @returns {{ now: { words: string, spin: boolean } | null, ahead: string | null, then: string | null, failing: boolean } | null}
  */
@@ -125,7 +139,9 @@ export function updatesWords(e, when) {
   const u = e.updates;
   if (!u) return null;
   const runs = e.runs || e.changed?.runs || e.installed?.version || "the version it runs";
-  const now = u.checking
+  const now = u.beforeTurns
+    ? { words: `Filament updates ${e.name} before its chats go on: ${beforeTurnsWords(u.beforeTurns)}…`, spin: true }
+    : u.checking
     ? { words: u.checkingFor ? `Checking ${u.checking}, which Filament ${u.checkingFor} was tested with, for when Filament ${u.checkingFor} runs…` : `Checking ${u.checking} before ${e.name} moves to it…`, spin: true }
     : u.waiting
       ? { words: `${u.waiting.version} passed Filament's check: ${e.name} moves to it once ${u.waiting.asked ? "no turn runs on it" : "nobody has used it for an hour"}.`, spin: false }
@@ -136,7 +152,7 @@ export function updatesWords(e, when) {
           : u.unread
             ? { words: `Filament couldn't look for a newer ${e.name}: ${u.unread}.`, spin: false }
             : null;
-  const ahead = u.ahead ? `${u.ahead.version}, which Filament ${u.ahead.for} was tested with, passed Filament's check: ${e.name} moves to it under Filament ${u.ahead.for}, once nobody has used it for an hour.` : null;
+  const ahead = u.ahead ? `${u.ahead.version}, which Filament ${u.ahead.for} was tested with, passed Filament's check: ${e.name} moves to it as Filament ${u.ahead.for} starts, before its chats go on.` : null;
   const m = u.moved;
   const b = u.putBack;
   const failing = !!m && !m.proven && m.failures > 0;

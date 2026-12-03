@@ -1833,7 +1833,7 @@ describe("the page's coding agents, as it keeps them (lib/coding-agents.js)", ()
 });
 
 /** Where Filament's own updates of an agent stand, as the server sends them (app/agent-updates.js `of`). @param {Record<string, any>} [o] */
-const ownUpdates = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, checkingFor: null, waiting: null, ahead: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
+const ownUpdates = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: false, checking: null, checkingFor: null, beforeTurns: null, waiting: null, ahead: null, failed: null, moved: null, previous: null, putBack: null, refused: [], ...o });
 /** A move to 0.100.0 from 0.93.0, three hours ago. @param {Record<string, any>} [o] */
 const movedTo = (o = {}) => ({ version: "0.100.0", from: "0.93.0", at: NOW - 3 * HOUR, command: "D:\\agents\\claude-code\\0.100.0\\claude-agent-acp.cmd", proven: true, failures: 0, why: null, due: false, ...o });
 
@@ -1853,7 +1853,18 @@ describe("Settings → Coding agents: Filament's own updates (u3-card)", () => {
     const ahead = say({ waiting: { version: "0.99.0", asked: false }, ahead: { version: "0.100.0", for: "0.9.88" } });
     assert.deepEqual(
       [ahead?.now?.words, ahead?.ahead],
-      ["0.99.0 passed Filament's check: Claude Code moves to it once nobody has used it for an hour.", "0.100.0, which Filament 0.9.88 was tested with, passed Filament's check: Claude Code moves to it under Filament 0.9.88, once nobody has used it for an hour."],
+      ["0.99.0 passed Filament's check: Claude Code moves to it once nobody has used it for an hour.", "0.100.0, which Filament 0.9.88 was tested with, passed Filament's check: Claude Code moves to it as Filament 0.9.88 starts, before its chats go on."],
+    );
+    // (fails before: yes — nothing said an agent's chats waited for its move at this Filament's first start)
+    const moving = (/** @type {string} */ step) => say({ beforeTurns: { version: "0.100.0", step }, checking: step === "installing" || step === "checking" ? "0.100.0" : null, waiting: { version: "0.99.0", asked: false } })?.now;
+    assert.deepEqual(
+      [moving("waiting"), moving("installing"), moving("checking"), moving("moving")],
+      [
+        { words: "Filament updates Claude Code before its chats go on: getting 0.100.0 ready, the version this Filament was tested with…", spin: true },
+        { words: "Filament updates Claude Code before its chats go on: installing 0.100.0, the version this Filament was tested with…", spin: true },
+        { words: "Filament updates Claude Code before its chats go on: checking 0.100.0, the version this Filament was tested with…", spin: true },
+        { words: "Filament updates Claude Code before its chats go on: moving to 0.100.0, the version this Filament was tested with…", spin: true },
+      ],
     );
     const failed = { version: "0.100.0", step: "mcp", why: "its model never heard the tool's answer", at: NOW, again: false };
     assert.equal(say({ failed })?.now?.words, "0.100.0 didn't pass Filament's check (its model never heard the tool's answer): Claude Code stays on 0.93.0.");
@@ -1901,7 +1912,7 @@ describe("Settings → Coding agents: Filament's own updates (u3-card)", () => {
     assert.equal(textOf(one(one(card(), "cag-updates"), "cag-callout")), "Claude Code 0.100.0 failed to start: spawn EPERM.|Put 0.93.0 back");
     // (fails before: yes — the card drew nothing where only a program readied for the next Filament waited)
     p.a.set(listOf([claude({ runs: "0.100.0", updates: ownUpdates({ ahead: { version: "0.101.0", for: "0.9.88" } }) })]));
-    assert.equal(textOf(one(card(), "cag-updates")), "0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: Claude Code moves to it under Filament 0.9.88, once nobody has used it for an hour.");
+    assert.equal(textOf(one(card(), "cag-updates")), "0.101.0, which Filament 0.9.88 was tested with, passed Filament's check: Claude Code moves to it as Filament 0.9.88 starts, before its chats go on.");
   });
 
   test("Keep coding agents up to date: the switch under your agents, kept at once; its environment's word said; found by Settings search", async () => {

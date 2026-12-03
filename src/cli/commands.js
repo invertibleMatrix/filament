@@ -179,16 +179,19 @@ export const agentVersion = (e) => (e.state === "missing" ? null : e.runs || e.c
 
 /**
  * Where Filament's own updates of an agent stand, in a line, as `filament agents` says it (its card says the same in
- * the page's words, ui/harness/lib/coding-agents.js `updatesWords`, in the same order): what is under way or waits (a
- * version checked now, for this Filament or readied for the next; one waiting to be moved to; its Update asked for;
- * its Update's version that didn't pass its check; its newest release unread), then one readied for the next Filament.
- * Null where none is.
+ * the page's words, ui/harness/lib/coding-agents.js `updatesWords`, in the same order): what is under way or waits (its
+ * move at this Filament's first start, which its chats wait for; a version checked now, for this Filament or readied
+ * for the next; one waiting to be moved to; its Update asked for; its Update's version that didn't pass its check; its
+ * newest release unread), then one readied for the next Filament. Null where none is.
  * @param {{ name: string, update: string | null, updates: any }} e  `updates`: app/agent-updates.js `UpdatesView`
  * @returns {string | null}
  */
 export const updatesLine = ({ name, update, updates: u }) => {
   if (!u) return null;
-  const now = u.checking
+  const b = u.beforeTurns;
+  const now = b
+    ? `${b.step === "installing" ? `installing ${b.version}` : b.step === "checking" ? `checking ${b.version}` : b.step === "moving" ? `moving to ${b.version}` : `getting ${b.version} ready`}, the version this Filament was tested with, before its chats go on`
+    : u.checking
     ? u.checkingFor ? `checking ${u.checking}, which Filament ${u.checkingFor} was tested with, for when that Filament runs` : `checking ${u.checking} before it moves to it`
     : u.waiting
       ? `${u.waiting.version} passed Filament's check: it moves to it once ${u.waiting.asked ? "no turn runs on it" : "nobody has used it for an hour"}`
@@ -199,7 +202,7 @@ export const updatesLine = ({ name, update, updates: u }) => {
           : u.unread
             ? `Filament couldn't look for a newer version (${u.unread})`
             : "";
-  const ahead = u.ahead ? `${u.ahead.version}, which Filament ${u.ahead.for} was tested with, passed Filament's check: it moves to it under Filament ${u.ahead.for}` : "";
+  const ahead = u.ahead ? `${u.ahead.version}, which Filament ${u.ahead.for} was tested with, passed Filament's check: it moves to it as Filament ${u.ahead.for} starts, before its chats go on` : "";
   const said = [now, ahead].filter(Boolean);
   return said.length ? `${name}: ${said.join("; ")}.` : null;
 };

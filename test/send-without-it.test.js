@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { workFold } from "../src/ui/harness/conversation/turn.js";
-import { skipWaitWords } from "../src/ui/harness/lib/labels.js";
+import { skipWaitWords, turnPhaseWords } from "../src/ui/harness/lib/labels.js";
 
 // (fails before: yes — the fold said "compacting first — summarizing the history" and offered nothing but the Stop)
 test("the live fold offers Send without it while the turn waits on a summary: pressed once, its click never opens or closes the fold", () => {
@@ -53,6 +53,33 @@ test("Send without it says what it lets go, by the wait: the summary, memory's r
     assert.equal(btn.classList.contains("hidden"), true);
     fold.setSkip(null);
     assert.equal(btn.classList.contains("hidden"), true);
+  } finally {
+    doc.restore();
+  }
+});
+
+// (fails before: yes — a turn waiting on its coding agent's move at this Filament's first start said nothing of it,
+// and Send without it said the summary's words over it)
+test("a turn waiting on its coding agent's move at this Filament's first start says the step, the version and why; Send without it goes on with the program that runs, but for a move under way", () => {
+  const doc = stubDocument();
+  try {
+    const phase = (/** @type {string} */ step) => ({ kind: "updating", method: null, since: 1, agent: "Claude Code", to: "0.114.0", step, skippable: step !== "moving" });
+    assert.deepEqual(
+      [turnPhaseWords(phase("waiting")), turnPhaseWords(phase("installing")), turnPhaseWords(phase("checking")), turnPhaseWords(phase("moving"))],
+      [
+        "updating Claude Code first — getting 0.114.0 ready, the version this Filament was tested with; your message goes to it once it's in",
+        "updating Claude Code first — installing 0.114.0, the version this Filament was tested with; your message goes to it once it's in",
+        "updating Claude Code first — checking 0.114.0, the version this Filament was tested with; your message goes to it once it's in",
+        "updating Claude Code first — moving to 0.114.0, the version this Filament was tested with; your message goes to it once it's in",
+      ],
+    );
+    const skip = "Send your message now, to the Claude Code that runs: it moves to 0.114.0 later, as its card says";
+    assert.equal(skipWaitWords(phase("installing")), skip);
+    const fold = workFold({ status: "streaming", phase: phase("installing") }, { onSkip: () => {} });
+    const btn = /** @type {any} */ (fold.el).querySelector(".work-skip");
+    assert.deepEqual([btn.classList.contains("hidden"), btn.title], [false, skip], "drawn over the install, in its words");
+    fold.setSkip(phase("moving"));
+    assert.equal(btn.classList.contains("hidden"), true, "a move under way is waited out");
   } finally {
     doc.restore();
   }
