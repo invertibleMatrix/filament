@@ -576,6 +576,11 @@ const queuesWords = (profile) => profile.promptQueueing && profile.rawMessages;
  */
 const ASK_SETTLE_MS = 60;
 /**
+ * How long after agy refused such words its question may still come, the refusal's cause (it chose to ask a moment
+ * before it says so): words refused with none come by then were refused for something else, and are not sent again.
+ */
+const ASK_COMES_MS = 1000;
+/**
  * The most prompts that carry one turn on past calls kept from running, its model told none of Filament's words for
  * them (`refusedPrompt`): each reason goes once a turn already, and this bounds reasons that differ at every call.
  */
@@ -2487,6 +2492,7 @@ export class AcpBridge extends TurnBridge {
   async #answering(sessionId, work) {
     const root = this.#rootOf(String(sessionId || ""));
     this.#asking.set(root, (this.#asking.get(root) || 0) + 1);
+    for (const ring of this.#askBells.get(root) || []) ring();
     try {
       return await work();
     } finally {
@@ -2503,6 +2509,48 @@ export class AcpBridge extends TurnBridge {
   }
   /** Who waits for the agent to wait on none of a session's requests (`#unasked`), by its root session. @type {Map<string, (() => void)[]>} */
   #calm = new Map();
+  /** Who listens for the agent's requests of a session (`#asksFrom`), by its root session. @type {Map<string, Set<() => void>>} */
+  #askBells = new Map();
+  /**
+   * Whether the agent asks the session anything from now (`came`), within `ms` (`comes`: settles at the first, or once
+   * `ms` is over or the signal ends the wait), until `stop`.
+   * @param {string} sessionId @returns {{ came: () => boolean, comes: (ms: number, signal?: AbortSignal | null) => Promise<boolean>, stop: () => void }}
+   */
+  #asksFrom(sessionId) {
+    const root = this.#rootOf(String(sessionId || ""));
+    let came = false;
+    /** @type {(() => void) | null} */
+    let wake = null;
+    const ring = () => {
+      came = true;
+      wake?.();
+    };
+    const bells = this.#askBells.get(root) || new Set();
+    bells.add(ring);
+    this.#askBells.set(root, bells);
+    return {
+      came: () => came,
+      comes: async (ms, signal = null) => {
+        if (came || signal?.aborted) return came;
+        await new Promise((r) => {
+          const done = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", done);
+            wake = null;
+            r(undefined);
+          };
+          const timer = setTimeout(done, ms);
+          wake = done;
+          signal?.addEventListener("abort", done, { once: true });
+        });
+        return came;
+      },
+      stop: () => {
+        bells.delete(ring);
+        if (!bells.size && this.#askBells.get(root) === bells) this.#askBells.delete(root);
+      },
+    };
+  }
   /**
    * Settles once the agent waits on none of the session's requests and Filament's answer to the last is on its way
    * (written as the request's handler settles, before the next turn of the event loop): what is sent then follows it.
@@ -5992,7 +6040,9 @@ export class AcpBridge extends TurnBridge {
       /**
        * The words as a prompt that takes the turn over: agy takes them by answering the prompt it worked under at once,
        * and refuses them, failing the new prompt first, where a question of its own came before them — the words go
-       * again once it is answered. → whether it took them; false once the turn takes no more.
+       * again once it is answered. Refused with no question of its own come since they went (`ASK_COMES_MS`), they were
+       * refused for something else: not sent again, they go as the next message. → whether it took them; false once the
+       * turn takes no more.
        * @param {string} text @param {import("./prompt.js").SteerImage[]} images @returns {Promise<boolean>}
        */
       const overtake = async (text, images) => {
@@ -6009,19 +6059,25 @@ export class AcpBridge extends TurnBridge {
           // (app/acp-turn.js `endHookCame`), and what it carries has yet to reach it.
           onEvent({ type: "step", step: "sent" });
           turn.keptLast = null;
-          const answer = prompted(steerPrompt(text, images)).then(
-            (a) => a,
-            (e) => {
-              if (ran) throw e;
-              return null;
-            },
-          );
-          // Read in order below; one the turn let go of is no failure of its own.
-          answer.catch(() => {});
-          overtaken.sent.push(answer);
-          overtaken.running = answer;
-          if (await Promise.race([was.then(() => true, () => true), answer.then((a) => a !== null, () => true)])) return true;
-          overtaken.running = was;
+          const asks = this.#asksFrom(conv.sessionId);
+          try {
+            const answer = prompted(steerPrompt(text, images)).then(
+              (a) => a,
+              (e) => {
+                if (ran) throw e;
+                return null;
+              },
+            );
+            // Read in order below; one the turn let go of is no failure of its own.
+            answer.catch(() => {});
+            overtaken.sent.push(answer);
+            overtaken.running = answer;
+            if (await Promise.race([was.then(() => true, () => true), answer.then((a) => a !== null, () => true)])) return true;
+            overtaken.running = was;
+            if (!(await asks.comes(ASK_COMES_MS, signal))) return false;
+          } finally {
+            asks.stop();
+          }
         }
       };
       const takeOver = overtaken

@@ -94,6 +94,7 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
     mkdirSync(projDir);
     mkdirSync(join(root, "qgate"));
     mkdirSync(join(root, "cxticks"));
+    mkdirSync(join(root, "hold"));
     writeFileSync(join(projDir, "a.txt"), "a\n");
     writeFileSync(join(projDir, "b.txt"), "a\n");
     up = await fakeUpstream(() => anthropicReply("ok", { model: "m-1", usage: { input_tokens: 10, output_tokens: 5 } }));
@@ -101,7 +102,7 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
       configure: (cfg) => {
         cfg.upstreams = [
           { id: "own", name: "own", type: "acp", acp: { command: process.execPath, args: [FAKE_ACP_AGENT], env: { FAKE_ACP_CALLS: join(root, "own-calls.jsonl"), FAKE_ACP_LOG: join(root, "own-prompts.jsonl"), FAKE_ACP_CLAUDE: "1", FAKE_ACP_QUEUE_GATE: join(root, "qgate") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
-          { id: "cli", name: "Cursor", type: "acp", acp: { command: cursorProgram(root), args: [], env: { FAKE_ACP_CALLS: join(root, "cli-calls.jsonl"), FAKE_ACP_LOG: join(root, "cli-prompts.jsonl"), FAKE_ACP_MCP_GATE: join(root, "mcpgate") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          { id: "cli", name: "Cursor", type: "acp", acp: { command: cursorProgram(root), args: [], env: { FAKE_ACP_CALLS: join(root, "cli-calls.jsonl"), FAKE_ACP_LOG: join(root, "cli-prompts.jsonl"), FAKE_ACP_MCP_GATE: join(root, "mcpgate"), FAKE_ACP_HOLD_GATE: join(root, "hold") }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
           { id: "cx", name: "Codex", type: "codex", acp: { command: process.execPath, args: [join(FIXTURES, "fake-codex-app-server.mjs")], env: { FAKE_CODEX_CALLS: join(root, "cx.jsonl"), FAKE_CODEX_SEEN: join(root, "cx-seen.jsonl"), FAKE_CODEX_TICK_DIR: join(root, "cxticks") }, cwdDefault: projDir, permissions: "allow-all" } },
           { id: "m", name: "m", type: "anthropic", baseUrl: up.url, apiKey: "s", enabled: true, pricing: { "m-1": { input: 1, output: 1, contextTokens: 200000 } } },
         ];
@@ -337,6 +338,91 @@ describe("each coding agent hears the loop's blocks, its own way in", () => {
       Object.assign(reg, { openWork, get });
       shift = 0;
       writeFileSync(gate, "");
+    }
+  });
+
+  /**
+   * A turn of Cursor's CLI begun while a sub-agent's change waits for its apply, its clock run a long wait ahead before
+   * the agent says anything (`~slowstart`): what Filament's answer to its call said, and the turn's notes.
+   * @param {string} words  the turn's prompt, after `~slowstart`
+   */
+  const waitedLong = async (words) => {
+    const cli = await open("cli/fake-a");
+    await say(cli, "one");
+    const reg = /** @type {any} */ (shim.app).subagents;
+    const { openWork, get } = reg;
+    reg.openWork = (/** @type {string} */ chain, /** @type {any} */ o) => (chain === cli ? [{ id: "sa_long", description: "add export", running: false, files: 2 }] : openWork(chain, o));
+    reg.get = (/** @type {string} */ sa) => (sa === "sa_long" ? { chainId: cli, status: "done", endedAt: Date.now() - 3_600_000, work: { pending: 2, sig: "b1:h1" } } : get(sa));
+    const hold = join(root, "hold", "slowstart");
+    rmSync(hold, { force: true });
+    try {
+      const asked = prompts("cli").length;
+      const turn = send(cli, `~slowstart ${words}`);
+      await until(() => prompts("cli").length > asked || null, "the turn's prompt, at Cursor's CLI");
+      shift = WAITS_LONG_MS;
+      writeFileSync(hold, "");
+      const r = await turn;
+      assert.equal(r.status, 200, r.text);
+      return r;
+    } finally {
+      Object.assign(reg, { openWork, get });
+      shift = 0;
+      writeFileSync(hold, "");
+    }
+  };
+  /** The line that names the waiting change in what is open. */
+  const SA_LONG = '- sub-agent sa_long ("add export"): 2 files of its work wait to be applied';
+  /** The note a long wait's list said. */
+  const WAITED_NOTE = "acp: what is still open, said to Cursor with Filament's next tool answer to it — a sub-agent's change waited long in its turn with nothing said of it";
+
+  // (fails before: yes — the outside review's "stepWords drops/dupes": each tail one answer takes weighed the long wait
+  // on its own as it went, and each said its list)
+  test("its first edit owes the long wait's tail, Filament's call the unplanned line's: the one answer that takes both says the list once", async () => {
+    const { text, notes } = await waitedLong(`~twoedits ~mcplate ${SHOW}`);
+    assert.ok(text.indexOf(LONG_WAIT) > text.indexOf("mcp:"), text);
+    assert.equal(text.split(LONG_WAIT).length, 2, "once");
+    assert.equal(text.split(SA_LONG).length, 2, text);
+    assert.equal(text.split(CODER_UNPLANNED_LINE).length, 2, text);
+    assert.ok(notes.includes(WAITED_NOTE), notes.join("\n"));
+  });
+
+  // (fails before: yes — the outside review's "stepWords drops/dupes": a tail weighed the long wait while what comes back
+  // after a compaction, which says the list itself, rode the same answer)
+  test("what comes back after its compaction and a long wait's list owed to the same answer: the block alone says what is open", async () => {
+    const { text, notes } = await waitedLong(`~compactthen ~twoedits ~mcplate ${SHOW}`);
+    assert.ok(text.indexOf(JUST_NOW) > text.indexOf("mcp:"), text);
+    assert.equal(text.split(JUST_NOW).length, 2, "one block");
+    assert.ok(!text.includes(LONG_WAIT), text);
+    assert.equal(text.split(SA_LONG).length, 2, text);
+    assert.ok(!notes.includes(WAITED_NOTE), notes.join("\n"));
+  });
+
+  // (fails before: yes — the outside review's "stepWords drops/dupes": a tail no answer carried let the unplanned line go,
+  // where words that could not be steered in keep it for the next call)
+  test("the unplanned line on an answer of Filament's that never reached Cursor's CLI: its next answer carries it", async () => {
+    const cli = await open("cli/fake-a");
+    await say(cli, "one");
+    const tails = /** @type {any} */ (shim.app).toolTails;
+    const take = tails.take;
+    let lost = 0;
+    // The first answer that would carry words for this chat never reaches the agent: it carries none, and its words are
+    // dropped, as an answer the agent no longer waits for.
+    tails.take = (/** @type {string} */ chain, /** @type {any} */ sent, /** @type {any} */ room) => {
+      if (chain !== cli || lost) return take(chain, sent, room);
+      lost++;
+      take(chain, Promise.resolve(false), room);
+      return "";
+    };
+    try {
+      const { text, notes } = await say(cli, `~twoedits ~mcplate ${SHOW}\n~mcpthen tasks ${JSON.stringify({ action: "show" })}`);
+      assert.equal(lost, 1);
+      const answers = text.split("mcp:");
+      assert.equal(answers.length, 3, text);
+      assert.ok(!answers[1].includes(CODER_UNPLANNED_LINE), text);
+      assert.ok(answers[2].includes(`\n\n${CODER_UNPLANNED_LINE}`), text);
+      assert.ok(notes.includes("acp: Cursor changed a second file with neither a checklist nor a task graph — Filament asked it to plan its steps, with Filament's next tool answer to it"), notes.join("\n"));
+    } finally {
+      tails.take = take;
     }
   });
 

@@ -3129,17 +3129,21 @@ export function createAcpTurn(deps) {
     const remindLost = (list) => {
       for (const p of list) remindPending.delete(p.id);
     };
-    /** Whether a long wait's list is on its way into the turn (`waitedNow`): no other step says it meanwhile. */
-    let waitedGoing = false;
+    /**
+     * How many of a step's words on their way into the turn say what is open: a long wait's list, or what comes back
+     * after a compaction, which says the list itself (`waitedNow`). No other step says a long wait's list meanwhile.
+     */
+    let openGoing = 0;
     /** The tails this turn owes Filament's next tool answer that no answer took yet (`stepWords`, tool-tail.js). */
     let tailsOwed = 0;
     /**
      * What is still open, for the chat's own agent, where a change waited long in the turn with nothing said of it
-     * (still-open.js `waited`), under the session's redaction as the turn's start says it: none while one is on its way,
-     * nor while what comes back after its compaction waits to go, which says the list itself.
+     * (still-open.js `waited`), under the session's redaction as the turn's start says it: none while words that say what
+     * is open are on their way (`openGoing`), nor while what comes back after its compaction waits to go, which says the
+     * list itself.
      */
     const waitedNow = () => {
-      if (!openFor || !memChain || waitedGoing || backPending) return null;
+      if (!openFor || !memChain || openGoing || backPending) return null;
       const w = openFor.waited(memChain, { dismiss: dismissOk });
       return w ? { ...w, text: openSaid(w.text) } : null;
     };
@@ -3292,6 +3296,8 @@ export function createAcpTurn(deps) {
         let asked = false;
         /** @type {ReturnType<typeof waitedNow>} */
         let waits = null;
+        /** Whether it says what is open as it goes (`openGoing`): another tail the same answer takes says no long wait's list. */
+        let opens = false;
         tailsOwed++;
         later.owe({
           text: () => {
@@ -3299,6 +3305,8 @@ export function createAcpTurn(deps) {
             taken = back && doorTurn ? (later.took === "hook" ? doorOnce(doorTurn) : doorTurn.take({ seal: true })) : [];
             asked = unplanned && unplannedNow();
             waits = back ? null : waitedNow();
+            opens = !!(back || waits);
+            if (opens) openGoing++;
             quietLine = quietTakes ? quietNow() : "";
             const action = compose("action", reader, { open: waits?.text || "", unplanned: asked ? CODER_UNPLANNED_LINE : "", memory: memoryText, drift: driftNow(), quiet: quietLine });
             // A subfolder's notes with the step's results, ahead of the door's and the step's end, as the loop's.
@@ -3310,14 +3318,17 @@ export function createAcpTurn(deps) {
             remindHeard(reminded);
             said(later.how, asked);
             if (waits) waitedHeard(waits, later.how);
+            if (opens) openGoing--;
             if (folders) foldersSaid(folders, later.how);
           },
           dropped: () => {
             tailsOwed--;
             back?.keep();
+            if (opens) openGoing--;
             if (taken.length) doorTurn?.unheard();
             folders?.unmark();
             remindLost(reminded);
+            if (unplanned) unplannedOwed = true;
             if (failing) failingOwed ||= failing;
             strayOwed.unshift(...strays);
             if (stale && drift.staleTold) staleOwed ||= stale;
@@ -3334,6 +3345,9 @@ export function createAcpTurn(deps) {
         if (quietTakes) quietGoing = false;
         return;
       }
+      /** Whether these words say what is open as they go (`openGoing`). */
+      const opens = !!(back || waits);
+      if (opens) openGoing++;
       /**
        * Nothing went: what comes back waits on, each reminder is said again at a call that walks into it, the unplanned
        * and failing lines wait for the next call, and a long wait is weighed again there.
@@ -3346,10 +3360,9 @@ export function createAcpTurn(deps) {
         strayOwed.unshift(...strays);
         if (stale && drift.staleTold) staleOwed ||= stale;
         if (quietTakes) quietGoing = false;
-        if (waits) waitedGoing = false;
+        if (opens) openGoing--;
       };
       if (!steers || !steer) return void lost();
-      if (waits) waitedGoing = true;
       const taken = back && doorTurn ? doorTurn.take({ seal: true }) : [];
       const text = [back?.text, ...taken, textOf(action.blocks)].filter(Boolean).join("\n\n");
       const unplaced = steer.at === "queued" ? place(text, (after) => run.agent?.steered(text, [], !!after)) : () => true;
@@ -3364,10 +3377,8 @@ export function createAcpTurn(deps) {
       back?.heard(took, taken);
       remindHeard(reminded);
       said(took === "after" ? "after its turn's answer, as words of their own" : "at its next step", unplanned);
-      if (waits) {
-        waitedGoing = false;
-        waitedHeard(waits, took === "after" ? "after its turn's answer, as words of their own" : "at its next step");
-      }
+      if (opens) openGoing--;
+      if (waits) waitedHeard(waits, took === "after" ? "after its turn's answer, as words of their own" : "at its next step");
     };
     /**
      * One of the agent's own calls under the name the loop's rule of what may change a failed command's outcome knows it

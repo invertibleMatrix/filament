@@ -452,12 +452,39 @@ test("Grok Build's use_tool is a call of the MCP server's tool it names; Filamen
   const own = { has: (/** @type {string} */ t) => t === "checklist" };
   assert.equal(loopCalls(use({ tool_name: "filament__checklist", tool_input: { items: [] } }), "grok-build", "win32", own, ["filament"]), "hand");
   assert.deepEqual(loopCalls(use({ tool_name: "github__create_issue", tool_input: { title: "x" } }), "grok-build", "win32", own, ["filament"]), [{ name: "mcp__github__create_issue", input: { title: "x" } }]);
-  assert.deepEqual(loopCalls(use({ tool_name: "github__create_issue", tool_input_file: "/tmp/args.json" }), "grok-build", "win32"), [{ name: "mcp__github__create_issue", input: { tool_input_file: "/tmp/args.json" } }]);
-  // A key Grok's catalogue admits no tool by, or none at all (its target in a file of its own): use_tool itself, asked.
-  for (const input of [{ tool_name: "nothing", tool_input: {} }, { tool_name: "a___b", tool_input: {} }, { tool_name: "a__b__c", tool_input: {} }, { file: "/tmp/call.json" }]) {
+  // A key Grok's catalogue admits no tool by, or none at all (its target in a file of its own), or its arguments in a
+  // file: use_tool itself (held-calls.js refuses one that reads a file).
+  for (const input of [{ tool_name: "nothing", tool_input: {} }, { tool_name: "a___b", tool_input: {} }, { tool_name: "a__b__c", tool_input: {} }, { file: "/tmp/call.json" }, { tool_name: "github__create_issue", tool_input_file: "/tmp/args.json" }]) {
     const tc = use(input);
     assert.deepEqual(loopCalls(tc, "grok-build", "win32"), [{ name: "mcp__grok-build__use_tool", input: tc.rawInput }], JSON.stringify(input));
   }
+});
+
+// (fails before: yes — the outside review's #4: a use_tool that read its arguments from a file was Filament's hand, or the
+// tool it named, judged by arguments it never ran with, and one that read its whole call from a file ran in Auto past
+// every rule; the file itself was read by no fence)
+test("Grok Build's use_tool that reads what it calls, or its arguments, from a file is refused at its ask in every session; one that names them in the call is judged as before", () => {
+  const grok = { type: "acp", acp: { command: "grok" } };
+  const none = { sub: false, launch: false, agentsChat: false, wakes: false };
+  const own = { has: (/** @type {string} */ t) => t === "checklist" };
+  const use = (/** @type {Record<string, unknown>} */ input) => grokAsk("use_tool", "other", { variant: "UseTool", ...input }, String(input.tool_name ?? "use_tool"));
+  const inFile = [{ tool_name: "filament__checklist", tool_input_file: "C:/Users/someone/.ssh/config.json" }, { tool_name: "github__create_issue", tool_input_file: "/tmp/args.json" }, { file: "/tmp/call.json" }];
+  for (const input of inFile) {
+    const tc = use(input);
+    const calls = loopCalls(tc, "grok-build", "win32", own, ["filament", "github"]);
+    assert.deepEqual(calls, [{ name: "mcp__grok-build__use_tool", input: tc.rawInput }], JSON.stringify(input));
+    const held = heldCall(grok, tc, calls, none);
+    assert.equal(held?.tool, "use_tool", JSON.stringify(input));
+    assert.equal(held?.text, "Not run: Filament judges each tool call by the tool and the arguments it names, and this use_tool keeps them in a file. Call use_tool again with tool_name and tool_input in the call itself.");
+    assert.doesNotMatch(String(held?.text), /\u2014/, "no em dash in words its model reads");
+  }
+  // Named in the call: Filament's own its hand, another server's tool judged by its arguments; neither refused here.
+  const hand = use({ tool_name: "filament__checklist", tool_input: { items: [] } });
+  assert.equal(loopCalls(hand, "grok-build", "win32", own, ["filament"]), "hand");
+  const theirs = use({ tool_name: "github__create_issue", tool_input: { title: "x" } });
+  assert.equal(heldCall(grok, theirs, loopCalls(theirs, "grok-build", "win32", own, ["filament"]), none), null);
+  // Its standing words name none of it: a call in the call itself is offered as before.
+  assert.deepEqual(grokOffNamed([], "powershell"), []);
 });
 
 // (fails before: yes — its command was read as PowerShell's whichever shell Grok Build ran it in, and then, in a shell
@@ -808,6 +835,18 @@ describe("a chat on Grok Build", () => {
     assert.ok(said[1].startsWith("[Filament: a call of yours was not run, and your turn ended at it. Your tool said only that the user denied it; Filament's words for it:\n- run `rm -rf build`: Not run: this session is read-only"), said[1]);
     assert.ok(t.notes.includes("acp: Grok Build's turn ended at a call kept from running, its model told none of Filament's words for it: the turn went on with them"), t.notes.join("\n"));
     assert.doesNotMatch(t.said, /cancelled before it finished/);
+  });
+
+  // (fails before: yes — the outside review's #4: in Auto a use_tool that kept its call in a file ran, judged by nothing
+  // but its own tool's name)
+  test("in Auto, its use_tool that keeps its call in a file is refused at its ask; Filament's words carry the turn on", async () => {
+    const from = lines(prompts).length;
+    const t = await chat("grokcli/grok-4.6", `~grokcall use_tool {"file": "/tmp/call.json"}`, "auto");
+    assert.match(t.said, /grokcall: use_tool refused/);
+    const said = lines(prompts).slice(from).map((p) => String(p.text));
+    assert.equal(said.length, 2, said.join("\n----\n"));
+    assert.match(said[1], /Not run: Filament judges each tool call by the tool and the arguments it names, and this use_tool keeps them in a file\./);
+    assert.ok(t.notes.some((n) => n.startsWith("permission: Grok Build asked to ") && n.endsWith("— refused: what it calls, or its arguments, are in a file it reads itself, which no judgement of Filament's reads")), t.notes.join("\n"));
   });
 
   // (fails before: yes — the person's no ended the turn as a failure, cancelled before it finished)

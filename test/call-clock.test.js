@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { BEAT_MS, UNMEASURED_PATIENCE_MS, UNWATCHED_SILENT_MS, callClock, createProgress, handBackAfter, handedBackWords, stillRunningWords, unwatchedClock } from "../src/core/call-clock.js";
 import { toolLimitsAt } from "../src/core/tool-limits.js";
 import { createConnectorDoor } from "../src/http/mcp-connector.js";
+import { createHandedCalls } from "../src/http/handed-calls.js";
 import { McpToolServer } from "../src/http/mcp.js";
 import { MCP_DOOR } from "../src/core/mcp-door.js";
 import { connectMcp } from "../src/adapters/tools/mcp-client.js";
@@ -664,5 +665,31 @@ describe("a card of one of Filament's own tools waiting past the agent's clock (
     assert.deepEqual(await wait(idOf(working.text)), { text: "browsed quick", failed: false });
     assert.deepEqual(await wait(idOf(late.text)), { text: "browsed late", failed: false });
     assert.deepEqual(ran, ["bare", "quick", "late"]);
+  });
+
+  // (fails before: yes — the outside review's "own: true leaks & endsWith race": its turn's end, come before the hand-back,
+  // only told its run to stop, so a call still at work as its clock ran out was handed back and kept, with nothing left
+  // to stop or forget it — the sweep never visits a chat with no server at the door)
+  test("a call whose turn ends before its hand-back fails with the turn's end, kept by nobody: its run told to stop, no wait finds it", async () => {
+    const handed = createHandedCalls();
+    const over = new AbortController();
+    /** @type {AbortSignal[]} */
+    const told = [];
+    // A tool whose card went up, slow to stop once told, as one at work is.
+    const run = (/** @type {AbortSignal} */ sig, /** @type {(up: boolean) => void} */ card) => {
+      told.push(sig);
+      card(true);
+      return new Promise((ok) => setTimeout(() => ok("browsed"), 150));
+    };
+    const call = { server: "filament", tool: "browser", args: {}, own: true };
+    const going = handed.hand("chat-own", call, run, { endsWith: over.signal, handBackMs: 50, onceAsked: true });
+    setTimeout(() => over.abort(new Error("the agent's turn ended")), 10);
+    await assert.rejects(going, /the agent's turn ended/);
+    // One that comes once its turn is over, the same.
+    await assert.rejects(handed.hand("chat-own", call, run, { endsWith: over.signal, handBackMs: 50, onceAsked: true }), /the agent's turn ended/);
+    assert.deepEqual(told.map((s) => s.aborted), [true, true], "each run told to stop");
+    assert.equal(handed.atWork("chat-own"), false, "nothing held at work");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(handed.atWork("chat-own"), false);
   });
 });

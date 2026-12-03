@@ -1040,6 +1040,32 @@ describe("a coding agent's turn takes what is typed while it works (HarnessV3-AC
     assert.equal((await recordOf(runId)).status, "ok");
   });
 
+  // (fails before: yes — the outside review's "Antigravity overtake 60 ms spin": words agy refused with no question of its
+  // own on the way were sent again every 60 ms until its turn ended, each a prompt of their own)
+  test("Antigravity: words it refuses with no question of its own coming are sent once, and go as the next message", async () => {
+    const id = await session("agycli/gemini-3.8-flash-high");
+    const res = await turn(id, "~agysteer");
+    const runId = String(res.headers.get("x-filament-request-id"));
+    const body = res.text();
+    await working(runId);
+    const refused = () => lines(logs.agy).filter((c) => c.method === "agy refused" && String(c.words).includes("skip the docs ~agyrefuse"));
+    const first = await note(runId, "skip the docs ~agyrefuse");
+    await tick();
+    await until(() => refused().length > 0 || null, "agy to refuse the words");
+    // Longer than its question could take to come, and many times the 60 ms the words waited each time.
+    await new Promise((r) => setTimeout(r, scaledMs(1500)));
+    assert.equal(refused().length, 1, "sent once");
+    // Words it handed back end the deliveries until the turn's next prompt: the person ends this one.
+    assert.equal((await steer(runId, { kind: "stop", text: "", from: "harness" })).status, 200);
+    await body;
+    const evs = await runEvents(runId);
+    assert.equal(evs.at(-1).status, "stopped");
+    assert.ok(!evs.some((e) => e.type === "steer-read" && e.ids.includes(first)), "never read");
+    assert.deepEqual(evs.filter((e) => e.type === "steer-unread").flatMap((e) => e.ids), [first]);
+    assert.ok((await recordOf(runId)).changes.includes("acp: Antigravity handed back a message sent while it ran; it goes as the next message"));
+    assert.equal(refused().length, 1, "never sent again");
+  });
+
   test("Codex: each note goes into its running turn, naming it (turn/steer), read once Codex took it, archived where it did", async () => {
     const id = await session("codex/gpt-6-astra");
     const res = await turn(id, "~steer");

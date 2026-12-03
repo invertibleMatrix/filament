@@ -15,6 +15,7 @@ import { renderRecord } from "../../core/notes.js";
 import { agentTitle } from "../../core/catalogues.js";
 import { classifyFailure, overflowSaid } from "./acp/failures.js";
 import { mcpCallOf } from "./acp/updates.js";
+import { grokCallInFile } from "./acp/held-calls.js";
 import { ACP } from "../../core/schema.js";
 import { limitsKey } from "../../core/tool-limits.js";
 import { declinedWords } from "../../core/refusal-words.js";
@@ -758,7 +759,8 @@ const GROK_OWN_CALLS = new Map([
  * `agent` and its other inner steps `plan` — entering its plan mode among them, which only narrows what it does —, and
  * Grok Build's own tools are judged by its own name for them (`GROK_OWN_CALLS`), its monitor as its commands are. A
  * call to an MCP server's tool, however the agent says it (`mcpCallOf`), is judged by its name as Claude says one,
- * with its arguments, and as reading where its kind says it reads (`reads`); anything else as an MCP call is, by its
+ * with its arguments, and as reading where its kind says it reads (`reads`) — but Grok Build's that reads them from a
+ * file, its own `use_tool`'s (held-calls.js `grokCallInFile`, refused at its ask); anything else as an MCP call is, by its
  * tool's own name — an agent's own tool as one of the agent's server's (`mcp__claude-code__Skill`), never reading. Not
  * calls: `plan`, a plan the agent proposes (`switch_mode`), which
  * waits for the person whatever the switch says; `hand`, Filament's own hand (a tool its own MCP server listed at the
@@ -785,6 +787,9 @@ export function loopCalls(tc, agent, platform = process.platform, own = null, se
   const tool = String([tc?.name, tc?._meta?.claudeCode?.toolName, tc?._meta?.qoder?.toolName, grok?.name, raw._toolName].find((n) => typeof n === "string" && n) || "");
   const title = String(tc?.title || "").trim();
   if (kind === "switch_mode") return "plan";
+  // Grok Build's use_tool that reads what it calls, or its arguments, from a file (held-calls.js `grokCallInFile`): its
+  // own tool's call, never Filament's hand nor the tool it names, whose call as judged would not be the one that runs.
+  if (grok && grokCallInFile(String(grok.name), raw)) return [{ name: `mcp__${agent}__${grok.name}`, input: raw }];
   const mcp = mcpCallOf(tc, tool, servers);
   if (mcp?.server === "filament" && own?.has(mcp.tool)) return "hand";
   if (mcp) return [{ name: `mcp__${mcp.server}__${mcp.tool}`, input: mcp.input && typeof mcp.input === "object" ? mcp.input : {}, ...(kind === "read" ? { reads: true } : {}) }];

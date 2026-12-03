@@ -35,7 +35,9 @@ its server tells you as it connects; `filament` stands for that line here.
   looks again. GLM Agent and GitHub Copilot CLI come from **Add a coding agent**'s registry search alone. Gemini CLI
   is retired in favour of Antigravity.
 - Grok Build runs as `grok agent --no-leader stdio`. Its installer and `cursor-agent update --channel grok` name it
-  `agent` too: Filament's Cursor connection still runs Cursor's own build.
+  `agent` too: Filament's Cursor connection still runs Cursor's own build. Every call it makes comes to the chat's
+  switch; its `use_tool` that reads its call or its arguments from a file (`file`, `tool_input_file`) is refused, as
+  nothing can judge what it would run: it names the tool and its arguments in the call instead.
 - A subscription (Claude Pro/Max, ChatGPT Plus/Pro/Team) works only through its own agent: sign the agent in and use
   `claude-code/…` or `codex/…`. A pay-per-token API key goes on a provider instead (skill **filament-proxy**).
 - Effort: Claude Code's effort option, Codex's `-<effort>` suffix (`codex/<model>-high`), Cursor's words in the model

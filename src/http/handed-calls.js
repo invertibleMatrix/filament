@@ -85,8 +85,9 @@ export function createHandedCalls({ now = Date.now, max = RUNNING_MAX } = {}) {
      * Until then the agent's `signal` stops it; after, only what stops a call handed back does. `onceAsked`: handed back
      * only once it has asked on its card, up now or answered, else awaited to its end — one of Filament's own, whose
      * tools that ask on none keep the agent's clock themselves. `endsWith`: what stops and forgets it whenever it comes
-     * (its turn's end), answered or not, until a wait has handed its answer over. `onEnd`: told as one handed back ends.
-     * What `run` throws before the hand-back is the call's failure.
+     * (its turn's end), answered or not, until a wait has handed its answer over; come before the hand-back, the call
+     * fails with its reason, kept by nobody. `onEnd`: told as one handed back ends. What `run` throws before the
+     * hand-back is the call's failure.
      * @param {string} chat @param {{ server: string, tool: string, args: Record<string, any>, callId?: string | null, own?: boolean }} call
      * @param {HandedRun} run
      * @param {{ signal?: AbortSignal | null, handBackMs?: number | null, arrived?: number | null, onceAsked?: boolean, endsWith?: AbortSignal | null, onEnd?: (() => void) | null }} [o]
@@ -134,6 +135,12 @@ export function createHandedCalls({ now = Date.now, max = RUNNING_MAX } = {}) {
         woke = () => {};
         signal?.removeEventListener("abort", forward);
         if (!kept) endsWith?.removeEventListener("abort", ends);
+      }
+      // Its turn ended before the hand-back: stopped with it (`ends`), and kept by nobody, as nothing would stop or forget
+      // it after. Its failure is the call's; what its run still says reaches nobody.
+      if (endsWith?.aborted) {
+        done.catch(() => {});
+        throw endsWith.reason instanceof Error ? endsWith.reason : new Error("its turn ended");
       }
       handed = true;
       /** @type {Running} */

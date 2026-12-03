@@ -15,7 +15,10 @@
 // - its own timers where Filament's come_back stands in for them, or in a sub-agent, whose run ends with its report
 //   (`CLAUDE_OWN_WAKES`);
 // - in a chat whose person switched one of the loop's tools off (`loop.tools`), its own of that kind (`CLAUDE_HELD_FOR`,
-//   SS-28), which its standing words name as not offered (acp/toolset.js `offNamed`).
+//   SS-28), which its standing words name as not offered (acp/toolset.js `offNamed`);
+// - in every session, its `use_tool` that reads what it calls, or the arguments it calls it with, from a file of its own
+//   (`grokCallInFile`): the switch and Filament's own server would judge a call that is not the one that runs, and the
+//   file is read past every fence. The same call with its tool and arguments in it is judged as any.
 // Each refusal's words reach its model in the prompt that carries its turn on (refusal-words.js `refusedPrompt`).
 import { agentKey } from "../../../core/catalogues.js";
 import { handOffWords } from "../../../core/tools-off.js";
@@ -69,6 +72,21 @@ const WAKES_REFUSAL = "Not run: your own timers are off in this session. Filamen
 const SUB_WAKES_REFUSAL = "Not run: set no timer of your own — your run ends with your report, and nothing of Filament's waits for it to fire.";
 /** The words for a command in the background where the person switched background commands off alone, as `handOffWords`. */
 const BACKGROUND_OFF_REFUSAL = "Not run: commands in the background are not offered in this session — the developer switched them off for this chat. Run the command in the foreground, or carry on without it.";
+/** The words a model reads for a call of its `use_tool` that keeps what it calls, or its arguments, in a file (`grokCallInFile`). */
+const CALL_IN_FILE_REFUSAL = "Not run: Filament judges each tool call by the tool and the arguments it names, and this use_tool keeps them in a file. Call use_tool again with tool_name and tool_input in the call itself.";
+
+/**
+ * Grok Build's `use_tool` input that names a file it reads the call from itself (read offline on 1.0.96): `file`, the
+ * whole call, the tool and its arguments; `tool_input_file`, its arguments beside the tool it names.
+ */
+const GROK_CALL_FILES = Object.freeze(["file", "tool_input_file"]);
+
+/**
+ * Whether a call of Grok Build's own `tool` with `input` is its `use_tool` taking what it calls, or what it calls it
+ * with, from a file it reads itself (`GROK_CALL_FILES`): the call any judgement of Filament's reads is not the one that
+ * runs, and the file is read by no fence. @param {string} tool @param {any} input
+ */
+export const grokCallInFile = (tool, input) => tool === "use_tool" && !!input && typeof input === "object" && GROK_CALL_FILES.some((k) => input[k] != null);
 
 /**
  * Whether the upstream's agent's own tools are refused at each call where they are off, its program taking no switch
@@ -126,6 +144,7 @@ export function grokRefusal(tool, input, { sub, launch, agentsChat, wakes = fals
   if ((sub || launch) && GROK_OWN_AGENTS.includes(tool)) return { tool, why: "its own sub-agents are off in this session", text: sub ? SUB_REFUSAL : OWN_REFUSAL };
   if (sub && GROK_OWN_ASK.includes(tool)) return { tool, why: "a sub-agent's question has nobody to answer it mid-task", text: SUB_ASK_REFUSAL };
   if (agentsChat && (GROK_AGENTS_CHAT_OFF.includes(tool) || tool === "use_tool")) return { tool, why: "another machine's agents' chat reaches nothing of the person's past its folder", text: AGENTS_CHAT_REFUSAL };
+  if (grokCallInFile(tool, input)) return { tool, why: "what it calls, or its arguments, are in a file it reads itself, which no judgement of Filament's reads", text: CALL_IN_FILE_REFUSAL };
   if (wakes && GROK_OWN_WAKES.includes(tool)) return { tool, why: sub ? "a sub-agent's run ends with its report" : "Filament's come_back stands in for its own timers", text: sub ? SUB_WAKES_REFUSAL : WAKES_REFUSAL };
   const switched = grokSwitchesOf(tool, input, shell).filter((sw) => off.includes(sw));
   // In the words a call of Filament's own hand switched off is answered (core/tools-off.js).

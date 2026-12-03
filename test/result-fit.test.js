@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LEAST_BUDGET, answerText, fitAnswer, fittedResult, partOf, partText, pointerOf, recallCall, resultBudget } from "../src/core/result-fit.js";
 import { createResultStore } from "../src/app/result-store.js";
-import { toolLimitsAt } from "../src/core/tool-limits.js";
+import { limitsNamed, toolLimitsAt } from "../src/core/tool-limits.js";
+import { McpToolServer } from "../src/http/mcp.js";
+import { MCP_DOOR } from "../src/core/mcp-door.js";
 import { resultRef } from "../src/app/sessions/shapes.js";
 import { recall } from "../src/app/sessions/recall.js";
 import { filedParts } from "../src/app/served-answer.js";
@@ -173,6 +175,35 @@ describe("binary parts an agent's program would lose (s6 g-results)", () => {
     assert.deepEqual(agy.content.map((/** @type {any} */ c) => c.type), ["text", "image", "text", "resource", "resource", "resource", "resource"], "its PDFs inline and its file of the blob its own: only the sound");
     assert.equal(await filedParts(answer, { limits: toolLimitsAt("claude-code", "0.93.0"), ...at }), answer, "Claude Code keeps or files every one itself");
     assert.equal(await filedParts(answer, { limits: null, ...at }), answer, "no probe: as it is");
+  });
+
+  // (fails before: yes — the outside review's #18: Codex's session names no redaction of its turn's to Filament's server,
+  // which read the PDF's text and the part's address out of a chat server's answer past the chat's redaction)
+  test("through Filament's door, a Codex session's PDF read out of a server's answer goes through the chat's redaction, as the answer's own words do", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-results-"));
+    t.after(() => removeDirs(dir));
+    assert.ok(limitsNamed("codex@0.163.0"), "Codex's probed limits");
+    const turn = { done: false, over: new AbortController(), toolsAt: { callOf: async () => ({ id: "call-1", round: 1 }), callIsOwn: async () => true, beforeCall: async () => null, afterCall: async () => ({ text: "", withheld: false }) } };
+    // As Codex's bridge gives one (codex/bridge.js `#mcpAt`): its chat, no redaction of its turn's.
+    const ctx = { conv: null, turn, cwd: "C:/p", upstream: { id: "codex", acp: {} }, native: false, chain: "c1", results: "chain:c1", shape: "codex@0.163.0", graph: false, door: { chat: "chat-1", servers: ["probe"], shape: null, split: null }, permit: async () => ({ asked: false }) };
+    const tool = { name: "files", description: "Answer with files.", inputSchema: { type: "object" } };
+    const redactOf = (/** @type {string} */ chain) => (chain === "c1" ? (/** @type {string} */ s) => s.replaceAll("PROBE-PDF-ONE", "[redacted]").replaceAll("first.pdf", "[redacted]") : null);
+    const srv = new McpToolServer({ bridge: /** @type {any} */ ({ contextForMcpToken: () => ctx }), tools: /** @type {any} */ ({ memoryOn: () => false, list: () => [], has: () => false }), redactOf });
+    srv.results = createResultStore({ dir, sweepEveryMs: null });
+    srv.connectors = /** @type {any} */ ({
+      tools: async () => [{ server: "probe", tools: [tool], listed: new Set(["files"]), whole: new Set(["files"]), problem: null }],
+      callHanded: async () => ({ answer: { content: [...BINARY_RESULT] } }),
+    });
+    let body = "";
+    const res = { writableEnded: false, destroyed: false, on() {}, writeHead() {}, write(/** @type {string} */ b) { body += b; return true; }, end(/** @type {any} */ b) { body += b || ""; this.writableEnded = true; } };
+    await srv.handle(/** @type {any} */ ({ method: "POST", headers: { accept: "application/json" } }), /** @type {any} */ (res), "tok", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: MCP_DOOR, arguments: { action: "call", tool: "mcp__probe__files", args: {} } } }));
+    const words = (JSON.parse(body).result.content || []).filter((/** @type {any} */ c) => c.type === "text").map((/** @type {any} */ c) => String(c.text)).join("\n");
+    assert.match(words, /a PDF \(probe:\/\/\[redacted\]\), application\/pdf/, words);
+    assert.doesNotMatch(words, /first\.pdf/);
+    if (PDFTOTEXT) {
+      assert.match(words, /--- page 1 ---\n\[redacted\]/, words);
+      assert.doesNotMatch(words, /PROBE-PDF-ONE/);
+    }
   });
 });
 

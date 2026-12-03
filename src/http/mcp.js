@@ -776,15 +776,15 @@ export class McpToolServer {
    * session's conversation (`ctx.results`) and its words go as their head and the pointer filament_recall reads back, a
    * part at a time; whole where nothing keeps it. A binary part its program would leave out or hand as raw bytes is
    * kept as a file first, named in its place (app/served-answer.js), a PDF's text beside it through the chat's
-   * redaction. One the store could not keep goes as its head within the budget all the same, and words that say why the
-   * rest is not there. A hook's answer is the agent's program's to read, never its model's: as it is. `reserve`: bytes
-   * of the budget words after the answer take (`#tailed`).
+   * redaction (`#addedClean`). One the store could not keep goes as its head within the budget all the same, and words
+   * that say why the rest is not there. A hook's answer is the agent's program's to read, never its model's: as it is.
+   * `reserve`: bytes of the budget words after the answer take (`#tailed`).
    * @param {any} result @param {any} ctx @param {string} name @param {number} [reserve]
    */
   async #keptWithin(result, ctx, name, reserve = 0) {
     if (name === HOOK_TOOL || !this.results || !ctx.results) return result;
     const limits = limitsNamed(ctx.shape);
-    const filed = await filedParts(result, { limits, results: this.results, key: String(ctx.results), redact: typeof ctx.redact === "function" ? ctx.redact : null, log: this.log });
+    const filed = await filedParts(result, { limits, results: this.results, key: String(ctx.results), redact: this.#addedClean(ctx), log: this.log });
     const most = resultBudget(limits);
     const budget = most ? Math.max(1, most - reserve) : most;
     const whole = budget ? answerText(filed) : "";
@@ -931,6 +931,18 @@ export class McpToolServer {
     } catch {
       return SETTINGS_UNREAD;
     }
+  }
+
+  /**
+   * The chat's redaction for the words Filament adds to an answer as it fits it (`#keptWithin`: a part's address, a
+   * PDF's text read out of it), as the answer's own went: its settings as they stand (`#cleanOf`) — every agent's
+   * session, Codex's with none of its turn's own —, else its running turn's as it read them; every word withheld where
+   * they cannot be read now. @param {any} ctx @returns {((text: string) => string) | null}
+   */
+  #addedClean(ctx) {
+    const clean = this.#cleanOf(ctx);
+    if (clean === SETTINGS_UNREAD) return () => "[redacted]";
+    return typeof clean === "function" ? clean : typeof ctx.redact === "function" ? ctx.redact : null;
   }
 
   /**

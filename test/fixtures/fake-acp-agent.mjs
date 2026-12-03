@@ -348,9 +348,10 @@ const agy = !!process.env.FAKE_ACP_AGY;
 // `~again`; with `~agymcp <server>_<tool>` in them, it makes that call first (`agyMcpCall`). With `~agycall <tool> <json>` its steps are calls of Filament's tools, and a prompt that takes the turn
 // over takes one such step before its answer. With `~ask` the turn first asks before a command (`run_command`, as agy asks): a prompt sent while that
 // question waits is refused, as agy refuses one. With `~askslow` it announces the command once FAKE_ACP_AGY_ASK_GATE (a
-// file) is there and asks 150 ms later, refusing a prompt meanwhile too, as one that comes after it chose to ask.
-// FAKE_ACP_CALLS records each such prompt (`agy prompt`, or `prompt while asking`) and the question's answer (`agy
-// answered`). FAKE_ACP_AGY_VERSION: the version it names itself instead (an agy before 1.5.15, which runs no folder's
+// file) is there and asks 150 ms later, refusing a prompt meanwhile too, as one that comes after it chose to ask. A prompt
+// whose words say `~agyrefuse` is refused with no question on the way.
+// FAKE_ACP_CALLS records each such prompt (`agy prompt`, `prompt while asking`, or `agy refused`) and the question's
+// answer (`agy answered`). FAKE_ACP_AGY_VERSION: the version it names itself instead (an agy before 1.5.15, which runs no folder's
 // hooks).
 const agySteers = !!process.env.FAKE_ACP_AGY_STEER;
 // FAKE_ACP_CURSOR: it announces a call of an MCP server's tool as Cursor's CLI 2026.09.10 does (AC4's drive D2, as
@@ -1129,6 +1130,8 @@ async function handle(m) {
     if (s.agyAt != null) {
       const words = prompt.map((p) => p.text || "").join("");
       if (s.agyAsking) { call("prompt while asking", sessionId, { words }); return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "a prompt is already running" } } }); }
+      // `~agyrefuse` in the words: refused with no question of its own on the way, as agy refuses a prompt it cannot take.
+      if (/~agyrefuse\b/.test(words)) { call("agy refused", sessionId, { words }); return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { details: "the prompt could not be taken" } } }); }
       call("agy prompt", sessionId, { words });
       write({ jsonrpc: "2.0", id: s.agyAt, result: { stopReason: "end_turn", usage: agySpent(100, 10) } });
       s.agyAt = m.id;
