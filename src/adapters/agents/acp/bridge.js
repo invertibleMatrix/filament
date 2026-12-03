@@ -56,10 +56,6 @@ import { idleDropOp } from "../idle.js";
 import { widenFor } from "../../git/worktree.js";
 // Re-exported for the Cursor SDK bridge and the old import path; both live in their own modules now.
 export { DEFAULT_STEERING_PROMPT, diffLineCounts };
-/** How many sub-agent sessions the bridge remembers the launching session of (the newest). */
-const MAX_SUBAGENT_SESSIONS = 1000;
-/** How many calls the bridge remembers the session of (the newest): Cursor's extensions name only their call. */
-const MAX_CALL_SESSIONS = 2000;
 /** How long an agent stays quiet on a session it loaded before its replay counts as over. */
 export const REPLAY_QUIET_MS = 150;
 /** The longest a load waits for its replay to end. */
@@ -2463,7 +2459,7 @@ export class AcpBridge extends TurnBridge {
         if (unknown) {
           this.log("warn", `[acp] ${unknown}`);
           this.#toTurn(String(params?.sessionId || ""), (read) => read.note(unknown));
-        } else this.#onUpdate(modeSaidAsText(params));
+        } else this.#onUpdate(modeSaidAsText(params), p);
         const u = params?.update;
         if (u?.sessionUpdate === "usage_update" && u._meta?.["_claude/rateLimit"]) this.#heardLimits(upstream, u._meta["_claude/rateLimit"], "usage_update");
       }
@@ -2493,6 +2489,8 @@ export class AcpBridge extends TurnBridge {
     // A close Claude Code may still be saving as it exits is cut short with the process that ends it: as Filament ends
     // the process, before its exit comes, and as it exits by itself.
     p.on("ended", () => this.#closesCut(p));
+    // Its sub-agents' sessions and its calls end with it, once the last of what it said is read.
+    p.on("close", () => this.#letGoKept(p));
     p.on("exit", () => {
       // The commands Filament runs for the agent end with it: nobody would read them, or stop them (the bug report's
       // L23).
@@ -2818,18 +2816,78 @@ export class AcpBridge extends TurnBridge {
     for (const c of this.convs.values()) if (c !== conv && c.sessionId === conv.sessionId && c.procKey === proc.key) return;
     this.#countFrom(proc, conv.sessionId, conv.saved.cost);
   }
-  /** A sub-agent's own session -> the session that launched it (HarnessV3-ACP AC1-2). */
+  /**
+   * A sub-agent's own session -> the session that launched it (HarnessV3-ACP AC1-2), as long as the process it runs in
+   * does (`#keptBy`). @type {Map<string, string>}
+   */
   #childOf = new Map();
   /**
    * The sub-agents' sessions their agent lets Filament cancel alone while they work (ACP's sub-agents RFD, `cancel`;
-   * HarnessV4_Tasks E6), the newest last: a Stop of that sub-agent, and nothing else of its agent's.
+   * HarnessV4_Tasks E6), the newest last: a Stop of that sub-agent, and nothing else of its agent's. Each goes as it goes
+   * idle, or with its process (`#keptBy`).
    * @type {Set<string>}
    */
   #cancellable = new Set();
-  /** The session a sub-agent's session belongs to: the one whose turn launched it, through any nesting. */
+  /**
+   * What each agent process told the bridge of its sessions' sub-agents (`#childOf`, `#cancellable`, `#agyRootOf`), by
+   * key with the launching session it named, and the calls it announced that are still kept (`#callSession`): a
+   * sub-agent's session and a call live in their process alone, so its end lets go of them (`#letGoKept`) — no count
+   * bounds them, and none goes while its process runs.
+   * @type {WeakMap<any, { subs: Map<string, string>, calls: Set<string> }>}
+   */
+  #kept = new WeakMap();
+  /** What process `p` told the bridge of, made at its first word (`#kept`). @param {any} p */
+  #keptBy(p) {
+    let k = this.#kept.get(p);
+    if (!k) this.#kept.set(p, (k = { subs: new Map(), calls: new Set() }));
+    return k;
+  }
+  /**
+   * Process `p` ended, the last of its output read (its `close`, so nothing it said after its exit is kept again):
+   * what it told the bridge of its sub-agents goes, each where it still stands as it set it, and the calls it announced
+   * — never one another process announced since, on a session they both held (`letGo`) (`#kept`). @param {any} p
+   */
+  #letGoKept(p) {
+    const k = this.#kept.get(p);
+    if (!k) return;
+    this.#kept.delete(p);
+    for (const [s, parent] of k.subs) {
+      if (this.#childOf.get(s) === parent) this.#childOf.delete(s);
+      if (this.#agyRootOf.get(s) === parent) this.#agyRootOf.delete(s);
+      this.#cancellable.delete(s);
+    }
+    for (const id of k.calls) if (this.#callSession.get(id)?.p === p) this.#dropCall(id);
+  }
+  /**
+   * The calls announced on session `root` and its sub-agents' (`#callSession`), by that session, until the turn that
+   * reads it lets go (`#unlisten`) — what Cursor says of a call right after its end comes within it — or the process
+   * that announced each ends; one announced between turns goes with the session's next turn.
+   * @type {Map<string, Set<string>>}
+   */
+  #callsOf = new Map();
+  /** The calls of session `root` go (`#callsOf`). @param {string} root */
+  #letGoCalls(root) {
+    for (const id of [...(this.#callsOf.get(root) || [])]) this.#dropCall(id);
+  }
+  /** Call `id` goes: its session (`#callSession`), from its root's calls and from its process's. @param {string} id */
+  #dropCall(id) {
+    const at = this.#callSession.get(id);
+    if (!at) return;
+    this.#callSession.delete(id);
+    const calls = this.#callsOf.get(at.root);
+    calls?.delete(id);
+    if (calls && !calls.size) this.#callsOf.delete(at.root);
+    this.#kept.get(at.p)?.calls.delete(id);
+  }
+  /**
+   * The session a sub-agent's session belongs to: the one whose turn launched it, through any nesting — a launch that
+   * names one already passed ends it there, so no loop of them holds it.
+   * @param {string} sessionId
+   */
   #rootOf(sessionId) {
     let s = sessionId;
-    for (let i = 0; i < 16 && this.#childOf.has(s); i++) s = this.#childOf.get(s);
+    const seen = new Set([s]);
+    for (let up = this.#childOf.get(s); up !== undefined && !seen.has(up); up = this.#childOf.get(s)) seen.add((s = up));
     return s;
   }
   /** The turn running on a session, or on the session that launched it: a sub-agent asks through its parent's turn. */
@@ -2842,7 +2900,11 @@ export class AcpBridge extends TurnBridge {
     for (const c of this.convs.values()) if (c.sessionId === root && c.chain) return true;
     return false;
   }
-  /** A call's session, from the update that announced it. */
+  /**
+   * A call's session, from the update that announced it, with the session at its top and the process that announced
+   * it, until the turn reading its session lets go or that process ends (`#callsOf`, `#kept`).
+   * @type {Map<string, { sid: string, root: string, p: any }>}
+   */
   #callSession = new Map();
   /**
    * One of Cursor's extensions, read by the turn whose call it names; one for a call no turn is reading is answered
@@ -2850,7 +2912,7 @@ export class AcpBridge extends TurnBridge {
    * @param {string} method @param {any} params
    */
   #callExtension(method, params) {
-    const sid = this.#callSession.get(String(params.toolCallId || ""));
+    const sid = this.#callSession.get(String(params.toolCallId || ""))?.sid;
     const reader = sid ? this.#listeners.get(this.#rootOf(sid)) : null;
     if (reader) return reader.ext(method, params);
     this.log("debug", `[acp] ${method} for a call no turn is reading`);
@@ -2858,7 +2920,7 @@ export class AcpBridge extends TurnBridge {
   }
   /** The turn a call belongs to, by the session that announced it: Cursor's questions name only their call. */
   #callTurn(toolCallId) {
-    const sid = this.#callSession.get(String(toolCallId || ""));
+    const sid = this.#callSession.get(String(toolCallId || ""))?.sid;
     return sid ? this.#turnOf(sid) : null;
   }
   /** The links an agent asked the person to open, by their elicitation's id, until the agent says one completed. */
@@ -2886,7 +2948,8 @@ export class AcpBridge extends TurnBridge {
       if (this.#links.get(id) === opened) this.#links.delete(id);
     }
   }
-  #onUpdate(params) {
+  /** A session's update from agent process `p`. @param {any} params @param {any} p */
+  #onUpdate(params, p) {
     const sid = params?.sessionId;
     const u = params?.update || {};
     // A sub-agent's session is announced on the session that launched it; from then on its updates reach that turn's
@@ -2895,7 +2958,7 @@ export class AcpBridge extends TurnBridge {
     const child = u.sessionUpdate === "subagent_spawned" ? u.subagentSessionId : u.sessionUpdate === "subagent_update" && u.sessionId !== sid ? u.sessionId : null;
     if (typeof child === "string" && child) {
       this.#childOf.set(child, sid);
-      if (this.#childOf.size > MAX_SUBAGENT_SESSIONS) this.#childOf.delete(this.#childOf.keys().next().value);
+      this.#keptBy(p).subs.set(child, sid);
       if (u.sessionUpdate === "subagent_update") this.#heardChild(child, u);
     }
     const first = MODEL_SAID.has(u.sessionUpdate) ? this.#mustHear.get(sid) : null;
@@ -2903,9 +2966,16 @@ export class AcpBridge extends TurnBridge {
       this.#mustHear.delete(sid);
       first();
     }
+    // A call's session, for the questions that name only their call, kept by the session it belongs to (`#callsOf`).
     if (u.sessionUpdate === "tool_call" && u.toolCallId) {
-      this.#callSession.set(String(u.toolCallId), sid);
-      if (this.#callSession.size > MAX_CALL_SESSIONS) this.#callSession.delete(this.#callSession.keys().next().value);
+      const id = String(u.toolCallId);
+      const root = this.#rootOf(sid);
+      this.#dropCall(id);
+      this.#callSession.set(id, { sid, root, p });
+      let calls = this.#callsOf.get(root);
+      if (!calls) this.#callsOf.set(root, (calls = new Set()));
+      calls.add(id);
+      this.#keptBy(p).calls.add(id);
     }
     this.convs.absorbUpdate(sid, u, { replay: this.#replaying.has(sid) });
     if (u.sessionUpdate === "current_mode_update") this.#modeMoved(sid, String(u.currentModeId || u.modeId || ""));
@@ -3192,7 +3262,6 @@ export class AcpBridge extends TurnBridge {
     else if (u.capabilities && typeof u.capabilities.cancel === "object" && u.capabilities.cancel !== null) {
       this.#cancellable.delete(child);
       this.#cancellable.add(child);
-      if (this.#cancellable.size > MAX_SUBAGENT_SESSIONS) this.#cancellable.delete(/** @type {string} */ (this.#cancellable.values().next().value));
     }
     if (had === this.#cancellable.has(child)) return;
     const root = this.#rootOf(child);
@@ -3468,12 +3537,14 @@ export class AcpBridge extends TurnBridge {
     return how;
   }
   /**
-   * A reader lets go of the session it read: the word to ask again that came meanwhile is heard now (`ownAgain`).
+   * A reader lets go of the session it read: the word to ask again that came meanwhile is heard now (`ownAgain`), and
+   * the calls the session announced go (`#callsOf`): no reader asks of them now.
    * @param {string} sessionId @param {any} reader
    */
   #unlisten(sessionId, reader) {
     if (this.#listeners.get(sessionId) !== reader) return;
     this.#listeners.delete(sessionId);
+    this.#letGoCalls(sessionId);
     if (this.#between.get(sessionId)?.again) this.ownAgain(sessionId);
   }
   /**
@@ -4505,11 +4576,18 @@ export class AcpBridge extends TurnBridge {
     let at = holderOf(named);
     const sub = !at && typeof root === "string" && !!root && root !== named;
     if (sub) {
-      this.#agyRootOf.set(named, root);
-      if (this.#agyRootOf.size > MAX_SUBAGENT_SESSIONS) this.#agyRootOf.delete(/** @type {string} */ (this.#agyRootOf.keys().next().value));
+      // The session at the top, through the roots its sub-agents' hooks named, each passed once: a loop of them ends.
       let top = root;
-      for (let i = 0; i < 16 && this.#agyRootOf.has(top); i++) top = /** @type {string} */ (this.#agyRootOf.get(top));
+      const seen = new Set([named, top]);
+      for (let up = this.#agyRootOf.get(top); up !== undefined && !seen.has(up); up = this.#agyRootOf.get(top)) seen.add((top = up));
       at = holderOf(top);
+      // Kept as long as the process the session at the top runs in, where the sub-agent runs too (`#keptBy`): one whose
+      // top no chat here holds, or whose process is gone, runs nowhere a later hook could reach.
+      const proc = at ? (at.turn?.proc ?? this.#liveProc(at.conv)) : null;
+      if (proc && !proc.exited) {
+        this.#agyRootOf.set(named, root);
+        this.#keptBy(proc).subs.set(named, root);
+      }
     }
     /** Answered by no turn: `own`'s conversation as it stands between its turns. */
     const nobody = () => (own ? this.#mcpAt(own, String(own.mcpToken || ""), null) : null);
@@ -4522,7 +4600,7 @@ export class AcpBridge extends TurnBridge {
    * The root each of agy's own sub-agents' hooks named (`rootConversationId`), by the sub-agent's conversation
    * (`#hookAt`): a sub-agent's launched by a sub-agent names one of them, or the session at the top. Kept apart from
    * `#childOf`, whose sessions' updates reach their parent's turn: a sub-agent's conversation that a chat goes on in
-   * later (`#id`) is that chat's own.
+   * later (`#id`) is that chat's own. Each as long as the process it runs in (`#keptBy`).
    * @type {Map<string, string>}
    */
   #agyRootOf = new Map();

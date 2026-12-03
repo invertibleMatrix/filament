@@ -922,7 +922,7 @@ describe("two chats in one Antigravity session: each call is judged once", () =>
   const root = mkdtempSync(join(tmpdir(), "filament-agy-shared-hooks-"));
   const projDir = join(root, "project");
   const logs = { seen: join(root, "agy-seen.jsonl"), calls: join(root, "agy-calls.jsonl") };
-  const UPSTREAMS = ["agycli", "agyheard", "agyleft", "agynew", "agysub", "agysubask", "agysubnested", "agysuborphan"];
+  const UPSTREAMS = ["agycli", "agyheard", "agyleft", "agynew", "agysub", "agysubask", "agysubnested", "agysubdeep", "agysuborphan"];
   /** A file of the project's, by its whole path: a session resumed by its id works where its agent lists it. */
   const readme = join(projDir, "readme.txt");
   before(async () => {
@@ -1122,6 +1122,17 @@ describe("two chats in one Antigravity session: each call is judged once", () =>
     const { said, cards } = await allowing(id, `~agysub ${join(projDir, "sub-nested.txt")} ~nested two down`);
     assert.match(said, /agysub: wrote .*sub-nested\.txt/);
     assert.equal(readFileSync(join(projDir, "sub-nested.txt"), "utf8"), "two down");
+    assert.equal(cards.size, 1, "one card");
+  });
+
+  // (fails before: yes — the roots agy's sub-agents' hooks named were followed at most 16 deep: a call of a sub-agent
+  // twenty levels down reached no chat's session, and was refused as a call nobody judged)
+  test("a call of a sub-agent twenty levels below agy's own is judged by the chat at the top, with one card", async () => {
+    const id = await session("ask", "agysubdeep");
+    await (await turn(id, "hello")).said;
+    const { said, cards } = await allowing(id, `~agysub ${join(projDir, "sub-deep.txt")} ~nested=20 far down`);
+    assert.match(said, /agysub: wrote .*sub-deep\.txt/);
+    assert.equal(readFileSync(join(projDir, "sub-deep.txt"), "utf8"), "far down");
     assert.equal(cards.size, 1, "one card");
   });
 

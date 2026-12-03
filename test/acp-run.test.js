@@ -38,8 +38,11 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
   const logs = { claude: join(root, "claude-prompts.jsonl"), slow: join(root, "slow-prompts.jsonl"), slowCalls: join(root, "slow-calls.jsonl"), sdk: join(root, "sdk.jsonl"), deafstuck: join(root, "deafstuck-prompts.jsonl"), deafslow: join(root, "deafslow-prompts.jsonl") };
   /** The fake agent's gates for a turn it will not end: `off`, `~deaf` is no trigger any more; `end`, the deaf turn ends cancelled. */
   const gates = { off: join(root, "deaf-off"), end: join(root, "deaf-end"), unsaved: join(root, "close-unsaved") };
+  /** The folder whose files let `cursorshared`'s held turns go on (FAKE_ACP_HOLD_GATE). */
+  const holdGate = join(root, "hold");
   before(async () => {
     mkdirSync(projDir);
+    mkdirSync(holdGate);
     writeFileSync(join(projDir, "README.md"), "hello agent\n");
     const git = (/** @type {string[]} */ ...args) => execFileSync("git", args, { cwd: projDir, stdio: "ignore" });
     git("init", "-q");
@@ -81,6 +84,8 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
           { id: "hinted", name: "hinted", type: "acp", acp: { ...acp({}), hints: true } },
           // Cursor's ACP server: none of Claude's marks.
           { id: "cursoracp", name: "cursoracp", type: "acp", acp: { command: process.execPath, args: [FAKE], env: {}, cwdDefault: projDir, permissions: "allow-all", hints: false } },
+          // The same, whose turns a test holds at its gates, and whose sessions open again in a new process.
+          { id: "cursorshared", name: "cursorshared", type: "acp", acp: { command: process.execPath, args: [FAKE], env: { FAKE_ACP_HOLD_GATE: holdGate, FAKE_ACP_ALLOW_LOAD: "1" }, cwdDefault: projDir, permissions: "allow-all", hints: false } },
         ];
         cfg.routes = [
           { match: "claude/*", upstream: "claude", upstreamModel: "{1}", enabled: true },
@@ -101,6 +106,7 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
           { match: "textual/*", upstream: "textual", upstreamModel: "{1}", enabled: true },
           { match: "hinted/*", upstream: "hinted", upstreamModel: "{1}", enabled: true },
           { match: "cursoracp/*", upstream: "cursoracp", upstreamModel: "{1}", enabled: true },
+          { match: "cursorshared/*", upstream: "cursorshared", upstreamModel: "{1}", enabled: true },
         ];
         cfg.agentLoop = { enabled: true, permissions: "auto", roots: [root], readerModel: "" };
       },
@@ -231,6 +237,33 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
     const on = (/** @type {string} */ type) => evs.filter((/** @type {any} */ e) => e.type === type).map((/** @type {any} */ e) => [e.parent, e.id, e.ok ?? null]);
     assert.deepEqual(on("subagent-tool-start"), [["sa:task_o", "sa:task_i", null], ["sa:task_o", "n_r1", null]]);
     assert.deepEqual(on("subagent-tool-end"), [["sa:task_o", "n_r1", true], ["sa:task_o", "sa:task_i", true]]);
+  });
+
+  /**
+   * A `~deepnest` turn's sub-agents under its first, the innermost's read last, each started and ended on the first's
+   * card. @param {string} script @param {number} depth
+   */
+  const deepNest = async (script, depth) => {
+    const res = await turn(await session("claude/haiku"), `${script} please`);
+    const runId = String(res.headers.get("x-filament-request-id"));
+    await res.text();
+    const evs = await runEvents(runId);
+    const on = (/** @type {string} */ type) => evs.filter((/** @type {any} */ e) => e.type === type).map((/** @type {any} */ e) => [e.parent, e.id]);
+    const levels = Array.from({ length: depth - 1 }, (_, i) => ["sa:deep_1", `sa:deep_${i + 2}`]);
+    assert.deepEqual(on("subagent-tool-start"), [...levels, ["sa:deep_1", "d_r1"]], script);
+    assert.deepEqual(on("subagent-tool-end"), [["sa:deep_1", "d_r1"], ...levels.reverse()], script);
+  };
+
+  // (fails before: yes — a sub-agent's launches were followed at most 16 deep: one 20 levels down, and its read,
+  // reached no turn)
+  test("a sub-agent twenty launches deep reaches the turn that launched the first: its call on that card", async () => {
+    await deepNest("~deepnest 20", 20);
+  });
+
+  // (fails before: yes — the launching session of the newest 1000 sub-agents alone was kept: once other chats' sub-agents
+  // came past that count, the first of a running chain was forgotten, and what its own sub-agent did reached no turn)
+  test("a sub-agent's own sub-agent reaches the turn however many other sub-agents its process announced meanwhile", async () => {
+    await deepNest("~deepnest 2 1001", 2);
   });
 
   // (fails before: yes — claude-agent-acp 0.93 announces a sub-agent in ACP's sub-agents RFD, `subagent_update`, which
@@ -1221,6 +1254,46 @@ describe("a coding agent's turn as a run (HarnessV3-ACP AC1)", () => {
     // The image: its card, and the file it saved, in the working folder's words.
     assert.deepEqual(of("tool-start").filter((e) => e.id === "c_img").map((e) => [e.card.kind, e.card.subject]), [["image", "a red square"]]);
     assert.deepEqual(of("tool-end").filter((e) => e.id === "c_img").map((e) => [e.ok, e.file]), [[true, "red.png"]]);
+  });
+
+  // (fails before: yes — the session of the newest 2000 calls alone was kept: once other chats' calls came past that
+  // count while Cursor's sub-agent worked, the extension at its end named a call no turn was known to read, and the
+  // model it ran on was lost)
+  test("Cursor's extension at a sub-agent's end reaches its turn however many calls its process announced meanwhile", async () => {
+    const res = await turn(await session("cursoracp/auto"), "~cursor 2001 please");
+    const runId = String(res.headers.get("x-filament-request-id"));
+    await res.text();
+    const evs = await runEvents(runId);
+    assert.deepEqual(evs.filter((/** @type {any} */ e) => e.type === "subagent-end").map((/** @type {any} */ e) => [e.parent, e.ok, e.model]), [["c_task", true, "composer-2.5"]]);
+  });
+
+  // (fails before: yes — the review of the change above: a process let go of (a sign-in) while another chat's turn ran
+  // on it let go, as it ended, of every call announced on the sessions it had served, those a newer process announced
+  // on one of them since included: the extension at Cursor's sub-agent's end reached no turn, its model lost)
+  test("a process let go of ends without taking the calls a newer one announced on a session both served", async () => {
+    const bridge = /** @type {any} */ (shim.app).acp;
+    const x = await session("cursorshared/auto");
+    await (await turn(x, "~cursor please")).text();
+    const sid = convOf(x).sessionId;
+    const y = await session("cursorshared/auto");
+    const held = turn(y, "~slowstart please");
+    const old = await until(() => (convOf(y)?.procKey ? bridge.procs.get(convOf(y).procKey) : null), "the held turn's process");
+    assert.equal(convOf(x).procKey, convOf(y).procKey, "both chats ran in one process");
+    bridge.letGo("cursorshared");
+    const res = await turn(x, "~cursor ~held please");
+    const runId = String(res.headers.get("x-filament-request-id"));
+    await until(async () => ((await runEvents(runId)).some((/** @type {any} */ e) => e.type === "subagent-start") ? true : null), "the sub-agent at work");
+    const now = bridge.procs.get(convOf(x).procKey);
+    assert.ok(now && now !== old, "the chat goes on in a new process");
+    assert.equal(convOf(x).sessionId, sid, "in the session it had");
+    const closed = new Promise((r) => old.once("close", r));
+    writeFileSync(join(holdGate, "slowstart"), "");
+    await (await held).text();
+    await closed;
+    writeFileSync(join(holdGate, "cursor"), "");
+    await res.text();
+    const evs = await runEvents(runId);
+    assert.deepEqual(evs.filter((/** @type {any} */ e) => e.type === "subagent-end").map((/** @type {any} */ e) => [e.parent, e.ok, e.model]), [["c_task", true, "composer-2.5"]]);
   });
 
   // (fails before: yes — a Cursor turn had no run, and its task call was two cards: the sub-agent's and an `other` one)

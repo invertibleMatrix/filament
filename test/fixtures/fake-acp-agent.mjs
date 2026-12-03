@@ -122,7 +122,7 @@ function costSoFar(s, usd) {
 // its pid. FAKE_ACP_CLAUDE_VERSION: it names itself Claude's adapter at that version (`agentInfo`), whose sessions
 // take variables of their own from 0.93.0 (profile.js `SESSION_ENV_FROM`).
 // FAKE_ACP_CLAUDE: Claude's adapter's marks (`_meta.claudeCode`, its raw SDK messages when a session asks
-// for them, message ids and tool names), in the scripted turns (`~work`, `~nested`, `~early`, `~background`,
+// for them, message ids and tool names), in the scripted turns (`~work`, `~nested`, `~deepnest`, `~early`, `~background`,
 // `~wake`, `~compact`, `~readcompact`, `~compactfail`, `~slowcompact <file>`, `~compacthang`, `~waitfor <file>`,
 // `~compactfailwait <file>`, `~subcompact`, `~rfdsub`, `~rfdsub-bg`, `~hooked`: the HTTP hooks its settings give,
 // POSTed around one Bash call, each answer in FAKE_ACP_CALLS as `hook`).
@@ -1680,6 +1680,30 @@ async function handle(m) {
       raw({ type: "result", subtype: "success", num_turns: 2 });
       return reply({ stopReason: "end_turn" });
     }
+    // `~deepnest <depth> [<others>]`: a chain of sub-agents `<depth>` deep (`deep_1` launched on the session, each next
+    // on the one before), the innermost reading the readme on its own session; `<others>` sub-agents of another
+    // session's are announced after the first launch, as a process that serves other chats announces theirs meanwhile.
+    const deepNest = claude && clientCaps.subagents ? /~deepnest\s+(\d+)(?:[ \t]+(\d+))?/i.exec(text) : null;
+    if (deepNest) {
+      const depth = Math.max(1, Number(deepNest[1]));
+      const level = (/** @type {number} */ i) => `deep_${i}`;
+      const readme = `${s.cwd}/README.md`;
+      say(sessionId, "agent_message_chunk", "Delegating deep.", "d1");
+      asst("d1", [{ type: "tool_use", id: "d_task", name: "Task", input: { description: "Level 1", prompt: "Go down", subagent_type: "general-purpose" } }]);
+      notify(sessionId, { sessionUpdate: "subagent_spawned", subagentSessionId: level(1), name: "Level 1", task: "Go down", capabilities: {} });
+      for (let i = 0; i < Number(deepNest[2] || 0); i++) notify(`${sessionId}-other`, { sessionUpdate: "subagent_spawned", subagentSessionId: `other_${i}`, name: "Other", task: "Elsewhere", capabilities: {} });
+      for (let i = 2; i <= depth; i++) notify(level(i - 1), { sessionUpdate: "subagent_spawned", subagentSessionId: level(i), name: `Level ${i}`, task: "Go down", capabilities: {} });
+      const inner = { claudeCode: { toolName: "Read" } };
+      notify(level(depth), { sessionUpdate: "tool_call", toolCallId: "d_r1", title: `Read ${readme}`, kind: "read", status: "pending", rawInput: { file_path: readme }, _meta: inner });
+      notify(level(depth), { sessionUpdate: "tool_call_update", toolCallId: "d_r1", status: "completed", content: [{ type: "content", content: { type: "text", text: "hello agent" } }], _meta: inner });
+      for (let i = depth; i > 1; i--) notify(level(i - 1), { sessionUpdate: "subagent_state_update", subagentSessionId: level(i), state: "completed" });
+      notify(sessionId, { sessionUpdate: "subagent_state_update", subagentSessionId: level(1), state: "completed" });
+      res("d_task", "The readme says hello.");
+      say(sessionId, "agent_message_chunk", "Deep done.", "d2");
+      asst("d2", [{ type: "text", text: "Deep done." }]);
+      raw({ type: "result", subtype: "success", num_turns: 2 });
+      return reply({ stopReason: "end_turn" });
+    }
     // A sub-agent as claude-agent-acp 0.93 says one to a client that declares `subagents` (ACP's sub-agents RFD, seen
     // live 10-17): announced on its parent with `subagent_update` — its `sessionId` the child's, its task's id; its
     // title the agent's type; `cancel` granted — the prompt as the child's first `session_message`, its work on its own
@@ -2280,8 +2304,11 @@ async function handle(m) {
     // Cursor's own tools, as cursor-agent 2026.09.10 streams them: each call names its tool in `rawInput._toolName`,
     // its input grows as its model writes it, and right after its end comes its extension, a request whose answer
     // Cursor does not wait for. A sub-agent; its to-do list, whole, then an update naming only what changed; an image
-    // it saves in the working folder. Then the answers it got.
-    if (/~cursor\b/i.test(text)) {
+    // it saves in the working folder. Then the answers it got. `~cursor <others>`: while the sub-agent works, `<others>`
+    // calls of another session's are announced, as a process that serves other chats announces theirs meanwhile; `~held`:
+    // the sub-agent works on until FAKE_ACP_HOLD_GATE's `cursor` is there.
+    const cursorSaid = /~cursor\b(?:[ \t]+(\d+))?/i.exec(text);
+    if (cursorSaid) {
       const answers = [];
       const ext = (method, params) => answers.push(askClient(method, params).then((r) => `${method.slice(7)}=${r?.__error ? `error ${r.__error.code}` : r?.outcome?.outcome}`));
       const upd = (id, more) => notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, ...more });
@@ -2289,6 +2316,9 @@ async function handle(m) {
       notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "c_task", title: "Task", kind: "other", status: "pending", rawInput: { _toolName: "task", description: "Look" } });
       upd("c_task", { rawInput: { _toolName: "task", description: "Look for TODOs", prompt: "Find the TO" } });
       upd("c_task", { status: "in_progress", title: "Task: Look for TODOs", rawInput: task });
+      for (let i = 0; i < Number(cursorSaid[1] || 0); i++) notify(`${sessionId}-other`, { sessionUpdate: "tool_call", toolCallId: `c_other${i}`, title: "Read", kind: "read", status: "pending", rawInput: { _toolName: "read" } });
+      const holdGate = process.env.FAKE_ACP_HOLD_GATE;
+      if (/~held\b/i.test(text) && holdGate) while (!existsSync(join(holdGate, "cursor"))) await new Promise((r) => setTimeout(r, 20));
       upd("c_task", { status: "completed", content: [{ type: "content", content: { type: "text", text: "Found one TODO in src/a.js." } }], rawOutput: { durationMs: 1200, isBackground: false } });
       ext("cursor/task", { toolCallId: "c_task", description: task.description, prompt: task.prompt, subagentType: "explore", model: "composer-2.5", agentId: "ag_1", durationMs: 1200 });
       const todos = (id, list, merge) => {
@@ -2471,14 +2501,16 @@ async function handle(m) {
     // `subagents.callSaidBeforeHook`), and is asked about on the session, by that id (`subagents.askNames`); its hooks
     // as its turn ends after. The session's prompt is answered once the sub-agent ended (`subagents.promptWaitsForSub`),
     // saying what came of its write (`agysub: wrote …`, `agysub: refused: …`). `~nested` in the words: the write is a
-    // sub-agent's that the sub-agent launched, its hooks naming that sub-agent as their root; `~orphan`: the
-    // sub-agent's hooks name a root no session of the fake's is (`<session>-gone`).
+    // sub-agent's that the sub-agent launched, its hooks naming that sub-agent as their root; `~nested=<n>`: `<n>`
+    // levels down, each launched by the one above, whose hooks name it; `~orphan`: the sub-agent's hooks name a root no
+    // session of the fake's is (`<session>-gone`).
     const agySub = agySteers ? /~agysub\s+(\S+)(?:[ \t]+([^\n]*))?$/im.exec(text) : null;
     if (agySub) {
       const [, rel] = agySub;
-      const nested = /~nested\b/.test(agySub[2] || "");
+      const nestedSaid = /~nested(?:=(\d+))?/.exec(agySub[2] || "");
+      const below = nestedSaid ? Math.max(1, Number(nestedSaid[1] || 1)) : 0;
       const orphan = /~orphan\b/.test(agySub[2] || "");
-      const words = (agySub[2] || "").replace(/~nested\b|~orphan\b/g, "").trim() || "written by agy's sub-agent";
+      const words = (agySub[2] || "").replace(/~nested(?:=\d+)?|~orphan\b/g, "").trim() || "written by agy's sub-agent";
       const path = /^([a-z]:[\\/]|\/)/i.test(rel) ? rel : join(s.cwd, rel);
       const n = (s.agySubs = (s.agySubs || 0) + 1);
       const launch = { Prompt: `Write ${rel}`, Role: "File Writer", TypeName: "self" };
@@ -2504,10 +2536,14 @@ async function handle(m) {
       // Its model call after a step of its own, which would be handed what a turn owes.
       const first = `${sessionId}-sub${n}`;
       await subHooks(first, top, { hookEventName: "PreInvocation", invocationNum: 1, initialNumSteps: 1 });
-      // Nested: the first launches one of its own, whose hooks name the first as their root.
-      const sub = nested ? `${first}-sub` : first;
-      const root = nested ? first : top;
-      if (nested) await subHooks(sub, root, { hookEventName: "PreInvocation", invocationNum: 1, initialNumSteps: 1 });
+      // Nested: the first launches one of its own, whose hooks name the first as their root, and so on down.
+      let sub = first;
+      let root = top;
+      for (let i = 0; i < below; i++) {
+        root = sub;
+        sub = `${sub}-sub`;
+        await subHooks(sub, root, { hookEventName: "PreInvocation", invocationNum: 1, initialNumSteps: 1 });
+      }
       const args = { Path: path, Content: words, Overwrite: true };
       const id = `call_subfile${n}`;
       const hookSaid = agyHooks ? await agyHookRefusal(sub, s, "write_file", args, id, root) : null;
