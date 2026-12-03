@@ -77,7 +77,7 @@ const programOf = (cmd) => cmd.split(/[\\/]/).pop()?.replace(/\.(exe|cmd|bat)$/i
 /** @param {any} u */
 const isOn = (u) => u.enabled !== false;
 /** No updates of Filament's own: where nothing updates the agents' programs. */
-const NO_UPDATES = { of: () => null, update: async () => {} };
+const NO_UPDATES = { of: () => null, update: async () => {}, tested: () => null };
 /**
  * @param {{
  *   config: import("../core/ports.js").ConfigStore,
@@ -91,13 +91,14 @@ const NO_UPDATES = { of: () => null, update: async () => {} };
  *   profileOf: (upstreamId: string) => any,
  *   publish: (id: string) => void,
  *   log: (level: string, msg: string) => void,
- *   updates?: { of: (id: string) => import("./agent-updates.js").UpdatesView | null, update: (id: string) => Promise<void> },
+ *   updates?: { of: (id: string) => import("./agent-updates.js").UpdatesView | null, update: (id: string) => Promise<void>,
+ *     tested?: (id: string) => { version: string, installable: import("../adapters/agents/installs.js").Installable } | null },
  *   platform?: string,
  *   arch?: string,
  * }} o
  *   `publish`: an entry changed (the bus tells the open pages); `profileOf`: what an upstream's agent declared;
- *   `updates`: Filament's own updates of the agents it checks (app/agent-updates.js) — where each stands, and an update
- *   asked for
+ *   `updates`: Filament's own updates of the agents it checks (app/agent-updates.js) — where each stands, an update
+ *   asked for, and the program this Filament was tested with, which a first install takes
  */
 export function createCodingAgents({ config, destinationFor, terminal, registry, installs, models, logins, profileOf, publish, log, updates = NO_UPDATES, platform = process.platform, arch = process.arch }) {
   /** This computer as the registry names systems. */
@@ -132,6 +133,19 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     const newest = v.readAt ? v.newest : offered && (!a.updateHold?.from || newerVersion(a.updateHold.from, offered)) ? offered : null;
     return newest && runs && newerVersion(newest, runs) ? newest : null;
   };
+  /**
+   * Whether the program of an agent of the catalogue its maker's way installs is here: on the PATH, or Filament's own
+   * copy of it, which an update of Filament's moved it to (app/agent-updates.js).
+   * @param {any} a @param {Receipt | null} own
+   */
+  const programIsHere = (a, own) => catalogueInstalled(a) || (!!own && existsSync(own.command));
+  /**
+   * The program this Filament was tested with for an agent of the catalogue, which its first install takes in place of
+   * its maker's latest (app/agent-updates.js `tested`): none once a version of it is here, or where its set names none
+   * for this system. Its Update, once installed, still takes the newest.
+   * @param {any} a @param {boolean} here
+   */
+  const testedFirst = (a, here) => (here ? null : updates.tested?.(a.id) ?? null);
   /** An icon kept for a registry entry, by its id. @param {string | null} id */
   const markOf = (id) => (id && registry.iconOf(id) ? id : null);
   /** An install as the page reads it: everything but its stop. @param {Installing & { stop?: any }} p @returns {Installing} */
@@ -197,12 +211,16 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
   function fromCatalogue(a, ups, r, tools) {
     if (viaRegistry(a)) {
       const receipt = installs.receipt(a.id);
-      const e = fromRegistry(a.id, r, receipt, ups, tools);
+      // Its first install takes the program this Filament was tested with, its download for this system, in place of
+      // the feed's newest (`install` takes the same).
+      const first = testedFirst(a, !!receipt);
+      const listed = first && r ? { ...r, ...first.installable } : r;
+      const e = fromRegistry(a.id, listed, receipt, ups, tools);
       // Older than the version the catalogue holds it to: why it is to be updated, which its card says beside Update.
       const min = a.minVersion;
       const outdated = min && e.installed && newerVersion(min.version, e.installed.version) ? `${agentTitle(a)} ${e.installed.version} is older than ${min.version}: ${min.why}` : null;
       // Its program not known yet, its maker's feed unread: why, in place of "no build for this computer".
-      const waiting = r?.waiting && !r.binary ? r.waiting : null;
+      const waiting = listed?.waiting && !listed.binary ? listed.waiting : null;
       // Antigravity says its CLI's version at its start (the probes' records go by it): one said since it was installed
       // that is another is a program that changed under it, whatever its file says — a receipt from before Filament
       // kept how its program stood says nothing of that.
@@ -216,7 +234,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     }
     // Its program on the PATH, or Filament's own copy of it, which an update of Filament's moved it to (app/agent-updates.js).
     const own = installs.receipt(a.id);
-    const here = catalogueInstalled(a) || (!!own && existsSync(own.command));
+    const here = programIsHere(a, own);
     const way = "npm" in a.install ? "npm" : "script";
     const shared = common(a.id, ups);
     const runs = catalogueVersion(a, ups.find((u) => u.id === shared.primary)?.acp?.command);
@@ -225,7 +243,8 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     // Updated by Filament itself: the newest release that update may move it to, below the catalogue's hold.
     const updatesV = updatesOf(a, ups, own?.command || null);
     const update = updatesV ? updateOf(a, updatesV, runs, offered) : offered && newerVersion(offered, runs) ? offered : null;
-    const c = installCommand(a, platform, update);
+    // A first install, the version this Filament was tested with (`install` takes the same).
+    const c = installCommand(a, platform, update || testedFirst(a, here)?.version);
     // Connected, its program is the one its accounts run: a path given, the catalogue's name, or Cursor's SDK.
     const on = ups.filter(isOn);
     return {
@@ -556,8 +575,10 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
     let spec;
     // One ACP's registry installs (`viaRegistry`) installs as the registry's do, below.
     if (a && !viaRegistry(a)) {
-      // Its update installs the registry's version (HarnessV3-ACP AF3); a first install, its maker's latest.
-      const c = installCommand(a, platform, e.update);
+      // Its update installs the registry's version (HarnessV3-ACP AF3); a first install, the version this Filament was
+      // tested with, else its maker's latest.
+      const version = e.update || testedFirst(a, programIsHere(a, installs.receipt(a.id)))?.version || null;
+      const c = installCommand(a, platform, version);
       if (!c) throw failure(400, `Filament doesn't know how ${e.name} is installed`);
       if (e.install?.needs) throw failure(400, `${e.name} installs with ${e.install.needs}, which isn't on this computer`);
       spec = {
@@ -565,7 +586,7 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
         env: {},
         line: c.line,
         cwd: homedir(),
-        version: e.update,
+        version,
         done: () => {
           catalogueInstalledNow(a);
           if (!catalogueInstalled(a)) throw new Error(`the install ended, but Filament can't find ${e.name}: open a new terminal and check that it runs there`);
@@ -574,8 +595,11 @@ export function createCodingAgents({ config, destinationFor, terminal, registry,
         why: () => null,
       };
     } else {
-      const agent = registry.view().agents.find((x) => x.id === id) || null;
-      if (!agent) throw failure(404, `ACP's registry no longer lists ${e.name}`);
+      const listed = registry.view().agents.find((x) => x.id === id) || null;
+      if (!listed) throw failure(404, `ACP's registry no longer lists ${e.name}`);
+      // A first install of one of the catalogue's, the program this Filament was tested with, as its card says.
+      const first = a ? testedFirst(a, !!e.installed) : null;
+      const agent = first ? { ...listed, ...first.installable } : listed;
       // The version installed already goes in again (its program gone, or changed under it) beside it, as an update does.
       const again = !!e.installed && e.installed.version === agent.version && (e.gone || !!e.changed);
       const p = installs.plan(agent, { again });

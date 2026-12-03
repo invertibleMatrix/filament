@@ -58,6 +58,7 @@ import { createAgyFeed, withAgyFeed } from "./adapters/agents/agy-feed.js";
 import { createAgyUsage } from "./adapters/agents/agy-usage.js";
 import { createInstalls } from "./adapters/agents/installs.js";
 import { checkProgram } from "./adapters/agents/vet/check.js";
+import { ownTested } from "./adapters/agents/tested.js";
 import { createAgentUpdates } from "./app/agent-updates.js";
 import { createReplayCompare } from "./app/sessions/replay-compare.js";
 import { createTerminalService } from "./services/terminal.js";
@@ -241,7 +242,8 @@ const pathKey = (p) => (process.platform === "win32" ? resolve(p).toLowerCase() 
 /**
  * The command line's port and host (`createConfigStore`), and the stand-ins, clocks and waits a test hands in.
  * @typedef {{ port?: number, host?: string, terminalSpawn?: any, importHome?: string, spaceMachinesMs?: number,
- *   holdWriters?: boolean, cursorSdkLoader?: any, signInOf?: any, registryFetch?: any, agentCheck?: any, stillOpenNow?: () => number,
+ *   holdWriters?: boolean, cursorSdkLoader?: any, signInOf?: any, registryFetch?: any, agentCheck?: any,
+ *   agentTested?: () => import("./adapters/agents/tested.js").TestedSet, stillOpenNow?: () => number,
  *   callClock?: any, findChrome?: () => string, chromeSpawn?: any, heartbeatMs?: number, unwatchedCallMs?: number, environment?: any,
  *   today?: any, wakeClock?: any, idleWakeMinuteMs?: number | ((chat: string) => number), wakeAgainMs?: number[], owedStaggerMs?: number, firewall?: any,
  *   requestMs?: number, agentHookHeldMs?: number, lanHost?: string, tailnet?: any, owedHoldMs?: number, [key: string]: any }} AppOverrides
@@ -1293,9 +1295,11 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     updates: {
       of: (id) => agentUpdates?.of(id) ?? null,
       update: (id) => agentUpdates?.update(id) ?? Promise.resolve(),
+      tested: (id) => agentUpdates?.tested(id) ?? null,
     },
   });
-  // A test hands in its own check (`agentCheck`) and npm's stand-in (`registryFetch`); its settings keep the looks off.
+  // A test hands in its own check (`agentCheck`), npm's stand-in (`registryFetch`) and the programs this Filament was
+  // tested with (`agentTested`); its settings keep the looks off.
   agentUpdates = createAgentUpdates({
     dir: agentsDir,
     config,
@@ -1305,6 +1309,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
     agents: codingAgents,
     check: overrides.agentCheck || checkProgram,
     fetch: overrides.registryFetch || globalThis.fetch,
+    tested: overrides.agentTested || ownTested,
     filament: VERSION,
     publish: (id) => events.publish("accounts", { type: "coding-agents", id }),
     log,

@@ -28,6 +28,7 @@ import {
   safeSvg,
 } from "../src/adapters/agents/registry.js";
 import { createInstalls, linkOut, npmCommandName, throughLink } from "../src/adapters/agents/installs.js";
+import { readTested } from "../src/adapters/agents/tested.js";
 import { AGY_FEED_URL } from "../src/adapters/agents/agy-feed.js";
 import { createCodingAgents } from "../src/app/coding-agents.js";
 import { commandExists } from "../src/adapters/agents/agent-process.js";
@@ -947,8 +948,10 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     const launcher = win ? `@ECHO off\r\nnode "%dp0%\\agent.mjs" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/agent.mjs" "$@"\n`;
     for (const v of ["0.3.0", "0.4.0"])
       archives.set(`https://example.test/bin-agent-${v}.zip`, zipOf({ [BIN_CMD.slice(2).replace(/\\/g, "/")]: launcher, "bin/agent.mjs": `import ${JSON.stringify(pathToFileURL(FAKE_ACP_AGENT).href)};\n` }));
+    // The programs this Filament was tested with: Codex's, which its first install takes.
+    const tested = readTested({ agents: { codex: { version: "0.173.0", at: "2026-12-03", npm: { package: "@openai/codex", lock: { "node_modules/@openai/codex": { version: "0.173.0", resolved: "https://registry.npmjs.org/@openai/codex/-/codex-0.173.0.tgz", integrity: `sha512-${"A".repeat(86)}==`, bin: { codex: "bin/codex.js" } } } } } } });
     shim = await startApp({
-      overrides: { terminalSpawn, registryFetch },
+      overrides: { terminalSpawn, registryFetch, agentTested: () => tested },
       configure: (cfg) => {
         cfg.upstreams = [
           // Claude Code, as the fake agent plays it: connected.
@@ -1046,6 +1049,8 @@ describe("Settings → Coding agents through the app: listed, installed, updated
     // Qoder is the catalogue's: its name, the registry's makers and mark, its maker's install.
     const qd = by("qoder");
     assert.deepEqual([qd.name, qd.authors, qd.license, qd.mark, qd.version, qd.install], ["Qoder", ["Qoder"], "Proprietary", "qoder", null, { way: "npm", line: "npm install -g @qoder-ai/qodercli", needs: null }]);
+    // (fails before: yes — a first install took its maker's latest, whatever this Filament was tested with)
+    assert.equal(by("codex").install.line, commandLine(["npm", "install", "-g", "@openai/codex@0.173.0"], {}, process.platform), "the version this Filament was tested with");
     assert.deepEqual([by("claude-code").upstreams, by("claude-code").primary, by("claude-code").gone], [["claude-code"], "claude-code", false]);
     // (fails before: no — a guard the mutation pass asked for: no card wore the mark of a registry entry another
     // card is)

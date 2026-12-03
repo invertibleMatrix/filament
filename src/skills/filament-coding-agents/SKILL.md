@@ -86,7 +86,8 @@ name and stays: `agents off <id>` turns it off.
    release apart from what the one that runs moves to (the card says so), and that release takes them as its own,
    installed and checked already. The card says how it
    goes, with **Put back**, and a version that fails to start twice goes back by itself. **Update** takes the newest
-   at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off.
+   at once, switch or not; `FILAMENT_AGENT_UPDATES=0` keeps the looks off. A first **Install** takes the tested
+   version too, switch or not: npm's for the whole computer at it, Antigravity's tested download.
 
 - **Antigravity** (`antigravity/<model>`): **Install** on its card (Google's agy CLI, checked by SHA-512);
   **Update** then **Refresh** for a new model. Sign in with Google, Gemini Enterprise, a Gemini API

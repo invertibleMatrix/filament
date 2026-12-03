@@ -913,6 +913,16 @@ export function createAgentUpdates({ dir, config, destinationFor, installs, regi
     auto: () => ({ on: autoOn(), held: env.FILAMENT_AGENT_UPDATES === "0" }),
     update,
     prepare,
+    /**
+     * The program this Filament was tested with for agent `id`, as it installs on this computer, which a first install
+     * from its card takes (app/coding-agents.js): null where its set names none, none for this system, or it was put back.
+     * @param {string} id @returns {{ version: string, installable: Installable } | null}
+     */
+    tested(id) {
+      const t = testedOf(id);
+      const installable = t && !states[id]?.refused.includes(t.version) ? testedInstallable(t) : null;
+      return t && installable ? { version: t.version, installable } : null;
+    },
     readIfStale,
     started,
     /** The card's Put back: in turn with the other moves, never waiting for an install. @param {string} id */

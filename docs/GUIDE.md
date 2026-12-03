@@ -1484,6 +1484,12 @@ no turn runs on the agent and nobody has used it for an hour (so no chat loses i
 move to it. An account you pointed at a program of your own is left as it is, and so is its agent. The program you
 installed for the whole computer stays yours; Filament runs its own copy beside it.
 
+An agent's first **Install** on its card takes the version this release was tested with too, whatever the switch says:
+for Claude Code and Codex, npm's install for the whole computer at that version (`npm install -g <package>@<version>`,
+the card's line), whose dependencies npm picks as it installs; for Antigravity, its tested download, which installs
+even before Google's feed was read. Where the release names none for this computer, or that version was put back here,
+the install takes the maker's newest. Once installed, the card's **Update** takes the newest release.
+
 Filament's own update brings the agents' programs it was tested with, and waits on none of them. As the app's download
 begins (its **Update to Filament …**, in the tray or the window's notice), or as `filament update` on a server downloads
 a newer release, the release's list of them (`tested-agents.json`) goes to the Filament that runs, which installs and

@@ -19,14 +19,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultConfig } from "../src/config.js";
-import { KNOWN_AGENTS, agentTitle, catalogueUpstream } from "../src/core/catalogues.js";
+import { KNOWN_AGENTS, agentTitle, catalogueUpstream, installCommand } from "../src/core/catalogues.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
 import { NPM_REGISTRY, newestRelease } from "../src/adapters/agents/npm-versions.js";
 import { platformTarget } from "../src/adapters/agents/registry.js";
 import { readTested, testedHash } from "../src/adapters/agents/tested.js";
 import { AcpBridge } from "../src/adapters/agents/acp/bridge.js";
 import { CodexBridge } from "../src/adapters/agents/codex/bridge.js";
-import { createAgyFeed, withAgyFeed } from "../src/adapters/agents/agy-feed.js";
+import { createAgyFeed, feedTarget, withAgyFeed } from "../src/adapters/agents/agy-feed.js";
 import { LOOK_EVERY_MS, QUIET_MS, READ_AGAIN_MS, SETTLE_MS, TRIES, createAgentUpdates } from "../src/app/agent-updates.js";
 import { createCodingAgents } from "../src/app/coding-agents.js";
 import { npmOnPath } from "./helpers/npm-on-path.js";
@@ -753,6 +753,66 @@ describe("Settings › Coding agents beside Filament's own copy", () => {
   });
 });
 
+describe("a first install from its card", () => {
+  test("takes the program this Filament was tested with: Claude Code's version, Antigravity's download, its feed unread too; with none named, or a version here, as before", async () => {
+    // (fails before: yes — a first install took its maker's latest, and Antigravity's the feed's newest, none while it was unread)
+    const target = platformTarget(process.platform, process.arch);
+    assert.ok(target);
+    const cmd = win ? "agy.exe" : "antigravity";
+    /** @param {string} v */
+    const agyAt = (v) => ({ [target]: { archive: `https://storage.googleapis.com/antigravity-public/antigravity-cli/${v}/${target}/${cmd}`, cmd, args: [...AGY_ARGS], env: {}, sha256: null, sha512: "0".repeat(128), from: "Google's release feed" } });
+    /** @type {Record<string, any>} */
+    const named = {
+      "claude-code": { version: "0.99.0", installable: { id: "claude-code", version: "0.99.0", npx: { name: CLAUDE_PKG, version: "0.99.0", args: [], env: {} }, uvx: null, binary: null, lock: {} } },
+      codex: { version: "0.173.0", installable: { id: "codex", version: "0.173.0", npx: { name: "@openai/codex", version: "0.173.0", args: [], env: {} }, uvx: null, binary: null, lock: {} } },
+      "antigravity-acp": { version: "1.5.17", installable: { id: "antigravity-acp", version: "1.5.17", npx: null, uvx: null, binary: agyAt("1.5.17") } },
+    };
+    const CODEX = KNOWN_AGENTS.find((a) => a.id === "codex");
+    const updates = { of: () => null, update: async () => {}, tested: (/** @type {string} */ id) => named[id] ?? null };
+    /** @type {any[]} */
+    const feed = [{ id: "antigravity-acp", name: "Google Antigravity", version: "1.5.20", description: "", authors: [], npx: null, uvx: null, binary: agyAt("1.5.20") }];
+    const line = (/** @type {string | null} */ v) => installCommand(CLAUDE_AGENT, process.platform, v)?.line;
+    let agents = cardAgents(createInstalls({ dir: mkdtempSync(join(root, "card-")) }), { updates, feed });
+    assert.deepEqual([agents.entry("claude-code")?.state, agents.entry("claude-code")?.install?.line], ["missing", line("0.99.0")]);
+    /** @type {any} */
+    let r = await agents.install("claude-code");
+    assert.deepEqual([r.installing?.version, r.installing?.line], ["0.99.0", line("0.99.0")]);
+    assert.equal(agents.entry("codex")?.install?.line, installCommand(CODEX, process.platform, "0.173.0")?.line);
+    const agy = agents.entry("antigravity-acp");
+    assert.deepEqual([agy?.version, agy?.install?.line], ["1.5.17", agyAt("1.5.17")[target].archive], "the tested download, not the feed's 1.5.20");
+    r = await agents.install("antigravity-acp");
+    assert.deepEqual([r.installing?.version, r.installing?.line], ["1.5.17", agyAt("1.5.17")[target].archive]);
+    // Google's feed not read yet: the tested download installs all the same.
+    feed[0] = { ...feed[0], version: "", binary: null, waiting: "Google's release feed hasn't been read yet: Refresh" };
+    agents = cardAgents(createInstalls({ dir: mkdtempSync(join(root, "card-")) }), { updates, feed });
+    const unread = agents.entry("antigravity-acp");
+    assert.deepEqual([unread?.waiting, unread?.version, unread?.install?.line], [undefined, "1.5.17", agyAt("1.5.17")[target].archive]);
+    r = await agents.install("antigravity-acp");
+    assert.deepEqual([r.installing?.version, r.installing?.line], ["1.5.17", agyAt("1.5.17")[target].archive]);
+    // None named for this computer: the maker's latest, and the feed's newest.
+    feed[0] = { ...feed[0], version: "1.5.20", binary: agyAt("1.5.20"), waiting: undefined };
+    agents = cardAgents(createInstalls({ dir: mkdtempSync(join(root, "card-")) }), { updates: { ...updates, tested: () => null }, feed });
+    assert.equal(agents.entry("claude-code")?.install?.line, line(null));
+    assert.deepEqual([agents.entry("antigravity-acp")?.version, agents.entry("antigravity-acp")?.install?.line], ["1.5.20", agyAt("1.5.20")[target].archive]);
+    // A version here already (Filament's own copy of Claude's): an install of it again is its maker's latest, as before.
+    const dir = mkdtempSync(join(root, "card-"));
+    const command = join(dir, "claude-code", "0.93.0", win ? "claude-agent-acp.cmd" : join("bin", "claude-agent-acp"));
+    mkdirSync(join(command, ".."), { recursive: true });
+    writeFileSync(command, "");
+    writeFileSync(join(dir, "claude-code", "install.json"), JSON.stringify({ id: "claude-code", version: "0.93.0", way: "npx", package: CLAUDE_PKG, command, args: [], env: {}, at: 1 }));
+    // Antigravity Filament installed before: the feed's newest is its Update, which installs it.
+    const program = join(dir, "antigravity-acp", "1.5.15", "program", cmd);
+    mkdirSync(join(program, ".."), { recursive: true });
+    writeFileSync(program, "agy 1.5.15");
+    writeFileSync(join(dir, "antigravity-acp", "install.json"), JSON.stringify({ id: "antigravity-acp", version: "1.5.15", way: "binary", package: "x", command: program, args: [...AGY_ARGS], env: {}, at: 1 }));
+    agents = cardAgents(createInstalls({ dir }), { updates, feed });
+    assert.equal(agents.entry("claude-code")?.install?.line, line(null));
+    assert.deepEqual([agents.entry("antigravity-acp")?.version, agents.entry("antigravity-acp")?.update], ["1.5.20", "1.5.20"]);
+    r = await agents.install("antigravity-acp");
+    assert.deepEqual([r.installing?.version, r.installing?.line], ["1.5.20", agyAt("1.5.20")[target].archive]);
+  });
+});
+
 /**
  * Where Filament's own updates of an agent stand, as `of` says it: nothing under way unless `o` says so.
  * @param {Record<string, any>} [o] @returns {import("../src/app/agent-updates.js").UpdatesView}
@@ -761,9 +821,10 @@ const viewOf = (o = {}) => ({ newest: null, readAt: null, unread: null, asked: f
 
 /**
  * Settings › Coding agents over `installs`, with nothing else of the computer's: `updates` says where Filament's own
- * updates of each agent stand (none, by default), and takes an Update; `feed` is what the registry lists.
+ * updates of each agent stand (none, by default), takes an Update, and names the program a first install takes;
+ * `feed` is what the registry lists.
  * @param {ReturnType<typeof createInstalls>} installs
- * @param {{ updates?: { of: (id: string) => any, update: (id: string) => Promise<void> }, config?: any, feed?: any[] }} [o]
+ * @param {{ updates?: { of: (id: string) => any, update: (id: string) => Promise<void>, tested?: (id: string) => any }, config?: any, feed?: any[] }} [o]
  */
 function cardAgents(installs, { updates = { of: () => null, update: async () => {} }, config = { get: () => ({ upstreams: [] }) }, feed = [] } = {}) {
   const noop = () => {};
@@ -917,6 +978,24 @@ describe("the version this Filament was tested with", () => {
     t.advance(LOOK_EVERY_MS);
     await t.updates.lookAll();
     assert.equal(t.checks.length, 1, "put back: never taken again");
+  });
+
+  test("a first install from its card takes it, where it has a download for this system and was never put back here", async () => {
+    // (fails before: yes — nothing named the program a first install takes)
+    const t = setup({ newest: false, tested: testedClaude("0.99.0") });
+    const first = t.updates.tested("claude-code");
+    assert.deepEqual([first?.version, first?.installable.lock?.[`node_modules/${CLAUDE_PKG}`]?.version], ["0.99.0", "0.99.0"]);
+    assert.equal(t.updates.tested("codex"), null, "none named");
+    await t.updates.lookAll();
+    t.advance(QUIET_MS);
+    await t.updates.moveWaiting();
+    await t.updates.putBack("claude-code");
+    assert.equal(t.updates.tested("claude-code"), null, "put back here: a first install takes its maker's latest");
+    // Antigravity's set naming a download for another system alone.
+    const other = feedTarget(process.platform, process.arch) === "linux_amd64" ? "windows_amd64" : "linux_amd64";
+    const url = `https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.23-1/${other === "linux_amd64" ? "linux-x64/cli_linux_x64.tar.gz" : "windows-x64/cli_windows_x64.exe"}`;
+    const agy = setup({ newest: false, tested: readTested({ agents: { "antigravity-acp": { version: "1.5.23", at: "2026-12-03", feed: { [other]: { url, sha512: "ab".repeat(64) } } } } }) });
+    assert.equal(agy.updates.tested("antigravity-acp"), null, "no download for this system");
   });
 
   test("a tested version waiting survives a restart, kept by its hash; another release's program of the same version is checked again", async () => {
