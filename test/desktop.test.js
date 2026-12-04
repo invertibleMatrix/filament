@@ -707,6 +707,10 @@ test("a Quit taken: the windows go at once, none opens while Filament stops, the
   assert.match(main, /if \(leavingNow\(\)\) for \(const w of BrowserWindow\.getAllWindows\(\)\) if \(!w\.isDestroyed\(\)\) w\.hide\(\);/, "every window goes as the stop is taken");
   assert.equal((main.match(/w\.once\("ready-to-show", \(\) => void \(!leavingNow\(\) && w\.show\(\)\)\);/g) || []).length, 2, "a window on its way shows not once the stop is taken");
   assert.equal((main.match(/sup\.stop\(/g) || []).length, 2, "only Quit stops Filament for good: `stopping` is a Quit's");
+  // (fails before: yes — a Linux update's stop, which starts Filament again where its install fails, ended the app's
+  // updater, its looks and its link to the browser for good)
+  assert.match(main, /if \(leavingNow\(\) && leaving\) stopBackgroundWork\(\);/, "its background work ended for good under a Quit alone");
+  assert.match(main, /async function restartNow\(\) \{[^]*?if \(!\(await stopAsked\(\)\)\) return;[^]*?if \(!r\.ok\) \{\n\s+sup\.start\(\);/, "the stop a Linux update takes, which may start Filament again");
 });
 
 // (fails before: yes — no desktop app; HarnessV3-Native NA2)
@@ -726,9 +730,10 @@ test("the server's log: its lines and the app's, started again past its size wit
     const tail = serverTail(file, 6);
     assert.deepEqual([tail.length, tail[0], tail[1].length, tail[1].endsWith("…")], [2, "line one", 200, true]);
     assert.deepEqual(serverTail(join(dir, "none.log")), [], "a log that does not read is none");
-    // Async mode coalesces writes off the main thread, rotates past max, and flushes cleanly via flushSync().
+    // Batched: what one turn of the event loop writes goes in one append as it ends, started again past its size; a flush
+    // appends what waits at once.
     const aFile = join(dir, "desktop", "async.log");
-    const aLog = createLog(aFile, { max: 50, async: true, now: () => new Date("2026-10-22T08:00:00Z") });
+    const aLog = createLog(aFile, { max: 50, batch: true, now: () => new Date("2026-10-22T08:00:00Z") });
     aLog.write("a".repeat(30));
     aLog.flushSync();
     assert.equal(readFileSync(aFile, "utf8"), "a".repeat(30));
@@ -736,11 +741,24 @@ test("the server's log: its lines and the app's, started again past its size wit
     aLog.flushSync();
     assert.equal(readFileSync(aFile, "utf8"), "b".repeat(30));
     assert.equal(readFileSync(`${aFile}.1`, "utf8"), "a".repeat(30));
-    // And drains asynchronously on its own without flushSync().
+    // And on its own, with no flush.
     aLog.write("c".repeat(10));
     aLog.write("d".repeat(10));
     await new Promise((r) => setTimeout(r, 40));
     assert.equal(readFileSync(aFile, "utf8"), `${"b".repeat(30)}${"c".repeat(10)}${"d".repeat(10)}`);
+    // (fails before: yes — a write still on its way as the flush came, Filament's last words before it failed among
+    // them, was not in the file the "could not start" dialog read at once, and landed after the lines written later)
+    const bFile = join(dir, "desktop", "flushed.log");
+    const bLog = createLog(bFile, { batch: true });
+    bLog.write("zero ");
+    await new Promise((r) => setTimeout(r, 5));
+    bLog.write("first ");
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    bLog.write("second");
+    bLog.flushSync();
+    assert.equal(readFileSync(bFile, "utf8"), "zero first second", "all of it, at the flush");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(readFileSync(bFile, "utf8"), "zero first second", "in order, each once");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -16,10 +16,10 @@ import { dirname, join } from "node:path";
 const MARK = "__FILAMENT_PATH__";
 /** How long the login shell has to answer. */
 export const SHELL_PATH_MS = 5000;
-/** How long a cached login-shell PATH is trusted when shell profiles are unchanged. */
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-/** Shell profile files whose mtime changes invalidate the cached login-shell PATH. */
-const PROFILE_FILES = [".zshrc", ".zprofile", ".zshenv", ".bashrc", ".bash_profile", ".profile", ".config/fish/config.fish"];
+/** Shell profile files in the person's home whose change invalidates the cached login-shell PATH. */
+const PROFILE_FILES = [".zshrc", ".zprofile", ".zshenv", ".zlogin", ".bashrc", ".bash_profile", ".bash_login", ".profile", ".config/fish/config.fish"];
+/** The system's own, every shell's: macOS's paths.d folder by its own time, which a folder's file added or taken moves. */
+const SYSTEM_FILES = ["/etc/paths", "/etc/paths.d", "/etc/profile", "/etc/zprofile", "/etc/zshrc", "/etc/zshenv", "/etc/bashrc", "/etc/bash.bashrc", "/etc/environment"];
 /** Optional disk cache path configured by desktop/main.js. */
 let configuredCacheFile = "";
 
@@ -28,13 +28,13 @@ export function useShellPathCache(file) {
   configuredCacheFile = file || "";
 }
 
-/** Fingerprint of the user's shell profile files, so editing rc files invalidates the cache immediately. @param {string} home */
+/** Fingerprint of the shell profile files, so editing one invalidates the cache at once. @param {string} home */
 async function profileStamp(home) {
-  if (!home) return "";
+  const files = [...(home ? PROFILE_FILES.map((rel) => join(home, rel)) : []), ...SYSTEM_FILES];
   const parts = await Promise.all(
-    PROFILE_FILES.map((rel) =>
-      stat(join(home, rel)).then(
-        (s) => `${rel}:${s.size}:${Math.trunc(s.mtimeMs)}`,
+    files.map((file) =>
+      stat(file).then(
+        (s) => `${file}:${s.size}:${Math.trunc(s.mtimeMs)}`,
         () => "",
       ),
     ),
@@ -73,14 +73,6 @@ export function mergedPath(shell, own) {
   return [...shell.split(":"), ...String(own || "").split(":")].filter((d) => d && !seen.has(d) && seen.add(d)).join(":");
 }
 
-/**
- * The person's login shell's PATH, or "" where none is read: on Windows, or where the shell fails, says nothing between
- * the marks or takes longer than `timeoutMs`. Its stdin is closed and its profile's oh-my-zsh update and tmux start
- * are told to wait, so it can't stop to ask.
- * @param {{ env?: Record<string, string | undefined>, platform?: NodeJS.Platform, timeoutMs?: number, accountShell?: () => string,
- *   run?: (file: string, args: string[], o: { env: Record<string, string | undefined>, timeout: number }) => Promise<string> }} [o]
- * @returns {Promise<{ path: string, shell: string, why?: string }>}
- */
 /** Default command runner for `readShellPath`. @param {string} file @param {string[]} args @param {{ env: Record<string, string | undefined>, timeout: number }} o */
 const defaultRun = (file, args, o) =>
   new Promise((done, fail) => {
@@ -88,6 +80,17 @@ const defaultRun = (file, args, o) =>
     child.stdin?.end();
   });
 
+/**
+ * The person's login shell's PATH, or "" where none is read: on Windows, or where the shell fails, says nothing between
+ * the marks or takes longer than `timeoutMs`. Its stdin is closed and its profile's oh-my-zsh update and tmux start
+ * are told to wait, so it can't stop to ask. With a cache (`cacheFile`, else `useShellPathCache`'s): the PATH the shell
+ * last said, where no profile file changed since (`profileStamp`) and the app's own PATH is the same, at once — and the
+ * shell asked all the same as the app starts (`fresh`), its answer kept for the next start, so a PATH a profile changes
+ * where no stamp sees it (nvm's default, a version manager's own files) stands one start at most.
+ * @param {{ env?: Record<string, string | undefined>, platform?: NodeJS.Platform, timeoutMs?: number, accountShell?: () => string,
+ *   run?: (file: string, args: string[], o: { env: Record<string, string | undefined>, timeout: number }) => Promise<string>, cacheFile?: string }} [o]
+ * @returns {Promise<{ path: string, shell: string, why?: string, fresh?: Promise<{ path: string, shell: string, why?: string }> }>}
+ */
 export async function readShellPath({
   env = process.env,
   platform = process.platform,
@@ -99,38 +102,30 @@ export async function readShellPath({
   if (platform === "win32") return { path: "", shell: "", why: "Windows hands an app the whole PATH" };
   const shell = loginShell(env, platform, accountShell);
   const effectiveCache = cacheFile !== undefined ? cacheFile : run === defaultRun ? configuredCacheFile : "";
-  const home = String(env.HOME || "");
-  let stamp = "";
+  const stamp = effectiveCache ? await profileStamp(String(env.HOME || "")) : "";
+  /** @returns {Promise<{ path: string, shell: string, why?: string }>} */
+  const ask = async () => {
+    const asked = `printf '%s' '${MARK}'; /usr/bin/printenv PATH; printf '%s' '${MARK}'`;
+    try {
+      const out = await run(shell, ["-ilc", asked], { env: { ...env, DISABLE_AUTO_UPDATE: "true", ZSH_TMUX_AUTOSTART: "false", ZSH_TMUX_AUTOSTARTED: "true" }, timeout: timeoutMs });
+      const path = pathBetween(out);
+      if (path && effectiveCache) {
+        await mkdir(dirname(effectiveCache), { recursive: true })
+          .then(() => writeFile(effectiveCache, JSON.stringify({ path, shell, basePath: String(env.PATH || ""), stamp }), "utf8"))
+          .catch(() => {});
+      }
+      return path ? { path, shell } : { path: "", shell, why: "it printed no PATH" };
+    } catch (e) {
+      const err = /** @type {any} */ (e);
+      return { path: "", shell, why: err?.killed || err?.signal === "SIGKILL" ? `it took over ${timeoutMs / 1000} s` : String(err?.message || e).split("\n")[0] };
+    }
+  };
   if (effectiveCache) {
-    stamp = await profileStamp(home);
     try {
       const saved = JSON.parse(await readFile(effectiveCache, "utf8"));
-      if (
-        saved &&
-        typeof saved.path === "string" &&
-        saved.path &&
-        saved.shell === shell &&
-        saved.basePath === String(env.PATH || "") &&
-        saved.stamp === stamp &&
-        typeof saved.at === "number" &&
-        Date.now() - saved.at < CACHE_TTL_MS
-      ) {
-        return { path: saved.path, shell };
-      }
+      if (saved && typeof saved.path === "string" && saved.path && saved.shell === shell && saved.basePath === String(env.PATH || "") && saved.stamp === stamp)
+        return { path: saved.path, shell, fresh: ask() };
     } catch {}
   }
-  const asked = `printf '%s' '${MARK}'; /usr/bin/printenv PATH; printf '%s' '${MARK}'`;
-  try {
-    const out = await run(shell, ["-ilc", asked], { env: { ...env, DISABLE_AUTO_UPDATE: "true", ZSH_TMUX_AUTOSTART: "false", ZSH_TMUX_AUTOSTARTED: "true" }, timeout: timeoutMs });
-    const path = pathBetween(out);
-    if (path && effectiveCache) {
-      void mkdir(dirname(effectiveCache), { recursive: true })
-        .then(() => writeFile(effectiveCache, JSON.stringify({ path, shell, basePath: String(env.PATH || ""), stamp, at: Date.now() }), "utf8"))
-        .catch(() => {});
-    }
-    return path ? { path, shell } : { path: "", shell, why: "it printed no PATH" };
-  } catch (e) {
-    const err = /** @type {any} */ (e);
-    return { path: "", shell, why: err?.killed || err?.signal === "SIGKILL" ? `it took over ${timeoutMs / 1000} s` : String(err?.message || e).split("\n")[0] };
-  }
+  return ask();
 }

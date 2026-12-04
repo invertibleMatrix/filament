@@ -260,9 +260,10 @@ describe("main watches its windows and its memory", () => {
     assert.match(track, /watched\.delete\(w\)/);
   });
   test("its processes are read each minute on a timer that holds no process open, into memory.log, a file of its own", () => {
-    assert.match(main, /const memLog = createLog\(join\(own, "memory\.log"\)\)/);
+    assert.match(main, /const memLog = createLog\(join\(own, "memory\.log"\), \{ batch: true \}\)/);
     assert.match(main, /metrics: \(\) => app\.getAppMetrics\(\)/);
-    assert.match(main, /const sampling = setInterval\(\(\) => \{[^]*?try \{\s*sampler\.sample\(\);\s*\} catch \{\}\s*\}, SAMPLE_EVERY_MS\);\s*sampling\.unref\?\.\(\);/);
+    // Each minute a sample; a tick that writes a line asks the harness pages for their census first, 250 ms at most.
+    assert.match(main, /const sampling = setInterval\(\(\) => \{\n\s+if \(!sampler\.willWrite\(\)\) \{\s*try \{\s*sampler\.sample\(\);\s*\} catch \{\}\s*return;\s*\}[^]*?const finish = \(\) => \{\s*censusWait = null;\s*try \{\s*sampler\.sample\(\);\s*\} catch \{\}\s*\};[^]*?const cap = setTimeout\(done, 250\);[^]*?\}, SAMPLE_EVERY_MS\);\s*sampling\.unref\?\.\(\);/);
   });
   test("the server's census, posted over its port, is heard for the next line; its process is the fork's, and its end is written", () => {
     assert.match(main, /c\.on\("message", \(\/\*\* @type \{any\} \*\/ m\) => \{\s*if \(m\?\.started\) sup\.heard\(\);\s*try \{\s*sampler\.heard\(m\?\.census\);/);
@@ -271,6 +272,9 @@ describe("main watches its windows and its memory", () => {
   });
   test("a pane's window is named by its place's short name, never its tab's path; the sampler stops as the app goes", () => {
     assert.match(main, /the popped-out \$\{popPlaceName\(tab\)\} pane/);
-    assert.match(main.slice(main.indexOf("async function leave()")), /clearInterval\(sampling\);/);
+    const leave = main.slice(main.indexOf("async function leave()"));
+    assert.match(leave.slice(0, leave.indexOf("\n  }\n")), /\n\s+stopBackgroundWork\(\);/);
+    const stops = main.slice(main.indexOf("function stopBackgroundWork()"), main.indexOf("async function leave()"));
+    assert.match(stops, /clearInterval\(sampling\);/);
   });
 });

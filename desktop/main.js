@@ -86,9 +86,9 @@ const placesFile = join(own, "windows.json");
 const settingsFile = join(own, "settings.json");
 /** The machines the harness window drives beside this computer (lib/machines.js). */
 const machinesFile = join(own, MACHINES_FILE);
-const log = createLog(join(own, "server.log"), { async: true });
+const log = createLog(join(own, "server.log"), { batch: true });
 /** Filament's memory as it goes (lib/metrics.js): a file of its own, which the server's output never rotates away. */
-const memLog = createLog(join(own, "memory.log"), { async: true });
+const memLog = createLog(join(own, "memory.log"), { batch: true });
 /**
  * The SSH tunnels this computer holds to the machines kept that are reached by SSH (lib/ssh-route.js): brought up as a
  * machine's way is picked — the window's, the tray's watch, the Add sheet's check —, ended as no machine kept goes through
@@ -166,8 +166,12 @@ async function run() {
   if (shellPath.path) {
     const before = String(process.env.PATH || "").split(":").filter(Boolean).length;
     process.env.PATH = mergedPath(shellPath.path, process.env.PATH);
-    log.line(`PATH from ${shellPath.shell}: ${process.env.PATH.split(":").length - before} folders added`);
+    log.line(`PATH from ${shellPath.shell}${shellPath.fresh ? " as it last said it" : ""}: ${process.env.PATH.split(":").length - before} folders added`);
   } else if (shellPath.shell) log.line(`no PATH from ${shellPath.shell} (${shellPath.why}): the app's own kept`);
+  // The shell asked again as the app starts: a PATH it says otherwise now is kept for the next start, and said.
+  void shellPath.fresh?.then((now) => {
+    if (now.path && now.path !== shellPath.path) log.line(`PATH from ${now.shell} changed since it was last read: in place from the next start`);
+  });
 
   const found = await foundRead;
   if (found.kind === "refuse") {
@@ -1223,9 +1227,10 @@ async function run() {
     rail?.paint();
     // A Quit taken: every window goes at once — none drawing, its pages a hidden window's, while Filament finishes what
     // is in flight (up to its stop's own limit) — and background pollers/SSE stop immediately instead of running through
-    // the drain.
+    // the drain. Those for good only under a Quit (`leaving`): a Linux update's stop whose install fails starts Filament
+    // again, and the app goes on with them.
     if (leavingNow()) for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.hide();
-    if (leavingNow()) stopBackgroundWork();
+    if (leavingNow() && leaving) stopBackgroundWork();
     // A Restart the person asked from the tray or the card: said as Filament takes it, and once it is back.
     if (state === "restarting" && restartAsked) say(restartingNote(restartAsked.inFlight));
     if (state === "up" && restartAsked) {

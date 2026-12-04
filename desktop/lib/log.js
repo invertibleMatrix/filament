@@ -3,129 +3,72 @@
 // own lines among them (HarnessV3-Native NA2): kept to a few megabytes, the older half moved to `server.log.1`. Plain
 // Node (NA-D13).
 import { appendFileSync, closeSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync } from "node:fs";
-import { appendFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /** Past this the log starts again, the old one kept beside it once. */
 export const LOG_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
- * A writer for one log file. A write that fails is lost, never thrown: a log must not stop the app.
- * With `async: true` (the desktop main process), writes are coalesced and written asynchronously off the main thread
- * while tracking file size in memory; `flushSync()` drains any buffered lines synchronously before shutdown or reading
- * the tail.
- * @param {string} file @param {{ max?: number, now?: () => Date, async?: boolean }} [o]
+ * A writer for one log file. A write that fails is lost, never thrown: a log must not stop the app. The file's size is
+ * read once and counted on as it is written. With `batch` (the app's own process, whose thread draws its windows too),
+ * what is written in one turn of the event loop is appended together as it ends, one append for all of it; `flushSync`
+ * appends what waits at once (before the app quits, before the log's tail is read for a dialog). Every append is made
+ * whole before the next, so the file holds each line in the order it was written, and nothing is ever on its way.
+ * @param {string} file @param {{ max?: number, now?: () => Date, batch?: boolean }} [o]
  * @returns {{ write: (text: string) => void, line: (text: string) => void, flushSync: () => void }}
  */
-export function createLog(file, { max = LOG_MAX_BYTES, now = () => new Date(), async: asyncMode = false } = {}) {
+export function createLog(file, { max = LOG_MAX_BYTES, now = () => new Date(), batch = false } = {}) {
   let made = false;
-  /** @type {number | null} */
-  let knownSize = null;
-  /** @type {string[]} */
-  let pending = [];
-  let inFlight = "";
-  let scheduled = false;
-  let draining = false;
-  let drainGen = 0;
-
-  const initSizeSync = () => {
-    if (knownSize !== null) return knownSize;
-    try {
-      knownSize = statSync(file).size;
-    } catch {
-      knownSize = 0;
-    }
-    return knownSize;
-  };
+  /** The file's size as written so far: null until it is read, and after a write that failed. @type {number | null} */
+  let size = null;
+  /** What waits for this turn of the event loop to end (`batch`). @type {string[]} */
+  let held = [];
+  /** @type {ReturnType<typeof setImmediate> | null} */
+  let soon = null;
 
   /** @param {string} text */
-  const writeSync = (text) => {
+  const append = (text) => {
     try {
       if (!made) {
         mkdirSync(dirname(file), { recursive: true });
         made = true;
       }
+      if (size === null) {
+        try {
+          size = statSync(file).size;
+        } catch {
+          size = 0;
+        }
+      }
       const bytes = Buffer.byteLength(text);
-      const size = initSizeSync();
       if (size + bytes > max && size > 0) {
         rmSync(`${file}.1`, { force: true });
         renameSync(file, `${file}.1`);
-        knownSize = 0;
+        size = 0;
       }
       appendFileSync(file, text);
-      knownSize = (knownSize ?? 0) + bytes;
+      size += bytes;
     } catch {
-      knownSize = null;
+      size = null;
     }
   };
 
-  const scheduleDrain = () => {
-    if (scheduled || draining || !pending.length) return;
-    scheduled = true;
-    queueMicrotask(() => {
-      scheduled = false;
-      void drain();
-    });
-  };
-
-  const drain = async () => {
-    if (draining || !pending.length) return;
-    draining = true;
-    const gen = drainGen;
-    try {
-      while (pending.length && gen === drainGen) {
-        inFlight = pending.join("");
-        pending = [];
-        try {
-          if (!made) {
-            await mkdir(dirname(file), { recursive: true });
-            if (gen !== drainGen) return;
-            made = true;
-          }
-          if (knownSize === null) {
-            const size = await stat(file).then((s) => s.size, () => 0);
-            if (gen !== drainGen) return;
-            knownSize = size;
-          }
-          const bytes = Buffer.byteLength(inFlight);
-          if (knownSize + bytes > max && knownSize > 0) {
-            await rm(`${file}.1`, { force: true }).catch(() => {});
-            if (gen !== drainGen) return;
-            await rename(file, `${file}.1`).catch(() => {});
-            if (gen !== drainGen) return;
-            knownSize = 0;
-          }
-          const chunk = inFlight;
-          inFlight = "";
-          await appendFile(file, chunk);
-          if (gen === drainGen) knownSize = (knownSize ?? 0) + bytes;
-        } catch {
-          if (gen === drainGen) {
-            inFlight = "";
-            knownSize = null;
-          }
-        }
-      }
-    } finally {
-      draining = false;
-      scheduleDrain();
+  const flushSync = () => {
+    if (soon) {
+      clearImmediate(soon);
+      soon = null;
     }
+    if (!held.length) return;
+    const text = held.join("");
+    held = [];
+    append(text);
   };
 
   /** @param {string} text */
   const write = (text) => {
-    if (!asyncMode) return writeSync(text);
-    pending.push(text);
-    scheduleDrain();
-  };
-
-  const flushSync = () => {
-    if (!inFlight && !pending.length) return;
-    drainGen++;
-    const chunk = inFlight + pending.join("");
-    inFlight = "";
-    pending = [];
-    writeSync(chunk);
+    if (!batch) return append(text);
+    held.push(text);
+    soon ??= setImmediate(flushSync);
   };
 
   return {

@@ -4,7 +4,7 @@
 // hangs leaves the app's own. The real shell's read runs where there is one (macOS, Linux).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loginShell, mergedPath, pathBetween, readShellPath, SHELL_PATH_MS } from "../desktop/lib/shell-path.js";
@@ -42,6 +42,39 @@ test("no PATH read on Windows, nor kept from a shell that fails, hangs or prints
   assert.deepEqual(await readShellPath({ ...linux, timeoutMs: 2000, run: async () => { throw hung; } }), { path: "", shell: "/bin/bash", why: "it took over 2 s" });
   assert.deepEqual(await readShellPath({ ...linux, run: async () => { throw new Error("spawn /bin/bash ENOENT\nmore"); } }), { path: "", shell: "/bin/bash", why: "spawn /bin/bash ENOENT" });
   assert.equal(pathBetween(`${MARK}/a:/b`), "", "one mark is no answer");
+});
+
+// (fails before: yes — a PATH kept was trusted a day and the shell not asked: one a profile changed where no stamp sees
+// it, nvm's default version say, stood until the day was out)
+test("a PATH kept is given at once and the shell asked all the same, its answer kept for the next start; a profile changed, or the app's own PATH, asks the shell first", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "filament-shell-cache-"));
+  const home = join(dir, "home");
+  mkdirSync(home);
+  const cacheFile = join(dir, "own", "shell-path.json");
+  try {
+    let says = "/v1/bin:/usr/bin";
+    let asked = 0;
+    const o = { env: { SHELL: "/bin/zsh", PATH: "/usr/bin:/bin", HOME: home }, platform: /** @type {NodeJS.Platform} */ ("darwin"), cacheFile, run: async () => (asked++, `${MARK}${says}${MARK}`) };
+    const first = await readShellPath(o);
+    assert.deepEqual([first.path, first.fresh, asked], ["/v1/bin:/usr/bin", undefined, 1], "nothing kept: the shell asked first");
+    says = "/v2/bin:/usr/bin";
+    const second = await readShellPath(o);
+    assert.equal(second.path, "/v1/bin:/usr/bin", "the PATH kept, at once");
+    assert.deepEqual(await second.fresh, { path: "/v2/bin:/usr/bin", shell: "/bin/zsh" }, "and the shell asked all the same");
+    assert.equal(asked, 2);
+    const third = await readShellPath(o);
+    assert.equal(third.path, "/v2/bin:/usr/bin", "what it said, from the next start");
+    await third.fresh;
+    says = "/v3/bin:/usr/bin";
+    writeFileSync(join(home, ".zshrc"), "export PATH=/v3/bin:$PATH\n");
+    const edited = await readShellPath(o);
+    assert.deepEqual([edited.path, edited.fresh], ["/v3/bin:/usr/bin", undefined], "a profile edited: the shell first");
+    says = "/v4/bin";
+    const other = await readShellPath({ ...o, env: { ...o.env, PATH: "/usr/bin" } });
+    assert.deepEqual([other.path, other.fresh], ["/v4/bin", undefined], "started with another PATH: the shell first");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the shell asked: SHELL where it is a path, else the account's, else the system's", () => {
