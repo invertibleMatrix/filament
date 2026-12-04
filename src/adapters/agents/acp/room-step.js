@@ -38,8 +38,9 @@ export function createRoomStep({ cancel, running, due }) {
   /** No more room is made in this turn: what was made left the agent past the line, or none could be made. */
   let done = false;
   /**
-   * Words steered into the running turn that the agent has not read yet (its echo of them says it did), in the order
-   * they went: no room is made while any waits.
+   * Words steered into the running turn that the agent has not read yet (its echo of them says it did: Claude Code's
+   * raw user message, word for word, once the running call ended, as probed offline on its adapter 0.114.0,
+   * scripts/parity-probe.mjs `steerEcho`), in the order they went: no room is made while any waits.
    * @type {{ text: string, pictures: number }[]}
    */
   const unread = [];

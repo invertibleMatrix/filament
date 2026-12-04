@@ -33,6 +33,7 @@ import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeCompactWindow, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
+import { echoOf } from "../src/adapters/agents/acp/queued.js";
 import { COPILOT_HELD, COPILOT_HELD_FOR, COPILOT_UNKNOWN, heldAtStart } from "../src/adapters/agents/acp/own-agents.js";
 import { fromGrokQuestion, toGrokQuestion } from "../src/adapters/agents/asks.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
@@ -2032,6 +2033,81 @@ const CLAUDE = {
           value: ended.carryTwo === "end_turn" && !!carried.two && JSON.stringify(carried.two.messages || []).includes("PROBE-SUMMARY-1"),
           probe: "lineStep",
           seen: `${seenEnds}; the request that carried it on ${carried.two ? `held ${JSON.stringify(carried.two.messages || []).includes("PROBE-SUMMARY-1") ? "the summary" : "no summary"}, and the cancelled turn's call ${holds(carried.two, String(calls[1]), "PROBE-STEP-TWO") ? "whole" : "only in the summary"}` : "never came"}`,
+        },
+      };
+    } finally {
+      stand.close();
+      drop(cwd);
+      drop(home);
+    }
+  },
+
+  // Words steered into a running turn (`_session/steering`), as Filament sends words that interrupt, read for the raw
+  // user message Claude Code says as it reads them: the room Filament makes at the person's line waits for it
+  // (adapters/agents/acp/room-step.js `steered`), as Claude's adapter drops a steer that a cancel finds unread. With no
+  // model called (`claudeStandIn`): one turn, a call, the request after its outcome held on the stand-in while the words
+  // go in, then let go; the echo read as Filament reads one (queued.js `echoOf`), word for word (`steer.echoes`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async steerEcho(agent) {
+    const home = scratch({}, "filament-parity-claude-home-");
+    const cwd = workFolder({ "probe-1.txt": "PROBE-STEER-FILE\n" });
+    const words = "PROBE-STEER-WORDS: check the tests too.";
+    /** Lets go of the request held after the call's outcome. @type {(() => void) | null} */
+    let release = null;
+    /** Whether a request carried the words. */
+    let carried = false;
+    const stand = await claudeStandIn((body) => {
+      if (JSON.stringify(body.messages || []).includes("PROBE-STEER-WORDS")) {
+        carried = true;
+        return [{ type: "text", text: "Done." }];
+      }
+      if (/PROBE-STEER-TURN/.test(newestWords(body)) && !newestIsOutcome(body)) return [{ type: "tool_use", name: "Read", input: { file_path: join(cwd, "probe-1.txt") } }];
+      if (!newestIsOutcome(body) || release) return [{ type: "text", text: "ok" }];
+      return new Promise((r) => {
+        const bound = setTimeout(() => r([{ type: "text", text: "PROBE-UNSTEERED" }]), 60_000);
+        release = () => (clearTimeout(bound), r([{ type: "text", text: "Read." }]));
+      });
+    });
+    /** The user messages Claude Code said, as Filament reads one, and when. @type {{ text: string, replay: boolean, afterCall: boolean }[]} */
+    const echoes = [];
+    let callEnded = false;
+    let outcome = "";
+    let ended = "";
+    /** @type {any} */
+    let s = null;
+    try {
+      s = await open(agent, {
+        cwd,
+        meta: { claudeCode: { emitRawSDKMessages: [{ type: "user" }] } },
+        ...onClaudeStandIn(stand.base, home),
+        onUpdate: (u) => {
+          if (u.sessionUpdate === "tool_call_update" && u.status === "completed") callEnded = true;
+        },
+      });
+      s.proc?.on("notification", (/** @type {string} */ method, /** @type {any} */ params) => {
+        const m = method === "_claude/sdkMessage" ? params?.message : null;
+        const echo = m ? echoOf(m) : null;
+        if (echo) echoes.push({ text: echo.text, replay: m.isReplay === true, afterCall: callEnded });
+      });
+      try {
+        const turn = s.prompt("PROBE-STEER-TURN: read the file.");
+        const until = Date.now() + 60_000;
+        while (!release && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+        const answer = await s.proc.request("_session/steering", { sessionId: s.sessionId, prompt: [{ type: "text", text: words }], _meta: { steering: { idleBehavior: "promptRequired" } } }, 30_000);
+        outcome = String(answer?.outcome);
+        await new Promise((r) => setTimeout(r, 500));
+        /** @type {any} */ (release)?.();
+        ended = String((await turn)?.stopReason);
+      } finally {
+        /** @type {any} */ (release)?.();
+        await s.close();
+      }
+      const echoed = echoes.find((e) => e.text === words);
+      return {
+        "steer.echoes": {
+          value: outcome === "injected" && !!echoed && echoed.afterCall && carried,
+          probe: "steerEcho",
+          seen: `the steer was answered ${outcome || "never"}; its words ${echoed ? `came back as a raw user message${echoed.replay ? " marked isReplay" : ""}, word for word, ${echoed.afterCall ? "after the running call ended" : "before the running call ended"}` : `never came back word for word (its user messages: ${JSON.stringify(echoes.map((e) => e.text.slice(0, 80)))})`}; a request ${carried ? "carried them" : "never carried them"}; the turn ended ${ended || "never"}`,
         },
       };
     } finally {

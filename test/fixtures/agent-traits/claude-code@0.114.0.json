@@ -670,6 +670,12 @@
       "probe": "lineStep",
       "seen": "its prompts ended one: cancelled, carryOne: cancelled, compact: end_turn, carryTwo: end_turn; the request that carried it on held the summary, and the cancelled turn's call whole",
       "at": "2026-12-05"
+    },
+    "steer.echoes": {
+      "value": true,
+      "probe": "steerEcho",
+      "seen": "the steer was answered injected; its words came back as a raw user message marked isReplay, word for word, after the running call ended; a request carried them; the turn ended end_turn",
+      "at": "2026-12-05"
     }
   }
 }
