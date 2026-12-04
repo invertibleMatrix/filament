@@ -1075,7 +1075,7 @@ export function createTimeline(host, cb) {
     gaps.head = scroller.offsetTop;
     gaps.tail = Math.max(0, host.clientHeight - gaps.head - scroller.offsetHeight);
     pill.style.setProperty("--tail-gap", `${gaps.tail}px`);
-    nav.place(gaps.head, gaps.tail);
+    nav.place(gaps.head, gaps.tail, scroller.offsetHeight);
   };
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(placeOver).observe(scroller);
   globalThis.window?.addEventListener?.("resize", () => { hostRect = null; });
@@ -1826,17 +1826,28 @@ export function createTimeline(host, cb) {
   }
 
   /**
+   * A turn's row out of the transcript and taken apart (`takeApart`), no longer watched — its bubble's clamp read before
+   * the bubble goes —, what it holds that is none of its own taken out whole first: the thread's facts under a brief
+   * (`cb.briefFoot`) are the header's one element, which it paints again only as they change. @param {any} v
+   */
+  function takeRowApart(v) {
+    const foot = cb.briefFoot?.();
+    if (foot && v.root.contains(foot)) foot.remove();
+    const bubble = v.userEl.querySelector?.(".u-bubble, .brief-text");
+    if (bubble) clampSeen?.unobserve(bubble);
+    takeApart(v.root);
+    v.root.remove();
+    nearScreen?.unobserve(v.root);
+    loadsOf.delete(v.root);
+  }
+
+  /**
    * A turn's rows let go: out of the transcript, no longer watched, and what its segments held of them with them — a
    * turn read from its session makes them anew at its next draw (`drawTurn`); the elements they held, each holding its
    * parent, held a whole drawing off the page for as long as the page kept the chat. @param {any} turn @param {any} v
    */
   function dropView(turn, v) {
-    takeApart(v.root);
-    v.root.remove();
-    nearScreen?.unobserve(v.root);
-    loadsOf.delete(v.root);
-    const bubble = v.userEl.querySelector?.(".u-bubble, .brief-text");
-    if (bubble) clampSeen?.unobserve(bubble);
+    takeRowApart(v);
     view.delete(turn);
     turnTops = null;
     if (turn.history && !LIVE.has(turn.status)) turn.segments = [];
@@ -1847,12 +1858,7 @@ export function createTimeline(host, cb) {
    *  @param {any} c @param {Map<any, any>} drawn */
   function letDrawingGo(c, drawn) {
     for (const [t, v] of drawn) {
-      takeApart(v.root);
-      v.root.remove();
-      nearScreen?.unobserve(v.root);
-      loadsOf.delete(v.root);
-      const bubble = v.userEl.querySelector?.(".u-bubble, .brief-text");
-      if (bubble) clampSeen?.unobserve(bubble);
+      takeRowApart(v);
       if (t.history && !LIVE.has(t.status)) t.segments = [];
     }
     drawn.clear();

@@ -80,8 +80,12 @@ test("the timeline loads a history turn's cards and changes only when its row ne
   assert.doesNotMatch(render.replace(/whenNear\(v\.root, \(\) => (historyCards|attachTree)\(/g, ""), /\b(historyCards|attachTree)\(/, "no direct call left in render");
   assert.match(src, /const cardQueue = createFetchQueue\(2\);/);
   assert.match(src, /new IntersectionObserver\([\s\S]{0,700}rootMargin: "100% 0px"/);
-  // A row let go drops its waiting loads (`dropView`, `letDrawingGo`); a row kept, still watched, has them asked again once.
-  assert.equal(src.split("nearScreen?.unobserve(v.root);\n").length - 1, 2, "a row dropped, a chat's drawing let go");
+  // A row let go drops its waiting loads (`takeRowApart`, by which `dropView` and `letDrawingGo` let each go); a row kept,
+  // still watched, has them asked again once.
+  const apart = src.slice(src.indexOf("  function takeRowApart(v) {"), src.indexOf("  function dropView(turn, v) {"));
+  assert.match(apart, /nearScreen\?\.unobserve\(v\.root\);\n\s+loadsOf\.delete\(v\.root\);/);
+  assert.match(src, /function dropView\(turn, v\) \{\n\s+takeRowApart\(v\);/, "a row dropped");
+  assert.match(src, /for \(const \[t, v\] of drawn\) \{\n\s+takeRowApart\(v\);/, "a chat's drawing let go");
   assert.match(src, /if \(had\) \{\s+\/\/ [^\n]+\n\s+loadsOf\.delete\(v\.root\);/);
 });
 

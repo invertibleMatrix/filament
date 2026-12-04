@@ -129,9 +129,14 @@ test("a rail shorter than its ticks keeps the current turn's tick in sight", asy
   nav.setActive(10);
   assert.equal(ticks.scrollTop, 6);
   ticks.clientHeight = 100;
-  nav.place(40, 290);
+  nav.place(40, 290, 470);
   assert.equal(ticks.scrollTop, 34, "the current tick at the shorter rail's foot, clear of the fade there");
   assert.equal(nav.el.style["--tail-gap"], "290px");
+  // (fails before: yes — the performance pass of 12-04 looked again only where the bands over and under the transcript
+  // moved) The window shortened, the bands as they were: the rail shortens with the transcript, the tick kept in sight.
+  ticks.clientHeight = 50;
+  nav.place(40, 290, 420);
+  assert.equal(ticks.scrollTop, 84, "the current tick at the foot of the rail the window left");
 });
 
 // (fails before: yes — the owner's of 12-01: a long chat's ticks shrank to their 2px floor, a filled block, and the

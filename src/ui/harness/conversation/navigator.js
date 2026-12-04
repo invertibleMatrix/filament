@@ -20,7 +20,7 @@ function scaleFor(distance) {
 
 /**
  * @param {{ onJump: (index: number) => void, previewOf: (index: number) => { query: string, answer: string } }} cb
- * @returns {{ el: HTMLElement, setCount: (n: number) => void, setActive: (i: number) => void, arm: (on: boolean) => void, place: (head: number, tail: number) => void }}
+ * @returns {{ el: HTMLElement, setCount: (n: number) => void, setActive: (i: number) => void, arm: (on: boolean) => void, place: (head: number, tail: number, span: number) => void }}
  */
 export function createNavigator(cb) {
   const ticks = h("div", { class: "nav-ticks" });
@@ -37,8 +37,8 @@ export function createNavigator(cb) {
   let lastFocus = -1;
   let lastActive = -1;
   let lastHover = -1;
-  let lastHead = NaN;
-  let lastTail = NaN;
+  /** Where the rail was last placed (`place`): the transcript's box as it stood then. */
+  let placed = "";
 
   /** @param {number} i @param {number} focus */
   const paintDot = (i, focus) => {
@@ -161,13 +161,14 @@ export function createNavigator(cb) {
 
   /**
    * Beside the transcript alone: `head` and `tail`, how far its box stands from the frame's top and foot — the bands
-   * over it and the dock under it, which grows with a long draft, the steer line, a card that asks.
-   * @param {number} head @param {number} tail
+   * over it and the dock under it, which grows with a long draft, the steer line, a card that asks —, and `span`, its
+   * height, which the window's sets with them. The current tick is put in sight again only where one of them moved.
+   * @param {number} head @param {number} tail @param {number} span
    */
-  function place(head, tail) {
-    if (head === lastHead && tail === lastTail) return;
-    lastHead = head;
-    lastTail = tail;
+  function place(head, tail, span) {
+    const at = `${head}|${tail}|${span}`;
+    if (at === placed) return;
+    placed = at;
     el.style.setProperty("--head-gap", `${head}px`);
     el.style.setProperty("--tail-gap", `${tail}px`);
     showActive();
