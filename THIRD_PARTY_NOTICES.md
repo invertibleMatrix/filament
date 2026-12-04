@@ -132,7 +132,7 @@ licence file except fastdom, which ships none (its package.json says MIT).
 | d3-zoom | 3.0.0 | src/ui/harness/vendor/mermaid/mermaid.mjs; src/ui/harness/vendor/shelf/d3@7/d3.js, d3.umd.js | ISC | Copyright 2010-2021 Mike Bostock | <https://github.com/d3/d3-zoom> |
 | dagre-d3-es | 7.0.14 | src/ui/harness/vendor/mermaid/mermaid.mjs | MIT | Copyright (c) 2022-2024 Thibaut Lassalle, David Newell, Alois Klink, Sidharth Vinod and dagre-es contributors | <https://github.com/tbo47/dagre-es> |
 | dayjs | 1.11.23 | src/ui/harness/vendor/mermaid/mermaid.mjs | MIT | Copyright (c) 2018-present, iamkun | <https://github.com/iamkun/dayjs> |
-| dompurify | 3.4.17 | src/ui/harness/vendor/mermaid/mermaid.mjs; src/ui/harness/vendor/shelf/dompurify@3/purify.js, purify.umd.js | MPL-2.0 OR Apache-2.0 | (c) Cure53 and other contributors (its dist's licence banner) | <https://github.com/cure53/DOMPurify> |
+| dompurify | 3.5.1 | src/ui/harness/vendor/mermaid/mermaid.mjs; src/ui/harness/vendor/shelf/dompurify@3/purify.js, purify.umd.js | MPL-2.0 OR Apache-2.0 | (c) Cure53 and other contributors (its dist's licence banner) | <https://github.com/cure53/DOMPurify> |
 | es-toolkit | 1.52.0 | src/ui/harness/vendor/mermaid/mermaid.mjs | MIT | Copyright (c) 2024 Viva Republica, Inc. | <https://github.com/toss/es-toolkit> |
 | fastdom | 1.0.12 | src/ui/harness/vendor/mermaid/mermaid.mjs | MIT | not stated in the package, which ships no licence file | <https://github.com/wilsonpage/fastdom> |
 | internmap | 2.0.3 | src/ui/harness/vendor/mermaid/mermaid.mjs; src/ui/harness/vendor/shelf/d3@7/d3.js, d3.umd.js | ISC | Copyright 2021 Mike Bostock | <https://github.com/mbostock/internmap> |
@@ -441,7 +441,7 @@ CONDITIONS OF ANY KIND, either express or implied. See the License for the
 specific language governing permissions and limitations under the License.
 ```
 
-### Apache-2.0: dompurify 3.4.17
+### Apache-2.0: dompurify 3.5.1
 
 ```text
 Apache License

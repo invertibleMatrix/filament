@@ -25,7 +25,7 @@ const VERSIONS = Object.freeze({
   d3: "7.9.0",
   three: "0.186.1",
   marked: "18.1.2",
-  dompurify: "3.4.17",
+  dompurify: "3.5.1",
 });
 
 const fromAt = process.argv.indexOf("--from");

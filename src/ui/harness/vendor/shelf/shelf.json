@@ -49,7 +49,7 @@
     },
     {
       "name": "DOMPurify",
-      "version": "3.4.17",
+      "version": "3.5.1",
       "license": "Apache-2.0 or MPL-2.0",
       "module": "dompurify@3/purify.js",
       "script": "dompurify@3/purify.umd.js",
