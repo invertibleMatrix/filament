@@ -74,6 +74,8 @@ function fakeElectron() {
       this.debugger = new Debugger(this);
       /** @type {any} */
       this.openHandler = null;
+      /** @type {boolean[] | undefined} */
+      this.throttling = undefined;
     }
     /** @param {string} u */
     async loadURL(u) {
@@ -94,6 +96,10 @@ function fakeElectron() {
     /** @param {any} f */
     setWindowOpenHandler(f) {
       this.openHandler = f;
+    }
+    /** What its throttling was set to after it was made, each time. @param {boolean} on */
+    setBackgroundThrottling(on) {
+      (this.throttling ??= []).push(on);
     }
     isDestroyed() {
       return this.destroyed;
@@ -457,6 +463,22 @@ describe("the app's pages", () => {
     assert.equal(v2.webContents.destroyed, true);
     pages.destroy();
     assert.equal(park.destroyed, true);
+  });
+
+  // (fails before: yes — a parked page between the agent's commands was throttled: its timers slowed and it was told it
+  // was hidden, so what the agent left running there stalled while its model thought)
+  test("a page runs as a page in sight wherever it is, between the agent's commands too: never throttled", async () => {
+    const f = fakeElectron();
+    const pages = createPages({ electron: f.electron, send: () => {} });
+    await pages.handle({ op: "open", tab: "t1" });
+    const [v1] = f.made.views;
+    const harness = new f.Win();
+    await pages.handle({ op: "cdp", tab: "t1", method: "Runtime.evaluate", params: { expression: "1" } });
+    pages.place("t1", harness, { x: 0, y: 0, width: 500, height: 600 });
+    pages.parkAll(harness);
+    await pages.handle({ op: "cdp", tab: "t1", method: "Runtime.evaluate", params: { expression: "2" } });
+    await pages.handle({ op: "capture", tab: "t1" });
+    assert.equal(v1.webContents.throttling, undefined, "never set: made unthrottled, it stays so");
   });
 });
 

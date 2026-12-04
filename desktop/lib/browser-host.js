@@ -300,7 +300,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const { WebContentsView, BrowserWindow, session, nativeImage = null } = electron;
   /**
    * @typedef {{ id: string, view: any, wc: any, host: any, size: { width: number, height: number }, fit: boolean, scale: number,
-   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, turn: Promise<void> | null, busy: number, throttled: boolean }} Page
+   *   rect: Rect | null, drawn: Rect | null, held: string, holdTimer: ReturnType<typeof setTimeout> | null, cast: Cast | null, castSeq: number, turn: Promise<void> | null }} Page
    *   `size`: the page's own, in CSS pixels; `fit`: it takes the pane's size instead, as before BS1 (Fit the pane,
    *   BS-D5); `scale`: the view's pixels per page pixel now; `rect`: the pane's rectangle it is drawn in, while it is,
    *   and `drawn` where in it; `held`: the size and scale the page's protocol was last told; `cast`: its cast to
@@ -488,15 +488,6 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
   const leave = (t) => {
     if (t.host && t.host !== park && !t.host.isDestroyed?.()) unveil(t.host);
   };
-  /** Dynamically throttle Chromium timers/rendering on hidden parked tabs that are neither casting nor mid-command. @param {Page} t */
-  const syncThrottling = (t) => {
-    const want = t.host === park && !t.cast && t.busy <= 0;
-    if (t.throttled === want) return;
-    t.throttled = want;
-    try {
-      if (!t.wc.isDestroyed?.()) t.wc.setBackgroundThrottling?.(want);
-    } catch {}
-  };
   /** @param {Page} t */
   const parkOne = (t) => {
     const p = parking();
@@ -508,7 +499,6 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     t.view.setBounds({ x: 0, y: 0, ...t.size });
     hold(t, 1);
     if (t.cast) castOn(t);
-    syncThrottling(t);
   };
   /** A page over a pane, drawn at its size in the pane's rectangle — or, fitting the pane, at the pane's. @param {Page} t @param {Rect} rect */
   const drawOver = (t, rect) => {
@@ -517,7 +507,6 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     t.view.setBounds(t.drawn);
     hold(t, scaleIn(t.size, rect), true);
     if (t.cast) castOn(t);
-    syncThrottling(t);
   };
 
   // ---- the cast (the owner's remote Filament of 11-06, Part 4): the page, live, for a pane with no app of its own ----
@@ -600,7 +589,6 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     if (!c) return;
     t.cast = null;
     if (c.way === "screencast") void Promise.resolve(t.wc.debugger.isAttached() && t.wc.debugger.sendCommand("Page.stopScreencast", {})).catch(() => {});
-    syncThrottling(t);
   };
   /**
    * A page cast to Filament by the way its place allows — Chrome's screencast over a pane that draws it at its own size
@@ -617,7 +605,6 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     /** @type {Cast} */
     const c = { way, key, last: "", said: false, sentAt: 0 };
     t.cast = c;
-    syncThrottling(t);
     if (way === "shots") return shots(t, c);
     const started = t.wc.debugger.isAttached()
       ? t.wc.debugger.sendCommand("Page.startScreencast", { format: "jpeg", quality: CAST_QUALITY, maxWidth: size.width, maxHeight: size.height, everyNthFrame: 1 })
@@ -759,7 +746,7 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
     const wc = view.webContents;
     nameRenderer(wc, () => `the Browser tab ${tab}${siteOf(wc) ? ` at ${siteOf(wc)}` : ""}`);
     /** @type {Page} */
-    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, turn: null, busy: 0, throttled: false };
+    const t = { id: tab, view, wc, host: null, size: { width: size.width, height: size.height }, fit: false, scale: 1, rect: null, drawn: null, held: "", holdTimer: null, cast: null, castSeq: 0, turn: null };
     tabs.set(tab, t);
     parkOne(t);
     guard(tab, wc);
@@ -913,35 +900,15 @@ export function createPages({ electron, send, log = () => {}, newId = () => `t-$
         const t = tabs.get(tab);
         if (!t) throw new Error(`the app has no tab ${tab} now`);
         const params = m.params && typeof m.params === "object" ? m.params : {};
-        t.busy++;
-        syncThrottling(t);
-        try {
-          // The agent's mouse at the page's own point: the protocol reads a mouse's point in the view's pixels, and the
-          // view draws the page at its scale (BS0) — times the scale, it lands where the agent aimed. Its quads, its layout
-          // and its keys are the page's own, as they are. A mouse's point waits for Chrome's screenshot under way, which
-          // draws the page at scale 1 meanwhile (`inTurn`), and takes the scale as it is then.
-          if (method !== "Input.dispatchMouseEvent") return await t.wc.debugger.sendCommand(method, params);
-          return await inTurn(t, () => t.wc.debugger.sendCommand(method, t.scale !== 1 ? { ...params, x: Number(params.x) * t.scale, y: Number(params.y) * t.scale } : params));
-        } finally {
-          t.busy = Math.max(0, t.busy - 1);
-          syncThrottling(t);
-        }
+        // The agent's mouse at the page's own point: the protocol reads a mouse's point in the view's pixels, and the
+        // view draws the page at its scale (BS0) — times the scale, it lands where the agent aimed. Its quads, its layout
+        // and its keys are the page's own, as they are. A mouse's point waits for Chrome's screenshot under way, which
+        // draws the page at scale 1 meanwhile (`inTurn`), and takes the scale as it is then.
+        if (method !== "Input.dispatchMouseEvent") return t.wc.debugger.sendCommand(method, params);
+        return inTurn(t, () => t.wc.debugger.sendCommand(method, t.scale !== 1 ? { ...params, x: Number(params.x) * t.scale, y: Number(params.y) * t.scale } : params));
       }
-      case "capture": {
-        const t = tabs.get(tab);
-        if (t) {
-          t.busy++;
-          syncThrottling(t);
-        }
-        try {
-          return await capture(tab, m.width, m.height);
-        } finally {
-          if (t) {
-            t.busy = Math.max(0, t.busy - 1);
-            syncThrottling(t);
-          }
-        }
-      }
+      case "capture":
+        return capture(tab, m.width, m.height);
       case "size": {
         const t = tabs.get(tab);
         if (!t) throw new Error(`the app has no tab ${tab} now`);
