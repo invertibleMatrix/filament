@@ -40,9 +40,12 @@ export const UNDRAG_CSS = "*, *::before, *::after { -webkit-app-region: no-drag 
 export const UNDRAG_COLUMN_CSS = ".content-col, .content-col *, .content-col *::before, .content-col *::after { -webkit-app-region: no-drag !important; }";
 /** The chats one view shows in place before it is made anew: a page moved from chat to chat for long keeps nodes it drew (the leak hunt of 11-19). */
 export const GUEST_MOVES = 24;
-/** Maximum hidden idle remote machine views kept warm before LRU eviction reclaims Chromium renderer RAM. */
+/**
+ * Maximum hidden idle remote machine views kept warm before LRU eviction reclaims Chromium renderer RAM: only a page that
+ * holds nothing a load loses goes, what it kept for its tab handed to its next one (`evictIdleViews`).
+ */
 export const MAX_IDLE_VIEWS = 3;
-/** Idle timeout (ms) after which a hidden remote machine view is evicted on periodic rail ticks. */
+/** Idle timeout (ms) after which a hidden remote machine view is evicted on periodic rail ticks, as `MAX_IDLE_VIEWS` says. */
 export const IDLE_VIEW_MS = 15 * 60_000;
 /** An address of a machine's harness: `#/`, one part after the mark, no space. */
 const HARNESS_HASH = /^#\/[^\s#]*$/;
@@ -1008,13 +1011,21 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     }
   };
 
-  /** Evict a hidden idle remote view without discarding its machine's watched status or update state. @param {string} id */
-  const evictView = (id) => {
+  /** What an evicted view's page kept for its tab, by its machine: its next view's page is handed it (`viewOf`, `carryFor`). @type {Map<string, [string, string][]>} */
+  const evictedKept = new Map();
+  /** Whether an eviction pass reads pages now: one at a time. */
+  let evicting = false;
+  /**
+   * Evict a hidden idle remote view without discarding its machine's watched status or update state; what its page kept
+   * for its tab (`pairs`, read as `renew` reads it) waits for the machine's next view. @param {string} id @param {[string, string][]} pairs
+   */
+  const evictView = (id, pairs) => {
     const v = views.get(id);
     if (!v) return;
     views.delete(id);
     told.delete(id);
     tints.delete(id);
+    evictedKept.set(id, pairs);
     browserOf(id)?.parkAll(win);
     try {
       win.contentView.removeChildView(v.view);
@@ -1024,22 +1035,31 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     } catch {}
     closePopups(v);
   };
-  /** Reclaim idle hidden remote views past `IDLE_VIEW_MS` or over `MAX_IDLE_VIEWS` (oldest-used first). @param {string | null} [keepId] */
-  const evictIdleViews = (keepId = null) => {
-    const ts = now();
-    /** @type {[string, RemoteView][]} */
-    const idle = [];
-    for (const [id, v] of views) {
-      if (id === active || id === keepId || guest?.id === id || pairing.has(id) || v.opening || v.popups.size > 0) continue;
-      if (ts - (v.lastUsed ?? 0) >= IDLE_VIEW_MS) {
-        evictView(id);
-        continue;
+  /** A view out of sight that nothing holds open: not shown whole or in place, not paired, opening or renewing, no window of its page's open. @param {string} id @param {RemoteView} v @param {string | null} keepId */
+  const evictable = (id, v, keepId) => id !== active && id !== keepId && guest?.id !== id && !pairing.has(id) && !v.opening && !v.renewing && v.popups.size === 0;
+  /**
+   * Reclaim idle hidden remote views past `IDLE_VIEW_MS` or over `MAX_IDLE_VIEWS` (oldest-used first): each read first,
+   * and let go of only where its page says and holds nothing a load does not keep (files attached and not sent) — what it
+   * kept for its tab, its drafts and queued messages, goes to its next view's page. One that does not say stays.
+   * @param {string | null} [keepId]
+   */
+  const evictIdleViews = async (keepId = null) => {
+    if (evicting || gone) return;
+    evicting = true;
+    try {
+      const ts = now();
+      /** @type {[string, RemoteView][]} */
+      const idle = [...views].filter(([id, v]) => evictable(id, v, keepId)).sort((a, b) => (a[1].lastUsed ?? 0) - (b[1].lastUsed ?? 0));
+      const over = idle.length - MAX_IDLE_VIEWS;
+      for (const [i, [id, v]] of idle.entries()) {
+        const used = v.lastUsed;
+        if (i >= over && ts - (used ?? 0) < IDLE_VIEW_MS) continue;
+        const read = v.at ? await readPage(v, v.at) : null;
+        if (gone || views.get(id) !== v || v.lastUsed !== used || !evictable(id, v, keepId) || !read || read.held) continue;
+        evictView(id, read.pairs);
       }
-      idle.push([id, v]);
-    }
-    if (idle.length > MAX_IDLE_VIEWS) {
-      idle.sort((a, b) => (a[1].lastUsed ?? 0) - (b[1].lastUsed ?? 0));
-      for (let i = 0; i < idle.length - MAX_IDLE_VIEWS; i++) evictView(idle[i][0]);
+    } finally {
+      evicting = false;
     }
   };
 
@@ -1057,7 +1077,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     nameRenderer(view.webContents, `the page of ${m.name}`);
     view.setBackgroundColor?.(look().dark ? "#1e1e1e" : "#ffffff");
     /** @type {RemoteView} */
-    const v = { view, at: null, shown: "", opening: false, popups: new Set(), only: "", chat: "", moves: 0, lastUsed: now() };
+    const v = { view, at: null, shown: "", opening: false, popups: new Set(), only: "", chat: "", moves: 0, lastUsed: now(), carry: evictedKept.get(m.id) ?? null };
+    evictedKept.delete(m.id);
     guard(view.webContents, {
       originOf: () => v.at,
       prefs,
@@ -1098,7 +1119,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     view.setVisible(false);
     win.contentView.addChildView(view);
     views.set(m.id, v);
-    evictIdleViews(m.id);
+    void evictIdleViews(m.id);
     return v;
   };
   /** @param {string} id */
@@ -1121,7 +1142,8 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
   };
   /**
    * A machine the window no longer keeps: its view gone (`drop`), and everything kept for it — its state, the version it
-   * ran, an update of it followed, the name it could not keep —, so one added again starts from nothing. @param {string} id
+   * ran, an update of it followed, the name it could not keep, what its evicted page kept —, so one added again starts
+   * from nothing. @param {string} id
    */
   const forget = (id) => {
     drop(id);
@@ -1129,6 +1151,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
     versions.delete(id);
     updates.delete(id);
     unkept.delete(id);
+    evictedKept.delete(id);
   };
 
   /** Last applied bounds and visibility per view so resize ticks skip redundant native setBounds/setVisible calls. @type {WeakMap<object, { bounds: string, visible: boolean | null }>} */
@@ -1291,7 +1314,7 @@ export function createRail({ win, View, sessionOf, railPage, railPreload, machin
       looking = false;
     }
     if (gone) return;
-    evictIdleViews();
+    void evictIdleViews();
     layout();
     paint();
   };

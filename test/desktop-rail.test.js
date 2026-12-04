@@ -11,7 +11,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { LOCAL_ID, colorOf, localMachine, partitionOf } from "../desktop/lib/machines.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
-import { CARRY_MAX, GUEST_MOVES, LOOK_EVERY_MS, MAC_LEFT, PRESSED_MS, TYPED_MS, UNDRAG_COLUMN_CSS, UNDRAG_CSS, UPDATE_LOOK_MS, WIN_RIGHT, certVerdict, createRail, harnessAt, lentFrame, pageKept, pageState, READ_PAGE, railRows, railState, remotePrefs, showAsk, switchLayout, unreachablePage, updatePage, zoomRows } from "../desktop/lib/rail.js";
+import { CARRY_MAX, GUEST_MOVES, IDLE_VIEW_MS, LOOK_EVERY_MS, MAC_LEFT, PRESSED_MS, TYPED_MS, UNDRAG_COLUMN_CSS, UNDRAG_CSS, UPDATE_LOOK_MS, WIN_RIGHT, certVerdict, createRail, harnessAt, lentFrame, pageKept, pageState, READ_PAGE, railRows, railState, remotePrefs, showAsk, switchLayout, unreachablePage, updatePage, zoomRows } from "../desktop/lib/rail.js";
 import { BAR_H } from "../desktop/lib/frame.js";
 import { lanIdentity } from "../src/services/lan-tls.js";
 import { PEER_BYTES, PEER_MS, PEERS_MAX, cappedJson, tailnetFilaments } from "../desktop/lib/tailnet-peers.js";
@@ -1101,6 +1101,42 @@ describe("the rail, run", () => {
     t.answers["m-box"] = (/** @type {any} */ m) => (m.routes.length === 1 ? { route: null, name: null, version: null, tried: [{ url: m.routes[0].url, why: "no answer" }] } : answered(m.routes[0]));
     await t.tick();
     assert.equal(v.webContents.loads.at(-1), LOCAL);
+  });
+
+  // (fails before: yes — a hidden machine's page idle past its time was closed unread: files attached and not sent were
+  // lost, and its drafts and queued messages with it)
+  test("a hidden machine's page idle past its time is let go of only once read holding nothing a load loses; what it kept goes to its next page", async () => {
+    const kept = (/** @type {[string, string][]} */ pairs, held = "") => JSON.stringify({ held, pairs });
+    const t = rig({ answers: { "m-box": answered(BOX.routes[0]) } });
+    await t.settle();
+    t.r.select("m-box");
+    await t.settle();
+    const v = t.viewOf("persist:machine-m-box");
+    const LOCAL = "http://localhost:20310/ui/harness.html";
+    assert.deepEqual(t.r.carryFor(v.webContents, { url: LOCAL, parent: null }), [], "its first load: nothing carried");
+    t.r.select(LOCAL_ID);
+    await t.settle();
+    // Unread, then files held in it: it stays, however long out of sight.
+    for (const storage of [null, kept([["filament.draft", "half a thought"]], "files")]) {
+      v.webContents.storage = storage;
+      t.later(IDLE_VIEW_MS + 1);
+      await t.tick();
+      await t.settle();
+      assert.equal(v.webContents.closed, false, String(storage));
+    }
+    // Nothing held: let go of, what it kept handed to the machine's next page as it first loads.
+    v.webContents.storage = kept([["filament.draft", "a whole thought"], ["filament.queue", "[1]"]]);
+    t.later(IDLE_VIEW_MS + 1);
+    await t.tick();
+    await t.settle();
+    assert.equal(v.webContents.closed, true, "let go of");
+    t.r.select("m-box");
+    await t.settle();
+    const next = t.views.filter((x) => x.prefs.partition === "persist:machine-m-box").at(-1);
+    assert.notEqual(next, v);
+    assert.deepEqual(next.webContents.loads, [LOCAL]);
+    assert.deepEqual(t.r.carryFor(next.webContents, { url: LOCAL, parent: null }), [["filament.draft", "a whole thought"], ["filament.queue", "[1]"]]);
+    assert.equal(t.r.carryFor(next.webContents, { url: LOCAL, parent: null }), null, "once");
   });
 
   test("a page as it is read: whether it holds files, its keys and values, strings each, within a bound; anything else none", () => {
