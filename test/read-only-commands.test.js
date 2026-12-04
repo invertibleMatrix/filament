@@ -282,6 +282,10 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["find -L .", /find -L/],
       ["tail -f a.txt", /tail -f/],
       ["tail --follow a.txt", /tail --follow/],
+      // (fails before: yes — the review of 0.9.87: tail's old form of -f, a first word `+[N][bcl]f`, was read as a file)
+      ["tail +f a.txt", /^tail \+f follows the file \(tail's old form of -f\): it never ends$/],
+      ["tail +5f a.txt", /^tail \+5f follows/],
+      ["tail +10lf a.txt", /^tail \+10lf follows/],
       ["wc --files0-from=list a.txt", /wc --files0-from/],
       ["ls -L src", /ls -L/],
       ["ls --rec src", /ls --rec/],
@@ -686,7 +690,6 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["date -s 12:00", /^date -s is not one of its flags known to only print$/],
       ["date -f dates.txt", /^date -f is not one of its flags known to only print$/],
       ["date -r a.txt", /^date -r is not one of its flags known to only print$/],
-      ["date -d tomorrow", /^date -d is not one of its flags known to only print$/],
       ["date --iso-8601date", /^date --iso-8601date is not one of its flags known to only print$/],
       ["date +%Y +%m", /^date \+%m: date takes one \+FORMAT$/],
       // macOS's arch runs the program after it.
@@ -700,6 +703,20 @@ describe("readOnlyCommand (HarnessV3-Launch LD-D11)", () => {
       ["nproc --ignore=x", /^nproc --ignore=x is not one of its flags known to only print$/],
     ]))
       no(c, why);
+  });
+
+  // (fails before: yes — the review of 0.9.87: GNU's `date -d @1700000000`, which only prints that time, asked)
+  test("GNU's date with -d prints the time its value names; BSD's -d sets the clock's summer time and asks", () => {
+    for (const c of ["date -d @1700000000", "date -u -d 'last monday' +%F", "date -dyesterday", "date --date=tomorrow", "date --date '2026-01-01 12:00' -R"]) yes(c, { platform: "linux" });
+    for (const [c, why] of /** @type {[string, RegExp][]} */ ([
+      ["date -d", /^date -d takes a value$/],
+      ["date -d *", /^date -d \*: an unquoted glob — quote it$/],
+      ["date -d tomorrow -s 12:00", /^date -s is not one of its flags known to only print$/],
+      ["date -d now 120112002026", /^date 120112002026: a time sets the clock/],
+    ]))
+      no(c, why, { platform: "linux" });
+    no("date -d tomorrow", /^date -d is not one of its flags known to only print$/, { platform: "darwin" });
+    no("date --date=tomorrow", /^date --date=tomorrow is not one of its flags known to only print$/, { platform: "darwin" });
   });
 
   // (fails before: yes — the outside review of 12-03: the archived chats' list, which only reads as `filament chats`

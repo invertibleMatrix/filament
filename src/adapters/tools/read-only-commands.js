@@ -33,7 +33,7 @@
 //   Filament can read: a Windows app alias, which may open the Store, is none.
 // - What the machine is (x93): uname, sw_vers, arch, hostname, date, nproc, whoami and id, each with only the flags known
 //   to print and no operand — `hostname <name>` sets the machine's name, `date <time>` the clock, and macOS's
-//   `arch -arm64 <program>` runs a program —, date with one +FORMAT besides.
+//   `arch -arm64 <program>` runs a program —, date with one +FORMAT besides, and GNU's date with -d, the time it prints.
 // - git's reading forms (§8 item 4): status, log, diff, show, rev-parse and branch --list, each with the options known
 //   to only read — never `--output`, `--no-index`, `--ext-diff`, nor `-c` or `--git-dir` before the form — and
 //   every operand read as a path inside. git runs the commands its config names (core.fsmonitor, a filter, a diff
@@ -481,6 +481,11 @@ const LS = {
 };
 /** @type {Spec} */
 const CAT = { flags: "AbeEnstTuv", long: set("show-all", "number-nonblank", "show-ends", "number", "squeeze-blank", "show-tabs", "show-nonprinting"), stops: true };
+/**
+ * tail's old form, `+[N][bcl]f`, which GNU's tail and BSD's still read as an option where one file follows it: `f` there
+ * follows the file, so it never ends, though the reader takes a word that starts with `+` as a file.
+ */
+const TAIL_FOLLOWS = /^\+\d*[bcl]?f$/;
 /** @type {Spec} head; tail the same, never -f / -F (it never ends) */
 const HEAD = { flags: "qvz", values: "nc", count: true, long: set("quiet", "silent", "verbose", "zero-terminated"), longValues: set("lines", "bytes"), dashed: set("-n", "-c", "--lines", "--bytes"), stops: true };
 /** @type {Spec} wc without --files0-from (it reads names from a file) */
@@ -832,10 +837,11 @@ const versionQuery = (prog, args, flags) =>
  * The programs that only say what a machine is (x93: a read-only sub-agent on a Mac was refused `uname -sm` and
  * `sw_vers -productVersion`), each with only the words known to print: its single-letter flags, joined or apart
  * (`letters`: `uname -sm`), its long ones and their forms with a value (`forms`), and date one +FORMAT besides
- * (`format`). Any other word asks: a word that is no flag says what it would do (`operand`) — a name sets the machine's,
- * a time the clock, a program after arch runs it —, and a flag left out may set something too (hostname's -F and -b,
- * date's -s, BSD date's -d), or reads a file (date's -f and -r).
- * @type {Readonly<Record<string, { letters?: string, long?: readonly string[], forms?: RegExp, format?: boolean, operand: string }>>}
+ * (`format`), and where the programs are GNU's an option whose value only says what to print (`gnuValue`: date's -d,
+ * the time it prints in place of now). Any other word asks: a word that is no flag says what it would do (`operand`) — a
+ * name sets the machine's, a time the clock, a program after arch runs it —, and a flag left out may set something too
+ * (hostname's -F and -b, date's -s, BSD date's -d), or reads a file (date's -f and -r).
+ * @type {Readonly<Record<string, { letters?: string, long?: readonly string[], forms?: RegExp, format?: boolean, gnuValue?: { short: string, long: string }, operand: string }>>}
  */
 const MACHINE_FACTS = Object.freeze({
   uname: { letters: "asnrvmpio", long: ["--all", "--kernel-name", "--nodename", "--kernel-release", "--kernel-version", "--machine", "--processor", "--hardware-platform", "--operating-system"], operand: "uname takes its flags alone" },
@@ -848,6 +854,8 @@ const MACHINE_FACTS = Object.freeze({
     long: ["--utc", "--universal", "--rfc-2822", "--rfc-email"],
     forms: /^-I(date|hours|minutes|seconds|ns)?$|^--iso-8601(=(date|hours|minutes|seconds|ns))?$|^--rfc-3339=(date|seconds|ns)$/,
     format: true,
+    // GNU's prints the time its value names (`date -d @1700000000`); BSD's sets the clock's summer time.
+    gnuValue: { short: "-d", long: "--date" },
     operand: "a time sets the clock: only `date` alone, with a +FORMAT or its flags that print, only reads",
   },
   nproc: { long: ["--all"], forms: /^--ignore=\d+$/, operand: "nproc takes its flags alone" },
@@ -857,18 +865,27 @@ const MACHINE_FACTS = Object.freeze({
 
 /**
  * A program that only says what the machine is, as its `MACHINE_FACTS` entry reads it.
- * @param {string} prog @param {(typeof MACHINE_FACTS)[string]} spec @returns {(args: Word[]) => Verdict}
+ * @param {string} prog @param {(typeof MACHINE_FACTS)[string]} spec @returns {(args: Word[], at: Place) => Verdict}
  */
 const machineFact = (prog, spec) => {
   const letters = spec.letters ? new RegExp(`^-[${spec.letters}]+$`) : null;
   const flags = !!(letters || spec.long?.length || spec.forms);
-  return (args) => {
+  return (args, at) => {
+    const value = at.bsd ? null : spec.gnuValue;
     let formats = 0;
-    for (const w of args) {
+    for (let i = 0; i < args.length; i++) {
+      const w = args[i];
       const t = w.text;
       if (!flags) return no(`${prog} ${t}: ${spec.operand}`);
       if (w.globs.length) return no(`${prog} ${t}: an unquoted glob — quote it`);
       if (letters?.test(t) || spec.long?.includes(t) || spec.forms?.test(t)) continue;
+      if (value && (t === value.short || t === value.long)) {
+        const v = args[++i];
+        if (!v) return no(`${prog} ${t} takes a value`);
+        if (v.globs.length) return no(`${prog} ${t} ${v.text}: an unquoted glob — quote it`);
+        continue;
+      }
+      if (value && ((t.startsWith(value.short) && t.length > value.short.length) || t.startsWith(`${value.long}=`))) continue;
       if (spec.format && t.startsWith("+")) {
         if (formats++) return no(`${prog} ${t}: ${prog} takes one +FORMAT`);
         continue;
@@ -1079,7 +1096,10 @@ const PROGRAMS = {
   ls: reader("ls", LS),
   cat: reader("cat", CAT),
   head: reader("head", HEAD),
-  tail: reader("tail", HEAD),
+  tail: (/** @type {Word[]} */ args, /** @type {Place} */ at) => {
+    const follows = args.find((w) => TAIL_FOLLOWS.test(w.text));
+    return follows ? no(`tail ${follows.text} follows the file (tail's old form of -f): it never ends`) : reader("tail", HEAD)(args, at);
+  },
   wc: reader("wc", WC),
   du: reader("du", DU),
   grep: searcher("grep", GREP),

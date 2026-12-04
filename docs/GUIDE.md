@@ -6001,7 +6001,8 @@ but its screenshots are files in the temp folder, outside the project, which the
   (`grep -rn --include=*.js`) — a `$` variable still asks,
   as one you pass to commands may hold a secret — and so do a toolchain asked its version (`node -v`, `python --version`, `gcc --version`),
   the programs that say what the machine is with their flags that print (`uname -sm`, `sw_vers -productVersion`, `arch`,
-  `hostname -s`, `date +%F`, `nproc`, `whoami`, `id -un`; never `hostname <name>` or `date <time>`, which set them, nor
+  `hostname -s`, `date +%F`, `date -d @1700000000` where date is GNU's (not macOS's, whose -d sets the clock's summer
+  time), `nproc`, `whoami`, `id -un`; never `hostname <name>` or `date <time>`, which set them, nor
   `arch -arm64 <program>`, which runs one), and
   git's reading forms (`git status`, `log`, `diff`, `show`, `rev-parse`, `branch --list`) with the options that only
   read, run in the project's folder itself when it holds its own `.git`. A PowerShell script that only reads runs
