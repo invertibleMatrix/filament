@@ -2,6 +2,7 @@
 // The OpenAI Responses front door. The request becomes a Chat Completions request for the normal pipeline (routing,
 // rules, translation, agents), and the reply is turned back into a Responses object or event stream on the way out.
 // The previous_response_id store lives here: conversations a Responses client may continue (in memory, one hour).
+import { gunzipSync } from "node:zlib";
 import { sendJson } from "../app/pipeline/respond.js";
 import { errorBody } from "../core/wire/errors.js";
 import {
@@ -99,15 +100,19 @@ export function createResponsesFrontDoor({ config, pipeline }) {
 
   // A response object that looks like the client's socket to the pipeline but rewrites what passes through: Chat
   // Completions SSE becomes Responses events, a Chat Completions JSON reply becomes a Responses object, errors pass.
+  // A JSON reply is read as the pipeline encoded it for this client (respond.js `sendJson` gzips a long one), and the
+  // Responses object goes out through `sendJson` in turn, encoded for the client the same way.
   function responsesProxy(real, { body, id, created, onDone }) {
     let mode = null,
       status = 200,
       headers = {},
-      buf = "",
       tr = null,
       raw = false;
+    /** @type {Buffer[]} */
+    const held = [];
     const dec = new TextDecoder("utf-8");
     const keep = (h) => {
+      /** @type {Record<string, string | string[]>} */
       const out = {};
       for (const [k, v] of Object.entries(h || {}))
         if (/^x-filament-/i.test(k) || /^(cache-control|connection|x-accel-buffering)$/i.test(k)) out[k] = v;
@@ -155,7 +160,7 @@ export function createResponsesFrontDoor({ config, pipeline }) {
           const o = tr.push(s);
           return o ? real.write(o) : true;
         }
-        buf += str(chunk);
+        held.push(Buffer.from(chunk));
         return true;
       },
       end(chunk) {
@@ -167,26 +172,28 @@ export function createResponsesFrontDoor({ config, pipeline }) {
           if (tr.state.status !== "failed") onDone?.(tr.resp);
           return real.end();
         }
+        let bytes = Buffer.concat(held);
+        const encoding = Object.entries(headers).find(([k]) => k.toLowerCase() === "content-encoding")?.[1];
+        if (/^gzip$/i.test(String(encoding ?? ""))) {
+          try {
+            bytes = gunzipSync(bytes);
+          } catch {}
+        }
+        const text = bytes.toString("utf8");
         let j = null;
         try {
-          j = JSON.parse(buf);
+          j = JSON.parse(text);
         } catch {}
         if (!j || !j.choices) {
           real.writeHead(status || 500, {
             "content-type": "application/json; charset=utf-8",
             ...keep(headers),
           });
-          return real.end(buf);
+          return real.end(text);
         }
         const resp = chatToResponse(j, body, { id, created });
         onDone?.(resp);
-        const text = JSON.stringify(resp);
-        real.writeHead(status, {
-          ...keep(headers),
-          "content-type": "application/json; charset=utf-8",
-          "content-length": Buffer.byteLength(text),
-        });
-        return real.end(text);
+        return sendJson(real, status, resp, keep(headers));
       },
       get headersSent() {
         return mode === "json" && !raw ? false : real.headersSent;

@@ -198,6 +198,18 @@ test("POST /v1/responses: JSON reply, previous_response_id continues the convers
   const r8 = await fetch(`http://127.0.0.1:${port}/v1/responses`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer wrong" }, body: JSON.stringify({ model: "gpt-x", input: "x" }) }); assert.equal(r8.status, 401);
 });
 
+// (fails before: yes — a Chat Completions reply of 16 KB or more was gzipped for the client under the Responses
+// converter, which read the compressed bytes as text and sent them on, unparsable, as a 200)
+test("POST /v1/responses: a long JSON reply reaches a client that takes gzip whole, converted, and gzipped once", async () => {
+  const long = "word ".repeat(5_000);
+  const r = await fetch(`http://127.0.0.1:${port}/v1/responses`, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer k", "accept-encoding": "gzip" }, body: JSON.stringify({ model: "gpt-x", input: long }) });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-encoding"), "gzip");
+  const j = await r.json();
+  assert.equal(j.object, "response");
+  assert.equal(j.output.at(-1).content[0].text, `You said: ${long}`);
+});
+
 test("POST /v1/responses streaming: reasoning summary, text and a function call arrive as Responses events; the tool result goes back as a tool message", async () => {
   const r = await post({ model: "gpt-x", input: [{ role: "user", content: [{ type: "input_text", text: "call it" }] }], tools: [{ type: "function", name: "lookup", parameters: { type: "object", properties: {} } }], stream: true });
   assert.equal(r.status, 200); assert.ok(r.headers.get("content-type").includes("text/event-stream")); assert.ok(r.headers.get("x-filament-request-id"));
