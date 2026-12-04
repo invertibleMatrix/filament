@@ -73,7 +73,7 @@ import { byCardProblem, byTeamProblem, poolName, poolNote, poolOf, poolProblem, 
 import { slotFree, slotOf, slotWords, slotsOf } from "../../core/slots.js";
 import { SUBAGENT_EFFORTS, isAgentUpstream } from "../../core/schema.js";
 import { agentKey } from "../../core/catalogues.js";
-import { changeSource, heldAtHead } from "../sessions/changes-view.js";
+import { changeSource, heldInChange } from "../sessions/changes-view.js";
 import { sideLineMostNow, sideLineMostOf, sideLineOf } from "../sessions/compaction.js";
 import { ASSUMED_WINDOW } from "../sessions/compactor.js";
 import { sessionWindowFor } from "../../core/model-families.js";
@@ -9102,7 +9102,7 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const w = await workOf(key, String(chainId || ""));
       if (!w.ok) return w;
       const files = w.sa?.work ? w.sa.work.files : await changedFiles(w.repo, w.base, w.head);
-      const back = held ? await held(w.repo, w.head, files) : [];
+      const back = held ? await held(w.repo, w.base, w.head, files) : [];
       return { ok: true, files, diff: await diffTaskWork(w.repo, w.base, w.head, { leave: back.map((b) => b.path) }), applied: w.sa?.work?.applied.length || 0, held: back };
     } catch (/** @type {any} */ e) {
       return { ok: false, error: `its changes could not be read (${String(e?.message || e)})` };
@@ -11076,8 +11076,8 @@ export function createSubagentRegistry({ config, log, events, runs, liveWords = 
       const replaced = !liveTurnOf(sa.chainId)?.looks?.lean;
       if (sa.may === "read") return { ok: true, text: `${who.role} ${sa.id} changes nothing: it only reads.`, note: "it only reads" };
       // What holds a secret is held back from the lead as from every patch Filament hands an agent (changes-view.js
-      // `heldAtHead`), its first lines read at the change's head.
-      const held = heldAtHead;
+      // `heldInChange`), its first lines read at the change's head and at its base.
+      const held = heldInChange;
       if (!sa.run && sa.work) {
         if (!sa.work.files.length && sa.work.applied.length) return { ok: true, text: `The change of ${who.role} ${sa.id} is applied: it is in your folder, where your own tools read it.`, note: "applied already" };
         const kept = await changes(sa.id, chainId, { held });

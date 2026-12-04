@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakeUpstream, anthropicReply, startApp } from "./helpers/app.js";
 import { until } from "./helpers/wait.js";
-import { CHANGE_SOURCES, changeSource, changesView, heldAtHead, snapshotChangesView } from "../src/app/sessions/changes-view.js";
+import { CHANGE_SOURCES, changeSource, changesView, heldInChange, snapshotChangesView } from "../src/app/sessions/changes-view.js";
 import { isRev } from "../src/adapters/git/changes.js";
 import { bundleSnapshot } from "../src/adapters/git/send.js";
 import { openTaskWorktree, releaseTaskWorktree, taskWorkSoFar } from "../src/adapters/git/worktree.js";
@@ -305,13 +305,81 @@ describe("what holds a secret is in no patch", () => {
       writeFileSync(join(wt.dest, ".env"), "TOKEN=from-env\n");
       mkdirSync(join(wt.dest, "notes"));
       writeFileSync(join(wt.dest, "notes", "deploy.txt"), KEY);
-      const so = await taskWorkSoFar(wt, { id, held: heldAtHead });
+      const so = await taskWorkSoFar(wt, { id, held: heldInChange });
       assert.ok(so.ok, !so.ok ? so.error : "");
       assert.deepEqual(so.held, [{ path: ".env", why: NAMED }, { path: "notes/deploy.txt", why: KEYED }]);
       const text = patchWords({ id, role: "builder" }, so);
       for (const secret of ["from-env", "KEYBODY", "PRIVATE KEY"]) assert.ok(!text.includes(secret), `${secret} — in:\n${text}`);
       assert.ok(text.includes("+++ b/a.txt") && text.includes("+two"), text);
       assert.ok(text.endsWith(`\n(Filament: 2 files held back for the secrets they hold, none of their lines shown here: .env (${NAMED}); notes/deploy.txt (${KEYED}).)`), text);
+    } finally {
+      await releaseTaskWorktree(wt, "free");
+    }
+  });
+
+  /**
+   * Keys under names that say nothing, committed in `dir` and tagged `keys`: a cloud's service account as JSON, a key in
+   * a text file. @param {string} dir
+   */
+  const keysIn = (dir) => {
+    mkdirSync(join(dir, "config"));
+    mkdirSync(join(dir, "notes"));
+    writeFileSync(join(dir, "config", "app.json"), `{"type": "service_account", "private_key": ${JSON.stringify(KEY)}}\n`);
+    writeFileSync(join(dir, "notes", "deploy.txt"), KEY);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-qm", "keys");
+    git(dir, "tag", "keys");
+  };
+  /** The keys `keysIn` committed taken out in `dir`: the one deleted, the other's blanked, beside an edit of `a.txt`. @param {string} dir */
+  const takeKeysOut = (dir) => {
+    rmSync(join(dir, "config", "app.json"));
+    writeFileSync(join(dir, "notes", "deploy.txt"), "rotated\n");
+    writeFileSync(join(dir, "a.txt"), "one\ntwo\n");
+  };
+  /** A patch of a change that took the keys out: none of their lines, both named, `a.txt`'s shown. @param {{ text: string }} v */
+  const holdsOld = (v) => {
+    for (const secret of ["KEYBODY", "PRIVATE KEY"]) assert.ok(!v.text.includes(secret), `${secret} — in:\n${v.text}`);
+    assert.ok(v.text.includes("+two"), v.text);
+    const line = /^\(Filament: (\d+) files held back for the secrets they hold, none of their lines shown here: (.*)\.\)$/m.exec(v.text);
+    assert.ok(line, v.text);
+    assert.deepEqual(line[2].split("; ").sort(), [`config/app.json (${KEYED})`, `notes/deploy.txt (${KEYED})`]);
+  };
+
+  // (fails before: yes — the review of 0.9.87: each file's first lines were read as it stands after the change alone: a
+  // key's file the change deleted, or whose key it blanked, read as no file or no key, and its old lines went into the
+  // patch as `-` lines)
+  test("a key a change deletes or blanks is held back too, read where the change starts: uncommitted, since a point, a turn's, a copy's", async () => {
+    const dir = repo("filament-chg-oldkey-");
+    keysIn(dir);
+    const head = git(dir, "rev-parse", "HEAD");
+    takeKeysOut(dir);
+    holdsOld(await view(dir, "uncommitted"));
+    holdsOld(await view(dir, "since:keys"));
+    const s = await snapshotTree(dir, { name: "c1/3-1" });
+    /** @type {import("../src/services/memory/archive.js").RoundChange[]} */
+    const rounds = [{ place: git(dir, "rev-parse", "--show-toplevel"), round: 1, agent: "", before: head, after: String(s.commit), base: "round", own: ["a.txt", "config/app.json", "notes/deploy.txt"], command: false }];
+    for (const source of ["turn", "running"]) holdsOld(await changesView({ source, folder: dir, turn: 3, rounds }));
+    const b = await bundleSnapshot(dir, { machine: "m", project: "p" });
+    assert.ok(b.ok, b.ok ? "" : b.error);
+    if (b.dir) made.push(b.dir);
+    holdsOld(await snapshotChangesView({ repo: b.repo, head: b.head, commit: b.commit, left: b.left }));
+    holdsOld(await changesView({ source: "since:keys", folder: dir, turn: 0, rounds: null, snapshot: { repo: b.repo, head: b.head, commit: b.commit, left: b.left } }));
+  });
+
+  // (fails before: yes — as above, for show_changes: a worker's change was read at its head alone)
+  test("a worker's change its lead reads: a key it deletes or blanks is left out of its diff, read at its base", async () => {
+    const id = "sa_5ec2e702";
+    const main = repo("filament-chg-oldkey-worker-");
+    keysIn(main);
+    const o = await openTaskWorktree(main, { id });
+    assert.ok(o.ok, !o.ok ? o.error : "");
+    const { wt } = o;
+    try {
+      takeKeysOut(wt.dest);
+      const so = await taskWorkSoFar(wt, { id, held: heldInChange });
+      assert.ok(so.ok, !so.ok ? so.error : "");
+      assert.deepEqual(so.held, [{ path: "config/app.json", why: KEYED }, { path: "notes/deploy.txt", why: KEYED }]);
+      holdsOld({ text: patchWords({ id, role: "builder" }, so) });
     } finally {
       await releaseTaskWorktree(wt, "free");
     }

@@ -123,11 +123,42 @@ export const keyedBy = (byPath) => async (files) => {
 };
 
 /**
+ * A reader of a change's files' first lines on both its sides: as each stands after it (`after`), and as each stood
+ * where it starts (`before`), by its old path where it moved. A key a change deletes, or blanks, is in its patch's lines
+ * as much as one it adds: its old side is in them as `-` lines.
+ * @template {{ path: string }} F
+ * @param {(files: F[]) => Promise<Map<F, string>>} after @param {(files: F[]) => Promise<Map<F, string>>} before
+ * @returns {(files: F[]) => Promise<Map<F, string>>}
+ */
+const bothSides = (after, before) => async (files) => {
+  const [held, was] = await Promise.all([after(files), before(files)]);
+  for (const [f, why] of was) if (!held.has(f)) held.set(f, why);
+  return held;
+};
+
+/**
+ * Files' first lines as a commit holds them, each by its old path where it moved: where a change from `rev` starts. None
+ * from no commit (the empty tree).
+ * @template {{ path: string, oldPath?: string | null }} F
+ * @param {string} repo @param {string | null} rev @param {F[]} files @returns {Promise<Map<F, string>>}
+ */
+async function keyedFrom(repo, rev, files) {
+  /** @type {Map<F, string>} */
+  const held = new Map();
+  if (!rev) return held;
+  const was = (/** @type {F} */ f) => f.oldPath || f.path;
+  const got = await heldAt(repo, rev, files.map(was));
+  for (const f of files) if (got.has(was(f))) held.set(f, String(got.get(was(f))));
+  return held;
+}
+
+/**
  * What of a worker's change its lead is not shown (`show_changes`; adapters/git/worktree.js `HeldOf`), by `heldBack`'s
- * rule, each file's first lines as `head`, the change's commit, holds them.
+ * rule, each file's first lines as `head`, the change's commit, holds them, and as `base`, where it starts, held them.
  * @type {import("../../adapters/git/worktree.js").HeldOf}
  */
-export const heldAtHead = async (repo, head, files) => [...(await heldBack(files, keyedBy((paths) => heldAt(repo, head, paths))))].map(([f, why]) => ({ path: f.path, why }));
+export const heldInChange = async (repo, base, head, files) =>
+  [...(await heldBack(files, bothSides(keyedBy((paths) => heldAt(repo, head, paths)), (fs) => keyedFrom(repo, base, fs))))].map(([f, why]) => ({ path: f.path, why }));
 
 /**
  * A change's patch as every source hands it on: its files held back first (`heldBack`), named with why; of the others,
@@ -264,15 +295,22 @@ export async function changesView({ source, folder, turn, rounds, alone = null, 
     const h = await handedPatch(files, {
       held: copied?.held ?? [],
       name: (x) => (x.place === home ? x.path : `${x.place}/${x.path}`),
-      // Each file's first lines as the snapshot its change is read to holds them, a place's files of one snapshot together.
-      keyed: async (fs) => {
-        const groups = groupsOf(fs, (x) => `${x.place}\n${x.to}`);
-        const got = await fewAtOnce(groups, (xs) => heldAt(xs[0].place, xs[0].to, xs.map((x) => x.path)));
-        /** @type {Map<(typeof fs)[number], string>} */
-        const held = new Map();
-        groups.forEach((xs, i) => xs.forEach((x) => got[i].has(x.path) && held.set(x, String(got[i].get(x.path)))));
-        return held;
-      },
+      // Each file's first lines as the snapshot its change is read to holds them, and as the one it is read from held
+      // them; a place's files of one snapshot together.
+      keyed: bothSides(
+        async (fs) => {
+          const groups = groupsOf(fs, (x) => `${x.place}\n${x.to}`);
+          const got = await fewAtOnce(groups, (xs) => heldAt(xs[0].place, xs[0].to, xs.map((x) => x.path)));
+          /** @type {Map<(typeof fs)[number], string>} */
+          const held = new Map();
+          groups.forEach((xs, i) => xs.forEach((x) => got[i].has(x.path) && held.set(x, String(got[i].get(x.path)))));
+          return held;
+        },
+        async (fs) => {
+          const got = await fewAtOnce(groupsOf(fs, (x) => `${x.place}\n${x.from ?? ""}`), (xs) => keyedFrom(xs[0].place, xs[0].from, xs));
+          return new Map(got.flatMap((m) => [...m]));
+        },
+      ),
       // Each span's files from one diff, as the turn's own read takes them.
       read: async (fs) => {
         const groups = groupsOf(fs, (x) => `${x.place}\n${x.from ?? ""}\n${x.to}`);
@@ -307,7 +345,14 @@ export async function changesView({ source, folder, turn, rounds, alone = null, 
     const held = heldOf(snapshot.left || []);
     const files = out.files.filter((f) => !held.some((l) => l.name === f.path));
     if (!files.length && !held.length) return none(`nothing has changed since \`${ref}\``);
-    const h = await handedPatch(files, { keyed: keyedBy((paths) => heldAt(repo, commit, paths)), read: async (fs) => (await withPatches(repo, out.commit, commit, fs, MAX_PATCH_LINES)).map(patchOf), held });
+    const h = await handedPatch(files, {
+      keyed: bothSides(
+        keyedBy((paths) => heldAt(repo, commit, paths)),
+        (fs) => keyedFrom(repo, out.commit, fs),
+      ),
+      read: async (fs) => (await withPatches(repo, out.commit, commit, fs, MAX_PATCH_LINES)).map(patchOf),
+      held,
+    });
     return { source: src, ref, text: h.text, files: h.files, shown: h.shown, turn: null, note: null };
   }
   // A new folder's files each by its own name: a patch is read of each.
@@ -325,7 +370,7 @@ export async function changesView({ source, folder, turn, rounds, alone = null, 
     const files = [...out.files.map((f) => ({ ...f, untracked: false })), ...loose.filter((f) => f.kind === "untracked").map((f) => ({ path: f.path, oldPath: null, untracked: true }))];
     if (!files.length) return none(`nothing has changed since \`${ref}\``);
     const h = await handedPatch(files, {
-      keyed: keyedBy(onDisk),
+      keyed: bothSides(keyedBy(onDisk), (fs) => keyedFrom(out.repo, out.commit, fs)),
       read: async (fs) => {
         const tracked = /** @type {import("../../adapters/git/changes.js").FileChange[]} */ (fs.filter((f) => !f.untracked));
         const fresh = fs.filter((f) => f.untracked);
@@ -339,7 +384,7 @@ export async function changesView({ source, folder, turn, rounds, alone = null, 
   // Each file against HEAD, what is staged and what is not as one diff (HarnessV4_Git_Plan GW-D30), the files read
   // together (`diffsOf`); one the status names untracked is read from the working tree at once.
   const files = loose.map((f) => ({ path: f.path, oldPath: f.oldPath, untracked: f.kind === "untracked" }));
-  const h = await handedPatch(files, { keyed: keyedBy(onDisk), read: async (fs) => (await diffsOf(top, fs)).map((d, i) => ({ path: fs[i].path, patch: d.patch })) });
+  const h = await handedPatch(files, { keyed: bothSides(keyedBy(onDisk), (fs) => keyedFrom(top, "HEAD", fs)), read: async (fs) => (await diffsOf(top, fs)).map((d, i) => ({ path: fs[i].path, patch: d.patch })) });
   return { source: src, text: h.text, files: h.files, shown: h.shown, turn: null, note: null };
 }
 
@@ -360,7 +405,7 @@ export async function snapshotChangesView({ repo, head, commit, left = [] }) {
   const held = heldOf(left);
   if (!d.files.length && !held.length) return none("nothing is uncommitted in the session's folder");
   const h = await handedPatch(d.files, {
-    keyed: keyedBy((paths) => heldAt(repo, commit, paths)),
+    keyed: bothSides(keyedBy((paths) => heldAt(repo, commit, paths)), (fs) => keyedFrom(repo, head, fs)),
     read: async (fs) => (await withPatches(repo, head, commit, fs, MAX_PATCH_LINES)).map(patchOf),
     held,
   });

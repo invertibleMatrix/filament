@@ -3292,9 +3292,9 @@ export async function markApplied(repo, id, head) {
 }
 
 /**
- * What of a change is held back from the agent it is shown to, and why, asked once its files are known (app/sessions/
- * changes-view.js `heldBack`): left out of its diff, none of its lines read.
- * @typedef {(repo: string, head: string, files: { path: string }[]) => Promise<{ path: string, why: string }[]>} HeldOf
+ * What of a change from `base` to `head` is held back from the agent it is shown to, and why, asked once its files are
+ * known (app/sessions/changes-view.js `heldBack`): left out of its diff, none of its lines read.
+ * @typedef {(repo: string, base: string, head: string, files: { path: string }[]) => Promise<{ path: string, why: string }[]>} HeldOf
  */
 
 /**
@@ -3323,7 +3323,7 @@ export async function taskWorkSoFar(wt, { id, previous = null, held = null }) {
   if (!snap.ok) return { ok: false, error: snap.error || "its work could not be read" };
   const head = snap.commit || previous || wt.base;
   const files = await changedFiles(wt.repo, wt.base, head);
-  const back = held ? await held(wt.repo, head, files) : [];
+  const back = held ? await held(wt.repo, wt.base, head, files) : [];
   return { ok: true, files, diff: await diffTaskWork(wt.repo, wt.base, head, { leave: back.map((b) => b.path) }), held: back };
 }
 

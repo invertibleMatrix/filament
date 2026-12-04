@@ -547,7 +547,7 @@ export async function patchSoFar(ws, { id, previous = null, held = null }) {
   const c = await inOverlay(ws, () => commitOf(ws, { id, parent: previous || ws.base, message: `Filament: sub-agent ${id}'s work so far` }));
   if (!c.ok) return { ok: false, error: c.error || "its work could not be read" };
   const files = await changedFiles(ws.repo, ws.base, c.head);
-  const back = held ? await held(ws.repo, c.head, files) : [];
+  const back = held ? await held(ws.repo, ws.base, c.head, files) : [];
   return { ok: true, files, diff: await diffTaskWork(ws.repo, ws.base, c.head, { leave: back.map((b) => b.path) }), held: back };
 }
 
