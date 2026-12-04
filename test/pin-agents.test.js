@@ -394,7 +394,7 @@ describe("the real steps, through npm's stand-in", () => {
     const runs = readFileSync(join(home, "npm.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     // (fails before: yes — the review of tv-script: `legacy-peer-deps` in the person's own npm settings left the peers out)
     assert.deepEqual(runs[0].argv, ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps=false", "--registry", "https://registry.npmjs.org/"]);
-    assert.deepEqual(runs[1].argv.filter((/** @type {string} */ a) => a.startsWith("--") || a === "ci"), ["ci", "--prefix", "--ignore-scripts", "--no-audit", "--no-fund"]);
+    assert.deepEqual(runs[1].argv.filter((/** @type {string} */ a) => a.startsWith("--") || a === "ci"), ["ci", "--prefix", "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps=false", "--include=optional", "--include=peer"]);
     const t = readTested(JSON.parse(readFileSync(file, "utf8"))).agents["claude-code"];
     assert.deepEqual(Object.keys(t.npm?.lock || {}), [`node_modules/${CLAUDE_PKG}`]);
     assert.equal(/** @type {any} */ (t.npm?.lock[`node_modules/${CLAUDE_PKG}`]).license, undefined);

@@ -108,7 +108,10 @@ describe("a tested program's install, from its tree", () => {
     const p = ins.plan(/** @type {any} */ (testedInstallable(t)), { scripts: false });
     assert.ok(p);
     const folder = join(dir, "claude-code", "0.114.0");
-    assert.deepEqual([p.folder, p.argv], [folder, ["npm", "ci", "--prefix", folder, "--ignore-scripts", "--no-audit", "--no-fund"]], "its folder named, so its line installs there from any shell");
+    // (fails before: yes — the review of 0.9.87: the person's own `legacy-peer-deps` or `omit` reached npm's `ci`, which
+    // could leave the tree's peers or optional packages out of what was tested whole)
+    const whole = ["--legacy-peer-deps=false", "--include=optional", "--include=peer"];
+    assert.deepEqual([p.folder, p.argv], [folder, ["npm", "ci", "--prefix", folder, "--ignore-scripts", "--no-audit", "--no-fund", ...whole]], "its folder named, so its line installs there from any shell");
     const log = join(root, "npm-ci.jsonl");
     process.env.FAKE_NPM_LOG = log;
     /** @type {string} */

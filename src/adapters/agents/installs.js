@@ -270,7 +270,9 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
    * leaves the program there as it was, and its processes run on from it until the install settles. `scripts: false`:
    * npm runs none of the packages' own install scripts — an update Filament makes by itself, which no one watches. An
    * npm package with its tested tree (`lock`, tested.js) installs that tree exactly, with npm's `ci` in its folder, which
-   * checks each tarball against the integrity the tree names; never with the packages' scripts, as it was tested.
+   * checks each tarball against the integrity the tree names; never with the packages' scripts, as it was tested; and
+   * every package of the tree whatever this computer's npm is set to (`legacy-peer-deps` or an `omit` would leave its
+   * peers or its optional ones out), its registry and proxy the person's own, as the integrity holds a mirror's to it.
    * @param {Installable} agent @param {{ again?: boolean, scripts?: boolean }} [o] @returns {InstallPlan | null}
    */
   function plan(agent, { again = false, scripts = true } = {}) {
@@ -278,7 +280,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     const folder = join(dir, agent.id, again ? `${agent.version}+${now().toString(36)}` : agent.version);
     if (agent.npx && agent.lock) {
       // Its folder named, so the line a person runs in a shell of their own installs there, wherever they stand.
-      const argv = ["npm", "ci", "--prefix", folder, "--ignore-scripts", "--no-audit", "--no-fund"];
+      const argv = ["npm", "ci", "--prefix", folder, "--ignore-scripts", "--no-audit", "--no-fund", "--legacy-peer-deps=false", "--include=optional", "--include=peer"];
       return { id: agent.id, version: agent.version, way: "npx", package: agent.npx.name, folder, argv, env: {}, line: commandLine(argv, {}, platform), start: { args: agent.npx.args, env: agent.npx.env }, lock: agent.lock };
     }
     if (agent.npx) {
