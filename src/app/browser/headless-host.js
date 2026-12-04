@@ -282,8 +282,8 @@ export function createHeadlessHost({ dataDir, own = () => false, log = () => {},
   /**
    * A Chrome ended with every process it started — its renderers, GPU, utilities and crash handler —, on Windows each
    * ended through Windows' own table (kill-tree.js `killTree`): they would end only after Chrome itself, which a busy
-   * machine puts off by seconds. Elsewhere it is asked to (SIGTERM), and its own go with it. Made to (SIGKILL) where it
-   * has not gone `KILL_MS` after that. → its end, once it is seen to exit (`END_MS` at the most, said where it ran
+   * machine puts off by seconds. Elsewhere what it started is frozen and killed first (kill-tree.js `killTree`), then
+   * Chrome itself is asked to (SIGTERM). Made to (SIGKILL) where it has not gone `KILL_MS` after that. → its end, once it is seen to exit (`END_MS` at the most, said where it ran
    * out), the same for each stop of it; handed to `ending` too (t-stop-all).
    * @param {any} proc @returns {Promise<void>}
    */

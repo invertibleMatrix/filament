@@ -186,7 +186,7 @@ Filament a command talks to). It ends with exit 0 once started, 2 where it waits
 what it would be, nothing started) or a flag is wrong, 1 where it is refused (the refusal's words); never 5, so a script does not wait on it as on a busy chat. The chat's agent is told of
 a thread started so once, as Filament's word with its next turn (at its next step where one runs): its id, where it
 runs and how to write it.
-`threads back` waits for that machine, an hour at most, and says what came onto the branch (conflict markers, files
+`threads back` waits for that machine, 65 minutes at most, and says what came onto the branch (conflict markers, files
 kept off it) or that nothing new came; exit 2 for a chat that is no thread on another machine, 1 where it keeps no
 branch here or its machine refuses until its next turn ends, 5 where it was cut short (asked again later), still comes
 back past its wait or waits behind a bring back under way.
