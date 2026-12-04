@@ -6,7 +6,7 @@
 // why a refused key was refused, and writes nothing.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { PROVIDERS, OTHER_KINDS, providerById, planOf, providerForBaseUrl, fillBaseUrl, placeholdersOf, isOtherModel, autoWireApiAt, autoMaxTokensFieldAt, nameProblem, freeName, sourceNames } from "../src/core/providers.js";
+import { PROVIDERS, OTHER_KINDS, providerById, planOf, providerForBaseUrl, fillBaseUrl, placeholdersOf, isOtherModel, autoWireApiAt, autoMaxTokensFieldAt, nameProblem, freeName, sourceNames, hostWord as coreHostWord } from "../src/core/providers.js";
 import * as pageCopy from "../src/ui/lib/providers.js";
 import { UPSTREAM_TYPES } from "../src/core/schema.js";
 import { upstreamEndpoint, upstreamVersionedBase } from "../src/core/routing.js";
@@ -192,6 +192,9 @@ describe("prefixes", () => {
     assert.equal(hostWord("http://127.0.0.1:9000/v1"), "local");
     assert.equal(hostWord("http://localhost:4000"), "local");
     assert.equal(hostWord("not a url"), "");
+    // (fails before: yes — the command line had no copy: keys add openai-compatible names its address by core's)
+    for (const url of ["https://api.example.com/v1", "https://gateway.corp.internal", "http://127.0.0.1:9000/v1", "http://localhost:4000", "http://[::1]:8080", "https://my-box", "not a url", ""])
+      assert.equal(coreHostWord(url), hostWord(url), `core's answers the page's: ${url}`);
   });
   // (fails before: yes — there were no names to weigh: two keys of one provider were both "Anthropic" in the picker)
   test("a name: free unless another provider goes by it, case and spacing aside; a free one near it, as far as it takes", () => {

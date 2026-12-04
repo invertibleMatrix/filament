@@ -15,7 +15,7 @@
 // the page read; a sheet is kept on its button. Built with an injected `h`, `api`, dialogs and timer, so it runs on the
 // fake DOM.
 import { h } from "../../lib/dom.js";
-import { billingAt, fieldsOf, fillUrl, freeName, freePrefix, hostWord, keptHeaderWords, nameProblem, placeholders, prefixProblem, sourceNames, variantWords } from "../../lib/providers.js";
+import { CUSTOM, billingAt, fieldsOf, fillUrl, freeName, freePrefix, hostWord, hueOf, inAddOrder, keptHeaderWords, nameProblem, placeholders, prefixProblem, sourceNames, variantWords } from "../../lib/providers.js";
 import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
 import { keptField as kept } from "../lib/fields.js";
@@ -34,16 +34,21 @@ const errText = (e) => String(/** @type {any} */ (e)?.message || e);
 export const AGENTS_LINE = "Claude Code, Codex and Cursor are under Coding agents.";
 /** What Add's foot says (HS-D14). */
 export const ADD_FOOT = "A failed test still lets you add; its words stay on the row.";
-/** The kinds of address another server may speak. */
-const KINDS = Object.freeze([["openai-compatible", "OpenAI's API"], ["anthropic-compatible", "Anthropic's API"]]);
 const AUTH = Object.freeze([["auto", "Usual for its kind"], ["bearer", "Authorization: Bearer"], ["x-api-key", "x-api-key"], ["both", "Both"]]);
 const WIRE = Object.freeze([["auto", "Find out"], ["chat-completions", "/chat/completions"], ["responses", "/responses only"]]);
 const TYPES = Object.freeze([["openai-compatible", "OpenAI-compatible"], ["anthropic-compatible", "Anthropic-compatible"], ["openai", "OpenAI"], ["anthropic", "Anthropic"]]);
-/** A tile's hue, by the provider's id: the same provider wears the same one everywhere. */
-const HUES = ["indigo", "orange", "purple", "blue", "teal", "green", "pink", "cyan", "red", "yellow"];
-
-/** @param {string} id */
-export const hueOf = (id) => HUES[[...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
+/**
+ * A provider's tile in Add a provider's grid, wherever it is drawn (this sheet, the welcome tour's Connect a model): its
+ * mark (a compatible address's a server, its tile wide) and its name, pressed while it is the one picked.
+ * @param {any} m  the page's `h` @param {any} p  its catalogue entry @param {boolean} on @param {() => void} onPick
+ */
+export function providerTile(m, p, on, onPick) {
+  return m("button", { type: "button", class: `prov-ptile${p.custom ? " is-wide" : ""}${on ? " on" : ""}`, "data-tile": p.id, title: p.blurb, "aria-pressed": on ? "true" : "false", onclick: onPick },
+    p.custom
+      ? m("span", { class: "prov-tile is-small is-glyph", style: "--tile: var(--color-sys-green)", "aria-hidden": "true", html: ICONS.server })
+      : m("span", { class: "prov-tile is-small", style: `--tile: var(--color-sys-${hueOf(p.id)})`, "aria-hidden": "true" }, (/[\p{L}\p{N}]/u.exec(p.name)?.[0] || "?").toUpperCase()),
+    m("span", { class: "prov-ptile-name" }, p.name.replace(/ \(.*\)$/, "")));
+}
 
 /**
  * A test's answer in a row's words (HC-30): how fast it answered, or what it said when it refused.
@@ -557,12 +562,12 @@ export function renderProviders(body, cb = {}, io = {}) {
 
   // ---- add a provider ----------------------------------------------------------------------------------------------
 
-  /** The catalogue's tiles, then Qoder's, then another address. */
-  const tiles = () => [
+  /** The compatible addresses, the catalogue's tiles and Qoder's, in Add a provider's order (`inAddOrder`). */
+  const tiles = () => inAddOrder([
+    ...CUSTOM,
     ...(catalogue || []),
     { id: "qoder-cloud", qoder: true, name: "Qoder", blurb: "Your Qoder account's cloud models. You sign in with your browser; no key.", plans: [] },
-    { id: "custom", custom: true, name: "Another address", blurb: "Ollama, LM Studio, a gateway: any server that speaks OpenAI's or Anthropic's API.", plans: [{ id: "custom", label: "Custom", baseUrl: "", billing: "metered" }] },
-  ];
+  ]);
 
   /**
    * Add a provider (HS-D14): which one, its plan, the key, the prefix (filled for you), the test, Add. Its fields are
@@ -577,7 +582,7 @@ export function renderProviders(body, cb = {}, io = {}) {
       }
     }
     const F = {
-      p: /** @type {any} */ (null), plan: "", kind: "openai-compatible", key: "", url: "", fields: /** @type {Record<string, string>} */ ({}),
+      p: /** @type {any} */ (null), plan: "", key: "", url: "", fields: /** @type {Record<string, string>} */ ({}),
       prefix: "", prefixTyped: false, name: "", nameTyped: false, probe: /** @type {any} */ (null), seq: 0, asking: false, adding: false, q: "", famQ: "",
       off: /** @type {Set<string>} */ (new Set()), otherOn: /** @type {Set<string>} */ (new Set()), error: "",
     };
@@ -631,7 +636,7 @@ export function renderProviders(body, cb = {}, io = {}) {
     });
     const cfg = () => routesOf(state.all() || []);
     const planNow = () => F.p?.plans.find((/** @type {any} */ x) => x.id === F.plan) || F.p?.plans[0];
-    const typeNow = () => (F.p?.custom ? F.kind : F.p?.type);
+    const typeNow = () => F.p?.type;
     const urlNow = () => (F.p?.custom ? F.url.trim() : fillUrl(planNow()?.baseUrl || "", F.fields) || "");
     /** Its name as typed; else, or emptied, the catalogue's (another address's, its prefix), made free where another has it. */
     const nameNow = () => (F.nameTyped && F.name.trim()) || freeName(cfg(), F.p?.custom ? F.prefix : F.p?.name || "");
@@ -648,9 +653,7 @@ export function renderProviders(body, cb = {}, io = {}) {
     function fillTiles() {
       const q = F.q.trim().toLowerCase();
       const all = tiles().filter((p) => !q || [p.name, p.id, p.blurb].some((x) => String(x || "").toLowerCase().includes(q)));
-      tilesBox.replaceChildren(...(all.length ? all.map((p) => m("button", { type: "button", class: `prov-ptile${F.p?.id === p.id ? " on" : ""}`, "data-tile": p.id, title: p.blurb, "aria-pressed": F.p?.id === p.id ? "true" : "false", onclick: () => pick(p) },
-        m("span", { class: "prov-tile is-small", style: `--tile: var(--color-sys-${p.custom ? "green" : hueOf(p.id)})`, "aria-hidden": "true" }, p.custom ? "…" : (/[\p{L}\p{N}]/u.exec(p.name)?.[0] || "?").toUpperCase()),
-        m("span", { class: "prov-ptile-name" }, p.name.replace(/ \(.*\)$/, "")))) : [m("p", { class: "prov-quiet" }, `No provider matches “${F.q.trim()}”: Another address takes any server.`)]));
+      tilesBox.replaceChildren(...(all.length ? all.map((p) => providerTile(m, p, F.p?.id === p.id, () => pick(p))) : [m("p", { class: "prov-quiet" }, `No provider matches “${F.q.trim()}”: OpenAI Compatible and Anthropic Compatible take any server that speaks their API.`)]));
     }
 
     /** @param {any} p */
@@ -679,7 +682,7 @@ export function renderProviders(body, cb = {}, io = {}) {
         return drawFoot();
       }
       if (p.custom) {
-        const urlIn = /** @type {any} */ (m("input", { class: "zc-input prov-in prov-url", type: "text", value: F.url, placeholder: "http://localhost:11434/v1", "aria-label": "Its address", spellcheck: "false" }));
+        const urlIn = /** @type {any} */ (m("input", { class: "zc-input prov-in prov-url", type: "text", value: F.url, placeholder: p.example, "aria-label": "Its address", spellcheck: "false" }));
         urlIn.oninput = () => {
           F.url = String(urlIn.value || "");
           if (!F.prefixTyped) {
@@ -690,9 +693,7 @@ export function renderProviders(body, cb = {}, io = {}) {
           }
           soon();
         };
-        out.push(step("Its address",
-          m("div", { class: "set-seg", role: "tablist", "aria-label": "It speaks" }, ...KINDS.map(([id, words]) => m("button", { class: `set-seg-btn${F.kind === id ? " on" : ""}`, type: "button", role: "tab", "aria-selected": F.kind === id ? "true" : "false", onclick: () => { if (F.kind === id) return; F.kind = id; drawSteps(); soon(); } }, words))),
-          urlIn));
+        out.push(step("Its address", urlIn));
       } else if (p.plans.length > 1) {
         out.push(step("Its plan",
           m("div", { class: "set-seg", role: "tablist", "aria-label": "Its plan" }, ...p.plans.map((/** @type {any} */ x) => m("button", { class: `set-seg-btn${x.id === F.plan ? " on" : ""}`, type: "button", role: "tab", "aria-selected": x.id === F.plan ? "true" : "false", onclick: () => { if (x.id === F.plan) return; F.plan = x.id; drawSteps(); soon(); } }, x.label))),

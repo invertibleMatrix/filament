@@ -45,6 +45,12 @@ const press = (/** @type {string} */ label) => {
   b.dispatch("click");
 };
 const closeIt = () => q(".wel-sheet .zc-sheet-x")?.dispatch("click");
+/** Connect a model's key field. */
+const keyIn = () => q('.wel-keys input[aria-label="API key"]');
+/** Connect a model's key tiles, by the provider each adds. */
+const keyTiles = () => qa(".wel-keys .prov-ptile").map((b) => b.getAttribute("data-tile"));
+/** @param {string} id */
+const keyTile = (id) => q(`.wel-keys .prov-ptile[data-tile="${id}"]`);
 /** What the rail says under each step's name. */
 const facts = () => Object.fromEntries(qa(".wel-step").map((b) => [text(b.querySelector(".wel-label")), text(b.querySelector(".wel-fact"))]));
 /** The step's index by its id. @param {string} id */
@@ -410,7 +416,8 @@ describe("the welcome tour", () => {
       { step: stepOf("connect") },
     );
     await settle();
-    const plan = qa(".wel-keys select")[1];
+    keyTile("zai").dispatch("click");
+    const plan = qa(".wel-keys select")[0];
     assert.equal(plan.hidden, false, "two plans: the person picks");
     const options = plan.querySelectorAll("option");
     plan.value = "api";
@@ -419,7 +426,7 @@ describe("the welcome tour", () => {
     assert.deepEqual(plan.querySelectorAll("option"), options, "a plan picked leaves the plans as they are");
     assert.equal(plan.value, "api");
     assert.equal(q(".wel-link")?.href, "https://z.ai/api");
-    q(".wel-input").value = "zk-1";
+    keyIn().value = "zk-1";
     press("Add and test");
     await settle();
     assert.deepEqual(posted, [{ provider: "zai", plan: "api", apiKey: "zk-1", prefix: "zai" }]);
@@ -449,12 +456,16 @@ describe("the welcome tour", () => {
     await settle();
     const have = qa(".wel-keys .wel-row");
     assert.deepEqual(have.map((r) => [text(r.querySelector(".wel-row-name")), text(r.querySelector(".wel-row-state"))]), [["OpenAI", "✓ Key saved · sk-…abcd"]], "the keys added, said saved, masked; a coding agent's is none");
-    const options = qa(".wel-keys select")[0].querySelectorAll("option").map((/** @type {any} */ x) => text(x));
-    assert.deepEqual(options, ["Anthropic"], "a provider that asks for more than a key is Settings' to add");
+    // (the owner's of 12-05) every key Filament takes, as Add a provider's tiles in its order: the compatible addresses
+    // first, then OpenAI, Anthropic and Google Gemini, the rest by name; one whose address asks for more is here too
+    assert.deepEqual(keyTiles(), ["custom-openai", "custom-anthropic", "anthropic", "azure"]);
+    assert.equal(q(".wel-keys .wel-form .wel-form")?.hidden, true, "nothing picked: nothing asked yet");
+    keyTile("anthropic").dispatch("click");
+    assert.equal(keyTile("anthropic").getAttribute("aria-pressed"), "true");
     assert.equal(q(".wel-link")?.href, "https://console.anthropic.com/keys", "where its key is got");
     press("Add and test");
     assert.equal(text(q(".wel-said")), "Paste the key first.");
-    q(".wel-input").value = "sk-ant-test";
+    keyIn().value = "sk-ant-test";
     const starts = calls.filter((c) => c.path === "/start").length;
     press("Add and test");
     await settle();
@@ -463,7 +474,49 @@ describe("the welcome tour", () => {
     assert.equal(text(q(".wel-said")), "✓ anthropic-2 answers in 120 ms: 7 models.");
     assert.ok(calls.some((c) => c.path === "/upstreams/anthropic-2/test"));
     assert.equal(calls.filter((c) => c.path === "/start").length, starts + 1, "a key added: what answers is read again");
-    assert.equal(q(".wel-input").value, "", "the key leaves the field");
+    assert.equal(keyIn().value, "", "the key leaves the field");
+    closeIt();
+  });
+
+  // (fails before: yes — the owner's of 12-05: the tour offered only the providers that take a key alone, so an
+  // address of one's own, OpenAI's or Anthropic's API, was nowhere in it)
+  test("Connect a model's key: a compatible address is its own tile; its address goes in with the API it speaks, its prefix its host's, its key only where given", async () => {
+    /** @type {any[]} */
+    const posted = [];
+    open(
+      {
+        "GET /upstreams": { upstreams: [] },
+        "GET /providers": { providers: [{ id: "openai", name: "OpenAI", prefix: "openai", plans: [{ id: "api", label: "API" }] }] },
+        "POST /upstreams": (/** @type {any} */ body) => (posted.push(body), { upstream: { id: body.prefix } }),
+        "GET /upstreams/local/test": { ok: true, models: 3 },
+        "GET /upstreams/example/test": { ok: true, models: 2 },
+      },
+      { step: stepOf("connect") },
+    );
+    await settle();
+    assert.deepEqual(keyTiles(), ["custom-openai", "custom-anthropic", "openai"]);
+    keyTile("custom-openai").dispatch("click");
+    const url = q('.wel-keys input[aria-label="Its address"]');
+    assert.equal(url.hidden, false, "an address of its own: typed");
+    assert.equal(url.getAttribute("placeholder"), "Its address, like http://localhost:11434/v1");
+    assert.equal(keyIn().getAttribute("placeholder"), "Its key, if it asks for one");
+    press("Add and test");
+    assert.equal(text(q(".wel-said")), "Type its address first: http:// or https://");
+    url.value = "http://localhost:11434/v1";
+    press("Add and test");
+    await settle();
+    await settle();
+    assert.deepEqual(posted, [{ type: "openai-compatible", baseUrl: "http://localhost:11434/v1", prefix: "local" }], "a server that asks no key gets none");
+    assert.equal(text(q(".wel-said")), "✓ local answers: 3 models.");
+    keyTile("custom-anthropic").dispatch("click");
+    url.value = "https://api.example.com";
+    keyIn().value = "gw-key";
+    press("Add and test");
+    await settle();
+    await settle();
+    assert.deepEqual(posted[1], { type: "anthropic-compatible", baseUrl: "https://api.example.com", apiKey: "gw-key", prefix: "example" });
+    keyTile("openai").dispatch("click");
+    assert.equal(url.hidden, true, "a provider of the catalogue knows its address");
     closeIt();
   });
 

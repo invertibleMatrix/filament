@@ -8,7 +8,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ADD_FOOT, AGENTS_LINE, hueOf, planWords, renderProviders, routesOf, testWords } from "../src/ui/harness/settings/providers.js";
+import { ADD_FOOT, AGENTS_LINE, planWords, renderProviders, routesOf, testWords } from "../src/ui/harness/settings/providers.js";
+import { hueOf } from "../src/ui/lib/providers.js";
 import { SECTIONS } from "../src/ui/harness/settings/page.js";
 import { fakeH, textOf, buttonsOf } from "./helpers/fake-dom.js";
 import { ZAI, apiError, every, fakeBus, fakeServer, familyOf, flush, named, recordingDialogs, viewOf } from "./helpers/providers-fake.js";
@@ -354,7 +355,8 @@ describe("Add a provider", () => {
     const { d, toasts, timers, tick, root } = await sheet(srv);
     assert.equal(d.title, "Add a provider");
     assert.equal(d.description, AGENTS_LINE);
-    assert.deepEqual(every(d.body, "prov-ptile").map((t) => t.attrs["data-tile"]), ["zai", "qoder-cloud", "custom"]);
+    // (the owner's of 12-05) the compatible addresses first, each its own tile; the rest by name
+    assert.deepEqual(every(d.body, "prov-ptile").map((t) => t.attrs["data-tile"]), ["custom-openai", "custom-anthropic", "qoder-cloud", "zai"]);
     all(d.body, "zai").dispatch("click");
     assert.deepEqual(every(d.body, "prov-step-t").map(textOf), ["Which one", "Its plan", "The key", "Name", "Prefix", "Test"]);
     assert.equal(named(d.body, "Its name").value, "Z.ai (GLM)", "the catalogue's name, free");
@@ -424,12 +426,18 @@ describe("Add a provider", () => {
     assert.equal(named(d.body, "Prefix").value, "glm-2");
   });
 
-  test("another address: the API it speaks, the address; the prefix follows its host until one is typed", async () => {
+  // (fails before: yes — the owner's of 12-05: users could not find an address of their own under Another address, its
+  // API a switch inside it; each API is its own tile now)
+  test("a compatible address: its tile is the API it speaks, then the address; the prefix follows its host until one is typed", async () => {
     const srv = fakeServer({ upstreams: [], probe: PROBE });
     const { d, tick } = await sheet(srv);
-    all(d.body, "custom").dispatch("click");
+    all(d.body, "custom-openai").dispatch("click");
     assert.deepEqual(every(d.body, "prov-step-t").map(textOf), ["Which one", "Its address", "The key", "Name", "Prefix", "Test"]);
-    button(d.body, "Anthropic's API").dispatch("click");
+    assert.equal(named(d.body, "Its address").attrs.placeholder, "http://localhost:11434/v1");
+    assert.equal(every(d.body, "set-seg").length, 0, "no switch of the API inside: the tile picked says it");
+    all(d.body, "custom-anthropic").dispatch("click");
+    assert.equal(all(d.body, "custom-anthropic").attrs["aria-pressed"], "true");
+    assert.equal(named(d.body, "Its address").attrs.placeholder, "https://gateway.example.com");
     const url = named(d.body, "Its address");
     url.value = "http://localhost:11434/v1";
     url.oninput();

@@ -170,11 +170,34 @@ export function hostWord(url) {
  */
 export const keptHeaderWords = (name) => `${name} keeps its stored value under its own name: give it a new value to rename it, or remove it and add it again`;
 
-/** The tiles for addresses the catalogue does not know; their address is typed. */
+/** A tile's hue, by the provider's id: the same provider wears the same one everywhere. */
+const HUES = ["indigo", "orange", "purple", "blue", "teal", "green", "pink", "cyan", "red", "yellow"];
+
+/** @param {string} id */
+export const hueOf = (id) => HUES[[...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % HUES.length];
+
+/** The tiles for addresses the catalogue does not know, each the API it speaks; their address is typed (`example`). */
 export const CUSTOM = Object.freeze([
-  { id: "custom-openai", custom: true, name: "Custom OpenAI-compatible", type: "openai-compatible", prefix: "", blurb: "Any server with /v1/chat/completions or /v1/responses: a gateway, a router, a local server.", plans: [{ id: "custom", label: "Custom", baseUrl: "", billing: "metered" }] },
-  { id: "custom-anthropic", custom: true, name: "Custom Anthropic-compatible", type: "anthropic-compatible", prefix: "", blurb: "A gateway, proxy or local router that speaks the Anthropic Messages API.", plans: [{ id: "custom", label: "Custom", baseUrl: "", billing: "metered" }] },
+  { id: "custom-openai", custom: true, name: "OpenAI Compatible", type: "openai-compatible", prefix: "", example: "http://localhost:11434/v1", blurb: "Any server with /v1/chat/completions or /v1/responses: a gateway, a router, a local server.", plans: [{ id: "custom", label: "Custom", baseUrl: "", billing: "metered" }] },
+  { id: "custom-anthropic", custom: true, name: "Anthropic Compatible", type: "anthropic-compatible", prefix: "", example: "https://gateway.example.com", blurb: "A gateway, proxy or local router that speaks the Anthropic Messages API.", plans: [{ id: "custom", label: "Custom", baseUrl: "", billing: "metered" }] },
 ]);
+
+/**
+ * Add a provider's first tiles, in this order (the owner's of 12-05: an address of one's own was hard to find): the
+ * compatible addresses, then the catalogue's leads, core/providers.js `LEAD_PROVIDERS`, which test/provider-order.test.js
+ * holds this copy to. The rest follow by name.
+ */
+export const ADD_LEADS = Object.freeze([...CUSTOM.map((c) => c.id), "openai", "anthropic", "gemini"]);
+
+/**
+ * Tiles in the order Add a provider lists them, wherever it is drawn: the leads (`ADD_LEADS`), then the rest by name,
+ * as core/providers.js `inAddOrder` orders the catalogue. @template {{ id: string, name: string }} T
+ * @param {readonly T[]} list @returns {T[]}
+ */
+export function inAddOrder(list) {
+  const lead = (/** @type {T} */ p) => ((i) => (i < 0 ? ADD_LEADS.length : i))(ADD_LEADS.indexOf(p.id));
+  return [...list].sort((a, b) => lead(a) - lead(b) || a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+}
 
 /** @param {string} s */
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);

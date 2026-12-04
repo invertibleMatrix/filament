@@ -402,7 +402,8 @@ describe("the commands, against a running Filament", () => {
     const secret = "sk-ant-setup-test-abcdef0123456789";
     const { term, asked } = person((q, all) => {
       if (/^Add a provider's API key\?/.test(q)) return "y";
-      if (/^Number/.test(q) && /Which provider is your key for\?/.test(all.slice(-4000))) return all.match(/ {2}(\d+)\. Anthropic\b/)?.[1];
+      // Anthropic itself, not Anthropic Compatible before it (the owner's of 12-05)
+      if (/^Number/.test(q) && /Which provider is your key for\?/.test(all.slice(-4000))) return all.match(/ {2}(\d+)\. Anthropic:/)?.[1];
       if (/^Paste your Anthropic key/.test(q)) return secret;
       if (/^Keep memory on\?/.test(q)) return "n";
       return undefined;
@@ -440,6 +441,39 @@ describe("the commands, against a running Filament", () => {
     assert.equal(out.at(-1), 'Added Anthropic as "home2": the model picker shows it as "anthropic HOME 2", its models as home2/<model>.');
     assert.equal(asked.filter((q) => q.startsWith("Another provider")).length, 1, asked.join(" | "));
     for (const id of ["home", "home2"]) assert.equal((await run(["keys", "remove", id, "--yes"])).code, EXIT.ok);
+  });
+
+  // (fails before: yes — the owner's of 12-05: an address of one's own was hard to find; keys add took the catalogue's
+  // providers alone, so a server that speaks OpenAI's or Anthropic's API could not be added from a shell)
+  test("keys add openai-compatible / anthropic-compatible: first of the choices; the address, its key only where given, its host's prefix", async () => {
+    const none = await run(["keys", "add", "openai-compatible", "--no-test"]);
+    assert.equal(none.code, EXIT.usage);
+    assert.match(none.err.join("\n"), /OpenAI Compatible needs its address: give --address/);
+    const local = await run(["keys", "add", "openai-compatible", "--address", "http://localhost:11434/v1", "--no-test"]);
+    assert.equal(local.code, EXIT.ok, local.err.join("\n"));
+    assert.deepEqual(local.out, ['Added OpenAI Compatible as "local": the model picker shows it as "local", its models as local/<model>.']);
+    const secret = "gw-cli-test-0123456789abcdef";
+    const gw = await run(["keys", "add", "anthropic-compatible", "--address", "https://api.example.com", "--key-stdin", "--no-test"], secret);
+    assert.equal(gw.code, EXIT.ok, gw.err.join("\n"));
+    /** @type {any[]} */
+    const ups = (await (await shim.api("/api/upstreams")).json()).upstreams || [];
+    const [l, g] = ["local", "example"].map((id) => ups.find((x) => x.id === id));
+    assert.deepEqual([l?.type, l?.baseUrl, !!l?.key?.stored], ["openai-compatible", "http://localhost:11434/v1", false], "a server that asks no key gets none");
+    assert.deepEqual([g?.type, g?.baseUrl, !!g?.key?.stored], ["anthropic-compatible", "https://api.example.com", true]);
+    // At a terminal: the choices in Add a provider's order, the address asked, Enter for no key.
+    let shown = "";
+    const { term, asked } = person((q, all) => {
+      shown = all;
+      return /^Number/.test(q) ? all.match(/ {2}(\d+)\. Anthropic Compatible\b/)?.[1] : /^Its address/.test(q) ? "http://127.0.0.1:8000/v1" : /^Its key, if it asks for one/.test(q) ? "" : undefined;
+    });
+    /** @type {string[]} */
+    const out = [];
+    const code = await runCli(["keys", "add", "--prefix", "box", "--no-test"], { dataDir: shim.dataDir, term, out: (s) => out.push(s), err: (s) => out.push(`ERR ${s}`) });
+    assert.equal(code, EXIT.ok, out.join("\n"));
+    const listed = [...shown.matchAll(/ {2}\d+\. ([^:\n]+)/g)].map((m) => m[1]).slice(0, 5);
+    assert.deepEqual(listed, ["OpenAI Compatible", "Anthropic Compatible", "OpenAI", "Anthropic", "Google Gemini"], asked.join(" | "));
+    assert.equal(out.at(-1), 'Added Anthropic Compatible as "box": the model picker shows it as "box", its models as box/<model>.');
+    for (const id of ["local", "example", "box"]) assert.equal((await run(["keys", "remove", id, "--yes"])).code, EXIT.ok);
   });
 
   test("settings: get by its path, set typed; models; a usage error is exit 2; setup asks at a terminal (exit 4)", async () => {

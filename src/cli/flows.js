@@ -4,6 +4,7 @@
 // goes, for `filament keys add`, `filament agents sign-in` and `filament setup` alike.
 import { spawn } from "node:child_process";
 import { modelGroups } from "../core/agent-limits.js";
+import { COMPATIBLE, hostWord } from "../core/providers.js";
 import { CliError, EXIT } from "./client.js";
 import { askChoice, askLine, askSecret, askYes, readAll } from "./ask.js";
 
@@ -82,20 +83,25 @@ export const named = (word, ...names) => names.some((n) => typeof n === "string"
 /**
  * A provider's key added and tried (POST /api/upstreams, then its test): the provider by its id, prefix or name — or
  * chosen at the terminal —, its plan where it has several, the key typed as stars or piped in (`--key-stdin`),
- * never taken from the command line. → the upstream's id, and whether its key answered (null: not tried).
+ * never taken from the command line. An address of one's own (`openai-compatible`, `anthropic-compatible`) comes first,
+ * as Add a provider lists it, then the catalogue in the server's order (`addAddress`).
+ * → the upstream's id, and whether its key answered (null: not tried).
  * @param {Ctx} ctx @param {string} [word]
  */
 export async function addKey(ctx, word = "") {
   const { client, term, out, flags } = ctx;
   /** @type {any[]} */
   const providers = (await client.get("/providers")).providers || [];
-  let p = word ? providers.find((x) => named(word, x.id, x.prefix, x.name)) : null;
-  if (word && !p) throw new CliError(`no provider "${word}" — these take a key: ${providers.map((x) => x.id).join(", ")}`, EXIT.usage);
+  /** @type {any[]} */
+  const choices = [...COMPATIBLE.map((c) => ({ ...c, id: c.type, compatible: true })), ...providers];
+  let p = word ? choices.find((x) => named(word, x.id, x.prefix, x.name)) : null;
+  if (word && !p) throw new CliError(`no provider "${word}". These take a key or an address: ${choices.map((x) => x.id).join(", ")}`, EXIT.usage);
   if (!p) {
-    if (!term.tty) throw new CliError(`name the provider — filament keys add <provider>, one of: ${providers.map((x) => x.id).join(", ")}`, EXIT.usage);
-    const i = await askChoice(term, "Which provider is your key for?", providers.map((x) => `${x.name}${x.blurb ? ` — ${x.blurb}` : ""}`));
-    p = providers[i];
+    if (!term.tty) throw new CliError(`name the provider: filament keys add <provider>, one of: ${choices.map((x) => x.id).join(", ")}`, EXIT.usage);
+    const i = await askChoice(term, "Which provider is your key for?", choices.map((x) => `${x.name}${x.blurb ? `: ${x.blurb}` : ""}`));
+    p = choices[i];
   }
+  if (p.compatible) return addAddress(ctx, p);
   /** @type {any[]} */
   const plans = p.plans || [];
   let plan = flagValue(flags, "plan") ? plans.find((x) => named(flagValue(flags, "plan"), x.id, x.label)) : plans.length === 1 ? plans[0] : null;
@@ -123,29 +129,54 @@ export async function addKey(ctx, word = "") {
     }
     if (!apiKey) throw new CliError("no key given: nothing was added", EXIT.usage);
   }
-  let prefix = flagValue(flags, "prefix") || p.prefix;
+  return addUpstream(ctx, p.name, flagValue(flags, "prefix") || p.prefix, { provider: p.id, ...(plan ? { plan: plan.id } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(apiKey ? { apiKey } : {}) });
+}
+
+/**
+ * An address of one's own added and tried, as Add a provider's OpenAI Compatible and Anthropic Compatible add it: its
+ * address from `--address` or asked at the terminal, its key only where one is given (a server on the network often
+ * asks none), typed as stars or piped in; its prefix its host's word unless `--prefix` names one.
+ * @param {Ctx} ctx @param {{ type: string, name: string, example: string }} kind
+ */
+async function addAddress(ctx, kind) {
+  const { term, flags } = ctx;
+  const address = (flagValue(flags, "address") || (term.tty ? await askLine(term, `Its address (${kind.example}, say):`) : "")).trim();
+  if (!/^https?:\/\/[^/\s]+/i.test(address)) throw new CliError(`${kind.name} needs its address: give --address <its http:// or https:// address>`, EXIT.usage);
+  let apiKey = "";
+  if (flags["key-stdin"] === true && term.input.isTTY) throw new CliError(`--key-stdin reads a key piped in (… | filament keys add ${kind.type} --address ${address} --key-stdin): at a terminal, leave it out and type the key: it shows as stars`, EXIT.usage);
+  if (flags["key-stdin"] === true) apiKey = await readAll(term.input);
+  else if (term.tty) apiKey = (await askSecret(term, "Its key, if it asks for one (Enter for none; it shows as stars):")).trim();
+  return addUpstream(ctx, kind.name, flagValue(flags, "prefix") || hostWord(address) || "custom", { type: kind.type, baseUrl: address, ...(apiKey ? { apiKey } : {}) });
+}
+
+/**
+ * A provider added (POST /api/upstreams) under `prefix` and the `--name` given, then tried unless `--no-test`: a prefix
+ * or a name another provider has already is the free one the server offers, taken at a terminal, once each.
+ * @param {Ctx} ctx @param {string} what  the provider, in words @param {string} prefix @param {Record<string, any>} body
+ */
+async function addUpstream(ctx, what, prefix, body) {
+  const { client, term, out, flags } = ctx;
   // None given, the server names it: the catalogue's name, made free ("Anthropic 2") where another provider has it.
   let name = flagValue(flags, "name").trim();
   /** @type {any} */
   let made = null;
-  // A prefix or a name another provider has already: the free one the server offers, taken at a terminal, once each.
   for (const offered = new Set(); !made; ) {
     try {
-      made = await client.post("/upstreams", { provider: p.id, ...(plan ? { plan: plan.id } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(apiKey ? { apiKey } : {}), prefix, ...(name ? { name } : {}) });
+      made = await client.post("/upstreams", { ...body, prefix, ...(name ? { name } : {}) });
     } catch (/** @type {any} */ e) {
       const free = e?.body?.free ? String(e.body.free) : e?.body?.freeName ? String(e.body.freeName) : "";
-      const what = e?.body?.free ? "prefix" : "name";
-      if (!free || offered.has(what)) throw e;
-      offered.add(what);
-      const taken = what === "prefix" ? `"${prefix}" is taken` : `another provider is named "${name}"`;
-      const flag = `--${what} ${/\s/.test(free) ? `"${free}"` : free}`;
-      if (!term.tty || !(await askYes(term, what === "prefix" ? `${taken}. Add it as "${free}"?` : `Another provider is named "${name}". Name it "${free}"?`))) throw new CliError(`${taken}: give ${flag}, or another`, EXIT.usage);
-      if (what === "prefix") prefix = free;
+      const which = e?.body?.free ? "prefix" : "name";
+      if (!free || offered.has(which)) throw e;
+      offered.add(which);
+      const taken = which === "prefix" ? `"${prefix}" is taken` : `another provider is named "${name}"`;
+      const flag = `--${which} ${/\s/.test(free) ? `"${free}"` : free}`;
+      if (!term.tty || !(await askYes(term, which === "prefix" ? `${taken}. Add it as "${free}"?` : `Another provider is named "${name}". Name it "${free}"?`))) throw new CliError(`${taken}: give ${flag}, or another`, EXIT.usage);
+      if (which === "prefix") prefix = free;
       else name = free;
     }
   }
   const id = String(made.upstream?.id || prefix);
-  out(`Added ${p.name} as "${id}": the model picker shows it as "${made.upstream?.name || p.name}", its models as ${id}/<model>.`);
+  out(`Added ${what} as "${id}": the model picker shows it as "${made.upstream?.name || what}", its models as ${id}/<model>.`);
   const works = flags["no-test"] === true ? null : await tryKey(ctx, id);
   return { id, works };
 }

@@ -16,7 +16,7 @@ import { buildFamilies } from "../../core/model-families.js";
 import { capsAt, placeOfName, withoutOperatorCaps, CAP_FIELDS } from "../../core/model-caps.js";
 import { priceCard, priceSourceOf, rowFieldFor, statedPricesOf, billingOf } from "../../core/pricing.js";
 import { accountIsOff, isAgentUpstream, isMachineUpstream, UPSTREAM, UPSTREAM_TYPES } from "../../core/schema.js";
-import { PROVIDERS, OTHER_KINDS, providerById, providerForBaseUrl, isOtherModel } from "../../core/providers.js";
+import { PROVIDERS, OTHER_KINDS, inAddOrder, providerById, providerForBaseUrl, isOtherModel } from "../../core/providers.js";
 import { CURSOR_SDK_OFF, agentUpstream, agentRoute, agentKey, agentTitle, cursorSdkHeld, cursorSdkOn, installCommand, signInLine, seededOn, KNOWN_AGENTS } from "../../core/catalogues.js";
 import { normalizeConfig, validateConfig, redactConfig, coerceLeaf, selfAddress } from "../../services/config/store.js";
 import { detectAgents, detectAgentsWithStatus, programHere, startAgentLogin } from "../../adapters/agents/acp/detect.js";
@@ -777,8 +777,8 @@ export function upstreamRoutes(a) {
       },
     ],
     // "Add a provider" (Providers P1): the catalogue the page's tiles are drawn from — addresses, plans, key pages and
-    // hints; nothing secret is in it.
-    ["GET", "/providers", async (r) => sendJson(r.res, 200, { providers: PROVIDERS, otherKinds: OTHER_KINDS })],
+    // hints; nothing secret is in it. In the order every page and the command line list it (`inAddOrder`).
+    ["GET", "/providers", async (r) => sendJson(r.res, 200, { providers: inAddOrder(PROVIDERS), otherKinds: OTHER_KINDS })],
     [
       "POST",
       "/providers/probe",

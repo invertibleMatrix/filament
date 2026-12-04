@@ -5,7 +5,7 @@
 // configuration as it stands (HarnessV4_Settings_Plan HS-D3) — and the save's own discovery (P0) then lists the models
 // on its card. The catalogue arrives from GET /api/providers; its words are ui/lib/providers.js's.
 import { ui } from "../runtime.js";
-import { placeholders, fillUrl, prefixProblem, freePrefix, hostWord, CUSTOM, variantWords } from "../lib/providers.js";
+import { placeholders, fillUrl, prefixProblem, freePrefix, hostWord, CUSTOM, inAddOrder, variantWords } from "../lib/providers.js";
 
 /**
  * The add flow, drawn into its own box: Choose, then Connect (plan, key, prefix, the probe, Advanced), the models it
@@ -16,7 +16,7 @@ export function providerAdd(o = {}) {
   const { state, api, h, toast, render, markDirty, fmt, configFollow } = /** @type {any} */ (ui);
   const box = h("div", { class: "provider-add" });
   const F = (state.addFlow ||= { step: "choose", q: "" });
-  const entries = () => [...(state._providers?.providers || []), ...CUSTOM];
+  const entries = () => inAddOrder([...CUSTOM, ...(state._providers?.providers || [])]);
   const entryOf = (/** @type {string} */ id) => entries().find((p) => p.id === id) || null;
   const draw = () => {
     const p = F.step === "connect" ? entryOf(F.entry) : null;
@@ -219,7 +219,7 @@ export function providerAdd(o = {}) {
       const i = h("input", { type: "text", class: "mono", value: F.fields[k] || "", placeholder: def.placeholder || "", oninput: () => { F.fields[k] = String(i.value || "").trim(); soon(); }, onkeydown: onEnter });
       return h("label", {}, `${def.label} `, i, def.hint ? h("span", { class: "muted small", style: "display:block" }, def.hint) : "");
     });
-    const urlIn = h("input", { type: "text", class: "mono", value: baseUrl(), placeholder: p.custom ? "https://gateway.example.com/v1" : "", oninput: () => {
+    const urlIn = h("input", { type: "text", class: "mono", value: baseUrl(), placeholder: p.custom ? p.example : "", oninput: () => {
       F.adv.baseUrl = String(urlIn.value || "").trim();
       if (p.custom && !F.prefixTyped) { F.prefix = freePrefix(state.config, hostWord(F.adv.baseUrl)); prefixIn.value = F.prefix; }
       soon();

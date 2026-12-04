@@ -1088,6 +1088,8 @@
 .prov-tile.is-small { width: 24px; height: 24px; border-radius: 6px; font-size: var(--text-ui-caption); }
 .prov-tile.is-glyph { width: 30px; height: 30px; border-radius: 8px; }
 .prov-tile.is-glyph svg { width: 17px; height: 17px; }
+.prov-tile.is-small.is-glyph { width: 24px; height: 24px; border-radius: 6px; }
+.prov-tile.is-small.is-glyph svg { width: 14px; height: 14px; }
 .prov-head-text { flex: 1; min-width: 0; }
 .prov-name { margin: 0; font-size: calc(var(--text-ui-base) * 1.5); font-weight: 700; letter-spacing: -0.02em; color: var(--aq-label); }
 .prov-meta { display: flex; align-items: center; gap: 6px; font-size: var(--text-ui-sm); color: var(--aq-label-2); }
@@ -1156,6 +1158,8 @@
 .prov-ptile:hover { background: var(--aq-control); }
 .prov-ptile.on { border-color: var(--aq-accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--aq-accent) 24%, transparent); }
 .prov-ptile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The compatible addresses first and whole (the owner's of 12-05: they were hard to find): a line of their own. */
+.prov-tiles > .prov-ptile.is-wide { grid-column: span 2; }
 .prov-field { display: flex; flex-direction: column; gap: 4px; }
 .prov-field-k { font-size: var(--text-ui-sm); color: var(--aq-label-2); }
 .prov-step .prov-in { width: 100%; max-width: 420px; }
@@ -1253,7 +1257,10 @@
   .mrows-name-in { width: 100%; }
 }
 @media (max-width: 1100px) {
-  .prov-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Three to a line, the compatible addresses two: a grid of six, a tile two of them, a wide one three. */
+  .prov-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .prov-tiles > .prov-ptile { grid-column: span 2; }
+  .prov-tiles > .prov-ptile.is-wide { grid-column: span 3; }
 }
 
 /* A model's backups on its provider's page (lib/model-backups.js, the owner's settings cleanup of 11-09): a row's

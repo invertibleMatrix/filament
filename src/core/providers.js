@@ -202,6 +202,45 @@ function deepFreeze(v) {
   return v;
 }
 
+/**
+ * An address of one's own, each the API it speaks: Add a provider's first options (the owner's of 12-05: users could not
+ * find them), before the catalogue's. ui/lib/providers.js `CUSTOM` is the pages' copy, held to this by
+ * test/provider-order.test.js. `example`: an address of its kind, said where it is typed.
+ */
+export const COMPATIBLE = deepFreeze([
+  { type: "openai-compatible", name: "OpenAI Compatible", example: "http://localhost:11434/v1", blurb: "Any server with /v1/chat/completions or /v1/responses: a gateway, a router, a local server." },
+  { type: "anthropic-compatible", name: "Anthropic Compatible", example: "https://gateway.example.com", blurb: "A gateway, proxy or local router that speaks the Anthropic Messages API." },
+]);
+
+/**
+ * The word an address of one's own is named by, for its prefix: its host's name ("local" on this machine or a bare
+ * address); "" for no address. ui/lib/providers.js `hostWord` is the pages' copy (test/providers.test.js).
+ * @param {string} url
+ */
+export function hostWord(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === "localhost" || /^[\d.]+$/.test(host) || host.includes(":")) return "local";
+    const parts = host.split(".").filter((x) => !["api", "www", "integrate", "inference", "gateway"].includes(x));
+    return (parts.length >= 2 ? parts[parts.length - 2] : parts[0] || "").replace(/[^a-z0-9_-]/g, "") || "provider";
+  } catch {
+    return "";
+  }
+}
+
+/** The providers Add a provider lists first, in this order (the owner's of 12-05); the rest follow by name. */
+export const LEAD_PROVIDERS = Object.freeze(["openai", "anthropic", "gemini"]);
+
+/**
+ * Providers in the order Add a provider lists them: the leads (`LEAD_PROVIDERS`), then the rest by name. The catalogue
+ * keeps its own order, which its lookups read. @template {{ id: string, name: string }} T @param {readonly T[]} list
+ * @returns {T[]}
+ */
+export function inAddOrder(list) {
+  const lead = (/** @type {T} */ p) => ((i) => (i < 0 ? LEAD_PROVIDERS.length : i))(LEAD_PROVIDERS.indexOf(p.id));
+  return [...list].sort((a, b) => lead(a) - lead(b) || a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+}
+
 /** The providers whose key a coding agent reads from the variable `name` (`keyVars`). @param {string} name @returns {Provider[]} */
 export function providersOfKeyVar(name) {
   return PROVIDERS.filter((p) => p.keyVars?.includes(name));

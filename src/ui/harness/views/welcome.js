@@ -11,7 +11,7 @@
 // at the same step as that sheet closes (`back`).
 import { h } from "../../lib/dom.js";
 import { accountName, maskEmail, signedInUnnamed } from "../../lib/accounts.js";
-import { sourceNames } from "../../lib/providers.js";
+import { CUSTOM, fillUrl, hostWord, inAddOrder, placeholders, sourceNames } from "../../lib/providers.js";
 import { engineMissing, engineProgress } from "../../lib/engine.js";
 import { api } from "../lib/api.js";
 import { button, sheet } from "../lib/ui.js";
@@ -26,6 +26,7 @@ import { agentsLabel, agentsPage, teamsOn } from "../../lib/teams-on.js";
 import { modelRow } from "../space/model-row.js";
 import { createModelSelect } from "../composer/model.js";
 import { chatFilter, countWords, importKeeper, inFilament, nothingNew, sizeWords, syncSays, tightSays, whenWords } from "../settings/import.js";
+import { providerTile } from "../settings/providers.js";
 import { comboLabel } from "../shortcuts.js";
 
 /** Words naming a shortcut, as this computer prints it — ⌘K on a mac, as Settings › Shortcuts does. @param {string} s */
@@ -313,9 +314,6 @@ export const FEATURES = Object.freeze([
   { id: "apps", area: "Everywhere", icon: "network", title: "Your other apps", line: "Claude Code, Cursor or any client can use Filament as its endpoint, with your memory beside it.", where: "Settings › Connect other apps" },
   { id: "usage", area: "Everywhere", icon: "gauge", title: "Usage", line: "What each model cost you, and how fast it ran.", where: "Settings › Usage stats" },
 ]);
-
-/** The providers whose keys most people hold, listed first on Connect a model. */
-const FIRST_PROVIDERS = Object.freeze(["anthropic", "openai", "openrouter"]);
 
 /** The examples the last step offers. */
 const TRY = Object.freeze([
@@ -742,8 +740,8 @@ export function openWelcome(o, io = {}) {
           list,
           more),
         m("section", { class: "wel-keys wel-part" },
-          m("h4", {}, "Or a provider's API key"),
-          m("p", { class: "wel-lead" }, "A key gives Filament that provider's models: Anthropic, OpenAI, OpenRouter, and many more. One that asks for more than a key is in Settings › Providers."),
+          m("h4", {}, "Or your own key"),
+          m("p", { class: "wel-lead" }, "Any provider's API key, or the address of a server that speaks OpenAI's or Anthropic's API: a gateway, a router, a model server on your network. Pick one, and Filament tries it as it is added."),
           have,
           form,
           said),
@@ -813,49 +811,94 @@ export function openWelcome(o, io = {}) {
         }, () => {});
       paintHave();
       void call("/providers").then((r) => {
-        // The providers most people hold a key for first, the rest as the catalogue lists them.
-        const rank = (/** @type {any} */ p) => ((i) => (i < 0 ? FIRST_PROVIDERS.length : i))(FIRST_PROVIDERS.indexOf(p.id));
-        const providers = (r?.providers || []).filter((p) => !p.fields?.length || p.keyless).sort((a, b) => rank(a) - rank(b));
-        if (!providers.length) return void form.replaceChildren(m("p", { class: "wel-muted" }, "No provider to add here: Settings › Providers has them all."));
-        const pick = /** @type {HTMLSelectElement} */ (m("select", { class: "wel-select", "aria-label": "Provider" }, ...providers.map((p) => m("option", { value: p.id }, p.name))));
+        // Every key Filament takes, as Settings › Providers' Add a provider lists it (the owner's of 12-05): the
+        // compatible addresses, OpenAI, Anthropic and Google Gemini first, the rest by name; each tile the sheet's own.
+        const providers = inAddOrder([...CUSTOM, ...(r?.providers || [])]);
+        /** The one picked: none until the person picks. @type {any} */
+        let p = null;
+        /** What its address asks for (a plan's `{field}`), as typed. @type {Record<string, string>} */
+        let fields = {};
+        const tiles = m("div", { class: "prov-tiles", role: "group", "aria-label": "Providers" });
         const plan = /** @type {HTMLSelectElement} */ (m("select", { class: "wel-select", "aria-label": "Plan" }));
+        const url = /** @type {HTMLInputElement} */ (m("input", { class: "wel-input", type: "text", spellcheck: "false", "aria-label": "Its address" }));
+        const holes = m("div", { class: "wel-line" });
         const key = /** @type {HTMLInputElement} */ (m("input", { class: "wel-input", type: "password", autocomplete: "off", spellcheck: "false", "aria-label": "API key", placeholder: "Paste your key" }));
         const get = /** @type {HTMLAnchorElement} */ (m("a", { class: "wel-link", target: "_blank", rel: "noopener" }, "Get a key"));
         const add = button({ label: "Add and test", variant: "default", onClick: () => void addKey() });
-        const chosen = () => providers.find((p) => p.id === pick.value) || providers[0];
+        const pickFirst = m("p", { class: "wel-muted" }, "Pick one: what it needs shows here.");
+        const planLine = m("div", { class: "wel-line" }, plan, url);
+        const parts = m("div", { class: "wel-form" }, planLine, holes, m("div", { class: "wel-line" }, key, add), get);
+        parts.hidden = true;
+        const planNow = () => (p?.plans || []).find((/** @type {any} */ pl) => pl.id === plan.value) || p?.plans?.[0] || null;
+        const paintTiles = () => tiles.replaceChildren(...providers.map((x) => providerTile(m, x, x === p, () => choose(x))));
         /** Where the key of the provider and plan picked is got. */
         const link = () => {
-          const p = chosen();
-          const url = (p.plans || []).find((pl) => pl.id === plan.value)?.keyUrl || p.keyUrl || "";
-          get.hidden = !url || !!p.keyless;
-          if (url) get.href = url;
+          const at = planNow()?.keyUrl || p?.keyUrl || "";
+          get.hidden = !at || !!p?.keyless;
+          if (at) get.href = at;
         };
-        /** A provider picked: its plans, the first picked. */
-        const fillPlans = () => {
-          const p = chosen();
+        /** What the plan's address asks for, a field each (a dot or a slash would send the key elsewhere: refused). */
+        const fillHoles = () => {
+          fields = {};
+          const asks = placeholders(planNow()?.baseUrl || "");
+          holes.replaceChildren(...asks.map((k) => {
+            const def = (p.fields || []).find((/** @type {any} */ f) => f.id === k) || { id: k, label: k };
+            const i = /** @type {HTMLInputElement} */ (m("input", { class: "wel-input", type: "text", spellcheck: "false", "aria-label": def.label, placeholder: def.placeholder ? `${def.label}, like ${def.placeholder}` : def.label, title: def.hint || def.label }));
+            i.addEventListener("input", () => void (fields[k] = String(i.value || "").trim()));
+            return i;
+          }));
+          holes.hidden = !asks.length;
+        };
+        /** A tile picked: what it needs, its plans with the first picked. @param {any} x */
+        const choose = (x) => {
+          p = x;
+          paintTiles();
           const plans = p.plans || [];
-          plan.replaceChildren(...plans.map((pl) => m("option", { value: pl.id }, pl.label || pl.id)));
+          plan.replaceChildren(...plans.map((/** @type {any} */ pl) => m("option", { value: pl.id }, pl.label || pl.id)));
           plan.hidden = plans.length < 2;
+          url.hidden = !p.custom;
+          planLine.hidden = plan.hidden && url.hidden;
+          url.setAttribute("placeholder", p.example ? `Its address, like ${p.example}` : "");
           key.hidden = !!p.keyless;
+          key.setAttribute("placeholder", p.custom ? "Its key, if it asks for one" : "Paste your key");
+          fillHoles();
           link();
+          pickFirst.hidden = true;
+          parts.hidden = false;
+          said.textContent = "";
         };
-        pick.addEventListener("change", fillPlans);
-        plan.addEventListener("change", link);
-        fillPlans();
+        plan.addEventListener("change", () => {
+          fillHoles();
+          link();
+        });
+        paintTiles();
+        /** What the one picked still needs before it is added, in words; "" when nothing. */
+        const wanting = () => {
+          const asks = placeholders(planNow()?.baseUrl || "");
+          if (p.custom) return /^https?:\/\/\S/i.test(url.value.trim()) ? "" : "Type its address first: http:// or https://";
+          if (asks.some((k) => !fields[k]) || (asks.length && fillUrl(planNow().baseUrl, fields) == null)) return "Fill in what its address needs first: letters, digits and dashes.";
+          return !p.keyless && !key.value.trim() ? "Paste the key first." : "";
+        };
         async function addKey() {
-          const p = chosen();
+          if (!p) return;
           const apiKey = key.value.trim();
-          if (!p.keyless && !apiKey) return void (said.textContent = "Paste the key first.");
+          const address = url.value.trim();
+          const why = wanting();
+          said.className = "wel-said";
+          if (why) return void (said.textContent = why);
           add.setAttribute("disabled", "");
           said.textContent = `Adding ${p.name}…`;
-          said.className = "wel-said";
           try {
             /** @type {any} */
             let made = null;
-            let prefix = p.prefix || p.id;
+            let prefix = p.custom ? hostWord(address) || "custom" : p.prefix || p.id;
+            const asks = Object.keys(fields).length ? { fields: { ...fields } } : {};
             for (let tries = 0; !made; tries++) {
               try {
-                made = await call("/upstreams", { method: "POST", body: { provider: p.id, ...(plan.value && !plan.hidden ? { plan: plan.value } : {}), ...(apiKey ? { apiKey } : {}), prefix } });
+                const body = p.custom
+                  ? { type: p.type, baseUrl: address, ...(apiKey ? { apiKey } : {}), prefix }
+                  : { provider: p.id, ...(plan.value && !plan.hidden ? { plan: plan.value } : {}), ...asks, ...(apiKey ? { apiKey } : {}), prefix };
+                made = await call("/upstreams", { method: "POST", body });
               } catch (/** @type {any} */ e) {
                 if (!e?.body?.free || tries > 0) throw e;
                 prefix = String(e.body.free);
@@ -879,7 +922,7 @@ export function openWelcome(o, io = {}) {
             add.removeAttribute("disabled");
           }
         }
-        form.replaceChildren(m("div", { class: "wel-line" }, pick, plan), m("div", { class: "wel-line" }, key, add), get);
+        form.replaceChildren(tiles, pickFirst, parts);
       }, (e) => form.replaceChildren(m("p", { class: "wel-said bad" }, `The providers did not read: ${e.message}`)));
     },
 

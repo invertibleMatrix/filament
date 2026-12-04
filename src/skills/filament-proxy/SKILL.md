@@ -79,10 +79,11 @@ description: Filament as a model proxy other tools connect to — Claude Code, C
 
 ## Add a provider, step by step
 
-1. Settings › Providers › **Add a provider**. **Which one**: a tile from the catalogue, or **Another address** for any
-   server that speaks OpenAI's or Anthropic's format (Ollama, LM Studio, vLLM, a company gateway).
+1. Settings › Providers › **Add a provider**. **Which one**: **OpenAI Compatible** or **Anthropic Compatible** first,
+   for any server that speaks that API (vLLM, a company gateway, a router), then OpenAI, Anthropic, Google Gemini, and
+   the rest of the catalogue by name. The welcome tour's Connect a model lists the same tiles in the same order.
 2. **Its plan** where the provider offers several (each with its own address), **Its address needs** where its address
-   takes a value (a region, a resource name), or **Its address** for another address.
+   takes a value (a region, a resource name), or **Its address** for a compatible one.
 3. **The key**: the person pastes it here, never in a chat. A keyless server skips it.
 4. **Prefix**: filled for them, what chats put before its models' names (`<prefix>/<model>`); it makes the
    `<prefix>/*` route.

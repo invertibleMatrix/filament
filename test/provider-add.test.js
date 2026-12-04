@@ -119,7 +119,8 @@ async function connectTo(id) {
   return box;
 }
 const inputs = (/** @type {any} */ box) => ({
-  url: one(box, (n) => n.tag === "input" && n.attrs?.placeholder === "https://gateway.example.com/v1"),
+  // An address of its kind, as every Add a provider says it (ui/lib/providers.js `CUSTOM`, the owner's of 12-05).
+  url: one(box, (n) => n.tag === "input" && n.attrs?.placeholder === "http://localhost:11434/v1"),
   key: one(box, (n) => n.tag === "input" && n.attrs?.type === "password"),
   prefix: one(box, cls("prefix-in")),
 });

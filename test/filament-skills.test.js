@@ -197,9 +197,10 @@ test("filament-memory names every row of Settings › Memory, and filament-proxy
     if (r.label) assert.ok(memory.includes(`**${r.label}**`), `filament-memory names the row ${r.label}`);
   }
   const settings = join(import.meta.dirname, "..", "src", "ui", "harness");
-  const page = ["settings/providers.js", "lib/model-rows.js"].map((f) => readFileSync(join(settings, f), "utf8")).join("\n");
+  // The compatible addresses' tiles are the page's shared list's (ui/lib/providers.js `CUSTOM`).
+  const page = ["settings/providers.js", "lib/model-rows.js", "../lib/providers.js"].map((f) => readFileSync(join(settings, f), "utf8")).join("\n");
   const proxy = skillOf("filament-proxy").body.replace(/\s+/g, " ");
-  for (const l of ["Add a provider", "Which one", "Another address", "Its plan", "Its address needs", "Its address", "The key", "Prefix", "Test", "Filter models", "Remove this provider…", "Agents at once", "Tune ›", "Backups ›", "Hide all", "Add a model by name"]) {
+  for (const l of ["Add a provider", "Which one", "OpenAI Compatible", "Anthropic Compatible", "Its plan", "Its address needs", "Its address", "The key", "Prefix", "Test", "Filter models", "Remove this provider…", "Agents at once", "Tune ›", "Backups ›", "Hide all", "Add a model by name"]) {
     assert.ok(page.includes(`"${l}"`), `the providers page says ${l}`);
     assert.ok(proxy.includes(`**${l}**`), `filament-proxy says ${l}`);
   }
