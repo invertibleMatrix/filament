@@ -3606,7 +3606,9 @@ instructions in every request. Any other is loaded on demand: tag it in your mes
 them behind `$`) and the agent loads it with its skill tool, unless it already has it — nothing of the skill rides
 your message, and a skill that names others has the agent load those too where the work needs them. Loading one turns
 nothing on, so the agent's instructions stay the same words from turn to turn and what the provider caches holds. A
-model that takes no tools can load none: there a tagged skill is sent whole on your message. A
+model that takes no tools can load none: there a tagged skill is sent whole on your message. A load gives a skill's
+text whole up to 40,000 characters, a page's worth; a longer one comes that far, to its last whole line, and names
+the line of its SKILL.md the agent's next read with the skill tool goes on at. A
 Space's **⋯** › **Skills…** opens the page with that place picked, and Settings › Instructions links
 here. Filament ships eighteen skills. One, **filament-skill**, is on in every chat unless you turn it off — Filament
 turns it on beneath your defaults, so its switch for all chats says *from Filament*, and turned off at all chats, a

@@ -21,7 +21,6 @@ import { statKey, statStands } from "../../services/kept-reads.js";
 // The front matter's reader is core's (an agent's own skills are weighed by it too, s6 g-agy): its importers here keep it.
 export { parseSkillFile };
 
-export const SKILL_BODY_CAP = 16_000;
 /** The most skills one chat reads: past them a problem is said. Not a limit of the prompt, whose list costs SKILLS_LIST_BUDGET. */
 export const SKILLS_MAX = 1_000;
 /** The most characters the list of your skills takes in an agent's instructions, however many are on. */
@@ -36,6 +35,11 @@ const HEAD_BYTES = 8_192;
 /** A page of a skill's file read with the skill tool (HarnessV4_Skills_Plan S1-5): at most these lines, these characters. */
 export const SKILL_READ_LINES = 400;
 export const SKILL_READ_CHARS = 40_000;
+/**
+ * The most of a skill's text one load gives: a page's worth, as `read` gives its file. Past it, the load says where in
+ * its file the rest goes on (`capped`).
+ */
+export const SKILL_BODY_CAP = SKILL_READ_CHARS;
 /** The most entries a list of a skill's folder names, and the most lines a find gives. */
 export const SKILL_LIST_MAX = 200;
 export const SKILL_FIND_HITS = 40;
@@ -471,8 +475,33 @@ export function skillsSections(skills, { tool = true, plugins = null } = {}) {
   return out;
 }
 
-/** A skill's text, cut at SKILL_BODY_CAP with how much was left out. @param {Skill} s */
-const capped = (s) => (s.body.length > SKILL_BODY_CAP ? `${s.body.slice(0, SKILL_BODY_CAP)}\n…[Filament: skill cut at ${SKILL_BODY_CAP.toLocaleString()} of ${s.body.length.toLocaleString()} characters]` : s.body);
+/**
+ * The line of its file a skill's text goes on at past `shown`, its head: counted from where the text starts in the file
+ * (`read` numbers its lines so). Null where the file can't be read now. @param {Skill} s @param {string} shown
+ */
+const lineAfter = (s, shown) => {
+  try {
+    const src = readFileSync(s.path, "utf8");
+    const at = src.indexOf(s.body.slice(0, 200));
+    return at < 0 ? null : src.slice(0, at + shown.length).split("\n").length + 1;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * A skill's text, whole up to SKILL_BODY_CAP; past it, up to its last whole line there, with how much was left out and
+ * the line its file goes on at, for this tool's `read`: nothing of it is out of reach. @param {Skill} s
+ */
+const capped = (s) => {
+  if (s.body.length <= SKILL_BODY_CAP) return s.body;
+  const end = s.body.lastIndexOf("\n", SKILL_BODY_CAP);
+  const shown = s.body.slice(0, end > 0 ? end : SKILL_BODY_CAP).trimEnd();
+  const next = lineAfter(s, shown);
+  const file = basename(s.path);
+  const rest = next ? `read the rest with the skill tool: action read, name ${s.name}, path ${file}, from ${next}` : `read the rest with the skill tool: action read, name ${s.name}, path ${file}`;
+  return `${shown}\n…[Filament: the first ${shown.length.toLocaleString("en-US")} of the skill's ${s.body.length.toLocaleString("en-US")} characters, a page's worth; ${rest}.]`;
+};
 
 /** The tool the model loads a skill with (HarnessV4_SpacesPlugins_Plan B4, PL-D8). */
 export const SKILL_TOOL_NAME = "skill";

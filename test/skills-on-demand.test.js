@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadSkills, skillsSections, skillAnswer, triggeredSkills, withCalled, calledWords, calledNotes, SKILLS_LIST_BUDGET, SKILL_FIND_ON, SKILL_TOOL } from "../src/app/agent/skills.js";
+import { loadSkills, skillsSections, skillAnswer, triggeredSkills, withCalled, calledWords, calledNotes, SKILLS_LIST_BUDGET, SKILL_BODY_CAP, SKILL_FIND_ON, SKILL_TOOL } from "../src/app/agent/skills.js";
 import { createSkillStore } from "../src/app/skill-store.js";
 import { startApp, fakeUpstream, anthropicReply } from "./helpers/app.js";
 
@@ -62,6 +62,25 @@ describe("the skills list and the skill tool, however many skills", () => {
     writeFileSync(path, "---\nname: long\ndescription: Changed.\n---\n\nWritten after the list was read.\n");
     assert.equal(s.body, "Written after the list was read.");
     assert.equal(s.chars, s.body.length);
+  });
+
+  // (fails before: yes — the review of 0.9.87: a load gave 16,000 characters at most, less than a page of its read, and
+  // said no more than how many were left out: the end of five skills Filament ships, the threads' among them, was out of
+  // reach)
+  test("a skill loads whole up to a page's worth; a longer one up to its last whole line there, saying the line its file goes on at", () => {
+    const line = (/** @type {number} */ i) => `Step ${String(i).padStart(5, "0")}: ${"do the thing ".repeat(5).trim()}.`;
+    const shipped = skillAt(dir, "shipped", "As long as the longest Filament ships.", Array.from({ length: 280 }, (_, i) => line(i)).join("\n"));
+    const loaded = (/** @type {string} */ path, /** @type {string} */ name) => skillAnswer(loadSkills({ skills: { yours: [{ name, path }] } }).skills, { name });
+    const whole = loaded(shipped, "shipped");
+    assert.ok(whole.text.length > 20_000 && whole.text.endsWith(line(279)), "whole");
+    const long = skillAt(dir, "longer", "Longer than a page.", Array.from({ length: 1000 }, (_, i) => line(i)).join("\n"));
+    const cut = loaded(long, "longer");
+    const end = /\n(Step (\d+): [^\n]*)\n…\[Filament: the first ([\d,]+) of the skill's ([\d,]+) characters, a page's worth; read the rest with the skill tool: action read, name longer, path SKILL\.md, from (\d+)\.\]$/.exec(cut.text);
+    assert.ok(end, cut.text.slice(-300));
+    assert.equal(end[1], line(Number(end[2])), "its last line whole");
+    assert.ok(Number(end[3].replace(/,/g, "")) <= SKILL_BODY_CAP);
+    const next = skillAnswer(loadSkills({ skills: { yours: [{ name: "longer", path: long }] } }).skills, { name: "longer", action: "read", path: "SKILL.md", from: Number(end[5]) });
+    assert.match(next.text, new RegExp(`\\n\\n${line(Number(end[2]) + 1)}\\n`), "the read goes on at the line after it");
   });
 
   // (fails before: yes — the skill tool needed a name, and knew only the skills on)
