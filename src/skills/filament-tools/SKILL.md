@@ -65,7 +65,8 @@ folder from its last commit), unless it may only read, its folder is named, or n
   A coding agent's writes, edits and deletes through Filament (its MCP server's Write and Edit, ACP's file writes,
   Cursor's Write, Edit and Delete) keep to the same fence. A path through a link in the folder that leads out of it is
   refused, a yes included: name the place it leads to, which asks. Deleting the link itself takes only the link.
-  A file change inside a repository's `.git` asks even in Edit automatically and Full access, and is never remembered.
+  A file change inside a repository's `.git` asks even in Edit automatically, and is never remembered; Full access
+  runs it, as it runs everything.
 - Commands that only read run unasked in every mode; a `$` variable makes one ask.
 - A key the agent needs (a provider's, a coding agent's sign-in, a Space app's secret): `secret` puts up a card where
   the person types it; it goes where it belongs and no model, chat or log sees it, the agent reading only whether it

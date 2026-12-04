@@ -340,9 +340,9 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
   // (fails before: yes — an agent that offered only to always allow a call had it refused in every mode, Auto
   // included, and in Ask a yes on its card was refused too while it counted towards the project's always-allow;
   // Filament's own hand, judged where it acts, was refused the same)
-  test("an agent that offers only to always allow it: asked whatever the mode, its card saying so — a yes takes its always, a no rejects it", async () => {
-    const auto = await session("coder/fake-a", "auto");
-    const always = await turn(auto, "~permalways");
+  test("an agent that offers only to always allow it: asked in every mode but Full access, its card saying so — a yes takes its always, a no rejects it", async () => {
+    const edit = await session("coder/fake-a", "edit");
+    const always = await turn(edit, "~permalways");
     const ask = await asked(always.runId);
     assert.equal(ask.form.judged.always, true, "the card says the grant is an always");
     assert.equal(ask.form.judged.command, "make");
@@ -352,9 +352,9 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
     assert.equal((await answer(always.runId, { ask: "q1", outcome: "answered", answers: { permission: { chosen: ["allow"] } } })).status, 200);
     assert.match(await words(always.res), /permalways: allow-with-updates/);
     const said = await judged(always.runId);
-    assert.equal(said[0], "permission: coder asked to run `make` — asked: the agent offers only to always allow it, which the switch never grants by itself (auto mode)");
+    assert.equal(said[0], "permission: coder asked to run `make` — asked (edit mode)");
     assert.equal(said.at(-1), "permission: coder keeps this always-allow for the rest of its session, on the person's yes");
-    const no = await turn(auto, "~permalways");
+    const no = await turn(edit, "~permalways");
     await asked(no.runId);
     assert.equal((await answer(no.runId, { ask: "q1", outcome: "answered", answers: { permission: { chosen: ["deny"] } } })).status, 200);
     assert.match(await words(no.res), /permalways: reject/, "the person's no is the agent's reject");
@@ -366,6 +366,16 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
     assert.equal((await runEvents(refused.runId)).some((e) => e.type === "ask"), false);
     const hand = await turn(ro, "~permhand always");
     assert.match(await words(hand.res), /permhand: allow-with-updates/);
+  });
+
+  // (fails before: yes — the owner's of 12-04: Full access put its card up too; it means everything is allowed)
+  test("an agent that offers only to always allow it, under Full access: nobody asked, its always taken, the record saying so", async () => {
+    const full = await turn(await session("coder/fake-a", "auto"), "~permalways");
+    assert.match(await words(full.res), /permalways: allow-with-updates/);
+    assert.equal((await runEvents(full.runId)).some((e) => e.type === "ask"), false, "no card");
+    const said = await judged(full.runId);
+    assert.equal(said[0], "permission: coder asked to run `make` — ran (auto mode), taking the agent's always: it offers no allow for once");
+    assert.equal(said.at(-1), "permission: coder keeps this always-allow for the rest of its session, as Full access runs it");
   });
 
   // (fails before: yes — the bug hunt of 5d57bbe8a: each yes on such a card counted towards the project's always-allow,
@@ -384,17 +394,20 @@ describe("a coding agent's requests answered by the session's switch (HarnessV3-
     assert.equal(items.some((/** @type {any} */ x) => x.text === "bash: make"), false, items.map((/** @type {any} */ x) => x.text).join(", "));
   });
 
-  // (fails before: yes — the switch took no word of the agent's always: what Auto runs ran, the grant left to the agent)
-  test("the switch told the agent offers only an always: what would run asks, its command whole and the always in its question", async () => {
-    const permits = createAgentPermits({ rules: [], modeNow: () => /** @type {const} */ ("auto"), learned: null });
-    const calls = [{ name: "bash", input: { command: "make" } }];
-    assert.equal(permits.judge(calls, projDir).verdict, "run", "without its always, Auto runs it");
+  // (fails before: yes — the switch took no word of the agent's always: what Edit runs ran, the grant left to the agent)
+  test("the switch told the agent offers only an always: what would run asks, its command whole and the always in its question, but under Full access", async () => {
+    let mode = /** @type {"edit" | "auto"} */ ("edit");
+    const permits = createAgentPermits({ rules: [], modeNow: () => mode, learned: null });
+    const calls = [{ name: "write", input: { path: "a.txt", content: "x" } }];
+    assert.equal(permits.judge(calls, projDir).verdict, "run", "without its always, Edit runs it");
     const j = permits.judge(calls, projDir, { always: true });
     assert.equal(j.verdict, "ask");
     assert.equal(j.always, true);
-    assert.equal(j.tool, "bash");
-    assert.equal(j.command, "make");
-    assert.match(String(j.question), /^May I run this command\? `make`.* I offer only to always allow it/);
+    assert.equal(j.tool, "write");
+    assert.match(String(j.question), / I offer only to always allow it/);
+    mode = "auto";
+    const make = [{ name: "bash", input: { command: "make" } }];
+    assert.deepEqual([permits.judge(make, projDir, { always: true }).verdict, permits.judge(make, projDir, { always: true }).how], ["run", "ran (auto mode), taking the agent's always: it offers no allow for once"]);
   });
 
   // (fails before: yes — Cursor's question before a tool of Filament's own MCP server ran was judged as Cursor's own

@@ -1,8 +1,8 @@
 // @ts-check
 // What a button does (the Space Apps plan of 10-29, "effects"; the owner's "finish the space work fully"): `keeps` changes
 // the app's own data alone and runs as you press it, with no sheet; `writes` changes this machine — every button before —
-// and opens Filament's sheet; `sends` leaves the machine: an agent's press of it always asks you, whatever its chat's
-// mode, unless you let agents press that button. And an app's builder's words for agents: `howto` and `state`.
+// and opens Filament's sheet; `sends` leaves the machine: an agent's press of it asks you in Edit and Ask, unless you
+// let agents press that button. And an app's builder's words for agents: `howto` and `state`.
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -78,21 +78,27 @@ describe("a button's effect, as published and kept", () => {
 
 describe("an agent's press of a button that sends", () => {
   const press = (/** @type {any} */ p) => ({ command: "node post.mjs p1", press: { dashboard: "Blog", label: "Post it…", says: "Post p1 to the blog?", runs: "node post.mjs p1", folder: "/w", ...p } });
-  // (fails before: yes — Full access ran it, as any button)
-  test("asks in Full access and in Ask, whatever was learned and whatever a rule allows; read-only refuses; let by the person, the mode judges it", () => {
+  // (fails before: yes — Edit ran it, as any button)
+  test("asks in Edit and in Ask, whatever was learned and whatever a rule allows; read-only refuses; let by the person, the mode judges it", () => {
     const sends = press({ effect: "sends", allowed: false });
     const learned = () => true;
-    const auto = gate("auto", "bash", sends, learned);
-    assert.equal(auto.verdict, "ask");
-    assert.match(auto.verdict === "ask" ? auto.question : "", /^May I press “Post it…” on “Blog”\? .+ It runs `node post\.mjs p1` in \/w\. It sends: it leaves this machine, so an agent's press of it always asks you — answer \/allow/);
-    assert.equal(gate("edit", "bash", sends, learned).verdict, "ask");
+    for (const mode of /** @type {const} */ (["edit", "ask"])) {
+      const g = gate(mode, "bash", sends, learned);
+      assert.equal(g.verdict, "ask", mode);
+      assert.match(g.verdict === "ask" ? g.question : "", /^May I press “Post it…” on “Blog”\? .+ It runs `node post\.mjs p1` in \/w\. It sends: it leaves this machine, so an agent's press of it asks you in every mode but Full access — answer \/allow/);
+      const allowRule = /** @type {any} */ ({ verdict: "allow", rule: { verdict: "allow", tool: "bash", pattern: "*" }, subject: "node post.mjs p1", rules: [] });
+      assert.equal(ruled(g, allowRule, "bash", sends).verdict, "ask", `${mode}: no rule turns it into a run`);
+    }
     assert.equal(gate("read-only", "bash", sends).verdict, "refuse");
-    const allowRule = /** @type {any} */ ({ verdict: "allow", rule: { verdict: "allow", tool: "bash", pattern: "*" }, subject: "node post.mjs p1", rules: [] });
-    assert.equal(ruled(auto, allowRule, "bash", sends).verdict, "ask", "no rule turns it into a run");
     const allowed = press({ effect: "sends", allowed: true });
     assert.equal(sendsAlways(allowed), false);
     assert.equal(gate("auto", "bash", allowed).verdict, "run", "the person let agents press it: Full access runs it");
     assert.equal(gate("auto", "bash", press({ effect: "writes", allowed: false })).verdict, "run", "a writes button: as before");
+  });
+
+  // (fails before: yes — the owner's of 12-04: Full access asked about it; it means everything is allowed)
+  test("Full access runs it, as it runs every call", () => {
+    assert.deepEqual(gate("auto", "bash", press({ effect: "sends", allowed: false }), () => true), { verdict: "run" });
   });
 });
 

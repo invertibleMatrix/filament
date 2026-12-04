@@ -3971,8 +3971,8 @@ this…** (the Start filled with the row; nothing is sent) and **Copy row**.
 press** — it changes the app's own data alone (a mark, a note), so it runs as you press it, with no sheet, how it ended
 in a toast, and it asks nothing; **Does when you press** — it writes on this machine (files, programs), every button
 that says nothing, and opens Filament's sheet as above; **Sends when you press — it leaves this machine** — a post, a
-mail, a deploy: it opens the sheet too, and an agent's press of it **always asks you**, in Ask mode and in Full access
-alike, whatever a rule of the session allows. Where you trust an agent with one, **What it may do** has a switch under
+mail, a deploy: it opens the sheet too, and an agent's press of it **asks you** in Edit and Ask, whatever a rule of the
+session allows; a chat in Full access presses it, as Full access allows everything. Where you trust an agent with one, **What it may do** has a switch under
 it, **Agents may press … without asking you**; What happened says each time you switch it. The switch stays while that
 button stays as you kept it: a version that changes what it runs asks you again, and so does taking the dashboard out.
 An agent reading an app in its Space is told what each button does, and the app's **howto** and **state** — its
@@ -4013,7 +4013,7 @@ apps, read one whole — its builder's how-to, what each source means, its rows,
 latest runs —, run a button ("do", its fields in "args"; on the one row it is on, unless it is on several) and get
 the answer once the run ended, with its last lines, and read any run's log by its id. A run an agent starts is judged
 exactly as its press of a dashboard's button: asked in Ask mode with the button's own words and command, run in Full
-access, refused in Read only — and a button that sends always asks you, unless you let agents press it.
+access, refused in Read only — and a button that sends asks you in Edit and Ask too, unless you let agents press it.
 
 *Tools an app offers its agents.* An app's `app.json` may name **tools** — commands its Space's agents call by
 themselves, with arguments they fill, where a button is pressed on a row: `"tools":{"tail_logs":{"description":"The
@@ -4024,7 +4024,8 @@ as JSON Schema and what it runs — and runs one with **"tool"** and **"args"**,
 is checked before it runs (its choices or its pattern; never a value starting with "-", a newline, over 1,000
 characters), and no shell runs it. The Keep sheet lists them under **Offers this Space's agents**, each command exactly;
 a version that changes one asks you to keep it again. A tool that **reads** runs as an agent calls it, in any mode; one
-that **writes** (the default) is judged as its command would be in the chat's mode; one that **sends** always asks you.
+that **writes** (the default) is judged as its command would be in the chat's mode; one that **sends** asks you,
+unless the chat is in Full access.
 Each run is one of the app's runs, with its log; one that writes or sends says so in What happened.
 
 An app whose commands need a token or a key names it in its `app.json` as a **secret** — `"secrets":{"GITHUB_TOKEN":"A
@@ -5983,10 +5984,12 @@ but its screenshots are files in the temp folder, outside the project, which the
 - **Permission mode** (the chip beside the model): *read-only* (**Read-only**: looks, never changes), *edit* (**Edit
   automatically**: file changes in its folder and commands that only read run; other commands, and a write outside
   its folder, ask first; the default), *ask* (**Ask before changes**: every change and command asks, but a command
-  that only reads) and *auto* (**Full access**: nothing asks). This guide names each as settings write it
-  (`read-only`, `edit`, `ask`, `auto`). A file change
-  inside a repository's `.git` folder asks in *edit* and *auto* too, and is never remembered: git runs what it finds
-  there, and Filament reads every repository an agent writes in. A new chat
+  that only reads) and *auto* (**Full access**: everything is allowed, and nothing of Filament's own asks; only a rule
+  you set to ask or review, and **Second look before risky commands** once you switch it on, still do). This guide
+  names each as settings write it (`read-only`, `edit`, `ask`, `auto`). A file change
+  inside a repository's `.git` folder asks in *edit* too, and is never remembered: git runs what it finds
+  there, and Filament reads every repository an agent writes in, so where a command asks, a write there is one in all
+  but name. A new chat
   starts in the mode the Start holds for it, else the one **Settings › Permissions › New chats start in** says, and until you
   pick one the chip says which ("from Settings › Permissions until you change it"). A pick is that chat's alone: the
   next new chat starts where your settings say again. Under *auto* (Full access) the chip's shield is red, and the whole
@@ -6014,9 +6017,10 @@ but its screenshots are files in the temp folder, outside the project, which the
   tell that a command only reads, the question about it (under *read-only*, the refusal) says why: it writes a file,
   reads outside the project, or runs a program Filament does not know. A question appears above the composer, a command
   whole and then why it asks, with **Allow**, **Always allow in this project** and **Deny** (with your reason, which the
-  model reads). A coding agent that offers only to always allow a call, with no allow-once, is asked about it in every
-  mode that would run it, *auto* too: its card says so, and its **Allow always** lets that agent run calls like it
-  without asking again for the rest of its session, whatever the mode says then. A call of Filament's own tools takes
+  model reads). A coding agent that offers only to always allow a call, with no allow-once, is asked about it in
+  *edit* and *ask* where they would run it: its card says so, and its **Allow always** lets that agent run calls like it
+  without asking again for the rest of its session, whatever the mode says then. Under *auto* Filament takes that
+  always itself, as Full access runs every call, and the chat's record says the agent keeps it. A call of Filament's own tools takes
   it unasked, as Filament judges each one where it acts: a tool Filament's server listed to that session at its own
   address, never one of a server that only goes by the name `filament` in the agent's own settings, which is judged
   as any server's tool is. **Always allow in this project** is there from the first time a kind of call asks, as Claude Code

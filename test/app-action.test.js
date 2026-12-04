@@ -144,7 +144,7 @@ describe("do: an action run, answered once it ended", () => {
     assert.equal(w.acted.length, 1);
   });
 
-  test("judged as the button's command: the stand-in a gate reads is the dashboard's, and a sends action asks in Full access", async () => {
+  test("judged as the button's command: the stand-in a gate reads is the dashboard's, and a sends action asks in Edit", async () => {
     const w = await world();
     const f = pressFieldsOf({ action: "app", name: NAME, do: "publish", row: "0.2.0" });
     assert.deepEqual([f?.press, f?.name], ["publish", NAME]);
@@ -152,7 +152,7 @@ describe("do: an action run, answered once it ended", () => {
     const s = /** @type {any} */ (pressStandIn(/** @type {any} */ (f), w.atOf()));
     assert.equal(s.ok, true, s.error);
     assert.deepEqual([s.call.name, s.call.input.command, s.call.input.press.effect], ["bash", "node publish.mjs 0.2.0", "sends"]);
-    assert.equal(gate("auto", s.call.name, s.call.input).verdict, "ask");
+    assert.equal(gate("edit", s.call.name, s.call.input).verdict, "ask");
     const refused = words(await spaceRun(app({ name: NAME, do: "publish", row: "0.2.0" }), w.atOf({ judge: async () => ({ ok: false, error: "Not run: the person declined it" }) })));
     assert.equal(refused, "Not pressed: the person declined it.");
     assert.deepEqual(w.acted, []);
@@ -225,15 +225,20 @@ describe("in Filament's own loop and in a coding agent's call", () => {
     assert.equal(w.acted.length, 2);
   });
 
-  test("a sends action asks in Full access too; a read asks nothing in Read only", async () => {
+  // (fails before: yes — the owner's of 12-04: a sends action paused Full access's turn on a card too)
+  test("a sends action asks in Edit and runs at once in Full access; a read asks nothing in Read only", async () => {
     const w = await world();
-    const sends = /** @type {any} */ (await turn(w, app({ name: NAME, do: "publish", row: "0.2.0" }), { modeNow: () => "auto" }).run);
+    const PUBLISH = app({ name: NAME, do: "publish", row: "0.2.0" });
+    const sends = /** @type {any} */ (await turn(w, PUBLISH).run);
     assert.equal(sends.status, "paused");
-    assert.match(sends.pause.question, /It sends: it leaves this machine, so an agent's press of it always asks you/);
+    assert.match(sends.pause.question, /It sends: it leaves this machine, so an agent's press of it asks you in every mode but Full access/);
     const read = /** @type {any} */ (await turn(w, app({ name: NAME }), { modeNow: () => "read-only" }).run);
     assert.equal(read.status, "done");
     assert.match(String(resultOf(read)?.content), /^“Pipeline” \(pipeline-ab12\)/);
     assert.deepEqual(w.acted, []);
+    const full = /** @type {any} */ (await turn(w, PUBLISH, { modeNow: () => "auto" }).run);
+    assert.equal(full.status, "done");
+    assert.deepEqual(w.acted, [["node", "publish.mjs", "0.2.0"]]);
   });
 
   test("a coding agent's call: judged through its permit with the action's command", async () => {

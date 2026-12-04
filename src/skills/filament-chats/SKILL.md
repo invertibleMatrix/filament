@@ -76,12 +76,11 @@ each conversation: its archive is the transcript, and every request is built fro
 
 - In every mode, commands that only read run unasked (`ls`, `grep`, `git status/log/diff`, `uname -sm`, `sw_vers`,
   `whoami`…; never `hostname <name>` or `date <time>`, which set them); a `$` variable makes a
-  command ask; writes inside `.git` ask even in Edit automatically and Full access; `privacy.bashDeny` patterns are
-  refused always.
+  command ask; writes inside `.git` ask even in Edit automatically; `privacy.bashDeny` patterns are refused always.
 - Edit automatically edits in its folder and runs read-only commands; it asks before other commands and before writing
-  outside its folder. Ask before changes asks before every edit and command. Full access asks nothing but a write
-  inside `.git`, a command a rule of yours sets to ask or review, and the risky commands **Second look** reviews
-  (`loop.secondLook`); a coding agent whose ask offers only an allow-always asks in every mode.
+  outside its folder. Ask before changes asks before every edit and command. Full access allows everything, Filament's
+  own asks too (`.git` writes, deletes through a link, buttons that send, an agent's allow-always, then taken); only
+  your ask or review rules and **Second look** (`loop.secondLook`, once on) still ask.
 - The ask card: **Allow**, **Always allow in this project**, **Deny** (with a reason the model reads). The shield
   chip's menu lists the rules in force, each with **Forget**.
 - A coding agent's question comes one at a time (**Back**, **Skip**), its choices on the number keys or the arrows; a

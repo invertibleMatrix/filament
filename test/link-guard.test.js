@@ -117,22 +117,22 @@ test("a recursive delete of a folder holding a link that leads out of it is read
   assert.equal(risk("powershell", `Remove-Item -Force -Recurse "${scratch}"`), null, "the link removed by itself first");
 });
 
-test("the gate asks in every mode, Full access too, naming the link, and neither a learned permission nor an allow rule runs it unasked", { skip: !WINDOWS && "the guard reads Windows' deletes" }, () => {
+// (fails before: yes — the owner's of 12-04: Full access asked about it too; it means everything is allowed)
+test("the gate asks in Edit and Ask, naming the link, and neither a learned permission nor an allow rule runs it unasked; Full access runs it", { skip: !WINDOWS && "the guard reads Windows' deletes" }, () => {
   const scratch = join(outside, "held");
   mkdirSync(scratch, { recursive: true });
   link(join(root, "node_modules"), join(scratch, "node_modules"));
   const input = { command: `Remove-Item -Recurse -Force "${scratch}"` };
-  for (const mode of /** @type {const} */ (["auto", "edit", "ask"])) {
+  for (const mode of /** @type {const} */ (["edit", "ask"])) {
     const g = gate(mode, "powershell", input, () => true, undefined, () => ({ ok: false, why: "it deletes" }), root);
     assert.equal(g.verdict, "ask", mode);
     assert.ok(g.verdict === "ask" && g.links, mode);
-    assert.match(g.verdict === "ask" ? g.question : "", /a link in there leads out of it \(.*node_modules to .*node_modules\): the delete may follow the link and empty what it leads to; remove the link by itself first \(cmd \/c rmdir on a junction\), so Filament asks in every mode\. Answer \/allow to run it/i, mode);
+    assert.match(g.verdict === "ask" ? g.question : "", /a link in there leads out of it \(.*node_modules to .*node_modules\): the delete may follow the link and empty what it leads to; remove the link by itself first \(cmd \/c rmdir on a junction\), so Filament asks in every mode but Full access\. Answer \/allow to run it/i, mode);
+    const rule = /** @type {any} */ ({ verdict: "allow", rule: { tool: "powershell", pattern: "Remove-Item *" }, rules: [], subject: input.command });
+    assert.equal(ruled(g, rule, "powershell", input, root).verdict, "ask", `${mode}: an allow rule leaves it asking`);
   }
   assert.equal(gate("read-only", "powershell", input, null, undefined, () => ({ ok: false, why: "it deletes" }), root).verdict, "refuse");
-  const g = gate("auto", "powershell", input, null, undefined, null, root);
-  const rule = /** @type {any} */ ({ verdict: "allow", rule: { tool: "powershell", pattern: "Remove-Item *" }, rules: [], subject: input.command });
-  assert.equal(ruled(g, rule, "powershell", input, root).verdict, "ask", "an allow rule leaves it asking");
-  // Without the link, Full access runs it unread, as before.
+  assert.deepEqual(gate("auto", "powershell", input, null, undefined, null, root), { verdict: "run" }, "Full access runs every call");
   unlinkSync(join(scratch, "node_modules"));
   assert.equal(gate("auto", "powershell", { command: `Remove-Item -Recurse -Force "${scratch}" ` }, null, undefined, null, root).verdict, "run");
 });

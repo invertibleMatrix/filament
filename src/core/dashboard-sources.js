@@ -743,7 +743,8 @@ const PLACEHOLDER = /\{(row|ask)\.([A-Za-z0-9_-]+)\}/g;
  *   part of a Keep —; `effect`, what it does (the Space Apps plan of 10-29)
  * @typedef {"keeps" | "writes" | "sends"} Effect  what a button does: `keeps` changes the app's own data alone, and runs
  *   as you press it, with no sheet; `writes` changes files or programs on this machine (every button before effects);
- *   `sends` leaves this machine — an agent's press of it always asks you, unless you let agents press it
+ *   `sends` leaves this machine — an agent's press of it asks you, unless its chat is in Full access or you let agents
+ *   press it
  */
 /** How long a button's `verify` may be. */
 export const VERIFY_MAX = 300;

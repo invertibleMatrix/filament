@@ -11,7 +11,8 @@ description: A project's Space in Filament, and Spaces of the person's own — t
    is not a chat's task graph.
 2. A Space exists only once the person makes one (**Make a Space**, or adds something on the project's page). A chat
    whose project has no Space has no `space` tool.
-3. Nothing leaves the machine through a Space without the person's press: an agent drafts, the person sends.
+3. An agent drafts, the person sends: nothing leaves the machine through a Space without the person's press, but an
+   agent's press of a button that sends in a chat in Full access, which allows everything.
 4. An agent proposes a routine or a watcher; only the person switches it on, resumes it, or turns Pause all off.
 5. An agent never deletes a task, keeps an app, or sends a draft. It asks with `needs` (`ask`) for the person's press.
 6. Agents operate an app through the `app` action, never by clicking its page.
@@ -71,8 +72,8 @@ repository's Space on another machine comes in marked *another machine*.
   To-do list, Habits, Reader, A small game) fills the Start; the agent publishes with the artifact tool, and the app
   arrives as a draft. **Import app…** takes a .zip into `.filament/apps/<name>/`.
 - **Keep…** lists every command, folder, interval, watch, button, tool, secret and hook the app would use; **Keep**
-  lets it run. A changed script does not run until kept again. A button that sends always asks, unless the person
-  switches on **Agents may press … without asking you**.
+  lets it run. A changed script does not run until kept again. An agent's press of a button that sends asks in Edit and
+  Ask, unless the person switches on **Agents may press … without asking you**; Full access presses it.
 - The page's **⋯**: Pause/Resume, What it may do, **Show on Home**, Change with an agent…, Open in Artifacts, Remove
   from this Space (**Put back** brings it back). **Back to v<N>** republishes the version before.
 - **Keep** also approves the bytes of the scripts its commands run and the code beside them: a script changed since is
@@ -87,7 +88,7 @@ repository's Space on another machine comes in marked *another machine*.
   **What it may do** gives each its address `http://127.0.0.1:<port>/hook/<app>/<token>` with **Copy** and **New
   address**; only this computer may post, the newest 500 records kept; nothing runs for a POST.
 - An app's tools: `{"action":"app","name":…,"tools":true}` lists them; `"tool"` and `"args"` run one. One that reads
-  runs in any mode, one that writes is judged as its command, one that sends always asks.
+  runs in any mode, one that writes is judged as its command, one that sends asks but in Full access.
 
 ## Space settings and connectors
 

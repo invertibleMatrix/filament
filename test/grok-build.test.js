@@ -530,17 +530,20 @@ test("a Grok Build command in any shell it may run in meets every guard by its w
     const calls = (/** @type {string} */ command, /** @type {"git-bash" | "cmd" | null} */ shell) => /** @type {any} */ (loopCalls(run(command), "grok-build", "win32", null, [], shell));
     const agents = createAgentPermits({ rules: [], modeNow: () => "auto", learned: null, agentsDevice: true });
     const ruled = createAgentPermits({ rules: [{ tool: "bash", pattern: "type *", verdict: "deny" }], modeNow: () => "auto", learned: null });
+    const edit = createAgentPermits({ rules: [], modeNow: () => "edit", learned: null });
     const auto = createAgentPermits({ rules: [], modeNow: () => "auto", learned: null });
     for (const shell of /** @type {const} */ (["git-bash", "cmd", null])) {
       const key = calls(`type ${join(data, "owner.key")}`, shell);
       assert.equal(agents.judge(key, proj).why, `Filament, as ${FILAMENT_FOLDER_WORDS}`, String(shell));
       assert.equal(ruled.judge(key, proj).verdict, "refuse", String(shell));
-      // A junction made outside the folder that leads into it, in cmd.exe's words: asked about in Auto too, where cmd.exe
-      // may be what runs it.
+      // A junction made outside the folder that leads into it, in cmd.exe's words: asked about where cmd.exe may be
+      // what runs it, and run under Full access, which runs every call (the owner's of 12-04).
       if (process.platform === "win32" && shell !== "git-bash") {
-        const v = auto.judge(calls(`mklink /J ${join(top, "out")} ${proj}`, shell), proj);
+        const link = calls(`mklink /J ${join(top, "out")} ${proj}`, shell);
+        const v = edit.judge(link, proj);
         assert.equal(v.verdict, "ask", String(shell));
         assert.match(String(v.question), /makes a link at/, String(shell));
+        assert.equal(auto.judge(link, proj).verdict, "run", String(shell));
       }
     }
     // (fails before: yes — the review of 12-01: an unknown shell's command was read by bash's and cmd's syntax alone, and

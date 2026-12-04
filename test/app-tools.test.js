@@ -228,7 +228,8 @@ describe("the space tool: named, listed on demand, run", () => {
     assert.deepEqual(w.acted.length, 2);
   });
 
-  test("judged by what it does: a reads tool runs in read-only; one that writes is refused there; one that sends asks in Full access", async () => {
+  // (fails before: yes for its last line — the owner's of 12-04: one that sends asked in Full access too)
+  test("judged by what it does: a reads tool runs in read-only; one that writes is refused there; one that sends asks in Edit and runs in Full access", async () => {
     const w = await world();
     const standIn = (/** @type {any} */ input) => /** @type {any} */ (appToolStandIn(pressFieldsOf({ action: "app", ...input }), w.atOf()));
     const reads = standIn({ name: NAME, tool: "tail_logs" });
@@ -239,9 +240,11 @@ describe("the space tool: named, listed on demand, run", () => {
     assert.equal(gate("auto", "bash", writes.call.input).verdict, "run");
     const ask = /** @type {any} */ (gate("edit", "bash", writes.call.input));
     assert.equal(ask.question, `May I run the tool “restart” of “CI”? It says: Restarts the CI server It runs \`node tools/restart.mjs web\` in ${w.folder} — answer /allow to run it, or say what to do instead.`);
-    const sends = /** @type {any} */ (gate("auto", "bash", standIn({ name: NAME, tool: "notify", args: { text: "red" } }).call.input));
+    const notify = standIn({ name: NAME, tool: "notify", args: { text: "red" } }).call.input;
+    const sends = /** @type {any} */ (gate("edit", "bash", notify));
     assert.equal(sends.verdict, "ask");
-    assert.match(sends.question, /It sends: it leaves this machine, so an agent's call of it always asks you/);
+    assert.match(sends.question, /It sends: it leaves this machine, so an agent's call of it asks you in every mode but Full access/);
+    assert.deepEqual(gate("auto", "bash", notify), { verdict: "run" });
   });
 });
 

@@ -264,7 +264,7 @@ export const PRESS_GROUPS = Object.freeze([
   {
     effect: "sends",
     head: "Sends when you press — it leaves this machine",
-    note: "Each press opens Filament's sheet first. An agent's press of one always asks you, whatever its chat's mode, unless you let agents press it in What it may do.",
+    note: "Each press opens Filament's sheet first. An agent's press of one asks you unless its chat is in Full access, or you let agents press it in What it may do.",
   },
 ]);
 

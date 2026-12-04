@@ -1440,9 +1440,12 @@ export const FOREGROUND_SHELLS = new Set(["bash", "powershell"]);
  * `wc -c` taught the developer to click Allow without reading), and a PowerShell script the same, by PowerShell's own
  * reader (HarnessV4_Tasks C10). Edit mode alone ran one until HarnessV3-AtHome AH-F2:
  * read-only is the mode for looking, and an Ask session's sub-agents, whom nobody can answer, could not look at all.
- * One the reader does not pass is refused or asked about with its reason (`why`). Full access runs it unread. A write
- * into a repository's `.git` asks in Edit mode and Full access too, and is never learned: git runs what it finds there,
- * and Filament reads every place an agent writes in (HarnessV4_Git_Plan GW-D11).
+ * One the reader does not pass is refused or asked about with its reason (`why`). Full access runs every call unread,
+ * whatever it is: a press of a button that sends, a write into `.git`, a link the guard reads (the owner's of 12-04:
+ * Full access means everything is allowed); only the rules the person set, judged after the gate (`ruled`), ask there.
+ * A write into a repository's `.git` asks in Edit mode too, and is never learned: git runs what it finds there, and
+ * Filament reads every place an agent writes in (HarnessV4_Git_Plan GW-D11), so under Edit, where a command asks, a
+ * write there is one in all but name.
  * @param {PermissionMode} mode
  * @param {string} name
  * @param {any} input
@@ -1468,12 +1471,13 @@ export const FOREGROUND_SHELLS = new Set(["bash", "powershell"]);
  *   `links` (a link made into the folder, or a deep delete through one), an ask no rule turns into a run (`ruled`)
  */
 export function gate(mode, name, input, learned = null, kind = undefined, readOnly = null, root = "", held = null, shell = undefined) {
-  // A press of a button that sends — it leaves this machine — asks in every mode but read-only, whatever was learned,
-  // unless the person let agents press that button (the Space Apps plan of 10-29).
-  if (sendsAlways(input)) return mode === "read-only" ? { verdict: "refuse", text: readOnlyRefusal(name) } : { verdict: "ask", sends: true, question: permissionQuestion(name, input, null, root) };
   // An app's tool that reads (the owner's of 11-05) runs in every mode: the person kept it as one that reads, its command
   // whole and each argument checked. The rules still judge it after, as the command it runs.
   if (input?.press?.tool === true && input.press.effect === "reads") return { verdict: "run", readOnly: true };
+  if (mode === "auto") return { verdict: "run" };
+  // A press of a button that sends — it leaves this machine — asks in Edit and Ask, whatever was learned, unless the
+  // person let agents press that button (the Space Apps plan of 10-29).
+  if (sendsAlways(input)) return mode === "read-only" ? { verdict: "refuse", text: readOnlyRefusal(name) } : { verdict: "ask", sends: true, question: permissionQuestion(name, input, null, root) };
   const mcp = isMcpTool(name);
   if (!isHandTool(name) && !mcp) return { verdict: "run" };
   if (mcp && kind === "read") return { verdict: "run" };
@@ -1483,9 +1487,8 @@ export function gate(mode, name, input, learned = null, kind = undefined, readOn
   if (!mutates && !command) return { verdict: "run" };
   const git = mutates && intoGit(input, root);
   // A link made into the folder from outside it, or a deep delete of a folder holding a link out of it, asks in every
-  // mode and is never learned or allowed by a rule (the owner's list of 11-08, agent/link-guard.js).
+  // mode but Full access and is never learned or allowed by a rule (the owner's list of 11-08, agent/link-guard.js).
   const link = command && !mcp && !input?.press ? linkRisk(name, String(input?.command ?? ""), root, { shell }) : null;
-  if (mode === "auto" && !git && !link) return { verdict: "run" };
   // A dashboard's button pressed by an agent (`press`, HarnessV4_AgentsSpace_Plan SA-D4) changes something: a press is
   // never read as a command that only reads.
   const reads = FOREGROUND_SHELLS.has(name) && readOnly && !input?.press ? readOnly(String(input?.command ?? ""), name, input) : null;
@@ -1632,17 +1635,18 @@ export const handsIn = (mode) => HAND_TOOLS.map((t) => t.name).filter((name) => 
 /**
  * @param {string} name @param {any} input @param {string | null} [why]  the reader's reason a bash command asks (AH-F2)
  * @param {string} [root]  the folder the call works in (`intoGit`)
- * @param {string | null} [risk]  what a command makes or deletes that always asks (`linkWords`)
+ * @param {string | null} [risk]  what a command makes or deletes that asks in every mode but Full access (`linkWords`)
  */
 export function permissionQuestion(name, input, why = null, root = "", risk = null) {
   // A dashboard's button pressed by an agent (HarnessV4_AgentsSpace_Plan SA-D4) asks with the button's sentence, and
   // what it runs exactly.
   const p = input?.press;
-  if (p?.tool === true) return `May I run the tool “${p.label}” of “${p.dashboard}”?${p.says ? ` It says: ${p.says}` : ""} It runs \`${p.runs}\`${p.folder ? ` in ${p.folder}` : ""}${sendsAlways(input) ? ". It sends: it leaves this machine, so an agent's call of it always asks you" : ""} — answer /allow to run it, or say what to do instead.`;
-  if (p) return `May I press “${p.label}” on “${p.dashboard}”?${p.says ? ` It says: ${p.says}` : ""} It runs \`${p.runs}\`${p.folder ? ` in ${p.folder}` : ""}${sendsAlways(input) ? ". It sends: it leaves this machine, so an agent's press of it always asks you" : ""} — answer /allow to press it, or say what to do instead.`;
+  if (p?.tool === true) return `May I run the tool “${p.label}” of “${p.dashboard}”?${p.says ? ` It says: ${p.says}` : ""} It runs \`${p.runs}\`${p.folder ? ` in ${p.folder}` : ""}${sendsAlways(input) ? ". It sends: it leaves this machine, so an agent's call of it asks you in every mode but Full access" : ""} — answer /allow to run it, or say what to do instead.`;
+  if (p) return `May I press “${p.label}” on “${p.dashboard}”?${p.says ? ` It says: ${p.says}` : ""} It runs \`${p.runs}\`${p.folder ? ` in ${p.folder}` : ""}${sendsAlways(input) ? ". It sends: it leaves this machine, so an agent's press of it asks you in every mode but Full access" : ""} — answer /allow to press it, or say what to do instead.`;
   const what = argSummary(name, input);
-  // A link made into the folder, or a deep delete through one, asks in every mode, saying why (agent/link-guard.js).
-  const said = risk ? `${risk.charAt(0).toUpperCase()}${risk.slice(1)}, so Filament asks in every mode. Answer` : null;
+  // A link made into the folder, or a deep delete through one, asks in every mode but Full access, saying why
+  // (agent/link-guard.js).
+  const said = risk ? `${risk.charAt(0).toUpperCase()}${risk.slice(1)}, so Filament asks in every mode but Full access. Answer` : null;
   if (name === "bash") return `May I run this command? \`${what}\` — ${said || (why ? `${cannotTell(why, "it")}. Answer` : "answer")} /allow to run it, or say what to do instead.`;
   if (name === "powershell") return `May I run this PowerShell script? \`${what}\` — ${said || (why ? `${cannotTell(why, "it")}. Answer` : "answer")} /allow to run it, or say what to do instead.`;
   if (name === "bash_background")

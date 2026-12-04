@@ -1517,8 +1517,8 @@ export class TurnBridge {
    * and an always-allow it brings to its threshold is offered. `refused`: the switch or a rule refused it, `why` saying
    * which — the mode itself where it asks and the turn has nobody to ask (a sub-agent's: the answer names its
    * `reason`); `declined`: the person said no; `cancelled`: nobody answered (a stop, a hang-up, the run's end). An agent
-   * that offers only to always allow it (`always`) is asked about it whatever the mode, its card saying so: the
-   * switch's run alone grants no always.
+   * that offers only to always allow it (`always`) is asked about it in every mode but Full access, its card saying
+   * so: the switch's run grants an always only under Full access, which runs every call.
    * @param {LiveTurn} turn @param {LoopCall[]} calls
    * @param {{ agent: string, what: string, call: string | null, signal?: AbortSignal | null, always?: boolean, onAsk?: ((form: AskForm) => void) | null, hears?: boolean }} o
    *   `what`: the request in a few words, for the record; `call`: the agent's tool call it is for, where it names one;

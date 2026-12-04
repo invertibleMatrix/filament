@@ -1352,9 +1352,10 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
           ...(always ? { always: true } : {}),
         };
       }
-      if (always) {
+      if (always && mode !== "auto") {
         // What would run once asks where the agent can only be allowed it for good: its "always" stays with the agent,
-        // past the switch's later verdicts, so only a yes grants it. The card is the call that acts, else the first.
+        // past the switch's later verdicts, so only a yes grants it — but under Full access, which runs every call, the
+        // switch's run takes it (the record says so). The card is the call that acts, else the first.
         const a = all.find((x) => changesOrRuns(x.c.name, kindOf(x.c), x.c.input))?.c || c;
         const command = shownCommand(a.name, a.input);
         const asked = a.input?.press || FOREGROUND_SHELLS.has(a.name) || a.name === "write" || a.name === "edit" ? permissionQuestion(a.name, a.input, null, root) : `May I run ${a.name} (${argSummary(a.name, a.input)})?`;
@@ -1364,7 +1365,9 @@ export function createAgentPermits({ rules, modeNow, learned, confine = null, fo
       const byRules = [...new Set(ran.flatMap((x) => x.rules || (x.rule ? [x.rule] : [])))];
       const byGrants = [...new Set(ran.flatMap((x) => (x.verdict === "run" && x.grant) || []))];
       const byKept = [...new Set(ran.flatMap((x) => (x.verdict === "run" && x.kept) || []))];
-      const how = byRules.length ? `ran on ${byRules.map(named).join(" and ")}`
+      // An always taken is said whatever else ran it: the agent keeps it for the rest of its session.
+      const how = always ? `ran (${mode} mode), taking the agent's always: it offers no allow for once`
+        : byRules.length ? `ran on ${byRules.map(named).join(" and ")}`
         : byGrants.length && grants ? `ran on ${grantedBy(grants, byGrants)}`
         : byKept.length ? `ran on ${alwaysWords(byKept)}`
         : ran.some((x) => x.verdict === "run" && x.learned) ? "ran on a learned permission"

@@ -97,22 +97,26 @@ describe("the gate reads a bash command in every mode", () => {
   });
 });
 
-test("a write into a repository's .git asks in Edit mode and in Full access, and is never learned (fails before: yes — Edit ran it, and a clean filter planted in .git/config ran at the next snapshot's git add)", () => {
-  for (const mode of /** @type {const} */ (["edit", "auto"]))
-    for (const [name, input] of /** @type {[string, any][]} */ ([["write", { path: ".git/config", content: "[filter \"x\"]\n\tclean = calc" }], ["edit", { path: "sub\\.GIT\\hooks\\pre-commit", edits: [] }], ["write", { path: ".git", content: "gitdir: elsewhere" }], ["write", { path: ".git./config", content: "x" }], ["write", { path: "GIT~1\\config", content: "x" }], ["write", { path: ".git::$INDEX_ALLOCATION/config", content: "x" }]])) {
-      const g = /** @type {any} */ (gate(mode, name, input, () => true));
-      assert.equal(g.verdict, "ask", `${mode}: ${name} ${input.path}`);
-      assert.match(g.question, /the repository's \.git folder/);
-    }
+test("a write into a repository's .git asks in Edit mode, where a command asks, and is never learned (fails before: yes — Edit ran it, and a clean filter planted in .git/config ran at the next snapshot's git add)", () => {
+  for (const [name, input] of /** @type {[string, any][]} */ ([["write", { path: ".git/config", content: "[filter \"x\"]\n\tclean = calc" }], ["edit", { path: "sub\\.GIT\\hooks\\pre-commit", edits: [] }], ["write", { path: ".git", content: "gitdir: elsewhere" }], ["write", { path: ".git./config", content: "x" }], ["write", { path: "GIT~1\\config", content: "x" }], ["write", { path: ".git::$INDEX_ALLOCATION/config", content: "x" }]])) {
+    const g = /** @type {any} */ (gate("edit", name, input, () => true));
+    assert.equal(g.verdict, "ask", `${name} ${input.path}`);
+    assert.match(g.question, /the repository's \.git folder/);
+  }
   for (const mode of /** @type {const} */ (["edit", "auto"])) {
     assert.deepEqual(gate(mode, "write", { path: "src/.gitignore", content: "x" }), { verdict: "run" });
     assert.deepEqual(gate(mode, "write", { path: "docs/git/notes.md", content: "x" }), { verdict: "run" });
     assert.deepEqual(gate(mode, "write", { path: ".github/workflows/ci.yml", content: "x" }), { verdict: "run" });
   }
-  // (fails before: yes — HarnessV4_Git_Plan GW-D11: Full access ran it, and git runs what a hook or a filter there
-  // names in every place Filament now snapshots, a sibling worktree or another repository the agent wrote in)
-  assert.deepEqual(gate("auto", "bash", { command: "rm -rf .git" }), { verdict: "run" }, "a command is not read for .git: Full access runs it");
   assert.equal(gate("read-only", "write", { path: ".git/config", content: "x" }).verdict, "refuse");
+});
+
+// (fails before: yes — the owner's of 12-04: a coding agent's scratch file in .git/scratch put a card up under Full
+// access at every new file, and no Always allow could lift it, since a write there is never learned)
+test("Full access runs a write into .git, as it runs every command: nothing of Filament's own asks under it", () => {
+  for (const [name, input] of /** @type {[string, any][]} */ ([["write", { path: ".git/scratch/host-check.mjs", content: "x" }], ["write", { path: ".git/config", content: "x" }], ["edit", { path: "sub\\.GIT\\hooks\\pre-commit", edits: [] }], ["write", { path: ".git", content: "gitdir: elsewhere" }]]))
+    assert.deepEqual(gate("auto", name, input, null), { verdict: "run" }, `${name} ${input.path}`);
+  assert.deepEqual(gate("auto", "bash", { command: "rm -rf .git" }), { verdict: "run" }, "a command is not read for .git: Full access runs it");
 });
 
 // (fails before: yes — HarnessV4_SpacesPlugins_Plan A2b, SP-D5: the gate let it run in Edit and the fence refused it

@@ -310,7 +310,7 @@ export function dashboardsPart(ctx) {
       if (!got) box.checked = !box.checked;
       box.disabled = false;
     };
-    return h("label", { class: "sdb-allow", title: "Off, an agent's press of it always asks you first, whatever its chat's mode" }, box, ` Agents may press “${b.label}” without asking you`);
+    return h("label", { class: "sdb-allow", title: "Off, an agent's press of it asks you first, unless its chat is in Full access" }, box, ` Agents may press “${b.label}” without asking you`);
   }
 
   /** The secrets its newest version or its Keep names (10-29). @param {SpaceDashboard} d */
@@ -472,14 +472,14 @@ export function dashboardsPart(ctx) {
       }),
       // The tools it offers this Space's agents (the owner's of 11-05): each command exactly, what an agent fills it
       // with, and what it does — one that reads runs as an agent calls it, one that writes is judged by its chat's mode,
-      // one that sends always asks you.
+      // one that sends asks you unless the chat is in Full access.
       ...(lines.tools.length
         ? [h("h4", { class: "sdb-keep-h" }, "Offers this Space's agents"),
             h("ul", { class: "sdb-keep-list" }, ...lines.tools.map((t) => h("li", { class: "sdb-keep-line" },
               h("div", {}, h("b", {}, t.name), ` · ${t.effect}`, ...(t.isNew ? [" ", isNew()] : [])),
               h("div", {}, h("code", { class: "sdb-cmd" }, t.command), ` in ${t.folder}`),
               h("div", { class: "sp-quiet" }, [t.about, ...t.args].filter(Boolean).join(" · "))))),
-            h("p", { class: "sp-quiet sdb-keep-note" }, "An agent of this Space lists these only when it needs one, and fills each {args.…} — never a shell, a value never starting with “-”. One that reads runs as it calls it, in any mode; one that writes is judged by its chat's mode, as a command; one that sends always asks you.")]
+            h("p", { class: "sp-quiet sdb-keep-note" }, "An agent of this Space lists these only when it needs one, and fills each {args.…} — never a shell, a value never starting with “-”. One that reads runs as it calls it, in any mode; one that writes is judged by its chat's mode, as a command; one that sends asks you unless its chat is in Full access.")]
         : []),
       // Its secrets (10-29): their names alone — you type each in Secrets…, and neither its page nor an agent sees one.
       ...(lines.secrets.length

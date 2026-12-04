@@ -2346,8 +2346,9 @@ export class AcpBridge extends TurnBridge {
         const what = askedWhat(calls, tc);
         // Its notes go to the request that read the turn as it was judged, should the turn end meanwhile (`sayer`).
         const say = /** @type {BridgeTurn} */ (turn).sayer();
-        // One that offers no allow-once but an always is asked about whatever the mode, its card saying so: the grant
-        // would stay in the agent, past the switch's later verdicts, so only a yes takes it. One Claude Code's pre-tool
+        // One that offers no allow-once but an always is asked about in every mode but Full access, its card saying so:
+        // the grant would stay in the agent, past the switch's later verdicts, so only a yes takes it, or Full access,
+        // which runs every call. One Claude Code's pre-tool
         // hook judged already (`#preToolAnswer`) is that judgement — the switch's run or the person's yes there, which
         // the hook left to Claude Code's own settings, or the card still standing there that the hook handed over as
         // its time ran out or it was hung up —, never a second card for the same call. Claimed, it is this ask's alone:
@@ -2370,7 +2371,9 @@ export class AcpBridge extends TurnBridge {
         // A no that says why, in the words Filament's own loop gives its model for it (as `#preToolAnswer` does).
         if (j.outcome === "declined" && j.words) refusedText = declinedWords(j.words, j.by);
         toldByTurn = !!j.told;
-        const option = j.outcome === "cancelled" ? null : optionFor(options, j.outcome === "run") || (j.outcome === "run" && onlyAlways && j.asked ? alwaysOf(options) : null);
+        // An always is taken only where the switch ran the call knowing it was one (`always` above): on a yes, or under
+        // Full access.
+        const option = j.outcome === "cancelled" ? null : optionFor(options, j.outcome === "run") || (j.outcome === "run" && onlyAlways ? alwaysOf(options) : null);
         d = pick(option);
         how = `the session's switch (${j.mode}): ${j.outcome}`;
         // A request the agent withdrew is the agent's to end.
@@ -2380,7 +2383,7 @@ export class AcpBridge extends TurnBridge {
           kept = { how: "refused", why: "Filament, as the agent offered no allow it could take" };
           say({ type: "note", text: `permission: ${agentName} offered no allow Filament could take — not run` });
         } else if (j.outcome === "run" && String(option?.kind || "").toLowerCase() === "allow_always")
-          say({ type: "note", text: `permission: ${agentName} keeps this always-allow for the rest of its session, on ${j.by === "lead" ? "its lead's" : "the person's"} yes` });
+          say({ type: "note", text: `permission: ${agentName} keeps this always-allow for the rest of its session, ${j.asked ? `on ${j.by === "lead" ? "its lead's" : "the person's"} yes` : `as ${j.mode === "auto" ? "Full access" : `${j.mode} mode`} runs it`}` });
       } else if (calls === "plan") {
         asked = true;
         // Claude asks it in its own words ("Ready to code?"); another agent's plan is said by what it asks to do.

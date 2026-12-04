@@ -4,8 +4,9 @@
 // recursive delete of the folder holding it later deletes through it (Windows PowerShell 5.1's Remove-Item -Recurse
 // follows a junction, and so does `git worktree remove`), and a folder's dependencies were emptied that way. And a
 // recursive delete of a folder that holds a link leading out of it may empty what the link leads to. The gate asks
-// about either in every mode, Full access too, and no rule learned or allowed, nor a brief's grant, lets one through
-// unasked (`gate`, `ruled`). Elsewhere a recursive delete never follows a folder's link, and nothing here asks.
+// about either in every mode but Full access, which runs every call (the owner's of 12-04), and no rule learned or
+// allowed, nor a brief's grant, lets one through unasked (`gate`, `ruled`). Elsewhere a recursive delete never follows
+// a folder's link, and nothing here asks.
 //
 // This reads the command's syntax as the rules read it (`commandSegments`, `shellWords`): its programs, their switches
 // and their paths, through `cmd /c`, `powershell -Command` and `bash -c`, from the folder each `cd` leaves it in —
