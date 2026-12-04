@@ -278,9 +278,9 @@ function exchangeView(ex, index, o) {
   const heard = { events: 0, said: false, drawn: new Set(), published: new Set() };
   /**
    * A round as drawn. `thought` and `said`: its thinking and its words are in whole, from the run's log; until then
-   * `draft` is its thinking as it streams, and `text` holds its words so far.
+   * `draft` is its thinking as it streams, and `text` holds its words so far, `words` as written.
    * `pics`: the pictures it drew, after its calls (HarnessV4_Visuals_Plan VS-D49).
-   * @type {Map<number, { el: HTMLElement, text: HTMLElement, tools: HTMLElement, pics: HTMLElement, notes: HTMLElement, said: boolean, acted: boolean, thought: boolean, from: number | null, draft: { block: { text: string, done?: boolean }, view: ReturnType<typeof thinkEl> } | null }>}
+   * @type {Map<number, { el: HTMLElement, text: HTMLElement, tools: HTMLElement, pics: HTMLElement, notes: HTMLElement, said: boolean, acted: boolean, thought: boolean, from: number | null, words: string, draft: { block: { text: string, done?: boolean }, view: ReturnType<typeof thinkEl> } | null }>}
    */
   const rounds = new Map();
   /** The run's words as they stream: the server holds them while it runs, and its log keeps a round's only at the
@@ -294,23 +294,75 @@ function exchangeView(ex, index, o) {
   /** Its pictures where its run's log is gone: what the exchange says it drew, before its end. */
   const drewBox = h("div", { class: "sav-pics" });
   const endBox = h("div", { class: "sav-end hidden" });
+  /** How it ended, its state and figures; once its answer stands first, the way to its work folded under it. */
+  const outcome = h("div", { class: "sav-outcome", "data-key": "outcome" });
+  /** Its work folded under its end while its answer stands first: the person's to open. */
+  let stepsOpen = false;
+  const stepsBtn = h("button", {
+    class: "sav-steps-btn", type: "button", "aria-expanded": "false", title: "Its steps: what it read, ran and changed on the way to its answer",
+    onclick: () => {
+      stepsOpen = !stepsOpen;
+      stepsBtn.setAttribute("aria-expanded", String(stepsOpen));
+      el.classList.toggle("is-folded", answered && !stepsOpen);
+    },
+  }, "Its work", h("span", { class: "sav-steps-chev", html: ICONS.chevronRight }));
   /** Under the answer (BW-8): where it stands with the main agent, and the ways on with it. */
   const actsBox = h("div", { class: "sav-acts hidden" });
+  /**
+   * Its answer, once it ended with one and no failure (the owner's of 12-04, design artifact agents-tab-redrawn-bryh,
+   * screen 3): its report first, when it came and the ways on with it in its head, what it told the person under it;
+   * then its changes and how it ended, its work folded under them, as the chat folds a turn's work under its answer.
+   */
+  const answerText = h("div", { class: "a-md sav-answer-text" });
+  const answerWhen = h("span", { class: "sav-time" });
+  const answerHead = h("div", { class: "sav-answer-head" },
+    h("span", { class: "sav-answer-ic", "aria-hidden": "true", html: ICONS.cornerDownLeft }), h("b", {}, "Its answer"), answerWhen);
+  const answerBox = h("section", { class: "sav-answer hidden" }, answerHead, answerText);
+  let answered = false;
+  let answerDrawn = "";
+  /** Its thread's changes, where the newest exchange holds them (`holdWork`). @type {HTMLElement | null} */
+  let work = null;
   const el = h("section", { class: "sav-ex" },
     ex.fresh ? h("div", { class: "sav-note sav-fresh" }, freshWords(ex.fresh)) : null,
     h("div", { class: "sav-label" }, o.label, h("span", { class: "sav-time" }, clock(ex.startedAt))),
     // Why it started by itself, as it was written: a sign's line names a command.
     ex.by === "self" && ex.why ? h("div", { class: "sav-note sav-why" }, ex.why) : null,
     // A start by itself was told Filament's words, not yours: they stand folded.
-    ex.by === "self" ? h("details", { class: "sav-told" }, h("summary", {}, "What Filament told it"), h("div", { class: "sav-bubble" }, ex.prompt)) : h("div", { class: "sav-bubble" }, ex.prompt),
+    ex.by === "self" ? h("details", { class: "sav-self-told" }, h("summary", {}, "What Filament told it"), h("div", { class: "sav-bubble" }, ex.prompt)) : h("div", { class: "sav-bubble" }, ex.prompt),
     // What the main agent attached to its message (`attach`), each by name in its tooltip.
     ex.by === "agent" && (ex.files?.length || ex.pictures?.length) ? h("div", { class: "sav-note sav-attached", title: attachedNames(ex) }, attachedWords(ex)) : null,
+    answerBox,
     roundsBox,
     noticesBox,
     working,
     drewBox,
     endBox,
     actsBox);
+  /**
+   * Its parts in the order its end reads: answered, its answer (its ways on and its notices in it), its pictures, its
+   * changes and how it ended stand over its work, which never moves (a command's output keeps its place); else its work
+   * comes first, how it ended and its changes after it.
+   */
+  let arranged = false;
+  const arrange = () => {
+    el.classList.toggle("is-answered", answered);
+    el.classList.toggle("is-folded", answered && !stepsOpen);
+    // Moved only as its end turns, a picture's frame drawn again by a move.
+    if (answered && !arranged) {
+      answerHead.append(actsBox);
+      answerBox.append(noticesBox);
+      el.insertBefore(drewBox, roundsBox);
+      el.insertBefore(endBox, roundsBox);
+    } else if (!answered && arranged) {
+      el.insertBefore(noticesBox, working);
+      el.append(drewBox, endBox, actsBox);
+    }
+    arranged = answered;
+    if (work) {
+      if (answered && work.nextSibling !== endBox) el.insertBefore(work, endBox);
+      else if (!answered && el.lastChild !== work) el.append(work);
+    }
+  };
   /** The first exchange's context as drawn, and what it was drawn from: drawn again only when that moves, so a fold
    *  opened stays open. @type {HTMLElement | null} */
   let openingShown = null;
@@ -425,7 +477,7 @@ function exchangeView(ex, index, o) {
       const tools = h("div", { class: "sav-tools" });
       const pics = h("div", { class: "sav-pics" });
       const notes = h("div", { class: "sav-notes" });
-      v = { el: h("div", { class: "sav-round" }, text, tools, pics, notes), text, tools, pics, notes, said: false, acted: false, thought: false, from: null, draft: null };
+      v = { el: h("div", { class: "sav-round" }, text, tools, pics, notes), text, tools, pics, notes, said: false, acted: false, thought: false, from: null, words: "", draft: null };
       rounds.set(r, v);
       // Rounds arrive in order; one that shows up late (a note on round 0) still lands in its place.
       const after = [...rounds.keys()].filter((k) => k > r).sort((a, b) => a - b)[0];
@@ -496,6 +548,7 @@ function exchangeView(ex, index, o) {
       // Its words began: the thinking before them is over.
       if (v.draft && !v.draft.block.done) v.draft.view.finish();
       v.text.classList.remove("hidden");
+      v.words = said;
       setHtml(v.text, mdChat(said, null).out);
     }
   };
@@ -598,7 +651,8 @@ function exchangeView(ex, index, o) {
         const v = roundView(r);
         v.said = true;
         v.text.classList.remove("hidden");
-        setHtml(v.text, mdChat(String(e.text || ""), null).out);
+        v.words = String(e.text || "");
+        setHtml(v.text, mdChat(v.words, null).out);
         break;
       }
       case "tool-start":
@@ -676,7 +730,30 @@ function exchangeView(ex, index, o) {
     schedule();
   };
 
+  /** The round words its answer says over its work. @type {HTMLElement | null} */
+  let shownAbove = null;
+  /** Its answer first, once it ended with one, and its parts in the order that reads (`arrange`). */
+  const paintAnswer = () => {
+    answered = current.status !== "running" && !!current.report && !current.error;
+    answerBox.classList.toggle("hidden", !answered);
+    if (answered && answerDrawn !== current.report) {
+      answerDrawn = current.report || "";
+      setHtml(answerText, mdChat(answerDrawn, null).out);
+    }
+    answerWhen.textContent = answered && current.endedAt ? clock(current.endedAt) : "";
+    // Its last words are its answer, which stands first: its work, opened, does not say them again.
+    const last = answered ? [...rounds.values()].filter((v) => v.said).at(-1) : null;
+    const same = last && last.words.trim() === answerDrawn.trim() ? last.text : null;
+    if (same !== shownAbove) {
+      shownAbove?.classList.remove("is-answer");
+      same?.classList.add("is-answer");
+      shownAbove = same;
+    }
+    arrange();
+  };
+
   const paintEnd = () => {
+    paintAnswer();
     // Its pictures and artifacts, where its run's log brought none of them — the log is gone: what the exchange says
     // it drew and published.
     if (o.pictures && followed && (current.drew?.length || current.made?.length)) {
@@ -701,17 +778,22 @@ function exchangeView(ex, index, o) {
     // The run's last words are its report; drawn here only when no round said them — it was refused before its loop
     // ran (no run), or its run log is gone. Until the run's events are all in, that is not known yet.
     // One its run's log wrote (`fromLog`) is what its rounds show already, where they are shown.
+    // An answer that stands first is drawn there.
     const said = heard.said || (!!current.fromLog && heard.events > 0);
-    const report = current.report && !said && (!runOf(current) || followed) ? h("div", { class: "a-md sav-text" }) : null;
+    const report = current.report && !answered && !said && (!runOf(current) || followed) ? h("div", { class: "a-md sav-text" }) : null;
     if (report) setHtml(report, mdChat(current.report || "", null).out);
-    // Drawn again at each word of the registry once it ended: in place, its report's links and its failure's buttons
-    // the elements under the pointer (the owner's of 11-01: buttons blinking under a resting pointer, clicks lost).
+    // Drawn again at each word of the registry once it ended: in place, its report's links, its failure's buttons and
+    // the way to its work the elements under the pointer (the owner's of 11-01: buttons blinking under a resting
+    // pointer, clicks lost).
+    outcome.className = `sav-outcome tone-${statusTone(current.status)}`;
+    morphChildren(outcome, [
+      h("span", { class: "sav-dot" }),
+      h("b", {}, statusWord(current.status)),
+      facts.length ? h("span", {}, facts.join(" · ")) : null,
+      answered && (rounds.size || runOf(current)) ? stepsBtn : null]);
     morphChildren(endBox, [
       report ? (report.setAttribute("data-key", "report"), report) : null,
-      h("div", { class: `sav-outcome tone-${statusTone(current.status)}`, "data-key": "outcome" },
-        h("span", { class: "sav-dot" }),
-        h("b", {}, statusWord(current.status)),
-        facts.length ? h("span", {}, facts.join(" · ")) : null),
+      outcome,
       current.error ? failureCard(h, failureWords({ error: current.error, failure: current.failure }), { inset: true }) : null]);
   };
 
@@ -808,6 +890,14 @@ function exchangeView(ex, index, o) {
     shown,
     /** Who writes the session's turns may have changed: the row under the answer says so. */
     tick: () => paintActs(),
+    /**
+     * Its thread's changes, held by its newest exchange: over its work once its answer stands first, else after how it
+     * ended; null, let go of for a newer exchange to hold. @param {HTMLElement | null} box
+     */
+    holdWork(box) {
+      work = box;
+      arrange();
+    },
     /** Its run followed from now on, as an exchange not asleep follows it: its thread came near it. */
     wake() {
       if (closed || awake) return;
@@ -921,7 +1011,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     // Its state and its context's gauge, under its words.
     h("div", { class: "sav-head-line" }, pill, ctx, figs));
   const body = h("div", { class: "sav-body" }, h("div", { class: "sav-loading gradient" }, "Loading"));
-  /** Its worktree's changes, after the exchanges: the files, the diff on demand, Apply. */
+  /** Its worktree's changes, its newest exchange's to show (`holdWork`): the files, the diff on demand, Apply. */
   const workBox = h("section", { class: "sav-work hidden" });
   /** @type {HTMLElement | null} the diff, once asked for (dropped when the work moves) */
   let diffBox = null;
@@ -1324,7 +1414,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     const moved = JSON.stringify(sa?.work || null) !== JSON.stringify(next.work || null);
     sa = next;
     const first = !views.length;
-    if (first) body.replaceChildren(workBox);
+    if (first) body.replaceChildren();
     const opening = sa.opening || [];
     const newest = sa.exchanges.length - 1;
     sa.exchanges.forEach((ex, i) => {
@@ -1334,10 +1424,12 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
         const v = exchangeView(ex, i, { stick, asleep: sleeps, label: askedWords(sa, i, ex), onward: { main, send: passOn }, toast, pictures: drawn, at: { chain: chainId, agent: id, there: thereCards } });
         views.push(v);
         if (sleeps) asleep.set(v.el, i);
-        stick(() => body.insertBefore(v.el, workBox));
+        stick(() => body.append(v.el));
       }
       views[i].update(ex, opening);
     });
+    // Its changes are its newest exchange's to show, under that answer.
+    stick(() => views.forEach((v, i) => v.holdWork(i === newest ? workBox : null)));
     if (first && asleep.size) landThen(views[newest]);
     if (moved) diffBox = null;
     paintHead();
@@ -1410,7 +1502,14 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     // buttons blinking under a resting pointer, clicks lost).
     /** @param {any[]} parts */
     const draw = (parts) => morphChildren(workBox, parts);
-    const label = h("div", { class: "sav-label", "data-key": "label" }, "Changes");
+    // Its head as the redesign draws it (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 3): in its
+    // copy, what waits and How Apply works beside it.
+    /** @param {...any} more */
+    const head = (...more) => h("div", { class: "sav-work-head", "data-key": "label" },
+      h("span", { class: "sav-work-ic", "aria-hidden": "true", html: ICONS.gitBranch }),
+      h("b", { class: "sav-work-title" }, w ? "Changes in its copy" : "Changes"),
+      ...more);
+    const label = head();
     /** @param {string} text @param {string} [key] */
     const note = (text, key = "note") => h("p", { class: "sav-work-note", "data-key": key }, text);
     /** A button of the box, keyed by what it does. @param {any} b @param {string} key */
@@ -1461,10 +1560,17 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     const mark = sa.task ? null : keyed(button({ label: marking ? "Marking…" : "Mark as applied", variant: "ghost", size: "sm", title: "Its changes are in your folder already: they stop waiting, and nothing is written. You can undo it.", disabled: applying || marking, writes: true, onClick: () => markWork() }), "mark");
     const how = h("button", { class: "sav-how-btn", type: "button", "data-key": "how", "aria-expanded": String(howOpen), onclick: () => { howOpen = !howOpen; paintWork(); } }, "How Apply works");
     workBox.classList.toggle("is-stuck", conflicts.length > 0);
+    // The dry run's verdict as its sign says it: clean, held, or still being read.
+    const verdict = conflicts.length || got?.error || (refused && !fresh) ? "stuck" : !got ? "wait" : "ok";
     draw([
-      label,
-      note(`${WHY_WAITS} ${w.pending} file${w.pending === 1 ? "" : "s"}, +${w.added} −${w.removed}.`),
-      h("p", { class: "sav-work-effect", "data-key": "effect" }, effect),
+      head(
+        h("span", { class: "sav-work-count" }, `${w.pending} file${w.pending === 1 ? "" : "s"}`),
+        h("span", { class: "sav-work-n" }, h("span", { class: "is-add" }, `+${w.added}`), " ", h("span", { class: "is-del" }, `−${w.removed}`)),
+        how),
+      ...(howOpen ? [h("ol", { class: "sav-how", "data-key": "how-list" }, ...howApplyWorks(got?.folder || w.folder || null).map((t) => h("li", {}, t)))] : []),
+      h("p", { class: `sav-work-effect is-${verdict}`, "data-key": "effect" },
+        h("span", { class: "sav-work-effect-ic", "aria-hidden": "true", html: verdict === "ok" ? ICONS.circleCheck : verdict === "stuck" ? ICONS.circleAlert : ICONS.loader }),
+        h("span", {}, effect)),
       // A refusal the dry run after it has overtaken: still said, Apply not locked by it.
       ...(refused && fresh ? [h("p", { class: "sav-work-last", "data-key": "refused" }, `Your last Apply: ${refused.error}`)] : []),
       ...(conflicts.length
@@ -1473,16 +1579,20 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
             note("Choose for each file — keep yours, take its, or both with markers — or send it back to rebase, from its row in Changes.", "choose"),
           ]
         : []),
+      // Each file by its status's letter (its word on hover), its folder quiet before its name, which a narrow pane
+      // never cuts.
       h("div", { class: "sav-files", "data-key": "files" },
-        ...w.files.map((f) => h("div", { class: "sav-file" },
-          h("span", { class: `sav-file-status s-${f.status}` }, FILE_STATUS[f.status] || f.status),
-          h("code", { class: "sav-file-path" }, f.path),
-          h("span", { class: "sav-file-n" }, f.binary ? "binary" : `+${f.added} −${f.removed}`))),
+        ...w.files.map((f) => {
+          const at = f.path.lastIndexOf("/") + 1;
+          return h("div", { class: "sav-file", title: f.path },
+            h("span", { class: `sav-file-status s-${f.status}`, title: FILE_STATUS[f.status] || f.status }, f.status),
+            h("code", { class: "sav-file-path" }, at ? h("span", { class: "sav-file-dir" }, f.path.slice(0, at)) : null, h("span", { class: "sav-file-leaf" }, f.path.slice(at))),
+            h("span", { class: "sav-file-n" }, f.binary ? "binary" : [h("span", { class: "is-add" }, `+${f.added}`), " ", h("span", { class: "is-del" }, `−${f.removed}`)]));
+        }),
         w.pending > w.files.length ? h("div", { class: "sav-work-note" }, `… and ${w.pending - w.files.length} more`) : null),
       ...stayed,
-      h("div", { class: "sav-work-actions", "data-key": "acts" }, how, showDiff, mark, apply),
+      h("div", { class: "sav-work-actions", "data-key": "acts" }, h("span", { class: "sav-work-note" }, WHY_WAITS), showDiff, mark, apply),
       ...said,
-      ...(howOpen ? [h("ol", { class: "sav-how", "data-key": "how" }, ...howApplyWorks(got?.folder || w.folder || null).map((t) => h("li", {}, t)))] : []),
       // The diff, made once a press asks for it, comes in as itself.
       diffBox]);
   }

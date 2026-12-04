@@ -4030,6 +4030,27 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sav-caret > svg { width: 12px; height: 12px; }
 .sav-outcome { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-variant-numeric: tabular-nums; }
 .sav-outcome b { font-weight: 600; color: var(--color-foreground); }
+/* An exchange that ended with its answer (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 3): the
+   answer a card first, its head saying when it came and the ways on with it; how it ended a row over its work, which
+   stands folded until Its work opens it. Its last words, the answer's, are not said twice. */
+.sav-answer { border: 1px solid var(--inst-sep); border-radius: 12px; background: var(--inst-card); overflow: hidden; }
+.sav-answer-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-height: 44px; padding: 7px 10px 7px 14px; box-sizing: border-box; border-bottom: 1px solid var(--inst-sep); font-size: var(--text-ui-base); }
+.sav-answer-head > b { font-weight: 600; color: var(--inst-label); }
+.sav-answer-head > .sav-time { font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-answer-ic { display: inline-flex; color: var(--inst-label-2); }
+.sav-answer-ic svg { width: 14px; height: 14px; }
+.sav-answer-head > .sav-acts { flex: 1 1 auto; }
+.sav-answer-text { padding: 12px 16px 14px; }
+.sav-answer > .sav-notices { padding: 0 16px 14px; }
+.sav-answer > .sav-notices:empty { display: none; }
+.sav-ex.is-answered > .sav-end .sav-outcome { padding: 9px 12px; border: 1px solid var(--inst-sep); border-radius: 10px; }
+.sav-ex.is-folded > .sav-rounds { display: none; }
+.sav-ex.is-answered .sav-text.is-answer { display: none; }
+.sav-steps-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; white-space: nowrap; }
+.sav-steps-btn:hover { text-decoration: underline; }
+.sav-steps-chev { display: flex; transition: transform var(--t-think) ease-in-out; }
+.sav-steps-chev svg { width: 12px; height: 12px; }
+.sav-steps-btn[aria-expanded="true"] .sav-steps-chev { transform: rotate(90deg); }
 /* Catch me up (HarnessV4_Tasks E15 step 7): a quiet line over the box — words, one button, a way to drop it. */
 .catch-up { display: flex; align-items: center; gap: 10px; padding: 4px 12px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
 .catch-up-go { padding: 2px 10px; border: 1px solid var(--color-glass-sep); border-radius: 999px; background: transparent; color: var(--color-foreground); font: inherit; cursor: pointer; }
@@ -4080,42 +4101,63 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 @media (prefers-reduced-motion: reduce) { .browser-line-dot { animation: none; } }
 /* One Filament started itself (HarnessV4_Tasks E15 step 7): what Filament told it stands folded. */
 .sav-why { overflow-wrap: anywhere; }
-.sav-told > summary { cursor: pointer; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.sav-told > .sav-bubble { margin-top: 6px; }
+.sav-self-told > summary { cursor: pointer; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.sav-self-told > .sav-bubble { margin-top: 6px; }
 .sav-error { font-size: var(--text-ui-sm); color: var(--color-sys-red-text); overflow-wrap: anywhere; }
-/* Its own worktree's changes, once it is idle: the files, the diff on demand, and Apply. Waiting for Apply, they are a
-   green card (HarnessV4_Tasks U12-D8). */
-.sav-work { display: flex; flex-direction: column; gap: 10px; padding-top: 24px; border-top: 1px solid var(--color-glass-sep); }
-.sav-work.is-ready {
-  margin-top: 16px; padding: 14px 16px; border: 0; border-radius: 12px;
-  background: color-mix(in oklab, var(--color-sys-green) 9%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-sys-green) 35%, transparent);
-}
-.sav-work.is-ready > .sav-label { color: var(--color-sys-green-text); }
-.sav-work-note { margin: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-foreground-subtle); }
-.sav-files { display: flex; flex-direction: column; border-radius: 10px; background: var(--color-glass-card); border: 1px solid var(--color-glass-sep); overflow: hidden; }
-.sav-file { display: flex; align-items: baseline; gap: 10px; padding: 7px 12px; font-size: var(--text-ui-sm); }
-.sav-files > * + * { border-top: 1px solid var(--color-glass-sep); }
-.sav-files > .sav-work-note { padding: 7px 12px; }
-.sav-file-status { flex: none; min-width: 5.5em; font-weight: 500; color: var(--color-foreground-subtle); }
+/* Its own worktree's changes, once it is idle, under its answer (the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh, screen 3): a card, its head saying what waits with How Apply works beside it, the dry run's
+   verdict, each file, and Apply in its foot, each part on a line of its own. Waiting for Apply, it is edged in green
+   (HarnessV4_Tasks U12-D8). */
+.sav-work { display: flex; flex-direction: column; border: 1px solid var(--inst-sep); border-radius: 12px; background: var(--inst-card); overflow: hidden; }
+.sav-work > * { margin: 0; padding: 9px 14px; }
+.sav-work > * + * { border-top: 1px solid var(--inst-sep); }
+.sav-work.is-ready { border-color: color-mix(in oklab, var(--color-sys-green) 38%, var(--inst-sep)); }
+.sav-work-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 44px; box-sizing: border-box; font-size: var(--text-ui-base); }
+.sav-work-ic { display: inline-flex; color: var(--inst-label-2); }
+.sav-work-ic svg { width: 14px; height: 14px; }
+.sav-work.is-ready .sav-work-ic { color: var(--color-sys-green-text); }
+.sav-work-title { font-weight: 600; color: var(--inst-label); }
+.sav-work-count { font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-work-n, .sav-file-n { font-size: var(--text-ui-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sav-work .is-add { color: var(--color-sys-green-text); }
+.sav-work .is-del { color: var(--color-sys-red-text); }
+.sav-work-note { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-3); }
+.sav-files { display: flex; flex-direction: column; }
+.sav-work > .sav-files { padding: 0; }
+.sav-files > * + * { border-top: 1px solid var(--inst-sep); }
+.sav-files > .sav-work-note { padding: 7px 14px; }
+/* A file's folder gives way where the pane is narrow, never its name: its whole path is its hover. */
+.sav-file { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 5px 14px; box-sizing: border-box; font-size: var(--text-ui-sm); }
+.sav-file-status { flex: none; width: 14px; text-align: center; font: 700 var(--text-ui-xs)/1 var(--mono); color: var(--inst-label-3); }
 .sav-file-status.s-A { color: var(--color-sys-green-text); }
 .sav-file-status.s-M { color: var(--color-sys-blue-text); }
 .sav-file-status.s-D { color: var(--color-sys-red-text); }
 .sav-file-status.s-T { color: var(--color-sys-orange-text); }
-.sav-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; font: var(--text-ui-sm)/1.4 var(--mono); color: var(--color-foreground); }
-.sav-file-n { flex: none; font-variant-numeric: tabular-nums; color: var(--color-foreground-subtlest); }
-.sav-work-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
-/* Its Apply in the band's words (the Designer's of 10-27): what it would do, what stops it, how it works. */
-.sav-work-effect { margin: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-foreground); }
-.sav-work.is-stuck .sav-work-effect { color: var(--color-sys-orange-text); }
-.sav-work-last { margin: 0; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-sys-orange-text); }
-.sav-conflicts { margin: 0; padding-left: 18px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.sav-conflicts b { font-weight: 600; color: var(--color-foreground); }
-.sav-cpath { display: block; font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--color-foreground-subtlest); }
-.sav-how-btn { margin-right: auto; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
+.sav-file-path { flex: 1; min-width: 0; display: flex; white-space: nowrap; font: var(--text-ui-sm)/1.4 var(--mono); color: var(--inst-label); }
+.sav-file-dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--inst-label-3); }
+.sav-file-leaf { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sav-file-n { flex: none; text-align: right; }
+.sav-work-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.sav-work-actions > .sav-work-note { flex: 1 1 180px; min-width: 0; }
+/* Its Apply in the band's words (the Designer's of 10-27): what it would do beside its sign, what stops it, how it
+   works. */
+.sav-work-effect { display: flex; align-items: flex-start; gap: 8px; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-2); }
+.sav-work-effect-ic { flex: none; display: inline-flex; padding-top: 1px; color: var(--inst-label-3); }
+.sav-work-effect-ic svg { width: 14px; height: 14px; }
+.sav-work-effect.is-ok { background: color-mix(in oklab, var(--color-sys-green) 7%, transparent); }
+.sav-work-effect.is-ok .sav-work-effect-ic { color: var(--color-sys-green-text); }
+.sav-work-effect.is-stuck { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 7%, transparent); }
+.sav-work-effect.is-stuck .sav-work-effect-ic { color: var(--color-sys-orange-text); }
+.sav-work-last { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-sys-orange-text); }
+.sav-conflicts { font-size: var(--text-ui-sm); color: var(--inst-label-2); }
+.sav-work > .sav-conflicts, .sav-work > .sav-how { padding-left: 32px; }
+.sav-conflicts b { font-weight: 600; color: var(--inst-label); }
+.sav-cpath { display: block; font-family: var(--mono); font-size: var(--text-ui-xs); color: var(--inst-label-3); }
+.sav-how-btn { margin-left: auto; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: var(--text-ui-sm); color: var(--color-sys-blue-text); white-space: nowrap; }
 .sav-how-btn:hover { text-decoration: underline; }
-.sav-how { margin: 0; padding-left: 18px; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--color-foreground-subtle); }
+.sav-how { font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-2); }
 .sav-how li + li { margin-top: 3px; }
+.sav-work > .sav-diff { padding: 10px 0; border: 0; border-radius: 0; }
 .sav-diff {
   margin: 0; max-height: 420px; overflow: auto; padding: 10px 0; border-radius: 10px;
   background: var(--color-glass-card); border: 1px solid var(--color-glass-sep);

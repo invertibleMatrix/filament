@@ -205,6 +205,39 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     conv.close();
   });
 
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 3: a finished agent's
+  // thread read from its task down through every step it took, its answer the end of its last round, its changes after
+  // all of it)
+  test("a finished agent opens on its answer, then its changes and how it ended; its work folds under them, its last words never said twice", async () => {
+    const run = runStream();
+    const work = { pending: 1, added: 2, removed: 1, applied: 0, open: true, folder: "/r/.git/filament-worktrees/sa_f1", lastApplied: null, files: [{ path: "src/parser.js", status: "M", added: 2, removed: 1, binary: false }] };
+    const row = agentRow("sa_f1", { status: "done", origin: "owner", asked: false, may: "edit", card: { tag: "builder", name: "Builder" }, work,
+      exchanges: [{ prompt: "Fix the parser.", description: "Fix the parser.", by: "owner", runId: "run_sa_f1", status: "done", startedAt: NOW - 9_000, endedAt: NOW - 1_000, delivery: "held", report: "The parser is fixed.", rounds: 2, toolCalls: 1 }] });
+    serve = (url) =>
+      url.startsWith("/api/sessions/c1/subagents/sa_f1/apply-preview") ? json({ folder: work.folder, repo: "/r", came: [{ path: "src/parser.js", how: "took" }], conflicts: [] })
+      : url.startsWith("/api/sessions/c1/subagents/sa_f1") ? json({ subagent: row })
+      : url.startsWith("/api/runs/run_sa_f1/events") ? run.response()
+      : null;
+    const { body } = mounted(row);
+    run.say({ type: "round-start", round: 1, blocksBefore: 0 }, { type: "round-text", round: 1, text: "Reading the parser." }, { type: "round-start", round: 2, blocksBefore: 1 }, { type: "round-text", round: 2, text: "The parser is fixed." });
+    run.end();
+    await until(() => (body.querySelector(".sav-work-effect")?.textContent || "").startsWith("Apply writes") && body.querySelectorAll(".sav-round .sav-text.is-answer").length === 1, "its answer, its changes and its rounds");
+    const ex = body.querySelector(".sav-ex");
+    const order = ex.children.map((/** @type {any} */ c) => c.className.split(" ")[0]);
+    const at = ["sav-answer", "sav-work", "sav-end", "sav-rounds"].map((k) => order.indexOf(k));
+    assert.ok(at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1])), `its answer, its changes, how it ended, then its work: ${order.join(", ")}`);
+    assert.match(ex.querySelector(".sav-answer-text").innerHTML, /The parser is fixed\./);
+    assert.deepEqual(ex.querySelector(".sav-answer-head").querySelectorAll("button").map((/** @type {any} */ b) => b.textContent), ["Send to main agent", "Copy"], "its ways on, in its answer's head");
+    const rounds = ex.querySelectorAll(".sav-round");
+    assert.deepEqual(rounds.map((/** @type {any} */ r) => r.querySelector(".sav-text").classList.contains("is-answer")), [false, true], "its last words are its answer's: its work does not say them again");
+    const steps = ex.querySelector(".sav-end .sav-steps-btn");
+    assert.deepEqual([ex.classList.contains("is-folded"), steps.getAttribute("aria-expanded")], [true, "false"], "its work folded under how it ended");
+    steps.dispatch("click");
+    assert.deepEqual([ex.classList.contains("is-folded"), steps.getAttribute("aria-expanded")], [false, "true"], "Its work opens it");
+    steps.dispatch("click");
+    assert.equal(ex.classList.contains("is-folded"), true, "and folds it again");
+  });
+
   // (fails before: yes — each round whose plan changed kept its own Todo card, so the thread showed one per update)
   test("its plan is one card, at its newest list: the round that had it before draws none", async () => {
     const run = runStream();

@@ -93,7 +93,10 @@ describe("an agent's thread, its work waiting in its copy", () => {
     await until(() => text(body, ".sav-work-effect").startsWith("Apply writes"), "the dry run's words");
     assert.equal(press(head, "Apply changes"), undefined, "no second Apply in the head");
     assert.equal(text(body, ".sav-work-effect"), "Apply writes 2 files into /r: 1 as it left it, 1 merged with your edits (list.js). Nothing is staged or committed.");
-    assert.match(text(body, ".sav-work-note"), /^It worked in its own copy, so your folder has none of this yet\. 2 files, \+4 −1\.$/);
+    // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 3: what waits in its head, why it waits in
+    // its foot beside Apply)
+    assert.equal(text(body, ".sav-work-head"), "Changes in its copy2 files+4 −1How Apply works");
+    assert.equal(text(body, ".sav-work-actions .sav-work-note"), "It worked in its own copy, so your folder has none of this yet.");
     press(body, "How Apply works").dispatch("click");
     assert.equal(body.querySelectorAll(".sav-how li").length, 5);
     assert.match(text(body, ".sav-how"), /filament-worktrees\/sa_w1/, "its copy's folder named");
@@ -182,7 +185,8 @@ describe("an agent's thread, its work waiting in its copy", () => {
       : null;
     const { body } = mounted(row, (msg) => toasts.push(msg));
     await until(() => text(body, ".sav-work-effect").startsWith("Every file"), "the dry run's words");
-    assert.deepEqual(body.querySelector(".sav-work-actions").querySelectorAll("button").map((/** @type {any} */ b) => b.textContent), ["How Apply works", "Show the diff", "Mark as applied", "Apply 2 files"]);
+    assert.deepEqual(body.querySelector(".sav-work-actions").querySelectorAll("button").map((/** @type {any} */ b) => b.textContent), ["Show the diff", "Mark as applied", "Apply 2 files"]);
+    assert.deepEqual(body.querySelector(".sav-work-head").querySelectorAll("button").map((/** @type {any} */ b) => b.textContent), ["How Apply works"], "How Apply works in its head");
     press(body, "Mark as applied").dispatch("click");
     await until(() => /being applied now/.test(text(body, ".sav-work-last")), "the refusal in place");
     assert.equal(text(body, ".sav-work-last"), "It couldn't be marked as applied: sub-agent sa_w1's work is being applied now");

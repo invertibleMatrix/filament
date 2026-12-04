@@ -537,7 +537,10 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
     assert.match(viewer, /workBox\.classList\.toggle\("is-ready", !!w && !w\.error && w\.pending > 0 && !sa\.rebaseDue\);/);
     const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
     assert.equal(/\.sav-avatar\.is-lead/.test(css), false);
-    assert.match(css, /\.sav-work\.is-ready > \.sav-label \{ color: var\(--color-sys-green-text\); \}/);
+    // Edged in green, its sign green beside its title (the owner's of 12-04, design artifact agents-tab-redrawn-bryh,
+    // screen 3).
+    assert.match(css, /\.sav-work\.is-ready \{ border-color: color-mix\(in oklab, var\(--color-sys-green\) 38%, var\(--inst-sep\)\); \}/);
+    assert.match(css, /\.sav-work\.is-ready \.sav-work-ic \{ color: var\(--color-sys-green-text\); \}/);
   });
 
   // (fails before: yes — HarnessV4_Tasks decision 10: a working worker's thread held your words until it reported)

@@ -7272,10 +7272,20 @@ is a **thread**; a team is a row with its workers under it.
   *cut off*, its calls and its time, and what it holds in tokens where its coding agent says so (Claude Code does).
   Its thread is to read: what it was told, its thinking where its coding agent sends any, its words as it writes
   them, its calls and its report. It has no box, no Stop, no Apply and no Send, because only its coding agent can
-  ask it more: the line at its foot says so, and that it stops with the main agent's turn. **Copy** stays under its
-  answer. The list holds the newest thirty from the session's newest fifty turns, through a restart of Filament, for
+  ask it more: the line at its foot says so, and that it stops with the main agent's turn. **Copy** stays in its
+  answer's head. The list holds the newest thirty from the session's newest fifty turns, through a restart of Filament, for
   as long as those turns' records are kept. They take no room under any model's limit.
-- **Under each answer** stand **Send to main agent** and **Copy**. Send asks when. *Now*: while the main agent works,
+- **A finished agent's thread opens on its answer.** Once an agent ended with an answer, the answer stands first, a
+  card under your question, with when it came, **Send to main agent** and **Copy** in its head. Under it stand its
+  changes, where it edited in its own copy, then how it ended (*Finished 6m 12s · 46 rounds · 18 tool calls*) with
+  **Its work**, which opens the steps it took on the way, folded until you open them; its last words, which are its
+  answer, are not said again at their end. One that failed or was stopped with no answer reads as it ran, its work
+  first and how it ended after it. Its changes are a card: *Changes in its copy* with the files and lines it changed
+  and **How Apply works** in its head, what Apply would do now (a green check where it applies cleanly, orange where
+  a file stops it), each file by the letter of its change (M changed, A added, D deleted; the word on hover) with its
+  folder quiet before its name, which a narrow pane never cuts, and at its foot why it waits beside **Show the diff**,
+  **Mark as applied** and **Apply N files**.
+- **In each answer's head** stand **Send to main agent** and **Copy**. Send asks when. *Now*: while the main agent works,
   it reads the answer at its next step, in Filament's own loop and in a coding agent's turn alike. While it is idle, a
   line opens for your words ("Act on this report" stands in it), and Enter starts the turn in Chat with the answer
   and that line. *With my next message*: it waits, and opens the turn your next message starts; a turn running now

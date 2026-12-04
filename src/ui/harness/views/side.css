@@ -134,7 +134,7 @@
 /* Under it: whose model it runs on, who started it (U12-D2) where your agent did not, its fact, what it spent. */
 .sd-row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); white-space: nowrap; }
 .sd-row-meta > .mk { color: var(--inst-label-2); }
-.sd-row-tag { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; padding: 0 5px; border-radius: 4px; line-height: 16px; font-size: var(--text-ui-xs); font-weight: 600; white-space: nowrap; background: var(--inst-btn); color: var(--inst-label-2); }
+.sd-row-tag { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; padding: 0 5px; border-radius: 4px; line-height: 16px; font-size: var(--text-ui-xs); font-weight: 600; white-space: nowrap; background: var(--inst-btn); color: var(--inst-label-2); }
 .sd-row-tag.is-task { background: color-mix(in oklab, var(--color-sys-indigo) 16%, transparent); color: var(--color-sys-indigo-text); }
 .sd-row-fact { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sd-row-fact code { font-family: var(--mono); font-size: 0.95em; }
