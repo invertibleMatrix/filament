@@ -315,6 +315,27 @@ describe("a stopped turn's command, left running", () => {
       assert.equal(leftRunningWords(blind.found, "Cursor"), unread);
     }
   });
+
+  // (fails before: yes — two left running are ended in one walk of the table, and where that did not go through, only
+  // the tops of what was left were read again: a shell that ended while what it ran ran on was said ended, and what it
+  // ran named nowhere)
+  test("several ended at once that did not all go: one ended whole is said ended, one with what it ran still running is said left", async () => {
+    const other = { pid: 80, ppid: 60, startedAt: 520, name: "cmd.exe" };
+    const sleeper = { pid: 81, ppid: 80, startedAt: 530, name: "timeout.exe" };
+    /** @type {any[]} */
+    const asked = [];
+    const r = await leftRunning({
+      was: [shell, node, other, sleeper],
+      alone: true,
+      platform: "win32",
+      end: endTree,
+      endAll: async (roots) => (asked.push(roots), { through: false, why: "Access is denied." }),
+      pause: async () => {},
+      list: tables([[...base, shell, node, other, sleeper], [...base, shell, node, other, sleeper], [...base, node]]),
+    });
+    assert.deepEqual(asked, [[{ pid: 70, notAfter: 501 }, { pid: 80, notAfter: 521 }]], "both in one walk");
+    assert.deepEqual([r?.ended.map((b) => b.pid), r?.left.map((b) => b.pid)], [[80], [70]], "the shell gone, what it ran not: left");
+  });
 });
 
 // The fake agent runs its command as Cursor's CLI does — in a shell of its own, which its cancel ends, and not what

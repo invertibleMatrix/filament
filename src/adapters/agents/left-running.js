@@ -336,14 +336,16 @@ const SECOND_LOOK_MS = 700;
 /**
  * What the agent left running of a stopped turn's commands, dealt with: of what they had started at the stop (`was`),
  * what still runs once the cancel is answered, and again a moment later (an agent that ends its own commands may
- * still be ending them), is ended where the command ran `alone`, and named either way.
+ * still be ending them), is ended where the command ran `alone`, and named either way. On Windows several are ended
+ * at once (`endAll`, one walk of the system's table); where that does not go through, the table read again says which
+ * ended: one ended whole, nothing of what ran under it at the stop still running.
  * @param {{ was: Proc[] | null, alone: boolean, platform?: string, log?: (level: string, text: string) => void,
- *   list?: typeof listProcesses, end?: typeof endTree, pause?: (ms: number) => Promise<void>, waitMs?: number }} o
+ *   list?: typeof listProcesses, end?: typeof endTree, endAll?: typeof endWindowsTrees, pause?: (ms: number) => Promise<void>, waitMs?: number }} o
  *   `was`: null where the table could not be read at the stop; `waitMs`: how long each look waits for the table
  * @returns {Promise<{ ended: Left[], left: Left[], alone: boolean, unread?: boolean } | null>}  null where nothing
  *   was left running; `unread`: the system's table could not be read, so what was left is not known
  */
-export async function leftRunning({ was, alone, platform = process.platform, log = () => {}, list = listProcesses, end = endTree, pause = (ms) => new Promise((r) => setTimeout(r, ms)), waitMs = LIST_WAIT_MS }) {
+export async function leftRunning({ was, alone, platform = process.platform, log = () => {}, list = listProcesses, end = endTree, endAll = endWindowsTrees, pause = (ms) => new Promise((r) => setTimeout(r, ms)), waitMs = LIST_WAIT_MS }) {
   const unread = { ended: [], left: [], alone, unread: true };
   if (!was) return unread;
   if (!was.length) return null;
@@ -366,13 +368,22 @@ export async function leftRunning({ was, alone, platform = process.platform, log
       const seen = byPid.get(b.pid);
       return { pid: b.pid, ...(seen ? { notAfter: seen.startedAt + 1 } : {}) };
     });
-    const kill = await endWindowsTrees(roots, { waitMs: TASKKILL_MS });
+    const kill = await endAll(roots, { waitMs: TASKKILL_MS });
     if (kill.through && !kill.why) {
       ended.push(...still);
     } else {
       const after = await list({ platform, log, waitMs });
-      const alive = after.length ? new Set(stillRunning(after, was).map((x) => x.pid)) : null;
-      for (const b of still) (alive && !alive.has(b.pid) ? ended : left).push(b);
+      const now = tree(after).by;
+      const { under } = tree(procs);
+      /** @param {Proc} p */
+      const runs = (p) => {
+        const there = now.get(p.pid);
+        return !!there && same(there, p);
+      };
+      for (const b of still) {
+        const own = byPid.get(b.pid);
+        (!after.length || (own && runs(own)) || under(b.pid).some(runs) ? left : ended).push(b);
+      }
     }
   } else {
     for (const b of still) ((await end(b.pid, { platform, procs })) ? ended : left).push(b);
