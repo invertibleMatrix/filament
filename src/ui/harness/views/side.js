@@ -112,6 +112,7 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
  *   mainDoor: import("../subagent-viewer.js").MainDoor,
  *   beside: () => string[],
  *   openBeside?: (id: string) => void,
+ *   opened?: (row: import("../lib/subagents.js").SubagentRow) => void,
  *   stop?: (id: string) => void,
  *   remove?: (d: import("../lib/side.js").ThreadDrop) => Promise<boolean>,
  *   mayAsk?: () => import("../widgets/may-ask.js").MayAsk | null,
@@ -145,7 +146,8 @@ import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../l
  *   `fallsToMain`: no seat is set for sub-agents, so one whose card names none runs on the main agent's;
  *   `launch`: the launch route; `modelProblem`: why a model could not run an agent now, or null; `answer`/`always`: a
  *   thread's waiting call answered; `beside`: the threads in front in the panes
- *   beside the chat; `openBeside`: a thread put there; `stop`: one of Filament's agents stopped; `remove`: a row deleted, the person asked first (the
+ *   beside the chat; `openBeside`: a thread put there; `opened`: a finished agent's thread in sight, here or beside the
+ *   chat; `stop`: one of Filament's agents stopped; `remove`: a row deleted, the person asked first (the
  *   owner's ask of 10-23) — whether it went; `held`: the words held for agents still at work; `offered`: whether the offer to pick a cheaper model
  *   was used before, kept by the page; `mayAsk`: the gear's row of whom the agent may use, as the page reads and writes
  *   it — null where the chat has none yet; `agentsOwn`: whether anything the gear sets is this chat's own;
@@ -1265,6 +1267,17 @@ export function createSideView(io, o = {}) {
     return { conv, followUp: () => conv.focusFollowUp() };
   };
 
+  /**
+   * A finished agent's thread in sight, here or in front beside the chat: its answer opened, so its row's dot goes and
+   * the tab counts it no more, and its cards in the chat leave it (app.js `cardClosed.openedThread`). Told at each paint
+   * it is in sight: a card leaves once, so a card brought back stays.
+   * @param {{ opened: Set<string> }} watch @param {import("../lib/subagents.js").SubagentRow} row
+   */
+  const openedNow = (watch, row) => {
+    watch.opened.add(answerKey(row));
+    io.opened?.(row);
+  };
+
   /** The open thread's part, mounted once for it; a team's pane for a team's row; the new thread's pane otherwise. */
   const paintThread = () => {
     const st = stateOf(chat);
@@ -1346,7 +1359,7 @@ export function createSideView(io, o = {}) {
           answerControls(mk, { id: row.id, who: name, n: asking.n, offer: asking.offer || null, answer: io.answer, always: io.always, ...questionOf(asking), ...(o.place ? { place: o.place } : {}) }).el));
       }
     }
-    if (row && row.status !== "running") st.watch.opened.add(answerKey(row));
+    if (row && row.status !== "running") openedNow(st.watch, row);
     // Opened here, where its Retry is, a failure is seen: Now's row for it goes (lib/failures-seen.js).
     if (failed) markFailureSeen(failed);
   };
@@ -1492,7 +1505,7 @@ export function createSideView(io, o = {}) {
       watchRows(rows, st.watch);
       for (const id of io.beside()) {
         const there = rows.find((r) => r.id === id);
-        if (there && there.status !== "running") st.watch.opened.add(answerKey(there));
+        if (there && there.status !== "running") openedNow(st.watch, there);
       }
       return sideBadge(rows, st.watch);
     },

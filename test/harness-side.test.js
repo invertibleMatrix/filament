@@ -1456,6 +1456,33 @@ describe("Side: the view", () => {
     assert.equal(view.badge(chat), null, "shown in a pane beside the chat: opened");
   });
 
+  // (fails before: yes — the owner's of 12-04: a finished agent's card stood in the chat after its thread was opened; the
+  // tab told the page nothing of it)
+  test("a finished agent's thread in sight, here or in front beside the chat, tells the page so; one at work, or out of sight, does not", () => {
+    /** @type {any[]} */
+    let rows = [agentRow("s2", { status: "running", exchanges: [{ description: "Fix", startedAt: NOW - 6000, endedAt: null }] })];
+    /** @type {string[]} */
+    let beside = [];
+    /** @type {string[]} */
+    const opened = [];
+    const { view, chat } = viewOf({ rows: () => rows, beside: () => beside, opened: (/** @type {any} */ r) => void opened.push(r.id) });
+    view.paint(chat);
+    view.open("s2");
+    assert.deepEqual(opened, [], "at work: no answer yet");
+    rows = [agentRow("s2", { exchanges: [{ description: "Fix", startedAt: NOW - 6000, endedAt: NOW }] })];
+    view.paint(chat);
+    assert.deepEqual([...new Set(opened)], ["s2"], "finished, its thread here");
+    view.fresh();
+    opened.length = 0;
+    rows = [...rows, agentRow("s3", { exchanges: [{ description: "Map", startedAt: NOW - 6000, endedAt: NOW }] })];
+    view.paint(chat);
+    view.badge(chat);
+    assert.deepEqual(opened, [], "out of sight: a new thread open, nothing beside the chat");
+    beside = ["s3"];
+    view.badge(chat);
+    assert.deepEqual([...new Set(opened)], ["s3"], "in front beside the chat");
+  });
+
   // (fails before: yes — the owner's word of 10-29: "i have pressed stop button for trying to stop the sub agent but end
   // up stopping the main agent … this bar is not needed inside Agents tab": a bar under the tab said what the main agent
   // did, its Stop the main agent's)

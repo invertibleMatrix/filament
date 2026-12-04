@@ -87,7 +87,8 @@ export function toolRow(o) {
  *  team's chat beside this one (`openTeam`), a flow (`openFlow`), a chat here (`openChat`) or the open chat's lead on
  *  another machine there (`chatThere`, by its letters' key), else the sub-agent. An agent's card the person
  *  hid stays off the chat, its answer seen (`cardClosed`, HarnessV4_Tasks_Logs E37), and one whose answer reached the
- *  main agent leaves it by itself, once (`handedOn`); one whose agent runs again stands
+ *  main agent leaves it by itself, once (`handedOn`), as do a finished agent's cards once its thread is opened
+ *  (`openedThread`); one whose agent runs again stands
  *  and says so at each paint, and once its row has left the document (`standing`). A sub-agent on another machine
  *  opens its chat there (`openOnMachine`, named `title` where it does not open: in place beside the left bar where the
  *  desktop app can, else on that machine's whole page, or through the app from another machine's page; null where the
@@ -110,7 +111,8 @@ export function toolRow(o) {
  *   cardAnswer: ((id: string, exchange: number) => Promise<string>) | null,
  *   cardOpen: { get: (id: string, exchange: number) => boolean, set: (id: string, exchange: number, open: boolean) => void } | null,
  *   cardClosed: { has: (id: string, exchange: number) => boolean, close: (id: string, exchange: number) => void,
- *     standing?: (row: HTMLElement, id: string, exchange: number, on: boolean) => void, handedOn?: (id: string, exchange: number) => boolean } | null,
+ *     standing?: (row: HTMLElement, id: string, exchange: number, on: boolean) => void, handedOn?: (id: string, exchange: number) => boolean,
+ *     openedThread?: (row: import("../../lib/subagents.js").SubagentRow) => void } | null,
  *   stopSubagent: ((id: string) => void) | null,
  *   askAgain: ((id: string, tag: string, question: string) => void) | null,
  *   outsideClient: (() => string | null) | null,

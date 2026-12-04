@@ -4,14 +4,14 @@
 // not what happened in it (E37-D1) — so a closed card stays off the chat after a reload, and the chat menu brings a
 // chat's back. Read once and kept in memory: a card asks at each paint, and a running agent's cards paint often. A closed
 // card whose agent runs again stands while it runs, and is not counted hidden meanwhile. A card whose answer reached the
-// main agent leaves the chat by itself, once (the owner's of 11-25: "it is just a clutter at that point"): one the chat
-// menu brought back stays.
+// main agent leaves the chat by itself, once (the owner's of 11-25: "it is just a clutter at that point"), and so do a
+// finished agent's cards once its thread is opened (the owner's of 12-04): one the chat menu brought back stays.
 
 /** The chats whose closed cards are kept, the last closed in last; and the cards a chat keeps. */
 export const CLOSED_CHATS_MAX = 100;
 export const CLOSED_PER_CHAT_MAX = 500;
 const KEY = "closedCards";
-/** The cards that left the chat by themselves, their answer the main agent's (`closeOnce`): by chat, as `KEY`. */
+/** The cards that left the chat by themselves, their answer the main agent's or their thread opened (`closeOnce`): by chat, as `KEY`. */
 const ONCE_KEY = "closedCardsOnce";
 
 /**
@@ -71,6 +71,19 @@ export function createClosedCards(store) {
    * @type {Map<{ readonly isConnected: boolean }, { chat: string, key: string }>}
    */
   const standing = new Map();
+  /**
+   * The card leaves the chat by itself, as `close` takes it off, the first time it is asked: never again once the
+   * chat menu brought it back. Whether it left now. @param {string | null | undefined} chat @param {string} id @param {number} exchange
+   */
+  const closeOnce = (chat, id, exchange) => {
+    const k = keyOf(id, exchange);
+    if (!chat || loadOnce().get(chat)?.has(k)) return false;
+    putIn(loadOnce(), chat, k);
+    store.set(ONCE_KEY, serializeMap(loadOnce()));
+    putIn(load(), chat, k);
+    save();
+    return true;
+  };
   return {
     /** Whether the person closed this card in this chat. @param {string | null | undefined} chat @param {string} id @param {number} exchange */
     has: (chat, id, exchange) => !!chat && (load().get(chat)?.has(keyOf(id, exchange)) ?? false),
@@ -108,18 +121,18 @@ export function createClosedCards(store) {
       putIn(load(), chat, keyOf(id, exchange));
       save();
     },
+    closeOnce,
     /**
-     * The card leaves the chat by itself, as `close` takes it off, the first time it is asked: never again once the
-     * chat menu brought it back. Whether it left now. @param {string | null | undefined} chat @param {string} id @param {number} exchange
+     * A finished agent's thread opened: its cards leave the chat by themselves, each once (`closeOnce`), none while it
+     * runs. Only those the chat holds (`holds`, by exchange): the chat menu counts the cards that left. Whether any left now.
+     * @param {string | null | undefined} chat @param {{ id: string, status: string, exchanges: readonly unknown[] }} row
+     * @param {(exchange: number) => boolean} holds
      */
-    closeOnce(chat, id, exchange) {
-      const k = keyOf(id, exchange);
-      if (!chat || loadOnce().get(chat)?.has(k)) return false;
-      putIn(loadOnce(), chat, k);
-      store.set(ONCE_KEY, serializeMap(loadOnce()));
-      putIn(load(), chat, k);
-      save();
-      return true;
+    closeThread(chat, row, holds) {
+      if (row.status === "running") return false;
+      let left = false;
+      for (let i = 0; i < row.exchanges.length; i++) if (holds(i) && closeOnce(chat, row.id, i)) left = true;
+      return left;
     },
     /** The chat's closed cards come back; how many did. @param {string | null | undefined} chat */
     reopen(chat) {

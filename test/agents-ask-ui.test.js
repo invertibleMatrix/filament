@@ -635,6 +635,35 @@ describe("a saved agent's card in the chat", () => {
     }
   });
 
+  // (fails before: yes — the owner's of 12-04: "when that sub agent is finished and has ended it's turn and user open's
+  // it's thread then this bar should get hidden or removed from the chat": its card stood until hidden by hand)
+  test("a finished agent's thread opened: the cards of it the chat holds leave once each, none while it runs; brought back, they stay", () => {
+    /** @type {Map<string, string>} */
+    const kept = new Map();
+    const io = { get: (/** @type {string} */ k) => kept.get(k) ?? null, set: (/** @type {string} */ k, /** @type {string} */ v) => void kept.set(k, v) };
+    const closed = createClosedCards(io);
+    const row = (/** @type {string} */ status, /** @type {number} */ n) => ({ id: "sa_1", status, exchanges: Array.from({ length: n }, () => ({})) });
+    // The chat holds the cards of its first and third answers; its second was asked in its thread, and has none.
+    const holds = (/** @type {number} */ i) => i !== 1;
+    const cards = (/** @type {number} */ n) => Array.from({ length: n }, (_, i) => closed.has("ch_1", "sa_1", i));
+    assert.deepEqual([closed.closeThread("ch_1", row("running", 3), holds), closed.count("ch_1")], [false, 0], "at work: none leaves");
+    assert.equal(closed.closeThread("ch_1", row("done", 3), holds), true);
+    assert.deepEqual([cards(3), closed.count("ch_1")], [[true, false, true], 2], "only the cards it holds: the chat menu counts the cards that left");
+    assert.equal(closed.closeThread("ch_1", row("done", 3), holds), false, "opened again: nothing more leaves");
+    closed.reopen("ch_1");
+    assert.deepEqual([closed.closeThread("ch_1", row("failed", 3), holds), cards(3)], [false, [false, false, false]], "brought back by the chat menu, they stay");
+    assert.equal(createClosedCards(io).closeThread("ch_1", row("done", 3), holds), false, "after a reload too");
+    // A follow-up asked from the chat ended: its card leaves the first time the thread is opened after it.
+    assert.deepEqual([closed.closeThread("ch_1", row("done", 4), holds), cards(4)], [true, [false, false, false, true]]);
+    assert.equal(closed.closeThread(null, row("done", 5), () => true), false, "no chat, nothing");
+    // The page: the Agents tab's word that a finished agent's thread is in sight, the cards the chat holds by their marks,
+    // and the cards drawn again where any left.
+    const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
+    assert.ok(app.includes("opened: (row) => chipActions.cardClosed?.openedThread?.(row),"), "the Agents tab tells it");
+    assert.ok(app.includes("const holds = (/** @type {number} */ i) => { const m = chipActions.cardMarks?.(row.id, i) || {}; return !!(m.dispatch || m.arrival); };"), "a card the chat holds, by its marks");
+    assert.ok(app.includes("if (closedCards.closeThread(chatOf(state.currentId)?.chainId, row, holds)) subagentStore.touch();"), "the cards drawn again");
+  });
+
   test("the closed cards a browser keeps: per chat, the newest chats and cards kept, a bad entry read as none", () => {
     /** @type {Map<string, string>} */
     const kept = new Map([["closedCards", "not json"]]);

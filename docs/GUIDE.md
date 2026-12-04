@@ -7340,7 +7340,9 @@ off the chat, and it stays off after a reload in this browser. Nothing is delete
 Agents tab, and its answer counts as read there, so the tab's number goes down by it. In a chat with no message yet,
 hiding the last card brings the Start board back. The chat menu (the chat's name) brings a chat's hidden cards back:
 **Show N hidden agent cards**. A hidden card whose agent runs again shows while it runs, and the menu does not count it
-meanwhile; once the agent ends, the card is hidden again.
+meanwhile; once the agent ends, the card is hidden again. A card also leaves the chat by itself, once: when its answer
+has reached the main agent, and when you open the finished agent's thread (in the Agents tab, or in front beside the
+chat), where its answer stands whole. The chat menu brings it back as any hidden card, and one brought back stays.
 
 ### Teams
 

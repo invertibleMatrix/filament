@@ -137,7 +137,7 @@ will be before making it, and use only the words and models the person wants; `f
 - **Delete, for cleanup**: right-click a row, **Delete thread…**, **Delete team chat…** or **Delete flow…** (its
   worktree and branch stay); asks once, cannot be undone; something at work must be stopped first. A saved agent's
   card in the chat folds to one line; **Hide** takes it off the chat, and the chat menu's **Show N hidden agent cards**
-  brings it back.
+  brings it back. It leaves by itself, once, when its answer reached your agent or its finished thread is opened.
 - A session keeps its newest thirty threads through a restart, and every one whose change waits for **Apply**.
 - **The card that asks** (Parallelize tasks off): it names each held launch, its model and where it works:
   **Accept**, **Always accept in this chat**, **One at a time** / **Keep it with the agent**; it starts by itself after

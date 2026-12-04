@@ -3466,6 +3466,7 @@ const views = createViews({
     always: (id, offer, ask) => alwaysWorker(id, offer, ask),
     mainDoor,
     beside: () => rail.front().map(parseThreadTabId).filter((x) => x != null),
+    opened: (row) => chipActions.cardClosed?.openedThread?.(row),
     openBeside,
     stop: (id) => stopSubagent(id),
     remove: (d) => removeThread(d),
@@ -4119,6 +4120,14 @@ chipActions.cardClosed = {
   standing: (row, id, exchange, on) => closedCards.standing(chatOf(state.currentId)?.chainId, row, id, exchange, on),
   // Its answer reached the main agent: the card leaves the chat once, unseen still — the Agents tab keeps counting it.
   handedOn: (id, exchange) => closedCards.closeOnce(chatOf(state.currentId)?.chainId, id, exchange),
+  // A finished agent's thread opened, in the Agents tab or in front beside the chat: the cards of its answers leave the
+  // chat once, as one whose answer reached the main agent does, and one the chat menu brought back stays (the owner's of
+  // 12-04: "when that sub agent is finished and has ended it's turn and user open's it's thread then this bar should get
+  // hidden or removed from the chat"). Only a card the chat holds: the chat menu counts the cards that left it.
+  openedThread: (row) => {
+    const holds = (/** @type {number} */ i) => { const m = chipActions.cardMarks?.(row.id, i) || {}; return !!(m.dispatch || m.arrival); };
+    if (closedCards.closeThread(chatOf(state.currentId)?.chainId, row, holds)) subagentStore.touch();
+  },
 };
 
 /**
