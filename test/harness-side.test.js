@@ -19,7 +19,7 @@ import { typedOf } from "../src/ui/harness/composer/slash.js";
 import { createHeldAsks } from "../src/ui/harness/lib/held-asks.js";
 import { ACT_ON_REPORT, deliveryFact, freshWords, noBoxWhy, sendChoices, sentWords } from "../src/ui/harness/lib/subagents.js";
 import { toldWords } from "../src/ui/harness/lib/team.js";
-import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, launchBody, limitStop, lineParts, lineStop, mayChoices, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag } from "../src/ui/harness/lib/side.js";
+import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, launchBody, limitStop, lineParts, lineStop, mayChoices, listSum, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag, withTeams } from "../src/ui/harness/lib/side.js";
 import { cardIcon } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
@@ -333,6 +333,25 @@ describe("Side: the list, the badge and the strip", () => {
     assert.deepEqual([g.name, g.title, g.time, g.tag, g.fact, g.tone, g.figures, g.done], ["Explore", "Own g1", "3m", "Claude Code's own", "done", "ok", "14 calls", true]);
     assert.deepEqual(rowLook(guestRowOf("g2", { status: "running", startedAt: NOW - 61_000, tokens: 8000, toolCalls: 6 }), NOW).figures, "8.0k tokens · 6 calls");
     assert.deepEqual(["works", "asks", "apply", "error", "ok", "warn"].map(rowBadge), ["run", "ask", "app", "err", null, null]);
+  });
+
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: the list's head said what the
+  // list is in a line of its own, and how many needed you nowhere but in the groups' counts)
+  test("the list's head sums its parts: who needs you and who works, the team in charge by its state; else how many are done", () => {
+    const parts = (/** @type {any[]} */ rows, /** @type {any[]} */ items = []) => withTeams(sideGroups(rows, []), items, (r) => String(r.id));
+    const asking = agentRow("b", { status: "running", progress: { asking: { tool: "bash", args: "npm test" } } });
+    const toApply = agentRow("c", { work: { pending: 1 } });
+    const busy = agentRow("a", { status: "running" });
+    assert.equal(listSum(parts([asking, toApply, busy, agentRow("d")])), "2 need you · 1 at work");
+    assert.equal(listSum(parts([toApply, agentRow("d")])), "1 needs you");
+    assert.equal(listSum(parts([busy, agentRow("e", { status: "running" })])), "2 at work");
+    assert.equal(listSum(parts([agentRow("d"), agentRow("e")])), "2 done", "nobody at work: how many are done");
+    assert.equal(listSum(parts([])), "", "nobody: nothing said");
+    /** The team in charge, by its state. @param {"works" | "asks" | "ok"} tone @returns {import("../src/ui/harness/lib/side.js").TeamItem} */
+    const lead = (tone) => ({ id: "team:t1", way: "charge", group: "lead", key: "", name: "Architect", tag: "team", task: "the parser", fact: "", tone, at: 0, crew: [], crewIds: [] });
+    assert.equal(listSum(parts([agentRow("d")], [lead("asks")])), "1 needs you", "the team in charge asks you");
+    assert.equal(listSum(parts([busy], [lead("works")])), "2 at work", "the team in charge works");
+    assert.equal(listSum(parts([agentRow("d")], [lead("ok")])), "1 done", "a team in charge at rest is not counted");
   });
 
   // (fails before: yes — U12-D5: how many agents ran and how many seats were free was said nowhere in the tab; the
@@ -694,7 +713,7 @@ describe("Side: the view", () => {
     view.paint(chat);
     view.paint(chat);
     assert.deepEqual(io.calls, [["readSizes", false], ["readSizes", true]], "the chips' sizes at once, the two changes' behind them — once");
-    assert.deepEqual([textOf(one(el, "sd-title")), textOf(one(el, "sd-lead"))], ["Start…", "Ask an agent, or send a team. Your agent keeps working, and hears nothing unless you send it."]);
+    assert.deepEqual([textOf(one(el, "sd-title")), textOf(one(el, "sd-lead"))], ["New agent", "Ask an agent, or send a team. Your agent keeps working, and hears nothing unless you send it."]);
     // (fails before: yes — U13 W3: Ask was a tile among four, and no line said what they were) The quick starts, under
     // their cap; Start… begins on asking, with no tile of its own.
     assert.equal(textOf(one(el, "sd-cap")), "Quick starts");
@@ -1320,12 +1339,12 @@ describe("Side: the view", () => {
   });
 
   // (fails before: yes — narrow, the popover's list was all there was)
-  test("narrow, the list is a menu in the thread's head: Start…, then each group's rows, each with its glyph and who started it", () => {
+  test("narrow, the list is a menu in the thread's head: New agent, then each group's rows, each with its glyph and who started it", () => {
     const rows = [agentRow("s1"), agentRow("s3", { origin: "agent", card: { tag: "product", name: "Product" } })];
     const { view, chat, el, menus } = viewOf({ rows: () => rows });
     view.paint(chat);
     one(el, "sd-threads").dispatch("click");
-    assert.deepEqual(menuRows(menus[0]), [["item", "Start…"], ["label", "Done"], ["radio", "Builder: Job s1", false], ["radio", "Product: Job s3", false]]);
+    assert.deepEqual(menuRows(menus[0]), [["item", "New agent"], ["label", "Done"], ["radio", "Builder: Job s1", false], ["radio", "Product: Job s3", false]]);
     assert.deepEqual([menuRow(menus[0], "Product: Job s3").desc, menuRow(menus[0], "Product: Job s3").icon], ["your agent · answered · $0.020 · 6s", "goal"]);
     menuRow(menus[0], "Builder: Job s1").onClick();
     assert.equal(chat.side.open, "s1");
@@ -1589,7 +1608,7 @@ describe("Side: a tab among the session's views", () => {
     const side = readFileSync(new URL("../src/ui/harness/views/side.css", import.meta.url), "utf8");
     assert.match(side, /\.conv-frame\.view-side > \.vw-side \{ display: flex; flex: 1 1 auto; min-height: 0; container: side \/ inline-size; \}/);
     assert.match(side, /\.conv-frame\.view-side:not\(\.side-team\) > \.dock \{ display: none; \}/);
-    assert.match(side, /@container side \(max-width: 720px\) \{\n\s*\.sd-list \{ display: none; \}\n\s*\.sd-bar \.sd-threads \{ display: inline-flex; \}\n\s*\.sd-bar \.sd-gear \{ display: inline-grid; \}/, "case 14: narrow, the list folds into the bar's menu, the gear beside it");
+    assert.match(side, /@container side \(max-width: 720px\) \{\n\s*\.sd-list \{ display: none; \}\n\s*\.sd-bar \.sd-threads \{ display: inline-flex; \}\n\s*\.sd-bar \.sd-gear \{ display: inline-grid; \}\n\s*\.sd-bar > \.inst-seg \{ display: grid; \}/, "case 14: narrow, the list folds into the bar's menu, the gear and the List or Tiles switch beside it");
     const views = readFileSync(new URL("../src/ui/harness/views/views.css", import.meta.url), "utf8");
     assert.match(views, /\.conv-frame:is\(\.view-plan, \.view-team, \.view-side, \.view-pane\) > :is\(\.status-panel, \.transcript,/);
     assert.match(readFileSync(new URL("../src/ui/harness.html", import.meta.url), "utf8"), /<link rel="stylesheet" href="\/ui\/harness\/views\/side\.css" \/>/);

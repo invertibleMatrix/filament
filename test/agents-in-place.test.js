@@ -101,7 +101,7 @@ test("a tile of Tiles keeps its Stop and its Open thread as its agent's words mo
   /** @type {string[]} */
   const did = [];
   const t = tabOf(did);
-  button(t.el, "Tiles").dispatch("click");
+  t.el.querySelectorAll("button").find((/** @type {any} */ b) => b.getAttribute("aria-label") === "Tiles").dispatch("click");
   const card = t.el.querySelector(".sw-tile");
   const open = button(card, "Open thread");
   const stop = button(card, "Stop");

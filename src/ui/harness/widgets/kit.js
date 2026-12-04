@@ -388,8 +388,9 @@ export function segStep(options, current, step) {
  * A segmented control: a radiogroup of buttons, the thumb on the chosen one; the arrow keys move the choice (and the
  * focus with it). `paint` restyles it without rebuilding under the cursor.
  * @param {Mk} mk
- * @param {{ options: readonly { id: string, label: string, title?: string | (() => string) }[], value: () => string, onChange: (id: string) => void, ariaLabel: string }} o
- *   a `title` given as a function is read again at each paint
+ * @param {{ options: readonly { id: string, label: string, icon?: string, title?: string | (() => string) }[], value: () => string, onChange: (id: string) => void, ariaLabel: string }} o
+ *   a `title` given as a function is read again at each paint; an option with an `icon` (an ICONS name) shows it alone,
+ *   its label its name
  * @returns {{ el: any, paint: () => void }}
  */
 export function segmented(mk, o) {
@@ -423,7 +424,7 @@ export function segmented(mk, o) {
       standing(btns.get(next))?.focus?.();
     },
   }, ...o.options.map((opt) => {
-    const b = mk("button", { class: "inst-seg-btn", type: "button", role: "radio", ...(opt.title ? { title: typeof opt.title === "function" ? opt.title() : opt.title } : {}), onclick: () => { o.onChange(opt.id); paint(); } }, opt.label);
+    const b = mk("button", { class: `inst-seg-btn${opt.icon ? " is-icon" : ""}`, type: "button", role: "radio", ...(opt.icon ? { "aria-label": opt.label } : {}), ...(opt.title ? { title: typeof opt.title === "function" ? opt.title() : opt.title } : {}), onclick: () => { o.onChange(opt.id); paint(); } }, opt.icon ? icon(mk, opt.icon, "inst-seg-ic") : opt.label);
     btns.set(opt.id, b);
     return b;
   }));

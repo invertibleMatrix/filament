@@ -60,7 +60,7 @@ import { agentsPage, teamsOn } from "../../lib/teams-on.js";
 import { WORK_ITEM } from "../lib/agent-work.js";
 import { markFailureSeen } from "../lib/failures-seen.js";
 import {
-  BTW_START, DONE_SHOWN, NO_SESSION_YET, TEAM_HOME, answerKey, cardGroups, chosen, draftOn, effortChoices, enhanceWords, exchangeKey, guestRow, isGuest, isTeamItem, launchBody, lineParts, lineStop, mayChoices,
+  BTW_START, DONE_SHOWN, NO_SESSION_YET, TEAM_HOME, answerKey, cardGroups, chosen, draftOn, effortChoices, enhanceWords, exchangeKey, guestRow, isGuest, isTeamItem, launchBody, lineParts, lineStop, listSum, mayChoices,
   noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, teamLine, unopened, watchRows, whoTag, withTeams,
   dropOf,
 } from "../lib/side.js";
@@ -158,7 +158,8 @@ import { makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers
  *   `openChatThreads`: their Threads pane opened beside the chat
  */
 
-const TITLE = "Start…";
+/** The launcher's name, on the list's button that opens it, its heading and the narrow list's menu. */
+const TITLE = "New agent";
 const LEAD = "Ask an agent, or send a team. Your agent keeps working, and hears nothing unless you send it.";
 /** The same while Settings › Experimental's Teams switch is off (src/ui/lib/teams-on.js). */
 const LEAD_ALONE = "Ask an agent. Your agent keeps working, and hears nothing unless you send it.";
@@ -174,7 +175,7 @@ const GROUP_TONES = Object.freeze({ agents: "var(--color-sys-blue)", teams: "var
 const NEW = "";
 /** The list with nothing in it yet. */
 // The lead line over the box says your agent hears nothing unless you send it: said once (the Designer's review of 10-24).
-export const NO_THREADS = "Nobody works for this chat yet. Start… asks an agent or gives one a job.";
+export const NO_THREADS = `Nobody works for this chat yet. ${TITLE} asks an agent or gives one a job.`;
 /** What the Teams row at the list's foot opens. */
 const TEAMS_ROW = "Put one in charge of this chat, or send one on the side";
 /** The Flows row's line (HarnessV4_Flow_Plan F5). */
@@ -183,7 +184,7 @@ const FLOWS_ROW = "Your agents and teams in steps: draw one by hand or from a sa
 const flowsRow = () => (teamsOn(state.config) ? FLOWS_ROW : "Your agents in steps: draw one by hand or from a saved one");
 /** The name of the row of your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47). */
 export const WORK_ROW = "Your agent's work";
-/** What the list is, under its title. */
+/** What the list is, its title's tooltip. */
 export const LIST_LINE = "The agents you or your agent asked, the teams in charge or on the side, and those on their own.";
 /** The same while the switch is off. */
 export const LIST_LINE_ALONE = "The agents you or your agent asked, and those on their own.";
@@ -372,19 +373,35 @@ export function createSideView(io, o = {}) {
     const groups = mk("div", { class: "sd-groups" });
     const newKbd = comboOf("subagent");
     const newBtn = mk("button", { class: "sd-new", type: "button", "data-writes": "", title: "Ask an agent: choose who, how and what — nothing goes until Send", onclick: () => fresh() },
-      mk("span", { class: "sd-new-ic", html: ICONS.plus }), "Start…", newKbd ? mk("kbd", { class: "sd-new-kbd" }, newKbd) : null);
+      mk("span", { class: "sd-new-ic", html: ICONS.plus }), TITLE, newKbd ? mk("kbd", { class: "sd-new-kbd" }, newKbd) : null);
     /** The gear: this chat's agent settings in a sheet (`openGear`), marked where any is the chat's own. @param {string} cls */
     const gearOf = (cls) => mk("button", { class: `sd-gear ${cls}`, type: "button", title: gearTip(), "aria-label": GEAR_TITLE, "aria-haspopup": "dialog", onclick: () => openGear() },
       mk("span", { class: "sd-gear-ic", html: ICONS.settings }));
     const gear = gearOf("is-head");
     const barGear = gearOf("is-bar");
-    const listLineEl = mk("p", { class: "sd-list-line" }, LIST_LINE);
-    const listHead = mk("div", { class: "sd-list-head" }, mk("div", { class: "sd-list-top" }, mk("h2", { class: "sd-list-title" }, "Everyone working for this chat"), gear), listLineEl);
+    // List or Tiles (side-watch.js: every agent at work at once), by their glyphs: in the list's head, and in the bar
+    // where the tab is too narrow for the list (side.css).
+    const modesOf = () => segmented(mk, {
+      options: [
+        { id: "threads", label: "List", icon: "list", title: () => (teamsOn(state.config) ? "List: one agent's thread or one team: what it was asked, its work as it streams, its answer" : "List: one agent's thread: what it was asked, its work as it streams, its answer") },
+        { id: "watch", label: "Tiles", icon: "layoutGrid", title: "Tiles: every agent at work for this chat, live, a tile each" },
+      ],
+      value: () => stateOf(chat).mode,
+      onChange: (id) => setMode(id === "watch" ? "watch" : "threads"),
+      ariaLabel: "How the agents show",
+    });
+    const modes = modesOf();
+    const barModes = modesOf();
+    // Its head (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its name, what its parts count beside it
+    // (lib/side.js `listSum`), who it is in the name's tooltip; List or Tiles and the gear at its end.
+    const listTitle = mk("h2", { class: "sd-list-title", title: LIST_LINE }, "Agents");
+    const listSumEl = mk("span", { class: "sd-list-sum" });
+    const listHead = mk("div", { class: "sd-list-head" }, listTitle, listSumEl, mk("span", { class: "sd-list-gap" }), modes.el, gear);
     // A team's row shows its pane here: the Team view, moved in once (U13-D5).
     const teamBox = mk("div", { class: "vw-team sd-team hidden", role: "region", "aria-label": "The team" });
     // Narrow, the list is a menu in the thread's head (views.css folds the column away), and the side list's chip
     // stands beside it.
-    const threadsWords = mk("span", { class: "sd-threads-words" }, "Start…");
+    const threadsWords = mk("span", { class: "sd-threads-words" }, TITLE);
     const threads = mk("button", { class: "sd-threads", type: "button", title: "Everyone working for this chat", "aria-haspopup": "menu", onclick: () => openThreads(threads) }, mk("span", { class: "sd-threads-ic", html: ICONS.listTree }), threadsWords, mk("span", { class: "sd-caret", html: ICONS.chevronDown }));
     const threadHead = mk("div", { class: "sd-head" });
     const scroll = mk("div", { class: "sd-scroll" });
@@ -430,16 +447,6 @@ export function createSideView(io, o = {}) {
         pool.el,
         seatFrom,
         mk("div", { class: "sd-seat-use", title: SEATS_USE }, seatMeter, seatCount)));
-    // Threads, or Watch all: every agent at work at once (side-watch.js).
-    const modes = segmented(mk, {
-      options: [
-        { id: "threads", label: "List", title: () => (teamsOn(state.config) ? "One agent's thread or one team: what it was asked, its work as it streams, its answer" : "One agent's thread: what it was asked, its work as it streams, its answer") },
-        { id: "watch", label: "Tiles", title: "Every agent at work for this chat, live, a tile each" },
-      ],
-      value: () => stateOf(chat).mode,
-      onChange: (id) => setMode(id === "watch" ? "watch" : "threads"),
-      ariaLabel: "How the agents show",
-    });
     const watchLine = mk("span", { class: "sd-bar-line" }, WATCH_LINE);
     const watch = createWatchAll({ open: (id) => open(id), ...(io.openBeside ? { beside: io.openBeside } : {}), ...(io.stop ? { stop: io.stop } : {}) }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.drawIn ? { drawIn: o.drawIn } : {}) });
     // The open thread in a pane beside the chat, its own tab there (panes/thread.js).
@@ -447,7 +454,7 @@ export function createSideView(io, o = {}) {
       const id = stateOf(chat).open;
       if (id) io.openBeside?.(id);
     } }, "Open beside");
-    const bar = mk("div", { class: "sd-bar" }, modes.el, watchLine, mk("span", { class: "sd-bar-gap" }), besideBtn, threads, barGear);
+    const bar = mk("div", { class: "sd-bar" }, barModes.el, watchLine, mk("span", { class: "sd-bar-gap" }), besideBtn, threads, barGear);
     const pane = mk("section", { class: "sd-thread", "aria-label": "The thread" }, bar, freshEl, threadEl, teamBox, watch.el);
     el.replaceChildren(mk("div", { class: "sd-main" }, mk("aside", { class: "sd-list", "aria-label": "Everyone working for this chat" }, listHead, newBtn, groups), pane));
     // The sheet's foot: back to Library's for all of it, and where Library's are set.
@@ -456,10 +463,10 @@ export function createSideView(io, o = {}) {
     const gearDone = mk("button", { class: "inst-btn is-primary sd-gear-done", type: "button", onclick: () => ui.sheet?.close() }, "Done");
     const gearFoot = mk("div", { class: "sd-gear-foot" }, gearReset, ...(io.openLibrary ? [gearLibrary] : []), mk("span", { class: "sd-gear-gap" }), gearDone);
     ui = {
-      models, atts, task, enhance, enhanceWord, send, agent, agentIc, agentName, how, chips, sees, may, answer, effort, more, shorts, notes, enhanced, freshEl, leadEl, listLineEl, groups, newBtn,
+      models, atts, task, enhance, enhanceWord, send, agent, agentIc, agentName, how, chips, sees, may, answer, effort, more, shorts, notes, enhanced, freshEl, leadEl, listTitle, listSumEl, groups, newBtn,
       threadsWords, threadEl, threadHead, scroll, asks, footSlot, pane, pool, seats, seatBack, seatFrom, seatCount, seatFill, seatMeter, seatsKey: "",
       gear, barGear, gearFoot, gearReset, sheet: /** @type {{ close: () => void } | null} */ (null), sheetFor: "",
-      footRows, footKey: "", runsSlot, runs: /** @type {{ el: HTMLElement, paint: () => void } | null} */ (null), modes, watchLine, watch, besideBtn, teamBox, teamIn: false, pane_: "",
+      footRows, footKey: "", runsSlot, runs: /** @type {{ el: HTMLElement, paint: () => void } | null} */ (null), modes, barModes, watchLine, watch, besideBtn, teamBox, teamIn: false, pane_: "",
     };
   };
 
@@ -608,7 +615,7 @@ export function createSideView(io, o = {}) {
     const work = io.teams?.work?.() || null;
     const started = chatThreadsLine();
     openMenu([
-      { label: "Start…", icon: "plus", onClick: () => fresh() },
+      { label: TITLE, icon: "plus", onClick: () => fresh() },
       ...groups().flatMap((g) => [{ type: "label", label: g.title },
         ...g.entries.map((e) => {
           if ("item" in e) {
@@ -1002,6 +1009,8 @@ export function createSideView(io, o = {}) {
     const t = now();
     ui.newBtn.classList.toggle("is-on", st.open === NEW);
     const all = groups();
+    const sum = listSum(all);
+    ui.listSumEl.replaceChildren(...(sum ? [sum] : []));
     drawn.clear();
     /**
      * A row's state in its glyph's corner (lib/side.js `rowBadge`): a turning ring at work, on the clock its turning
@@ -1112,7 +1121,7 @@ export function createSideView(io, o = {}) {
       // With nobody at work here, it stands under the list's words, before the rows at its foot.
       place(ui.groups, [mk("p", { class: "sd-none" }, NO_THREADS), ...(startedEl ? [startedEl] : []), ...feet]);
       letGoUndrawn();
-      ui.threadsWords.replaceChildren(footWords() || "Start…");
+      ui.threadsWords.replaceChildren(footWords() || TITLE);
       return;
     }
     keepingFocus(ui.groups, () => place(ui.groups, [...all.flatMap((g) => {
@@ -1138,7 +1147,7 @@ export function createSideView(io, o = {}) {
     letGoUndrawn();
     const openItem = isTeamItem(st.open) ? all.flatMap((g) => g.items).find((x) => x.id === st.open) : null;
     const openRow = st.open && !openItem ? [...io.rows(), ...io.own()].find((r) => r.id === st.open) : null;
-    ui.threadsWords.replaceChildren(openItem ? openItem.name : footWords() || (openRow ? wordsOf(openRow, t).name : st.open ? "Agent" : "Start…"));
+    ui.threadsWords.replaceChildren(openItem ? openItem.name : footWords() || (openRow ? wordsOf(openRow, t).name : st.open ? "Agent" : TITLE));
   };
 
   /**
@@ -1317,7 +1326,7 @@ export function createSideView(io, o = {}) {
     // Its words as Settings › Experimental's Teams switch has them.
     const teams = teamsOn(state.config);
     ui.leadEl.replaceChildren(teams ? LEAD : LEAD_ALONE);
-    ui.listLineEl.replaceChildren(teams ? LIST_LINE : LIST_LINE_ALONE);
+    ui.listTitle.setAttribute("title", teams ? LIST_LINE : LIST_LINE_ALONE);
     const st = stateOf(chat);
     // The Teams row's pane while the switch is off — an address, a way into the teams, a pane left on it as the switch
     // moved — is the new thread's, in List and in Tiles.
@@ -1333,6 +1342,7 @@ export function createSideView(io, o = {}) {
     const st = stateOf(chat);
     const all = st.mode === "watch";
     ui.modes.paint();
+    ui.barModes.paint();
     ui.watchLine.classList.toggle("hidden", !all);
     ui.besideBtn.classList.toggle("hidden", all || st.open === NEW || isTeamItem(st.open) || !io.openBeside);
     ui.watch.el.classList.toggle("hidden", !all);

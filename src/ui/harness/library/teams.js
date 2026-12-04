@@ -409,7 +409,7 @@ export function createTeamGroups(page, cb = {}, io = {}) {
     return m("button", {
       class: "lib-pod-start",
       type: "button",
-      title: `Copy ${command}${side ? ": in a chat's message box, Enter opens its Brief, on the side" : ""}. Or send it from a chat: Agents › Start… › ${t.name} › On the side or In charge`,
+      title: `Copy ${command}${side ? ": in a chat's message box, Enter opens its Brief, on the side" : ""}. Or send it from a chat: Agents › New agent › ${t.name} › On the side or In charge`,
       onclick: () => void copy(command, {
         what: command,
         next: `paste it in a chat to ${side ? "brief the team on the side" : "put the team in charge"}`,

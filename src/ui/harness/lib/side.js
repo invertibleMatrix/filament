@@ -974,6 +974,22 @@ export function withTeams(groups, items, idOf, atOf = (r) => rowAt(/** @type {an
 }
 
 /**
+ * What the list's head says of it, beside its title (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): how
+ * many need you and how many are at work, as its parts count them, the team in charge by its state; with neither, how
+ * many are done; nothing with nobody in it.
+ * @param {readonly { id: string, entries: readonly ({ item: { tone: string } } | { row: unknown })[] }[]} parts  `withTeams`'
+ */
+export function listSum(parts) {
+  const count = (/** @type {string} */ id) => parts.find((p) => p.id === id)?.entries.length || 0;
+  const lead = (parts.find((p) => p.id === "lead")?.entries || []).map((e) => ("item" in e ? e.item.tone : ""));
+  const needs = count("needs") + lead.filter((t) => t === "asks").length;
+  const works = count("works") + lead.filter((t) => t === "works").length;
+  const done = count("done");
+  if (!needs && !works) return done ? `${done} done` : "";
+  return [needs ? `${needs} need${needs === 1 ? "s" : ""} you` : "", works ? `${works} at work` : ""].filter(Boolean).join(" · ");
+}
+
+/**
  * The Agents tab's badge (U13-D5): how many work for this chat or need you — your agents, a team's crew, a lead in
  * charge at work, the teams on the side — with the orange dot while one asks you, the blue while they work; else the
  * answers you have not opened (`sideBadge`).

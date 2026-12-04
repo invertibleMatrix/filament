@@ -85,7 +85,7 @@ describe("Library › Agents and teams", () => {
     const lines = every(uses, "lib-where-line");
     assert.deepEqual(lines.map((l) => textOf(l.kids[0])), ["Ask", "Start one beside you", "Put a team in charge", "Send a team on the side", "Pick its model", "Your agent by itself", "Coding agents' own"]);
     assert.equal(textOf(lines[0]), "Ask| |— start a message with |@product is this worth it?| and the answer is yours alone. Name it later in a message to your agent, and the answer goes to your agent too. The line over the box says who gets it, and on which model, before you send.");
-    assert.equal(textOf(lines[2]), "Put a team in charge| |— Agents › Start… › a team › In charge, or |/team builders|. It runs your chat until Back to your agent.");
+    assert.equal(textOf(lines[2]), "Put a team in charge| |— Agents › New agent › a team › In charge, or |/team builders|. It runs your chat until Back to your agent.");
     assert.equal(textOf(lines[5]), "Your agent by itself| |— only what you let it use: Builder and Reviewer always; BugHunters to start with. A team it sends works on the side, its result waiting for you unless the team says otherwise. Ticks here count in every chat; a chat can change its own on its Agents tab.");
     // The coding agents' own: shown when they run, never kept here — the guide's last word.
     assert.equal(textOf(one(uses, "lib-own")), "Coding agents' own| — Claude Code starts sub-agents of its own: general-purpose, Explore, Plan. They show in a chat's Agents tab tagged |Claude Code's own|, with Stop; Filament keeps none of them and cannot change them.");

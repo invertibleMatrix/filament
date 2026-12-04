@@ -397,6 +397,11 @@ label.inst-set-row { cursor: pointer; }
   transition: background-color 200ms var(--ease), box-shadow 200ms var(--ease);
 }
 .inst-seg-btn.is-on { background: var(--inst-seg-on); box-shadow: var(--inst-seg-shadow); }
+/* A choice shown by its glyph alone (kit.js `segmented`, an option's `icon`): its label is its name. */
+.inst-seg-btn.is-icon { display: inline-grid; place-items: center; min-width: 30px; padding: 0 7px; color: var(--inst-label-2); }
+.inst-seg-btn.is-icon.is-on { color: var(--inst-label); }
+.inst-seg-ic { display: inline-flex; }
+.inst-seg-ic svg { width: 14px; height: 14px; }
 .inst-seg-btn:focus-visible { outline: 2px solid color-mix(in oklab, var(--accent) 70%, transparent); outline-offset: 1px; }
 
 /* The slider: the accent fills the track up to a white thumb. */

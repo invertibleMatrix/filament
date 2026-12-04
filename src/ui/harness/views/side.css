@@ -17,32 +17,34 @@
 
 /* ---- the list: the session's agents by what they need of you (U12-D3) ---- */
 .sd-list { flex: none; width: 328px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--inst-sep); }
-/* Its head (U13-D5): who the list is, in a line; the gear beside its title. */
-.sd-list-head { flex: none; padding: 14px 16px 0; }
-.sd-list-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.sd-list-title { flex: 1; min-width: 0; margin: 0; font-size: var(--text-ui-base); font-weight: 650; color: var(--inst-label); }
+/* Its head (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its name, what its parts count, List or
+   Tiles and the gear at its end; New agent under it. */
+.sd-list-head { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 16px; min-width: 0; }
+.sd-list-title { flex: none; margin: 0; font-size: calc(var(--text-ui-base) + 1px); font-weight: 600; color: var(--inst-label); cursor: default; }
+.sd-list-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sd-list-gap { flex: 1; }
+.sd-list-head > .inst-seg { flex: none; }
 /* The gear (the owner's of 11-05): this chat's agent settings in a sheet; a dot where any is this chat's own. */
 .sd-gear {
-  position: relative; flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; margin: -4px -6px -4px 0;
-  padding: 0; border: 0; border-radius: 7px; background: none; cursor: pointer; color: var(--inst-label-2);
+  position: relative; flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px;
+  padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; color: var(--inst-label-2);
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
 }
-.sd-gear:hover { background: var(--inst-btn); color: var(--inst-label); }
+.sd-gear:hover { background: var(--color-hover); color: var(--inst-label); }
 .sd-gear-ic { display: inline-flex; }
 .sd-gear-ic svg { width: 15px; height: 15px; }
-.sd-gear.is-own::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--color-sys-blue); box-shadow: 0 0 0 1.5px var(--inst-bg, var(--aq-bg)); }
-.sd-list-line { margin: 4px 0 0; font-size: var(--text-ui-xs); line-height: 1.45; color: var(--inst-label-3); }
+.sd-gear.is-own::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--color-sys-blue); box-shadow: 0 0 0 1.5px var(--inst-bg, var(--aq-bg)); }
 .sd-new {
-  flex: none; display: flex; align-items: center; gap: 8px; height: 32px; margin: 12px 12px 4px; padding: 0 10px;
-  border: 0; border-radius: 8px; background: var(--inst-btn); cursor: pointer;
-  font: inherit; font-size: var(--text-ui-caption); font-weight: 550; color: var(--inst-label);
-  transition: background-color var(--t-fast) var(--ease);
+  flex: none; display: flex; align-items: center; gap: 6px; height: 32px; margin: 2px 8px 4px; padding: 0 9px;
+  border: 1px solid var(--inst-border); border-radius: 8px; background: none; cursor: pointer;
+  font: inherit; font-size: var(--text-ui-caption); font-weight: 500; color: var(--inst-label);
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
-.sd-new:hover { background: var(--inst-btn-hover); }
-.sd-new.is-on { background: var(--inst-seg-on); box-shadow: var(--inst-seg-shadow); }
+.sd-new:hover { background: var(--color-hover); }
+.sd-new.is-on { background: var(--color-selected); border-color: transparent; }
 .sd-new-ic { display: inline-flex; color: var(--inst-label-2); }
 .sd-new-ic svg { width: 14px; height: 14px; }
-.sd-new-kbd { margin-left: auto; padding: 1px 6px; border-radius: 5px; background: var(--inst-well); box-shadow: inset 0 0 0 1px var(--inst-sep); font: 500 var(--text-ui-xs) var(--font); color: var(--inst-label-3); }
+.sd-new-kbd { margin-left: auto; padding: 0 4px; border: 1px solid; border-radius: 4px; font: 500 var(--text-ui-xs) / 15px var(--font); color: var(--inst-label-3); }
 /* A team's row (U13-D5): its lead's glyph on a tile in its team's colour, under what it was asked the team and how it
    works for the chat in a tag — gold in charge, blue on the side — and its crew under it, a line each. */
 .sd-av.is-team { border-color: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 22%, transparent); background: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 16%, transparent); color: var(--pf-text, var(--color-sys-purple-text)); }
@@ -177,9 +179,13 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 
 /* ---- the thread: the open agent's conversation, the part the pane beside the chat draws too ---- */
 .sd-thread { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: side-thread / inline-size; }
-/* The bar over the thread: Threads or Watch all, Watch all's line; narrow, the list's menu and the seats' chip. */
+/* The bar over the thread: Tiles' line and Open beside; narrow, List or Tiles, the list's menu and the gear. With none
+   of them to show, it stands down. */
 .sd-bar { display: flex; flex: none; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--inst-sep); box-sizing: border-box; }
-.sd-bar > .inst-seg { flex: none; }
+.sd-bar > .inst-seg { display: none; flex: none; }
+@container side (min-width: 721px) {
+  .sd-bar:not(:has(> .sd-bar-line:not(.hidden), > .sd-beside:not(.hidden))) { display: none; }
+}
 .sd-bar-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--inst-label-2); }
 .sd-bar-gap { flex: 1; }
 .sd-bar .sd-gear { display: none; margin: 0; }
@@ -344,12 +350,13 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
    width, and the same room made twice leaves a card some 30 px wide beside a result opened there. */
 .app-shell.pane-float-open .vw-side :is(.vw-plan, .vw-team, .vw-pane) { padding-right: 0; }
 
-/* Narrow, the list folds into a menu in the bar, with the seats' chip beside it; Watch all's line gives them its room;
+/* Narrow, the list folds into a menu in the bar, List or Tiles and the gear beside it; Tiles' line gives them its room;
    the strip keeps Stop. */
 @container side (max-width: 720px) {
   .sd-list { display: none; }
   .sd-bar .sd-threads { display: inline-flex; }
   .sd-bar .sd-gear { display: inline-grid; }
+  .sd-bar > .inst-seg { display: grid; }
   .sd-bar-line { display: none; }
   .sd-head, .sd-foot, .sd-asks, .sd-fresh { padding-left: 12px; padding-right: 12px; }
 }

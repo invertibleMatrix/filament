@@ -8,7 +8,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stubDocument } from "./helpers/dom-stub.js";
-import { fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
+import { buttonsOf, fakeH, fakeDrawIn, textOf } from "./helpers/fake-dom.js";
 import { openAgents, btn, every, one, all } from "./helpers/agents-page.js";
 import { sideIO, sideSeams } from "./helpers/side-view.js";
 import { state } from "../src/ui/harness/state.js";
@@ -215,18 +215,18 @@ describe("the Agents tab", () => {
       view.aim(chat, TEAM_HOME);
       view.paint(chat);
       assert.deepEqual([painted, view.pane(chat)], [[], ""]);
-      assert.equal(textOf(one(view.el, "sd-list-line")), LIST_LINE_ALONE);
+      assert.equal(one(view.el, "sd-list-title").attrs.title, LIST_LINE_ALONE);
       assert.equal(textOf(one(view.el, "sd-lead")), "Ask an agent. Your agent keeps working, and hears nothing unless you send it.");
     });
     await withTeams(true, () => {
       view.aim(chat, TEAM_HOME);
       view.paint(chat);
       assert.deepEqual([painted, view.pane(chat)], [[TEAM_HOME], TEAM_HOME]);
-      assert.equal(textOf(one(view.el, "sd-list-line")), LIST_LINE);
+      assert.equal(one(view.el, "sd-list-title").attrs.title, LIST_LINE);
     });
     // In Tiles too, where no thread's pane is painted: the switch turned off with the pane left on the Teams row.
     await withTeams(true, () => {
-      btn(view.el, "Tiles").dispatch("click");
+      buttonsOf(view.el).find((b) => b.attrs["aria-label"] === "Tiles").dispatch("click");
       assert.equal(view.pane(chat), TEAM_HOME);
     });
     await withTeams(false, () => { view.paint(chat); assert.equal(view.pane(chat), ""); });

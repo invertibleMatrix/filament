@@ -81,7 +81,7 @@ will be before making it.
 
 ## Send a team on the side
 
-1. Open its **Brief**: the Agents tab › **Start…** › a team › **On the side…**, the message box's **+** › **Send a
+1. Open its **Brief**: the Agents tab › **New agent** › a team › **On the side…**, the message box's **+** › **Send a
    team…**, **Brief…** on a team's card, or a message that starts with its name (`@bughunters look over the parser`;
    Enter opens the Brief with those words; nothing goes to the main agent).
 2. **How should it work with this chat?** On the side (or In charge).

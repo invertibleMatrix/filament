@@ -125,7 +125,7 @@ will be before making it, and use only the words and models the person wants; `f
   what** (each agent's and each team's lead's and workers' model here, and whose it is), **Agents run on** (this chat's
   list, models in order, each at an effort; **Use the default** clears it), **Reset all for this chat**, **Edit defaults
   in Library**. The Start board's Sub-agents card holds the same.
-- **Start…** (Alt+A): **Quick starts** **Catch me up**, **Review my last change**, **Try it in a copy**; or **Who** (an
+- **New agent** (Alt+A): **Quick starts** **Catch me up**, **Review my last change**, **Try it in a copy**; or **Who** (an
   agent or a team), then the chips under the box: the model, the effort, **Sees** (nothing, folded, its context window,
   a live copy), **May** (a level up to its card's), **Answer** (stays with you, or goes to your agent when done) and
   **More** (your agent waits for it; your agent is told it began). **Enhance** turns rough words into a brief. Nothing

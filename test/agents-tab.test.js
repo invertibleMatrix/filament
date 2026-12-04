@@ -141,11 +141,12 @@ describe("the Agents tab: the list and the pane", () => {
     return { io, view, chat, t, ...s, el: view.el };
   }
 
-  // (fails before: yes — U13-D5: the list had no head, no team in it, and nothing led to the teams)
-  test("the list's head says who it is; nobody yet, Start… and the Teams row", () => {
+  // (fails before: yes — U13-D5: the list had no head, no team in it, and nothing led to the teams; the owner's of 12-04,
+  // design artifact agents-tab-redrawn-bryh: its title was a sentence over a line of its own, now Agents, both in its tooltip)
+  test("the list's head says who it is; nobody yet, New agent and the Teams row", () => {
     const { view, chat, el } = viewOf();
     view.paint(chat);
-    assert.deepEqual([textOf(one(el, "sd-list-title")), textOf(one(el, "sd-list-line"))], ["Everyone working for this chat", LIST_LINE]);
+    assert.deepEqual([textOf(one(el, "sd-list-title")), one(el, "sd-list-title").attrs.title, textOf(one(el, "sd-list-sum"))], ["Agents", LIST_LINE, ""], "nobody: no count beside it");
     assert.equal(LIST_LINE, "The agents you or your agent asked, the teams in charge or on the side, and those on their own.");
     assert.deepEqual([textOf(one(el, "sd-none")), listOf(el)], [NO_THREADS, [TEAM_HOME]]);
     assert.equal(textOf(one(el, "sd-teams-row")), "Teams|Put one in charge of this chat, or send one on the side");
@@ -217,7 +218,7 @@ describe("the Agents tab: the list and the pane", () => {
     view.paint(chat);
     one(el, "sd-threads").dispatch("click");
     const rows = menuRows(menus.at(-1));
-    assert.deepEqual(rows.slice(0, 3), [["item", "Start…"], ["label", "Needs you"], ["radio", "Bug Hunter: find bugs in the parser", false]]);
+    assert.deepEqual(rows.slice(0, 3), [["item", "New agent"], ["label", "Needs you"], ["radio", "Bug Hunter: find bugs in the parser", false]]);
     assert.deepEqual(rows.at(-1), ["radio", "Teams", false]);
     assert.equal(menus.at(-1).items.find((/** @type {any} */ i) => i.label === "Bug Hunter: find bugs in the parser").desc, "on the side · its lead asks you");
   });

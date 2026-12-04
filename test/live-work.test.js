@@ -432,7 +432,9 @@ describe("the Agents tab: List or Tiles, Open beside, Retry, a lead in the strip
     const chat = /** @type {any} */ ({ id: "chat-1", chainId: "c1", turns: [] });
     return { io, view, chat, ...s, el: /** @type {any} */ (view.el) };
   }
-  const mode = (/** @type {any} */ el, /** @type {string} */ words) => button(one(el, "sd-bar"), words);
+  // The switch is two glyphs, each named by its label (the owner's of 12-04, design artifact agents-tab-redrawn-bryh):
+  // in the list's head, and in the bar over the thread where the list folds away.
+  const mode = (/** @type {any} */ el, /** @type {string} */ name, at = "sd-bar") => buttonsOf(one(el, at)).find((b) => b.attrs["aria-label"] === name);
 
   // (fails before: yes — proposal_ux §4.7: the tab showed one thread at a time, and nothing every agent at work; U13-D5
   // names the two List and Tiles)
@@ -447,6 +449,7 @@ describe("the Agents tab: List or Tiles, Open beside, Retry, a lead in the strip
       ["watch", true, false, true, true, false, true]);
     assert.deepEqual(byClass(t.el, "sw-tile").map((x) => x.attrs["data-id"]), ["s1"], "the agent at work alone");
     assert.equal(mode(t.el, "Tiles").attrs["aria-checked"], "true");
+    assert.deepEqual([mode(t.el, "Tiles", "sd-list-head").attrs["aria-checked"], mode(t.el, "List", "sd-list-head").attrs["aria-checked"]], ["true", "false"], "the head's switch says the same");
     button(one(t.el, "sw-tile"), "Open thread").dispatch("click");
     assert.deepEqual([t.chat.side.mode, t.chat.side.open, t.threads.length, t.threads[1].o.id, hidden(one(t.el, "sw")), hidden(one(t.el, "sd-conv"))], ["threads", "s1", 2, "s1", true, false]);
     // A new thread, a /btw, a card's Open: each shows its thread, not the tiles.

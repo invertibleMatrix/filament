@@ -169,7 +169,7 @@ describe("Library › Teams", () => {
     const p = await open({ teams: [DOCS] });
     const start = one(p.team("builders"), "lib-pod-start");
     assert.deepEqual([start.tag, start.attrs.type, textOf(start)], ["button", "button", "/team builders"]);
-    assert.equal(start.attrs.title, "Copy /team builders. Or send it from a chat: Agents › Start… › Builders › On the side or In charge");
+    assert.equal(start.attrs.title, "Copy /team builders. Or send it from a chat: Agents › New agent › Builders › On the side or In charge");
     start.dispatch("click");
     await settle();
     // Said by the page's copy (lib/clipboard.js, pinned by clipboard.test.js): "Copied /team builders: paste it in a chat
@@ -209,19 +209,19 @@ describe("Library › Teams", () => {
     };
     assert.deepEqual(await foot("bughunters"), {
       tag: "button", shows: "@bughunters", code: ["@bughunters"],
-      title: "Copy @bughunters: in a chat's message box, Enter opens its Brief, on the side. Or send it from a chat: Agents › Start… › BugHunters › On the side or In charge",
+      title: "Copy @bughunters: in a chat's message box, Enter opens its Brief, on the side. Or send it from a chat: Agents › New agent › BugHunters › On the side or In charge",
       copied: "@bughunters", said: ["@bughunters", "paste it in a chat to brief the team on the side"],
     });
     // A team of yours whose workers all read: the same rule, the Brief's own (lib/brief.js `usualWay`).
     assert.deepEqual(await foot("spotters"), {
       tag: "button", shows: "@spotters", code: ["@spotters"],
-      title: "Copy @spotters: in a chat's message box, Enter opens its Brief, on the side. Or send it from a chat: Agents › Start… › Spotters › On the side or In charge",
+      title: "Copy @spotters: in a chat's message box, Enter opens its Brief, on the side. Or send it from a chat: Agents › New agent › Spotters › On the side or In charge",
       copied: "@spotters", said: ["@spotters", "paste it in a chat to brief the team on the side"],
     });
     // Those that build: the command that puts them in charge, as before.
     assert.deepEqual(await foot("builders"), {
       tag: "button", shows: "/team builders", code: ["/team builders"],
-      title: "Copy /team builders. Or send it from a chat: Agents › Start… › Builders › On the side or In charge",
+      title: "Copy /team builders. Or send it from a chat: Agents › New agent › Builders › On the side or In charge",
       copied: "/team builders", said: ["/team builders", "paste it in a chat to put the team in charge"],
     });
     const docs = await foot("docs");

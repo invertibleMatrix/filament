@@ -69,9 +69,9 @@ const modelsOf = (c) => (Array.isArray(c?.models) ? c.models : c?.model ? [c.mod
  */
 const USES = Object.freeze([
   { icon: "atSign", tone: "indigo", name: "Ask", line: "— start a message with `@product is this worth it?` and the answer is yours alone. Name it later in a message to your agent, and the answer goes to your agent too. The line over the box says who gets it, and on which model, before you send." },
-  { icon: "wrench", tone: "blue", name: "Start one beside you", line: "— the chat's Agents tab › Start…, or tell your agent: “send a reviewer to find where we parse dates”." },
-  { icon: "crown", tone: "yellow", name: "Put a team in charge", line: "— Agents › Start… › a team › In charge, or `/team builders`. It runs your chat until Back to your agent." },
-  { icon: "users", tone: "pink", name: "Send a team on the side", line: "— Agents › Start… › a team › On the side. It works in a chat of its own, listed under yours; its result waits for you." },
+  { icon: "wrench", tone: "blue", name: "Start one beside you", line: "— the chat's Agents tab › New agent, or tell your agent: “send a reviewer to find where we parse dates”." },
+  { icon: "crown", tone: "yellow", name: "Put a team in charge", line: "— Agents › New agent › a team › In charge, or `/team builders`. It runs your chat until Back to your agent." },
+  { icon: "users", tone: "pink", name: "Send a team on the side", line: "— Agents › New agent › a team › On the side. It works in a chat of its own, listed under yours; its result waits for you." },
   // The owner's words of 10-19: asking for an agent on a model and an effort "is not documented in Agents and teams".
   { icon: "slidersHorizontal", tone: "teal", name: "Pick its model", line: "— say it in your words, “send a reviewer on GLM 5.3 Flash at high effort to find where we parse dates”, or type `/subagent model=\"GLM 5.3 Flash\" effort=high` and the task. Any model Filament lists, at the provider you name." },
   { icon: "bot", tone: "gray", name: "Your agent by itself", line: "— only what you let it use: Builder and Reviewer always; BugHunters to start with. A team it sends works on the side, its result waiting for you unless the team says otherwise. Ticks here count in every chat; a chat can change its own on its Agents tab." },

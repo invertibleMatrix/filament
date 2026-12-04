@@ -3457,7 +3457,7 @@ asks you something or waits for your yes, a message a card stopped before it was
 message?* — nothing ran, so it never reads as finished; **Not now** gives the message back to the box and the chat goes
 home to its project, open or not; **Compact and send** moves it under **Working**, *making room*, until its turn
 starts), a turn that stopped on an error (the line says why), a thread of yours on the
-side that asks you, and an agent your agent started — or one you asked yourself, in Start… or with `/subagent` — that
+side that asks you, and an agent your agent started — or one you asked yourself, in New agent or with `/subagent` — that
 failed or was cut off (*Reviewer · for Fix the login bug*, in red: *failed: the connection was reset*) — pressing it
 opens its thread in the Agents tab, where **Retry** is, and the row goes once that thread is opened there (or once it
 runs again); a second failure brings it back. One stopped by you, by your agent or at a budget needs nothing of you,
@@ -3561,7 +3561,7 @@ compacts, in thousands of tokens — 400K by default, 20K or more, or **No ceili
 kept as you leave the field or press Enter. A sub-agent takes it as it starts and keeps it, so a change holds for the
 ones started after it. Its row says whether the value is yours, with **Reset**, as Settings' rows do. The right column: **How you use them — in a chat** — Ask (@ and its name: at a
 message's start for you alone, later in a message to your agent for its answer to go there too), Start one beside you
-(a chat's Agents tab › Start…, or your agent in your words), Put a team in charge, Send a team on the side, Pick its model (in
+(a chat's Agents tab › New agent, or your agent in your words), Put a team in charge, Send a team on the side, Pick its model (in
 your words, or `/subagent model=… effort=…`), and Your agent by itself: ticks here count in every chat, and a chat can
 change its own on its Agents tab; and **Coding agents' own**, the sub-agents Claude Code starts, which Filament shows but does not keep. **Skills** are
 how-tos every agent can use — Filament's own loop, Claude Code, Codex and Cursor: each is a folder with a SKILL.md and
@@ -7025,7 +7025,7 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   one cannot run (signed out, its plan used up, not served there), has no room, or its provider fails the call, the
   next takes over at its own effort, unless one was picked for the launch — never once the run has acted (ran a
   call that may change something). Which
-  models an agent runs on is the first of these that is set: what you pick when you start it (the Brief, Start…, a
+  models an agent runs on is the first of these that is set: what you pick when you start it (the Brief, New agent, a
   model named) → this chat's own rows for it (**Who runs on what**, below) → its team's or its own card's in Library →
   this chat's list → the main agent's model, at the main agent's effort. A team's lead in charge runs on your chat's
   model, like your agent; beside your chat, on this chat's rows for its lead, else its team's lead models, else its
@@ -7045,7 +7045,7 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   (its provider takes fewer calls at once, or said too many). A row that cannot run is passed, and the agent that ran
   instead says so on its card ("Skipped GLM-5.3: signed out"). The list has no Save: it is saved when you close it, as
   this chat's own, and its head says so once a row differs. **Use the default** clears it.
-  Where you ask an agent that names no model, on the line over the box or in the Agents tab's Start…, the model named
+  Where you ask an agent that names no model, on the line over the box or in the Agents tab's New agent, the model named
   is the one a launch would take now: the first row from the top that can run and has room.
 - **Who runs on what.** In the Agents tab's gear, and folded on the Start board's Sub-agents card: each agent, and
   each team's lead and workers, with what it runs on in this chat and whose that is — *This chat*, *Library*, *Its
@@ -7098,7 +7098,7 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   works the same, and whom it names is counted at that turn's end. A tag no agent or team holds (`@qa`) is held
   once: *No agent is called @qa*, the nearest names offered — pick one, or press Enter again to send it as written.
   A team's tag works the same way (see *Teams on the side of a chat*). An @ in code, in an address or in a path
-  (`@src/app.js`) names nobody. To start an agent at once with your words, use **Start…** on the chat's Agents tab.
+  (`@src/app.js`) names nobody. To start an agent at once with your words, use **New agent** on the chat's Agents tab.
   A coding agent as your main agent (Claude Code, Codex, Cursor) reads the same line.
 - **The main agent asks one by itself**: tick **Your agent may use it** on its card in Library (Builder and Reviewer
   it always may), or for one chat in the row **Your agent may use**, on the Start board or at the foot of the Agents
@@ -7121,12 +7121,14 @@ They are the same agents whether the main agent is Filament's own or a coding ag
   rows is refused in words — every model of its list at its limit: wait for one to finish — and your draft stays. Each
   launch tells the main agent how many run and how many wait for a slot.
 
-**The Agents tab** (Alt+3; Alt+A opens it on Start…, and in a task with no message yet says that a side question
+**The Agents tab** (Alt+3; Alt+A opens it on New agent, and in a task with no message yet says that a side question
 reads the session) is the place for everyone who works for the chat: yours, your agent's, a team in charge or on the
 side with its workers, the task graph's, and a coding agent's own. Each agent
 is a **thread**; a team is a row with its workers under it.
 
-- **The list** on the left, *Everyone working for this chat*, groups them by what each needs of you: *In charge of
+- **The list** on the left, headed **Agents** (its tooltip: *Everyone working for this chat*) and a count beside it
+  (*2 need you · 1 at work*; with neither, how many are done), with **New agent** under its head, groups them by what
+  each needs of you: *In charge of
   this chat* (the team that leads it, its workers under it), *Needs you* (it asks you something, or its changes wait for
   **Apply**), *Working* and *Done*. In each part the newest comes first, agents, teams and flows together, by when
   each began its newest work; past the newest six done, the rest fold under **Earlier**. A row wears its card's
@@ -7143,7 +7145,7 @@ is a **thread**; a team is a row with its workers under it.
   threads, a quiet line under the list, *This chat also has 3 threads · 1 needs you* (its threads' own among them),
   opens the Threads pane: a thread is a chat of its own, not a row here (see *Threads*). In a narrow window the list
   folds into a menu in the bar over the thread. With nobody yet, the list says *Nobody works for this chat yet*, and
-  what Start… does.
+  what New agent does.
 - **Delete, for cleanup.** Right-click a row, or press **Delete** on it, and its menu holds one red item. **Delete
   thread…** takes an agent's thread off the chat: what it was asked and what it answered, a report kept aside for you,
   and its changes not yet applied (the confirm counts them). **Delete team chat…** takes a team on the side off, with
@@ -7165,21 +7167,22 @@ is a **thread**; a team is a row with its workers under it.
   **Reset all for this chat** where any is the chat's own — every one of them dropped at once, Library's holding
   again —, **Edit defaults in Library** and **Done**. A team's workers run on the list where nothing comes before; the
   tasks of your agent's own graph run on your agent's model instead (see *Side by side* under the task graph).
-- **List or Tiles**, over the right side. *List* is one agent's thread. *Tiles* shows every agent at
+- **List or Tiles**, two glyphs beside the list's title (narrow, in the bar over the thread). *List* is one agent's
+  thread. *Tiles* shows every agent at
   work for the chat at once, a tile each — yours, your agent's, a team's and its coding agent's own — those that
   ask you first, orange-edged. A tile says the agent, who started it, its model at its effort, how long it has run,
   the files it changed and the call it is in, its newest words, what it asks you with **Open the ask**, and its rounds
   and what its context holds of its window (*6 rounds · 136k of 1M · 14%*, where it compacts on hover), with **Stop**,
   **Open beside** and **Open thread**. Nothing on a tile starts an agent; you answer an ask
   in its thread. **Open beside** puts a thread in a tile beside the chat, where the chat stays in view.
-- **Start…** opens a new thread: *Ask an agent, give one a job, or send a team. Your agent keeps working, and hears
+- **New agent** opens a new thread: *Ask an agent, give one a job, or send a team. Your agent keeps working, and hears
   nothing unless you send it.* **Quick starts** stand on top: **Catch me up** (Reviewer, with its own question in the
   box: what happened since your last message), **Review my last change** (Reviewer, handed the last turn's change
   and nothing of the conversation, so it judges the change apart from the reasoning behind it) and **Try it in a
   copy** (Builder, in its own copy). Catch me up, Try it in a copy and Ask show the agent the session folded — Catch
   me up is a live copy of your agent instead while its cache is warm. A quick start is a choice, never a send: nothing goes until you
   press Send, the question is yours to change first, and words you already wrote stay; pressed again, it gives way to
-  Ask. Without one, Start… begins on Ask: Reviewer, reading only. **Who** is the chip at the head of the box: its menu
+  Ask. Without one, New agent begins on Ask: Reviewer, reading only. **Who** is the chip at the head of the box: its menu
   holds *Agents* (one list), *Teams: a lead and its workers* (each with its
   crown, Builders among them). An agent
   you pick starts at its card's level — Product edits in its own copy, the Reviewer reads only — and the *May* chip lowers it for this one
@@ -7282,7 +7285,7 @@ is a **thread**; a team is a row with its workers under it.
   as if Filament had never stopped. A thread a restart cut, one that began as a copy of your agent, or one whose
   conversation is not there whole (a message of it over the archive's 1 MB cap) starts a fresh agent instead, which
   first reads the session and what was said in the thread; the thread says so where that happens.
-- **`/btw <question>`**, typed in the chat's own box, asks the Reviewer on the side, as Start… does on Ask: its thread
+- **`/btw <question>`**, typed in the chat's own box, asks the Reviewer on the side, as New agent does on Ask: its thread
   opens in the Agents tab, working or idle, and the main agent never sees the words. Sent to a harness session any other
   way — its turns route, say — it is `/subagent start=ask <question>` by its shorter name, and the answer comes as the
   command's own; an outside client's goes to its model as typed.
@@ -7330,7 +7333,7 @@ meanwhile; once the agent ends, the card is hidden again.
 
 Teams are an experimental feature, off until you turn on **Settings › Experimental › Teams**. Off: no team starts and
 nothing offers one. The Library's page is **Library › Agents**, with no New team… and no Teams part; a chat's Agents tab,
-its Start…, the message box's @ list and + menu, Overview, the New Task board, the welcome tour and New flow offer no
+its New agent, the message box's @ list and + menu, Overview, the New Task board, the welcome tour and New flow offer no
 team; your agent has no `team` tool; `/team` answers that teams are off, and `/team off` still gives a chat back; a
 team's card offers neither Verify nor Resume…; a saved flow with a team box is not offered, and a flow already running
 fails at a team box it reaches. A chat set to be led by a team is answered by your agent, with a note that says so, its
@@ -7430,7 +7433,7 @@ run, comes to you as any agent's does.
   them side by side, each with a picture of who talks to whom and where the result goes. Three rules close the page:
   nothing starts until you press Send, a result comes to you first, and teams share slots.
 - **A team's Brief** is the one sheet a team is sent from: **Brief…** on a team's card, a team picked in the Agents tab's
-  **Start…** (**On the side…** or **In charge…**), **Send a team…** in the message box's **+** menu, a team's name at
+  **New agent** (**On the side…** or **In charge…**), **Send a team…** in the message box's **+** menu, a team's name at
   a message's start (Enter opens it with the rest of your words; nothing is sent), **Verify, then send…** on a result
   and **Put in charge…** on Overview's **Who runs this chat** open it. It asks first **How
   should it work with this chat?** — On the side or In charge, the team's usual way picked. A team that changes no
@@ -7483,7 +7486,7 @@ run, comes to you as any agent's does.
   tab on Teams): a card for each team, with who leads whom and **Put in charge…**, which opens its Brief, In charge; and **New
   team**. While a team leads, the sheet's cards switch to another. The card of a team that changes no file says the
   same before the press — *The chat only reads while it is in charge, whatever its mode: BugHunters changes no
-  file.* — and so do the tip of **In charge…** in the Agents tab's Start… and, on a new chat with such a team chosen
+  file.* — and so do the tip of **In charge…** in the Agents tab's New agent and, on a new chat with such a team chosen
   under **Who runs it**, the line under that row.
 - **Your own teams** are made in **Library › Agents and teams**, under **Teams** — each team a pod, in its two
   groups, yours first in each; **New team…** by the page's title opens a new team. Saving one starts
@@ -7657,7 +7660,7 @@ A team can also work **next to** a chat without taking it over: BugHunters looki
 while you and your agent keep going. It runs in a chat of its own, tied to yours, with its lead and workers there; your
 chat is untouched — nothing is added to it and its cache stays warm — until you send a result on.
 
-- **Start…** on the Agents tab (a team, then **On the side…**), **Send a team…** in the message box's **+** menu, a
+- **New agent** on the Agents tab (a team, then **On the side…**), **Send a team…** in the message box's **+** menu, a
   team picked from the **@** list, and **Brief…** on each team's card open the team's Brief, On the side (above). The model is the first that is
   set: its lead runs on what you pick, else this chat's rows for its lead (Who runs on what), else the first of the
   team's own models for its lead that can run, else its own card's, else this chat's; its workers on a seat's own

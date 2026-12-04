@@ -245,7 +245,7 @@ describe("the Sub Agents view with a coding agent's own agents", () => {
     const { view, chat, el, menus, threads } = viewOf({ own: () => own });
     view.paint(chat);
     one(el, "sd-threads").dispatch("click");
-    assert.deepEqual(menuRows(menus[0]), [["item", "Start…"], ["label", "Working"], ["radio", "Explore: Map the parser", false], ["label", "Done"], ["radio", "Explore: Write the migration", false]]);
+    assert.deepEqual(menuRows(menus[0]), [["item", "New agent"], ["label", "Working"], ["radio", "Explore: Map the parser", false], ["label", "Done"], ["radio", "Explore: Write the migration", false]]);
     assert.deepEqual([menuRow(menus[0], "Explore: Map the parser").desc, menuRow(menus[0], "Explore: Map the parser").icon], ["Claude Code's own · working · 6 calls · 1m 1s", "bot"]);
     view.open("run_0~old");
     assert.deepEqual([threads[0].guest, threads[0].o.id, textOf(one(el, "sd-threads-words"))], [true, "run_0~old", "Agent"], "an older turn's: its run tells its thread, whatever the newest thirty are");
