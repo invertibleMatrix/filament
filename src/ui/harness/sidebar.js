@@ -2804,8 +2804,11 @@ export function createSidebar(host, cb, rail = null) {
       draw();
       return;
     }
+    // A row drawn of a chat the bar shows no more (a new chat closed before its session was made), or a chat it shows
+    // with no row yet: the bar is drawn whole, as for a chat that came or went.
+    const shown = new Set(shownSessions().map((s) => String(s.id)));
     for (const ch of changed) {
-      if (!rowsDrawn.has(ch) && !now.stands(ch)) {
+      if (rowsDrawn.has(ch) ? !shown.has(ch) : !now.stands(ch)) {
         draw();
         return;
       }

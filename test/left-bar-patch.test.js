@@ -394,3 +394,53 @@ test("the bar's Now, which hears the feed, reads a chat's threads as one begins,
   assert.match(bar, /hearsProgress: true,/);
   assert.match(bar, /\n\s+now\.progressHeard\(msg\);\n/);
 });
+
+// (fails before: yes — the quick draw of the open chat's change (`drawOpen`, the performance pass of 12-04) drew a row
+// again only from the list it shows: the row of a chat that had left it, a new chat closed before its session was made,
+// was passed over and stood in the bar)
+test("the open chat's row, gone from what the bar shows as another is opened, goes with it", async () => {
+  const doc = stubDocument();
+  const g = /** @type {any} */ (globalThis);
+  const had = { EventSource: g.EventSource, fetch: g.fetch, addEventListener: g.addEventListener, removeEventListener: g.removeEventListener, localStorage: g.localStorage };
+  const d = /** @type {any} */ (document);
+  d.addEventListener = () => {};
+  d.removeEventListener = () => {};
+  g.EventSource = class {
+    addEventListener() {}
+    close() {}
+  };
+  g.addEventListener = () => {};
+  g.removeEventListener = () => {};
+  g.localStorage = { getItem: (/** @type {string} */ k) => (k === "harness.sidebar.nowOpen" ? "0" : null), setItem() {}, removeItem() {} };
+  const at = new Date(Date.now() - 5 * 60_000).toISOString();
+  const sessions = [{ id: "c1", title: "First chat", when: at, project: "p1", cwd: "/x" }];
+  g.fetch = async () => ({ ok: true, status: 200, json: async () => ({ sessions: [...sessions], projects: [{ id: "p1", name: "/x" }], runs: [] }) });
+  const { state } = await import("../src/ui/harness/state.js");
+  const was = state.currentId;
+  try {
+    const { createSidebar } = await import("../src/ui/harness/sidebar.js");
+    // A new chat with its first turn sent, no session made for it yet: its row is the page's own.
+    state.chats.set("k1", /** @type {any} */ ({ id: "k1", chainId: null, cwd: "/x", title: "A new chat", createdAt: Date.now(), turns: [{ n: 1, past: false }] }));
+    state.currentId = "k1";
+    const host = document.createElement("div");
+    const sb = createSidebar(/** @type {any} */ (host), { onNew() {}, onSettings() {}, onHide() {}, onSelectChat() {}, onOpen() {}, onChanged() {} });
+    await sb.load();
+    assert.ok(rowOf(host, "local:k1") && rowOf(host, "c1"), "the new chat's row and the list's");
+    // It is closed, and the list's chat opened.
+    state.chats.delete("k1");
+    state.chats.set("o1", /** @type {any} */ ({ id: "o1", chainId: "c1", cwd: "/x", turns: [] }));
+    state.currentId = "o1";
+    sb.drawOpen();
+    assert.equal(rowOf(host, "local:k1"), null, "its row gone");
+    assert.ok(rowOf(host, "c1"), "the open chat's row stands");
+  } finally {
+    state.chats.delete("k1");
+    state.chats.delete("o1");
+    state.currentId = was;
+    for (const [k, v] of Object.entries(had)) {
+      if (v === undefined) delete g[k];
+      else g[k] = v;
+    }
+    doc.restore();
+  }
+});
