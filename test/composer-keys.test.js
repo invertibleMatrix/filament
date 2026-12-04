@@ -534,6 +534,34 @@ describe("the files attached in a chat's box are that chat's", () => {
     }
   });
 
+  // (fails before: yes — the performance pass of 12-04 kept the box's words in the tab's store a moment after the last
+  // key, apart from the draft's own reads and writes: a read meanwhile — words handed back to the chat, a chat opened
+  // with words first — had the words before, and the late write put the box's words over a draft kept since)
+  test("words typed a moment ago are the chat's draft to every read at once, and a draft kept since stands over them", async () => {
+    const had = Object.getOwnPropertyDescriptor(g, "sessionStorage");
+    const store = new Map();
+    g.sessionStorage = { getItem: (/** @type {string} */ k) => store.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => void store.set(k, String(v)), removeItem: (/** @type {string} */ k) => void store.delete(k) };
+    try {
+      const chat = { chainId: "s-soon", turns: [] };
+      const { ta } = box({ getChat: () => chat });
+      ta.value = "half typed";
+      ta.dispatch("input", {});
+      assert.equal(drafts.draftFor(chat), "half typed", "read at once");
+      assert.equal(drafts.draftFor({ chainId: "s-soon" }), "half typed", "by its session's name too");
+      drafts.saveDraft({ chainId: "s-soon" }, "words handed back\n\nhalf typed");
+      await new Promise((r) => setTimeout(r, 300));
+      assert.equal(store.get("filament.harness.draft.s-soon"), "words handed back\n\nhalf typed", "the draft kept since stands");
+      // Typed again, then the page goes: kept at once.
+      ta.value = "typed last";
+      ta.dispatch("input", {});
+      drafts.flushDraft();
+      assert.equal(store.get("filament.harness.draft.s-soon"), "typed last");
+    } finally {
+      if (had) Object.defineProperty(g, "sessionStorage", had);
+      else delete g.sessionStorage;
+    }
+  });
+
   // (fails before: yes — the bug hunt of 10-30, UIS-1: the Start's files stayed in the box in any folder's Start)
   test("the Start's files come back in the folder they were attached in, as its words do, and never in another's", () => {
     const p = page([

@@ -17,7 +17,7 @@
 import { h } from "../../lib/dom.js";
 import { fmt } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
-import { saveDraft, saveDraftFiles, state } from "../state.js";
+import { flushDraft, saveDraft, saveDraftFiles, saveDraftSoon, state } from "../state.js";
 import { ICONS } from "../lib/icons.js";
 import { menu } from "../lib/ui.js";
 import { createModeSwitch } from "./mode.js";
@@ -575,46 +575,15 @@ export function createComposer(host, cb) {
     return done + lastChars;
   };
 
-  /** Pending debounced `sessionStorage` draft write while typing; flushed on send, chat switch, or page hide. */
-  const DRAFT_SAVE_MS = 150;
-  /** @type {{ chat: any, text: string, timer: ReturnType<typeof setTimeout> } | null} */
-  let pendingDraft = null;
-  const flushDraftSave = () => {
-    if (!pendingDraft) return;
-    const d = pendingDraft;
-    pendingDraft = null;
-    clearTimeout(d.timer);
-    saveDraft(d.chat, d.text);
-  };
-  /** @param {any} c @param {string} text @param {boolean} defer */
-  const persistDraft = (c, text, defer) => {
+  /** The box's words as the chat's draft: as typed, kept a moment after the last key (state.js `saveDraftSoon`). @param {any} c @param {string} text @param {boolean} typed */
+  const persistDraft = (c, text, typed) => {
     if (!c) return;
-    if (pendingDraft && pendingDraft.chat !== c) flushDraftSave();
-    if (!defer) {
-      if (pendingDraft) {
-        clearTimeout(pendingDraft.timer);
-        pendingDraft = null;
-      }
-      saveDraft(c, text);
-      return;
-    }
-    // Keep in-memory Start words immediately consistent for draftFor(c); debounce the sync sessionStorage write.
-    if (!c.chainId) c.startWords = text;
-    if (pendingDraft) clearTimeout(pendingDraft.timer);
-    pendingDraft = {
-      chat: c,
-      text,
-      timer: setTimeout(() => {
-        if (!pendingDraft) return;
-        const d = pendingDraft;
-        pendingDraft = null;
-        saveDraft(d.chat, d.text);
-      }, DRAFT_SAVE_MS),
-    };
+    if (typed) saveDraftSoon(c, text);
+    else saveDraft(c, text);
   };
-  window.addEventListener?.("pagehide", flushDraftSave);
+  window.addEventListener?.("pagehide", flushDraft);
   document.addEventListener?.("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushDraftSave();
+    if (document.visibilityState === "hidden") flushDraft();
   });
 
   // The box's height is its words' own, up to its max-height (harness.css, aqua.css): no key measures it.
@@ -1592,7 +1561,7 @@ export function createComposer(host, cb) {
      * never go with another's send. Without them, the files in the box stay.
      * @param {string} text @param {any[]} [files]
      */
-    setDraft(text, files) { flushDraftSave(); ta.value = text || ""; if (files) atts.handOver(files); slash.close(); refresh(false); },
+    setDraft(text, files) { flushDraft(); ta.value = text || ""; if (files) atts.handOver(files); slash.close(); refresh(false); },
     /**
      * A message taken back from the running turn to change (HarnessV4_Tasks C34), or one a card stopped (its Not now):
      * its words and pictures in the box, before what the box held, the caret at the end of its words — with no words of

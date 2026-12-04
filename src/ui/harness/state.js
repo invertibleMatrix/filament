@@ -487,6 +487,34 @@ function clampWidth(raw, min, fallback) {
 const draftKey = (chat) => `filament.harness.draft.${chat?.chainId || "new"}`;
 /** @param {string | undefined} p */
 const placeOf = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+/** How long words typed wait before the tab's store keeps them (`saveDraftSoon`): each key within it waits again. */
+export const DRAFT_SAVE_MS = 150;
+/**
+ * The words typed last and not yet kept: every read of a draft has them (`draftFor`, `startKept`), and a draft kept
+ * since (`saveDraft`) takes their place. @type {{ chat: any, text: string, timer: ReturnType<typeof setTimeout> } | null}
+ */
+let draftSoon = null;
+/** Whether two chats keep one draft: the same chat, or two of the same session. @param {any} a @param {any} b */
+const sameDraft = (a, b) => a === b || (!!a?.chainId && a.chainId === b?.chainId);
+/** The words typed last kept now, where they wait (as the page goes, or before a read of the Start's). */
+export const flushDraft = () => {
+  const d = draftSoon;
+  if (!d) return;
+  draftSoon = null;
+  clearTimeout(d.timer);
+  keepDraft(d.chat, d.text);
+};
+/**
+ * Keeps a chat's draft as it is typed: on the chat at once where it has no session yet (`startWords`), in the tab's
+ * store DRAFT_SAVE_MS after the last key. Another chat's words waiting are kept first.
+ * @param {any} chat @param {string} text
+ */
+export const saveDraftSoon = (chat, text) => {
+  if (draftSoon && !sameDraft(draftSoon.chat, chat)) flushDraft();
+  if (chat && !chat.chainId) chat.startWords = text;
+  if (draftSoon) clearTimeout(draftSoon.timer);
+  draftSoon = { chat, text, timer: setTimeout(flushDraft, DRAFT_SAVE_MS) };
+};
 /**
  * The Start's kept words and the folder they were typed for, or null. The Start's words are kept with their folder, so a
  * refresh makes the Start there again and another folder's Start never shows them (a Space's New app in one folder, sent
@@ -494,6 +522,7 @@ const placeOf = (p) => String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").t
  * @returns {{ text: string, cwd: string } | null}
  */
 export const startKept = () => {
+  if (draftSoon && !draftSoon.chat?.chainId) flushDraft();
   let raw = null;
   try {
     raw = sessionStorage.getItem(draftKey(null));
@@ -513,6 +542,7 @@ export const startKept = () => {
  * @param {{ chainId?: string | null, cwd?: string, startWords?: string } | null | undefined} chat
  */
 export const draftFor = (chat) => {
+  if (draftSoon && sameDraft(draftSoon.chat, chat)) return draftSoon.text;
   if (!chat?.chainId) {
     if (typeof chat?.startWords === "string") return chat.startWords;
     const kept = startKept();
@@ -531,6 +561,17 @@ export const draftFor = (chat) => {
  * @param {{ chainId?: string | null, cwd?: string, startWords?: string } | null | undefined} chat @param {string} text
  */
 export const saveDraft = (chat, text) => {
+  if (draftSoon && sameDraft(draftSoon.chat, chat)) {
+    clearTimeout(draftSoon.timer);
+    draftSoon = null;
+  } else flushDraft();
+  keepDraft(chat, text);
+};
+/**
+ * A chat's draft put in the tab's store, or taken from it with no text (`saveDraft`).
+ * @param {{ chainId?: string | null, cwd?: string, startWords?: string } | null | undefined} chat @param {string} text
+ */
+const keepDraft = (chat, text) => {
   if (chat && !chat.chainId) chat.startWords = text;
   if (!text && !chat?.chainId) {
     const kept = startKept();
