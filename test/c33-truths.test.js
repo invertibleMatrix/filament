@@ -161,7 +161,10 @@ describe("a message a card stopped", () => {
   // The page's load makes its Start in the folder its kept words were typed for (app.js boot).
   test("the page's load makes the Start in the kept words' folder", () => {
     const app = readFileSync(new URL("../src/ui/harness/app.js", import.meta.url), "utf8");
-    assert.match(app, /const kept = startKept\(\);\n\s+if \(!chatOf\(state\.currentId\)\) newChat\(kept\?\.cwd \? \{ cwd: kept\.cwd \} : \{\}\);/);
+    assert.match(app, /const kept = startKept\(\);\n.*\n\s+if \(!opensOwnChat && !chatOf\(state\.currentId\)\) newChat\(kept\?\.cwd \? \{ cwd: kept\.cwd \} : \{\}\);/);
+    // An address that opens a chat of its own (a task's, a new chat's in a folder) makes no Start first: its route
+    // makes its chat at once (applyRoute).
+    assert.match(app, /const opensOwnChat = initial\.kind === "task" \|\| \(initial\.kind === "home" && !!\(initial\.folder \|\| initial\.openFolder\)\);/);
   });
 
   test("Filament's question before a send is told from a turn its agent refused, which is on record", () => {

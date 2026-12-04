@@ -72,8 +72,9 @@ test("a chat's settings in force are the Settings page's `effective`, for a chat
   assert.equal(sessions.effectiveOf(mine).context.results, "pointer");
   assert.throws(() => sessions.settingsOf("nope0000"), /no such session/);
   assert.throws(() => sessions.effectiveOf("nope0000"), /no such session/);
-  const { calls } = counting(["getChain", "chainHead"], () => sessions.effectiveOf(mine));
-  assert.deepEqual([calls.getChain.length, calls.chainHead.length], [0, 1], "the chain's head, never the chain whole");
+  // The head is read once, as its facts for the settings' layers (`settingsSnapshot`) or alone (`chainHead`).
+  const { calls } = counting(["getChain", "chainHead", "settingsSnapshot"], () => sessions.effectiveOf(mine));
+  assert.deepEqual([calls.getChain.length, calls.chainHead.length + calls.settingsSnapshot.length], [0, 1], "the chain's head, never the chain whole");
 });
 
 // (fails before: yes — a launch's facts read the chain whole and built the Settings page's answer for its model, at
