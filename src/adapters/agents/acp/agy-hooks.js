@@ -25,7 +25,6 @@ import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scriptNode } from "../agent-process.js";
 import { hookTimeoutS } from "../turn-bridge.js";
 import { AGY_UNASKED } from "./agy-hook-relay.js";
 
@@ -67,17 +66,15 @@ const shQuoted = (p) => `'${p.replace(/'/g, `'\\''`)}'`;
  * @param {{ address: string, execPath?: string, electron?: boolean, platform?: NodeJS.Platform, relay?: string }} o
  * @returns {{ files: Record<string, string>, launcher: string | null } | { why: string }}
  */
-export function agyHookFiles(folder, { address, execPath, electron, platform = process.platform, relay = AGY_HOOK_RELAY }) {
-  const cmd = execPath ?? scriptNode() ?? process.execPath;
-  const asElectron = electron ?? (cmd === process.execPath && !!process.versions.electron);
+export function agyHookFiles(folder, { address, execPath = process.execPath, electron = !!process.versions.electron, platform = process.platform, relay = AGY_HOOK_RELAY }) {
   const win = platform === "win32";
   const launcher = win ? null : join(folder, ".agents", "filament-hook.sh");
   const addressFile = addressFileOf(folder);
-  for (const p of [cmd, relay, addressFile, ...(launcher ? [launcher] : [])]) {
+  for (const p of [execPath, relay, addressFile, ...(launcher ? [launcher] : [])]) {
     const why = unnamable(p, platform);
     if (why) return { why };
   }
-  const command = win ? `set "ELECTRON_RUN_AS_NODE=1"&& "${cmd}" "${relay}" "${addressFile}"` : shQuoted(/** @type {string} */ (launcher));
+  const command = win ? `set "ELECTRON_RUN_AS_NODE=1"&& "${execPath}" "${relay}" "${addressFile}"` : shQuoted(/** @type {string} */ (launcher));
   /** The relay for one event, given the time Filament's door may hold it. @param {string} event */
   const handler = (event) => ({ type: "command", command, timeout: hookTimeoutS(event) });
   // Before each call, by a matcher of every tool; before each model call and as its turn would end, a list of their own
@@ -86,7 +83,7 @@ export function agyHookFiles(folder, { address, execPath, electron, platform = p
   const hooks = { [GROUP]: { PreToolUse: [{ matcher: "*", hooks: [handler("PreToolUse")] }], PreInvocation: [handler("PreInvocation")], Stop: [handler("Stop")] } };
   /** @type {Record<string, string>} */
   const files = { [join(folder, ".agents", "hooks.json")]: `${JSON.stringify(hooks, null, 2)}\n`, [addressFile]: `${address}\n` };
-  if (launcher) files[launcher] = `#!/bin/sh\n${asElectron ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${shQuoted(cmd)} ${shQuoted(relay)} ${shQuoted(addressFile)}\n`;
+  if (launcher) files[launcher] = `#!/bin/sh\n${electron ? "ELECTRON_RUN_AS_NODE=1 " : ""}exec ${shQuoted(execPath)} ${shQuoted(relay)} ${shQuoted(addressFile)}\n`;
   return { files, launcher };
 }
 

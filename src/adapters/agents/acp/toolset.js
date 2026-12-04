@@ -9,7 +9,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentArgs, agentKey, agentTitle, nativeCapable as canGoNative } from "../../../core/catalogues.js";
-import { scriptNode } from "../agent-process.js";
 import { agentSkills } from "./agent-skills.js";
 import { grokOffNamed, refusesAtCall } from "./held-calls.js";
 import { heldAtStart, heldWanted } from "./own-agents.js";
@@ -41,16 +40,12 @@ const relayAway = () => (process.env.FILAMENT_MCP_RELAY === "off" ? "is off here
  * review of 11-10). A chat's server at Filament's MCP door goes so too, under its own name (`relayGiven`).
  * @param {string} url @param {{ name?: string, execPath?: string, electron?: boolean }} [o]
  */
-export const relayServer = (url, { name = "filament", execPath, electron } = {}) => {
-  const cmd = execPath ?? scriptNode() ?? process.execPath;
-  const asElectron = electron ?? (cmd === process.execPath && !!process.versions.electron);
-  return {
-    name,
-    command: cmd,
-    args: [RELAY_SCRIPT],
-    env: [{ name: RELAY_ADDRESS_VAR, value: url }, ...(asElectron ? [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }] : [])],
-  };
-};
+export const relayServer = (url, { name = "filament", execPath = process.execPath, electron = !!process.versions.electron } = {}) => ({
+  name,
+  command: execPath,
+  args: [RELAY_SCRIPT],
+  env: [{ name: RELAY_ADDRESS_VAR, value: url }, ...(electron ? [{ name: "ELECTRON_RUN_AS_NODE", value: "1" }] : [])],
+});
 /**
  * A chat's server at Filament's MCP door as an agent that takes MCP over stdio alone is given it (chat-servers.js
  * `serversFor`): the relay to its address, under its own name.

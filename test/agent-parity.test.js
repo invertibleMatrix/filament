@@ -361,6 +361,27 @@ test("Filament's server given through the relay carries its address in a variabl
     env: [{ name: "FILAMENT_RELAY_ADDRESS", value: "http://127.0.0.1:5/mcp/abc" }, { name: "ELECTRON_RUN_AS_NODE", value: "1" }],
   });
   assert.deepEqual(relayServer("u", { execPath: "/usr/bin/node", electron: false }).env, [{ name: "FILAMENT_RELAY_ADDRESS", value: "u" }]);
+  // (fails before: yes — inside the desktop app the relay and Antigravity's hooks ran on the first `node` on the PATH,
+  // any version or one that cannot run them, not on the app's own program their scripts are written for)
+  {
+    const { agyHookFiles } = await import("../src/adapters/agents/acp/agy-hooks.js");
+    const onPath = mkdtempSync(join(tmpdir(), "filament-path-node-"));
+    const pathVar = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    const was = process.env[pathVar];
+    writeFileSync(join(onPath, process.platform === "win32" ? "node.exe" : "node"), "");
+    process.env[pathVar] = `${onPath}${process.platform === "win32" ? ";" : ":"}${was ?? ""}`;
+    Object.defineProperty(process.versions, "electron", { value: "39.0.0", configurable: true });
+    try {
+      const own = relayServer("u");
+      assert.deepEqual([own.command, own.env.at(-1)], [process.execPath, { name: "ELECTRON_RUN_AS_NODE", value: "1" }], "the app's own program, as Node");
+      const hooks = /** @type {any} */ (agyHookFiles(join(onPath, "hooks"), { address: "x", platform: "win32", relay: "C:\\r.js" }));
+      assert.match(JSON.parse(hooks.files[join(onPath, "hooks", ".agents", "hooks.json")]).filament.Stop[0].command, new RegExp(`^set "ELECTRON_RUN_AS_NODE=1"&& "${process.execPath.replace(/[\\.]/g, "\\$&")}" `));
+    } finally {
+      delete (/** @type {any} */ (process.versions)).electron;
+      process.env[pathVar] = was;
+      rmSync(onPath, { recursive: true, force: true });
+    }
+  }
   const dir = mkdtempSync(join(tmpdir(), "filament-relay-"));
   try {
     const stateFile = join(dir, "sessions.json");
