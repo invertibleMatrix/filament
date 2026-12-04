@@ -7679,8 +7679,8 @@ run, comes to you as any agent's does.
   steps as it works or only its report, and **Looks**, how often it looks; each choice's tip says what it does — and
   **Back to your agent** with what
   it costs; then **Its workers** and what works **On the side**. A worker's card, its chip on the lead's card and its
-  row under a reply name it by its seat and its task; its id (`sa_…`) is in the tip. A worker's card and its Watch all
-  tile name the model it runs on; where its seat names another — its lead chose one as it launched it, or a failure
+  row under a reply name it by its seat and its task; its id (`sa_…`) is in the tip. A worker's card and its tile in
+  Tiles name the model it runs on; where its seat names another — its lead chose one as it launched it, or a failure
   moved it down its list —, that model's hover says *configured* and the seat's. The **Team** widget beside the context ring shows the
   crown and the team's name. Its popover holds who runs it, who is at work, Back to your
   agent and **Open Team**. A message you send
