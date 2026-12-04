@@ -19,7 +19,7 @@ import { typedOf } from "../src/ui/harness/composer/slash.js";
 import { createHeldAsks } from "../src/ui/harness/lib/held-asks.js";
 import { ACT_ON_REPORT, deliveryFact, freshWords, noBoxWhy, sendChoices, sentWords } from "../src/ui/harness/lib/subagents.js";
 import { toldWords } from "../src/ui/harness/lib/team.js";
-import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, launchBody, limitStop, lineParts, lineStop, mayChoices, listSum, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag, withTeams } from "../src/ui/harness/lib/side.js";
+import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, launchBody, limitStop, lineParts, lineStop, mayChoices, listSum, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag, withTeams } from "../src/ui/harness/lib/side.js";
 import { cardIcon } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
@@ -374,6 +374,21 @@ describe("Side: the list, the badge and the strip", () => {
     assert.deepEqual([limitStop(FACTS), limitStop({ ...FACTS, limit: { max: 4, running: 4 } }), limitStop({ ...FACTS, limit: null }), limitStop({ ...FACTS, limit: { max: null, running: 40 } })], [null, "4 of 4 agents are running on this chat's models, each at its limit: wait for one to finish", null, null]);
   });
 
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: what a chat's agents ran on was
+  // said in the gear's sheet alone)
+  test("the list's foot: the gear's seat in a line, its models' makers once each, whose list it is, and its agents at work of its room", () => {
+    /** @param {ReturnType<typeof seatsFoot>} f */
+    const shown = (f) => f && [f.makers.map((m) => m.key), f.whose, f.count, f.share, f.full];
+    assert.equal(seatsFoot(null, FACTS.seats), null, "the chat's settings not read yet: no foot, as no seat");
+    const none = { rows: [{ model: "", seats: 4 }], source: "default", main: "glm-5.3" };
+    assert.deepEqual(shown(seatsFoot(none, { max: 4, running: 1 })), [["zhipu"], "this chat's model", "1 of 4", 0.25, false], "no list of its own: the main agent's model");
+    const own = { rows: [{ model: "zai/glm-5.3-flash" }, { model: "glm-5.3" }, { model: "claude-sonnet-5-5" }], source: "session", main: "glm-5.3" };
+    assert.deepEqual(shown(seatsFoot(own, { max: 8, running: 8 })), [["zhipu", "anthropic"], "this chat's list", "8 of 8", 1, true], "two models of one maker: its mark once");
+    assert.deepEqual([{ max: null, running: 3 }, { max: null, running: 0 }, { max: 0, running: 0 }, null].map((l) => seatsFoot(none, l)?.count), ["3 at work", "none at work", "none can run", ""], "no limit, none can run, no count read");
+    assert.deepEqual(seatsFoot({ rows: [], source: "default", main: "claude-sonnet-5-5" }, null)?.makers.map((m) => m.key), ["anthropic"], "no rows read: the main agent's model");
+    assert.equal(seatsFoot(own, { max: 8, running: 2 })?.title, "This chat's own list. 2 at work · room for 6 more", "its hover: the seat's own words");
+  });
+
   // (fails before: yes — U12-D6: the saved agents were one flat list under "Another agent"; OA1: Doers, Advisors and a
   // team's lead, three groups of one kind of thing; the design pass of 10-24 grouped them again, which the owner's word of 10-24: "I liked the previous design better where everything was just an Agent and Teams just referenced those agents")
   // (the owner's word of 11-05: those that ran by themselves, apart under On their own, went)
@@ -570,7 +585,15 @@ describe("Side: the view", () => {
     let facts = /** @type {any} */ (FACTS);
     const t = viewOf({ pool: () => pool, facts: () => facts });
     t.view.paint(t.chat);
-    assert.deepEqual([byClass(t.el, "sd-seats").length, byClass(t.el, "sd-gear").map((g) => g.attrs["aria-label"])], [0, [GEAR_TITLE, GEAR_TITLE]], "nothing of it under the list: a gear in its head, and in the narrow bar");
+    assert.deepEqual([byClass(t.el, "sd-seats").length, byClass(t.el, "sd-gear").map((g) => g.attrs["aria-label"])], [0, [GEAR_TITLE, GEAR_TITLE]], "no setting of it under the list: a gear in its head, and in the narrow bar");
+    // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: the list's foot says what its
+    // agents run on in a line, and opens the sheet; it sets nothing itself)
+    const foot = one(t.el, "sd-list-foot");
+    assert.deepEqual([foot.classList.contains("hidden"), textOf(foot), one(foot, "sd-meter-fill").attrs.style, foot.attrs.title],
+      [false, "Run on |this chat's model|1 of 4", "width:25%", `None set: its agents run on this chat's model, as its main agent does. 1 at work · room for 3 more. ${GEAR_TITLE} sets it`]);
+    /** @type {any} */ (foot).dispatch("click");
+    assert.equal(t.sheets.at(-1)?.o.label, GEAR_TITLE, "its press opens the gear's sheet");
+    t.sheets.at(-1).close();
     const s = gearSheet(t);
     assert.deepEqual([s.o.label, textOf(s.o.head), GEAR_LINE], [GEAR_TITLE, `${GEAR_TITLE}|${GEAR_LINE}`, "Overrides for this chat only. Every agent and team starts as Library › Agents and teams sets it; a change here holds in this chat alone, and Use the default on its row takes it back."]);
     const seats = s.o.body;

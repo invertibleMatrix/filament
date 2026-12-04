@@ -16,6 +16,7 @@ import { formatWorkedFor, toolLabel } from "./labels.js";
 import { contextGauge, effortAt, machineWords } from "./subagents.js";
 import { cardIcon, handedWords, MAY_WORDS } from "./agent-cards.js";
 import { askWords, cardState, configuredWords, teamWords, whoOf, yourAsk } from "./team.js";
+import { makerOf } from "./makers.js";
 import { framesOf } from "./boards.js";
 import { CHECKING_WORDS, findingChips, notifiedWords, workersWords } from "./beside.js";
 import { changesFiles, usualWay } from "./brief.js";
@@ -519,6 +520,33 @@ export function seatsLine(limit) {
 export function seatsFrom(source) {
   if (source === "session") return { tag: "This chat", lead: "This chat's own list", tail: "", own: true };
   return { tag: "Default", lead: "None set", tail: ": its agents run on this chat's model, as its main agent does", own: false };
+}
+
+/**
+ * The list's foot (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the gear's seat in a line that opens
+ * it. The makers of the models its agents run on, a mark each (the nameless row is the main agent's model); whose list
+ * it is, in a word; how many are at work of the room it has ("2 of 8"; with no limit, how many are at work); and the
+ * seat's words whole for its hover. Null where the chat's settings are not read yet, as the seat.
+ * @param {{ rows?: unknown, source: string, main: string } | null} pool  `io.pool`'s; its rows each `{ model }`
+ * @param {{ max: number | null, running: number } | null | undefined} limit  the facts' `seats`
+ * @returns {{ makers: import("./makers.js").Maker[], whose: string, count: string, share: number | null, full: boolean, title: string } | null}
+ */
+export function seatsFoot(pool, limit) {
+  if (!pool) return null;
+  const from = seatsFrom(pool.source);
+  const rows = Array.isArray(pool.rows) && pool.rows.length ? pool.rows : [{}];
+  const models = rows.map((r) => String(r?.model || "") || pool.main).filter(Boolean);
+  /** @type {Map<string, import("./makers.js").Maker>} */
+  const makers = new Map();
+  for (const m of models) {
+    const mk = makerOf(m);
+    if (!makers.has(`${mk.key}|${mk.letter}`)) makers.set(`${mk.key}|${mk.letter}`, mk);
+  }
+  const line = seatsLine(limit);
+  const running = Math.max(0, Number(limit?.running) || 0);
+  const max = limit?.max == null || !Number.isFinite(Number(limit.max)) ? null : Math.max(0, Number(limit.max) || 0);
+  const count = !limit ? "" : max ? `${running} of ${max}` : running ? `${running} at work` : max === 0 ? "none can run" : "none at work";
+  return { makers: [...makers.values()], whose: from.own ? "this chat's list" : "this chat's model", count, share: line?.share ?? null, full: !!line?.full, title: [`${from.lead}${from.tail}`, line?.words].filter(Boolean).join(". ") };
 }
 
 /**

@@ -61,7 +61,7 @@ import { WORK_ITEM } from "../lib/agent-work.js";
 import { markFailureSeen } from "../lib/failures-seen.js";
 import {
   BTW_START, DONE_SHOWN, NO_SESSION_YET, TEAM_HOME, answerKey, cardGroups, chosen, draftOn, effortChoices, enhanceWords, exchangeKey, guestRow, isGuest, isTeamItem, launchBody, lineParts, lineStop, listSum, mayChoices,
-  noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, teamLine, unopened, watchRows, whoTag, withTeams,
+  noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, teamLine, unopened, watchRows, whoTag, withTeams,
   dropOf,
 } from "../lib/side.js";
 import { makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers.js";
@@ -397,6 +397,15 @@ export function createSideView(io, o = {}) {
     const listTitle = mk("h2", { class: "sd-list-title", title: LIST_LINE }, "Agents");
     const listSumEl = mk("span", { class: "sd-list-sum" });
     const listHead = mk("div", { class: "sd-list-head" }, listTitle, listSumEl, mk("span", { class: "sd-list-gap" }), modes.el, gear);
+    // Its foot: the gear's seat in a line that opens it (lib/side.js `seatsFoot`), what its agents run on and how many
+    // are at work of the room it has.
+    const footMarks = mk("span", { class: "sd-list-foot-mk" });
+    const footWhose = mk("b", {});
+    const footFill = mk("span", { class: "sd-meter-fill" });
+    const footMeter = mk("span", { class: "sd-meter", "aria-hidden": "true" }, footFill);
+    const footCount = mk("span", { class: "sd-list-foot-n" });
+    const listFoot = mk("button", { class: "sd-list-foot hidden", type: "button", "aria-haspopup": "dialog", onclick: () => openGear() },
+      footMarks, mk("span", { class: "sd-list-foot-words" }, "Run on ", footWhose), mk("span", { class: "sd-list-gap" }), footMeter, footCount);
     // A team's row shows its pane here: the Team view, moved in once (U13-D5).
     const teamBox = mk("div", { class: "vw-team sd-team hidden", role: "region", "aria-label": "The team" });
     // Narrow, the list is a menu in the thread's head (views.css folds the column away), and the side list's chip
@@ -456,7 +465,7 @@ export function createSideView(io, o = {}) {
     } }, "Open beside");
     const bar = mk("div", { class: "sd-bar" }, barModes.el, watchLine, mk("span", { class: "sd-bar-gap" }), besideBtn, threads, barGear);
     const pane = mk("section", { class: "sd-thread", "aria-label": "The thread" }, bar, freshEl, threadEl, teamBox, watch.el);
-    el.replaceChildren(mk("div", { class: "sd-main" }, mk("aside", { class: "sd-list", "aria-label": "Everyone working for this chat" }, listHead, newBtn, groups), pane));
+    el.replaceChildren(mk("div", { class: "sd-main" }, mk("aside", { class: "sd-list", "aria-label": "Everyone working for this chat" }, listHead, newBtn, groups, listFoot), pane));
     // The sheet's foot: back to Library's for all of it, and where Library's are set.
     const gearReset = mk("button", { class: "inst-btn sd-gear-reset", type: "button", title: "Drop everything this chat sets for its agents: Library's settings hold again", onclick: () => io.resetAgents?.() }, "Reset all for this chat");
     const gearLibrary = mk("button", { class: "inst-btn sd-gear-lib", type: "button", title: `The defaults every chat starts from: ${agentsPage(state.config)}`, onclick: () => { ui.sheet?.close(); io.openLibrary?.(); } }, "Edit defaults in Library");
@@ -465,6 +474,7 @@ export function createSideView(io, o = {}) {
     ui = {
       models, atts, task, enhance, enhanceWord, send, agent, agentIc, agentName, how, chips, sees, may, answer, effort, more, shorts, notes, enhanced, freshEl, leadEl, listTitle, listSumEl, groups, newBtn,
       threadsWords, threadEl, threadHead, scroll, asks, footSlot, pane, pool, seats, seatBack, seatFrom, seatCount, seatFill, seatMeter, seatsKey: "",
+      listFoot, footMarks, footWhose, footMeter, footFill, footCount,
       gear, barGear, gearFoot, gearReset, sheet: /** @type {{ close: () => void } | null} */ (null), sheetFor: "",
       footRows, footKey: "", runsSlot, runs: /** @type {{ el: HTMLElement, paint: () => void } | null} */ (null), modes, barModes, watchLine, watch, besideBtn, teamBox, teamIn: false, pane_: "",
     };
@@ -1194,6 +1204,7 @@ export function createSideView(io, o = {}) {
     }
     ui.gearReset.classList.toggle("hidden", !own || !io.resetAgents);
     if (!any && ui.sheet) ui.sheet.close();
+    ui.listFoot.classList.toggle("hidden", !p);
     if (!p) return;
     const f = io.facts();
     const key = JSON.stringify([p.rows ?? null, p.source, p.main, f.seats ?? null]);
@@ -1212,6 +1223,15 @@ export function createSideView(io, o = {}) {
     ui.seatFill.setAttribute("style", `width:${share}%`);
     ui.seatMeter.setAttribute("aria-valuenow", String(share));
     ui.pool.paint();
+    const foot = seatsFoot(p, f.seats);
+    if (!foot) return;
+    ui.listFoot.setAttribute("title", `${foot.title}. ${GEAR_TITLE} sets it`);
+    ui.footMarks.replaceChildren(...foot.makers.map((m) => makerMark(mk, m, { small: true, tip: false })));
+    ui.footWhose.replaceChildren(foot.whose);
+    ui.footMeter.classList.toggle("hidden", foot.share == null);
+    ui.footMeter.classList.toggle("is-full", foot.full);
+    ui.footFill.setAttribute("style", `width:${Math.round((foot.share || 0) * 100)}%`);
+    ui.footCount.replaceChildren(foot.count);
   };
 
   const letGo = () => {

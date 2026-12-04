@@ -7163,7 +7163,10 @@ is a **thread**; a team is a row with its workers under it.
   tagged *This chat* or *Default*, which opens it; a line saying whose it is — *This chat's own list*, or *None set:
   its agents run on this chat's model, as its main agent does* (in a coding agent's chat, *the coding agent names a
   model at each launch it makes*); **Use the default** where the list is the chat's own; and a meter of this chat's
-  agents at work on it, with the room for more where a model has a limit ("1 at work · room for 3 more"). Its foot has
+  agents at work on it, with the room for more where a model has a limit ("1 at work · room for 3 more"). The same seat
+  stands under the list in one quiet line, its models' makers' marks, *Run on this chat's list* (or *this chat's
+  model*), the meter and *2 of 8* (with no limit, *1 at work*), whose press opens this sheet; it sets nothing itself.
+  The sheet's foot has
   **Reset all for this chat** where any is the chat's own — every one of them dropped at once, Library's holding
   again —, **Edit defaults in Library** and **Done**. A team's workers run on the list where nothing comes before; the
   tasks of your agent's own graph run on your agent's model instead (see *Side by side* under the task graph).

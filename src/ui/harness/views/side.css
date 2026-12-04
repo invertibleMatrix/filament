@@ -45,6 +45,22 @@
 .sd-new-ic { display: inline-flex; color: var(--inst-label-2); }
 .sd-new-ic svg { width: 14px; height: 14px; }
 .sd-new-kbd { margin-left: auto; padding: 0 4px; border: 1px solid; border-radius: 4px; font: 500 var(--text-ui-xs) / 15px var(--font); color: var(--inst-label-3); }
+/* Its foot (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the gear's seat in a quiet line that opens
+   the gear: the makers its agents run on, whose list it is, and how many are at work of the room it has. */
+.sd-list-foot {
+  flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 8px 4px; padding: 11px 8px 7px;
+  border: 0; border-top: 1px solid var(--inst-sep); background: none; cursor: pointer; text-align: left; white-space: nowrap;
+  font: inherit; font-size: var(--text-ui-sm); color: var(--inst-label-3);
+  transition: color var(--t-fast) var(--ease);
+}
+.sd-list-foot b { font-weight: 500; color: var(--inst-label-2); }
+.sd-list-foot:hover, .sd-list-foot:hover b { color: var(--inst-label); }
+.sd-list-foot:focus-visible { outline: 2px solid color-mix(in oklab, var(--accent) 70%, transparent); outline-offset: -2px; border-radius: 6px; }
+.sd-list-foot-mk { flex: none; display: flex; align-items: center; gap: 4px; }
+.sd-list-foot-mk .mk { color: var(--inst-label-2); }
+.sd-list-foot-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sd-list-foot .sd-meter { flex: none; width: 56px; }
+.sd-list-foot-n { flex: none; font-variant-numeric: tabular-nums; }
 /* A team's row (U13-D5): its lead's glyph on a tile in its team's colour, under what it was asked the team and how it
    works for the chat in a tag — gold in charge, blue on the side — and its crew under it, a line each. */
 .sd-av.is-team { border-color: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 22%, transparent); background: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 16%, transparent); color: var(--pf-text, var(--color-sys-purple-text)); }
