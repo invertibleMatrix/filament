@@ -496,7 +496,7 @@ function exchangeView(ex, index, o) {
         const cell = aligned.byRound.get(r);
         if (!cell && !rounds.has(r)) continue;
         const v = roundView(r);
-        placeChildren(v.tools, cell ? cardsEl(cell, { live, runId: current.runId || undefined, turnAt: at, drawn: kept, asksApart: false, steers: false, ownChat: false }) : []);
+        placeChildren(v.tools, cell ? cardsEl(cell, { live, runId: current.runId || undefined, turnAt: at, drawn: kept, outcomes: true, asksApart: false, steers: false, ownChat: false }) : []);
         place(v.pics, roundPictures(cell));
       }
       dirty.clear();

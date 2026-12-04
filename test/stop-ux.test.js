@@ -69,9 +69,10 @@ describe("a call that never ran (backlog A3: a refused sleep read \"304 chars\")
     assert.equal(refusedWhy({ state: "refused", hook: "guard.sh" }), "hook guard.sh");
     assert.equal(refusedWhy({ state: "refused" }), "", "the permission mode's refusal: the status says it");
     assert.equal(refusedWhy({ state: "done", reason: "x" }), "", "a call that ran has no refusal");
-    // ...and the command card puts it on its facts line (the drawing needs a DOM, so its source says it).
+    // ...and the command card puts it on its facts line (the drawing needs a DOM, so its source says it). Its facts give
+    // way only to its end's own mark, where an agent's thread draws one (the owner's of 12-04, thread-outcomes.test.js).
     const render = readFileSync("src/ui/harness/conversation/tools/render.js", "utf8");
-    assert.match(render, /const why = refusedWhy\(t\);\s*\n\s*const rest = \[code, facts, why\]\.filter\(Boolean\);/);
+    assert.match(render, /const why = refusedWhy\(t\);\s*\n\s*const rest = \[code, outcome \? "" : facts, why\]\.filter\(Boolean\);/);
     assert.equal(statusOf(tools?.get("p1"))?.title, "refused by the permission mode");
     assert.equal(factsOf({ state: "declined", chars: 0, ms: 45000 }), "", "the wait for an answer is not the call's time");
     assert.equal(factsOf({ state: "vetoed", chars: 12 }), "");

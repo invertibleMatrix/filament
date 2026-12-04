@@ -19,10 +19,12 @@ const pressesPrompt = (show) => (/** @type {Event} */ e) => {
 /**
  * `fit`: the kind is the row's whole label (a work run's sentence, an agent's own title for a call), cut short with an
  * ellipsis when the row is narrow; a verb otherwise never gives way. `after`: what stands after the row's words and is
- * never cut with them — a running command's seconds and its Run in background.
+ * never cut with them — a running command's seconds and its Run in background. `outcome`: how the call ended, as a
+ * mark of its own (✓ and what it returned, ✗ and its exit code), where the host asks for it (render.js `outcomes`: an
+ * agent's thread).
  * @param {{ icon: string, kind: string, running?: boolean, primary?: (string|HTMLElement)[], secondary?: string | (string|HTMLElement)[],
  *   after?: (HTMLElement|null)[], status?: { word: string, title?: string, soft?: boolean }, source?: string, prompt?: () => void,
- *   body?: HTMLElement, open?: boolean, tone?: string, fit?: boolean }} o
+ *   body?: HTMLElement, open?: boolean, tone?: string, fit?: boolean, outcome?: { ok: boolean, word: string, title?: string } | null }} o
  * @returns {HTMLElement}
  */
 export function toolRow(o) {
@@ -30,6 +32,10 @@ export function toolRow(o) {
   const primary = h("span", { class: "tool-primary" }, ...(o.primary || []));
   const secondary = o.secondary ? h("span", { class: "tool-secondary" }, o.secondary) : null;
   const after = o.after?.some(Boolean) ? h("span", { class: "tool-after" }, ...o.after.filter(Boolean)) : null;
+  const outcome = o.outcome
+    ? h("span", { class: `tool-outcome ${o.outcome.ok ? "is-ok" : "is-bad"}`, title: o.outcome.title || "" },
+      h("span", { class: "tool-outcome-ic", "aria-hidden": "true", html: o.outcome.ok ? ICONS.check : ICONS.x }), o.outcome.word || null)
+    : null;
   const status = o.status
     ? h("span", { class: `tool-status${o.status.soft ? " soft" : ""}`, title: o.status.title || "" }, o.status.word)
     : null;
@@ -47,6 +53,7 @@ export function toolRow(o) {
     primary,
     secondary,
     after,
+    outcome,
     status,
     source,
     prompt,

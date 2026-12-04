@@ -331,9 +331,10 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     assert.deepEqual(sent, [{ text: "日本語で" }]);
   });
 
+  // Each call's row says how it ended there (`outcomes`, the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
   test("the viewer draws a round's cards with the chat's own part, pinned in its source", () => {
     const src = readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8");
-    assert.match(src, /placeChildren\(v\.tools, cell \? cardsEl\(cell, \{ live, runId: current\.runId \|\| undefined, turnAt: at, drawn: kept, asksApart: false, steers: false, ownChat: false \}\) : \[\]\);/);
+    assert.match(src, /placeChildren\(v\.tools, cell \? cardsEl\(cell, \{ live, runId: current\.runId \|\| undefined, turnAt: at, drawn: kept, outcomes: true, asksApart: false, steers: false, ownChat: false \}\) : \[\]\);/);
     assert.match(src, /keepOutputs\(outputs, roundsBox\);/, "each command's output keeps its place");
   });
 });

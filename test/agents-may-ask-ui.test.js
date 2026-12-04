@@ -312,7 +312,8 @@ describe("a finished turn keeps the main agent's asks in view", () => {
 
   test("the timeline draws them in one box between the work and the answer, once the turn has settled", () => {
     const timeline = source("conversation/timeline.js");
-    assert.match(timeline, /drawn = null, asksApart = !live, steers = true, ownChat = true \}\) \{\n\s*const rows = roundRows\(cell, \{ onPrompt, runId, turnAt, asksApart, drawn, live \}\);/, "a settled turn's rounds leave the asks out");
+    // (the owner's of 12-04: `outcomes` rides along too, which only an agent's thread passes)
+    assert.match(timeline, /drawn = null, asksApart = !live, steers = true, ownChat = true, outcomes = false \}\) \{\n\s*const rows = roundRows\(cell, \{ onPrompt, runId, turnAt, asksApart, drawn, live, outcomes \}\);/, "a settled turn's rounds leave the asks out");
     assert.match(timeline, /const asked = live \? \[\] : askedRows\(drawn\.map\(\(r\) => al\.byRound\.get\(r\)\), \{ onPrompt, runId: turn\.runId, turnAt \}\);/);
     assert.match(timeline, /if \(!rows\.length && !pics\.length && !own\.length\) \{\n\s+apart\.push\(\.\.\.rounds\);\n\s+continue;\n\s+\}/, "no empty box for the fold to count");
     assert.match(timeline, /const box = rows\.length \? keptBox\(v\.boxes, rounds\[0\], rows\) : null;/, "a round that only drew has no box");

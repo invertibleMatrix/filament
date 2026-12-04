@@ -264,11 +264,12 @@ const paintDue = (b) => b.due();
  *  (`asksApart` false: no fold stands for them there) and it draws the messages its run read itself (`steers`); its
  *  envelopes are numbered in a session of its own, so their cards know only its run (`ownChat` false, EN5). `works`:
  *  the turn's work goes on — not waiting for the person (overview.js `waitsForYou`) —, the plan card's spinner turning.
+ *  `outcomes`: each call's row says how it ended (render.js `stubOf`), which only the thread asks for.
  *  Exported for its test and the thread.
  *  @param {any} cell
- *  @param {{ onPlan?: any, onUndo?: any, onPrompt?: any, runId?: any, turnAt?: import("./tools/render.js").TurnAt | null, live?: boolean, works?: boolean, lead?: boolean, drawn?: import("./tools/render.js").DrawnRows | null, asksApart?: boolean, steers?: boolean, ownChat?: boolean }} o */
-export function cardsEl(cell, { onPlan, onUndo, onPrompt, runId, turnAt = null, live = false, works = live, lead = false, drawn = null, asksApart = !live, steers = true, ownChat = true }) {
-  const rows = roundRows(cell, { onPrompt, runId, turnAt, asksApart, drawn, live });
+ *  @param {{ onPlan?: any, onUndo?: any, onPrompt?: any, runId?: any, turnAt?: import("./tools/render.js").TurnAt | null, live?: boolean, works?: boolean, lead?: boolean, drawn?: import("./tools/render.js").DrawnRows | null, asksApart?: boolean, steers?: boolean, ownChat?: boolean, outcomes?: boolean }} o */
+export function cardsEl(cell, { onPlan, onUndo, onPrompt, runId, turnAt = null, live = false, works = live, lead = false, drawn = null, asksApart = !live, steers = true, ownChat = true, outcomes = false }) {
+  const rows = roundRows(cell, { onPrompt, runId, turnAt, asksApart, drawn, live, outcomes });
   // The round's other rows are kept while what they say holds, as its calls' are: drawn again on every run event, a
   // row the reader opened shut again and played its arrival once more. Keyed by the round they came from — a box of
   // several rounds by its last (labels.js `mergedCell`), so two such boxes never draw one row.

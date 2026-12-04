@@ -191,10 +191,10 @@ const openState = new Map();
  * @typedef {Map<string, { sig: string, row: HTMLElement, quick?: string | null }>} DrawnRows
  */
 /** What a call's row is drawn from: its record as the run's events left it, and the options that reach its card.
- *  @param {any} t @param {{ runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, onPrompt?: any, live?: boolean }} o */
-const rowSig = (t, o) => JSON.stringify([t, o.runId ?? null, o.round ?? null, o.turnAt ?? null, o.moveRun ?? null, !!o.onPrompt, !!o.live]);
-/** What reaches a call's card besides its record; whether its turn runs (`live`), which holds a long command's card open. @param {{ runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, onPrompt?: any, live?: boolean }} o */
-const optsSig = (o) => JSON.stringify([o.runId ?? null, o.round ?? null, o.turnAt ?? null, o.moveRun ?? null, !!o.onPrompt, !!o.live]);
+ *  @param {any} t @param {{ runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, onPrompt?: any, live?: boolean, outcomes?: boolean }} o */
+const rowSig = (t, o) => JSON.stringify([t, o.runId ?? null, o.round ?? null, o.turnAt ?? null, o.moveRun ?? null, !!o.onPrompt, !!o.live, !!o.outcomes]);
+/** What reaches a call's card besides its record; whether its turn runs (`live`), which holds a long command's card open; whether its host draws how it ended (`outcomes`). @param {{ runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, onPrompt?: any, live?: boolean, outcomes?: boolean }} o */
+const optsSig = (o) => JSON.stringify([o.runId ?? null, o.round ?? null, o.turnAt ?? null, o.moveRun ?? null, !!o.onPrompt, !!o.live, !!o.outcomes]);
 /**
  * A call's row kept while it holds: first by how its alignment counts its moves (`quick`, labels.js `callRev`) — the
  * one read at every frame —, else by what it is drawn from read whole (`full`), asked only where another alignment
@@ -1162,9 +1162,26 @@ const runningFor = (ms) => {
 const ASKED_ON_CALL = new Set(["elicitation", "mcp-sampling", "filament-secret"]);
 
 /**
+ * How a command ended, where its host draws it as a mark of its own (`outcomes`: an agent's thread, the owner's of 12-04,
+ * design artifact agents-tab-redrawn-bryh): ✗ and its exit code where it exited other than 0, ✓ and what it returned
+ * where it ran through. Null while it runs, for one that never ran or went to the background, and for a failure with
+ * no exit code, whose status says it. @param {any} t @param {string} facts
+ * @returns {{ ok: boolean, word: string, title: string } | null}
+ */
+function ranOutcome(t, facts) {
+  if (t.background || (t.state !== "done" && t.state !== "failed")) return null;
+  const exit = t.exitCode != null ? Number(t.exitCode) : null;
+  if (exit != null && exit !== 0) return { ok: false, word: `exit ${exit}`, title: [`It exited with ${exit}`, facts].filter(Boolean).join(" · ") };
+  if (t.state === "failed") return exit == null ? null : { ok: false, word: "failed", title: t.error || "the call failed" };
+  return { ok: true, word: facts, title: exit === 0 ? "It exited with 0" : "It ran without an error" };
+}
+
+/**
  * One stub. The row is chosen by the card's KIND (D8) — any vocabulary speaks it — with our own names as the
- * fallback for events older than the card. @param {any} t
- * @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, drawn?: DrawnRows | null, live?: boolean }} [o]
+ * fallback for events older than the card. `outcomes`: its host draws how each call ended (an agent's thread): a
+ * command's ✓ or ✗ (`ranOutcome`), and a refused call's status red, as a failure's.
+ * @param {any} t
+ * @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, drawn?: DrawnRows | null, live?: boolean, outcomes?: boolean }} [o]
  */
 function stubOf(t, o = {}) {
   const name = String(t.name || "").toLowerCase();
@@ -1177,7 +1194,9 @@ function stubOf(t, o = {}) {
   const facts = factsOf(t);
   const prompt = t.requestId && o.onPrompt ? showsPrompt(o.onPrompt, t) : undefined;
   const tone = name.startsWith("filament_memory") ? "memory" : name === "agent" || name === "task" || t.sub ? "agent" : familyOf(t) || "other";
-  const base = { running, status: statusOf(t) || undefined, prompt, source: t.source || undefined, tone };
+  const ended = statusOf(t);
+  const status = ended && o.outcomes && t.state === "refused" ? { ...ended, soft: false } : ended;
+  const base = { running, status: status || undefined, prompt, source: t.source || undefined, tone };
 
   const bare = name.replace(/^mcp__filament__/, "");
   if (bare.startsWith("filament_memory")) {
@@ -1280,7 +1299,9 @@ function stubOf(t, o = {}) {
       return toolRow({ ...base, icon: ICONS.terminal, kind, primary: [], secondary: [command || `bg ${id}`, facts].filter(Boolean).join(" · "), body });
     }
     const command = line(subj ?? a.command);
-    const code = t.exitCode != null ? `exit ${t.exitCode}` : "";
+    // Where its host draws how it ended, its exit code and facts are that mark's, and a failure its status says no more.
+    const outcome = o.outcomes ? ranOutcome(t, facts) : null;
+    const code = !outcome && t.exitCode != null ? `exit ${t.exitCode}` : "";
     // The row reads the command without its shell (the card's subject); opened, the card shows the line the call ran.
     const ran = typeof a.command === "string" && a.command.trim() ? a.command : command;
     // A command the developer may send to the background while it runs (HarnessV4_Four_Plan E21): through the run
@@ -1302,13 +1323,13 @@ function stubOf(t, o = {}) {
           : t.state === "done" || t.state === "failed" ? h("div", { class: "term-none" }, t.noResult ? "The output was not kept." : "No output.") : null);
     const kind = t.card?.title || (running ? "Running" : t.state === "declined" ? "Declined" : t.state === "vetoed" ? "Vetoed" : t.state === "refused" ? "Refused" : "Ran");
     const why = refusedWhy(t);
-    const rest = [code, facts, why].filter(Boolean);
+    const rest = [code, outcome ? "" : facts, why].filter(Boolean);
     const secondary = [command, ...rest].filter(Boolean).join(" · ");
     // While it runs, its seconds after its words, never cut with a long command's, and past OFFER_AFTER_MS its Run in
     // background where it may move (the Designer's of 10-28). Its card stands folded however long it runs; one the
     // person opened stays open at its end while its turn runs (`heldOpen`).
     const after = running ? [ticking(h("span", { class: "tool-clock" }), Number(t.at) || Date.now(), runningFor), movable ? offerWhenLong(backgroundButton(String(moveRun), String(t.id)), t) : null] : undefined;
-    return toolRow({ ...base, icon: ICONS.terminal, kind, primary: [], secondary, after, body, open: held });
+    return toolRow({ ...base, ...(outcome && !outcome.ok ? { status: undefined } : {}), outcome, icon: ICONS.terminal, kind, primary: [], secondary, after, body, open: held });
   }
   if (k === "ask") {
     const q = line(subj ?? a.question);
@@ -1585,7 +1606,7 @@ export function claudeArtifactLink(t) {
 /**
  * A stub whose open state survives the next rebuild; where the caller keeps its rows (`drawn`), the row itself while
  * the call's record holds — a sub-agent's card is drawn again each time (`DrawnRows`).
- * @param {any} t @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, drawn?: DrawnRows | null, live?: boolean }} [o]
+ * @param {any} t @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, drawn?: DrawnRows | null, live?: boolean, outcomes?: boolean }} [o]
  */
 function rememberedStub(t, o = {}) {
   if (o.drawn && t.id != null && !t.sub && kindOfStub(t) !== "subagent") {
@@ -1606,7 +1627,7 @@ function subagentEnd(t) {
   const told = t.sub || null;
   return endFromList(told, told?.agentId && chipActions.subagentRow ? chipActions.subagentRow(String(told.agentId)) : null, !!chipActions.subagentsKnown?.(), chipActions.subagentLogged, chipActions.subagentCard);
 }
-/** @param {any} t @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, drawn?: DrawnRows | null, live?: boolean }} o */
+/** @param {any} t @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, drawn?: DrawnRows | null, live?: boolean, outcomes?: boolean }} o */
 function openStub(t, o) {
   const row = stubOf(t, o);
   // An agent's row stands with the line of what it drew under it (`subagentRow`), a proposal's with its card
@@ -1899,9 +1920,10 @@ export function workSentence(tools) {
  * One box's rows: consecutive completed stubs of one family collapse into a group, and calls of mixed kinds between
  * the groups into one work row; a live stub streams alone. `asksApart`: the calls whose cards stand apart are left
  * out — a saved agent asked, a helper that drew (`apartCall`) — a settled turn draws them outside its fold (`askedRows`).
- * `drawn`: the rows the caller drew last, kept while their calls' records hold (`DrawnRows`).
+ * `drawn`: the rows the caller drew last, kept while their calls' records hold (`DrawnRows`). `outcomes`: each row says
+ * how its call ended (`stubOf`).
  * @param {any} cell
- * @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, asksApart?: boolean, drawn?: DrawnRows | null, live?: boolean }} [o]
+ * @param {{ onPrompt?: (t: any) => void, runId?: string, round?: number | null, turnAt?: TurnAt | null, moveRun?: string | null, asksApart?: boolean, drawn?: DrawnRows | null, live?: boolean, outcomes?: boolean }} [o]
  * @returns {HTMLElement[]}
  */
 export function roundRows(cell, o = {}) {

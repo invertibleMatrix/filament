@@ -7225,7 +7225,10 @@ is a **thread**; a team is a row with its workers under it.
   chat draws your main agent's turn: its checklist, a compaction and the row while it compacts, Filament's notices and
   its own, a retry or a wait for its provider in the chat's own words, an edit's change
   under its card (+3 −1, read from the agent's own conversation where its run kept no snapshot), a running command's
-  **Run in background**, and *Thinking · about 2,140 tokens* while it thinks. Its head leads with the agent's task, as
+  **Run in background**, and *Thinking · about 2,140 tokens* while it thinks. Each command it ran ends in how it went:
+  a green ✓ with what it returned (*✓ 134 chars*), a red ✗ with its exit code (*✗ exit 1*), as its runner reported them;
+  a call Filament refused wears a red *Refused*, as a failure does (the chat keeps the exit code in its quiet words, and
+  Refused in gray). Its head leads with the agent's task, as
   its row does, beside the agent's glyph on a tile that wears the row's state (a turning ring at work, an orange *!*
   while it asks you, a green arrow with changes to apply, a red cross failed). Under the task, chips name the agent it
   runs as, its model with the level it thinks at ("GLM-5.3 at max") behind its maker's mark, where it edits and who

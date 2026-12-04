@@ -2097,6 +2097,13 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .tool-secondary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-foreground-subtlest); }
 .tool-status { color: var(--color-destructive); font-weight: 400; flex: none; }
 .tool-status.soft { color: var(--color-foreground-subtle); }
+/* How a call ended, where its host asks for it (an agent's thread, render.js `outcomes`; the owner's of 12-04, design
+   artifact agents-tab-redrawn-bryh): a green ✓ with what it returned, a red ✗ with its exit code. */
+.tool-outcome { flex: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tool-outcome.is-ok { color: var(--color-sys-green-text); }
+.tool-outcome.is-bad { color: var(--color-sys-red-text); }
+.tool-outcome-ic { display: inline-flex; }
+.tool-outcome-ic svg { width: 12px; height: 12px; }
 .tool-source { flex: none; border: 1px solid var(--color-border); border-radius: 4px; padding: 1px 6px; font-size: var(--text-ui-xs); }
 .tool-prompt {
   flex: none; border: 0; background: none; cursor: pointer; color: var(--color-foreground-subtlest);
