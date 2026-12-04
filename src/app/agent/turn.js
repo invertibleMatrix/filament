@@ -40,7 +40,7 @@ import { putSaidBack } from "./turn-said.js";
 import { runWebHand, isWebTool } from "../../adapters/tools/web-hands.js";
 import { callRoom, contextWindowForModel, findRoute, findUpstream, outputCeiling, renderUpstreamModel, thinkingOnWire } from "../../core/routing.js";
 import { sessionWindowFor } from "../../core/model-families.js";
-import { modelCapsFor, routeWires } from "../../core/model-caps.js";
+import { modelCapsFor, readModelName, routeWires } from "../../core/model-caps.js";
 import { mergeRules, parseModelSuffix } from "../../core/shaping.js";
 import { estimateTokens, estimateBodyTokens, fittedMaxTokens } from "../../core/tokens.js";
 import { MediaResult } from "../../core/media.js";
@@ -1538,11 +1538,14 @@ export function createAgentLoopTurn(deps) {
     // in the standard one, a fork of a 1M chat past 200k would stop at its first round.
     const windowOf = sessionWindowFor(cfg, model, host && !host.fork ? null : memState?.sit?.settings?.model?.window);
     const loopWindow = windowOf.tokens || 0;
+    // The model the prompt names, as the parse stage reads it: no level, speed or tier rides it, so a change of effort,
+    // fast mode or flex moves no byte of the prompt and keeps its cache (the owner's of 12-05); another model does.
+    const promptModel = readModelName(cfg, model).base;
     // One assembly for the loop and the New Task board (agent/system.js, HarnessV3-NewTask NT-D6).
     // A lead's lines name the models its members run on, each as its launch resolves it (HarnessV3-TaskGraph-v2 TG2-D47).
     // A team that names its workers' models runs them there (team_v2_plan TV2-D8): read once for the turn.
     const leadRows = leadTeam && registry ? await registry.teamRows(leadTeam, chainRef || sessionChain) : null;
-    const leadModels = leadTeam && registry ? registry.modelsOf(chainRef || sessionChain, leadTeam.members, model, undefined, leadRows) : null;
+    const leadModels = leadTeam && registry ? registry.modelsOf(chainRef || sessionChain, leadTeam.members, promptModel, undefined, leadRows) : null;
     // The newest compaction the chat stands on: a skill its agent turned on since is held out of the list until a newer one.
     const compactionHead = sessionChain && archiveOf?.getCompactions ? Math.max(0, ...archiveOf.getCompactions(sessionChain).filter((/** @type {any} */ c) => c.detail?.door !== "now").map((/** @type {any} */ c) => Number(c?.id) || 0)) : 0;
     // The instruction files as the chat's prompt was written with them, since its newest compaction: told as they were,
@@ -1558,7 +1561,7 @@ export function createAgentLoopTurn(deps) {
     const envSaid = fenced && environment?.harness ? { ...environment, harness: { command: environment.harness.command, listen: null } } : environment;    // A patch's folders hold none of the project's files until read: its instruction files are the session folder's.
     const patchNow = patchHold?.now() || null;
     const instructionsKept = chatKept || (patchNow && instrDoc && !forked ? instructionsOver(instructionsBlock(instrDoc, root).read, patchNow) : null);
-    const sys = loopSystem({ cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadTeam ? { name: leadTeam.name, persona: leadTeam.persona, members: leadTeam.members, models: leadModels, readOnly: !!leadTeam.readOnly, held: !leadTeam.readOnly && fixedMode === "read-only" } : null, requestSystem: sysText, environment: envSaid, model, window: loopWindow, graph: graphOn, asks: asks.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept });
+    const sys = loopSystem({ cfg, doc: forked ? null : instrDoc, root, readerModel, off, web, mcp: mcpLine, host, lead: leadTeam ? { name: leadTeam.name, persona: leadTeam.persona, members: leadTeam.members, models: leadModels, readOnly: !!leadTeam.readOnly, held: !leadTeam.readOnly && fixedMode === "read-only" } : null, requestSystem: sysText, environment: envSaid, model: promptModel, window: loopWindow, graph: graphOn, asks: asks.length > 0, supervise: superviseOn, noTools: wordsOnly, added: wordsOnly ? [] : added.folders, browser: browserOn, skillSet: forked ? null : skillsBase, hooksSaid: startSaid, instructionsKept });
     const { skillSet, instr } = sys;
     // A $<name> in the message names a skill its agent loads with the skill tool, as it needs it (the owner's of 11-07).
     // A plugin's command the message names is the request itself: it rides the message whole, as every skill it names

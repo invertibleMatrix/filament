@@ -13,13 +13,11 @@ import {
   autoMaxTokensField,
   authHeaders,
   renderUpstreamModel,
-  listedParse,
   callRoom,
 } from "../core/routing.js";
 import { estimateBodyTokens } from "../core/tokens.js";
 import {
   mergeRules,
-  parseModelSuffix,
   shapeAnthropic,
   shapeOpenAI,
   shapeHeaders,
@@ -29,7 +27,7 @@ import {
   sessionHeaderFor,
 } from "../core/shaping.js";
 import { upstreamSessionOf } from "../core/conversation.js";
-import { capsAt, flexParse } from "../core/model-caps.js";
+import { capsAt, readModelName } from "../core/model-caps.js";
 import { openaiToAnthropicRequest, anthropicToOpenaiRequest } from "../core/wire/translate.js";
 import { chatToResponsesRequest } from "../core/wire/responses.js";
 import { redactHeaders } from "../core/redact.js";
@@ -217,7 +215,7 @@ export function dryRunWith(getConfig, wireApiFor, input, cfgX = getConfig()) {
       ? "anthropic"
       : "openai");
   // The parse stage's reading: a provider's own suffixed id (`qwen3-max`, `kimi-k3-fast`) is its name, not a lane.
-  const requested = flexParse(cfgX, listedParse(cfgX, input.body.model) || parseModelSuffix(input.body.model, cfgX.rules));
+  const requested = readModelName(cfgX, input.body.model);
   const route = findRoute(cfgX, requested.base) || findRoute(cfgX, input.body.model);
   if (!route) return { ok: false, error: `no route matches model "${input.body.model}"`, requested };
   const p = /** @type {any} */ (

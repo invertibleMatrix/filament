@@ -283,6 +283,14 @@ export function flexParse(cfg, parsed) {
 }
 
 /**
+ * A model name as the parse stage reads it: Filament's effort and `-fast` off its end (`parseModelSuffix`), a name its
+ * upstream lists whole kept whole with only Filament's words after it read (`listedParse`), then Filament's `-flex`
+ * (`flexParse`). Its `base` is the model itself, whatever level, speed or tier a turn asks of it.
+ * @param {any} cfg @param {string} name
+ */
+export const readModelName = (cfg, name) => flexParse(cfg, listedParse(cfg, name) || parseModelSuffix(name, cfg?.rules));
+
+/**
  * The session's model.flex on its name (Providers P5): `-flex` on the base, before any effort or fast suffix
  * (`x-flex-high`), read back by the parse stage's `flexParse`. Only where the model has a flex tier: on any other a
  * `-flex` would not be read and would name another model. A name already on flex keeps its own.

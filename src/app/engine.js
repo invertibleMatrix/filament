@@ -5,10 +5,10 @@
 // the parse stage and the engine stage both build. The engine stage applies it and the settings answer reads the same
 // answers here, so the two never disagree; the chat commands' gate asks `filamentRuns`. The teams are handed in
 // (services/teams.js), so the answers stay pure over their inputs.
-import { findRoute, findUpstream, listedParse, offWhere, offWhy, renderUpstreamModel } from "../core/routing.js";
+import { findRoute, findUpstream, offWhere, offWhy, renderUpstreamModel } from "../core/routing.js";
 import { isAgentUpstream } from "../core/schema.js";
 import { parseModelSuffix } from "../core/shaping.js";
-import { flexParse } from "../core/model-caps.js";
+import { readModelName } from "../core/model-caps.js";
 import { ENTRY_UPSTREAMS } from "../core/turn-facts.js";
 import { wallWords } from "../core/provider-cause.js";
 import { foldedTeamWords } from "../core/folded-teams.js";
@@ -93,7 +93,7 @@ export function upstreamOfModel(cfg, name) {
 export function agentTurnModel(
   cfg,
   name,
-  { base = flexParse(cfg, listedParse(cfg, name) || parseModelSuffix(name, cfg.rules)).base, route = findRoute(cfg, base) || findRoute(cfg, name), template = route?.upstreamModel } = {},
+  { base = readModelName(cfg, name).base, route = findRoute(cfg, base) || findRoute(cfg, name), template = route?.upstreamModel } = {},
 ) {
   if (!route) return null;
   const whole = findRoute(cfg, name);

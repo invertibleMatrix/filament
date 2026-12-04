@@ -720,8 +720,9 @@ function pathLines(f) {
 }
 
 /**
- * The section as the prompt carries it. `model` and `window` are the turn's (they change only with the model, which
- * starts a new cache anyway — SP-D4); everything else is the frozen capture.
+ * The section as the prompt carries it. `model` and `window` are the turn's: the model as the parse stage reads it,
+ * with no level, speed or tier (turn.js `promptModel`), so they change only with the model, which starts a new cache
+ * anyway (SP-D4); everything else is the frozen capture.
  * @param {EnvironmentFacts} f
  * @param {{ model?: string, window?: number }} [live]
  */

@@ -257,6 +257,40 @@ describe("the Environment through real loop turns", () => {
     }
   });
 
+  // (fails before: yes — the line named the model as the turn sent it, `brain-model-max`: every change of effort or fast
+  // mode, between turns too, rewrote the system prompt and with it every cached byte after it; the owner's of 12-05)
+  test("a change of effort or fast mode between turns moves no byte of the system prompt; another model does", async () => {
+    const shim = await startApp({ memory: true, keep: true, configure, environment: TEST_ENVIRONMENT });
+    dirs.push(shim.dataDir);
+    try {
+      const created = await shim.api("/api/sessions", { method: "POST", body: { cwd: root, model: "brain-model", autoTitle: true } });
+      assert.equal(created.status, 200, await created.clone().text());
+      const id = (await created.json()).id;
+      /** @param {any} patch */
+      const set = async (patch) => {
+        const r = await shim.api(`/api/sessions/${encodeURIComponent(id)}/settings`, { method: "PATCH", body: { patch } });
+        assert.equal(r.status, 200, await r.clone().text());
+      };
+      const sentModel = () => up.received.filter((c) => c.kind === "anthropic").at(-1)?.body;
+      await set({ model: { effort: "low" } });
+      const low = await turn(shim, id, "first task");
+      const lowBody = sentModel();
+      await set({ model: { effort: "max" } });
+      const max = await turn(shim, id, "second task");
+      const maxBody = sentModel();
+      await set({ model: { fast: true } });
+      const fast = await turn(shim, id, "third task");
+      assert.notDeepEqual(maxBody.output_config, lowBody.output_config, "the turns did ask for another level");
+      assert.match(envOf(low), /- Model: brain-model, through Filament; context window 200,000 tokens/, "the model itself, no level");
+      assert.equal(max, low, "another level: the same bytes");
+      assert.equal(fast, low, "fast mode: the same bytes");
+      await set({ model: { name: "brain-other", fast: false } });
+      assert.match(envOf(await turn(shim, id, "fourth task")), /- Model: brain-other, through Filament/, "another model is named");
+    } finally {
+      await shim.stop();
+    }
+  });
+
   test("the server's own capture, as a real turn sends it: the shell the hands run, Filament's listener, the folder", async () => {
     const shim = await startApp({ memory: true, configure, environment: null });
     dirs.push(shim.dataDir);

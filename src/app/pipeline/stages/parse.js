@@ -2,13 +2,12 @@
 // The request is read and checked: the inbound key, a JSON body with a model name, a route for that name
 // (`agent/<model>` resolves to the agent loop, for Filament's own requests). Anything missing is
 // answered here, in the client's format, and the request goes no further.
-import { parseModelSuffix } from "../../../core/shaping.js";
-import { findRoute, listedParse } from "../../../core/routing.js";
+import { findRoute } from "../../../core/routing.js";
 import { namesAgentUpstream, namesMachineUpstream } from "../../../core/schema.js";
 import { keptStateNamed } from "../../../core/provider-state.js";
 import { forAnotherMachine, modelsLentTo } from "../../../services/devices.js";
 import { MODEL_MARKS } from "../../acp-turn.js";
-import { flexParse } from "../../../core/model-caps.js";
+import { readModelName } from "../../../core/model-caps.js";
 import { lowerHeaders } from "../../../core/headers.js";
 import { ADDS_HEADER } from "../../../core/conversation.js";
 import { admitHeaders } from "../../../services/house.js";
@@ -95,14 +94,12 @@ export async function parseAndAuthenticate(ctx, { config, checkInboundAuth, read
   // Whether the caller reaches every session's memory, as the caller is: Filament's own calls are made on this
   // machine.
   ctx.reads = reads;
-  ctx.requested = parseModelSuffix(body.model, cfg.rules);
-  // A name its upstream lists whole (a provider's own kimi-k3-fast or qwen3-max) is that model, not a base carrying
-  // Filament's suffix: it routes and forwards as sent — and with Filament's words after it (kimi-k3-fast-high, the
-  // session's level riding the provider's id), only those words are read.
-  ctx.requested = listedParse(cfg, body.model) || ctx.requested;
-  // Filament's `-flex` (Providers P5): read only on a model whose row declares a flex tier with its fields — a
-  // provider's own `-flex` id declares nothing and stays that id.
-  ctx.requested = flexParse(cfg, ctx.requested);
+  // Filament's suffixes read off the name. A name its upstream lists whole (a provider's own kimi-k3-fast or qwen3-max)
+  // is that model, not a base carrying Filament's suffix: it routes and forwards as sent — and with Filament's words
+  // after it (kimi-k3-fast-high, the session's level riding the provider's id), only those words are read. Filament's
+  // `-flex` (Providers P5) is read only on a model whose row declares a flex tier with its fields — a provider's own
+  // `-flex` id declares nothing and stays that id.
+  ctx.requested = readModelName(cfg, body.model);
   // `agent/<model>` is Filament's own name for its loop, always on (the owner's of 11-09) — a call of Filament's own (a
   // sub-agent's) or a harness turn's, on /v1/messages, the door they take: it resolves to the loop, never to a plain
   // route. An outside client's, or one on another door, is no model of Filament's and falls through to the routes (a
