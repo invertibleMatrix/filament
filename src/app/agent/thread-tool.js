@@ -9,6 +9,7 @@
 // `loop.tools.thread` switch is on, which a thread at the deepest level is started with off (app/threads.js) — never to
 // a team's chat, a sub-agent, nor a chat of another machine's agents.
 import { THREAD_LIMITS } from "../../core/threads.js";
+import { inNotice } from "../../core/notices.js";
 import { SUBAGENT_EFFORTS } from "../../core/schema.js";
 import { fromJudged } from "../../adapters/agents/asks.js";
 import { SEND_COPY } from "./remote-agents.js";
@@ -290,11 +291,13 @@ const backWords = (t) => (t.notify ? "Its first finished reply comes back to you
  * A thread started for a chat from Filament's command line (`filament threads start`, http/admin/sessions.js POST
  * /sessions/:id/threads), as that chat's agent is told once — at its next step where a turn of it runs, else with its
  * next turn, waking nothing (subagents.js `notice`): no call of its own started it, so no answer of its tool said it.
- * The server cannot tell the person's terminal from an agent's shell, so it says where the start came from, not who.
+ * The server cannot tell the person's terminal from an agent's shell, so it says where the start came from, not who; and
+ * what it says of the thread inside its notice — its title that shell's, its folder another machine's — closes it not, nor
+ * opens another (core/notices.js `inNotice`).
  * @param {import("../threads.js").ThreadStarted} t
  */
 export const startedForLead = (t) =>
-  `[Filament: a thread of this chat was started from Filament's command line (\`filament threads start\`), not with your thread tool. ${startedWords(t)}: it reads its brief now, and counts among the threads started since the person last wrote here. Write it with Filament's envelope tool, to: "${t.id}". ${backWords(t)}]`;
+  `[Filament: a thread of this chat was started from Filament's command line (\`filament threads start\`), not with your thread tool. ${inNotice(startedWords(t))}: it reads its brief now, and counts among the threads started since the person last wrote here. Write it with Filament's envelope tool, to: "${t.id}". ${backWords(t)}]`;
 
 /**
  * One call of the tool, its answer in words, or its refusal; the runner's refusals in their own words.

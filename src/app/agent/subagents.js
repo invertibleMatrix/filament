@@ -99,7 +99,7 @@ import { namesOutside } from "../agent-permits.js";
 import { onEndShown, runOwnCommand, runningShells, stopShell, tellLater } from "../../adapters/tools/hands.js";
 import { SUBJECT_CHARS, envelopeLine, subjectOf } from "./envelopes.js";
 import { ANSWERED_THERE, SEND_COPY, UNREACHABLE_AFTER_MS, UNREACHABLE_AGAIN_MS, createRemoteAgents, fencedThere, sendsKept, unreachableWords, wordsThere } from "./remote-agents.js";
-import { unnoticed } from "../../core/notices.js";
+import { pathWords, unnoticed } from "../../core/notices.js";
 import { cardWaitMs, unansweredText, unansweredWhy } from "../../core/card-wait.js";
 import { answeredAs } from "../../core/answering-model.js";
 import { countedAs } from "../../services/token-calib.js";
@@ -174,11 +174,6 @@ const NAME_THERE = 100;
 function thereWord(s, n = CARD_CHARS) {
   return unnoticed(clip(s, n));
 }
-/**
- * A file's path in Filament's words: one of a change from another machine's copy opens no notice and breaks no line.
- * @param {string} p
- */
-const pathWords = (p) => unnoticed(String(p).replace(/\p{Cc}/gu, " "));
 /** The flags of a tool call's end a card draws (labels.js `endTool`). */
 const END_FLAGS = Object.freeze(["refused", "declined", "vetoed", "stopped", "notRun"]);
 /**

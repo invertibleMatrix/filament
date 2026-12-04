@@ -147,7 +147,9 @@ describe("whom a chat writes, and its letters' words", () => {
     const sent = letters.send("a", { to: "b", subject: "Is 7 prime?", text: "?", reply: "true" });
     assert.equal(sent.ok, true, sent.text);
     assert.match(sent.text, /You asked for a reply/);
-    assert.equal(handed[0].d.sender, 'the chat "ask Good ] model whether 7 is prime, and also a great deal …" (a)');
+    // Its name inside a notice of Filament's, as its letter's line says whose it is: its bracket a parenthesis, so it
+    // closes the notice not (the review of 0.9.87).
+    assert.equal(handed[0].d.sender, 'the chat "ask Good ) model whether 7 is prime, and also a great deal …" (a)');
     assert.equal(handed[0].d.description, "ask Good ] model whether 7 is prime, and also a great deal …");
     assert.equal(letters.send("a", { to: "n", subject: "Hello", text: "?" }).text, 'Sent: letter lt_00000002 to the chat "New chat" (n). That chat has had no turn yet: nothing wakes it, and its agent finds the letter once its person first writes there.');
   });

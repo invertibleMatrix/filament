@@ -36,7 +36,7 @@ import { CHAT_LINK, codeBlanked } from "../services/agent-cards.js";
 import { SUBJECT_CHARS, chatNamed } from "./agent/envelopes.js";
 import { fencedThere, wordsThere } from "./agent/remote-agents.js";
 import { leadKeyOf } from "../core/threads.js";
-import { unnoticed } from "../core/notices.js";
+import { inNotice, unnoticed } from "../core/notices.js";
 
 /** The most letters a chat sends while its person says nothing in it. Replies are not counted. */
 export const LETTERS_ALONE = 20;
@@ -141,8 +141,12 @@ export function chatsTagged(text) {
   for (const m of codeBlanked(text).matchAll(CHAT_LINK)) out.add(m[2]);
   return [...out];
 }
-/** A chat as a letter's words name it. @param {string} id @param {string} title */
-export const chatWords = (id, title) => `the chat "${title || "untitled"}" (${id})`;
+/**
+ * A chat as a letter's words name it, its title anyone's (an agent's thread tool, a shell's `filament threads start`) and
+ * so one of Filament's notices may hold it: no bracket of it closes the notice nor opens another.
+ * @param {string} id @param {string} title
+ */
+export const chatWords = (id, title) => `the chat "${inNotice(title) || "untitled"}" (${id})`;
 /** The most characters of a chat's name a letter's words carry. */
 const NAME_CHARS = 60;
 /**
@@ -798,7 +802,7 @@ export function createLetters(deps) {
       const target = chainOf(to);
       if (!target) return { ok: false, text: `Not sent: there is no chat ${to}.` };
       const id = newId();
-      const cut = String(subject).split("\n")[0].trim().slice(0, SUBJECT_CHARS);
+      const cut = unnoticed(String(subject).split("\n")[0].trim().slice(0, SUBJECT_CHARS));
       const at = deliver({ id, from, to, subject: cut, text: `${text}\n\n[Filament: letter ${id}, from ${chatWords(from, chainOf(from)?.title || "")}. It asks for no reply.]`, body: text, reply: false });
       if (!at) return { ok: false, text: `Not sent: Filament is stopping, and ${chatWords(to, target.title)} takes no letter now.` };
       log("info", `letters: Filament told chat ${to} of its thread ${from} in letter ${id} (${at})`);

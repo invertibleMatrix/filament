@@ -17,7 +17,7 @@ import { commonOf } from "../adapters/git/worktree-records.js";
 import { normalizeCwd } from "../core/project-id.js";
 import { SUBAGENT_EFFORTS } from "../core/schema.js";
 import { headChars } from "../core/text.js";
-import { unnoticed } from "../core/notices.js";
+import { inNotice, unnoticed } from "../core/notices.js";
 import { THREAD_LIMITS, briefBlock, briefProblem, threadBranch } from "../core/threads.js";
 import { ADDED_FOLDERS_MAX, namesMode } from "../services/session-settings.js";
 import { LETTER_CHARS } from "./letters.js";
@@ -341,7 +341,7 @@ export function createThreads(deps) {
    */
   const briefLost = async (id, o, why, tree, made) => {
     owed.delete(id);
-    const text = `The thread "${o.title}" (${id}) did not start after all: its first turn was refused (${why}). Filament took it back${tree ? `, with its worktree and the branch ${tree.branch}` : ""}. Start it again, on another model if that was why.`;
+    const text = `The thread "${inNotice(o.title)}" (${id}) did not start after all: its first turn was refused (${why}). Filament took it back${tree ? `, with its worktree and the branch ${tree.branch}` : ""}. Start it again, on another model if that was why.`;
     const sent = deps.letters.notice(id, { to: o.starter, subject: `${o.title}: it did not start`, text });
     if (!sent.ok) log("warn", `threads: ${id}'s starter was not told it did not start (${sent.text})`);
     if (tree) await Promise.resolve(deps.places?.untemplate?.(id, "its thread did not start")).catch(() => {});

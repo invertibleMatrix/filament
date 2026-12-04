@@ -19,7 +19,7 @@ import { BACK_PREFIX, bundleSnapshot, digestOf, importBack } from "../../adapter
 import { CliError, EXIT } from "../../services/machines/client.js";
 import { WIRE_KEPT_MS } from "../../services/machines/remotes.js";
 import { clip, headBytes } from "../../core/text.js";
-import { unnoticed } from "../../core/notices.js";
+import { inNotice, unnoticed } from "../../core/notices.js";
 
 /** How long a machine has to say who it is before it counts as not answering: a launch is refused, a list says so. */
 export const ANSWER_MS = 5000;
@@ -47,14 +47,7 @@ const fieldThere = (s, n = FIELD_CHARS) => clip(unnoticed(s).replace(CONTROLS, "
  * one line of `n` characters at most, every bracket a parenthesis, so none opens or closes a notice.
  * @param {unknown} s @param {number} n
  */
-export const wordsThere = (s, n) =>
-  clip(
-    String(s ?? "")
-      .replace(CONTROLS, " ")
-      .replace(/[[［]/g, "(")
-      .replace(/[\]］]/g, ")"),
-    n,
-  );
+export const wordsThere = (s, n) => clip(inNotice(s), n);
 /** How much of a sub-agent's report from another machine is kept, in UTF-8 bytes. */
 const REPORT_BYTES = 64 * 1024;
 /**

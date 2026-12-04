@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { asSentOf, carryOntoBranch, dropThreadBranch, dropThreadHolds, heldThreadCommit, holdThreadCommit, makeThreadBranch, threadBranchAt } from "../adapters/git/thread-branch.js";
+import { inNotice, pathWords } from "../core/notices.js";
 import { THREAD_BACK_MS, THREAD_LIMITS, briefBlock, threadBranch } from "../core/threads.js";
 import { threadKeepsOf } from "../services/session-settings.js";
 import { PERMISSION_MODES } from "./agent/prompt.js";
@@ -447,11 +448,15 @@ export function createRemoteThreads(deps) {
       log("warn", `threads: ${id}'s thread on another machine could not be kept (${e?.message || e})`);
     }
   };
-  /** The chat whose agent started the thread, as its stand-in's link names it, and the stand-in's title. @param {string} id */
+  /**
+   * The chat whose agent started the thread, as its stand-in's link names it, and the stand-in's title, anyone's (an
+   * agent's thread tool, a shell's `filament threads start`) as Filament's own letters to its lead say it: on one line, no
+   * bracket of it opening a notice of Filament's. @param {string} id
+   */
   const linkOf = (id) => {
     try {
       const a = deps.archive();
-      return { lead: /** @type {string | null} */ (a.threadsOf(id)?.from ?? null), title: String((a.chainHead ? a.chainHead(id) : a.getChain(id))?.title || "") };
+      return { lead: /** @type {string | null} */ (a.threadsOf(id)?.from ?? null), title: inNotice((a.chainHead ? a.chainHead(id) : a.getChain(id))?.title || "") };
     } catch {
       return { lead: null, title: "" };
     }
@@ -680,9 +685,10 @@ export function createRemoteThreads(deps) {
       change(id, { back: { capture: got.commit, tip: carried.tip, last, why: null, told: null, left: carried.left } });
       deps.shown?.(id);
       log("info", `threads: what thread ${id} changed on ${machine.name} came onto its branch ${branch} here (${carried.tip.slice(0, 10)})`);
-      const marked = carried.marked.length ? `, with git's conflict markers in ${carried.marked.slice(0, LEFT_SAID).join(", ")}${carried.marked.length > LEFT_SAID ? `, and ${carried.marked.length - LEFT_SAID} more` : ""}` : "";
+      // Its paths that machine's copy's: each named in Filament's words, on one line and opening no notice of Filament's.
+      const marked = carried.marked.length ? `, with git's conflict markers in ${carried.marked.slice(0, LEFT_SAID).map(pathWords).join(", ")}${carried.marked.length > LEFT_SAID ? `, and ${carried.marked.length - LEFT_SAID} more` : ""}` : "";
       const left = carried.left.length
-        ? `; ${carried.left.length} ${carried.left.length === 1 ? "file stays" : "files stay"} off it, as its branch holds ${carried.left.length === 1 ? "it" : "them"}: ${carried.left.slice(0, LEFT_SAID).map((l) => `${l.path} (${l.why})`).join("; ")}${carried.left.length > LEFT_SAID ? `; and ${carried.left.length - LEFT_SAID} more` : ""}`
+        ? `; ${carried.left.length} ${carried.left.length === 1 ? "file stays" : "files stay"} off it, as its branch holds ${carried.left.length === 1 ? "it" : "them"}: ${carried.left.slice(0, LEFT_SAID).map((l) => `${pathWords(l.path)} (${l.why})`).join("; ")}${carried.left.length > LEFT_SAID ? `; and ${carried.left.length - LEFT_SAID} more` : ""}`
         : "";
       if (marked || left) tell("its work came back, some of it apart", `What the thread "${title}" (${id}) changed on ${machine.name} came onto its branch ${branch} here${marked}${left}. Look at it before it is merged.`);
       return { ok: true, moved: carried.moved, tip: carried.tip, marked: carried.marked, left: carried.left };

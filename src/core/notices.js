@@ -21,6 +21,25 @@ const NOTICE = new RegExp(`[[［](?=${GAP}${[..."filament"].join(`[${UNSEEN}]*`)
 /** Words not Filament's — another machine's, another agent's — with no notice of Filament's in them. @param {unknown} s */
 export const unnoticed = (s) => String(s ?? "").replace(NOTICE, "(");
 
+/** Control characters, which no line of words not Filament's keeps where Filament's own words say them. */
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u{2028}\u{2029}]/gu;
+
+/**
+ * A path not Filament's — one a copy on another machine holds, a file an agent made — where Filament's own words name it:
+ * on one line, with no notice of Filament's in it, its brackets kept (`app/[id]/page.tsx`). @param {unknown} s
+ */
+export const pathWords = (s) => unnoticed(String(s ?? "").replace(CONTROLS, " "));
+
+/**
+ * Words not Filament's — a chat's title, a folder another machine names, its error — inside a notice of Filament's own:
+ * on one line, every bracket a parenthesis, so none closes the notice nor opens another. @param {unknown} s
+ */
+export const inNotice = (s) =>
+  String(s ?? "")
+    .replace(CONTROLS, " ")
+    .replace(/[[［]/g, "(")
+    .replace(/[\]］]/g, ")");
+
 /** What a notice is read past (`NOTICE`), each taken out as a piece is weighed. */
 const GAPS = new RegExp(`[\\s${UNSEEN}]`, "gu");
 /** How much of a piece's end, from a bracket on, is held for the next piece while it could still open a notice. */
