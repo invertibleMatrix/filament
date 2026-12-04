@@ -461,8 +461,11 @@ describe("the Agents tab: List or Tiles, Open beside, Retry, a lead in the strip
   test("Open beside puts the open thread in a pane beside the chat; none on a new thread, or where the page has no pane", () => {
     const t = viewOf({ rows: () => [agentRow("s2")], openBeside: (/** @type {string} */ id) => t.io.calls.push(["beside", id]) });
     t.view.paint(t.chat);
-    assert.equal(hidden(one(t.el, "sd-beside")), true, "a new thread has nothing to put beside");
+    // It stands in the open thread's head, after the head's own buttons (the owner's of 12-04, design artifact
+    // agents-tab-redrawn-bryh): a new thread has nothing to put beside, and no such button.
+    assert.equal(one(t.el, "sd-beside"), undefined, "a new thread has nothing to put beside");
     t.view.open("s2");
+    assert.ok(one(t.el, "sd-head").kids.includes(one(t.el, "sd-beside")), "in the thread's head");
     one(t.el, "sd-beside").dispatch("click");
     assert.deepEqual(t.io.calls.filter((c) => c[0] === "beside"), [["beside", "s2"]]);
     const bare = viewOf({ rows: () => [agentRow("s2")] });

@@ -7225,9 +7225,13 @@ is a **thread**; a team is a row with its workers under it.
   chat draws your main agent's turn: its checklist, a compaction and the row while it compacts, Filament's notices and
   its own, a retry or a wait for its provider in the chat's own words, an edit's change
   under its card (+3 −1, read from the agent's own conversation where its run kept no snapshot), a running command's
-  **Run in background**, and *Thinking · about 2,140 tokens* while it thinks. Its head wears the agent's glyph and says who
-  started it first ("asked by you", "Builders team's worker"), then its model with the level it thinks at
-  ("GLM-5.3 at max"); changes that wait for **Apply** stand out in green. While it works, a gauge of its context
+  **Run in background**, and *Thinking · about 2,140 tokens* while it thinks. Its head leads with the agent's task, as
+  its row does, beside the agent's glyph on a tile that wears the row's state (a turning ring at work, an orange *!*
+  while it asks you, a green arrow with changes to apply, a red cross failed). Under the task, chips name the agent it
+  runs as, its model with the level it thinks at ("GLM-5.3 at max") behind its maker's mark, where it edits and who
+  started it ("Asked by you", "Builders team's worker"); the rest follows in quiet words. At the head's right stand
+  **Stop** while it works and, in the Agents tab, **Open beside**, which puts the thread in a tile beside the chat. Changes that wait for
+  **Apply** stand out in green. While it works, a gauge of its context
   stands beside *Running*, as the chat's own Context chip reads: a ring of the share of its window it holds, the point
   where it compacts marked on the ring, then *14% · 136k of 1M · compacts at 40%* — the share, its count (a coding
   agent's own, as each of its model calls says it; *≈* where Filament estimates it), and where room is made in the
@@ -7268,9 +7272,9 @@ is a **thread**; a team is a row with its workers under it.
   next step while it works, else with your next message.
 - **The main agent's agents run in the background.** In Filament's own loop an agent the main agent calls runs beside
   it: the main agent keeps working, and the agent's report reaches it as a message when it finishes — its turn does not
-  end before. Where the main agent chose to wait for one (`run_in_background: false`), its thread's head offers **Run
-  in background — auto-report** (it runs on, and its report still reaches the main agent) and **Run in background —
-  report to me** (its report comes to you, to send on or not); its row in the status panel has the first. A coding
+  end before. Where the main agent chose to wait for one (`run_in_background: false`), its thread's head offers, under **⋯** beside Stop,
+  **Run in background — auto-report** (it runs on, and its report still reaches the main agent) and **Run in background
+  — report to me** (its report comes to you, to send on or not); its row in the status panel has the first. A coding
   agent's own call to Filament's agent tool waits for the report unless it says otherwise.
 - **The main agent stops an agent itself.** Asked to stop an agent it called, or one you started, the main agent stops
   it with its agent tool, in Filament's own loop and as a coding agent: the agent stops at once, as with your own

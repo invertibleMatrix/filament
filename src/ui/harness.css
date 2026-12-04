@@ -3738,14 +3738,18 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
   animation: glass-pop-in 180ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 
-/* An agent's mark in its thread's head: its card's glyph (HarnessV4_Tasks U12-D4) — blue for a worker, purple for a
-   lead, grey for a coding agent's own. */
+/* An agent's mark in its thread's head: its role's glyph on a tile (HarnessV4_Tasks U12-D4), its state in the tile's
+   corner as its row in the Agents tab wears it (views/side.css `.sd-badge`; the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh). */
 .sav-avatar {
-  display: grid; place-items: center; flex: none; color: var(--color-on-accent);
-  background: linear-gradient(145deg, var(--color-sys-blue), var(--color-sys-indigo));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 44px; box-sizing: border-box;
+  border: 1px solid var(--color-border); border-radius: 11px; background: var(--color-card); color: var(--inst-label-2);
 }
-.sav-avatar.is-own { background: var(--color-sys-gray); }
+.sav-avatar-ic { display: grid; place-items: center; }
+.sav-avatar-ic > svg { width: 21px; height: 21px; }
+.sav-avatar > .sd-badge { width: 17px; height: 17px; }
+.sav-avatar > .sd-badge > svg { width: 10px; height: 10px; }
+.sav-avatar > .sd-badge.is-run::before { width: 10px; height: 10px; }
 /* A copy of the main agent runs on its model: the chip shows it, and nobody changes it here. */
 .model-chip.is-locked { cursor: default; }
 .model-chip.is-locked:hover { background: none; }
@@ -3885,17 +3889,29 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 [data-motion="reduced"] .ssh-step.is-running .ssh-mark { animation: none; }
 @media (prefers-reduced-motion: reduce) { .ssh-step.is-running .ssh-mark { animation: none; } }
 
-/* The sub-agent viewer. */
-.sav-head { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
-.sav-avatar { width: 34px; height: 34px; border-radius: 9px; }
-.sav-avatar svg { width: 19px; height: 19px; }
-.sav-head-text { flex: 1; min-width: 0; }
-/* Its state, its context's gauge and what can be done with it: one group, which a narrow head sets under its words. */
-.sav-head-acts { display: flex; align-items: center; gap: 12px; flex: none; min-width: 0; }
-.sav-title { font-size: var(--text-ui-lg); font-weight: 600; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sav-meta { display: flex; flex-wrap: wrap; font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-.sav-meta > span:not(:last-child)::after { content: "·"; margin: 0 6px; color: var(--color-foreground-subtlest); }
-.sav-meta-warn { color: var(--color-sys-orange-text); }
+/* The sub-agent viewer. Its head (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its tile, its task
+   with its facts under it, chips first, and what can be done with it at the right; its state and its context's gauge on
+   the line under, set in by the tile. */
+.sav-head { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; }
+.sav-head-top { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.sav-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.sav-head-acts { display: flex; align-items: center; gap: 6px; flex: none; }
+.sav-head-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; padding-left: 58px; }
+.sav-head-line:not(:has(> :not(.hidden))) { display: none; }
+.sav-title { font-size: var(--text-ui-xl); font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sav-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-fact { min-width: 0; }
+.sav-fact.is-chip {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 24px; padding: 0 9px; box-sizing: border-box;
+  border-radius: 7px; background: var(--inst-well); color: var(--inst-label-2);
+}
+.sav-fact-ic { display: inline-flex; flex: none; color: var(--inst-label-3); }
+.sav-fact-ic > svg { width: 13px; height: 13px; }
+.sav-fact-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The quiet facts after the chips, a dot between each two. */
+.sav-fact.is-chip + .sav-fact:not(.is-chip) { margin-left: 4px; }
+.sav-fact:not(.is-chip) + .sav-fact:not(.is-chip)::before { content: "·"; margin-right: 6px; color: var(--inst-label-3); }
+.sav-fact.is-warn { color: var(--color-sys-orange-text); }
 .sav-status, .sav-ctx {
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; flex: none; border-radius: 999px;
   border: 1px solid var(--color-glass-sep); background: var(--color-glass-card); font-size: var(--text-ui-sm); font-weight: 500;
@@ -4240,11 +4256,6 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 /* An agent's thread beside the chat (panes/thread.js): its head, its conversation scrolling, its box. */
 .thp { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .thp-head { flex: none; display: flex; padding: 10px 12px; border-bottom: 1px solid var(--color-glass-sep); }
-/* Beside the chat the head has a pane's width: the name and its facts take the row, the state and its buttons the next. */
-.thp-head .sav-head { flex-wrap: wrap; row-gap: 8px; }
-.thp-head .sav-head-text { flex: 1 1 calc(100% - 46px); }
-.thp-head .sav-head > .sav-status, .thp-head .sav-head-acts { margin-left: 46px; }
-.thp-head .sav-head-acts { flex: 1 1 100%; flex-wrap: wrap; row-gap: 8px; }
 .thp-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .thp-scroll > .sav-body { padding: 16px 14px 24px; gap: 22px; }
 .thp > .sav-foot-box { flex: none; margin: 0 10px 10px; }

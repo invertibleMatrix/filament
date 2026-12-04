@@ -10,7 +10,9 @@
 // under the box, why it does not go yet, and the launch it makes: an agent asked by its tag (AG-102), so its card stands
 // in the chat too. And Watch all's (proposal_ux §4.7): the agents at work, and what each one's tile says.
 import { fmt } from "../../lib/format.js";
+import { clocked } from "../../lib/dom.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
+import { ICONS } from "./icons.js";
 import { levelWords, prettyModel } from "./families.js";
 import { formatWorkedFor, toolLabel } from "./labels.js";
 import { contextGauge, effortAt, machineWords } from "./subagents.js";
@@ -685,8 +687,14 @@ export function sideRow(r, now) {
   const { usd, took } = rowFigures(r, now);
   // One on another machine says where, beside its state (the remote-agents plan's s-ui).
   const where = machineWords(r);
-  return { name: r.card?.name || r.description, task: String(last?.description || r.description || ""), fact, tone, ...(where ? { where } : {}), right: [usd, took].filter(Boolean).join(" · ") };
+  return { name: r.card?.name || r.description, task: taskOf(r), fact, tone, ...(where ? { where } : {}), right: [usd, took].filter(Boolean).join(" · ") };
 }
+
+/**
+ * What an agent works on, as its row and its thread's head lead with it: its newest exchange's words, else the task it
+ * was launched with. @param {Pick<SubagentRow, "exchanges" | "description">} r
+ */
+export const taskOf = (r) => String(r.exchanges.at(-1)?.description || r.description || "");
 
 /**
  * A row of the list for one of a coding agent's own agents (AG-157): the kind its agent gives it, what it was told,
@@ -723,6 +731,17 @@ const guestFigures = (g, now) => {
  * @param {string} tone @returns {"run" | "ask" | "app" | "err" | null}
  */
 export const rowBadge = (tone) => (tone === "works" ? "run" : tone === "asks" ? "ask" : tone === "apply" ? "app" : tone === "error" ? "err" : null);
+
+/**
+ * That badge, drawn with the caller's `m`: a turning ring at work (on the page's clock, so a row or a head drawn again
+ * never starts it over), "!" asking, an arrow with changes to apply, a cross failed; null for none (views/side.css).
+ * @param {(tag: string, attrs?: any, ...kids: any[]) => any} m @param {ReturnType<typeof rowBadge>} b
+ */
+export const stateBadge = (m, b) =>
+  b === "run" ? m("span", { class: "sd-badge is-run", "aria-hidden": "true", ...clocked(0, "spin") })
+  : b === "ask" ? m("span", { class: "sd-badge is-ask", "aria-hidden": "true" }, "!")
+  : b ? m("span", { class: `sd-badge is-${b}`, "aria-hidden": "true", html: b === "app" ? ICONS.arrowDown : ICONS.x })
+  : null;
 
 /**
  * A row of the list as it is laid out (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the same facts as

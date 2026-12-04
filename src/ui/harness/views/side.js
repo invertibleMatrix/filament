@@ -32,7 +32,7 @@
 // send it. The view
 // is built when it first shows and painted in place after: the list's rows are drawn again on a pulse, the thread only
 // when another opens, the box never under the cursor.
-import { clocked, h, morphChildren, placeChildren, setHtml } from "../../lib/dom.js";
+import { h, morphChildren, placeChildren, setHtml } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu, pageViewOnly, sheet } from "../lib/ui.js";
 import { keepingFocus } from "../lib/keep-focus.js";
@@ -61,10 +61,10 @@ import { WORK_ITEM } from "../lib/agent-work.js";
 import { markFailureSeen } from "../lib/failures-seen.js";
 import {
   BTW_START, DONE_SHOWN, NO_SESSION_YET, TEAM_HOME, answerKey, cardGroups, chosen, draftOn, effortChoices, enhanceWords, exchangeKey, guestRow, isGuest, isTeamItem, launchBody, lineParts, lineStop, listSum, mayChoices,
-  noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, teamLine, unopened, watchRows, whoTag, withTeams,
+  noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, stateBadge, teamLine, unopened, watchRows, whoTag, withTeams,
   dropOf,
 } from "../lib/side.js";
-import { makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers.js";
+import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers.js";
 
 /** @typedef {typeof h} Mk */
 /** @typedef {import("../lib/side.js").SideDraft} SideDraft */
@@ -460,12 +460,13 @@ export function createSideView(io, o = {}) {
         mk("div", { class: "sd-seat-use", title: SEATS_USE }, seatMeter, seatCount)));
     const watchLine = mk("span", { class: "sd-bar-line" }, WATCH_LINE);
     const watch = createWatchAll({ open: (id) => open(id), ...(io.openBeside ? { beside: io.openBeside } : {}), ...(io.stop ? { stop: io.stop } : {}) }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.drawIn ? { drawIn: o.drawIn } : {}) });
-    // The open thread in a pane beside the chat, its own tab there (panes/thread.js).
-    const besideBtn = mk("button", { class: "inst-link sd-beside", type: "button", title: "This thread in a pane beside the chat, where the chat stays in sight", onclick: () => {
+    // The open thread in a pane beside the chat, its own tab there (panes/thread.js): at the right of the thread's head,
+    // beside its own buttons (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
+    const besideBtn = mk("button", { class: "zc-btn zc-btn-v-outline zc-btn-s-icon-md sd-beside", type: "button", "aria-label": "Open beside", title: "Open beside: this thread in a pane beside the chat, where the chat stays in sight", onclick: () => {
       const id = stateOf(chat).open;
       if (id) io.openBeside?.(id);
-    } }, "Open beside");
-    const bar = mk("div", { class: "sd-bar" }, barModes.el, watchLine, mk("span", { class: "sd-bar-gap" }), besideBtn, threads, barGear);
+    } }, mk("span", { class: "zc-btn-ic", html: ICONS.panelRight }));
+    const bar = mk("div", { class: "sd-bar" }, barModes.el, watchLine, mk("span", { class: "sd-bar-gap" }), threads, barGear);
     const pane = mk("section", { class: "sd-thread", "aria-label": "The thread" }, bar, freshEl, threadEl, teamBox, watch.el);
     el.replaceChildren(mk("div", { class: "sd-main" }, mk("aside", { class: "sd-list", "aria-label": "Everyone working for this chat" }, listHead, newBtn, groups, listFoot), pane));
     // The sheet's foot: back to Library's for all of it, and where Library's are set.
@@ -1025,16 +1026,11 @@ export function createSideView(io, o = {}) {
     ui.listSumEl.replaceChildren(...(sum ? [sum] : []));
     drawn.clear();
     /**
-     * A row's state in its glyph's corner (lib/side.js `rowBadge`): a turning ring at work, on the clock its turning
-     * keeps however the row is drawn again or moved; ! when it asks you; ↓ with changes to apply; × failed. Its fact
-     * says it in words.
+     * A row's state in its glyph's corner (lib/side.js `rowBadge`, `stateBadge`), as the open thread's head wears it. Its
+     * fact says it in words.
      * @param {ReturnType<typeof rowBadge>} b
      */
-    const badgeEl = (b) =>
-      b === "run" ? mk("span", { class: "sd-badge is-run", "aria-hidden": "true", ...clocked(0, "spin") })
-      : b === "ask" ? mk("span", { class: "sd-badge is-ask", "aria-hidden": "true" }, "!")
-      : b ? mk("span", { class: `sd-badge is-${b}`, "aria-hidden": "true", html: b === "app" ? ICONS.arrowDown : ICONS.x })
-      : null;
+    const badgeEl = (b) => stateBadge(mk, b);
     /**
      * An agent's row (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its role's glyph with its state in
      * the corner; what it works on and how long it has run or took; under it whose model it runs on, who started it
@@ -1046,7 +1042,7 @@ export function createSideView(io, o = {}) {
       const w = rowLook(r, t);
       const on = st.open === r.id;
       const icon = rowIcon(r);
-      const ranOn = subagentOn(r);
+      const ranOn = isGuest(r) ? guestOn(r) : subagentOn(r);
       const maker = makerOf(ranOn);
       const badge = rowBadge(w.tone);
       // An answer of yours not opened yet: the sidebar's unread dot, until its thread opens (`unopened`).
@@ -1318,7 +1314,7 @@ export function createSideView(io, o = {}) {
       letGo();
       holding = false;
       const { conv, followUp } = threadOf(chain, st.open);
-      ui.threadHead.replaceChildren(conv.head);
+      ui.threadHead.replaceChildren(conv.head, ui.besideBtn);
       ui.scroll.replaceChildren(conv.body);
       ui.footSlot.replaceChildren(conv.foot);
       // Its strip is painted whole at its first paint, even when it shows none: the strip of the thread shown before

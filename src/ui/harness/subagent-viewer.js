@@ -32,7 +32,9 @@ import { ACT_ON_REPORT, answeredOther, applyFailure, contextGauge, deliveryFact,
 import { seesFact, answerFact, askedWords, mayFact, copyFact, modelFact, handedWords, attachedNames, attachedWords } from "./lib/agent-cards.js";
 import { prettyModel } from "./lib/families.js";
 import { seatWords } from "./lib/pool.js";
-import { rowIcon } from "./lib/side.js";
+import { guestRow, rowBadge, rowIcon, sideRow, stateBadge, taskOf } from "./lib/side.js";
+import { guestOn, makerMark, makerNamed, makerOf, subagentOn } from "./lib/makers.js";
+import { cap } from "../lib/accounts.js";
 import { guestOf, guestOwner, guestThread, guestWhy } from "./lib/guest-thread.js";
 import { askWords, toldWords, yourAsk } from "./lib/team.js";
 import { applyWords } from "./lib/stream.js";
@@ -62,6 +64,18 @@ function selfTotal(sa) {
   const usd = own.reduce((n, x) => n + (Number(x.spentUsd) || 0), 0);
   return own.length ? `${own.length} run${own.length === 1 ? "" : "s"}${usd > 0 ? ` · $${usd.toFixed(usd < 0.1 ? 3 : 2)} in all` : ""}` : "";
 }
+/**
+ * One fact of a thread's head as a chip: its glyph, or the mark its model's maker wears, before its words; its hover where
+ * it has one (the owner's of 12-04, design artifact agents-tab-redrawn-bryh). The rest of its facts stand as quiet words.
+ * @param {string | HTMLElement} icon  an icon's name, or a mark drawn @param {string} words @param {string} [title]
+ */
+const factChip = (icon, words, title) =>
+  h("span", { class: "sav-fact is-chip", ...(title ? { title } : {}) },
+    typeof icon === "string" ? h("span", { class: "sav-fact-ic", html: /** @type {any} */ (ICONS)[icon] || ICONS.bot }) : h("span", { class: "sav-fact-ic" }, icon),
+    h("span", { class: "sav-fact-words" }, words));
+/** A quiet fact of a thread's head, its hover where it has one. @param {string | { words: string, title: string }} t @param {string} [tone] */
+const factEl = (t, tone = "") =>
+  typeof t === "string" ? h("span", { class: `sav-fact${tone}` }, t) : h("span", { class: `sav-fact${tone}`, title: t.title }, t.words);
 /** How a changed file's status reads in the list. @type {Readonly<Record<string, string>>} */
 const FILE_STATUS = Object.freeze({ A: "added", M: "changed", D: "deleted", T: "type changed" });
 
@@ -800,23 +814,33 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   const pill = h("span", { class: "sav-status" });
   /** Its context's gauge while it runs (`paintContext`). */
   const ctx = h("span", { class: "sav-ctx hidden" });
-  const stopBtn = button({ label: "Stop", variant: "outline", size: "sm", title: "Stop it now — what it finished is kept as its report", writes: true, onClick: () => stop() });
+  const stopBtn = button({ label: "Stop", variant: "outline", title: "Stop it now — what it finished is kept as its report", writes: true, onClick: () => stop() });
   // Run in background (BUG-12's Detach, renamed on the owner's word of 10-27): the main agent waits on a foreground
   // sub-agent; these free it while the sub-agent runs on. The two labels say who gets the report — the whole difference
-  // between them (the UI/UX review, 2026-09-30).
-  const detachBtn = button({ label: "Run in background — auto-report", variant: "outline", size: "sm", title: "Free the main agent now. This agent keeps running in the background; when it finishes, its report reaches the main agent automatically.", writes: true, onClick: () => detach(true) });
-  const takeBtn = button({ label: "Run in background — report to me", variant: "outline", size: "sm", title: "Free the main agent now. This agent keeps running in the background; its report comes to you instead, and you can send it on to the main agent later.", writes: true, onClick: () => detach(false) });
+  // between them (the UI/UX review, 2026-09-30). Both stand under the head's ⋯, beside its Stop (the owner's of 12-04,
+  // design artifact agents-tab-redrawn-bryh).
+  const background = [
+    { label: "Run in background — auto-report", desc: "Free the main agent now. This agent keeps running in the background; when it finishes, its report reaches the main agent automatically.", report: true },
+    { label: "Run in background — report to me", desc: "Free the main agent now. This agent keeps running in the background; its report comes to you instead, and you can send it on to the main agent later.", report: false },
+  ];
+  const moreBtn = button({ icon: "ellipsis", variant: "outline", size: "icon-md", title: "Run in background…", writes: true, onClick: () => {
+    menu(background.map((b) => ({ label: b.label, desc: b.desc, writes: true, onClick: () => detach(b.report) })), { anchor: moreBtn, align: "end", width: 340 });
+  } });
+  moreBtn.setAttribute("aria-haspopup", "menu");
   // One on another machine: its chat there, opened as that machine's own page (s2e). What the person sends there is a
   // turn of that chat's as any other: while it runs, a message from here is refused there as busy.
-  const thereBtn = button({ label: "Open there", variant: "outline", size: "sm", class: "hidden", onClick: () => openThere() });
-  const avatar = h("span", { class: "sav-avatar", html: ICONS.bot });
-  /** The face drawn now, so the clock's ticks leave it be. */
+  const thereBtn = button({ label: "Open there", variant: "outline", class: "hidden", onClick: () => openThere() });
+  // Its role's glyph on a tile, its state in the tile's corner as its row in the Agents tab wears it.
+  const glyph = h("span", { class: "sav-avatar-ic", html: ICONS.bot });
+  const avatar = h("span", { class: "sav-avatar" }, glyph);
+  /** The face and the badge drawn now, so the clock's ticks leave them be. */
   let faceKey = "";
+  /** @type {ReturnType<typeof rowBadge> | undefined} */
+  let badgeKey;
   const head = h("div", { class: "sav-head" },
-    avatar,
-    h("div", { class: "sav-head-text" }, title, meta),
-    // Its state, its context's gauge and what can be done with it: one group, which a narrow head sets under its words.
-    h("div", { class: "sav-head-acts" }, pill, ctx, thereBtn, detachBtn, takeBtn, stopBtn));
+    h("div", { class: "sav-head-top" }, avatar, h("div", { class: "sav-head-text" }, title, meta), h("div", { class: "sav-head-acts" }, thereBtn, stopBtn, moreBtn)),
+    // Its state and its context's gauge, under its words.
+    h("div", { class: "sav-head-line" }, pill, ctx));
   const body = h("div", { class: "sav-body" }, h("div", { class: "sav-loading gradient" }, "Loading"));
   /** Its worktree's changes, after the exchanges: the files, the diff on demand, Apply. */
   const workBox = h("section", { class: "sav-work hidden" });
@@ -928,7 +952,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     },
   };
   /** The head's buttons: each shows only where the sub-agent's state offers it (`paintHead`); Open on where its chat there is (`paintThere`). */
-  const actions = [thereBtn, detachBtn, takeBtn, stopBtn];
+  const actions = [thereBtn, moreBtn, stopBtn];
   /** No sub-agent is shown — not loaded yet, or gone: nothing is offered, and nothing can be asked of it. */
   const offerNothing = () => {
     for (const b of actions) b.classList.add("hidden");
@@ -1084,39 +1108,49 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     if (!sa) return;
     const took = tookOf(sa);
     const seat = seatWords(sa.seat);
-    // Its face (U12-D4): as its row in the Sub Agents tab wears it — a team's worker its member's glyph, any other its card's.
+    // Its face (U12-D4): as its row in the Agents tab wears it — a team's worker its member's glyph, any other its card's —,
+    // with the badge its row's glyph wears for its state (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
     const face = rowIcon(sa);
     if (face !== faceKey) {
       faceKey = face;
-      setHtml(avatar, /** @type {any} */ (ICONS)[face] || ICONS.bot);
+      setHtml(glyph, /** @type {any} */ (ICONS)[face] || ICONS.bot);
     }
-    // One asked by its tag is its card; one launched is its task, with the card it runs as among its facts. Who
-    // started it comes first, and the model says the level it thinks at (HarnessV4_Tasks U12-D8).
-    title.textContent = sa.asked ? sa.card.name : sa.description || sa.id;
-    // Drawn again every second: its facts and its clock in place, a fact's tooltip under the pointer the one it was.
+    const badge = rowBadge(sideRow(sa, Date.now()).tone);
+    if (badge !== badgeKey) {
+      badgeKey = badge;
+      avatar.replaceChildren(glyph, ...[stateBadge(h, badge)].filter((b) => b !== null));
+    }
+    // Its task, as its row leads with it; the card it runs as is the first of its facts.
+    title.textContent = taskOf(sa) || sa.card.name || sa.id;
+    const maker = makerOf(subagentOn(sa));
+    const copy = copyFact(sa);
+    const by = startedWords(sa);
+    // Drawn again every second: its facts and its clock in place, a fact's tooltip under the pointer the one it was. Who
+    // it runs as, on what model at what level and where, where it edits and who started it as chips (HarnessV4_Tasks
+    // U12-D8); the rest as quiet words after them.
     morphChildren(meta, [
+      factChip(face, sa.card.name),
+      factChip(makerNamed(maker) ? makerMark(h, maker, { small: true, tip: false }) : "sparkles", modelFact(sa.asked ? prettyModel(sa.model) : sa.model, effortAt(sa.effort), sa.provider)),
+      // One on another machine (the remote-agents plan's s-ui): which, after its model — its state is the pill's.
+      machineWords(sa) ? factChip("monitor", machineWords(sa)) : null,
+      // Where it edits, the folder of its copy on hover.
+      copy ? factChip("gitBranch", cap(copy.words), copy.title) : factChip(sa.may === "read" ? "eye" : sa.may === "copy" ? "copy" : sa.work ? "gitBranch" : "folder", cap(mayFact(sa))),
+      by ? factChip(sa.team?.name ? "users" : sa.origin === "owner" || sa.origin === "command" ? "user" : "bot", cap(by)) : null,
+      sa.memory ? factChip("brain", "Memory brief") : null,
       ...[
-        startedWords(sa),
-        sa.asked ? "" : sa.card.name,
-        // Where it edits, the folder of its copy on hover; the model with the provider that runs it.
-        copyFact(sa) || mayFact(sa),
-        modelFact(sa.asked ? prettyModel(sa.model) : sa.model, effortAt(sa.effort), sa.provider),
-        // One on another machine (the remote-agents plan's s-ui): which, after its model — its state is the pill's.
-        machineWords(sa),
         seat?.from || "",
         // A card sees one of its own views; one asked that runs as a live copy reads as a launched one does.
         sa.asked && sa.view !== "fork" ? seesFact({ view: sa.view, running: sa.running, changes: sa.changes }) : [subagentViewFact(sa.view), handedWords(sa.changes)].filter(Boolean).join(", "),
-        sa.memory ? "memory brief" : "",
         sa.origin === "self" ? selfTotal(sa) : "",
         sa.pause && running() ? "the main agent waits for it" : "",
         sa.detached === "report" ? "in the background — its report goes to the main agent" : sa.detached === "aside" ? "in the background — its report comes to you" : sa.aside ? (sa.asked ? answerFact(sa.exchanges) : "reports kept for you") : "",
       ]
         .filter(Boolean)
-        .map((t) => (typeof t === "string" ? h("span", {}, t) : h("span", { title: t.title }, t.words))),
+        .map((t) => factEl(t)),
       // The rows of the pool its launch passed, each with why (AG-236).
-      ...(seat?.skipped || []).map((t) => h("span", { class: "sav-meta-warn" }, t)),
+      ...(seat?.skipped || []).map((t) => factEl(t, " is-warn")),
       // Another model than the one it was launched on answered its newest exchange that ended: said as a warning.
-      ...[answeredOther(sa)].filter(Boolean).map((t) => h("span", { class: "sav-meta-warn" }, t))]);
+      ...[answeredOther(sa)].filter(Boolean).map((t) => factEl(t, " is-warn"))]);
     pill.className = `sav-status tone-${statusTone(sa.status)}`;
     morphChildren(pill, [h("span", { class: "sav-dot" }), statusWord(sa.status), took ? h("span", { class: "sav-elapsed" }, took) : null]);
     // What its context holds as it works, and where it compacts: its gauge, beside its state.
@@ -1125,8 +1159,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     paintThere();
     // Only a launch the main agent is waiting on can be detached: the agent's own, in the foreground, still running.
     const detachable = running() && !sa.background && sa.origin === "agent";
-    detachBtn.classList.toggle("hidden", !detachable);
-    takeBtn.classList.toggle("hidden", !detachable);
+    moreBtn.classList.toggle("hidden", !detachable);
     // A thread that is not yours to continue (HarnessV4_Tasks E15 AG-54, AG-105) — a saved agent the main agent
     // asked, which it asks again by itself; a task of the task graph, which its report ends — says why where its box
     // would stand, with the way to ask that agent yourself.
@@ -1553,7 +1586,15 @@ export function guestConversation({ id, toast, follow = followRun }) {
   const title = h("div", { class: "sav-title" }, "Agent");
   const meta = h("div", { class: "sav-meta" });
   const pill = h("span", { class: "sav-status hidden" });
-  const head = h("div", { class: "sav-head" }, h("span", { class: "sav-avatar is-own", html: ICONS.bot }), h("div", { class: "sav-head-text" }, title, meta), pill);
+  // Drawn as any agent's head (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its tile, its state in
+  // the tile's corner as its row wears it, its facts as chips; no actions, all of them its coding agent's.
+  const glyph = h("span", { class: "sav-avatar-ic", html: ICONS.bot });
+  const avatar = h("span", { class: "sav-avatar" }, glyph);
+  /** @type {ReturnType<typeof rowBadge> | undefined} */
+  let badgeKey;
+  const head = h("div", { class: "sav-head" },
+    h("div", { class: "sav-head-top" }, avatar, h("div", { class: "sav-head-text" }, title, meta)),
+    h("div", { class: "sav-head-line" }, pill));
   const body = h("div", { class: "sav-body" }, h("div", { class: "sav-loading gradient" }, "Loading"));
   const whyEl = h("div", { class: "sav-why" });
   const foot = h("div", { class: "sav-foot-box hidden" }, whyEl);
@@ -1612,9 +1653,21 @@ export function guestConversation({ id, toast, follow = followRun }) {
     if (!f.known) return;
     const running = f.status === "running";
     syncGuestTick(running);
+    const badge = rowBadge(guestRow({ ...f, id, guest: true, run: at.run, stub: at.stub }, Date.now()).tone);
+    if (badge !== badgeKey) {
+      badgeKey = badge;
+      avatar.replaceChildren(glyph, ...[stateBadge(h, badge)].filter((b) => b !== null));
+    }
     title.textContent = f.description || "Agent";
-    // Drawn again every second: its facts and its clock in place.
-    morphChildren(meta, [`${guestOwner(f.of)}'s own`, f.agent, f.model, f.tokens ? `${fmt.k(f.tokens)} tokens` : "", f.toolCalls ? `${f.toolCalls} call${f.toolCalls === 1 ? "" : "s"}` : ""].filter(Boolean).map((t) => h("span", {}, t)));
+    const maker = makerOf(guestOn(f));
+    // Drawn again every second: its facts and its clock in place. Whose it is, its kind and its model as chips; what it
+    // holds and has called as quiet words.
+    morphChildren(meta, [
+      factChip("squareTerminal", `${guestOwner(f.of)}'s own`),
+      f.agent ? factChip("bot", f.agent) : null,
+      f.model ? factChip(makerNamed(maker) ? makerMark(h, maker, { small: true, tip: false }) : "sparkles", f.model) : null,
+      ...[f.tokens ? `${fmt.k(f.tokens)} tokens` : "", f.toolCalls ? `${f.toolCalls} call${f.toolCalls === 1 ? "" : "s"}` : ""].filter(Boolean).map((t) => factEl(t)),
+    ]);
     const took = running ? formatWorkedFor(Math.max(0, Date.now() - f.startedAt)) : f.ms != null ? formatWorkedFor(f.ms) : "";
     pill.className = `sav-status tone-${statusTone(f.status)}`;
     morphChildren(pill, [h("span", { class: "sav-dot" }), statusWord(f.status), took ? h("span", { class: "sav-elapsed" }, took) : null]);

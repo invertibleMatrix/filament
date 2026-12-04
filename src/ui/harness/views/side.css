@@ -204,18 +204,17 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 
 /* ---- the thread: the open agent's conversation, the part the pane beside the chat draws too ---- */
 .sd-thread { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: side-thread / inline-size; }
-/* The bar over the thread: Tiles' line and Open beside; narrow, List or Tiles, the list's menu and the gear. With none
-   of them to show, it stands down. */
+/* The bar over the thread: Tiles' line; narrow, List or Tiles, the list's menu and the gear. With none of them to show,
+   it stands down. */
 .sd-bar { display: flex; flex: none; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--inst-sep); box-sizing: border-box; }
 .sd-bar > .inst-seg { display: none; flex: none; }
 @container side (min-width: 721px) {
-  .sd-bar:not(:has(> .sd-bar-line:not(.hidden), > .sd-beside:not(.hidden))) { display: none; }
+  .sd-bar:not(:has(> .sd-bar-line:not(.hidden))) { display: none; }
 }
 .sd-bar-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--inst-label-2); }
 .sd-bar-gap { flex: 1; }
 .sd-bar .sd-gear { display: none; margin: 0; }
 .sd-bar .sd-threads { display: none; }
-.sd-beside { flex: none; font-size: var(--text-ui-sm); white-space: nowrap; }
 .sd-threads {
   display: inline-flex; align-items: center; gap: 7px; max-width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
   background: var(--inst-btn); cursor: pointer; font: inherit; font-size: var(--text-ui-caption); font-weight: 550; color: var(--inst-label);
@@ -225,12 +224,9 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sd-threads-ic svg { width: 14px; height: 14px; }
 .sd-threads-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-conv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.sd-head { flex: none; display: flex; padding: 12px 20px; border-bottom: 1px solid var(--inst-sep); }
-/* The name and its facts take the row, the state and its buttons the next: the facts never stand in a sliver. */
-.sd-head .sav-head { flex-wrap: wrap; row-gap: 8px; }
-.sd-head .sav-head-text { flex: 1 1 calc(100% - 46px); }
-.sd-head .sav-head > .sav-status, .sd-head .sav-head-acts { margin-left: 46px; }
-.sd-head .sav-head-acts { flex: 1 1 100%; flex-wrap: wrap; row-gap: 8px; }
+/* The open thread's head (subagent-viewer.js), Open beside at its right after the head's own buttons. */
+.sd-head { flex: none; display: flex; align-items: flex-start; gap: 6px; padding: 16px 16px 13px 20px; border-bottom: 1px solid var(--inst-sep); }
+.sd-head > .sd-beside { flex: none; }
 .sd-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .sd-scroll > .sav-body { max-width: 760px; }
 .sd-asks { flex: none; width: 100%; max-width: 760px; margin: 0 auto; padding: 0 20px 8px; box-sizing: border-box; }

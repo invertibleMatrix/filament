@@ -53,13 +53,14 @@ test("a window with no sub-agent to show offers nothing: its buttons start away,
   const viewer = read("src/ui/harness/subagent-viewer.js");
   // Apply stands in its work box alone since 10-28 (test/apply-in-thread.test.js): the head holds no second one.
   // Open on its machine with them: a thread gone keeps none (the review of s2e).
-  assert.match(viewer, /const actions = \[thereBtn, detachBtn, takeBtn, stopBtn\];/);
+  // The two Run in background ways stand under ⋯ beside Stop (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
+  assert.match(viewer, /const actions = \[thereBtn, moreBtn, stopBtn\];/);
   assert.doesNotMatch(viewer, /passBtn/, "Send stands under each answer, not in the head (BW-8)");
   // Its context's gauge goes with its pill: a thread that is gone holds nothing to say a share of.
   assert.match(viewer, /const offerNothing = \(\) => \{\s*\n\s*for \(const b of actions\) b\.classList\.add\("hidden"\);\s*\n\s*pill\.className = "sav-status hidden";\s*\n\s*ctx\.className = "sav-ctx hidden";\s*\n\s*input\.disabled = true;\s*\n\s*send\.toggleAttribute\("disabled", true\);/);
   assert.match(viewer, /\n  offerNothing\(\);\n/, "before the first look at the registry lands");
   assert.match(viewer, /sa = null;\s*\n\s*for \(const v of views\.splice\(0\)\) v\.stop\(\);\s*\n\s*offerNothing\(\);\s*\n\s*foot\.classList\.add\("hidden"\);\s*\n\s*body\.replaceChildren\(h\("div", \{ class: "sav-empty" \}, `This thread is gone:/);
-  for (const b of ["stopBtn", "detachBtn", "takeBtn"]) assert.match(viewer, new RegExp(`${b}\\.classList\\.toggle\\("hidden",`), `${b} shows by the sub-agent's state alone`);
+  for (const b of ["stopBtn", "moreBtn"]) assert.match(viewer, new RegExp(`${b}\\.classList\\.toggle\\("hidden",`), `${b} shows by the sub-agent's state alone`);
 });
 
 test("the status panel offers Run in background on a running launch the main agent waits on", () => {

@@ -150,7 +150,7 @@ describe("the machine that launched it", () => {
         conv.mount(scroll);
         return /** @type {any} */ (conv.head);
       };
-      const facts = (/** @type {any} */ el) => el.querySelectorAll(".sav-meta span").map((/** @type {any} */ s) => s.textContent);
+      const facts = (/** @type {any} */ el) => el.querySelectorAll(".sav-meta .sav-fact").map((/** @type {any} */ s) => (s.querySelector(".sav-fact-words") || s).textContent);
       const remote = head("sa_r");
       await until(() => facts(remote).includes("m-1"), "the remote one's head");
       assert.ok(facts(remote).includes("on Workstation"), `its facts: ${facts(remote).join(" · ")}`);
@@ -275,7 +275,7 @@ describe("the machine that launched it", () => {
       btn.dispatch("click");
       assert.deepEqual(opened, [["Workstation", "c_there"]]);
       const local = thread("sa_l");
-      await until(() => local.head.querySelectorAll(".sav-meta span").some((/** @type {any} */ s) => s.textContent === "m-1 on Anthropic"), "the local one's head");
+      await until(() => local.head.querySelectorAll(".sav-meta .sav-fact-words").some((/** @type {any} */ s) => s.textContent === "m-1 on Anthropic"), "the local one's head");
       assert.equal(acts(local).some((/** @type {string} */ a) => /^Open on /.test(a)), false);
       // (fails before: yes — the review of s2e: a thread gone kept its Open on, which opened a chat no thread here had)
       delete rows.sa_r;

@@ -1152,7 +1152,8 @@ test("the windows name memory's brief: the viewer's block is Memory brief · N l
   const viewer = readFileSync("src/ui/harness/subagent-viewer.js", "utf8");
   assert.deepEqual([openingWords({ kind: "brief", count: 3 }), openingWords({ kind: "brief", count: 1 })], ["Memory brief · 3 lines", "Memory brief · 1 line"]);
   assert.match(viewer, /html: b\.kind === "brief" \? ICONS\.brain : patch \? ICONS\.fileDiff : ICONS\.messageSquare \}\), h\("span", \{\}, openingWords\(b\)\)/);
-  assert.match(viewer, /sa\.memory \? "memory brief" : ""/);
+  // The thread's head as a chip under the brain, as its block reads (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
+  assert.match(viewer, /sa\.memory \? factChip\("brain", "Memory brief"\) : null/);
   assert.match(readFileSync("src/ui/harness/conversation/subagent-marks.js", "utf8"), /m\.memory \? "memory brief" : ""/);
 });
 

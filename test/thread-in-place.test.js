@@ -125,10 +125,14 @@ test("its head drawn again keeps its facts and its clock", async () => {
     : url.startsWith("/api/sessions/c1/subagents/sa_w1") ? json({ subagent: row })
     : null;
   const { head } = mounted(row);
-  await until(() => head.querySelector(".sav-meta span"), "its facts");
-  const fact = head.querySelector(".sav-meta span");
+  await until(() => head.querySelector(".sav-meta .sav-fact"), "its facts");
+  const fact = head.querySelector(".sav-meta .sav-fact");
   const word = head.querySelector(".sav-status .sav-dot");
+  // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: its glyph wears its row's badge, its changes waiting)
+  const badge = head.querySelector(".sav-avatar .sd-badge.is-app");
+  assert.ok(badge, "its badge: changes to apply");
   await moved();
-  same(head.querySelector(".sav-meta span"), fact, "its first fact");
+  same(head.querySelector(".sav-meta .sav-fact"), fact, "its first fact");
   same(head.querySelector(".sav-status .sav-dot"), word, "its status's dot");
+  same(head.querySelector(".sav-avatar .sd-badge"), badge, "its badge");
 });

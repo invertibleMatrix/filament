@@ -317,6 +317,8 @@ describe("its thread, drawn", () => {
   };
   /** @param {any} el @param {string} sel */
   const texts = (el, sel) => el.querySelectorAll(sel).map((/** @type {any} */ n) => n.textContent);
+  /** Its head's facts in order, each by its words: a chip's beside its glyph, a quiet one whole. @param {any} el */
+  const facts = (el) => el.querySelectorAll(".sav-meta .sav-fact").map((/** @type {any} */ n) => (n.querySelector(".sav-fact-words") || n).textContent);
 
   // (fails before: yes — AG-153: a coding agent's own agent had a card in the chat and no thread)
   test("what it was told, its thinking, words and calls as its turn's run tells them, and its end: a thread to read, with no box, no Apply, no Stop and no Send", async () => {
@@ -327,7 +329,9 @@ describe("its thread, drawn", () => {
     st.s.on.onEvent({ n: 1, type: "round-text", round: 3, text: "The main agent's own words." });
     st.s.on.onEvent({ n: 2, ...ev("subagent-start", Date.now() - 5000, { description: "Map the parser", agent: "Explore", prompt: "Find where tokens are read" }) });
     assert.equal(head.querySelector(".sav-title").textContent, "Map the parser");
-    assert.deepEqual(texts(head, ".sav-meta span"), ["Claude Code's own", "Explore"]);
+    assert.deepEqual(facts(head), ["Claude Code's own", "Explore"]);
+    // (fails before: yes — its head wore no maker's mark) The kind it runs as, "Explore", names no maker: no model, no mark.
+    assert.equal(head.querySelectorAll(".sav-meta .mk").length, 0, "no letter of its kind for a mark");
     assert.match(head.querySelector(".sav-status").textContent, /^Running\d+s$/);
     assert.equal(head.querySelectorAll("button").length, 0, "no Stop, no Apply, no Detach: none of it is Filament's to do (AG-155)");
     assert.deepEqual([foot.classList.contains("hidden"), foot.textContent], [false, "Claude Code's own agent: Claude Code continues it, and it stops with the main agent's turn. To change what it does, tell the main agent."]);
@@ -348,15 +352,16 @@ describe("its thread, drawn", () => {
     await drawn();
     assert.equal(body.querySelectorAll(".sav-round").length, 2, "a message and its calls, then the next");
     assert.match(body.querySelectorAll(".sav-round")[0].querySelector(".sav-tools").textContent, /token/, "its call, drawn as the chat draws one");
-    assert.deepEqual(texts(head, ".sav-meta span"), ["Claude Code's own", "Explore", "1 call"]);
+    assert.deepEqual(facts(head), ["Claude Code's own", "Explore", "1 call"]);
     st.s.on.onEvent({ n: 8, ...ev("subagent-held", 1600, { tokens: 13_400 }) });
     await drawn();
-    assert.deepEqual(texts(head, ".sav-meta span"), ["Claude Code's own", "Explore", "13k tokens", "1 call"], "what it holds, where its agent says it");
+    assert.deepEqual(facts(head), ["Claude Code's own", "Explore", "13k tokens", "1 call"], "what it holds, where its agent says it");
 
     st.s.on.onEvent({ n: 9, ...ev("subagent-end", 5200, { status: "done", ok: true, ms: 4200, toolCalls: 1, model: "haiku", report: "Tokens are read in lex.js." }) });
     st.s.end("done");
     await drawn();
-    assert.deepEqual(texts(head, ".sav-meta span"), ["Claude Code's own", "Explore", "haiku", "13k tokens", "1 call"]);
+    assert.deepEqual(facts(head), ["Claude Code's own", "Explore", "haiku", "13k tokens", "1 call"]);
+    assert.deepEqual(head.querySelectorAll(".sav-meta .mk").map((/** @type {any} */ m) => m.getAttribute("data-maker")), ["anthropic"], "its model's maker, from the model alone");
     assert.equal(head.querySelector(".sav-status").textContent, `Finished${formatWorkedFor(4200)}`);
     assert.equal(foot.textContent, "Claude Code's own agent: only Claude Code can ask it more. To go on with its work, tell the main agent.");
     assert.match(body.querySelector(".sav-outcome").textContent, /^Finished.*1 tool call/);

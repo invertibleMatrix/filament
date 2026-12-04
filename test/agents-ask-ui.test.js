@@ -868,7 +868,9 @@ describe("a saved agent's card in the chat", () => {
     assert.deepEqual([handedWords("turn", 1), handedWords("turn", 0), handedWords("", 4)], ["with the last turn's change · 1 file", "with the last turn's change · 0 files", ""]);
     assert.deepEqual([{ may: "read" }, { may: "copy" }, { may: "edit", work: { pending: 0 } }, { may: "edit", work: null }].map(mayFact), ["read only", "runs in its own copy, nothing kept", "edits in its own copy", "edits in the session's folder"]);
     const viewer = readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8");
-    assert.ok(viewer.includes('sa.asked ? "" : sa.card.name,\n        // Where it edits, the folder of its copy on hover; the model with the provider that runs it.\n        copyFact(sa) || mayFact(sa),'), "the head of a worker's conversation names its card and what it may do");
+    // Its card and where it edits as chips, the folder of its copy on hover (the owner's of 12-04, design artifact
+    // agents-tab-redrawn-bryh): its title is its task, so its card stands among its facts, asked or launched.
+    assert.ok(viewer.includes("factChip(face, sa.card.name),") && viewer.includes('copy ? factChip("gitBranch", cap(copy.words), copy.title) : factChip('), "the head of a worker's conversation names its card and what it may do");
     // (fails before: yes — the head said "edits in its own copy" and the model alone: the owner asked "What copy?" and
     // "which provider this agent is from")
     const copy = copyFact({ may: "edit", work: { folder: "H:/filament/.git/filament-worktrees/sa_9781f1ee" } });

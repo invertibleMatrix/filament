@@ -225,9 +225,47 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     conv.close();
 
     const plain = mounted(row);
-    await until(() => /** @type {any} */ (plain.conv.head).querySelector(".sav-title")?.textContent === "Job sa_p3", "the other host's thread");
+    // Its title is its task, as its row leads with it (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
+    await until(() => /** @type {any} */ (plain.conv.head).querySelector(".sav-title")?.textContent === "Fix the parser.", "the other host's thread");
     assert.equal(plain.foot.querySelectorAll(".ask-strip").length, 0, "a host with its own strip gets none here");
     plain.conv.close();
+  });
+
+  // (fails before: yes — the head drew the two Run in background ways as two buttons of their own, no ⋯ among its buttons)
+  // The owner's of 12-04, design artifact agents-tab-redrawn-bryh: both stand under ⋯ beside Stop, each as it was.
+  test("a launch the main agent waits on offers Run in background under its head's ⋯, each way sending its own; one you started offers none", async () => {
+    const row = running("sa_bg", { origin: "agent", background: false });
+    /** @type {any[]} */
+    const sent = [];
+    serve = (url, init) => {
+      if (url.startsWith("/api/sessions/c1/subagents/sa_bg/detach")) {
+        sent.push(JSON.parse(String(init?.body || "{}")));
+        return json({ ok: true });
+      }
+      return url.startsWith("/api/sessions/c1/subagents/sa_bg") ? json({ subagent: row }) : null;
+    };
+    const { conv } = mounted(row);
+    const head = /** @type {any} */ (conv.head);
+    const more = () => head.querySelectorAll(".sav-head-acts button").find((/** @type {any} */ b) => b.getAttribute("aria-haspopup") === "menu");
+    await until(() => more() && !more().classList.contains("hidden"), "its ⋯");
+    assert.deepEqual(head.querySelectorAll(".sav-head-acts button").filter((/** @type {any} */ b) => !b.classList.contains("hidden")).map((/** @type {any} */ b) => b.getAttribute("title")), ["Stop it now — what it finished is kept as its report", "Run in background…"], "Stop, then ⋯");
+    for (const [n, way] of ["auto-report", "report to me"].entries()) {
+      more().dispatch("click");
+      const items = doc.document.body.querySelectorAll(".zc-menu .zc-menu-item");
+      assert.deepEqual(items.map((/** @type {any} */ i) => /Run in background — (auto-report|report to me)/.exec(i.textContent)?.[1]), ["auto-report", "report to me"], "its two ways, as their buttons said them");
+      items[n].dispatch("click");
+      await until(() => sent.length === n + 1, `${way} sent`);
+    }
+    assert.deepEqual(sent, [{ report: true }, { report: false }]);
+    conv.close();
+
+    const ownRow = running("sa_own");
+    serve = (url) => (url.startsWith("/api/sessions/c1/subagents/sa_own") ? json({ subagent: ownRow }) : null);
+    const mine = mounted(ownRow);
+    await until(() => /** @type {any} */ (mine.conv.head).querySelector(".sav-title")?.textContent === "Fix the parser.", "its head");
+    const own = /** @type {any} */ (mine.conv.head).querySelectorAll(".sav-head-acts button").find((/** @type {any} */ b) => b.getAttribute("aria-haspopup") === "menu");
+    assert.equal(own.classList.contains("hidden"), true, "nobody waits on one you started: nothing to free");
+    mine.conv.close();
   });
 
   // (fails before: yes — an agent at work that was no team's worker held your words until it answered)

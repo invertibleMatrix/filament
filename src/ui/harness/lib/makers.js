@@ -141,6 +141,14 @@ export const subagentOn = (r) => ({
 });
 
 /**
+ * What one of a coding agent's own agents runs on (app/agent-guests.js): the model its agent says, alone. Its `agent` is
+ * the kind its agent gives it ("Explore") and its `of` that agent's name as its run says it, neither a coding agent's
+ * key, so one that names no model wears no mark.
+ * @param {any} g @returns {RanOn}
+ */
+export const guestOn = (g) => ({ model: String(g?.model || "") });
+
+/**
  * What a chat's turn at work runs on, as its run says it (services/runs.js `meta`): the model it was sent, with its
  * coding agent where one runs it (app/acp-turn.js `agentKey`) — the loop's own names its model alone (app/agent/turn.js).
  * Null where it names neither.

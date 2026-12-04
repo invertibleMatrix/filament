@@ -831,8 +831,9 @@ describe("the row under the Sub Agents list", () => {
     // (fails before: no — HarnessV4_Tasks E15 step 5, AG-105: the box still leaves, and the thread says why where it stood)
     // (HarnessV4_Tasks decision 10: a team's worker at work takes the box's words at once, so it is asked only of the rest)
     assert.ok(viewer.includes("const no = tells() ? null : noBoxWhy(sa);") && viewer.includes('box.classList.toggle("hidden", !!no);'), "the thread is the main agent's");
-    // (HarnessV4_Tasks U12-D8: who started it is the first of its head's facts, a team's worker by its team)
-    assert.ok(viewer.includes("startedWords(sa),"), "and its head says who asked");
+    // (HarnessV4_Tasks U12-D8: who started it among its head's facts, a team's worker by its team; a chip since the
+    // owner's of 12-04, design artifact agents-tab-redrawn-bryh)
+    assert.ok(viewer.includes("const by = startedWords(sa);") && viewer.includes("by ? factChip("), "and its head says who asked");
     assert.deepEqual([{ asked: true, origin: "owner" }, { asked: true, origin: "agent" }, { asked: true, origin: "self" }, { asked: false, origin: "agent" }, { asked: false, origin: "owner" }, { asked: false, origin: "command" }]
       .map((x) => startedWords(/** @type {any} */ ({ team: null, ...x }))), ["asked by you", "asked by the main agent", "started by itself", "launched by the agent", "launched by you", "launched by /subagent"]);
     assert.deepEqual([startedWords(/** @type {any} */ ({ asked: false, origin: "agent", team: { name: "Architect" } })), startedWords(/** @type {any} */ ({ asked: false, origin: "agent", team: { name: "Docs team" } }))],

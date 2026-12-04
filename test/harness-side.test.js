@@ -513,8 +513,10 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
   test("a thread's head wears its agent's glyph as its row does; changes that wait for Apply stand out", () => {
     const viewer = readFileSync(new URL("../src/ui/harness/subagent-viewer.js", import.meta.url), "utf8");
     // (OA1: no kind of agent wears a colour of its own)
-    assert.match(viewer, /const face = rowIcon\(sa\);\n\s*if \(face !== faceKey\) \{\n\s*faceKey = face;\n\s*setHtml\(avatar, \/\*\* @type \{any\} \*\/ \(ICONS\)\[face\] \|\| ICONS\.bot\);/);
-    assert.match(viewer, /modelFact\(sa\.asked \? prettyModel\(sa\.model\) : sa\.model, effortAt\(sa\.effort\), sa\.provider\),/, "the model says the level it thinks at, and the provider that runs it");
+    // Its glyph on a tile, its row's badge on it (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
+    assert.match(viewer, /const face = rowIcon\(sa\);\n\s*if \(face !== faceKey\) \{\n\s*faceKey = face;\n\s*setHtml\(glyph, \/\*\* @type \{any\} \*\/ \(ICONS\)\[face\] \|\| ICONS\.bot\);/);
+    assert.match(viewer, /const badge = rowBadge\(sideRow\(sa, Date\.now\(\)\)\.tone\);/, "the badge its row wears");
+    assert.match(viewer, /factChip\(makerNamed\(maker\) \? makerMark\(h, maker, \{ small: true, tip: false \}\) : "sparkles", modelFact\(sa\.asked \? prettyModel\(sa\.model\) : sa\.model, effortAt\(sa\.effort\), sa\.provider\)\),/, "the model says the level it thinks at, and the provider that runs it, its maker's mark before it");
     assert.match(viewer, /workBox\.classList\.toggle\("is-ready", !!w && !w\.error && w\.pending > 0 && !sa\.rebaseDue\);/);
     const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
     assert.equal(/\.sav-avatar\.is-lead/.test(css), false);
