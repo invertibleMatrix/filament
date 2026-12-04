@@ -462,6 +462,51 @@ test("the Changes pane's painter draws a narrow column unified, a wide one side 
   }
 });
 
+// (fails before: yes — the performance pass of 12-04 let go of the watch on the pane's width the first time the pane
+// was off the page: shown again, its diffs stood as drawn for the width it had, unified in a wide pane or two sides in
+// a narrow one)
+test("the Changes pane taken off the page and shown again still draws its diffs again as its width crosses the line", async () => {
+  const doc = stubDocument();
+  const g = /** @type {any} */ (globalThis);
+  const was = g.ResizeObserver;
+  /** The pane's watch on its width: each resize it hears, while it watches. @type {{ cb: () => void, on: boolean }[]} */
+  const watches = [];
+  g.ResizeObserver = class {
+    /** @param {() => void} cb */
+    constructor(cb) {
+      this.w = { cb, on: false };
+      watches.push(this.w);
+    }
+    observe() { this.w.on = true; }
+    unobserve() {}
+    disconnect() { this.w.on = false; }
+  };
+  const resized = () => { for (const w of watches) if (w.on) w.cb(); };
+  try {
+    const patch = ["diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts", "@@ -1,2 +1,2 @@", " const a = 1;", "-const b = 2;", "+const b = 3;", ""].join("\n");
+    const preview = doc.document.createElement("div");
+    doc.document.body.append(preview);
+    const paint = richPainter(/** @type {any} */ (preview));
+    const box = h("div", {}, h("div", { class: "diff-view" }, "the plain diff"));
+    preview.append(box);
+    preview.clientWidth = 900;
+    paint(box, patch, "a.ts");
+    await until(() => box.querySelector(".pierre-diff"), "the rich diff");
+    assert.ok(!box.querySelector(".pierre-diff").classList.contains("unified"), "side by side");
+    // Another pane takes its place a while, and it is shown again in a narrow column.
+    preview.remove();
+    preview.clientWidth = 0;
+    resized();
+    doc.document.body.append(preview);
+    preview.clientWidth = 500;
+    resized();
+    await until(() => box.querySelector(".pierre-diff")?.classList.contains("unified"), "drawn again unified for the narrow column");
+  } finally {
+    g.ResizeObserver = was;
+    doc.restore();
+  }
+});
+
 test("the tool label grammar: tense per status, the target clipped, the truth for failures", () => {
   assert.equal(toolLabel("read", { path: "src/x.ts" }, "running"), "Reading src/x.ts");
   assert.equal(toolLabel("read", { path: "src/x.ts" }, "done"), "Read src/x.ts");

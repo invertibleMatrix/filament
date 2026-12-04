@@ -59,18 +59,13 @@ export function richPainter(preview) {
       box.querySelector(".diff-view, .pierre-diff")?.replaceWith(el);
     });
   };
-  const ro = typeof ResizeObserver !== "undefined"
-    ? new ResizeObserver(() => {
-        if (!preview.isConnected) {
-          ro?.disconnect();
-          rich = null;
-          return;
-        }
-        if (rich?.box.isConnected && preview.clientWidth < SPLIT_MIN_PX !== rich.unified) paint(rich.box, rich.patch, rich.path);
-      })
-    : null;
-  ro?.observe(preview);
-  return Object.assign(paint, { stop: () => { ro?.disconnect(); rich = null; } });
+  // A pane off the page a while (another took its place) is drawn again for its width once it is back; its box goes
+  // with the pane, and the watch with it.
+  if (typeof ResizeObserver !== "undefined")
+    new ResizeObserver(() => {
+      if (rich?.box.isConnected && preview.clientWidth < SPLIT_MIN_PX !== rich.unified) paint(rich.box, rich.patch, rich.path);
+    }).observe(preview);
+  return paint;
 }
 
 /**
