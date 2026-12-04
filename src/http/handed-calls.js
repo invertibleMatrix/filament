@@ -230,15 +230,11 @@ export function createHandedCalls({ now = Date.now, max = RUNNING_MAX } = {}) {
     stop,
 
     /**
-     * The calls of a chat no wait asked for in `ms` (or `endedMs` once already answered), nor ended since: stopped
-     * where they still run, and an answer nobody came for forgotten.
-     * @param {string} chat @param {number} ms @param {string} why @param {{ endedMs?: number }} [o]
+     * The calls of a chat no wait asked for in `ms`, nor ended since: stopped where they still run, and an answer
+     * nobody came for forgotten. @param {string} chat @param {number} ms @param {string} why
      */
-    sweep(chat, ms, why, { endedMs = ms } = {}) {
-      for (const r of [...(chats.get(chat)?.values() || [])]) {
-        const limit = r.ended != null ? endedMs : ms;
-        if (now() - Math.max(r.waited, r.ended ?? 0) > limit) stopOne(chat, r, why);
-      }
+    sweep(chat, ms, why) {
+      for (const r of [...(chats.get(chat)?.values() || [])]) if (now() - Math.max(r.waited, r.ended ?? 0) > ms) stopOne(chat, r, why);
     },
 
     /** Whether a chat holds one that still runs (an answered one waiting to be waited for is not work). @param {string} chat */

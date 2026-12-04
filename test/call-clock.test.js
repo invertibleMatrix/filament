@@ -339,6 +339,27 @@ describe("a long call of a chat's server at Filament's door (s6 g-time)", () => 
     assert.deepEqual(await door.tools("chat-t", { limits: null, door: false, split: null }, ["stand"]), [], "its servers let go of");
   });
 
+  // (fails before: yes — an answer that came while no turn waited for it was forgotten 15 minutes on, whatever the
+  // chat's idle clock, so a turn that came back for it within that clock found none)
+  test("an answer handed back that no turn has waited for yet is kept for the chat's idle clock, and forgotten past it", async (t) => {
+    let clock = 1_000_000;
+    const { door, agent } = await hosted(t, { beatMs: null, patienceMs: 600, handBackMs: 100 }, SERVER, { idleMs: 60 * 60_000, now: () => clock });
+    const conn = await agent(true);
+    const id = /call: "c:([0-9a-f]{8})"/.exec(wordsOf(await conn.call("slow", { ms: 300 }, { raw: true })))?.[1];
+    assert.ok(id);
+    const ended = await door.waitFor("chat-t", `c:${id}`, 10_000);
+    assert.ok(ended && "answer" in ended, "its answer, once it ends");
+    door.handedOver("chat-t", `c:${id}`, false);
+    clock += 20 * 60_000;
+    door.sweep();
+    const later = await door.waitFor("chat-t", `c:${id}`, 10);
+    assert.ok(later && "answer" in later, "kept 20 minutes on, within the chat's hour");
+    assert.match(wordsOf(/** @type {any} */ (later).answer), /slow done/);
+    clock += 2 * 60 * 60_000;
+    door.sweep();
+    assert.equal(await door.waitFor("chat-t", `c:${id}`, 10), null, "forgotten past the chat's clock");
+  });
+
   // (fails before: no — the person's clock ended a call before; it must still, handed back or not)
   test("the person's own clock on the server still ends a call: as its answer where it comes first, through the wait where it comes after the hand-back", async (t) => {
     const timed = { ...SERVER, toolTimeoutSec: 1 };

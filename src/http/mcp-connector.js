@@ -169,8 +169,6 @@ const toolsPrintCache = new WeakMap();
 const rawToolsCache = new WeakMap();
 /** @type {WeakMap<object, WeakMap<object, Map<string, import("../core/tool-shape.js").ShapedServer>>>} */
 const shapedServerCache = new WeakMap();
-/** How long an already-ended handed call nobody came back for stays in RAM while the chat is idle. */
-const ENDED_UNWAITED_MS = 15 * 60_000;
 
 /** @param {McpConnection} conn */
 const rawToolsOf = (conn) => {
@@ -441,10 +439,7 @@ export function createConnectorDoor({ key = randomBytes(32), auth = null, pool =
    * stopped where they still run, and an answer nobody came for forgotten. @param {string} chat @param {DoorChat} c
    */
   const sweepRunning = (chat, c) => {
-    if (!c.busy?.()) {
-      const ms = c.idleMs + IDLE_MARGIN_MS;
-      handed.sweep(chat, ms, `no turn of the chat waited for it in ${Math.round(c.idleMs / 60_000)} minutes`, { endedMs: Math.min(ms, ENDED_UNWAITED_MS) });
-    }
+    if (!c.busy?.()) handed.sweep(chat, c.idleMs + IDLE_MARGIN_MS, `no turn of the chat waited for it in ${Math.round(c.idleMs / 60_000)} minutes`);
   };
   /** A chat whose servers are asked something: its idle clock starts again. @param {Held} h */
   const used = (h) => {
