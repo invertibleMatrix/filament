@@ -9,10 +9,11 @@
 // request has (`mediaWithin`): an older PDF past it goes as its text, an older picture or file as words that name it;
 // and an estimate weighs each as the send does (`mediaWeights`).
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PDFTOTEXT, extractPages } from "../../../adapters/tools/pdf.js";
+import { removeTree } from "../../../adapters/tools/remove-tree.js";
 import { leftOutWords, MEDIA_BYTES, mediaIn, mediaPast, stepLine, withTexts } from "../../../core/media.js";
 import { findRoute, findUpstream, renderUpstreamModel, upstreamSupports } from "../../../core/routing.js";
 import { parseModelSuffix } from "../../../core/shaping.js";
@@ -93,7 +94,7 @@ async function extract(data, pdftotext) {
   } catch (e) {
     return { error: `it could not be written to a temporary file (${/** @type {Error} */ (e).message})`, again: true };
   } finally {
-    if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
+    if (dir) await removeTree(dir, { tries: 3 }).catch(() => {});
   }
 }
 

@@ -15,13 +15,13 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeConfig, appDataDir } from "../src/services/config/store.js";
 import { loadKey, openConfig } from "../src/services/config/secrets.js";
 import { AGENT_ENV_SCRUB } from "../src/adapters/agents/agent-process.js";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { bootFilament, providersFor, parseArgs, totalTokens, TOOLS_OFF } from "./memory-task-eval.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -271,8 +271,8 @@ async function runModel({ model, probes, reps, boot, turnMs, keep, log }) {
   } finally {
     await app.stop();
     // The probes' commands, just ended, can hold their files a moment longer on Windows: the removal is tried again
-    // until they come free (the promise form: rmSync's own maxRetries gives up at once there).
-    if (!keep) await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    // until they come free, 3 s at most (remove-tree.js).
+    if (!keep) await removeTree(root, { tries: 5, delayMs: 200 });
   }
   return { model, runs };
 }

@@ -42,12 +42,14 @@ export const sqlEnvOf = (tmp) => {
  */
 
 /**
- * @param {{ dataDir: string, timeoutMs?: number, startMs?: number, maxMb?: number, idleMs?: number, log?: (line: string) => void }} o
+ * @param {{ dataDir: string, timeoutMs?: number, startMs?: number, maxMb?: number, idleMs?: number, log?: (line: string) => void,
+ *   removeTree?: (path: string, o?: { tries?: number, delayMs?: number }) => Promise<void> }} o
  *   `timeoutMs`: one statement's time; `startMs`: the longest an app's process may take to come ready; `maxMb`: each
- *   database's cap; `idleMs`: how long an app's process waits for its next
+ *   database's cap; `idleMs`: how long an app's process waits for its next; `removeTree`: how a folder is deleted,
+ *   tried again while a file in it is held (server.js gives adapters' own; one try where none is given)
  * @returns {AppSql}
  */
-export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQL_START_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, log = () => {} }) {
+export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQL_START_MS, maxMb = SQL_DB_MAX_MB, idleMs = 60_000, log = () => {}, removeTree = (p) => rm(p, { recursive: true, force: true }) }) {
   const dir = join(dataDir, SQL_DIR);
   /** @type {Map<string, Lane>} */
   const lanes = new Map();
@@ -202,9 +204,10 @@ export function createAppSql({ dataDir, timeoutMs = SQL_TIMEOUT_MS, startMs = SQ
         end(l, "Not run: the app was deleted.");
         await l.gone;
         // A process just ended can hold its files a moment longer on Windows: each removal is tried again until they
-        // come free (the promise form: rmSync's own maxRetries gives up at once there).
+        // come free (the promise form: rmSync's own maxRetries gives up at once there); the folder's as a whole, never
+        // each of its files again inside each try (`removeTree`).
         for (const end of ["", "-wal", "-shm"]) await rm(`${fileOf(name)}${end}`, { force: true, maxRetries: 10, retryDelay: 100 });
-        await rm(tmpOf(name), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        await removeTree(tmpOf(name), { tries: 10, delayMs: 100 });
       });
       if (lanes.get(name) === l) lanes.delete(name);
     },

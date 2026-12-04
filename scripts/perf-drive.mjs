@@ -23,13 +23,13 @@
 //   node scripts/perf-drive.mjs --only day --heap <dir> the first and last rounds' heap snapshots kept there too
 import { spawn, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import electronPath from "electron";
 import { defaultConfig } from "../src/config.js";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { FAKE_SIDECAR, anthropicReply, fakeUpstream } from "../test/helpers/app.js";
 import { sse, messageStart, messageEnd } from "../test/helpers/sse.js";
 import { ownerHeaders } from "../src/services/owner.js";
@@ -1408,6 +1408,6 @@ try {
   for (const pid of mine) endTree(pid);
   await up.close();
   await sleep(1000);
-  await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch((e) => console.log(`left ${base}: ${e.message}`));
+  await removeTree(base, { tries: 5, delayMs: 300 }).catch((e) => console.log(`left ${base}: ${e.message}`));
 }
 process.exit(failed ? 1 : 0);

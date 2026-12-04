@@ -5,21 +5,19 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { repoStandingOf } from "../src/adapters/git/standing.js";
+import { removeDirs } from "./helpers/wait.js";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 /** @param {string} cwd @param {string[]} args */
 const run = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", env: GIT_ENV, windowsHide: true }).trim();
 /** @type {string[]} */
 const made = [];
-// Retried: a read let go past its wait still has git working in the folder for a moment, which Windows will not remove.
-after(async () => {
-  for (const d of made.reverse()) await rm(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
+// Waited for: a read let go past its wait still has git working in the folder for a moment, which Windows will not remove.
+after(() => removeDirs(...made.reverse()));
 /** @param {string} dir @param {string} name @param {string} [subject] */
 const commit = (dir, name, subject = name) => {
   writeFileSync(join(dir, name), `${name}\n`);

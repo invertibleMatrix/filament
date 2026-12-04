@@ -15,6 +15,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, parse, posix, relative, resolve, sep } from "node:path";
 import { fewAtOnce } from "../../core/at-once.js";
 import { CREDENTIAL_FOLDERS, credentialFolderOf, privateKeyIn, secretFileOf } from "../../core/secret-files.js";
+import { removeTree } from "../tools/remove-tree.js";
 import { firstLine, git, gitWithoutHooks, refNameOf, repoOf, snapshotTree } from "./snapshot.js";
 import { SKIP_LFS, gitBytes } from "./worktree.js";
 
@@ -667,7 +668,7 @@ export async function checkoutCopy(mirror, folder, commit, { pin, root = null })
   for (const name of await readdir(indexes).catch(() => /** @type {string[]} */ ([]))) if (loose.some((n) => name.startsWith(`${n}.`))) await rm(join(indexes, name), { force: true }).catch(() => {});
   const dotGit = join(folder, ".git");
   try {
-    await rm(dotGit, { recursive: true, force: true, maxRetries: 3 });
+    await removeTree(dotGit, { tries: 3 });
     mkdirSync(folder, { recursive: true });
   } catch (/** @type {any} */ e) {
     return { ok: false, error: `the copy's folder could not be made ready: ${e?.message || e}` };

@@ -27,13 +27,13 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createGzip } from "node:zlib";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { checkBundle, isMain, VENDOR_BUNDLES, wholeWords } from "./check-memory-bundle.mjs";
 import { versionOf } from "./dist.mjs";
 import { ptyHelpersRunnable } from "./pty-helper.mjs";
@@ -557,10 +557,9 @@ function realOf(p) {
 
 /**
  * A file or folder gone; a passing lock (a scanner reading a new file, the smoke test's Filament or tar just ended) is
- * waited out a moment: the removal is tried again until it lets go (the promise form: rmSync's own maxRetries gives up
- * at once on Windows). @param {string} p
+ * waited out a moment: the removal is tried again until it lets go, 1.2 s at most (remove-tree.js). @param {string} p
  */
-const removeAll = (p) => rm(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+const removeAll = (p) => removeTree(p, { tries: 3, delayMs: 200 });
 
 /** Why a removal failed, in a word: its code where it has one. @param {any} e */
 const whyNot = (e) => e?.code || e?.message || String(e);

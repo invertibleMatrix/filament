@@ -13,6 +13,7 @@ import { createArtifactStore } from "../src/services/artifacts.js";
 import { createSpaceStore } from "../src/services/spaces.js";
 import { APP_GONE_WORDS, JOBS_KEPT, RUN_KEEP_MS, SPACE_GONE_WORDS, TAKEN_OUT_WORDS, createDashboardRunner } from "../src/services/dashboard-runner.js";
 import { runActionCommand } from "../src/adapters/tools/source-command.js";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { artifactCall } from "../src/app/agent/artifacts.js";
 import { nowRows } from "../src/ui/harness/lib/now.js";
 import { holdFiles } from "./helpers/hold.js";
@@ -314,7 +315,8 @@ describe("a button running as Filament stops, or as its app is taken out or dele
   test("its app deleted while a program holds its runs' folder a moment, its runs go once it lets go", async () => {
     const dir = fresh();
     const warned = /** @type {string[]} */ ([]);
-    const store = createAppRuns({ dir, kept: 10, log: (_l, m) => warned.push(m) });
+    // The removal server.js gives it, which tries the folder again as a whole while a file in it is held.
+    const store = createAppRuns({ dir, kept: 10, log: (_l, m) => warned.push(m), removeTree });
     store.save(NAME, /** @type {any} */ ({ id: "jx1", action: "build", state: "done", startedAt: 1, log: "" }), ["jx1"]);
     const folder = join(dir, NAME);
     assert.ok(existsSync(join(folder, "jx1.json")));

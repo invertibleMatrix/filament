@@ -53,6 +53,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { sidecarEnv as engineSidecarEnv } from "./client.js";
 import { getHttps } from "../../core/https-only.js";
 import { killTree } from "../tools/kill-tree.js";
+import { removeTree } from "../tools/remove-tree.js";
 
 const WIN = process.platform === "win32";
 export const DEFAULT_VERSION = "3.15.1";
@@ -743,7 +744,7 @@ async function stepModel(c, { venvPython, embeddings }) {
   // Hub told to stay offline, which proves it loads.
   if (c.bundle) {
     writable(cache);
-    await rm(cache, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    await removeTree(cache, { tries: 3, delayMs: 200 });
   }
   mkdirSync(cache, { recursive: true });
   if (c.bundle) {
@@ -915,14 +916,15 @@ export async function downloadEngine({
   return engineState(dataDir);
 }
 
-// Remove the whole engine dir. Windows holds files briefly after a process exits, hence the retries; the promise form,
-// as electron's Node, the desktop app's, stops at a read-only file where the promise form does not (HarnessV3-Native NA1).
+// Remove the whole engine dir. Windows holds files briefly after a process exits, hence the retries, of the whole dir
+// alone (Node's own maxRetries would try each folder of the tree again inside each try: remove-tree.js); the promise
+// form, as electron's Node, the desktop app's, stops at a read-only file where the promise form does not (HarnessV3-Native NA1).
 export async function uninstallEngine(dataDir) {
   const dir = engineDir(dataDir),
     existed = existsSync(dir);
   for (let i = 0; ; i++) {
     try {
-      await rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      await rm(dir, { recursive: true, force: true });
       return { ok: true, removed: existed, dir };
     } catch (/** @type {any} */ e) {
       if (i >= 5 || !["EBUSY", "EPERM", "ENOTEMPTY", "EACCES"].includes(e.code))

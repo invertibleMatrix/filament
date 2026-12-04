@@ -25,11 +25,11 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { copyFileSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, existsSync, statSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AcpProcess } from "../src/adapters/agents/acp/process.js";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { CLAUDE_HEADERS_VAR, CLAUDE_LIFT, CLAUDE_OFF, claudeCompactWindow, claudeHooks, httpMcpOf, relayServer } from "../src/adapters/agents/acp/toolset.js";
 import { AGY_HOOK_RELAY, writeAgyHooks } from "../src/adapters/agents/acp/agy-hooks.js";
 import { mcpCallOf } from "../src/adapters/agents/acp/updates.js";
@@ -306,12 +306,12 @@ const dropping = new Set();
 
 /**
  * Removes a throwaway folder; never throws, so a probe's own error is the one said. An agent just ended there holds its
- * files a moment longer on Windows: the removal is tried again until they come free (the promise form: rmSync's own
- * maxRetries gives up at once there), while the probes go on. @param {string} dir
+ * files a moment longer on Windows: the removal is tried again until they come free, 11 s at most (remove-tree.js),
+ * while the probes go on. @param {string} dir
  */
 function drop(dir) {
   /** @type {Promise<void>} */
-  const gone = rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  const gone = removeTree(dir, { tries: 10, delayMs: 200 })
     .catch((/** @type {any} */ e) => {
       say(`left ${dir}: ${e?.code || e?.message || e}`);
     })

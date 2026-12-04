@@ -18,7 +18,6 @@
 // or a sign-out that ended well is the word where nothing else can tell (the owner's of 11-11: Antigravity's row read
 // as not signed in after each sign-in that worked).
 import { mkdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { CURSOR_SDK_OFF, KNOWN_AGENTS, accountId, accountStyle, agentKey, agentName, agentTitle, commandLine, cursorSdkHeld, lineVars, signInLine } from "../core/catalogues.js";
@@ -27,6 +26,7 @@ import { placeAgentRoute, withoutUpstreams } from "../core/routing.js";
 import { accountIsOff, isAgentUpstream } from "../core/schema.js";
 import { providerForBaseUrl, providersOfKeyVar } from "../core/providers.js";
 import { agentEnv, resolveAgentCommand } from "../adapters/agents/agent-process.js";
+import { removeTree } from "../adapters/tools/remove-tree.js";
 import { SECRET_ENV_RE, isSealed } from "../services/config/secrets.js";
 import { changeConfig, failure } from "./config-change.js";
 
@@ -411,7 +411,7 @@ export function createAgentLogins({ config, destinationFor, terminal, accounts, 
     if (home && madeHere(home)) {
       // Its agent's process lets go of the folder's files as it ends: Windows refuses to delete them until then.
       try {
-        await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+        await removeTree(home, { tries: 10, delayMs: 300 });
         folder = home;
       } catch (/** @type {any} */ e) {
         kept = `its folder ${home} could not be deleted (${String(e?.message || e).slice(0, 160)}): delete it yourself`;

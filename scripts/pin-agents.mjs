@@ -26,13 +26,13 @@
 // only where every agent asked for was pinned and the set, as written, can go into a release.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { KNOWN_AGENTS, TESTED_ASSET, TESTED_MAX_BYTES } from "../src/core/catalogues.js";
 import { newerVersion } from "../src/core/util.js";
 import { resolveAgentCommand } from "../src/adapters/agents/agent-process.js";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { AGY_FEED_URL, AGY_ID, checkRelease, FEED_MAX_BYTES, feedTarget } from "../src/adapters/agents/agy-feed.js";
 import { createInstalls } from "../src/adapters/agents/installs.js";
 import { NPM_REGISTRY, newestRelease } from "../src/adapters/agents/npm-versions.js";
@@ -351,7 +351,7 @@ export async function pinAgents({ args, file = SET_FILE, today = new Date().toIS
     }
   } finally {
     // Tried again for a while: a program the check just ended may hold its folder a moment longer.
-    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch((e) => err(`the throwaway folder ${dir} couldn't be removed (${words(e)}): remove it yourself\n`));
+    await removeTree(dir, { tries: 5, delayMs: 200 }).catch((e) => err(`the throwaway folder ${dir} couldn't be removed (${words(e)}): remove it yourself\n`));
   }
   if (failed === wanted.size) return 1;
   const text = setText(set);

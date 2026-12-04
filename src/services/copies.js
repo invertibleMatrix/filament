@@ -159,9 +159,10 @@ export { keyOf as folderKeyOf, within as inFolder };
  * @param {{ dataDir?: string | null, root?: string, devices: { get: (id: string) => any, list: () => any[], onRevoke?: (fn: (id: string) => void) => unknown }, now?: () => number,
  *   log?: (level: string, line: string) => void, maxCopies?: number, maxBytes?: number, idleMs?: number, removeFolder?: (folder: string) => Promise<void> }} o
  *   `devices`: this machine's paired devices (services/devices.js), which say whose machine an agents' device is;
- *   `removeFolder`: how a folder let go is removed (a test's in its place)
+ *   `removeFolder`: how a folder let go is removed, tried again while a file in it is held (server.js gives adapters'
+ *   remove-tree.js; a test's in its place; one try where none is given)
  */
-export function createCopies({ dataDir = null, root = copiesRootOf(), devices, now = () => Date.now(), log = () => {}, maxCopies = MAX_COPIES, maxBytes = MAX_BYTES, idleMs = IDLE_MS, removeFolder = (f) => rm(f, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }) {
+export function createCopies({ dataDir = null, root = copiesRootOf(), devices, now = () => Date.now(), log = () => {}, maxCopies = MAX_COPIES, maxBytes = MAX_BYTES, idleMs = IDLE_MS, removeFolder = (f) => rm(f, { recursive: true, force: true }) }) {
   const file = dataDir ? join(dataDir, "copies.json") : null;
   /** @type {Record<string, MachineFolder>} */
   let machines = {};

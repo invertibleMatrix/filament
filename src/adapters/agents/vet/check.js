@@ -13,7 +13,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KNOWN_AGENTS } from "../../../core/catalogues.js";
@@ -29,6 +28,7 @@ import { CodexProcess } from "../codex/app-server.js";
 import { CODEX_UPFRONT } from "../codex/bridge.js";
 import { CODEX_SCHEMA } from "../codex/schema-pin.js";
 import { killTree } from "../../tools/kill-tree.js";
+import { removeTree } from "../../tools/remove-tree.js";
 import { pinLacks, pinOf } from "./codex-schema.js";
 import {
   HELD,
@@ -678,6 +678,6 @@ export async function checkProgram({ id, command, args = [], version, signal = n
       try {
         await close();
       } catch {}
-    await rm(c.room, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => {});
+    await removeTree(c.room, { tries: 10, delayMs: 300 }).catch(() => {});
   }
 }

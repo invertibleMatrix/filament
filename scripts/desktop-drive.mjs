@@ -22,12 +22,12 @@ import { spawn, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createServer, request } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import electronPath from "electron";
 import { defaultConfig } from "../src/config.js";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { anthropicReply, FAKE_SIDECAR, fakeUpstream } from "../test/helpers/app.js";
 import { RESTART_GAP_MS } from "../desktop/lib/supervisor.js";
 import { MACHINES_FILE, addMachine, setMachineOff } from "../desktop/lib/machines.js";
@@ -288,7 +288,7 @@ async function cleanUp() {
   await up.close();
   await down.close();
   await sleep(1000);
-  await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch((e) => console.log(`left ${base}: ${e.message}`));
+  await removeTree(base, { tries: 5, delayMs: 300 }).catch((e) => console.log(`left ${base}: ${e.message}`));
 }
 /** The tally said, and the drive's end: 1 where a check failed. @returns {never} */
 function finish() {

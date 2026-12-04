@@ -18,10 +18,10 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 
 const SELF = fileURLToPath(import.meta.url);
 const ROOT = join(SELF, "..", "..");
@@ -263,9 +263,9 @@ async function check() {
     await shim?.stop().catch(() => {});
     remote.kill();
     stand.close();
-    // agy's process lets go of its folder a moment after it ends: the removal is tried again until it does (the
-    // promise form: rmSync's own maxRetries gives up at once on Windows).
-    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+    // agy's process lets go of its folder a moment after it ends: the removal is tried again until it does, 7.5 s at
+    // most (remove-tree.js).
+    await removeTree(root, { tries: 5, delayMs: 500 });
   }
   say(failed ? `${failed} not met` : "all met");
   return failed ? 1 : 0;

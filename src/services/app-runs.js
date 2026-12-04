@@ -22,10 +22,13 @@ const isRun = (j) =>
   !!j && typeof j === "object" && typeof j.id === "string" && RUN_ID.test(j.id) && typeof j.action === "string" && STATES.has(j.state) && Number.isFinite(j.startedAt) && typeof j.log === "string";
 
 /**
- * @param {{ dir: string | null, kept: number, log?: (level: string, msg: string) => void, now?: () => number }} o
- *   `dir`: where the runs are kept (none: kept nowhere, as the tests' runners are); `kept`: how many of each one's newest
+ * @param {{ dir: string | null, kept: number, log?: (level: string, msg: string) => void, now?: () => number,
+ *   removeTree?: (path: string, o?: { tries?: number, delayMs?: number }) => Promise<void> }} o
+ *   `dir`: where the runs are kept (none: kept nowhere, as the tests' runners are); `kept`: how many of each one's newest;
+ *   `removeTree`: how a folder is deleted, tried again while a file in it is held (server.js gives adapters' own; one
+ *   try where none is given)
  */
-export function createAppRuns({ dir, kept, log = () => {}, now = () => Date.now() }) {
+export function createAppRuns({ dir, kept, log = () => {}, now = () => Date.now(), removeTree = (p) => rm(p, { recursive: true, force: true }) }) {
   /** @param {string} name */
   const folderOf = (name) => join(/** @type {string} */ (dir), name);
   /** A run's file written whole (tmp, then rename); its folder. @param {string} name @param {{ at: number, run: Job }} kept */
@@ -108,14 +111,14 @@ export function createAppRuns({ dir, kept, log = () => {}, now = () => Date.now(
 
     /**
      * Every run of one deleted, forgotten with it. A file of its folder a program still holds (a scanner reading a run
-     * just written) is waited out: the removal is tried again until it comes free (the promise form: rmSync's own
-     * maxRetries gives up at once on Windows). Never rejects; resolves once it is gone, or said not.
+     * just written) is waited out: the removal is tried again until it comes free, 1.5 s at most (`removeTree`). Never
+     * rejects; resolves once it is gone, or said not.
      * @param {string} name
      */
     async drop(name) {
       if (!dir || !isArtifactName(name)) return;
       try {
-        await rm(folderOf(name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        await removeTree(folderOf(name), { tries: 5, delayMs: 100 });
       } catch (/** @type {any} */ e) {
         log("warn", `app runs: ${name}'s runs could not be forgotten (${e?.message || e})`);
       }

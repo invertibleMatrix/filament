@@ -159,6 +159,7 @@ import { modelsThatAnswer } from "./app/readiness.js";
 import { createFinish, createLeftSpend } from "./app/finish.js";
 import { flushWatcher, reapedWords, SHELLS_REAPED, watcherReports } from "./adapters/tools/shell.js";
 import { endsCarriedOut, keepEnding, KILL_MS } from "./adapters/tools/kill-tree.js";
+import { removeTree } from "./adapters/tools/remove-tree.js";
 import { makeHelperSoon, procTreeReports } from "./adapters/tools/proc-tree.js";
 import { comeBackKept, comeBackOf, disposeBackgroundShells, disposeSpills, endChatShells, envPassFrom, keepComeBack, keepUntold, onComeBackChange, onShellFailed, onShellWake, onShellsChange, onUntoldChange, onUntoldLost, runningShellsOf, SHELLS_STOP_MS, shellsAttended, sweepSpills, tellLater, untoldOf, useWakeClock, wakeDue, wakes } from "./adapters/tools/hands.js";
 import { SYSTEM_WAKE_CLOCK } from "./adapters/tools/wake-clock.js";
@@ -333,7 +334,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // This computer's key to the admin API (services/owner.js), minted as Filament listens: its own programs send it.
   const owner = createOwner({ dataDir, log });
   // Where another machine's agents work in a copy of their project (services/copies.js, the remote plan's cp-root).
-  const remoteCopies = createCopies({ dataDir, root: copiesRootOf(), devices, log });
+  const remoteCopies = createCopies({ dataDir, root: copiesRootOf(), devices, log, removeFolder: (f) => removeTree(f, { tries: 5, delayMs: 200 }) });
   // The copies of a project another machine sends here for its agents, taken into its mirror in that machine's store.
   const transfers = createTransfers({ copies: remoteCopies, take: importBundle, haves: mirrorHaves, has: mirrorHas, checkout: checkoutCopy, capture: captureCopy, keep: keepCapture, kept: bundleKept, drop: dropKept, log });
   if (process.env.FILAMENT_COPIES_DIR && remoteCopies.root !== resolve(process.env.FILAMENT_COPIES_DIR.trim()))
@@ -452,7 +453,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
   // Its hooks' addresses (phase 4): a token each, made at its Keep — and forgotten with the app.
   const appHooks = createAppHooks({ dataDir, log });
   // Its own SQLite database (phase 4), run in a process apart at its page's ask — and forgotten with the app.
-  const appSql = createAppSql({ dataDir, log: (line) => log("info", line) });
+  const appSql = createAppSql({ dataDir, log: (line) => log("info", line), removeTree });
   const artifactStore = createArtifactStore({
     dataDir,
     log,
@@ -723,7 +724,7 @@ export function createApp({ dataDir, overrides = {}, onShutdown = () => process.
       schema: (project, tool) => spaceToolsNow().schema(project, tool),
     },
     // Its buttons' runs, kept across a restart (the owner's of 10-29): `<dataDir>/app-runs/<name>/<id>.json`.
-    runs: createAppRuns({ dir: join(dataDir, "app-runs"), kept: JOBS_KEPT, log }),
+    runs: createAppRuns({ dir: join(dataDir, "app-runs"), kept: JOBS_KEPT, log, removeTree }),
     secrets: appSecrets,
     // More reads (10-29): an address with the app's secrets, Filament's own rows, and Python through the memory
     // engine's uv — else one on PATH. Never Filament's own port: its API lets this computer in.

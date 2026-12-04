@@ -30,13 +30,13 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, cpSync, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, renameSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { BUNDLE_FORMAT, DEFAULT_VERSION, EMBEDDING_MODEL, PYTHON_DOWNLOADS, bundleRoot, downloadEngine, engineSource, engineSpec, installEngine, readBundle, writable } from "../src/adapters/sidecar/install.js";
 import { getHttps } from "../src/core/https-only.js";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { isMain } from "./check-memory-bundle.mjs";
 
 const WIN = process.platform === "win32";
@@ -51,10 +51,10 @@ const NOT_COPIED = new Set(["blobs", ".locks"]);
 const norm = (s) => s.toLowerCase().replace(/[-_.]+/g, "-");
 /**
  * A folder gone. The build's tools (uv, Python, the archive tools) run in its folders, and on Windows a process just
- * ended holds its files a moment longer: the removal is tried again until they come free (the promise form: rmSync's
- * own maxRetries gives up at once there). @param {string} p
+ * ended holds its files a moment longer: the removal is tried again until they come free, 4.5 s at most
+ * (remove-tree.js). @param {string} p
  */
-const gone = (p) => rm(p, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+const gone = (p) => removeTree(p, { tries: 5, delayMs: 300 });
 
 /**
  * One tool, its output kept and its lines handed on as they come; a failure says how it exited and its last lines.

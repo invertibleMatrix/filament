@@ -19,8 +19,15 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { commandLine } from "../../core/catalogues.js";
 import { getHttps } from "../../core/https-only.js";
 import { killTree } from "../tools/kill-tree.js";
+import { removeTree } from "../tools/remove-tree.js";
 import { agentEnv, commandExists, resolveAgentCommand } from "./agent-process.js";
 import { isAgentId, platformTarget } from "./registry.js";
+
+/**
+ * How long a folder Filament lets go of is waited for: a program it stopped just now (an old version's, a check's) may
+ * hold its files a moment longer on Windows. Ten tries, 16.5 s at most (remove-tree.js).
+ */
+const FREED = { tries: 10, delayMs: 300 };
 
 /** @typedef {import("./registry.js").RegistryAgent} RegistryAgent */
 /** @typedef {import("./registry.js").ProgramWay} ProgramWay */
@@ -387,7 +394,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     const kind = archiveKind(program.archive);
     const tool = kind === "raw" ? null : unpacker(kind);
     const root = join(p.folder, "program");
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await removeTree(root, FREED);
     mkdirSync(p.folder, { recursive: true });
     const file = join(p.folder, archiveName(program.archive));
     try {
@@ -415,7 +422,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
         await runTool(tool.file, tool.unpack(file, root), signal, "unpack", { most: outputBytes });
         const link = await linkOutAsync(root);
         if (link) {
-          await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+          await removeTree(root, FREED);
           throw new Error(`the download holds ${link}, a link that leads outside its folder: nothing was installed`);
         }
       }
@@ -620,12 +627,13 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   }
 
   /**
-   * A folder deleted, or why it stays until the next start.
-   * @param {string} folder @returns {Promise<string | null>}  null once gone
+   * A folder deleted, or why it stays until the next start. `freed`: one a program Filament stopped just now may still
+   * hold a moment, waited for (`FREED`); else tried once.
+   * @param {string} folder @param {boolean} [freed] @returns {Promise<string | null>}  null once gone
    */
-  async function drop(folder) {
+  async function drop(folder, freed = true) {
     try {
-      await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      await removeTree(folder, freed ? FREED : {});
       return null;
     } catch (/** @type {any} */ e) {
       log("warn", `agents: ${folder} could not be deleted (${String(e?.message || e).slice(0, 160)}); it goes when Filament next starts`);
@@ -647,10 +655,11 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
   /**
    * The folders of an agent's versions neither its receipt nor `kept` names: an update's old one, an install that failed
    * or was stopped. Kept: the folder its receipt's command is in (a version put back is in `<version>+<when>`), and an
-   * update's own (`kept`).
-   * @param {string} id @param {Receipt | null | undefined} [known] @returns {Promise<string[]>}  why each that stays does
+   * update's own (`kept`). `freed`: as `drop`'s.
+   * @param {string} id @param {Receipt | null | undefined} [known] @param {boolean} [freed]
+   * @returns {Promise<string[]>}  why each that stays does
    */
-  async function dropOthers(id, known = undefined) {
+  async function dropOthers(id, known = undefined, freed = true) {
     if (!isAgentId(id) || !existsSync(join(dir, id))) return [];
     const r = known === undefined ? receipt(id) : known;
     const keep = new Set(kept(id));
@@ -659,7 +668,7 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
     const stays = [];
     for (const v of readdirSync(join(dir, id), { withFileTypes: true }))
       if (v.isDirectory() && !keep.has(v.name)) {
-        const why = await drop(join(dir, id, v.name));
+        const why = await drop(join(dir, id, v.name), freed);
         if (why) stays.push(why);
       }
     return stays;
@@ -667,7 +676,10 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
 
   /**
    * At Filament's start: what no receipt names goes — an agent's other versions, an agent with no receipt at all — but
-   * an update's own folders (`kept`); a program that changed since it was settled (`changed`) is said in the log.
+   * an update's own folders (`kept`); a program that changed since it was settled (`changed`) is said in the log. Each
+   * folder is tried once: no program of this Filament's runs from them yet, so one still held is held by a program from
+   * before (one an earlier Filament left running, one the person runs), which no wait frees. It stays until the next
+   * start, said in the log, so the agents' updates at a release's first start, which wait for this sweep, never wait on it.
    */
   async function sweep() {
     if (!existsSync(dir)) return;
@@ -676,8 +688,8 @@ export function createInstalls({ dir, platform = process.platform, arch = proces
       const r = receipt(e.name);
       const moved = changedFrom(r);
       if (moved) log("warn", `agents: ${e.name}'s program changed since Filament installed it (${moved.was.size} bytes then, ${moved.now.size} now): its turns run on what is there`);
-      if (r || kept(e.name).length) await dropOthers(e.name, r);
-      else await drop(join(dir, e.name));
+      if (r || kept(e.name).length) await dropOthers(e.name, r, false);
+      else await drop(join(dir, e.name), false);
     }
   }
 

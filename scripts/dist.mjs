@@ -15,9 +15,9 @@
 // whether the app is signed and notarized: an app that is neither opens only on the Mac that built it.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { removeTree } from "../src/adapters/tools/remove-tree.js";
 import { appBundleRoot, checkBundle, elsewhere, isMain, targetOf, VENDOR_BUNDLES, wholeWords } from "./check-memory-bundle.mjs";
 import { buildFacts, withBuildFile } from "../desktop/lib/build-info.js";
 import { ptyHelpersRunnable } from "./pty-helper.mjs";
@@ -122,10 +122,9 @@ export function signedState(app, { run = (file, args) => spawnSync(file, args, {
 
 /**
  * A file or folder gone; Windows' passing locks (a scanner reading a new file, electron-builder's tools just ended) are
- * waited out a moment: the removal is tried again until they let go (the promise form: rmSync's own maxRetries gives up
- * at once there). @param {string} p
+ * waited out a moment: the removal is tried again until they let go, 1.2 s at most (remove-tree.js). @param {string} p
  */
-const removeAll = (p) => rm(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+const removeAll = (p) => removeTree(p, { tries: 3, delayMs: 200 });
 
 /** Why a removal failed, in a word: its code where it has one. @param {any} e */
 const whyNot = (e) => e?.code || e?.message || String(e);
