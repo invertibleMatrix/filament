@@ -225,7 +225,8 @@ import { join } from "node:path";
  *   written (or failed), those asked meanwhile too, and a sweep that reads and removes them ended — not one that has not
  *   begun, nor one that waits for `sweepAfter`. What a reader of the files themselves waits on (the log's own readers
  *   never wait: what its files do not hold yet, it holds)
- * @property {() => Promise<void>} close  → once every run's file is let go of, what was asked of it written first: the
+ * @property {(o?: { waitMs?: number }) => Promise<void>} close  → once every run's file is let go of, what was asked of
+ *   it written first, or once `waitMs` (CLOSE_WAIT_MS) passed, how many events did not land said in the log: the
  *   server's stop waits for it
  */
 /**
@@ -443,6 +444,11 @@ const unkeptOf = (evt) => {
  * that never answers holds every event since in the ring, and the person, or a later look at memory.log, reads why.
  */
 const WRITE_WAIT_MS = 30_000;
+/**
+ * How long Filament's stop waits for the run files' writes still queued (`close`): a disk that never answers must not
+ * hold the stop. What has not landed then goes with the process, and the log says how much.
+ */
+export const CLOSE_WAIT_MS = 3000;
 /** How many run files the log keeps an index of (`FileIndex`): a few numbers each, where a parse kept every event. */
 const INDEX_RUNS = 256;
 /** How many events apart a file's index marks where a line starts: a page from any number reads at most this many
@@ -2523,17 +2529,34 @@ export function createRunLog({ events, dataDir, config, log = () => {}, ops = nu
         await Promise.all(moving);
       }
     },
-    close() {
+    /**
+     * The log stopped: every run's file let go of, what was asked of it written first, and every picture kept. → once
+     * they have, or once `waitMs` (CLOSE_WAIT_MS) passed with some not written: how many events those were is said, as
+     * they go with the process and their runs read as cut off at the last line their files hold.
+     * @param {{ waitMs?: number }} [o]
+     */
+    close({ waitMs = CLOSE_WAIT_MS } = {}) {
       off();
       closed = true;
       clearTimeout(bootSweep);
       clearInterval(sweepTimer);
       for (const timer of movedSoon.values()) clearTimeout(timer);
       movedSoon.clear();
-      // Every run's file let go of, what was asked of it written first, and every picture kept: nothing queued is lost
-      // to the stop.
       for (const id of [...writers.keys()]) letGo(id);
-      return Promise.all([images.settled(), ...[...writers.values()].map((w) => w.pump)]).then(() => {});
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let timer;
+      const out = new Promise((r) => {
+        timer = setTimeout(() => r(false), waitMs);
+        timer.unref?.();
+      });
+      const all = Promise.all([images.settled(), ...[...writers.values()].map((w) => w.pump)]).then(() => true);
+      return Promise.race([all, out]).then((landed) => {
+        clearTimeout(timer);
+        if (landed) return;
+        let waiting = 0;
+        for (const w of writers.values()) waiting += unwrittenOf(w);
+        if (waiting) log("warn", `run log: ${waiting} of the runs' events did not reach their files in the ${Math.round(waitMs / 1000)} s the stop waits for them: the disk took no write. Those runs read as cut off at the last line their files hold.`);
+      });
     },
   };
 }

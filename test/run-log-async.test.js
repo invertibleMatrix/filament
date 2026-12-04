@@ -226,6 +226,33 @@ test("a run is read redacted from the moment each event is recorded — while it
   }
 });
 
+// (fails before: yes — the review of 0.9.87: the log's close waited for its queued writes with no end of its own, and the
+// server's stop went on past it at 3 s, the events that had not landed lost with the process and said nowhere)
+test("closed over a disk that takes no write: its wait ends at its time, and the log says how many events did not reach their files", async () => {
+  const dir = scratch();
+  const bus = createEventBus();
+  const { disk, held } = holding("open");
+  /** @type {string[]} */
+  const said = [];
+  const runs = createRunLog({ events: bus, dataDir: dir, config: knobs(), disk, log: (level, msg) => void said.push(`${level}: ${msg}`) });
+  try {
+    runs.startRun({ id: "s", kind: "agent-turn" });
+    bus.publish("run:s", { type: "tick", i: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(held.asked, 1);
+    const ended = await Promise.race([runs.close({ waitMs: 1000 }).then(() => "ended"), new Promise((r) => setTimeout(() => r("held"), 5000))]);
+    assert.equal(ended, "ended", "the disk holds the stop no longer than its wait");
+    assert.deepEqual(
+      said.filter((s) => /did not reach their files/.test(s)),
+      ["warn: run log: 2 of the runs' events did not reach their files in the 1 s the stop waits for them: the disk took no write. Those runs read as cut off at the last line their files hold."],
+    );
+  } finally {
+    held.release();
+    await runs.settled();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // (fails before: yes — nothing said it: a disk that never answered grew the ring with every event, in silence, and
 // memory() counted no event waiting)
 test("a run's file that takes no write for 30 s is said once in the log, as an event comes; memory() counts what waits", async () => {
