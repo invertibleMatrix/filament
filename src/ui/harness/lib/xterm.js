@@ -7,7 +7,6 @@
 // globals are read when a terminal is shown.
 import { api, pressBridge } from "../../lib/api.js";
 import { holdWhileShown } from "../../lib/put-away.js";
-import { clipboardText } from "../../lib/clipboard.js";
 import { copyText } from "./clipboard.js";
 
 /** The least a shell is given, as the server holds it (services/terminal.js `resize`). */
@@ -101,18 +100,16 @@ function streamIn(el, id, o = {}, ticket = "") {
   const fit = new Fit();
   term.loadAddon(fit);
   term.open(el);
-  // Copy and paste in the pane's own words: Ctrl+C copies only with a selection, else the program keeps ^C.
+  // Copy and paste in the pane's own words: Ctrl+C copies only with a selection, else the program keeps ^C. Ctrl+V is
+  // the browser's own paste, which xterm sends as it hears it (bracketed where the program asks): held from xterm's
+  // keys, which would send ^V and cancel it, and sent by nothing else, so it reaches the program once.
   term.attachCustomKeyEventHandler((/** @type {KeyboardEvent} */ ev) => {
     if (ev.type !== "keydown") return true;
     if (ev.ctrlKey && ev.key.toLowerCase() === "c" && term.hasSelection()) {
       void copyText(term.getSelection(), { what: "the selection" });
       return false;
     }
-    if (ev.ctrlKey && ev.key.toLowerCase() === "v") {
-      void clipboardText().then((t) => t && send({ t: "i", d: t }));
-      return false;
-    }
-    return true;
+    return !(ev.ctrlKey && ev.key.toLowerCase() === "v");
   });
   // Loopback admin serves the stream; a deployment with server.adminToken passes ?token= through page config.
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/terminal/${encodeURIComponent(id)}/stream${ticket ? `?ticket=${encodeURIComponent(ticket)}` : ""}`);

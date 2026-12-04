@@ -3,9 +3,9 @@
 // the one module of them that touches it; each page says on top, in its own way, how a copy went. `putOnClipboard`
 // puts text there and answers why not where it could not, in words; where the browser gives the page no clipboard (a
 // page served over plain http to another computer) or refuses it, the text is copied through a selection of its own,
-// as a press of Ctrl+C copies. `clipboardText` reads it back, for a terminal's paste. An artifact page's download joins
-// this file into its one script (core/artifacts.js `TYPE_MODULES`), so it imports nothing, reads the page only when
-// called, and its names are its own.
+// as a press of Ctrl+C copies. No page reads the clipboard: a paste is the browser's own. An artifact page's download
+// joins this file into its one script (core/artifacts.js `TYPE_MODULES`), so it imports nothing, reads the page only
+// when called, and its names are its own.
 
 /**
  * `text` put on the clipboard; never throws. @param {string} text
@@ -30,15 +30,6 @@ export async function putOnClipboard(text) {
   return globalThis.isSecureContext === false
     ? "the browser lets a page copy only over https or on this computer, and this one is open over plain http"
     : "this browser gives the page no clipboard";
-}
-
-/** The clipboard's text, for a terminal's paste; "" where the browser lets the page read none. @returns {Promise<string>} */
-export async function clipboardText() {
-  try {
-    return String((await globalThis.navigator?.clipboard?.readText?.()) ?? "");
-  } catch {
-    return "";
-  }
 }
 
 /** Why the browser refused a copy, in words. @param {any} e */

@@ -501,7 +501,7 @@ describe("what its windows may show, and what its server is given", () => {
   test("only Filament's own pages are granted what they ask of the browser; an artifact's frame in them, its copy, full screen and a game's pointer", () => {
     const grant = (/** @type {string} */ permission, /** @type {any} */ requesting, /** @type {any} */ embedding = undefined) => mayGrant({ permission, requesting, embedding }, origin);
     assert.equal(grant("notifications", "http://127.0.0.1:20300/ui/harness.html"), true);
-    assert.equal(grant("clipboard-read", "http://127.0.0.1:20300"), true);
+    assert.equal(grant("clipboard-sanitized-write", "http://127.0.0.1:20300"), true);
     assert.equal(grant("notifications", "https://evil.example/"), false);
     assert.equal(grant("notifications", undefined), false);
     // (fails before: yes — the review of NA2: an artifact's Copy failed in the app, as it works in a browser)
@@ -529,18 +529,19 @@ describe("what its windows may show, and what its server is given", () => {
     assert.equal(far("clipboard-sanitized-write", "https://192.168.1.21:20344/chart-1/", "https://192.168.1.20:20343"), false, "another host's");
     assert.equal(far("clipboard-sanitized-write", "https://192.168.1.20:20345/chart-1/", "https://192.168.1.20:20343"), false, "another port's");
     assert.equal(far("clipboard-sanitized-write", "http://192.168.1.20:20344/chart-1/", "https://192.168.1.20:20343"), false, "plain http");
-    assert.equal(far("clipboard-read", "https://192.168.1.20:20343/ui/harness.html"), true, "the machine's own page, as This computer's");
+    assert.equal(far("clipboard-sanitized-write", "https://192.168.1.20:20343/ui/harness.html"), true, "the machine's own page, as This computer's");
     const tailnet = (/** @type {string} */ requesting) => mayGrant({ permission: "fullscreen", requesting, embedding: "https://box.tail1234.ts.net" }, "https://box.tail1234.ts.net");
     assert.equal(tailnet("http://chart-1.art.localhost/"), false, "an http frame in an https page: ports that both read \"\" are no match");
     assert.equal(mayGrant({ permission: "fullscreen", requesting: "http://chart-1.art.localhost:20310/", embedding: "http://localhost:20310" }, "http://localhost:20310"), true, "an SSH tunnel's: this machine's artifacts' own address, on its port");
   });
 
   // (fails before: yes — the bug hunt of 10-30, DESK-5: Filament's own pages were granted whatever they asked of the
-  // browser — the camera, the microphone, the place, a USB device —, though no page of Filament's asks for one)
-  test("Filament's own pages are granted what they use — a copy, the terminal's paste, notifications, full screen — and nothing else", () => {
+  // browser — the camera, the microphone, the place, a USB device —, though no page of Filament's asks for one; and the
+  // clipboard's reading, which the terminal's Ctrl+V alone asked for, sending a paste the browser sent too)
+  test("Filament's own pages are granted what they use — a copy, notifications, full screen — and nothing else", () => {
     const grant = (/** @type {string} */ permission) => mayGrant({ permission, requesting: "http://127.0.0.1:20300/ui/harness.html" }, origin);
-    for (const p of ["clipboard-sanitized-write", "clipboard-read", "notifications", "fullscreen"]) assert.equal(grant(p), true, p);
-    for (const p of ["media", "display-capture", "geolocation", "midi", "midiSysex", "hid", "serial", "usb", "openExternal", "pointerLock", "keyboardLock", "idle-detection", "window-management", "local-fonts", "storage-access", "unknown"])
+    for (const p of ["clipboard-sanitized-write", "notifications", "fullscreen"]) assert.equal(grant(p), true, p);
+    for (const p of ["clipboard-read", "media", "display-capture", "geolocation", "midi", "midiSysex", "hid", "serial", "usb", "openExternal", "pointerLock", "keyboardLock", "idle-detection", "window-management", "local-fonts", "storage-access", "unknown"])
       assert.equal(grant(p), false, p);
   });
 

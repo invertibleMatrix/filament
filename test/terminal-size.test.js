@@ -2,8 +2,9 @@
 // A server terminal's view (src/ui/harness/lib/xterm.js) and the shell's size (the owner's of 11-08: typing in the
 // Terminal pane landed over earlier lines). The shell takes the size the view comes to rest at — a pane sliding open
 // gave it one each frame, from 2 columns up, and a Windows shell wraps its screen again at each — and the size fitted
-// before the stream opened; and a view told the Windows console stands behind it grows as that console does. xterm, its
-// fit addon, the box's size, the clock and the WebSocket are stand-ins; the server's side is test/terminal.test.js's.
+// before the stream opened; and a view told the Windows console stands behind it grows as that console does. Its paste,
+// once. xterm, its fit addon, the box's size, the clock and the WebSocket are stand-ins; the server's side is
+// test/terminal.test.js's.
 import { test, after, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { pageEvents } from "./helpers/page-events.js";
@@ -39,8 +40,15 @@ class FakeTerminal {
   constructor() { terms.push(this); }
   loadAddon(/** @type {any} */ fit) { fit.term = this; }
   open(/** @type {any} */ el) { this.el = el; }
-  attachCustomKeyEventHandler() {}
-  onData() {}
+  /** The view's own keys, heard before xterm's. @type {(ev: any) => boolean} */
+  keys = () => true;
+  /** What xterm sends of the person's typing and the browser's paste. @type {(d: string) => void} */
+  data = () => {};
+  /** @param {(ev: any) => boolean} fn */
+  attachCustomKeyEventHandler(fn) { this.keys = fn; }
+  /** @param {(d: string) => void} fn */
+  onData(fn) { this.data = fn; }
+  hasSelection() { return false; }
   /** @param {(s: { cols: number, rows: number }) => void} fn */
   onResize(fn) { this.resized.push(fn); }
   /** xterm's: a resize to the size it has measures an unmeasured cell. @param {number} c @param {number} r */
@@ -122,6 +130,30 @@ beforeEach(() => {
   mockTimers(mock.timers, { apis: ["setTimeout"] });
 });
 afterEach(() => mock.timers.reset());
+
+// (fails before: yes — the owner's of 12-04: Ctrl+V sent the clipboard itself and let the browser's own paste go on,
+// which xterm sends too, so every paste reached the program twice: a sign-in's code, glued to itself, refused)
+test("Ctrl+V pastes once: the browser's paste, as xterm sends it, and no ^V; Ctrl+C with a selection still copies", async () => {
+  const was = Object.getOwnPropertyDescriptor(g, "navigator");
+  Object.defineProperty(g, "navigator", { value: { clipboard: { readText: async () => "4/the-code", writeText: async () => {} } }, configurable: true });
+  try {
+    showTerminal(/** @type {any} */ ({ clientWidth: 900 }), "t1");
+    const [ws] = sockets;
+    ws.open();
+    const term = terms[0];
+    assert.equal(term.keys({ type: "keydown", ctrlKey: true, key: "v" }), false, "xterm sends no ^V and leaves the browser's paste be");
+    assert.equal(term.keys({ type: "keydown", ctrlKey: true, shiftKey: true, key: "V" }), false);
+    await new Promise((r) => setImmediate(r));
+    // The browser's paste, as xterm hears it and hands it on.
+    term.data("4/the-code");
+    assert.deepEqual(ws.sent.filter((/** @type {any} */ m) => m.t === "i").map((/** @type {any} */ m) => m.d), ["4/the-code"]);
+    assert.equal(term.keys({ type: "keydown", ctrlKey: true, key: "c" }), true, "no selection: the program's ^C");
+    assert.equal(term.keys({ type: "keydown", key: "v" }), true, "a v typed is xterm's");
+  } finally {
+    if (was) Object.defineProperty(g, "navigator", was);
+    else delete g.navigator;
+  }
+});
 
 // (fails before: yes — the size was heard only once the stream opened, so a fit before it was lost and the one at its
 // opening, the same size, said nothing: the shell stayed 80 × 24 in a 120 × 40 view)

@@ -14,7 +14,6 @@ import vm from "node:vm";
 import { stubDocument } from "./helpers/dom-stub.js";
 import { mockTimers } from "./helpers/clock.js";
 import { h } from "../src/ui/lib/dom.js";
-import { clipboardText } from "../src/ui/lib/clipboard.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
 import { CHECK_MS, copyText } from "../src/ui/harness/lib/clipboard.js";
 import { copyBtn, copySaid } from "../src/ui/copy.js";
@@ -63,7 +62,7 @@ describe("copyText says how each copy went", () => {
   const written = [];
   /** The browser's clipboard as the test sets it: null for a page given none. @param {((text: string) => Promise<void>) | null} write */
   const clipboard = (write) => {
-    Object.defineProperty(g, "navigator", { value: write ? { clipboard: { writeText: write, readText: async () => "pasted" } } : {}, configurable: true });
+    Object.defineProperty(g, "navigator", { value: write ? { clipboard: { writeText: write } } : {}, configurable: true });
   };
   const toasts = () => /** @type {any[]} */ (doc.document.body.querySelectorAll(".zc-toast")).map((t) => [t.textContent, t.className.includes(" err")]);
 
@@ -208,14 +207,6 @@ describe("copyText says how each copy went", () => {
     assert.deepEqual(toasts(), [["Could not copy your message: it is empty", true]]);
   });
 
-  // (fails before: no — the terminal's paste read the clipboard itself; it now reads it here, a refusal giving nothing)
-  test("clipboardText: the clipboard's text, or nothing where the page may not read it", async () => {
-    assert.equal(await clipboardText(), "pasted");
-    Object.defineProperty(g, "navigator", { value: { clipboard: { readText: async () => { throw new Error("denied"); } } }, configurable: true });
-    assert.equal(await clipboardText(), "");
-    clipboard(null);
-    assert.equal(await clipboardText(), "");
-  });
 });
 
 describe("the console and Filament's own artifact pages say it their own way, over the same copy", () => {

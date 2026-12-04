@@ -80,12 +80,12 @@ export function serverEnv(env, { packaged = false } = {}) {
 export const serverArgs = ({ dataDir, port }) => ["--data-dir", dataDir, ...(port === undefined ? [] : ["--port", String(port)])];
 
 /**
- * What Filament's own pages may be granted: what they ask of the browser — a copy, the terminal's paste (Ctrl+V reads
- * the clipboard), notifications (Settings › General's switches, a run that ends in a tab out of sight) and an
- * artifact's frame filled to the screen at the person's click in it. No page of Filament's asks for a camera, a
- * microphone, the place or a device, so none is granted.
+ * What Filament's own pages may be granted: what they ask of the browser — a copy, notifications (Settings › General's
+ * switches, a run that ends in a tab out of sight) and an artifact's frame filled to the screen at the person's click
+ * in it. No page of Filament's reads the clipboard (a paste, the terminal's too, is the browser's own) nor asks for a
+ * camera, a microphone, the place or a device, so none is granted.
  */
-export const OWN_GRANTS = Object.freeze(["clipboard-read", "clipboard-sanitized-write", "fullscreen", "notifications"]);
+export const OWN_GRANTS = Object.freeze(["clipboard-sanitized-write", "fullscreen", "notifications"]);
 
 /**
  * What an artifact's frame in Filament's page may be granted: what its frame's `allow` gives it in a browser, its full
