@@ -167,6 +167,9 @@ import { UNREAD_DEVICE, fullControl, heldGrant } from "../services/devices.js";
  * @property {import("../adapters/agents/turn-bridge.js").Reseed | "ask" | null} [reseed]  a session turn's: how its seed
  *   is made to fit when the agent refuses it for its size (HarnessV3-FailurePoints D9), or `"ask"`: it is not, and the
  *   refusal is the turn's (HarnessV4_Tasks C26)
+ * @property {(() => number | null) | null} [lineNow]  a harness session's own turn: its compaction line as it stands, in
+ *   tokens, read at each of its agent's steps, so a line moved under what the agent holds makes room in the turn
+ *   (adapters/agents/acp/room-step.js); null where none is known
  */
 
 /** Where the agent was when its process ended, by the step the turn named last (HarnessV3-FailurePoints §5.2). */
@@ -440,6 +443,7 @@ export function createAcpTurn(deps) {
     phase = null,
     named = null,
     reseed = null,
+    lineNow = null,
   }) {
     const startedAt = Date.now();
     // A call of Filament's own to the agent's model (HarnessV4_Tasks C33: memory's, a summary's writer among them). The
@@ -5726,6 +5730,9 @@ export function createAcpTurn(deps) {
             // A window the agent names as it refuses a prompt for size is its model's from now on, as one named at a
             // turn's end is (HarnessV4_Tasks C33).
             windowSaid: (/** @type {number} */ tokens) => deps.noteAgentWindow?.(upstream.id, windowName, tokens),
+            // The chat's line as it stands, for the chat's own turn: one moved under what its agent holds makes room at
+            // the agent's next step (room-step.js). A sub-agent's line never moves, and Filament's own call has none.
+            lineNow: chatTurn && !ownCall ? lineNow : null,
           };
           // One prompt of the turn's to the agent: a lead's workers' reports go into it as they land (AC6-4). Once it
           // has ended there is no way into it: what comes meanwhile waits for the next one. `ownTurns`: a later one's

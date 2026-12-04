@@ -48,7 +48,7 @@ test("each agent's program reads a boundary as its traits say, and an unprobed o
   assert.deepEqual(readingOf("queued", { native: false, record: claude }), { channel: "queued-prompt", framing: "person", reaches: true });
   const refused = readingOf("permission", { native: false, record: claude });
   assert.equal(refused.reaches, false);
-  assert.match(String(refused.why), /^claude-code@0\.93\.0 gives its model its own words/);
+  assert.match(String(refused.why), /^claude-code@\S+ gives its model its own words/);
   assert.deepEqual(readingOf("hook", { native: false, record: claude, event: "PreToolUse" }), { channel: "refusal", framing: "filament", reaches: true });
   assert.deepEqual(readingOf("hook", { native: false, record: claude, event: "Stop" }), { channel: "turn-end", framing: "filament", reaches: true });
   // Codex: a steer reads as the person's; it calls Filament's hooks as a tool of its MCP server, and each hook's words
@@ -135,7 +135,7 @@ test("an item is met on an allowed channel, framed as it asks, in its step and i
   // MT-18 (the person's message mid-task) may be queued: it is the person's.
   assert.equal(judge(item("MT-18"), probe, [{ step: "mid", boundary: "queued", text: "MARK" }], ctx).result, "met");
   // TL-17 (a refusal in Filament's words): a permission answer's words never reach Claude's model; a hook's do.
-  assert.match(judge(item("TL-17"), probe, [{ step: "mid", boundary: "permission", text: "MARK" }], ctx).why, /^sent at permission, but claude-code@0\.93\.0 gives its model its own words/);
+  assert.match(judge(item("TL-17"), probe, [{ step: "mid", boundary: "permission", text: "MARK" }], ctx).why, /^sent at permission, but claude-code@\S+ gives its model its own words/);
   assert.equal(judge(item("TL-17"), probe, [{ step: "mid", boundary: "hook", event: "PreToolUse", text: "MARK" }], ctx).result, "met");
   // Another step's words, or the same words where nothing carries the marker.
   assert.deepEqual(judge(item("MT-06"), probe, [{ step: "other", boundary: "tool-tail", text: "MARK" }], ctx), { result: "not met", why: "nothing seen in step mid" });

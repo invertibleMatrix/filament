@@ -44,9 +44,10 @@ const opened = new Map();
 /**
  * Where a coding agent makes room by itself, in one line under its way (HarnessV4_Tasks UX-9; the facts of U3.4): at
  * the line it was handed, even mid-turn; at 67K at the earliest under it; at 967K, before it, over it; a moved line
- * taken as a turn starts. With none handed it compacts at its own point while the line acts between turns. `who` is
- * the agent's name, `line` the line in tokens, `point` agentPointOf's.
- * @param {{ who: string, line: number | null, point: { at: number, line: number | null } | null }} s
+ * taken as a turn starts. With none handed it compacts at its own point while the line acts between turns. Where
+ * Filament makes room at the line as it stands (`step`, acp/room-step.js), a line under its point acts mid-turn too, at
+ * its next step. `who` is the agent's name, `line` the line in tokens, `point` agentPointOf's.
+ * @param {{ who: string, line: number | null, point: { at: number, line: number | null, step?: boolean } | null }} s
  */
 export function pointLine(s) {
   const who = s.who;
@@ -54,6 +55,7 @@ export function pointLine(s) {
   const p = s.point;
   if (!s.line) return `${who} compacts by itself at its own point.`;
   if (p && p.line === s.line && p.at === s.line) return `${who} compacts at your line, even mid-turn.`;
+  if (p?.step && s.line < p.at) return `${who} compacts at your line, even mid-turn: Filament pauses its turn there once a call ends, has it compact, and it goes on.`;
   if (p && p.line === s.line && p.at > s.line) return `${who} compacts by itself at ${tok(p.at)} at the earliest, even mid-turn; Filament checks your line between turns.`;
   if (p && p.line === s.line) return `${who} compacts by itself at ${tok(p.at)}, before your line.`;
   if (p) return `${who} takes your new line as a turn starts.`;

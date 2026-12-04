@@ -228,6 +228,11 @@ function costSoFar(s, usd) {
 // (`c_step1`, `c_step2`) — the first ends once FAKE_ACP_STEP_GATE exists, the second a moment after. A cancel ends the
 // turn cancelled, and its session keeps what it did: its next prompt is answered `kept:<steps> heard:<words>`, the
 // words after the prompt's last `---` (where they say `~failkept`, it fails instead). Each prompt spends STEP_USAGE.
+// With `~holds <n>`, its context holds n tokens as it starts (`usage_update`); a `/compact` the session is asked for
+// after the cancel (FAKE_ACP_OWN_COMPACT) keeps what it did for the prompt that carries it on, as Claude Code compacts
+// a cancelled turn's work in (the parity probe's `lineStep`). Under FAKE_ACP_STEERING it takes words steered in, and
+// reads them as Claude Code reads a steer, once the call that runs as they come has ended: its echo of them (a raw
+// user message) right after that call's end.
 // Its account as claude-agent-acp 0.76 says it (AC3-6): FAKE_ACP_AUTH declares `_meta.authStatus` and pushes
 // `_auth/status_update` once it has answered initialize — `max` (a Claude Max login), `none` (nobody signed in), `key`
 // (an Anthropic API key), or an `authStatus` as JSON; FAKE_ACP_AUTH_DELAY_MS later where it is set (the adapter checks
@@ -253,7 +258,8 @@ function costSoFar(s, usd) {
 // Claude's adapter does, and a prompt of `/compact [what to keep]` compacts the session as the adapter says a manual
 // one (`compacting`, below) — the session then holding a summary of what it heard (FAKE_ACP_CALLS: `own compact`, with
 // what it was told to keep). `fail`: it fails as the adapter says one ("Not enough messages to compact."); `keeps`: it
-// compacts 180,000 tokens to 175,000.
+// compacts 180,000 tokens to 175,000; `refuse`: the prompt fails before any compaction starts, as an adapter fails a
+// request (an internal error), the session as it was.
 // FAKE_ACP_KEPT_ANSWER: each echo's answer is a raw message of the model's too, by a uuid of its own (after a call of
 // its own, so, with `~keptcall`), and `/compact` keeps the newest whole outside its summary, its boundary naming it, as
 // Claude Code 2.1.300 keeps its newest answer.
@@ -1139,7 +1145,7 @@ async function handle(m) {
   // as Claude's adapter stops its task; its parent's session goes on.
   if (m.method === "session/cancel") for (const s of sessions.values()) if (s.bgChild && s.bgChild.kid === m.params?.sessionId) { const stop = s.bgChild.stop; s.bgChild = null; return void stop(); }
   // A `~steps` turn cancelled: it ends cancelled, and its session keeps what it did.
-  if (m.method === "session/cancel" && sessions.get(m.params?.sessionId)?.stepping != null) { const s = sessions.get(m.params.sessionId); const id = s.stepping; s.stepping = null; s.kept = [...s.done]; return void write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: STEP_USAGE } }); }
+  if (m.method === "session/cancel" && sessions.get(m.params?.sessionId)?.stepping != null) { const s = sessions.get(m.params.sessionId); const id = s.stepping; s.stepping = null; s.onSteer = null; s.kept = [...s.done]; return void write({ jsonrpc: "2.0", id, result: { stopReason: "cancelled", usage: STEP_USAGE } }); }
   // A `~dropcall` turn cancelled while its MCP call waits: the call is dropped, and the turn ends cancelled.
   if (m.method === "session/cancel") sessions.get(m.params?.sessionId)?.dropCall?.abort();
   // A `~agysteer` turn cancelled: the prompt it works under ends cancelled, as agy ends one.
@@ -1258,9 +1264,10 @@ async function handle(m) {
     if (process.env.FAKE_ACP_LOG) appendFileSync(process.env.FAKE_ACP_LOG, JSON.stringify({ sessionId, cwd: s.cwd, config: s.config || null, model: s.model || (process.argv.includes("--model") ? process.argv[process.argv.indexOf("--model") + 1] : null), text, prompt: sent, images: prompt.filter((p) => p.type === "image").length, resources: prompt.filter((p) => p.type === "resource").length, mcp: s.mcp || 0, mcpUrl: s.mcpUrl || null, mcpInit: s.mcpInit ?? null, mcpTools: s.mcpTools ?? null, mcpVia: s.mcpVia || (s.mcpUrl ? "http" : null), disableBuiltIn: !!s.disableBuiltIn, loaded: !!s.loaded, raw: s.raw || false }) + "\n");
     // The prompt that carries a cancelled `~steps` turn on, known by its heads (core/relay-words.js `carryOnPrompt`):
     // what the session kept of it, and the words it heard last — or, where they say `~failkept`, its failure,
-    // overloaded, as an adapter fails a prompt. Any other prompt after a cancel is a turn of its own.
+    // overloaded, as an adapter fails a prompt. Any other prompt after a cancel is a turn of its own, but its own
+    // compaction, which keeps what the turn did (FAKE_ACP_OWN_COMPACT).
     const carried = s.kept && CARRY_ON_HEAD.test(text) ? s.kept : null;
-    s.kept = null;
+    if (!(process.env.FAKE_ACP_OWN_COMPACT && /^\/compact\b/.test(text))) s.kept = null;
     if (carried) { const kept = carried; const words = text.split(CARRY_ON_HEAD).pop(); if (/~failkept\b/.test(words)) return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } }); notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `kept:${kept.join(",")} heard:${words}` } }); return reply({ stopReason: "end_turn", usage: STEP_USAGE }); }
     // `~failsecond`: the session's next prompt fails, overloaded, as an adapter fails one; this one goes on as it says.
     if (s.failNext) { s.failNext = false; return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error", data: { errorKind: "overloaded", details: "Overloaded" } } }); }
@@ -1287,6 +1294,7 @@ async function handle(m) {
     if (cleared) raw({ type: "conversation_reset", new_conversation_id: `conv_${Math.random().toString(36).slice(2, 10)}`, uuid: `reset_${s.prompts.length}`, session_id: cleared, trigger: "clear" });
     // The agent's own compaction, asked for (AC5-5): `/compact [what to keep]`, as Claude's adapter says a manual one.
     if (process.env.FAKE_ACP_OWN_COMPACT && /^\/compact\b/.test(text)) {
+      if (process.env.FAKE_ACP_OWN_COMPACT === "refuse") return write({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "Internal error: compaction is unavailable" } });
       const told = text.replace(/^\/compact\s*/, "");
       call("own compact", sessionId, { told });
       await preCompactHook(s, sessionId, "manual", told);
@@ -1893,11 +1901,14 @@ async function handle(m) {
       sys("session_state_changed", { state: "idle" });
       if (spent !== "spentfail") reply({ stopReason: "end_turn", ...(spent ? { usage: asAcp(cycleSpent) } : {}) });
       // Claude's answer to the task, in a cycle of its own. `~background-idle`: Claude never begins one; `-slow`: its
-      // model call takes 4 s to say a word; `-stuck`: it reads a file and is heard from no more.
+      // model call takes 4 s to say a word; `-stuck`: it reads a file and is heard from no more. With `~holds <n>`, it
+      // begins by saying its context holds n tokens.
       const late = /~background-(idle|slow|stuck)\b/i.exec(text)?.[1].toLowerCase();
       if (late === "idle") return;
+      const holding = /~holds (\d+)/i.exec(text);
       setTimeout(() => {
         sys("session_state_changed", { state: "running" });
+        if (holding) notify(sessionId, { sessionUpdate: "usage_update", used: Number(holding[1]), size: 200000 });
         sys("status", { status: "requesting" });
         if (late === "stuck" || spent?.startsWith("fold")) {
           notify(sessionId, { sessionUpdate: "tool_call", toolCallId: "b_r1", title: "Read README.md", kind: "read", status: "pending", rawInput: { file_path: "README.md" }, ...named("Read") });
@@ -2819,6 +2830,9 @@ async function handle(m) {
     }
     if (/~steps\b/i.test(text)) {
       s.stepping = m.id; s.done = [];
+      // Words steered in (FAKE_ACP_STEERING), not read yet.
+      let unread = null;
+      if (process.env.FAKE_ACP_STEERING) s.onSteer = (words) => void (unread = words);
       const step = (n, then) => {
         notify(sessionId, { sessionUpdate: "tool_call", toolCallId: `c_step${n}`, title: `Step ${n}`, kind: "execute", status: "in_progress", rawInput: { command: `step ${n}` } });
         const gate = n === 1 ? process.env.FAKE_ACP_STEP_GATE : "";
@@ -2827,12 +2841,18 @@ async function handle(m) {
           if (gate && !existsSync(gate)) return void setTimeout(finish, 20);
           s.done.push(`step ${n}`);
           notify(sessionId, { sessionUpdate: "tool_call_update", toolCallId: `c_step${n}`, status: "completed", rawOutput: { output: `step ${n} done` } });
+          if (unread != null) {
+            raw({ type: "user", parent_tool_use_id: null, isReplay: true, uuid: `steer_${n}`, message: { role: "user", content: [{ type: "text", text: unread }] } });
+            unread = null;
+          }
           setTimeout(() => s.stepping === m.id && then(), 150);
         };
         finish();
       };
       notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "stepping… " } });
-      step(1, () => step(2, () => { s.stepping = null; notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all steps done" } }); reply({ stopReason: "end_turn", usage: STEP_USAGE }); }));
+      const holding = /~holds (\d+)/i.exec(text);
+      if (holding) notify(sessionId, { sessionUpdate: "usage_update", used: Number(holding[1]), size: 200000 });
+      step(1, () => step(2, () => { s.stepping = null; s.onSteer = null; notify(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all steps done" } }); reply({ stopReason: "end_turn", usage: STEP_USAGE }); }));
       return;
     }
     // `~quietspend` (FAKE_ACP_CLAUDE): a model call that says nothing, the cycle's result counting what it spent, then the

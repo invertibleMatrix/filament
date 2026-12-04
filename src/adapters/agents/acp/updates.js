@@ -705,7 +705,8 @@ export function createUpdateReader({ out, conv, turn, onEvent, notes, keepRaw = 
               ? Math.round(u.cost.amount * 1e6) / 1e6
               : (out.context?.cost ?? null),
         };
-      onEvent({ type: "usage", usage: size === u.size ? u : { ...u, size } });
+      // A sub-agent's says whose it is: what it holds is not what the agent's own thread holds.
+      emit({ type: "usage", usage: size === u.size ? u : { ...u, size } });
       if (ownResult) closeOwn();
     } else if (k === "notice") {
       // What the agent tells the person beside its answer (HarnessV4_Tasks C21; ACP's session notices, which Filament

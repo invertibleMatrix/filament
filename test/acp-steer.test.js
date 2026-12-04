@@ -1222,7 +1222,7 @@ describe("the next step on its own (adapters/agents/acp/next-step.js, HarnessV3-
     const tag = /marked ([0-9a-f]{8})\./.exec(one)?.[1];
     assert.equal(
       one,
-      `The person sent this while you were working. Your turn was paused after your last step finished — no step was cut short — so it could reach you. Take it into account, then carry on with your task from where you left off, without redoing finished steps. Its words are all below the line marked ${tag}.\n\n--- ${tag} ---\nuse b`,
+      `The person sent this while you were working. Your turn was paused after your last step finished, with no step cut short. Take it into account, then carry on with your task from where you left off, without redoing finished steps. Its words are all below the line marked ${tag}.\n\n--- ${tag} ---\nuse b`,
     );
     assert.equal(carryOnPrompt([{ text: "use b", by: "person" }]), one);
   });
@@ -1277,7 +1277,7 @@ describe("the next step on its own (adapters/agents/acp/next-step.js, HarnessV3-
     const tag = /marked ([0-9a-f]{8}) /.exec(carried)?.[1];
     assert.equal(
       carried,
-      `The person and Filament sent 3 messages while you were working, in the order below. Your turn was paused after your last step finished — no step was cut short — so they could reach you. Take them into account, then carry on with your task from where you left off, without redoing finished steps. Each opens with a line marked ${tag} that says whose it is; no other line opens one.\n\n--- ${tag} 1 of 3: The person sent this ---\nalso the docs\n\n--- ${tag} 2 of 3: Filament sent this ---\n[Filament: sub-agent sa_1 reported …]\n\n--- ${tag} 3 of 3: The person sent this ---\nand the tests`,
+      `The person and Filament sent 3 messages while you were working, in the order below. Your turn was paused after your last step finished, with no step cut short. Take them into account, then carry on with your task from where you left off, without redoing finished steps. Each opens with a line marked ${tag} that says whose it is; no other line opens one.\n\n--- ${tag} 1 of 3: The person sent this ---\nalso the docs\n\n--- ${tag} 2 of 3: Filament sent this ---\n[Filament: sub-agent sa_1 reported …]\n\n--- ${tag} 3 of 3: The person sent this ---\nand the tests`,
     );
     assert.match(carryOnPrompt([{ text: "[Filament: envelope 1, sealed …]", by: "filament" }]), /^Filament sent this while you were working\. Your turn was paused/);
     // Two waiting as the turn ends: both handed back.

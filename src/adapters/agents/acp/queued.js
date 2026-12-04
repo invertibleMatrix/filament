@@ -21,6 +21,19 @@ const textOf = (content) =>
 const picturesOf = (content) => (Array.isArray(content) ? content.filter((b) => b?.type === "image").length : 0);
 
 /**
+ * The words of one of the agent's raw messages where it is the echo of a prompt (Claude's raw user message of its own
+ * thread: never a tool's result, which holds no words of the person's), and how many pictures it holds where it holds
+ * no words; null for any other message.
+ * @param {any} message @returns {{ text: string, pictures: number } | null}
+ */
+export function echoOf(message) {
+  if (message?.type !== "user" || message.parent_tool_use_id) return null;
+  const text = textOf(message.message?.content).trim();
+  const pictures = text ? 0 : picturesOf(message.message?.content);
+  return text || pictures ? { text, pictures } : null;
+}
+
+/**
  * The prompts a turn queues at the agent while it works, where the agent declares prompt queueing and Filament reads its
  * raw messages (Claude's adapter). Claude's echo of the words (its raw user message) is when it took them: into its
  * running work (`true`), or after the cycle the turn was in had ended (`"after"`): a result came since the last prompt
@@ -67,10 +80,9 @@ export function createQueued(prompt) {
         ended = true;
         for (const q of queued) if (q.took) q.ran = true;
       }
-      if (message?.type !== "user" || message.parent_tool_use_id) return null;
-      const said = textOf(message.message?.content).trim();
-      const pictures = said ? 0 : picturesOf(message.message?.content);
-      if (!said && !pictures) return null;
+      const echo = echoOf(message);
+      if (!echo) return null;
+      const { text: said, pictures } = echo;
       const q = queued.find((x) => !x.took && !x.done && x.text === said && (said || x.pictures === pictures));
       // A prompt's echo starts a cycle, or joins the running one: words taken after it are taken into it.
       const after = ended;

@@ -46,6 +46,8 @@
  *   says: credentials folders (core/secret-files.js `CREDENTIAL_FOLDERS`)
  * @property {boolean} [cancelKeepsWork]  a turn it cancels keeps what it did, as a drive saw (HarnessV3-ACP, AC3's
  *   drive C6): what is typed while it works can go in at its next step, as the prompt that carries the turn on (AC-D6)
+ * @property {string} [cancelKeepsWorkFrom]  the version of its adapter from which a turn it cancels keeps what it did,
+ *   as probed: that version and later ones keep it (`cancelKeepsWork`), an earlier one's is not known
  * @property {string} [thinkingDisplayFrom]  a version of its adapter whose Claude Code was seen taking how it shows its
  *   thinking (`--thinking-display`, HarnessV3-ACP AC-R2): that version and later ones are asked to show it, as recent
  *   models leave it out unless asked; an earlier one's Claude Code may not know the option, and would refuse the
@@ -442,6 +444,9 @@ export const KNOWN_AGENTS = [
     thinkingDisplayFrom: "0.76.0",
     ownQuietFrom: "0.93.0",
     idleOffFrom: "0.106.0",
+    // Probed on 0.93.0 and 0.114.0, on a stand-in for its model (scripts/parity-probe.mjs `lineStep`): a turn cancelled
+    // as a call ended keeps the call and its outcome, its `/compact` then compacts them in, and a prompt goes on.
+    cancelKeepsWorkFrom: "0.93.0",
     modeAliases: { agent: ["bypassPermissions", "acceptEdits", "default"], plan: ["plan"], ask: ["default"] },
     install: { npm: "@agentclientprotocol/claude-agent-acp" },
     about: "Anthropic's coding agent, on your Claude Pro or Max plan.",
@@ -847,7 +852,8 @@ function folderVars(u) {
 }
 /**
  * What drives saw of an upstream's agent beyond what it declares (HarnessV3-ACP AC-D5): whether a turn it cancels
- * keeps what it did (`cancelKeepsWork`, AC3's drive C6), the adapter version from which its Claude Code takes how
+ * keeps what it did (`cancelKeepsWork`, AC3's drive C6), or the adapter version from which it does as probed
+ * (`cancelKeepsWorkFrom`), the adapter version from which its Claude Code takes how
  * it shows its thinking (`thinkingDisplayFrom`, AC-R2), and the one from which its Claude Code tells its model of a
  * quiet stretch by itself (`ownQuietFrom`, MT-23), and the one from which its adapter keeps an idle session
  * uncompacted at its session's word (`idleOffFrom`), whether the input it reports holds what it read from its
@@ -863,7 +869,7 @@ function folderVars(u) {
  * agent over ACP that the catalogue knows, by its command; of a registry agent probed (`PROBED_AGENTS`), by its
  * program's name, its tool limits alone.
  * @param {{ type?: string, acp?: { command?: string } } | null | undefined} u
- * @returns {{ cancelKeepsWork: boolean, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean }}
+ * @returns {{ cancelKeepsWork: boolean, cancelKeepsWorkFrom: string | null, thinkingDisplayFrom: string | null, ownQuietFrom: string | null, idleOffFrom: string | null, cachedInInput: boolean, promptSteersFrom: string | null, usageCommandFrom: string | null, toolLimitsOf: string | null, refusalEndsTurnFrom: string | null, refusalCancelsTurn: boolean, toolHooksFrom: string | null, askPlugin: boolean, sessionsShareProcess: boolean }}
  */
 export function confirmedOf(u) {
   const acp = (u?.type || "acp") === "acp";
@@ -873,6 +879,7 @@ export function confirmedOf(u) {
   const probed = acp && !known ? currentAgent(u) : null;
   return {
     cancelKeepsWork: known?.cancelKeepsWork === true,
+    cancelKeepsWorkFrom: known?.cancelKeepsWorkFrom || null,
     thinkingDisplayFrom: known?.thinkingDisplayFrom || null,
     ownQuietFrom: known?.ownQuietFrom || null,
     idleOffFrom: known?.idleOffFrom || null,

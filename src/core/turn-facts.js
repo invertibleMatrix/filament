@@ -297,9 +297,10 @@ export function foldTurnFacts(prev, rec, { own = false, round = false } = {}) {
       f.held = (Number(t.input) || 0) + (Number(t.cacheRead) || 0) + (Number(t.cacheWrite) || 0);
       // `held` there: an agent turn's newest round as the provider counted it (its record's columns are round one's),
       // or what a coding agent's context holds as it counted it — `estimated` where Filament's estimate stands in. `point`:
-      // where a coding agent handed the line makes room by itself (HarnessV4_Tasks U3-2).
+      // where a coding agent handed the line makes room by itself (HarnessV4_Tasks U3-2), and `step` where Filament has
+      // it make room at the line as it stands, at its next step (acp/room-step.js).
       const lastHeld = Number(rec.context?.last?.held) > 0 ? Number(rec.context.last.held) : null;
-      const point = Number(rec.context?.point?.at) > 0 ? { at: Number(rec.context.point.at), line: Number(rec.context.point.line) || null } : null;
+      const point = Number(rec.context?.point?.at) > 0 ? { at: Number(rec.context.point.at), line: Number(rec.context.point.line) || null, ...(rec.context.point.step === true ? { step: true } : {}) } : null;
       // `own`: a coding agent's own share of its context, its prompt and tools, where the turn measured it (HarnessV4_Tasks C33).
       const ownShare = Number(rec.context?.own) > 0 ? Number(rec.context.own) : null;
       f.context = rec.context

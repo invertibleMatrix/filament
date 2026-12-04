@@ -126,7 +126,7 @@ function programVersion(agent) {
  * @type {Record<string, AgentSpec>}
  */
 const AGENTS = {
-  "claude-code": { command: "claude-agent-acp", args: [], model: /haiku/i, homeVar: "CLAUDE_CONFIG_DIR" },
+  "claude-code": { command: installedCommand("claude-code", "claude-agent-acp"), args: [], model: /haiku/i, homeVar: "CLAUDE_CONFIG_DIR" },
   codex: { kind: "codex", command: "codex", args: ["app-server"], model: /mini/i, homeVar: "CODEX_HOME" },
   // `agent`, as Filament names it: on Windows its installer's own node runs it (agent-process.js `resolveAgentCommand`),
   // never its .cmd, whose wrappers outlive the kill of a probe's session.
@@ -1910,6 +1910,131 @@ const CLAUDE = {
       };
     } finally {
       hooks.close();
+      stand.close();
+      drop(cwd);
+      drop(home);
+    }
+  },
+
+  // A turn cancelled at a quiet step, a call ended and none running, then carried on in the same session, as Filament
+  // makes room in the middle of a turn at the person's line (the owner's of 12-05: a line lowered mid-turn compacted
+  // nothing until the turn ended), with no model called (`claudeStandIn`). One session: a first turn whose call ends and
+  // is cancelled there, its next request held on the stand-in until the cancel came; a prompt that carries it on, read
+  // for that call and its outcome (`cancel.keepsWork`) and for what Claude Code put between; a second call ended and
+  // cancelled the same way; `/compact`, its summary request read for that call (`cancel.compactsAfter`); and a prompt
+  // that carries it on, read for the summary (`cancel.goesOnAfterCompact`).
+  /** @returns {Promise<Record<string, Trait>>} */
+  async lineStep(agent) {
+    const home = scratch({}, "filament-parity-claude-home-");
+    const cwd = workFolder({ "probe-1.txt": "PROBE-STEP-ONE\n", "probe-2.txt": "PROBE-STEP-TWO\n" });
+    /** The answers held until the cancel comes, each let go a moment after it, or after a minute with none. @type {(() => void)[]} */
+    const held = [];
+    const letGo = () => {
+      for (const go of held.splice(0)) go();
+    };
+    /** The calls the stand-in asked for, in order, by their ids. @type {string[]} */
+    const calls = [];
+    /** The main loop's requests that carried a turn on, by its words. @type {Record<string, any>} */
+    const carried = {};
+    /** The request held as each cancel came. @type {any[]} */
+    const heldBodies = [];
+    const stand = await claudeStandIn(
+      (body, n) => {
+        const words = newestWords(body);
+        const read = (/** @type {number} */ k) => {
+          calls.push(`toolu_probe_${n}_0`);
+          return [{ type: "tool_use", name: "Read", input: { file_path: join(cwd, `probe-${k}.txt`) } }];
+        };
+        if (/PROBE-CARRY-ONE/.test(words)) {
+          carried.one = body;
+          return read(2);
+        }
+        if (/PROBE-CARRY-TWO/.test(words)) {
+          carried.two = body;
+          return [{ type: "text", text: "Done." }];
+        }
+        if (/PROBE-TURN-ONE/.test(words)) return read(1);
+        if (!newestIsOutcome(body)) return [{ type: "text", text: "ok" }];
+        heldBodies.push(body);
+        return new Promise((r) => {
+          const go = () => setTimeout(() => r([{ type: "text", text: "PROBE-LATE" }]), 2000);
+          const bound = setTimeout(go, 60_000);
+          held.push(() => (clearTimeout(bound), go()));
+        });
+      },
+      { summary: (body, k) => `<summary>PROBE-SUMMARY-${k}</summary>` },
+    );
+    /** The compactions it said, by their trigger. @type {string[]} */
+    const boundaries = [];
+    /** Whether a call's end cancels the turn now, as Filament's quiet step would. */
+    let cancelAtEnd = false;
+    /** What Claude Code said, as its words to the person, while it compacted. */
+    let compactSaid = "";
+    /** @type {any} */
+    let s = null;
+    try {
+      const meta = { claudeCode: { emitRawSDKMessages: [{ type: "system", subtype: "compact_boundary" }] } };
+      s = await open(agent, {
+        cwd,
+        meta,
+        ...onClaudeStandIn(stand.base, home),
+        onUpdate: (u) => {
+          if (!cancelAtEnd || u.sessionUpdate !== "tool_call_update" || u.status !== "completed") return;
+          cancelAtEnd = false;
+          s.proc.notify("session/cancel", { sessionId: s.sessionId });
+          letGo();
+        },
+      });
+      s.proc?.on("notification", (/** @type {string} */ method, /** @type {any} */ params) => {
+        const m = method === "_claude/sdkMessage" ? params?.message : null;
+        if (m?.type === "system" && m.subtype === "compact_boundary" && !m.parent_tool_use_id) boundaries.push(String(m.compact_metadata?.trigger || "?"));
+      });
+      /** @type {Record<string, string>} */
+      const ended = {};
+      try {
+        cancelAtEnd = true;
+        ended.one = String((await s.prompt("PROBE-TURN-ONE: read the files."))?.stopReason);
+        cancelAtEnd = true;
+        ended.carryOne = String((await s.prompt("PROBE-CARRY-ONE: go on."))?.stopReason);
+        const saidBefore = s.said().length;
+        ended.compact = String((await s.prompt("/compact"))?.stopReason);
+        compactSaid = s.said().slice(saidBefore).trim();
+        ended.carryTwo = String((await s.prompt("PROBE-CARRY-TWO: go on."))?.stopReason);
+      } finally {
+        letGo();
+        await s.close();
+      }
+      const seenEnds = `its prompts ended ${Object.entries(ended).map(([k, v]) => `${k}: ${v}`).join(", ")}`;
+      /** Whether a request holds a call and its outcome, by the call's id and its file's words. @param {any} body @param {string} id @param {string} mark */
+      const holds = (body, id, mark) => {
+        const blocks = (body?.messages || []).flatMap((/** @type {any} */ m) => (Array.isArray(m.content) ? m.content : []));
+        const outcome = blocks.find((/** @type {any} */ c) => c?.type === "tool_result" && c.tool_use_id === id);
+        return blocks.some((/** @type {any} */ c) => c?.type === "tool_use" && c.id === id) && JSON.stringify(outcome?.content ?? "").includes(mark);
+      };
+      // What Claude Code put between the request the cancel cut and the one that carried the turn on, beside the words.
+      const between = heldBodies[0] && carried.one ? claudeAdded(heldBodies[0], carried.one).filter((w) => !w.includes("PROBE-CARRY-ONE")) : [];
+      const summaryAsked = JSON.stringify(stand.summaries[0]?.body?.messages || []);
+      const late = stand.requests.some((r) => JSON.stringify(r.messages || []).includes("PROBE-LATE"));
+      return {
+        "cancel.keepsWork": {
+          value: ended.one === "cancelled" && !!carried.one && holds(carried.one, calls[0], "PROBE-STEP-ONE") && !late,
+          probe: "lineStep",
+          seen: `${seenEnds}; the request that carried it on ${carried.one ? (holds(carried.one, calls[0], "PROBE-STEP-ONE") ? "held the call and its outcome" : "held not both of the call and its outcome") : "never came"}; Claude Code put between: ${between.length ? JSON.stringify(between.map((w) => w.slice(0, 120))) : "nothing"}; the held answer ${late ? "reached its conversation" : "never reached its conversation"}`,
+        },
+        // The cancelled turn's work goes into the summary, or stays whole after it (Claude Code keeps its last call and
+        // outcome outside the summary it writes: `ownCompaction`'s `compaction.summaryBeforeKept`).
+        "cancel.compactsAfter": {
+          value: ended.carryOne === "cancelled" && boundaries.includes("manual") && ((summaryAsked.includes(String(calls[1])) && summaryAsked.includes("PROBE-STEP-TWO")) || (!!carried.two && holds(carried.two, String(calls[1]), "PROBE-STEP-TWO"))),
+          probe: "lineStep",
+          seen: `${seenEnds}; its compactions: ${boundaries.join(", ") || "none"}; the cancelled turn's call ${summaryAsked.includes(String(calls[1])) ? "went into its summary request" : carried.two && holds(carried.two, String(calls[1]), "PROBE-STEP-TWO") ? "was kept whole after its summary" : "was lost"}; its words while it compacted: ${compactSaid ? JSON.stringify(compactSaid.slice(0, 200)) : "none"}`,
+        },
+        "cancel.goesOnAfterCompact": {
+          value: ended.carryTwo === "end_turn" && !!carried.two && JSON.stringify(carried.two.messages || []).includes("PROBE-SUMMARY-1"),
+          probe: "lineStep",
+          seen: `${seenEnds}; the request that carried it on ${carried.two ? `held ${JSON.stringify(carried.two.messages || []).includes("PROBE-SUMMARY-1") ? "the summary" : "no summary"}, and the cancelled turn's call ${holds(carried.two, String(calls[1]), "PROBE-STEP-TWO") ? "whole" : "only in the summary"}` : "never came"}`,
+        },
+      };
+    } finally {
       stand.close();
       drop(cwd);
       drop(home);

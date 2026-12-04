@@ -30,14 +30,16 @@ export const FILAMENT_HEAD = "Word from Filament, which runs this session and an
 /** Whose words a part of a carry-on prompt is, said ahead of them. @param {SentBy} by */
 const carriedFrom = (by) => (by === "filament" ? "Filament sent this" : "The person sent this");
 /**
- * Why the turn stopped and that its work goes on, said after whose the words are: its last step finished, so nothing
- * is redone (AC3's drive, run 3: told only that its turn was stopped, Cursor ran its finished command again).
+ * That the turn stopped and its work goes on, said after whose the words are: its last step finished, so nothing is
+ * redone (AC3's drive, run 3: told only that its turn was stopped, Cursor ran its finished command again). Why it
+ * stopped is the words' to say: the person's or Filament's words to the agent, or Filament's word of the room it made at
+ * the compaction line (`roomWords`).
  */
 const PAUSED =
-  "Your turn was paused after your last step finished — no step was cut short — so it could reach you. Take it into account, then carry on with your task from where you left off, without redoing finished steps.";
+  "Your turn was paused after your last step finished, with no step cut short. Take it into account, then carry on with your task from where you left off, without redoing finished steps.";
 /** The same, where several came: each is said under whose it is. */
 const PAUSED_MANY =
-  "Your turn was paused after your last step finished — no step was cut short — so they could reach you. Take them into account, then carry on with your task from where you left off, without redoing finished steps.";
+  "Your turn was paused after your last step finished, with no step cut short. Take them into account, then carry on with your task from where you left off, without redoing finished steps.";
 /**
  * The mark of a carry-on prompt's heads: drawn from its parts, and held by none of their words, so no line of theirs
  * opens a part — not one the person typed, nor one a relayed report quotes from a file in the person's name. The
@@ -74,6 +76,17 @@ export const carryOnPrompt = (sent) => {
   const who = bys.size > 1 ? "The person and Filament" : bys.has("filament") ? "Filament" : "The person";
   return `${who} sent ${list.length} messages while you were working, in the order below. ${manyMarked}${manyMarks(tag)}${list.map((x, i) => `${headOf(tag, i + 1, list.length, x.by)}${x.text}`).join("")}`;
 };
+
+/**
+ * Filament's word that carries a coding agent's turn on once it was paused to make room at the person's compaction line
+ * (adapters/agents/acp/room-step.js), said in the carry-on prompt as Filament's. `failed`: why its compaction made none,
+ * where it made none: its conversation is then as it was.
+ * @param {string | null} [failed]
+ */
+export const roomWords = (failed = null) =>
+  failed
+    ? `[Filament: your context reached the compaction line the person set, so your turn was paused for you to compact it, and the compaction did not happen (${failed}). Your conversation is as it was.]`
+    : "[Filament: your context reached the compaction line the person set, so your turn was paused and your context compacted: the summary above stands for your work before it.]";
 
 /**
  * A carry-on prompt read back: each part's words, whose they are and where they begin in it — its opening line and the

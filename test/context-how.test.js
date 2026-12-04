@@ -511,6 +511,12 @@ test("where a coding agent compacts by itself, in one line: at the line, at 67K 
   assert.equal(pointLine({ who, line: 400_000, point: { at: 300_000, line: 300_000 } }), "Claude Code takes your new line as a turn starts.");
   assert.equal(pointLine({ who: "The agent", line: 400_000, point: null }), "Your line acts between turns; the agent compacts by itself at its own point.");
   assert.equal(pointLine({ who, line: null, point: null }), "Claude Code compacts by itself at its own point.");
+  // (fails before: yes — the owner's of 12-05: a line under the agent's point waited for its turn's end; where Filament
+  // pauses it at its next step to compact there, the line acts mid-turn)
+  const step = "Claude Code compacts at your line, even mid-turn: Filament pauses its turn there once a call ends, has it compact, and it goes on.";
+  assert.equal(pointLine({ who, line: 50_000, point: { at: 67_000, line: 50_000, step: true } }), step, "under the least window it takes");
+  assert.equal(pointLine({ who, line: 80_000, point: { at: 170_000, line: 170_000, step: true } }), step, "a line moved under its point");
+  assert.equal(pointLine({ who, line: 190_000, point: { at: 170_000, line: 170_000, step: true } }), "Claude Code takes your new line as a turn starts.", "over its point, its own acts first");
 });
 
 // (fails before: yes — HarnessV4_Tasks C26: the card's "Don't ask again" wrote a switch no control on the page wrote

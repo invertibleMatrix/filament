@@ -74,6 +74,9 @@
  *   a coding agent's own (HarnessV3-ACP AC3-9): a cycle it began by itself on the session its upstream holds, which the
  *   turn shows; the message is Filament's words for what the agent read. `place`: its user turn in the chat's
  *   history as the session's next prompt counts them, null where unknown
+ * @property {(() => number | null) | null} [lineNow]  a session turn on a coding agent: the session's compaction line as
+ *   its settings say it now, in tokens of the window its agent's line is drawn from, read at each of the agent's steps
+ *   (adapters/agents/acp/room-step.js); null where no window is known
  */
 
 /**

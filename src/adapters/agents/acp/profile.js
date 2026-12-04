@@ -168,7 +168,8 @@ export const usageCommandOf = (version, from) => (from ? { from, runs: versionFr
  * `_meta.authStatus` that it says who it runs as (`_auth/status_update`, AC3-6). Its terminal sign-ins come to a
  * client that declares it runs them (`auth.terminal`, AC3-7); `ways` are all its ways to sign in, each of its kind
  * (`OwnWay`) — a profile kept before has none, and is read again when a sign-in needs them. What no agent declares
- * comes from what a drive saw (`confirmed`, the catalogue's `confirmedOf`): that a turn it cancels keeps what it did (AC3's drive C6), and the
+ * comes from what a drive saw (`confirmed`, the catalogue's `confirmedOf`): that a turn it cancels keeps what it did (AC3's drive C6), or
+ * the version from which it does (`cancelKeepsWorkFrom`, Claude's adapter, probed offline on 0.93.0 and 0.114.0), and the
  * version of Claude's adapter from which its Claude Code takes how it shows its thinking (`thinkingDisplay`, AC-R2) —
  * an earlier one's may not know it —, and the one from which its Claude Code tells its model of a stretch of steps with
  * no words to the person by itself and takes the variable that turns that off (`ownQuiet`, MT-23, probed offline on
@@ -191,7 +192,7 @@ export const usageCommandOf = (version, from) => (from ? { from, runs: versionFr
  * variables of their own (`SESSION_ENV_FROM`); `hooks`: its sessions take Claude Code's HTTP hooks in their settings
  * (`HOOKS_FROM`).
  * @param {any} init
- * @param {{ cancelKeepsWork?: boolean, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, usageCommandFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, refusalCancelsTurn?: boolean, toolHooksFrom?: string | null, askPlugin?: boolean }} [confirmed]
+ * @param {{ cancelKeepsWork?: boolean, cancelKeepsWorkFrom?: string | null, thinkingDisplayFrom?: string | null, ownQuietFrom?: string | null, idleOffFrom?: string | null, cachedInInput?: boolean, promptSteersFrom?: string | null, usageCommandFrom?: string | null, toolLimitsOf?: string | null, refusalEndsTurnFrom?: string | null, refusalCancelsTurn?: boolean, toolHooksFrom?: string | null, askPlugin?: boolean }} [confirmed]
  * @returns {AgentProfile}
  */
 export function readProfile(init, confirmed = {}) {
@@ -225,7 +226,7 @@ export function readProfile(init, confirmed = {}) {
     refusalCancels: confirmed.refusalCancelsTurn === true,
     toolHooks: versionFrom(info?.version, confirmed.toolHooksFrom),
     askPlugin: confirmed.askPlugin === true,
-    cancelKeepsWork: confirmed.cancelKeepsWork === true,
+    cancelKeepsWork: confirmed.cancelKeepsWork === true || versionFrom(info?.version, confirmed.cancelKeepsWorkFrom),
     cachedInInput: confirmed.cachedInInput === true,
     promptQueueing: caps._meta?.claudeCode?.promptQueueing === true || caps._meta?.qoder?.promptQueueing === true,
     rawMessages: present(caps._meta?.claudeCode),

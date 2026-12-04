@@ -4036,6 +4036,20 @@ export function createSessions({ memory, config, pipeline, ops, log, forkSession
         // A coding agent's turn: its seed made to fit, should the agent refuse it for its size (D9) — or, where the
         // message asks before room is made, the refusal left as the turn's own (C26).
         ...(agentUp ? { reseed: asks ? /** @type {const} */ ("ask") : reseed } : {}),
+        // A coding agent's turn: the line as the chat's settings say it now, of the window its line is drawn from, read at
+        // each of the agent's steps, so a line moved under what the agent holds makes room in its turn (acp/room-step.js,
+        // the owner's of 12-05). An unreadable document reads as no line: nothing is made then.
+        ...(agentUp && lineWindow
+          ? {
+              lineNow: () => {
+                try {
+                  return usableWindow(lineWindow, effectiveOf(chain.id).context?.compaction);
+                } catch {
+                  return null;
+                }
+              },
+            }
+          : {}),
         // Filament's own loop: the earlier turns give way while the turn runs, where they are the bigger part (C33).
         ...(!agentUp ? { earlier } : {}),
       };

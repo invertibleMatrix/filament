@@ -9075,6 +9075,18 @@ Then and Back after a break; under How it makes room, its way; and under Advance
 - **The way.** With nothing set, the agent compacts its own way where it has one (Claude Code, Codex), and the chat
   goes on in the same session. Else it writes Filament's summary while its cache is warm. Else Filament compacts its own
   copy and the agent starts a fresh session from it. The row lets you choose one of the three.
+- **Your line while its turn runs.** Claude Code takes your line as its session opens and compacts there by itself,
+  even mid-turn. A line you move lower while its turn runs, or one under the least it takes (67K), would wait for the
+  turn's end; instead, once a call ends with none still running, Filament pauses the turn, has Claude Code compact in
+  the same session, and the turn goes on, Claude Code told why. Never mid-call, nor at the end of the call that
+  proposes a plan, nor while one of Claude Code's own agents works beside it, nor where your words could be lost: words
+  that interrupt hold it until Claude Code has read them, and words queued for its next step (Filament's own notes
+  among them) hold it until the stretch of work that reads them ends, in practice the rest of that run. Words you send
+  while it compacts wait for the turn to go on. A compaction that fails, or one that leaves half the line or more still held (a line of
+  30K that the compaction brings to 18K), is the last in that turn, as the next would come after little work:
+  Filament checks the line again before your next message. A stop while it compacts ends the turn there. The ring's
+  sentence says so. It needs Claude Code's adapter 0.93.0 or later (the first one probed) and a session handed your
+  line; Codex and the other agents take a moved line between turns.
 - **Where Claude Code writes Filament's summary.** In a fork of its session, opened as the session was, so it reads the
   session's cache: in its default mode, where Filament's hook before each of its calls lets its reads through and
   refuses everything else, the commands your own Claude rules would run unasked among them. Where your Claude settings

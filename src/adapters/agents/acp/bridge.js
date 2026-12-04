@@ -46,7 +46,8 @@ import { addedBlocks } from "../../../core/added-folders.js";
 import { createTextReader, createUpdateReader, turnUsage, diffLineCounts, CURSOR_ANSWERS, isProgressFrame, ledgerSpend, readingOf, growth, serverNames } from "./updates.js";
 import { declinedWords, refusedPrompt } from "../../../core/refusal-words.js";
 import { createNextStep } from "./next-step.js";
-import { carryOnPrompt } from "../../../core/relay-words.js";
+import { ROOM_LEFT, createRoomStep } from "./room-step.js";
+import { carryOnPrompt, roomWords } from "../../../core/relay-words.js";
 import { createQueued } from "./queued.js";
 import { createOpenEnd } from "./open-end.js";
 import { LIST_WAIT_MS, leftRunning, leftRunningWords, startedSince } from "../left-running.js";
@@ -252,7 +253,7 @@ const readOnlyMode = (c) => READ_ONLY_MODES.find((m) => c.availableModes?.includ
  * What a turn produced (`#runTurn`, `#listenTurn`), which its reader fills as the session's updates come (updates.js).
  * @typedef {{ tools: any[], stopReason: string | null, sessionId: string, reused: boolean, seeded: boolean, resumed: boolean, cwd: string,
  *   notes: string[], structured: import("../../../core/notes.js").Positioned[], bridge: string | null, steering: boolean,
- *   opensEnvelopes?: boolean, ownTools?: boolean, given?: import("../context.js").GivenRecord, point?: { at: number, line: number },
+ *   opensEnvelopes?: boolean, ownTools?: boolean, given?: import("../context.js").GivenRecord, point?: { at: number, line: number, step?: boolean },
  *   agentModel?: string | null, account?: any, planBack?: boolean, keptEnd?: "declined" | "refused" | "stopped", usage?: any,
  *   modelUsage?: any[] | null, context?: any, title?: string | null }} TurnOut
  */
@@ -602,6 +603,7 @@ const vetoesAtAsk = (conv) => {
  * Where the agent's session makes room by itself, for a turn's result (HarnessV4_Tasks U3-2): the line it was opened
  * with (HarnessV4_Tasks A3) and the point that window gives Claude Code — the line, but 67,000 under it and 967,000 over
  * it. Nothing where the session was handed no line: the agent compacts at a point of its own, not drawn until known.
+ * A chat's turn adds `step` where it makes room at the chat's line as it stands, at its next step (room-step.js).
  * @param {{ line?: number | null }} conv
  * @returns {{ point?: { at: number, line: number } }}
  */
@@ -5792,9 +5794,10 @@ export class AcpBridge extends TurnBridge {
    *   onEvent?: (ev: any) => any, signal?: AbortSignal | null, force?: AbortSignal | null, mode?: string | null,
    *   conversationId?: string | null, effort?: string | null, resumeSessionId?: string | null, mcpBase?: string | null,
    *   chain?: string | null, context?: import("../context.js").AgentContext | null, bare?: boolean, tasksHeldMs?: number,
-   *   ownTurns?: number }} opts
+   *   ownTurns?: number, lineNow?: (() => number | null) | null }} opts
    *   `ownTurns`: a later prompt of the request's own turn, the user turns its history holds of that turn so far
-   *   (prompt.js `ownTurnsSeen`).
+   *   (prompt.js `ownTurnsSeen`). `lineNow`: the chat's compaction line as it stands, read at each step (a chat's own
+   *   turn; none for a side agent's), so a line moved under what the agent holds makes room in its turn (room-step.js).
    * @param {{ flat: any[], convKey: string, cwd: string, turn?: BridgeTurn | null }} at
    */
   async #runTurn(
@@ -5818,6 +5821,7 @@ export class AcpBridge extends TurnBridge {
       bare = false,
       tasksHeldMs = 0,
       ownTurns = 0,
+      lineNow = null,
     },
     { flat, convKey, cwd, turn = null },
   ) {
@@ -6457,17 +6461,35 @@ export class AcpBridge extends TurnBridge {
      * @type {WeakMap<object, number>}
      */
     const heardBy = new WeakMap();
-    const prompted = (prompt) =>
-      this.#orLetGo(
+    /**
+     * How many of the turn's own prompts (`ask`) are out at the agent, each until its answer is read: room is made within
+     * one alone, never in what the session said while none was (`#takeHeld`), nor in Claude's answer to a background
+     * task after one was answered (`andFollowup`).
+     */
+    let ownOut = 0;
+    /** @param {any[]} prompt @param {boolean} [own]  one of the turn's own prompts */
+    const prompted = (prompt, own = false) => {
+      let open = own;
+      if (own) ownOut++;
+      const answered = () => {
+        if (open) ownOut--;
+        open = false;
+      };
+      return this.#orLetGo(
         proc
           .request("session/prompt", { sessionId: conv.sessionId, prompt }, 0, null, null, (a) => {
+            answered();
             if (a && typeof a === "object") heardBy.set(a, reader.resultsHeard());
           })
-          .catch(openEnd.answer),
+          .catch((e) => {
+            answered();
+            return openEnd.answer(e);
+          }),
         force,
         conv,
         upstream,
       );
+    };
     const queued = queuesWords(profile) ? createQueued((text, images) => prompted(steerPrompt(text, images))) : null;
     /**
      * The prompts the person's words went in while the turn ran, where a prompt sent then takes the agent's turn over
@@ -6497,7 +6519,88 @@ export class AcpBridge extends TurnBridge {
             running: () => out.tools.some((t) => t.status !== "completed" && t.status !== "failed"),
           })
         : null;
-    const toReply = next ? next.watch(onEvent) : onEvent;
+    /** What the agent holds as it said it last in this session, 0 where it said nothing in it. */
+    const heldNow = () => (conv.usedSeenIn === conv.sessionId ? Number(conv.usedSeen) || 0 : 0);
+    /** The turn is stopped, by its signal or its own cancel (a hang-up, a message that takes its place). */
+    const stopping = () => !!stopped || !!signal?.aborted;
+    /** Room was made: the agent's first count after it says whether it got under the line. */
+    let weighAfter = false;
+    /** The session offers the agent's own `/compact`: read at each step, as its commands may come after it opened. */
+    const offersCompact = () => (conv.commands || []).some((/** @type {any} */ c) => (typeof c === "string" ? c : c?.name) === "compact");
+    /** One of the agent's own agents works beside its turn (`AGENT_WORK`): what a cancel does to it no probe has read. */
+    const agentsAtWork = () => [...(this.#cycles.get(conv.sessionId)?.tasks?.values() || [])].some((/** @type {AgentTask} */ t) => AGENT_WORK.has(t.kind));
+    // Room made at the chat's line as it stands (room-step.js, the owner's of 12-05): a chat's own turn (`lineNow`), on an
+    // agent whose cancel keeps the turn's work and that says how its compaction went, where its session offers `/compact`
+    // and was handed a line, so it has a point it compacts at by itself. Owed where what the agent holds reached the line
+    // and the line is under that point, while a prompt of the turn's own is out (`ownOut`); never while words queued at
+    // the agent wait for the cycle that runs them (its cancel would answer their prompts cancelled, which no probe has
+    // read yet), nor while one of its own agents works beside the turn, nor once the person sent the plan the agent
+    // proposed back (its adapter ended the turn for it).
+    const room =
+      lineNow && profile.cancelKeepsWork && sessionCan(proc).reportsCompaction
+        ? createRoomStep({
+            cancel,
+            running: () => out.tools.some((t) => t.status !== "completed" && t.status !== "failed"),
+            due: () => {
+              let line = null;
+              try {
+                line = lineNow();
+              } catch {}
+              const held = heldNow();
+              if (!line || line <= 0 || !held || !ownOut || stopping() || turn.planBack) return false;
+              if (weighAfter) {
+                weighAfter = false;
+                if (roomTooLittle(held, line)) return false;
+              }
+              const at = pointOf(conv).point?.at ?? null;
+              return held >= line && at != null && at > line && !queued?.waiting() && !agentsAtWork() && offersCompact();
+            },
+          })
+        : null;
+    /**
+     * Room was made and what the agent holds after it leaves too little under the line (room-step.js `ROOM_LEFT`): it
+     * is the last made in this turn, as another would come after little work, or land past the line at once.
+     * @param {number} held @param {number} line @returns {boolean}  whether it was the last
+     */
+    const roomTooLittle = (held, line) => {
+      if (held < line * ROOM_LEFT) return false;
+      room?.stop();
+      const holds = held.toLocaleString("en-US");
+      const of = `${line.toLocaleString("en-US")}-token line`;
+      notes.push(
+        held >= line
+          ? `acp: ${agentTitle(upstream)} compacted at the chat's compaction line and still holds ${holds} tokens, past the ${of}: no more room is made in this turn, and Filament checks the line again before the next message`
+          : `acp: ${agentTitle(upstream)} compacted at the chat's compaction line and holds ${holds} tokens after it, half the ${of} or more: another compaction would come after little work, so no more room is made in this turn, and Filament checks the line again before the next message`,
+      );
+      return true;
+    };
+    /**
+     * The turn's point says whether Filament makes room at the line as it stands, at the agent's next step: from the
+     * turn's start where it may, and at its end as the session's commands said by then.
+     * @param {boolean} step
+     */
+    const pointSteps = (step) => {
+      if (!out.point) return;
+      const { step: _was, ...point } = out.point;
+      out.point = step ? { ...point, step: true } : point;
+    };
+    if (room) pointSteps(true);
+    /**
+     * Words into the turn wait while room is made at the chat's line, from the turn's cancel until it goes on (room-step.js
+     * `idle`): a prompt queued then would run ahead of the turn's own, and words into it would meet none. Where a stop
+     * came meanwhile they are handed back, to go as the next message.
+     * @template {(text: string, images?: import("./prompt.js").SteerImage[], by?: "person" | "filament") => Promise<any>} F @param {F} send @returns {F}
+     */
+    const afterRoom = (send) =>
+      /** @type {F} */ (async (/** @type {string} */ text, /** @type {import("./prompt.js").SteerImage[]} */ images = [], /** @type {"person" | "filament" | undefined} */ by = undefined) => {
+        if (room) {
+          await room.idle();
+          if (stopping()) return false;
+        }
+        return send(text, images, by);
+      });
+    const nextReply = next ? next.watch(onEvent) : onEvent;
+    const toReply = room ? room.watch(nextReply) : nextReply;
     let answered = false;
     /** @param {any} ev */
     const heard = (ev) => {
@@ -6572,10 +6675,18 @@ export class AcpBridge extends TurnBridge {
       const interrupt = profile.steering
         ? // No clock, and a stop does not end the wait: the words went, and whether the agent took them is its answer
           // (HarnessV3-FailurePoints §4 B).
-          countTaken(conv, userTurns, afterPrompt(async (text, images = []) => {
-            const r = await proc.request("_session/steering", { sessionId: conv.sessionId, prompt: steerPrompt(text, images), _meta: { steering: { idleBehavior: "promptRequired" } } });
-            return r?.outcome === "injected";
-          }))
+          countTaken(conv, userTurns, afterPrompt(afterRoom(async (text, images = []) => {
+            // Unread until the agent's echo of them: no room is made meanwhile, as its cancel would drop them.
+            const unsent = room?.steered(text, images.length);
+            try {
+              const r = await proc.request("_session/steering", { sessionId: conv.sessionId, prompt: steerPrompt(text, images), _meta: { steering: { idleBehavior: "promptRequired" } } });
+              if (r?.outcome !== "injected") unsent?.();
+              return r?.outcome === "injected";
+            } catch (e) {
+              unsent?.();
+              throw e;
+            }
+          })))
         : null;
       // Where a prompt sent while the turn runs takes it over (agy, read live on 1.5.14: the running prompt is answered at
       // once and its work goes on under the new one), the words go as a prompt of their own — never while the agent
@@ -6624,11 +6735,11 @@ export class AcpBridge extends TurnBridge {
         }
       };
       const takeOver = overtaken
-        ? countTaken(conv, userTurns, afterPrompt((text, images = []) => {
+        ? countTaken(conv, userTurns, afterPrompt(afterRoom((text, images = []) => {
             const took = overtaken.one.then(() => overtake(text, images));
             overtaken.one = took.catch(() => {});
             return took;
-          }))
+          })))
         : null;
       const pictures = proc.initResult?.agentCapabilities?.promptCapabilities?.image === true ? { images: true } : {};
       const held = this.#hooksHeldBy(conv, turn, { hooksOut: !!plan.hooksOut, hooksAt, at: userTurns });
@@ -6649,13 +6760,13 @@ export class AcpBridge extends TurnBridge {
       // relayed as theirs (acp-turn.js `deliver`).
       /** @type {import("../turn-bridge.js").Steer} */
       const steer = queued
-        ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(queued.send)), ...(interrupt ? { interrupt } : {}), ...pictures, ...hooked }
+        ? { at: "queued", send: countTaken(conv, userTurns, afterPrompt(afterRoom(queued.send))), ...(interrupt ? { interrupt } : {}), ...pictures, ...hooked }
         : interrupt
           ? { at: "live", send: interrupt, ...pictures, ...hooked }
           : takeOver
             ? { at: "live", send: takeOver, prompts: true, ...pictures, ...hooked }
             : next
-            ? { at: "next", send: countTaken(conv, userTurns, afterPrompt((text, _images, by) => next.send(text, by))), ...hooked }
+            ? { at: "next", send: countTaken(conv, userTurns, afterPrompt(afterRoom((text, _images, by) => next.send(text, by)))), ...hooked }
             : { at: "none", send: noWayIn, ...hooked };
       // Who the agent runs as and its plan's windows, as they stand now and again at the end (AC3-6).
       out.account = this.#accountRecord(upstream.id);
@@ -6701,7 +6812,51 @@ export class AcpBridge extends TurnBridge {
        */
       const ask = (prompt) => {
         turn.keptLast = null;
-        return prompted(prompt).then(andFollowup);
+        return prompted(prompt, true).then(andFollowup);
+      };
+      /**
+       * Room made at the chat's line, the turn cancelled for it (room-step.js): the agent's own `/compact` in the same
+       * session, its answer among the turn's. → Filament's word the turn goes on with (core/relay-words.js `roomWords`),
+       * which says why where it made none, the agent's refusal of the request among the reasons; null where a stop came
+       * meanwhile, which ends the turn. A Force stop's end of the wait, or the agent's process gone, fails the turn as a
+       * prompt's failure does.
+       * @returns {Promise<string | null>}
+       */
+      const makeRoom = async () => {
+        if (!room) return null;
+        let line = null;
+        try {
+          line = lineNow?.() ?? null;
+        } catch {}
+        const before = heldNow();
+        let answer = null;
+        let refused = "";
+        try {
+          answer = await ask([{ type: "text", text: "/compact" }]);
+        } catch (e) {
+          if (/** @type {any} */ (e)?.letGo || proc.exited) throw e;
+          refused = String(/** @type {any} */ (e)?.message || "") || "its /compact was refused";
+        }
+        if (answer) {
+          results.push(answer);
+          resultsAt = heardAt(answer);
+        }
+        if (stopping()) return null;
+        const said = room.made();
+        const who = agentTitle(upstream);
+        if (said?.state !== "completed") {
+          const why = said?.state === "failed" ? String(said.error || "its compaction failed") : refused || (answer?.stopReason === "cancelled" ? "it was cancelled" : "its /compact ended without a compaction");
+          room.stop();
+          notes.push(`acp: ${who}'s context reached the chat's compaction line in its turn, and the compaction Filament paused it for did not happen (${why}): it went on as it was, and Filament checks the line again before the next message`);
+          return roomWords(why);
+        }
+        const after = Number(said.tokensAfter) > 0 ? Number(said.tokensAfter) : Number(said.held) > 0 ? Number(said.held) : 0;
+        const from = Number(said.tokensBefore) > 0 ? Number(said.tokensBefore) : before;
+        notes.push(`acp: ${who}'s context reached the chat's compaction line${line ? ` (${line.toLocaleString("en-US")} tokens)` : ""} in its turn: Filament paused it once a call ended, had it compact${from && after ? ` (${from.toLocaleString("en-US")} → ${after.toLocaleString("en-US")} tokens)` : ""}, and it went on`);
+        // Whether it left enough room under the line: its figures say so, else its first count after it does (`weighAfter`).
+        if (after && line) roomTooLittle(after, line);
+        else if (!after) weighAfter = true;
+        return roomWords();
       };
       // The session has what the prompt carries once it goes out: a turn stopped before this told it nothing, and the
       // next tells it again (the bug report's L21).
@@ -6718,15 +6873,27 @@ export class AcpBridge extends TurnBridge {
       const answer = await first;
       results.push(answer);
       resultsAt = heardAt(answer);
-      // A turn cancelled at its next step for the words waiting goes on with them, as its next prompt (AC-D6): each one
-      // sent by then, in its order, under whose it is.
-      while (next && results.at(-1)?.stopReason === "cancelled" && !signal?.aborted) {
-        const words = next.take();
-        if (words == null) break;
-        const carried = await ask([{ type: "text", text: carryOnPrompt(words) }]);
-        results.push(carried);
-        resultsAt = heardAt(carried);
+      // A turn cancelled at its next step goes on there, as its next prompt: with the words waiting for it (AC-D6), each
+      // one sent by then, in its order, under whose it is; and where it was cancelled to make room at the chat's line
+      // (room-step.js), once the agent compacted, with Filament's word of it ahead of them.
+      // A stop, however it came, ends it there; so does the person sending back the plan the agent proposed, which its
+      // adapter answers as a cancel.
+      while ((next || room) && results.at(-1)?.stopReason === "cancelled" && !stopping() && !turn.planBack) {
+        const made = room?.take() ? await makeRoom() : null;
+        if (stopping()) break;
+        const words = next?.take() ?? null;
+        if (made == null && words == null) break;
+        const carried = ask([{ type: "text", text: carryOnPrompt([...(made != null ? [{ text: made, by: /** @type {const} */ ("filament") }] : []), ...(words || [])]) }]);
+        // The turn goes on: words held while room was made go into it now.
+        room?.went();
+        const answer = await carried;
+        results.push(answer);
+        resultsAt = heardAt(answer);
       }
+      // Only a prompt of the loop above goes on after a cancel: no room is made past it, and words held for a cancel the
+      // agent's own end came before go now.
+      room?.stop();
+      room?.went();
       /** Filament's words the turn went on with already: each carries it on once, whichever call they refused. @type {Set<string>} */
       const carriedPast = new Set();
       let carriedOn = 0;
@@ -6873,6 +7040,10 @@ export class AcpBridge extends TurnBridge {
       }
       reader.flush();
       next?.end();
+      // Words held while room was made go now: the turn is over, and they go as the next message.
+      room?.stop();
+      room?.went();
+      if (room) pointSteps(offersCompact());
       if (stopped) await this.#leftRunning({ stopped, upstream, notes, onEvent });
       // The windows as the turn left them, a failed turn's too: one stopped by the plan shows the window that ran out.
       if (out.account !== undefined) out.account = this.#accountRecord(upstream.id);

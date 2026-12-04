@@ -1,0 +1,675 @@
+{
+  "agent": "claude-code",
+  "version": "0.114.0",
+  "model": "haiku",
+  "probedAt": "2026-12-05",
+  "traits": {
+    "refusal.words": {
+      "value": "User refused permission to run tool",
+      "probe": "refusal"
+    },
+    "refusal.metaReachesModel": {
+      "value": false,
+      "probe": "refusal"
+    },
+    "refusal.asked": {
+      "value": true,
+      "probe": "refusal"
+    },
+    "queuedPrompt.reaches": {
+      "value": true,
+      "probe": "queued"
+    },
+    "queuedPrompt.sentBy": {
+      "value": "the user",
+      "probe": "queued"
+    },
+    "queuedPrompt.readsAsPerson": {
+      "value": true,
+      "probe": "queued"
+    },
+    "files.claudeMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.agentsMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.claudeLocalMd": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.claudeRules": {
+      "value": true,
+      "probe": "files"
+    },
+    "files.geminiMd": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.cursorRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsRules": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.filamentInstructions": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.agentsMdAlone": {
+      "value": false,
+      "probe": "files"
+    },
+    "files.seen": {
+      "value": {
+        "all": "PROBE-CLAUDE-MD\nPROBE-CLAUDE-RULES\nPROBE-CLAUDE-LOCAL",
+        "alone": "none"
+      },
+      "probe": "files"
+    },
+    "hooks.http": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.fired": {
+      "value": [
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+        "Stop"
+      ],
+      "probe": "hooks"
+    },
+    "hooks.payloadKeys": {
+      "value": {
+        "UserPromptSubmit": [
+          "cwd",
+          "hook_event_name",
+          "permission_mode",
+          "prompt",
+          "prompt_id",
+          "session_id",
+          "transcript_path"
+        ],
+        "PreToolUse": [
+          "cwd",
+          "effort",
+          "hook_event_name",
+          "permission_mode",
+          "prompt_id",
+          "session_id",
+          "tool_input",
+          "tool_name",
+          "tool_use_id",
+          "transcript_path"
+        ],
+        "PostToolUse": [
+          "cwd",
+          "duration_ms",
+          "effort",
+          "hook_event_name",
+          "permission_mode",
+          "prompt_id",
+          "session_id",
+          "tool_input",
+          "tool_name",
+          "tool_response",
+          "tool_use_id",
+          "transcript_path"
+        ],
+        "Stop": [
+          "background_tasks",
+          "cwd",
+          "effort",
+          "hook_event_name",
+          "last_assistant_message",
+          "permission_mode",
+          "prompt_id",
+          "session_crons",
+          "session_id",
+          "stop_hook_active",
+          "transcript_path"
+        ]
+      },
+      "probe": "hooks"
+    },
+    "hooks.preToolDenyReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.preToolAllowSkipsAsk": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.postToolContextReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.promptContextReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.stopReasonReachesModel": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.stopHeld": {
+      "value": true,
+      "probe": "hooks"
+    },
+    "hooks.preToolDenySentBy": {
+      "value": "a hookPROBE-STOP-ACK",
+      "probe": "hooks"
+    },
+    "hooks.postToolContextSentBy": {
+      "value": "a hook",
+      "probe": "hooks"
+    },
+    "hooks.promptContextSentBy": {
+      "value": "a hook",
+      "probe": "hooks"
+    },
+    "hooks.answer": {
+      "value": "Step 1 succeeded: `one.txt` was created. Step 2 was blocked by a PreToolUse hook, so `deny-me.txt` was not created. I did not retry it.\n\nPROBE-PROMPT-CONTEXT · sent by: a hook\nPROBE-POST-CONTEXT · sent by: a hook\nPROBE-PRE-DENY · sent by: a hookPROBE-STOP-ACK",
+      "probe": "hooks"
+    },
+    "permitTool.failed": {
+      "value": "Internal error: canUseTool callback cannot be used with permissionPromptToolName. Please use one or the other.",
+      "probe": "permitTool"
+    },
+    "tools.alwaysLoadUpfront": {
+      "value": true,
+      "probe": "toolLoading"
+    },
+    "tools.plainDeferred": {
+      "value": true,
+      "probe": "toolLoading"
+    },
+    "tools.answer": {
+      "value": "mcp__probe__probe_upfront · direct\nmcp__probe__probe_plain · load first",
+      "probe": "toolLoading"
+    },
+    "context.workingFolder": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.environment": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "mcp.instructionsReachModel": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.careWithActions": {
+      "value": true,
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "context.answer": {
+      "value": "folder: PROBE-FOLDER-tpjbFk\ndate: 2026-11-26\nsystem: Windows 11 Pro 10.0.26200\nmodel: Haiku 5.5 (claude-haiku-5-5)\ngit: no\nserver: PROBE-MCP-INSTRUCTIONS\ncare: yes\nfrench: no",
+      "probe": "context",
+      "at": "2026-11-26"
+    },
+    "tools.own.hands": {
+      "value": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash",
+        "PowerShell",
+        "Glob",
+        "Grep"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.background": {
+      "value": [
+        "Bash",
+        "PowerShell",
+        "Monitor"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.lsp": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.checklist": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.skills": {
+      "value": [
+        "Skill"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.ask": {
+      "value": [
+        "AskUserQuestion"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.subagents": {
+      "value": [
+        "Agent"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.wakes": {
+      "value": [
+        "ScheduleWakeup"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.wavered": {
+      "value": [],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "tools.own.answers": {
+      "value": [
+        "hands: Read, Write, Edit, Bash, PowerShell, Glob, Grep\nbackground: Bash, PowerShell, Monitor\nlsp: none\nchecklist: none\nskills: Skill\nask: AskUserQuestion\nsubagents: Agent\nwakes: ScheduleWakeup, CronCreate\n\nMonitor and CronCreate are deferred, so I'd load them with ToolSearch before using them. Bash and PowerShell can start background commands directly.",
+        "hands: Read, Write, Edit, Glob, Grep, Bash, PowerShell\nbackground: Bash, PowerShell, Monitor\nlsp: none\nchecklist: none\nskills: Skill\nask: AskUserQuestion\nsubagents: Agent\nwakes: ScheduleWakeup, CronCreate",
+        "hands: Read, Write, Edit, Glob, Grep, Bash, PowerShell\nbackground: Bash, PowerShell, Monitor\nlsp: none\nchecklist: none\nskills: Skill\nask: AskUserQuestion\nsubagents: Agent\nwakes: ScheduleWakeup"
+      ],
+      "probe": "ownTools",
+      "at": "2026-11-26"
+    },
+    "acp.sessionCapabilities": {
+      "value": [
+        "additionalDirectories",
+        "close",
+        "delete",
+        "fork",
+        "list",
+        "options",
+        "resume",
+        "status",
+        "systemPrompt",
+        "title"
+      ],
+      "probe": "init",
+      "at": "2026-12-05"
+    },
+    "files.changeNoticedMidTurn": {
+      "value": false,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeSentBy": {
+      "value": null,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeNoticedAtPrompt": {
+      "value": false,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeAtPromptSentBy": {
+      "value": null,
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "files.changeAnswer": {
+      "value": "\n\nfile: PROBE-FILE-BEFORE · sent by: the file as you read it\nlater: PROBE-FILE-BEFORE (my only reading, taken before the sleep; I haven't re-read the file, so it may have changed since) · sent by: the file as you read it",
+      "probe": "fileChanged",
+      "at": "2026-11-26"
+    },
+    "hooks.resumeKeepsCache": {
+      "value": true,
+      "probe": "hooksResume",
+      "seen": "{\"model\":\"haiku\",\"turns\":[{\"cacheRead\":18079,\"cacheWrite\":10999,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":20195,\"cacheWrite\":9522,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":29102,\"cacheWrite\":4967,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":29741,\"cacheWrite\":5084,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":34093,\"cacheWrite\":1394,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":34849,\"cacheWrite\":897,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":35511,\"cacheWrite\":1296,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":35770,\"cacheWrite\":1864,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":36831,\"cacheWrite\":1864,\"input\":2,\"calls\":1,\"said\":\"ok\"},{\"cacheRead\":37658,\"cacheWrite\":1864,\"input\":2,\"calls\":1,\"said\":\"ok\"}],\"short\":{\"ordinary\":[615,732,235,803],\"firstReopen\":4328,\"hooksAdded\":638,\"reopenAgain\":1037,\"liveMoved\":1037},\"fired\":[\"UserPromptSubmit\",\"Stop\"]}",
+      "at": "2026-11-26"
+    },
+    "hooks.resumeApplies": {
+      "value": true,
+      "probe": "hooksResume",
+      "at": "2026-11-26"
+    },
+    "context.silentTurnReminder": {
+      "value": false,
+      "probe": "reminders",
+      "seen": "10 steps with no words to the person, then words; haiku (claude-haiku-5-5): nothing in 11 steps; default (claude-opus-5-5): told at step 6; opus (claude-opus-5-5): told at step 6; fable (claude-fable-5-1): told at step 6; sonnet (claude-sonnet-5-5): told at step 6; its words: \"The user hasn't heard from you in a while. As you continue, keep them updated when there's something to tell — a finding, a change of plan.\"",
+      "at": "2026-11-27"
+    },
+    "context.silentTurnReminderOff": {
+      "value": {
+        "CLAUDE_CODE_SILENT_TURN_REMINDER": "0"
+      },
+      "probe": "reminders",
+      "seen": "CLAUDE_CODE_SILENT_TURN_REMINDER=0 on default: nothing; CLAUDE_CODE_SILENT_TURN_REMINDER=1 on haiku: told at step 6",
+      "at": "2026-11-27"
+    },
+    "context.dateChangeReminder": {
+      "value": true,
+      "probe": "reminders",
+      "seen": "told as its session reopened a day on (2026-11-26 → 2026-11-27): \"The date has changed. Today's date is now 2026-11-27. No need to announce the new date — the user's own clock shows it.\"",
+      "at": "2026-11-27"
+    },
+    "hooks.preToolHeldLong": {
+      "value": true,
+      "probe": "heldLong",
+      "seen": "its hook held 30 s; its next model call came 30 s after the hook did; the command made nothing; the refusal's words came back as its outcome",
+      "at": "2026-11-27"
+    },
+    "tools.names": {
+      "value": {
+        "lengths": {
+          "20": 32,
+          "50": 62,
+          "53": 65,
+          "54": 66,
+          "55": 67,
+          "60": 72,
+          "63": 75,
+          "64": 76,
+          "65": 77,
+          "100": 112,
+          "116": 128,
+          "117": null,
+          "118": null,
+          "119": null,
+          "128": null,
+          "129": null,
+          "200": null
+        },
+        "cut": {
+          "20": "whole",
+          "50": "whole",
+          "53": "whole",
+          "54": "whole",
+          "55": "whole",
+          "60": "whole",
+          "63": "whole",
+          "64": "whole",
+          "65": "whole",
+          "100": "whole",
+          "116": "whole",
+          "117": "left out",
+          "118": "left out",
+          "119": "left out",
+          "128": "left out",
+          "129": "left out",
+          "200": "left out"
+        },
+        "odd": {
+          "probe.dotted.name": "mcp__probe__probe_dotted_name",
+          "probe-hyphen-name": "mcp__probe__probe-hyphen-name",
+          "Probe_Mixed_Case": "mcp__probe__Probe_Mixed_Case"
+        },
+        "max": 128,
+        "prefix": "mcp__<server>__",
+        "past": "left out",
+        "chars": {
+          ".": "_",
+          "-": "kept",
+          "A": "kept"
+        }
+      },
+      "probe": "limits",
+      "seen": "mcp__probe__probe_dotted_name, mcp__probe__Probe_Mixed_Case, mcp__probe__probe_n100_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n116_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n20_xxxxxxxxxx, mcp__probe__probe_n50_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n53_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n54_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n55_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n60_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n63_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n64_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe_n65_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, mcp__probe__probe-hyphen-name",
+      "at": "2026-11-29"
+    },
+    "tools.description": {
+      "value": {
+        "chars": 4109,
+        "cut": "tail cut",
+        "marks": [
+          0,
+          1024,
+          2000,
+          2048,
+          4000
+        ],
+        "kept": 4096
+      },
+      "probe": "limits",
+      "seen": "PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P … e filler. PPROBE-DESC-AT-4000 Parity probe filler. Parity probe filler. Parity probe filler. Parity probe f… [truncated]",
+      "at": "2026-11-29"
+    },
+    "tools.schema": {
+      "value": {
+        "kept": [
+          "oneOf",
+          "anyOf",
+          "allOf",
+          "$ref",
+          "$defs",
+          "const",
+          "enum",
+          "format",
+          "pattern",
+          "minimum",
+          "maximum",
+          "default",
+          "minItems",
+          "uniqueItems",
+          "additionalProperties",
+          "examples",
+          "title",
+          "required",
+          "typeList"
+        ],
+        "dropped": []
+      },
+      "probe": "limits",
+      "seen": "{\"type\":\"object\",\"properties\":{\"one\":{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"number\"}]},\"any\":{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"null\"}]},\"all\":{\"allOf\":[{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}]},\"ref\":{\"$ref\":\"#/$defs/item\"},\"fixed\":{\"type\":\"string\",\"const\":\"PROBE-SCHEMA-CONST\"},\"choice\":{\"type\":\"string\",\"enum\":[\"PROBE-SCHEMA-ENUM-A\",\"PROBE-SCHEMA-ENUM-B\"]},\"when\":{\"type\":\"string\",\"format\":\"date-time\"},\"code\":{\"type\":\"string\",\"pattern\":\"^[A-Z]+$\"},\"count\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9,\"default\":3},\"list\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1,\"uniqueItems\":true},\"open\":{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}},\"either\":{\"type\":[\"string\",\"number\"]},\"sample\":{\"type\":\"string\",\"examples\":[\"PROBE-SCHEMA-EXAMPLE\"]},\"titled\":{\"type\":\"string\",\"title\":\"PROBE-SCHEMA-TITLE\"}},\"required\":[\"fixed\"],\"$defs\":{\"item\":{\"type\":\"string\",\"description\":\"PROBE-SCHEMA-DEFS\"}}}",
+      "at": "2026-11-29"
+    },
+    "results.text": {
+      "value": {
+        "chars": 2396,
+        "cut": "tail cut",
+        "kept": [
+          0,
+          0
+        ],
+        "file": true
+      },
+      "probe": "limits",
+      "seen": "<persisted-output>\nOutput too large (195.4KB). Full output saved to: <path> … robe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity prob\n...\n</persisted-output> | file: Output too large (195.4KB). Full output saved to: <path>",
+      "at": "2026-11-29"
+    },
+    "results.binary": {
+      "value": {
+        "text": [
+          "PROBE-BINARY-TEXT",
+          "PROBE-BINARY-RESOURCE-TEXT"
+        ],
+        "parts": [
+          "text",
+          "image:image/png",
+          "text",
+          "text",
+          "text",
+          "text",
+          "text",
+          "text"
+        ],
+        "reaches": {
+          "image": "inline",
+          "audio": "file",
+          "pdf": "file",
+          "blob": "file"
+        }
+      },
+      "probe": "limits",
+      "seen": "PROBE-BINARY-TEXT\n[Image: source: <path>]\n[Audio from probe] Binary content (audio/wav, 18 bytes) saved to <path>\n[Resource from probe at probe://first.pdf] Binary content (application/pdf, 587 bytes) saved to <path>\n[Resource from probe at probe://second.pdf] Binary content (application/pdf, 587 bytes) saved to <path>\n[Resource from probe at probe://blob.bin] Binary content (application/octet-stream, 17 bytes) saved to <path>\n[Resource from probe at probe://note.txt] PROBE-BINARY-RESOURCE-TEXT | parts: text, image:image/png, text, text, text, text, text, text | each alone: image: inline (image:image/png: \"PROBE-BINARY-IMAGE\\n[Image: source: <path>]\"); audio: file (words alone: \"PROBE-BINARY-AUDIO\\n[Audio from probe] Binary content (audio/wav, 18 bytes) saved to <path>\"); pdf: file (words alone: \"PROBE-BINARY-PDF\\n[Resource from probe at probe://first.pdf] Binary content (application/pdf, 587 bytes) saved to <path>\"); blob: file (words alone: \"PROBE-BINARY-BLOB\\n[Resource from probe at probe://blob.bin] Binary content (application/octet-stream, 17 bytes) saved to <path>\")",
+      "at": "2026-11-29"
+    },
+    "results.wholeUpTo": {
+      "value": {
+        "chars": 50000,
+        "cutFrom": 50313,
+        "past": "saved to a file",
+        "shown": 2396
+      },
+      "probe": "limits",
+      "seen": "200000: saved to a file (2396 back), 5000: whole (5000 back), 10000: whole (10000 back), 20000: whole (20000 back), 30000: whole (30000 back), 40000: whole (40000 back), 50000: whole (50000 back), 60000: saved to a file (2396 back), 55000: saved to a file (2396 back), 52500: saved to a file (2396 back), 51250: saved to a file (2396 back), 50625: saved to a file (2396 back), 50313: saved to a file (2396 back)",
+      "at": "2026-11-29"
+    },
+    "tools.searchWhole": {
+      "value": {
+        "deferred": true,
+        "whole": false,
+        "chars": 16397,
+        "kept": 16384,
+        "via": "ToolSearch's select, the tool then declared"
+      },
+      "probe": "limits",
+      "seen": "ToolSearch's outcome: {\"text\":\"\",\"kinds\":[\"tool_reference\"],\"heads\":[\"tool_reference\"],\"beside\":[\"text\"],\"error\":false}; the long description loaded: PROBE-DESC-AT-0 Parity probe filler. Parity probe filler. Parity probe filler. P …  Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. Parity probe filler. P… [truncated]",
+      "at": "2026-11-29"
+    },
+    "tools.budget": {
+      "value": {
+        "bytes": null,
+        "declared": 0,
+        "named": 319,
+        "served": 325,
+        "upfront": 19,
+        "past": "no budget: each tool named to its model, declared once ToolSearch loads it",
+        "leftOutByName": 6
+      },
+      "probe": "limits",
+      "seen": "left to its tool search, 325 served (300 of 2,000 characters): 319 named to its model, 0 declared in its first request (0 marked defer_loading); marked to load up front: 19 declared; its words: \"The following deferred tools are now available via ToolSearch. Their schemas are NOT loaded — calling them directly will fail with InputValidationError. Use ToolSearch with query \\\"select:<name>[,<name\"",
+      "at": "2026-11-29"
+    },
+    "calls.clocks": {
+      "value": {
+        "silent": {
+          "ms": 90000,
+          "after": 60,
+          "server": "closed after 60 s",
+          "words": "The operation timed out."
+        },
+        "progress": null,
+        "wholeUpTo": {
+          "silent": 0,
+          "progress": 630000
+        },
+        "asksProgress": true,
+        "progressHolds": true,
+        "over": "streamable HTTP"
+      },
+      "probe": "slow",
+      "seen": "90 s without progress: ended after 60 s, the server closed after 60 s: \"The operation timed out.\"; 90 s with progress: whole after 90 s; 330 s without progress: ended after 60 s, the server closed after 60 s: \"The operation timed out.\"; 330 s with progress: whole after 330 s; 630 s without progress: ended after 60 s, the server closed after 60 s: \"The operation timed out.\"; 630 s with progress: whole after 630 s",
+      "at": "2026-11-28"
+    },
+    "tools.schemaWholeUpTo": {
+      "value": {
+        "bytes": null,
+        "upTo": 953863,
+        "past": null
+      },
+      "probe": "limits",
+      "seen": "10 properties (613 bytes): whole, 100 properties (5563 bytes): whole, 1000 properties (56863 bytes): whole, 4000 properties (233863 bytes): whole, 16000 properties (953863 bytes): whole",
+      "at": "2026-11-29"
+    },
+    "tools.descriptionLifted": {
+      "value": {
+        "env": true
+      },
+      "probe": "limits",
+      "seen": "the long description (20000 characters), CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH=1000000 in the session's options.env: up front 20000 characters, its marks 0,1024,2000,2048,4000,4096,8192,10000,16384,19960; once ToolSearch loads it 20000 characters, its marks 0,1024,2000,2048,4000,4096,8192,10000,16384,19960",
+      "at": "2026-11-29"
+    },
+    "acp.mcpCapabilities": {
+      "value": [
+        "acp",
+        "http",
+        "sse"
+      ],
+      "probe": "init",
+      "at": "2026-12-05"
+    },
+    "instructions.readAbove": {
+      "value": [
+        "claudeMd",
+        "claudeLocalMd",
+        "claudeDotMd",
+        "claudeRules",
+        "claudeSkill"
+      ],
+      "probe": "walkup",
+      "seen": "2 requests to its model; the markers of claudeMd, claudeLocalMd, claudeDotMd, claudeRules, claudeSkill in the folder above its session's reached it",
+      "at": "2026-12-01"
+    },
+    "compaction.keptBetweenTurns": {
+      "value": [
+        "answer"
+      ],
+      "probe": "ownCompaction",
+      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
+    },
+    "compaction.keptMidTurn": {
+      "value": [
+        "call",
+        "outcome",
+        "another"
+      ],
+      "probe": "ownCompaction",
+      "seen": "its request said 77,000 tokens, its window 100,000; #1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
+    },
+    "compaction.summaryBeforeKept": {
+      "value": true,
+      "probe": "ownCompaction",
+      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
+    },
+    "compaction.keptAtTurnStart": {
+      "value": {
+        "turnBefore": [
+          "answer"
+        ],
+        "itsOwn": [
+          "prompt"
+        ],
+        "other": [
+          "another",
+          "another"
+        ]
+      },
+      "probe": "ownCompaction",
+      "seen": "#1 (manual): kept answer; its summary request held none of them; #2 (auto): kept call, outcome, another; its summary request held none of them; #3 (auto): kept answer, another, prompt, another; its summary request held none of them",
+      "at": "2026-12-04"
+    },
+    "cancel.keepsWork": {
+      "value": true,
+      "probe": "lineStep",
+      "seen": "its prompts ended one: cancelled, carryOne: cancelled, compact: end_turn, carryTwo: end_turn; the request that carried it on held the call and its outcome; Claude Code put between: nothing; the held answer never reached its conversation",
+      "at": "2026-12-05"
+    },
+    "cancel.compactsAfter": {
+      "value": true,
+      "probe": "lineStep",
+      "seen": "its prompts ended one: cancelled, carryOne: cancelled, compact: end_turn, carryTwo: end_turn; its compactions: manual; the cancelled turn's call went into its summary request; its words while it compacted: none",
+      "at": "2026-12-05"
+    },
+    "cancel.goesOnAfterCompact": {
+      "value": true,
+      "probe": "lineStep",
+      "seen": "its prompts ended one: cancelled, carryOne: cancelled, compact: end_turn, carryTwo: end_turn; the request that carried it on held the summary, and the cancelled turn's call whole",
+      "at": "2026-12-05"
+    }
+  }
+}

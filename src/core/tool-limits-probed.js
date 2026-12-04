@@ -193,6 +193,59 @@ export const PROBED_TOOL_LIMITS = Object.freeze({
           "liftedBy": null
         }
       }
+    },
+    {
+      "version": "0.114.0",
+      "limits": {
+        "names": {
+          "max": 128,
+          "prefix": "mcp__<server>__",
+          "past": "left out",
+          "chars": {
+            ".": "_",
+            "-": "kept",
+            "A": "kept"
+          }
+        },
+        "description": {
+          "max": 4096,
+          "deferredMax": 16384,
+          "past": "tail cut",
+          "liftedBy": [
+            "env"
+          ]
+        },
+        "schema": {
+          "drops": [],
+          "wholeUpTo": null,
+          "past": null,
+          "liftedBy": null
+        },
+        "deferral": {
+          "via": "ToolSearch's select, the tool then declared",
+          "whole": false
+        },
+        "budget": null,
+        "results": {
+          "wholeUpTo": 50000,
+          "past": "saved to a file",
+          "liftedBy": null
+        },
+        "binary": {
+          "image": "inline",
+          "audio": "file",
+          "pdf": "file",
+          "blob": "file"
+        },
+        "calls": {
+          "silentMs": 60000,
+          "progressMs": null,
+          "asksProgress": true,
+          "progressHolds": true,
+          "over": "streamable HTTP",
+          "liftedBy": null
+        }
+      }
     }
   ],
   "codex": [
