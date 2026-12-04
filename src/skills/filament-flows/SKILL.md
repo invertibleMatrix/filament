@@ -125,6 +125,8 @@ its to retry or skip.
   an ended flow off its chat's list. Deleting the chat deletes its flows, each box at work stopped first.
 - The Agents tab's **Your agent's work** row draws the agents the chat's agent sent by itself as a flow's steps: a
   picture of what happened; nothing in it runs.
+- On the Agents tab a flow's row, and that one, has a bar under it for each step: green done, blue at work, orange
+  waiting for the person, red failed, gray stopped, faint not begun.
 
 ## The `flow` tool
 

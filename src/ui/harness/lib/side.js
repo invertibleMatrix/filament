@@ -820,12 +820,13 @@ export const selfTeamItem = (id) => `team:self:${id}`;
  * @typedef {{ id: string, way: "charge" | "side" | "self" | "flow", group: "lead" | "needs" | "works" | "done", key: string, name: string,
  *   tag: string, task: string, fact: string, tone: "works" | "asks" | "ok" | "warn" | "error", at: number,
  *   crew: { id: string, name: string, fact: string, tone: "works" | "asks" | "ok" | "warn" | "error", icon: string, thread: boolean }[],
- *   crewIds: string[], look?: { icon: string, tone: string }, drop?: { id: string, state: string, keeps?: boolean } }} TeamItem
+ *   crewIds: string[], look?: { icon: string, tone: string }, drop?: { id: string, state: string, keeps?: boolean }, bars?: import("./flow.js").StepBar[] }} TeamItem
  *   `at`: when it began, for its place among the agents of its part — a team on the side when it was sent, a flow
  *   when it started (else drawn); the team in charge, in a part of its own, 0;
  *   `crewIds`: this chat's agents its crew lines stand for, which the list then leaves out; `look`: its face where it is
  *   no team's — a flow's (lib/flow.js `flowRow`); `drop`: a row the person may delete (`dropOf`) — a team on the side, by
- *   its chat's id, or a flow, by its own — its state, and whether a worktree of its own stays (`keeps`)
+ *   its chat's id, or a flow, by its own — its state, and whether a worktree of its own stays (`keeps`); `bars`: a
+ *   flow's steps, a bar each (lib/flow.js `stepBar`)
  */
 
 /**

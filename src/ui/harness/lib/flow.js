@@ -148,6 +148,23 @@ export const ended = (f) => f.state === "done" || f.state === "stopped";
 export const stepNow = (f) => (Number.isInteger(f.at) && f.at >= 0 ? f.at : f.state === "draft" ? 0 : f.steps.length - 1);
 
 /**
+ * A step as a bar under its flow's row on the Agents tab (the owner's of 12-04, design artifact agents-tab-redrawn-bryh),
+ * from its boxes' states: one asks you, one works or waits for a seat, one failed, one stopped, all are done (a box
+ * skipped among them), or it is still to come. Begun with some of its boxes still waiting, it works.
+ * @typedef {"asks" | "works" | "error" | "warn" | "done" | "todo"} StepBar
+ * @param {readonly string[]} states  its boxes' (`BoxState`; lib/agent-work.js `WorkState`)
+ * @returns {StepBar}
+ */
+export function stepBar(states) {
+  if (states.includes("asking")) return "asks";
+  if (states.some((s) => s === "seat" || s === "working")) return "works";
+  if (states.includes("failed")) return "error";
+  if (states.some((s) => s === "stopped" || s === "cut")) return "warn";
+  const done = states.filter((s) => s === "done" || s === "skipped").length;
+  return !done ? "todo" : done === states.length ? "done" : "works";
+}
+
+/**
  * How long a box took, or has taken so far. @param {Pick<FlowBox, "startedAt" | "endedAt">} b @param {number} now
  */
 export const tookOf = (b, now) => (b.startedAt ? span((b.endedAt || now) - b.startedAt) : "");
@@ -486,6 +503,8 @@ export function flowRow(f, now) {
     tone,
     // Its place among the agents of its part: when it started, else when it was drawn.
     at: Number(f.startedAt ?? f.at) || 0,
+    // Its steps as bars under it, the one that holds it asking you.
+    bars: f.steps.map((s) => (s.boxes.some(held) ? "asks" : stepBar(s.boxes.map((b) => b.state)))),
     crew: live.map(({ box }) => ({
       id: box.run?.sub || flowItem(f.id),
       name: box.name,

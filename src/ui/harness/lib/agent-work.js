@@ -9,7 +9,7 @@
 import { prettyModel } from "./families.js";
 import { formatWorkedFor } from "./labels.js";
 import { yourAsk } from "./team.js";
-import { lineOf, money } from "./flow.js";
+import { lineOf, money, stepBar } from "./flow.js";
 
 /** The Agents tab's row for your agent's own work: a team's part of the list (lib/side.js `isTeamItem`), its pane the picture. */
 export const WORK_ITEM = "team:work";
@@ -221,6 +221,19 @@ export function workWords(w) {
   const asks = w.asks > w.agents ? `, ${w.asks} asks` : "";
   const steps = `${w.steps.length} step${w.steps.length === 1 ? "" : "s"}`;
   return [`${agents}${asks} in ${steps}`, w.asking ? `${w.asking} ${w.asking === 1 ? "asks" : "ask"} you` : "", w.working > w.asking ? `${w.working - w.asking} at work` : "", money(w.usd)].filter(Boolean).join(" · ");
+}
+
+/**
+ * The Agents tab's row for the picture (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its line
+ * (`workWords`), its steps as bars (lib/flow.js `stepBar`), and its state for its glyph's corner: one asks you, one
+ * works, or each ended. Null where your agent sent none.
+ * @typedef {{ words: string, bars: import("./flow.js").StepBar[], tone: "asks" | "works" | "ok" }} WorkRow
+ * @param {Work} w @returns {WorkRow | null}
+ */
+export function workRow(w) {
+  const words = workWords(w);
+  if (!words) return null;
+  return { words, bars: w.steps.map((s) => stepBar(s.boxes.map((b) => b.state))), tone: w.asking ? "asks" : w.working ? "works" : "ok" };
 }
 
 /**

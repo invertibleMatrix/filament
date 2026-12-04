@@ -12,7 +12,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
   BOX_BADGE, DRAWN_WORDS, FLOW_HOME, FLOW_USAGE, MOMENT_MS, backOffers, boxBadge, boxLine, changesOf, createFlowList, endWords, flowFig, flowItem, flowOfItem, flowRow, flowRoutes,
-  flowWordsOf, moveBox, needsWords, needsYou, placeNote, statusOf, stepsBody, sumLine, worksWords, writeTip,
+  flowWordsOf, moveBox, needsWords, needsYou, placeNote, statusOf, stepBar, stepsBody, sumLine, worksWords, writeTip,
 } from "../src/ui/harness/lib/flow.js";
 import * as flowViews from "../src/ui/harness/views/flow.js";
 import { newBox, openBoxSheet, withBox, withoutBox } from "../src/ui/harness/views/flow-sheet.js";
@@ -224,6 +224,21 @@ describe("the words a flow's card, its row and its line say", () => {
     assert.deepEqual(groups.map((g) => [g.id, g.items.map((x) => x.id), g.rows.map((x) => /** @type {any} */ (x).id)]), [["works", ["team:flow:fl-1"], ["s7"]]]);
     assert.equal(flowOfItem(flowItem("fl-9")), "fl-9");
     assert.equal(flowOfItem(FLOW_HOME), null);
+  });
+
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: a flow's row drew no steps)
+  test("a flow's row draws its steps as bars, a bar each by its boxes: asking you, at work, failed, stopped, done, not begun", () => {
+    assert.deepEqual(
+      [["working", "asking"], ["done", "working"], ["seat"], ["done", "waits"], ["done", "failed"], ["stopped", "done"], ["cut"], ["done", "skipped"], ["waits", "waits"]].map(stepBar),
+      ["asks", "works", "works", "works", "error", "warn", "warn", "done", "todo"],
+      "begun with a box still waiting, a step works",
+    );
+    assert.deepEqual(flowRow(flow(), NOW).bars, ["todo", "todo", "todo"], "a draft: not begun");
+    const running = flow({ state: "running", steps: [{ boxes: [box({ state: "done" })] }, { boxes: [box({ id: "b2", state: "working" }), box({ id: "b4", state: "done" })] }, { boxes: [box({ id: "b3" })] }] });
+    assert.deepEqual(flowRow(running, NOW).bars, ["done", "works", "todo"]);
+    // A gate that answered and holds the flow for you: its step asks you.
+    const held = flow({ state: "holds", hold: { kind: "gate", box: "b2" }, steps: [{ boxes: [box({ state: "done" })] }, { boxes: [box({ id: "b2", gate: true, state: "done" })] }, { boxes: [box({ id: "b3" })] }] });
+    assert.deepEqual(flowRow(held, NOW).bars, ["done", "asks", "todo"]);
   });
 
   // (fails before: yes — the flow's own sub-agents counted beside it: one flow with one box at work said 2)

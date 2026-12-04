@@ -65,7 +65,7 @@ import {
  *   beside?: import("./beside.js").BesideIO,
  *   flows?: () => import("../lib/flow.js").Flow[],
  *   flow?: { el: any, paint: (chat: any, id: string) => void },
- *   work?: { el: any, paint: (chat: any) => void, row: () => string | null },
+ *   work?: { el: any, paint: (chat: any) => void, row: () => import("../lib/agent-work.js").WorkRow | null },
  *   graph: () => any,
  *   openTask: (id: string) => void,
  *   now?: () => number,

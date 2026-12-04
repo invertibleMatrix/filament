@@ -5,7 +5,7 @@
 // clock — its pane (views/agent-work.js) and the Agents tab's foot row that opens it (views/side.js).
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { STEPS_SHOWN, TOGETHER_MS, WORK_ITEM, boxWords, sentWords, workOf, workWords } from "../src/ui/harness/lib/agent-work.js";
+import { STEPS_SHOWN, TOGETHER_MS, WORK_ITEM, boxWords, sentWords, workOf, workRow, workWords } from "../src/ui/harness/lib/agent-work.js";
 import { WORK_LINE, createWorkPane } from "../src/ui/harness/views/agent-work.js";
 import { WORK_ROW, createSideView } from "../src/ui/harness/views/side.js";
 import { fakeH, textOf } from "./helpers/fake-dom.js";
@@ -115,6 +115,29 @@ describe("the picture of your agent's own work", () => {
     assert.equal(boxWords(w.steps[0].boxes[2], NOW), "GLM-5.3 Flash · 20s · $0.01");
     assert.equal(boxWords(w.steps[0].boxes[0], NOW), "GLM-5.3 Flash · 30s · $0.002", "a box at work: how long so far");
   });
+
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: the Agents tab's row said its words alone)
+  test("the Agents tab's row: its words, a bar for each step by its boxes, and its state for its glyph's corner; with none sent, no row", () => {
+    const asking = workOf({ rows: [
+      thread("s1", "Scout", [ask(30, null, sent("turn-1", 1))], { progress: { round: 2, spent: 0.004, asking: { tool: "bash", args: "npm test", question: "" } } }),
+      thread("h1", "Helper", [ask(30, null, sent("turn-1", 1))], { progress: { round: 1, spent: 0.002, asking: null } }),
+      thread("t3", "Builder", [ask(30, 10, sent("turn-1", 1))]),
+    ], turns: TURNS });
+    assert.deepEqual(workRow(asking), { words: "3 agents in 1 step · 1 asks you · 1 at work · $0.016", bars: ["asks"], tone: "asks" });
+    const working = workOf({ rows: [
+      thread("s1", "Scout", [ask(100, null, sent("turn-1", 2))]),
+      thread("h1", "Helper", [ask(100, 80, sent("turn-1", 2))]),
+      thread("z1", "Fixer", [ask(40, 30, sent("turn-1", 6))]),
+    ], turns: TURNS });
+    assert.deepEqual([workRow(working)?.bars, workRow(working)?.tone], [["works", "done"], "works"], "one sent while another worked, which ended");
+    const ended = workOf({ rows: [
+      thread("s1", "Scout", [ask(100, 60, sent("turn-1", 3))]),
+      thread("x1", "Tester", [ask(50, 40, { ...sent("turn-1", 5), status: "failed", report: "" })]),
+      thread("c1", "Checker", [ask(30, 20, { ...sent("turn-1", 7), status: "aborted", report: "" })]),
+    ], turns: TURNS });
+    assert.deepEqual([workRow(ended)?.bars, workRow(ended)?.tone], [["done", "error", "warn"], "ok"], "answered, failed, cut off");
+    assert.equal(workRow(workOf({ rows: [], turns: TURNS })), null);
+  });
 });
 
 describe("the pane: the picture on the Agents tab", () => {
@@ -188,7 +211,7 @@ describe("the pane: the picture on the Agents tab", () => {
 });
 
 describe("the Agents tab's foot row", () => {
-  /** @param {string | null} work @param {string[]} painted */
+  /** @param {import("../src/ui/harness/lib/agent-work.js").WorkRow | null} work @param {string[]} painted */
   const viewOf = (work, painted) => {
     const io = sideIO({ rows: () => [], own: () => [], teams: { el: fakeH("div", { class: "tv-fake" }), items: () => [], paint: (/** @type {any} */ _c, /** @type {string} */ id) => painted.push(id), home: () => true, work: () => work } });
     const s = sideSeams();
@@ -207,16 +230,26 @@ describe("the Agents tab's foot row", () => {
     return null;
   };
 
-  // (fails before: yes — L47-D3: no row opened your agent's own work)
-  test("while your agent sent any, a row at the foot opens its picture in the pane; with none, no row", () => {
+  /** Under `n`, the first node of class `cls`. @param {any} n @param {string} cls */
+  const ofClass = (n, cls) => find(n, (x) => String(x.attrs?.class || "").split(/\s+/).includes(cls));
+
+  // (fails before: yes — L47-D3: no row opened your agent's own work; the owner's of 12-04, design artifact
+  // agents-tab-redrawn-bryh: its state in its glyph's corner, its steps' bars, under the foot's head)
+  test("while your agent sent any, a row at the foot opens its picture in the pane, its steps as bars; with none, no row", () => {
     /** @type {string[]} */
     const painted = [];
-    const view = viewOf("3 agents in 2 steps", painted);
+    const view = viewOf({ words: "3 agents in 2 steps · 1 at work", bars: ["done", "works"], tone: "works" }, painted);
     const row = find(view.el, (x) => x.attrs?.["data-id"] === WORK_ITEM);
     assert.ok(row, "the row");
-    assert.match(textOf(row), new RegExp(`^${WORK_ROW}\\|as a flow\\|3 agents in 2 steps$`));
+    assert.match(textOf(row), new RegExp(`^${WORK_ROW}\\|3 agents in 2 steps · 1 at work$`));
+    assert.deepEqual(ofClass(row, "sd-bars").kids.map((/** @type {any} */ b) => b.attrs.class), ["is-done", "is-works"]);
+    assert.ok(ofClass(row, "is-run"), "at work: the turning badge");
+    assert.equal(ofClass(row, "sd-row-fact").attrs.class, "sd-row-fact is-works");
+    assert.equal(textOf(ofClass(view.el, "is-feet")), "Teams and flows", "the foot's head");
     row.dispatch("click");
     assert.equal(painted.at(-1), WORK_ITEM, "its pane is the picture");
-    assert.equal(find(viewOf(null, []).el, (x) => x.attrs?.["data-id"] === WORK_ITEM), null);
+    const none = viewOf(null, []);
+    assert.equal(find(none.el, (x) => x.attrs?.["data-id"] === WORK_ITEM), null);
+    assert.equal(textOf(ofClass(none.el, "is-feet")), "Teams");
   });
 });

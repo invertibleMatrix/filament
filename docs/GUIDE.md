@@ -7131,17 +7131,23 @@ is a **thread**; a team is a row with its workers under it.
   each needs of you: *In charge of
   this chat* (the team that leads it, its workers under it), *Needs you* (it asks you something, or its changes wait for
   **Apply**), *Working* and *Done*. In each part the newest comes first, agents, teams and flows together, by when
-  each began its newest work; past the newest six done, the rest fold under **Earlier**. A row wears its card's
-  glyph (a team its crowned portrait, in its colour), then the name and a small tag of what it is: *yours*, *your
-  agent* (*your agent — you named it* where your message named the card), *in charge*, *on the side*, its team
-  (*Builders team*), *task t3* for the task graph's, *by itself*, or *Claude Code's own*. Under them stand the first
-  words of what it was asked and the one fact that matters now: while it works, the call it is in (*read
+  each began its newest work; past the newest six done, the rest fold under **Earlier**. A row wears its role's
+  glyph on a tile (a team its crowned portrait, in its colour), its state in the tile's corner: a turning ring while it
+  works, an orange *!* when it asks you, a green arrow with changes to apply, a red cross when it failed. Beside it
+  stand what it was asked and how long it has run or took. Under them: the mark of the maker whose model it runs on;
+  a small tag of who started it where your agent did not: *yours*, *your agent — you named it* where your message named
+  the card, *in charge*, *on the side*, its team (*Builders team*), *task t3* for the task graph's, *by itself*, or
+  *Claude Code's own*; the one fact that matters now, in its state's colour: while it works, the call it is in (*read
   src/core/pool.js*); *wants to run npm test* while it asks you; *answered*, *sent*, *2 files to apply*, *stopped*,
-  *failed* or *cut off*; with its cost and time. A team's row says what it does now (its lead asks you, its workers at
+  *failed* or *cut off*; and its cost. A done row stands quiet, in gray. A flow's row stands in its part as an agent's,
+  a bar under it for each of its steps: green done, blue at work, orange where it waits for you, red failed, gray
+  stopped, faint not begun. A team's row says what it does now (its lead asks you, its workers at
   work, stopped before it finished, what it found and whether your agent has it); a worker's line opens its
   thread, or a team on the side's board. Pressed, a team's row shows its pane: the team in charge's (see *Teams*),
-  with the composer under it, or a team on the side's board or card alone. At the list's foot, **Teams** — *Put one
-  in charge of this chat, or send one on the side* — opens what a team is and every team. Where your agent started
+  with the composer under it, or a team on the side's board or card alone. At the list's foot, under a head of their
+  own (*Teams and flows*, or *Teams* or *Flows* alone), stand **Your agent's work** while your agent has sent agents of
+  its own (see *Flows*), **Teams** — *Put one in charge of this chat, or send one on the side* — which opens what a team
+  is and every team, and **Flows**. Where your agent started
   threads, a quiet line under the list, *This chat also has 3 threads · 1 needs you* (its threads' own among them),
   opens the Threads pane: a thread is a chat of its own, not a row here (see *Threads*). In a narrow window the list
   folds into a menu in the bar over the thread. With nobody yet, the list says *Nobody works for this chat yet*, and
@@ -8230,8 +8236,8 @@ Started **In place**, your agent drives it in a turn of its own (below).
   `flows-saved.json`. **Remove** takes an ended flow off its chat's list; its boxes' threads and team chats stay.
   Deleting the chat deletes its flows, each box at work stopped first.
 - **Your agent's own work, as a flow.** Once your agent has sent an agent of its own in a chat — no flow, no team — the
-  Agents tab's list ends with a **Your agent's work** row (*as a flow*; *4 agents, 5 asks in 4 steps · 1 at work ·
-  $0.05*). Its pane draws those agents in a flow's steps: a step is what one of your agent's replies sent off, side by
+  Agents tab's list ends, under its *Flows* head, with a **Your agent's work** row (*4 agents, 5 asks in 4 steps · 1 at
+  work · $0.05*), its state in its glyph's corner and a bar under it for each step, as a flow's row has. Its pane draws those agents in a flow's steps: a step is what one of your agent's replies sent off, side by
   side, and a step below came later. Each step's line says what had happened by then, true by the clock: *After your
   message 2: “…”*, *After Reviewer and Product answered*, *While Builder still worked*, *After Reviewer was cut off*, *Later,
   in another turn*. Each box has its face, its badge (*At work*, *Asks you*, *Failed*, *Stopped*, *Cut off*; a done one a quiet tick),

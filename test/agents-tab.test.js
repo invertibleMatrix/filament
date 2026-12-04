@@ -34,7 +34,7 @@ const byClass = (n, cls) => all(n, (x) => String(x.attrs?.class || "").split(/\s
 /** @param {any} n @param {string} cls @returns {any} */
 const one = (n, cls) => byClass(n, cls)[0];
 /** The list's rows in order: each one's id, or a part's title. @param {any} el */
-const listOf = (el) => all(one(el, "sd-groups"), (x) => !!x.attrs?.["data-id"] || String(x.attrs?.class || "").includes("sd-group ")).map((x) => x.attrs["data-id"] || `# ${textOf(one(x, "sd-group-title"))} ${textOf(one(x, "sd-group-n"))}`);
+const listOf = (el) => all(one(el, "sd-groups"), (x) => !!x.attrs?.["data-id"] || String(x.attrs?.class || "").includes("sd-group ")).map((x) => x.attrs["data-id"] || `# ${textOf(one(x, "sd-group-title"))} ${textOf(one(x, "sd-group-n"))}`.trimEnd());
 
 /** Builders as a session's settings name it, in charge. */
 const ENGINE = { mode: "team", team: "builders", teams: [{ key: "builders", name: "Builders", lead: { tag: "buildlead", name: "Builders" }, members: [{ tag: "builder", name: "Builder", may: "edit" }, { tag: "reviewer", name: "Reviewer", may: "read" }] }] };
@@ -148,7 +148,7 @@ describe("the Agents tab: the list and the pane", () => {
     view.paint(chat);
     assert.deepEqual([textOf(one(el, "sd-list-title")), one(el, "sd-list-title").attrs.title, textOf(one(el, "sd-list-sum"))], ["Agents", LIST_LINE, ""], "nobody: no count beside it");
     assert.equal(LIST_LINE, "The agents you or your agent asked, the teams in charge or on the side, and those on their own.");
-    assert.deepEqual([textOf(one(el, "sd-none")), listOf(el)], [NO_THREADS, [TEAM_HOME]]);
+    assert.deepEqual([textOf(one(el, "sd-none")), listOf(el)], [NO_THREADS, ["# Teams", TEAM_HOME]], "the Teams row under its head, which counts nothing");
     assert.equal(textOf(one(el, "sd-teams-row")), "Teams|Put one in charge of this chat, or send one on the side");
   });
 
@@ -159,7 +159,7 @@ describe("the Agents tab: the list and the pane", () => {
     const items = () => teamItems(facts({ leading, live: true, rows, beside: [besideRow()], boards: () => [hunter("h1")] }));
     const { view, chat, el, t, threads } = viewOf({ rows: () => rows, items });
     view.paint(chat);
-    assert.deepEqual(listOf(el), ["# In charge of this chat 1", TEAM_CHARGE, "w1", "# Working 2", "a1", sideTeamItem("t1"), "h1", "# Done 1", "a2", TEAM_HOME],
+    assert.deepEqual(listOf(el), ["# In charge of this chat 1", TEAM_CHARGE, "w1", "# Working 2", "a1", sideTeamItem("t1"), "h1", "# Done 1", "a2", "# Teams", TEAM_HOME],
       "a1 began a minute ago, the team five: a1 first");
     const charge = one(el, "sd-team-row");
     assert.deepEqual([charge.attrs.class, textOf(one(charge, "sd-row-tag")), one(charge, "sd-row-tag").attrs.class, textOf(one(charge, "sd-row-task")), textOf(one(charge, "sd-row-fact-words"))],
@@ -199,11 +199,11 @@ describe("the Agents tab: the list and the pane", () => {
     const { view, chat, el, menus } = viewOf({ rows: () => rows, items });
     view.paint(chat);
     const side = (/** @type {number[]} */ ...n) => n.map((i) => sideTeamItem(`t${i}`));
-    assert.deepEqual(listOf(el), ["# Done 12", "designer", ...side(1), "asked-again", ...side(2, 3, 4), TEAM_HOME],
+    assert.deepEqual(listOf(el), ["# Done 12", "designer", ...side(1), "asked-again", ...side(2, 3, 4), "# Teams", TEAM_HOME],
       "the agent run last on top; one asked again by its newest question; six shown, the oldest six — teams and an agent — under Earlier");
     assert.equal(textOf(one(el, "sd-earlier")), "Earlier · 6");
     one(el, "sd-earlier").dispatch("click");
-    assert.deepEqual(listOf(el).slice(7), [...side(5, 6, 7, 8, 9), "old", TEAM_HOME]);
+    assert.deepEqual(listOf(el).slice(7), [...side(5, 6, 7, 8, 9), "old", "# Teams", TEAM_HOME]);
     one(el, "sd-threads").dispatch("click");
     assert.deepEqual(menuRows(menus.at(-1)).slice(1, 4).map((r) => r[1]), ["Done", "Builder: asked", "Bug Hunter: find bugs in the parser"], "narrow, the bar's menu in the same order");
     // The groups' order alone, with a flow: by when it started, else when it was drawn.
@@ -237,7 +237,7 @@ describe("the Agents tab: the list and the pane", () => {
     /** The list's parts in order: a row by its id, else by its class. */
     const parts = () => one(el, "sd-groups").kids.map((/** @type {any} */ k) => k.attrs?.["data-id"] || k.attrs?.class);
     view.paint(chat);
-    assert.deepEqual(parts(), ["sd-none", "sd-chat-threads", TEAM_HOME], "nobody at work here: under the list's words, before the rows at its foot");
+    assert.deepEqual(parts(), ["sd-none", "sd-chat-threads", "sd-group is-feet", TEAM_HOME], "nobody at work here: under the list's words, before the rows at its foot and their head");
     const pointer = one(el, "sd-chat-threads");
     assert.deepEqual([pointer.tag, pointer.attrs.type, textOf(pointer), pointer.attrs.title], ["button", "button", "This chat also has 3 threads · 1 needs you", `${TIP}. Tests needs you`],
       "a line, keyboard-reachable, its tip saying what it opens");
@@ -247,7 +247,7 @@ describe("the Agents tab: the list and the pane", () => {
     rows = [agentRow("a1")];
     line = { words: "This chat also has 4 threads", title: TIP };
     view.paint(chat);
-    assert.deepEqual(parts(), ["sd-group is-done", "a1", TEAM_HOME, "sd-chat-threads"], "after the rows, the Teams row too");
+    assert.deepEqual(parts(), ["sd-group is-done", "a1", "sd-group is-feet", TEAM_HOME, "sd-chat-threads"], "after the rows, the Teams row too, under its head");
     assert.equal(one(el, "sd-chat-threads"), pointer, "the same line, drawn again in place");
     assert.deepEqual([textOf(pointer), pointer.attrs.title], ["This chat also has 4 threads", TIP]);
     // Narrow, the list's menu ends with it.
@@ -259,7 +259,7 @@ describe("the Agents tab: the list and the pane", () => {
 
     line = null;
     view.paint(chat);
-    assert.deepEqual(parts(), ["sd-group is-done", "a1", TEAM_HOME], "its last thread gone, archived or detached: no line");
+    assert.deepEqual(parts(), ["sd-group is-done", "a1", "sd-group is-feet", TEAM_HOME], "its last thread gone, archived or detached: no line");
     one(el, "sd-threads").dispatch("click");
     assert.deepEqual(menuRows(menus.at(-1)).at(-1), ["radio", "Teams", false]);
   });

@@ -13,7 +13,7 @@ import { kids } from "../widgets/kit.js";
 import { cardIcon, cardTone } from "../lib/agent-cards.js";
 import { money } from "../lib/flow.js";
 import { doneMark } from "../lib/marks.js";
-import { STEPS_SHOWN, WORK_BADGE, boxWords, sentWords, workWords } from "../lib/agent-work.js";
+import { STEPS_SHOWN, WORK_BADGE, boxWords, sentWords, workRow, workWords } from "../lib/agent-work.js";
 
 /** @typedef {typeof h} Mk */
 /** @typedef {import("../lib/agent-work.js").Work} Work */
@@ -207,5 +207,5 @@ export function createWorkPane(io, o = {}) {
       mk("p", { class: "fl-note", "data-key": "note" }, glyph("info", "fl-note-ic"), `${WORK_NOTE}${w.usd > 0 ? ` In all: ${money(w.usd)}.` : ""}`))]);
   }
 
-  return { el, paint, /** The row's words, null with none sent: the Agents tab's foot row shows only then. */ row: () => workWords(io.work()) };
+  return { el, paint, /** The row's words and steps, null with none sent: the Agents tab's foot row shows only then. */ row: () => workRow(io.work()) };
 }

@@ -72,10 +72,10 @@ import { makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers
  * The teams' part of the tab — the host's (U13-D5): `el` the pane a team's row shows (the Team view), `items` the
  * teams as rows, `paint` that pane for a row's id, `home` whether the list's foot offers the Teams row (a team's own
  * chat sends no team of its own), `flows` whether it offers the Flows row (HarnessV4_Flow_Plan F5): a flow drawn by
- * hand or from a saved one. A flow's own row is among the items. `work`: the words of the row of your agent's own work,
- * drawn as a flow (HarnessV4_OneAgent_Plan L47), null while it sent none.
+ * hand or from a saved one. A flow's own row is among the items. `work`: the row of your agent's own work, drawn as a
+ * flow (HarnessV4_OneAgent_Plan L47): its words, its steps as bars and its state; null while it sent none.
  * @typedef {{ el: any, items: () => import("../lib/side.js").TeamItem[], paint: (chat: any, id: string) => void, home: () => boolean, flows?: () => boolean,
- *   work?: () => string | null }} TeamsPart
+ *   work?: () => import("../lib/agent-work.js").WorkRow | null }} TeamsPart
  */
 /**
  * A thread drawn in the tab. `followUp`: its box takes the keys — null for a thread with no box of its own.
@@ -184,6 +184,8 @@ const FLOWS_ROW = "Your agents and teams in steps: draw one by hand or from a sa
 const flowsRow = () => (teamsOn(state.config) ? FLOWS_ROW : "Your agents in steps: draw one by hand or from a saved one");
 /** The name of the row of your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47). */
 export const WORK_ROW = "Your agent's work";
+/** Past this many steps, a flow's bars stand closer: each step keeps its own bar however long the flow. */
+const DENSE_BARS = 24;
 /** What the list is, its title's tooltip. */
 export const LIST_LINE = "The agents you or your agent asked, the teams in charge or on the side, and those on their own.";
 /** The same while the switch is off. */
@@ -638,7 +640,7 @@ export function createSideView(io, o = {}) {
         })]),
       ...(io.teams?.home() ? [{ type: "separator" }, { type: "radio", label: "Teams", icon: "users", desc: TEAMS_ROW, checked: st.open === TEAM_HOME, onClick: () => open(TEAM_HOME) }] : []),
       ...(io.teams?.flows?.() ? [{ type: "radio", label: "Flows", icon: "waypoints", desc: flowsRow(), checked: st.open === FLOW_HOME, onClick: () => open(FLOW_HOME) }] : []),
-      ...(work ? [{ type: "radio", label: WORK_ROW, icon: "waypoints", desc: work, checked: st.open === WORK_ITEM, onClick: () => open(WORK_ITEM) }] : []),
+      ...(work ? [{ type: "radio", label: WORK_ROW, icon: "waypoints", desc: work.words, checked: st.open === WORK_ITEM, onClick: () => open(WORK_ITEM) }] : []),
       ...(started ? [{ type: "separator" }, { label: started.words, icon: "messagesSquare", desc: started.title, onClick: () => io.openChatThreads?.() }] : []),
     ], { anchor, width: 360 });
   }
@@ -1066,8 +1068,15 @@ export function createSideView(io, o = {}) {
         () => dropOf({ kind: "agent", row: r }));
     };
     /**
+     * A flow's steps under its row (the owner's of 12-04, design artifact agents-tab-redrawn-bryh), a bar each in its
+     * state's colour (lib/flow.js `stepBar`); a long flow's bars stand closer, each step still its own.
+     * @param {readonly string[] | undefined} bars
+     */
+    const barsEl = (bars) => (bars?.length ? mk("span", { class: `sd-bars${bars.length > DENSE_BARS ? " is-dense" : ""}`, "aria-hidden": "true" }, ...bars.map((b) => mk("i", { class: `is-${b}` }))) : null);
+    /**
      * A team's row (U13-D5), as an agent's: its lead's glyph in its team's colour with its state in the corner, what it
-     * was asked; under it the team, how it works for the chat and its state. Its crew under it.
+     * was asked; under it the team, how it works for the chat and its state. Its crew under it. A flow's says its tag
+     * alone for its name, its steps' bars under it.
      * @param {import("../lib/side.js").TeamItem} x
      */
     const teamEl = (x) => {
@@ -1076,15 +1085,16 @@ export function createSideView(io, o = {}) {
       const badge = rowBadge(x.tone);
       return [
         keepNode(`team ${x.id}`, "button", { class: `sd-row sd-team-row is-${x.way}${x.group === "done" ? " is-done" : ""}${on ? " is-on" : ""}`, type: "button", "data-id": x.id, "aria-current": on ? "true" : "false", title: `${x.name}: ${x.task}` }, () => open(x.id),
-          [look.tone, look.icon, badge, x.name, x.way, x.tag, x.task, x.tone, x.fact],
+          [look.tone, look.icon, badge, x.name, x.way, x.tag, x.task, x.tone, x.fact, x.bars || []],
           () => [
             mk("span", { class: `sd-av is-team t-${look.tone}`, role: "img", "aria-label": x.name, html: /** @type {any} */ (ICONS)[look.icon] || ICONS.users }, badgeEl(badge)),
             mk("span", { class: "sd-row-text" },
               mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-task" }, x.task || x.name)),
               mk("span", { class: "sd-row-meta" },
-                x.task ? mk("span", { class: "sd-row-name" }, x.name) : null,
+                x.task && x.way !== "flow" ? mk("span", { class: "sd-row-name" }, x.name) : null,
                 mk("span", { class: `sd-row-tag is-${x.way}` }, x.tag),
-                mk("span", { class: `sd-row-fact is-${x.tone}` }, mk("span", { class: "sd-row-fact-words" }, x.fact)))),
+                mk("span", { class: `sd-row-fact is-${x.tone}` }, mk("span", { class: "sd-row-fact-words" }, x.fact))),
+              barsEl(x.bars)),
           ],
           () => dropOf({ kind: "item", item: x })),
         ...x.crew.map((c) => keepNode(`crew ${x.id} ${c.id}`, "button", { class: `sd-row sd-crew-row${st.open === c.id ? " is-on" : ""}`, type: "button", "data-id": c.id, title: c.thread ? `${c.name}: its thread` : `${c.name}: its team's board` }, () => open(c.thread ? c.id : x.id),
@@ -1096,28 +1106,36 @@ export function createSideView(io, o = {}) {
           ])),
       ];
     };
-    const homeEl = io.teams?.home()
-      ? keepNode("teams", "button", { class: `sd-row sd-teams-row${st.open === TEAM_HOME ? " is-on" : ""}`, type: "button", "data-id": TEAM_HOME, "aria-current": st.open === TEAM_HOME ? "true" : "false" }, () => open(TEAM_HOME), [], () => [
-          mk("span", { class: "sd-av is-team", html: ICONS.users }),
-          mk("span", { class: "sd-row-text" }, mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-name" }, "Teams")), mk("span", { class: "sd-row-task" }, TEAMS_ROW)),
-        ])
-      : null;
+    /**
+     * A row at the list's foot, as an agent's: its glyph on its tile, with its state in the corner where it has one, its
+     * name, and under it what it is or how it stands; a flow's steps' bars under that.
+     * @param {{ key: string, id: string, cls?: string, icon: string, name: string, words: string, tone?: string, title?: string,
+     *   badge?: ReturnType<typeof rowBadge>, bars?: readonly string[] }} f
+     */
+    const footEl = (f) =>
+      keepNode(f.key, "button", { class: `sd-row sd-teams-row${f.cls ? ` ${f.cls}` : ""}${st.open === f.id ? " is-on" : ""}`, type: "button", "data-id": f.id, "aria-current": st.open === f.id ? "true" : "false", title: f.title || null }, () => open(f.id),
+        [f.name, f.words, f.tone || "", f.badge || "", f.bars || []],
+        () => [
+          mk("span", { class: "sd-av", role: "img", "aria-label": f.name, html: /** @type {any} */ (ICONS)[f.icon] }, f.badge ? badgeEl(f.badge) : null),
+          mk("span", { class: "sd-row-text" },
+            mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-task" }, f.name)),
+            mk("span", { class: "sd-row-meta" }, mk("span", { class: `sd-row-fact${f.tone ? ` is-${f.tone}` : ""}` }, f.words)),
+            barsEl(f.bars)),
+        ]);
+    const homeEl = io.teams?.home() ? footEl({ key: "teams", id: TEAM_HOME, icon: "users", name: "Teams", words: TEAMS_ROW }) : null;
     // The Flows row (HarnessV4_Flow_Plan F5, F6): a flow drawn by hand or from a saved one, and the saved flows.
-    const flowsEl = io.teams?.flows?.()
-      ? keepNode("flows", "button", { class: `sd-row sd-teams-row sd-flows-row${st.open === FLOW_HOME ? " is-on" : ""}`, type: "button", "data-id": FLOW_HOME, "aria-current": st.open === FLOW_HOME ? "true" : "false" }, () => open(FLOW_HOME), [flowsRow()], () => [
-          mk("span", { class: "sd-av is-team t-cyan", html: ICONS.waypoints }),
-          mk("span", { class: "sd-row-text" }, mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-name" }, "Flows")), mk("span", { class: "sd-row-task" }, flowsRow())),
-        ])
-      : null;
-    // Your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47): first at the foot, while it sent any.
+    const flowsEl = io.teams?.flows?.() ? footEl({ key: "flows", id: FLOW_HOME, cls: "sd-flows-row", icon: "waypoints", name: "Flows", words: flowsRow() }) : null;
+    // Your agent's own work, drawn as a flow (HarnessV4_OneAgent_Plan L47): first at the foot, while it sent any, its
+    // state in its glyph's corner and its steps' bars under it.
     const work = io.teams?.work?.() || null;
     const workEl = work
-      ? keepNode("work", "button", { class: `sd-row sd-teams-row sd-work-row${st.open === WORK_ITEM ? " is-on" : ""}`, type: "button", "data-id": WORK_ITEM, "aria-current": st.open === WORK_ITEM ? "true" : "false", title: `${WORK_ROW}: ${work}` }, () => open(WORK_ITEM), [work], () => [
-          mk("span", { class: "sd-av is-team t-cyan", html: ICONS.waypoints }),
-          mk("span", { class: "sd-row-text" }, mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-name" }, WORK_ROW), mk("span", { class: "sd-row-tag is-flow" }, "as a flow")), mk("span", { class: "sd-row-task" }, work)),
-        ])
+      ? footEl({ key: "work", id: WORK_ITEM, cls: "sd-work-row", icon: "waypoints", name: WORK_ROW, words: work.words, tone: work.tone, title: `${WORK_ROW}: ${work.words}`, badge: rowBadge(work.tone), bars: work.bars })
       : null;
-    const feet = [...(workEl ? [workEl] : []), ...(homeEl ? [homeEl] : []), ...(flowsEl ? [flowsEl] : [])];
+    const flowsShown = !!(workEl || flowsEl);
+    const feetTitle = homeEl && flowsShown ? "Teams and flows" : homeEl ? "Teams" : flowsShown ? "Flows" : "";
+    // Under a head of their own, as a part's (the owner's of 12-04): what your agent sent in steps, teams and flows.
+    const feetHead = feetTitle ? keepNode("head feet", "div", { class: "sd-group is-feet", role: "heading", "aria-level": "3" }, null, [feetTitle], () => [mk("span", { class: "sd-group-title" }, feetTitle)]) : null;
+    const feet = [...(feetHead ? [feetHead] : []), ...(workEl ? [workEl] : []), ...(homeEl ? [homeEl] : []), ...(flowsEl ? [flowsEl] : [])];
     const footWords = () => (st.open === TEAM_HOME ? "Teams" : st.open === FLOW_HOME ? "Flows" : st.open === WORK_ITEM ? WORK_ROW : "");
     // The threads this chat started, in a quiet line that opens their pane: no row, as each is a chat of its own.
     const started = chatThreadsLine();
