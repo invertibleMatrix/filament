@@ -53,6 +53,7 @@ import { backWords, lanePlaces } from "./lib/space-view.js";
 import { gitMovedFor } from "./lib/git-moved.js";
 import { updateNotice } from "./lib/update-notice.js";
 import { starNotice } from "./lib/star-notice.js";
+import { tourNotice } from "./lib/tour-notice.js";
 import { comboOf } from "./shortcuts.js";
 import { archiveChat } from "./archive-chat.js";
 import { threadsBackWords } from "./lib/thread-archive.js";
@@ -153,7 +154,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   compactingChats?: () => ReadonlyMap<string, { at: number }>,
  *   onHide: () => void, onProjectGone?: (cwd: string) => void, onDeleted?: (id: string) => void, onAtWork?: () => void, onNow?: () => void,
  *   onCommands?: () => void, onComeBacks?: () => void, onSpaces?: () => void, viewOnly?: () => boolean,
- *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void }} cb
+ *   openThere?: (machine: { id: string, name: string, flags: readonly string[] }, route: string) => void,
+ *   tour?: { shows: () => boolean, open: () => void, letGo: () => unknown } }} cb
  *   `besideChat`: a team beside's chat the page heard of — its team, and the chat it runs beside; `askedChats`: the
  *   page's chats whose message a card stopped, each with its card's question, which Now lists as needing you — or at
  *   work, room made for that message or the message gone again; `compactingChats`: the chats whose compaction is
@@ -167,7 +169,8 @@ export const VIEW_ONLY_BAR_WORDS = "This device is view-only: it reads this Fila
  *   and the Spaces of your own, moved (`spaceFor`); `viewOnly`: the page is a view-only device's, which starts nothing
  *   — no project added, no folder opened, no Space made (p4-view-ui); `openThere`: another machine's chat opened —
  *   shown in place beside the bar (lib/desk-guest.js), else on its machine's whole page; `limits`: the coding agents'
- *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper)
+ *   accounts, whose bars and count Accounts & limits' row shows (the app's accounts keeper); `tour`: the card that asks
+ *   to open the welcome tour (lib/tour-notice.js), drawn again as the configuration moves
  * @param {HTMLElement | null} [rail]  the rail the hidden bar leaves (shell.js); its buttons are drawn here
  */
 export function createSidebar(host, cb, rail = null) {
@@ -560,6 +563,9 @@ export function createSidebar(host, cb, rail = null) {
   onConfigMoved(() => {
     if ([...hiddenMachines()].sort().join(" ") !== hiddenDrawn) hiddenMoved();
   });
+  /** The welcome tour's card, where the page hands its ways (`cb.tour`): drawn again as the configuration moves. */
+  const tourCard = cb.tour ? tourNotice(cb.tour) : null;
+  if (tourCard) onConfigMoved(tourCard.paint);
   /**
    * Machines' chats left out of the bar or listed: the bar drawn at once as the page's copy moves (`onConfigMoved`),
    * kept for the data folder, and said where it was not kept — the bar then as the configuration has it.
@@ -1022,6 +1028,8 @@ export function createSidebar(host, cb, rail = null) {
     scrollRegion,
     // The desktop app's update, where it offers one (lib/update-notice.js): above the Library, out of the chats' way.
     updateNotice().el,
+    // The welcome tour, asked until Don't show again (lib/tour-notice.js).
+    ...(tourCard ? [tourCard.el] : []),
     // A star on GitHub, asked once after a few hours of use (lib/star-notice.js).
     starNotice({ api, viewOnly: () => !!cb.viewOnly?.() }).el,
     library,

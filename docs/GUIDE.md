@@ -137,6 +137,13 @@ Finished, skipped or closed, it does not open by itself again for that data fold
 a browser — unless nothing can answer yet: then it opens each time the harness does, until something is connected. The command center's **Welcome tour** (Ctrl+K), the help menu's, and `/welcome` open it again, at the step
 it was left on.
 
+A card at the left bar's foot, the kind the update's is, asks for it too: **The welcome tour**, *Set Filament up in a
+few minutes and see what it does. Every step can be skipped.*, with **Open** and **Don't show again**. Open opens the
+tour and leaves the card where it is, the tour finished or not; only Don't show again lets the card go, for
+that data folder (`ui.welcome.card`), in the app, every browser and every window at once. `filament settings set
+ui.welcome.card true` brings it back. It never shows where the tour cannot open: a view-only device, a pane in its own
+window, or another machine's chat shown alone.
+
 ### Command line
 
 The installed app puts `filament` on your PATH (its `bin` folder: a terminal opened after the install finds it; the

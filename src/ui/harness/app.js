@@ -159,6 +159,7 @@ import { openSignIn } from "./sign-in.js";
 import { openSshSetup } from "./ssh-setup.js";
 import { openInstall } from "./install-sheet.js";
 import { openWelcome, stepAt, tourOpensItself, keysIn } from "./views/welcome.js";
+import { tourCardShows } from "./lib/tour-notice.js";
 import { createCoach } from "./coach/coach.js";
 import { keepCodingAgents } from "./lib/coding-agents.js";
 import { createAgentCardList, cardMarksKept, teamUsesIn, usesIn } from "./lib/agent-cards.js";
@@ -2556,6 +2557,20 @@ function coachRead(a) {
   state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), welcome: { ...(state.config?.ui?.welcome || {}), seen: false } } };
   prefs.set("welcomeStep", 0);
   openTour();
+}
+
+/**
+ * The left bar's card for the tour let go, for the data folder (Don't show again, `ui.welcome.card`): gone at once; a
+ * write refused is said, and the card is back as the page opens again.
+ */
+async function tourCardOff() {
+  state.config = { ...(state.config || {}), ui: { ...(state.config?.ui || {}), welcome: { ...(state.config?.ui?.welcome || {}), card: false } } };
+  configMoved();
+  try {
+    await api("/config/fields", { method: "PATCH", body: { set: { "ui.welcome.card": false } } });
+  } catch (e) {
+    toast(`Don't show again was not kept: ${errText(e)}`, "err");
+  }
 }
 
 /** The tour seen, for the data folder: it opens by itself no more. */
@@ -5445,6 +5460,9 @@ const sidebar = createSidebar(shell.sidebarHost, {
   },
   onOpenFolder: () => openFolder(),
   viewOnly: () => viewOnlyPage(),
+  // The welcome tour's card at the bar's foot (the owner's of 12-05): asked until Don't show again, on a page the tour
+  // opens on (`openTour`'s own).
+  tour: { shows: () => !POPPED && !CHAT_ONLY && !viewOnlyPage() && tourCardShows(state.config), open: () => openTour(), letGo: () => tourCardOff() },
   // A team beside's chat a row of Now names: its team and the chat it runs beside (team_v2_plan §5.3).
   besideChat: (chain) => besideStore.knownChat(chain),
   // The chats whose message a card stopped: Now lists each as needing you (the owner's of 11-01).

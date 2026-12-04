@@ -1077,7 +1077,9 @@ button.sm.ghost[aria-disabled="true"]:hover { background: none; color: var(--col
 .upd-sub { font-size: var(--text-ui-xs); line-height: 1.4; color: var(--color-foreground-subtle); overflow-wrap: anywhere; }
 .upd-bar { height: 4px; margin-top: 4px; border-radius: 2px; background: color-mix(in srgb, var(--color-foreground) 12%, transparent); overflow: hidden; }
 .upd-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--color-icon-blue); transition: width 200ms ease; }
-.upd-acts { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+/* A card's buttons never break their words: two that cannot stand side by side wrap, one under the other. */
+.upd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 6px; }
+.upd-acts > button { white-space: nowrap; }
 .upd-acts .upd-later { margin-left: auto; }
 
 /* The Library at the foot (V4): its six, each with its count, under a head that folds them as Now's does; folded, the

@@ -1925,6 +1925,12 @@ export const CONFIG_SCHEMA = group("Filament configuration.", {
         "The welcome tour was seen.",
         "Off: the harness opens the welcome tour once, on a data folder whose harness has no chat yet — connecting a coding agent or a key, the model new chats start on and its effort, how the agent asks, memory and its side model, the chats you had in other coding agents, a project folder, the agents and teams, the rest of Filament, and what you set. Finished, skipped or closed, it is on, and the tour opens by itself again only while nothing can answer — no coding agent connected, no model that answers —; else when asked: the command center's Welcome tour, the help menu's, or `/welcome`.",
       ),
+      card: p(
+        "boolean",
+        true,
+        "The left bar's card that asks to open the welcome tour.",
+        "On: a card at the left bar's foot, the kind the update's is, asks to open the welcome tour, on every page the tour opens on; it stays, the tour opened or not, until its Don't show again turns this off. Off: no card; Settings › General's Open the tour, the command center's Welcome tour and `/welcome` still open the tour.",
+      ),
     }),
     coach: group("The first-run tips: small bubbles beside a control each, shown once (src/ui/harness/coach/coach.json lists them).", {
       seen: p("array", [], "The tips seen, by their ids.", "A tip seen — Got it, Next, a click on its control, Esc, or Skip tips for all of them — never shows again. Empty: each shows the first time its moment comes. The tips' own file can show them all again after each restart (`replayOnRestart`).", {
