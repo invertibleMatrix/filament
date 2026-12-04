@@ -7,8 +7,8 @@
 import { describe, test, after } from "node:test";
 import assert from "node:assert/strict";
 import { CENSUS_EVERY_MS, censusOf, convoChars, postCensus, registryCensus } from "../src/services/memory-log.js";
-import { UsageStore, rotateLog } from "../src/services/records.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { BODIES_GONE, LOG_GENERATIONS, UsageStore, rotateLog } from "../src/services/records.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startApp } from "./helpers/app.js";
@@ -160,6 +160,55 @@ describe("the registry's census on a real server", () => {
       assert.deepEqual(c.static, { files: 10, aliases: 10, mb: 3 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  /** A finished record with bodies in `store`, its line written; the log's current file moved on `times` (`rotateLog`, a new line before each). @param {any} store @param {string} path */
+  const loggedThenRotated = async (store, path, times = 0) => {
+    const rec = store.start({ model: "m", upstream: "u", api: "anthropic" });
+    rec.inboundBody = JSON.stringify({ model: "m", messages: [{ role: "user", content: "hi" }] });
+    rec.translation = { from: "anthropic", to: "openai" };
+    store.finish(rec, { status: "ok", tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, thinking: 0 } });
+    await store.flush();
+    for (let i = 0; i < times; i++) {
+      writeFileSync(path, "{}\n", { flag: "a" });
+      assert.equal(await rotateLog(path), true);
+    }
+    return rec;
+  };
+
+  // (fails before: yes — a record kept in memory whose line the log let go of read back no bodies and said nothing of
+  // it: it still said it had them, the drawer blamed observability.storeBodies, and replay asked to set it to full)
+  test("a record kept in memory whose line the log let go of says so: no bodies claimed, the drawer told why", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "filament-offload-gone-"));
+    const path = join(dir, "requests.jsonl");
+    try {
+      const store = new UsageStore({ dataDir: dir, options: { logFile: "requests.jsonl", keepLastRequests: 50, broadcast: false } });
+      const rec = await loggedThenRotated(store, path, LOG_GENERATIONS);
+      assert.ok(store.detail(rec.id)?.inboundBody, "in the oldest file the log keeps");
+      writeFileSync(path, "{}\n", { flag: "a" });
+      assert.equal(await rotateLog(path), true);
+      const d = store.detail(rec.id);
+      assert.deepEqual([d?.inboundBody, d?.translation, d?.bodyWithheld], [undefined, undefined, BODIES_GONE]);
+      assert.match(BODIES_GONE, /newest 6 files of 50 MB each/);
+      const pub = store.publicRecord(rec);
+      assert.deepEqual([pub.hasBodies, pub.hasTranslation, pub.bodyWithheld], [false, false, BODIES_GONE]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // (fails before: yes — replay of such a record asked for observability.storeBodies = full, already set)
+  test("replay of a record whose line the log let go of is refused with why", async () => {
+    const shim = await startApp({ configure: (cfg) => Object.assign(cfg.observability, { logFile: "requests.jsonl", storeBodies: "full" }) });
+    try {
+      const store = /** @type {any} */ (shim.app).usage;
+      const rec = await loggedThenRotated(store, join(shim.dataDir, "requests.jsonl"), LOG_GENERATIONS + 1);
+      const res = await shim.api(`/api/requests/${rec.id}/replay`, { method: "POST", body: { model: "other" }, headers: { "x-filament-ui": "1" } });
+      assert.equal(res.status, 409);
+      assert.equal((await res.json()).error, `this request cannot be replayed. ${BODIES_GONE}`);
+    } finally {
+      await shim.stop();
     }
   });
 });

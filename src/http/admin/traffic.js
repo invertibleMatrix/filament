@@ -143,8 +143,9 @@ export function trafficRoutes(a) {
         if (!d) return sendJson(res, 404, { error: "no such request" });
         if (!d.inboundBody)
           return sendJson(res, 409, {
-            error:
-              "this request's body was not stored in full; set observability.storeBodies = full in Settings to make requests replayable",
+            error: d.bodyWithheld
+              ? `this request cannot be replayed. ${d.bodyWithheld}`
+              : "this request's body was not stored in full; set observability.storeBodies = full in Settings to make requests replayable",
           });
         let origBody;
         try {

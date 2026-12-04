@@ -106,6 +106,10 @@ const RESTORE_SCAN_CAP = MAX_LOG_BYTES + 16 * 1024 * 1024;
 
 /** Heavy request/response fields that can be offloaded to disk once persisted to JSONL and lazy-loaded in `detail()`. */
 const OFFLOAD_FIELDS = ["inboundBody", "shapedBody", "shapedHeaders", "translation"];
+/** Why a record kept in memory with its bodies offloaded has none now (`detail`): its line is in no file of the log. */
+export const BODIES_GONE = `Its bodies are no longer in the request log: the log keeps its newest ${LOG_GENERATIONS + 1} files of ${MAX_LOG_BYTES / 1024 / 1024} MB each and lets the oldest go`;
+/** Why one has none this time: a file of the log that holds it could not be read now (another program holding it). */
+export const BODIES_UNREAD = "Its bodies could not be read from the request log just now: another program may hold its file; open it again";
 
 /**
  * Strip heavy bodies/headers/translation from a finished record once its exact JSONL byte range is durable on disk.
@@ -680,13 +684,18 @@ export class UsageStore extends EventEmitter {
       ...rest,
       source: recordSource(rec),
       phase: rec.status === "pending" ? (rec.ttftMs == null ? "pending" : "streaming") : undefined,
-      hasBodies: !!(inboundBody || shapedBody || rec._hasBodies),
-      hasTranslation: !!(translation || rec._hasTranslation),
+      hasBodies: !!(inboundBody || shapedBody || (rec._hasBodies && !rec._bodiesGone)),
+      hasTranslation: !!(translation || (rec._hasTranslation && !rec._bodiesGone)),
+      ...(rec._bodiesGone ? { bodyWithheld: BODIES_GONE } : {}),
       hasMemoryTrace: memoryTrace ? true : undefined,
     };
   }
 
-  /** Read back offloaded fields for `rec` from its persisted JSONL slice (including rotated generations at the same offset). @param {any} rec */
+  /**
+   * Read back offloaded fields for `rec` from its persisted JSONL slice (including rotated generations at the same
+   * offset): its line, null where no file of the log holds it, undefined where a file could not be read now (another
+   * program holding it). @param {any} rec
+   */
   #readOffloaded(rec) {
     const disk = rec._disk;
     if (!disk || !(disk.bytes > 0)) return null;
@@ -697,6 +706,7 @@ export class UsageStore extends EventEmitter {
       const g = `${base}.${i}`;
       if (g !== disk.path) candidates.push(g);
     }
+    let unread = false;
     for (const file of candidates) {
       let fd = -1;
       try {
@@ -711,24 +721,32 @@ export class UsageStore extends EventEmitter {
         if (got < disk.bytes) continue;
         const parsed = JSON.parse(buf.toString("utf8").trim());
         if (parsed && parsed.id === rec.id) return parsed;
-      } catch {
-        // Not in this generation or rotated out.
+      } catch (/** @type {any} */ e) {
+        // Not in this generation or rotated out — unless the file is there and could not be read.
+        if (e?.code && e.code !== "ENOENT") unread = true;
       } finally {
         if (fd >= 0) closeSync(fd);
       }
     }
-    return null;
+    return unread ? undefined : null;
   }
 
+  /**
+   * A record whole, its offloaded bodies read back from the log; one whose line the log no longer holds says so
+   * (`bodyWithheld`), from then on in the list too (`publicRecord`). @param {string} id
+   */
   detail(id) {
     const rec = this.byId.get(id);
     if (!rec) return null;
     const base = stripPrivate(rec);
     if (rec._offloaded && rec._disk) {
-      const full = this.#readOffloaded(rec);
+      const full = rec._bodiesGone ? null : this.#readOffloaded(rec);
       if (full) {
         for (const k of OFFLOAD_FIELDS) if (full[k] !== undefined) base[k] = full[k];
-      }
+      } else if (full === null) {
+        rec._bodiesGone = true;
+        base.bodyWithheld = BODIES_GONE;
+      } else base.bodyWithheld = BODIES_UNREAD;
     }
     return { ...base, source: recordSource(rec) };
   }
