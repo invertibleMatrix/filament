@@ -1149,7 +1149,8 @@ export function createSidebar(host, cb, rail = null) {
    * 100 % in red beside accounts with room): a bar per account, filled to its fullest window, red once spent, amber
    * near its limit, an outline where nobody is signed in or its program isn't on this computer; and how many accounts
    * a turn can run on now of those on ("3/4"), red where none can, amber where each that can is near its limit. Its
-   * tooltip says that count, whose plan is spent and until when, who is signed out, and whose program isn't here; blank
+   * tooltip says that count, how many bars it draws where there are more accounts than `LIMIT_BARS`, whose plan is
+   * spent and until when, who is signed out, and whose program isn't here; blank
    * where no account has said how it stands. Drawn on each read
    * of the accounts.
    */
@@ -1158,6 +1159,7 @@ export function createSidebar(host, cb, rail = null) {
     const t = Date.now();
     limitsSaid = !g.on ? "" : [
       `${g.ready} of ${g.on} account${g.on === 1 ? "" : "s"} can run now`,
+      ...(g.bars.length < g.on ? [`its bars show the ${g.bars.length} nearest their limit`] : []),
       ...g.spent.map((s) => `${accountName(s.row)} is spent${s.freeAt != null && s.freeAt > t ? ` until ${whenWords(s.freeAt, t)}` : ""}`),
       ...g.out.map((r) => `nobody is signed in to ${accountName(r)}`),
       ...g.gone.map((r) => `${accountName(r)}'s program isn't on this computer`),

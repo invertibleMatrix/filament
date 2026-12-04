@@ -508,6 +508,14 @@ test("the left bar's row draws a bar per account and how many can run now, in wo
     assert.match(String(under(slot, "lib-bars")[0].innerHTML), /stroke:var\(--color-foreground-subtle\)/, "its bar an outline");
     assert.match(String(row.getAttribute("aria-label")), /\. Codex's program isn't on this computer$/);
 
+    // (fails before: yes — the review of 0.9.87: past LIMIT_BARS accounts the row drew fewer bars than its count, and
+    // nothing said so) More accounts than it draws bars for: its words say how many it draws.
+    list = Array.from({ length: LIMIT_BARS + 2 }, (_, i) => ({ ...rows()[0], upstream: `a${i}` }));
+    for (const fn of heard) fn();
+    assert.equal(slot.textContent, `${LIMIT_BARS + 2}/${LIMIT_BARS + 2}`);
+    assert.equal([...String(under(slot, "lib-bars")[0].innerHTML).matchAll(/fill:var\(--color-sys-orange\)/g)].length, LIMIT_BARS);
+    assert.equal(row.getAttribute("aria-label"), `Accounts & limits, ${LIMIT_BARS + 2} of ${LIMIT_BARS + 2} accounts can run now. its bars show the ${LIMIT_BARS} nearest their limit`);
+
     // No account has said how it stands: no bars, no count.
     list = [rows()[4]];
     for (const fn of heard) fn();
