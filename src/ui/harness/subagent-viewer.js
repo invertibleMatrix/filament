@@ -954,19 +954,14 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
    */
   const lookWhenShown = () => void whenPageShown(lookShown, () => { if (!closed) void load(); });
   let sending = false;
-  /** Live 1 s timer while this thread is running (stopped once settled so idle viewers hold zero timers). @type {ReturnType<typeof setInterval> | null} */
-  let tick = null;
-  const syncTick = () => {
-    const need = !closed && running();
-    if (need && !tick) {
-      tick = setInterval(() => {
-        if (pageShown()) paintHead();
-      }, 1000);
-    } else if (!need && tick) {
-      clearInterval(tick);
-      tick = null;
-    }
-  };
+  /**
+   * Its head drawn again each second while it is open and the page shows, finished too: its clock, and the row under
+   * each answer, which says who writes the session's turns now (`exchangeView`'s tick).
+   * @type {ReturnType<typeof setInterval> | null}
+   */
+  let tick = setInterval(() => {
+    if (pageShown()) paintHead();
+  }, 1000);
   const offBus = onBus((msg) => {
     if (msg?.type === "subagent" && msg.id === id) lookWhenShown();
     // Its progress as the feed carries it while it runs (HarnessV3-Views V3), between the reads of it whole: what its
@@ -1159,7 +1154,6 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     paintAsk();
     paintHeld();
     for (const v of views) v.tick();
-    syncTick();
   }
 
   /**
