@@ -1525,24 +1525,9 @@ export function deriveDeps(resolved, { keepsThinking = false, windowTokens = 0 }
 }
 
 /**
- * The layers of one chain, resolved: the global config in the document's vocabulary, the connectors and plugins of
- * the Space of your own that shows its project (`spaceLayerOf`), the project's `settings_json`, the chain's own. What the sessions service resolves before a turn, and what the pipeline resolves
- * for a chain-addressed request (a loop's tick on the session's chain) so memory and the loop read the same document.
- * The dependency derivations (Step 6 §1.4) are applied here — the one resolution point every door reads — so the
- * turn, the preview, the loop and the inspector all see the same derived values; the hash and `sources` stay those
- * of the CHOSEN document (a derivation is not a choice, and never moves the hash).
- * Null when the chain does not exist.
- * It reads the chain's head (`chainHead`: its project, its model, whether the harness made it), never the chain whole:
- * a turn resolves its document again at every tool call, and a chain's meta grows with the chat. The layers are read
- * as they are now, each time, and the document is built anew for every caller, which may change its copy.
- * Another machine's agents' chat that runs fenced here (`archive.fenced`: their device holds no Full control, read as it
- * stands) takes memory's recall, tools and briefing off over its own layer: their machine keeps their memory, and a
- * briefing built while Full control was on rides no turn of theirs after it goes off. One started as the thread of a
- * chat on their machine is kept to what that chat keeps it to (`leadKeepsOf`), over every layer.
- * @param {{ chainHead: (id: string) => { id: string, project_id: string | null, model: string | null, native: boolean } | null, projectSettings: (id: string) => any, chainSettings: (id: string) => any, spaceOf?: (projectId: string) => string | null, fenced?: (id: string) => boolean, metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null }} archive
- * @param {any} cfg @param {string} chainId
+ * The chains' documents as last resolved, with their compiled redactors, per live Archive instance: the newest
+ * RESOLVED_CHAINS_MAX chains read; one read past them is resolved again.
  */
-/** Bounded memoization of resolved chain documents + compiled redactors per live Archive instance. */
 const RESOLVED_CHAINS_MAX = 256;
 /** @type {WeakMap<object, Map<string, { key: string, resolved: Resolved & { derived: DerivedKnob[] }, redactor: ((text: string) => string) | null | undefined }>>} */
 const resolvedChainCache = new WeakMap();
@@ -1598,6 +1583,26 @@ function resolveChainEntry(archive, cfg, chainId) {
   return { entry, found: true };
 }
 
+/**
+ * The layers of one chain, resolved: the global config in the document's vocabulary, the connectors and plugins of
+ * the Space of your own that shows its project (`spaceLayerOf`), the project's `settings_json`, the chain's own. What the sessions service resolves before a turn, and what the pipeline resolves
+ * for a chain-addressed request (a loop's tick on the session's chain) so memory and the loop read the same document.
+ * The dependency derivations (Step 6 §1.4) are applied here — the one resolution point every door reads — so the
+ * turn, the preview, the loop and the inspector all see the same derived values; the hash and `sources` stay those
+ * of the CHOSEN document (a derivation is not a choice, and never moves the hash).
+ * Null when the chain does not exist.
+ * It reads the chain's head (`chainHead`: its project, its model, whether the harness made it), never the chain whole:
+ * a turn resolves its document again at every tool call, and a chain's meta grows with the chat. Where the archive
+ * says how its layers stand (`settingsSnapshot`), the document is resolved once while they and the config it reads
+ * stand as they were (`resolveChainEntry`), and every caller is handed that one document: a caller reads it and never
+ * changes it (a change would stand in every later caller's).
+ * Another machine's agents' chat that runs fenced here (`archive.fenced`: their device holds no Full control, read as it
+ * stands) takes memory's recall, tools and briefing off over its own layer: their machine keeps their memory, and a
+ * briefing built while Full control was on rides no turn of theirs after it goes off. One started as the thread of a
+ * chat on their machine is kept to what that chat keeps it to (`leadKeepsOf`), over every layer.
+ * @param {{ chainHead: (id: string) => { id: string, project_id: string | null, model: string | null, native: boolean } | null, projectSettings: (id: string) => any, chainSettings: (id: string) => any, spaceOf?: (projectId: string) => string | null, fenced?: (id: string) => boolean, metaOf?: (id: string, keys: readonly string[]) => Record<string, any> | null }} archive
+ * @param {any} cfg @param {string} chainId
+ */
 export function resolveChainSettings(archive, cfg, chainId) {
   const cached = resolveChainEntry(archive, cfg, chainId);
   if (cached) return cached.entry ? cached.entry.resolved : null;
