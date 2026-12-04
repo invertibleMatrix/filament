@@ -11,6 +11,7 @@
 // at the same step as that sheet closes (`back`).
 import { h } from "../../lib/dom.js";
 import { accountName, maskEmail, signedInUnnamed } from "../../lib/accounts.js";
+import { sourceNames } from "../../lib/providers.js";
 import { engineMissing, engineProgress } from "../../lib/engine.js";
 import { api } from "../lib/api.js";
 import { button, sheet } from "../lib/ui.js";
@@ -362,10 +363,11 @@ export function agentRowOf(e, rows, checking) {
 
 /**
  * The catalogue's rows named by their provider as the composer's picker tabs name them (app.js `nameModels`): its name
- * in the configuration, not its id. `st`: `GET /state`. @param {any[]} rows @param {any} st @returns {any[]}
+ * in the configuration, not its id, and two that share a name with their ids beside it (`sourceNames`). `st`:
+ * `GET /state`. @param {any[]} rows @param {any} st @returns {any[]}
  */
 export function withProviders(rows, st) {
-  const names = new Map((st?.config?.upstreams || []).map((/** @type {any} */ u) => [u.id, u.name || u.id]));
+  const names = sourceNames(st?.config?.upstreams);
   for (const r of rows) if (r?.upstream && names.has(r.upstream)) r.upstreamName = names.get(r.upstream);
   return rows;
 }

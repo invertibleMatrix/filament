@@ -6,7 +6,8 @@
 // why a refused key was refused, and writes nothing.
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { PROVIDERS, OTHER_KINDS, providerById, planOf, providerForBaseUrl, fillBaseUrl, placeholdersOf, isOtherModel, autoWireApiAt, autoMaxTokensFieldAt } from "../src/core/providers.js";
+import { PROVIDERS, OTHER_KINDS, providerById, planOf, providerForBaseUrl, fillBaseUrl, placeholdersOf, isOtherModel, autoWireApiAt, autoMaxTokensFieldAt, nameProblem, freeName, sourceNames } from "../src/core/providers.js";
+import * as pageCopy from "../src/ui/lib/providers.js";
 import { UPSTREAM_TYPES } from "../src/core/schema.js";
 import { upstreamEndpoint, upstreamVersionedBase } from "../src/core/routing.js";
 import { normalizeConfig, validateConfig } from "../src/services/config/store.js";
@@ -191,6 +192,44 @@ describe("prefixes", () => {
     assert.equal(hostWord("http://127.0.0.1:9000/v1"), "local");
     assert.equal(hostWord("http://localhost:4000"), "local");
     assert.equal(hostWord("not a url"), "");
+  });
+  // (fails before: yes — there were no names to weigh: two keys of one provider were both "Anthropic" in the picker)
+  test("a name: free unless another provider goes by it, case and spacing aside; a free one near it, as far as it takes", () => {
+    const two = { upstreams: [{ id: "anthropic", name: "Anthropic" }, { id: "work", name: "  " }, { id: "zai", name: "Z.AI" }] };
+    assert.equal(nameProblem(two, "Anthropic personal"), "");
+    assert.match(nameProblem(two, "anthropic"), /^anthropic is already the name of anthropic: the model picker would show both alike\.$/);
+    assert.match(nameProblem(two, "  z.ai "), /already the name of zai/, "case and spacing aside");
+    assert.equal(nameProblem(two, "Anthropic", "anthropic"), "", "its own name is no other's");
+    assert.match(nameProblem(two, "WORK"), /already the name of work/, "a provider with no name goes by its id");
+    assert.match(nameProblem(two, "   "), /^Type a name/);
+    assert.equal(freeName(two, "Anthropic"), "Anthropic 2");
+    assert.equal(freeName({ upstreams: [...two.upstreams, { id: "b", name: "anthropic 2" }] }, "Anthropic"), "Anthropic 3");
+    assert.equal(freeName(two, "Anthropic", "anthropic"), "Anthropic", "a rename keeps its own");
+    assert.equal(freeName(two, "  "), "");
+    // No count it stops at: the first free one, however many providers share the name's start.
+    const many = { upstreams: Array.from({ length: 60 }, (_, i) => ({ id: `k${i}`, name: i ? `Key ${i + 1}` : "Key" })) };
+    assert.equal(freeName(many, "Key"), "Key 61");
+  });
+  // (fails before: yes — the picker showed each source by its name alone, so two "Anthropic" read alike)
+  test("each source's name as the picker shows it: its id beside a name another shares, else the name alone", () => {
+    const names = sourceNames([{ id: "anthropic", name: "Anthropic" }, { id: "anth-work", name: "anthropic " }, { id: "zai", name: "Z.AI" }, { id: "local" }, { name: "no id" }]);
+    assert.deepEqual([...names], [["anthropic", "Anthropic (anthropic)"], ["anth-work", "anthropic (anth-work)"], ["zai", "Z.AI"], ["local", "local"]]);
+    assert.deepEqual([...sourceNames(undefined)], []);
+  });
+  // (fails before: yes — the pages had no copy of them)
+  test("the pages' copies of the names' logic answer what core's answer", () => {
+    const cfgs = [
+      { upstreams: [] },
+      { upstreams: [{ id: "anthropic", name: "Anthropic" }, { id: "anth-2", name: "Anthropic" }, { id: "x" }, { id: "y", name: " " }] },
+      { upstreams: Array.from({ length: 5 }, (_, i) => ({ id: `u${i}`, name: i ? `Anthropic ${i + 1}` : "Anthropic" })) },
+    ];
+    for (const cfg of cfgs) {
+      assert.deepEqual([...pageCopy.sourceNames(cfg.upstreams)], [...sourceNames(cfg.upstreams)]);
+      for (const name of ["Anthropic", "anthropic ", "x", "Y", "", "New"]) for (const self of ["", "anthropic", "x"]) {
+        assert.equal(pageCopy.nameProblem(cfg, name, self), nameProblem(cfg, name, self), `${name} ${self}`);
+        assert.equal(pageCopy.freeName(cfg, name, self), freeName(cfg, name, self), `${name} ${self}`);
+      }
+    }
   });
   test("a family's variants in the picker's words, each once", () => {
     assert.deepEqual(variantWords({ effort: { levels: ["low", "high"] }, speed: { options: ["standard", "fast", "flex"] }, thinking: { options: ["off", "on"] }, window: { options: [0, 1_000_000] } }), ["Low–High", "Fast", "Flex", "Thinking", "1M"]);

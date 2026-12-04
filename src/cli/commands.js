@@ -372,7 +372,8 @@ export const COMMANDS = [
     more: [
       "filament keys                 the providers with a key, each masked",
       "filament keys add [provider]  add a key: anthropic, openai, openrouter… (asked where not named); --plan <id> where it has",
-      "                              several, --prefix <name> for its models' prefix; the key is typed as stars, or",
+      "                              several, --prefix <name> for its models' prefix, --name <name> for what the model",
+      "                              picker shows it as (two of one provider need names apart); the key is typed as stars, or",
       "                              piped in with --key-stdin — never given on the command line; --no-test adds it untried",
       "filament keys show <id>       its fields: address, key (set or not), prefix, billing, the models it hides, its routes",
       "filament keys set <id> <field> <value>   one field, as Settings › Providers sets it: name, enabled (on|off), baseUrl,",

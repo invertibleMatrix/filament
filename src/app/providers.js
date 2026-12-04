@@ -13,7 +13,7 @@
 // - `removal(id)` and `remove(id, { also })`: what goes with a provider, then the provider and its prefix route; a
 //   route of the operator's that names it stops the removal until they say those go too (HS-D15).
 // A coding agent's entry takes only its model lists here (HS-D12): its connection is Settings › Coding agents'.
-import { providerById, planOf, placeholdersOf, fillBaseUrl, providerForBaseUrl, prefixRouteOf, prefixProblem, freePrefix } from "../core/providers.js";
+import { providerById, planOf, placeholdersOf, fillBaseUrl, providerForBaseUrl, prefixRouteOf, prefixProblem, freePrefix, nameProblem, freeName } from "../core/providers.js";
 import { UPSTREAM_TYPES, isAgentUpstream, isMachineUpstream } from "../core/schema.js";
 import { cleanName } from "../services/machine.js";
 import { withoutUpstreams } from "../core/routing.js";
@@ -92,6 +92,20 @@ function headersOf(v, stored) {
  * A write's weigher: why the configuration it would leave is not saved, in words, or null where it is.
  * @typedef {(was: any, next: any) => string | null} Weigher
  */
+
+/**
+ * A provider's name as typed: cleaned as a machine's is (nothing invisible, one line), with no length kept to, and
+ * refused where another upstream goes by it already, case and spacing aside (`nameProblem`: the model picker tells its
+ * sources apart by their names), with a free one near it.
+ * @param {any} cfg @param {unknown} typed @param {string} [self]  the upstream renamed, which may keep its own
+ */
+const namedAs = (cfg, typed, self = "") => {
+  const name = cleanName(typed, Infinity);
+  const problem = nameProblem(cfg, name, self);
+  if (!problem) return name;
+  const free = freeName(cfg, name, self);
+  throw failure(409, free && free !== name ? `${problem} ${free} is free.` : problem, free && free !== name ? { freeName: free } : {});
+};
 
 /** A machine's name in a prefix's letters: "Kai's PC" → "kai-s-pc". @param {string} name */
 const prefixOfName = (name) =>
@@ -251,7 +265,7 @@ export function createProviders({ config, usage = null, now = Date.now, machines
     const prefix = typed || freePrefix(cfg, prefixOfName(kept.name));
     const upstream = {
       id: prefix,
-      name: String(b.name || "").trim() || kept.name,
+      name: cleanName(b.name, Infinity) ? namedAs(cfg, b.name) : freeName(cfg, kept.name),
       type: "filament",
       machine: kept.machine.id,
       enabled: true,
@@ -309,9 +323,10 @@ export function createProviders({ config, usage = null, now = Date.now, machines
       const problem = prefixProblem(cfg, prefix);
       if (problem) throw failure(409, problem, { free: freePrefix(cfg, prefix && !/[^a-z0-9_-]/i.test(prefix) ? prefix : known?.prefix || "provider") });
       const apiKey = typeof b.apiKey === "string" && b.apiKey !== SECRET ? b.apiKey.trim() : "";
+      // A name typed is kept or refused; none, the catalogue's (else the prefix), made free where another has it.
       const upstream = {
         id: prefix,
-        name: String(b.name || "").trim() || (known ? known.name : prefix),
+        name: cleanName(b.name, Infinity) ? namedAs(cfg, b.name) : freeName(cfg, known ? known.name : prefix),
         type,
         baseUrl,
         apiKey,
@@ -360,7 +375,11 @@ export function createProviders({ config, usage = null, now = Date.now, machines
       const cfg = config.get();
       const next = structuredClone(cfg);
       const nu = next.upstreams.find((/** @type {any} */ x) => x.id === id);
-      if ("name" in p) nu.name = String(p.name ?? "").trim() || nu.id;
+      // A name kept as it is (a save that names it again) is not weighed: one another upstream shares already stays.
+      if ("name" in p) {
+        const name = cleanName(p.name, Infinity) || nu.id;
+        if (name !== nu.name) nu.name = namedAs(cfg, name, id);
+      }
       if ("enabled" in p) {
         if (typeof p.enabled !== "boolean") throw failure(400, "enabled is true or false");
         nu.enabled = p.enabled;

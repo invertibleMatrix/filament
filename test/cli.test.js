@@ -342,7 +342,7 @@ describe("the commands, against a running Filament", () => {
     const secret = "sk-ant-cli-test-0123456789abcdef";
     const add = await run(["keys", "add", "anthropic", "--key-stdin", "--prefix", "work", "--no-test"], secret);
     assert.equal(add.code, EXIT.ok, add.err.join("\n"));
-    assert.deepEqual(add.out, ['Added Anthropic as "work": its models are named work/<model>.']);
+    assert.deepEqual(add.out, ['Added Anthropic as "work": the model picker shows it as "Anthropic", its models as work/<model>.']);
     /** @type {any} */
     const u = ((await (await shim.api("/api/upstreams")).json()).upstreams || []).find((/** @type {any} */ x) => x.id === "work");
     assert.equal(u?.key?.stored, true);
@@ -420,6 +420,26 @@ describe("the commands, against a running Filament", () => {
     const u = ((await (await shim.api("/api/upstreams")).json()).upstreams || []).find((/** @type {any} */ x) => x.id === "anthropic");
     assert.equal(u?.key?.stored, true);
     await shim.api("/api/upstreams/anthropic", { method: "DELETE" });
+  });
+
+  // (fails before: yes — keys add had no --name: a second key of a provider took the provider's name, and the model
+  // picker showed both alike)
+  test("keys add --name: what the model picker shows it as; one another has is refused with a free one, taken at a terminal", async () => {
+    const secret = "sk-ant-cli-name-test-0123456789";
+    const named = await run(["keys", "add", "anthropic", "--key-stdin", "--prefix", "home", "--name", "Anthropic home", "--no-test"], secret);
+    assert.equal(named.code, EXIT.ok, named.err.join("\n"));
+    assert.deepEqual(named.out, ['Added Anthropic as "home": the model picker shows it as "Anthropic home", its models as home/<model>.']);
+    const taken = await run(["keys", "add", "anthropic", "--key-stdin", "--prefix", "home2", "--name", "anthropic HOME", "--no-test"], secret);
+    assert.equal(taken.code, EXIT.usage);
+    assert.match(taken.err.join("\n"), /another provider is named "anthropic HOME": give --name "anthropic HOME 2", or another/);
+    const { term, asked } = person((q) => (/^Paste your Anthropic key/.test(q) ? secret : /^Another provider is named "anthropic HOME"\. Name it "anthropic HOME 2"\?/.test(q) ? "y" : undefined));
+    /** @type {string[]} */
+    const out = [];
+    const code = await runCli(["keys", "add", "anthropic", "--prefix", "home2", "--name", "anthropic HOME", "--no-test"], { dataDir: shim.dataDir, term, out: (s) => out.push(s), err: (s) => out.push(`ERR ${s}`) });
+    assert.equal(code, EXIT.ok, out.join("\n"));
+    assert.equal(out.at(-1), 'Added Anthropic as "home2": the model picker shows it as "anthropic HOME 2", its models as home2/<model>.');
+    assert.equal(asked.filter((q) => q.startsWith("Another provider")).length, 1, asked.join(" | "));
+    for (const id of ["home", "home2"]) assert.equal((await run(["keys", "remove", id, "--yes"])).code, EXIT.ok);
   });
 
   test("settings: get by its path, set typed; models; a usage error is exit 2; setup asks at a terminal (exit 4)", async () => {

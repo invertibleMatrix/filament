@@ -109,7 +109,7 @@ export function fakeServer(o = {}) {
       const cat = s.catalogue.find((x) => x.id === body.provider);
       const plan = cat?.plans.find((/** @type {any} */ x) => x.id === body.plan) || cat?.plans[0];
       const u = viewOf({
-        id: body.prefix, name: cat ? cat.name.replace(/ \(.*\)$/, "") : body.prefix, type: body.type, baseUrl: body.baseUrl || plan?.baseUrl,
+        id: body.prefix, name: body.name || (cat ? cat.name.replace(/ \(.*\)$/, "") : body.prefix), type: body.type, baseUrl: body.baseUrl || plan?.baseUrl,
         key: { stored: !!body.apiKey, masked: body.apiKey ? "sk-n…ew" : "" }, prefix: body.prefix, hiddenModels: body.hiddenModels || [],
         provider: cat ? { id: cat.id, name: cat.name, keyless: !!cat.keyless, keyUrl: cat.keyUrl, plan, plans: cat.plans, fields: cat.fields || [] } : null,
       });

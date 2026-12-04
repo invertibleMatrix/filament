@@ -1,7 +1,8 @@
 // @ts-check
 // The provider catalogue's words, for both faces (HarnessV4_Settings_Plan HS-D1): which entry and plan an address
 // belongs to, how a plan's address is filled, how an upstream bills, a provider's prefix route and whether a prefix is
-// free, and a family's variants in the picker's words. The console's "Add a provider" (pages/provider-add.js) and its
+// free, whether a name is free and each source's name as the picker shows it, and a family's variants in the picker's
+// words. The console's "Add a provider" (pages/provider-add.js) and its
 // Upstreams page draw from here, and so does the harness's Settings › Providers. A page never imports core: the
 // catalogue arrives from GET /api/providers, and the pieces of core/providers.js a page needs are copied here and pinned
 // against it by test/providers.test.js.
@@ -102,6 +103,53 @@ export function freePrefix(cfg, want) {
     if (!prefixProblem(cfg, p)) return p;
   }
   return want;
+}
+
+/** A provider's name as names are told apart: its words, case and spacing aside. @param {unknown} name */
+const nameKey = (name) => String(name ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/** The name an upstream goes by: its own, else its id. @param {any} u */
+const goesBy = (u) => String(u?.name ?? "").trim() || String(u?.id ?? "");
+
+/**
+ * Why a name cannot be a provider's, in words, or "" when it can: another upstream (any but `self`, the one named) goes
+ * by it already, case and spacing aside — the model picker tells its sources apart by their names. An upstream with no
+ * name goes by its id.
+ * @param {any} cfg @param {string} name @param {string} [self]
+ */
+export function nameProblem(cfg, name, self = "") {
+  const key = nameKey(name);
+  if (!key) return "Type a name: what the model picker calls it.";
+  const other = (cfg?.upstreams || []).find((/** @type {any} */ u) => u.id !== self && nameKey(goesBy(u)) === key);
+  return other ? `${String(name).trim()} is already the name of ${other.id}: the model picker would show both alike.` : "";
+}
+
+/**
+ * A free name near the one wanted: it, else with 2, 3…, as far as it takes: each upstream holds one name, so one of the
+ * first (upstreams + 1) is free.
+ * @param {any} cfg @param {string} want @param {string} [self]
+ */
+export function freeName(cfg, want, self = "") {
+  const w = String(want ?? "").trim();
+  if (!w) return "";
+  for (let n = 1; n <= (cfg?.upstreams?.length || 0) + 1; n++) {
+    const x = n === 1 ? w : `${w} ${n}`;
+    if (!nameProblem(cfg, x, self)) return x;
+  }
+  return w;
+}
+
+/**
+ * Each upstream's name as the model picker shows it, by its id: its own name (else its id), and where another goes by
+ * the same name, its id beside it, so no two sources read alike.
+ * @param {any[] | undefined} upstreams @returns {Map<string, string>}
+ */
+export function sourceNames(upstreams) {
+  const list = (upstreams || []).filter((u) => u?.id);
+  /** @type {Map<string, number>} */
+  const count = new Map();
+  for (const u of list) count.set(nameKey(goesBy(u)), (count.get(nameKey(goesBy(u))) || 0) + 1);
+  return new Map(list.map((u) => [String(u.id), (count.get(nameKey(goesBy(u))) || 0) > 1 ? `${goesBy(u)} (${u.id})` : goesBy(u)]));
 }
 
 /** A prefix for an address the catalogue does not know: its host's name (api.example.com → example; this machine → local). @param {string} url */

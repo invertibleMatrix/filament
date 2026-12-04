@@ -15,7 +15,7 @@
 // the page read; a sheet is kept on its button. Built with an injected `h`, `api`, dialogs and timer, so it runs on the
 // fake DOM.
 import { h } from "../../lib/dom.js";
-import { billingAt, fieldsOf, fillUrl, freePrefix, hostWord, keptHeaderWords, placeholders, prefixProblem, variantWords } from "../../lib/providers.js";
+import { billingAt, fieldsOf, fillUrl, freeName, freePrefix, hostWord, keptHeaderWords, nameProblem, placeholders, prefixProblem, sourceNames, variantWords } from "../../lib/providers.js";
 import { api } from "../lib/api.js";
 import { onBus } from "../lib/bus.js";
 import { keptField as kept } from "../lib/fields.js";
@@ -157,8 +157,8 @@ export function renderProviders(body, cb = {}, io = {}) {
 
   // ---- the list ---------------------------------------------------------------------------------------------------
 
-  /** @param {any} u */
-  function listRow(u) {
+  /** @param {any} u @param {string} label  its name as the model picker shows it (`sourceNames`) */
+  function listRow(u, label) {
     const t = testWords(u.test, now());
     const info = models?.upstreams?.[u.id];
     const listed = Array.isArray(info?.all) ? info.all.length : null;
@@ -169,7 +169,7 @@ export function renderProviders(body, cb = {}, io = {}) {
     return m("button", { type: "button", class: `prov-row${u.enabled ? "" : " is-off"}`, "data-provider": u.id, onclick: () => go(u.id) },
       m("span", { class: `prov-dot${bad ? " is-bad" : t ? " is-ok" : ""}`, "aria-hidden": "true" }),
       m("span", { class: "prov-row-text" },
-        m("span", { class: "prov-row-name" }, nameOf(u), u.enabled ? null : m("span", { class: "prov-off" }, "off")),
+        m("span", { class: "prov-row-name" }, label, u.enabled ? null : m("span", { class: "prov-off" }, "off")),
         m("span", { class: `prov-row-sub${bad ? " is-bad" : ""}` }, sub)),
       m("span", { class: "prov-fig" }, today),
       m("span", { class: "prov-chev", "aria-hidden": "true", html: ICONS.chevronRight }));
@@ -191,9 +191,10 @@ export function renderProviders(body, cb = {}, io = {}) {
     const all = views();
     const q = query.trim().toLowerCase();
     const shown = all.filter((u) => !q || [u.id, u.name, u.baseUrl, u.provider?.name].some((s) => String(s || "").toLowerCase().includes(q)));
+    const labels = sourceNames(state.all() || []);
     rowsBox.replaceChildren(...(!all.length
       ? [m("p", { class: "prov-empty" }, "No provider yet. Add one with its key, and its models join the picker.")]
-      : shown.length ? shown.map(listRow) : [m("p", { class: "prov-quiet" }, `No provider matches “${query.trim()}”.`)]));
+      : shown.length ? shown.map((u) => listRow(u, labels.get(u.id) || nameOf(u))) : [m("p", { class: "prov-quiet" }, `No provider matches “${query.trim()}”.`)]));
   }
 
   /** HC-44: a long list is searched. */
@@ -373,6 +374,34 @@ export function renderProviders(body, cb = {}, io = {}) {
     return cardRow("Plan", p.plan.billing === "plan" ? "A subscription: requests use your plan" : "Billed per token", sel);
   }
 
+  /**
+   * Its name, what the model picker's tab says (the owner's of 12-04: two keys of one provider read alike there): a
+   * name another provider has is refused, with a free one near it to take.
+   * @param {any} u
+   */
+  function nameRow(u) {
+    const part = pages.get(u.id);
+    /** @param {string} v */
+    const rename = async (v) => {
+      part.nameError = null;
+      part.freeName = null;
+      try {
+        const up = await state.patch(u.id, { name: v });
+        toast(`The model picker calls it ${nameOf(up)} now`);
+        return true;
+      } catch (e) {
+        part.nameError = refusedWords(e, nameOf(u));
+        part.freeName = /** @type {any} */ (e)?.body?.freeName || null;
+        paint();
+        return false;
+      }
+    };
+    const field = keptField(u.name ?? "", rename, { placeholder: u.id, "aria-label": "Its name" });
+    return m("div", { class: "prov-crow-wrap" },
+      cardRow("Name", "What the model picker calls it: give two of one provider names you tell apart", field),
+      part.nameError ? m("p", { class: "prov-err" }, part.nameError, part.freeName ? [" ", btn(m, `Use ${part.freeName}`, "outline", () => void rename(part.freeName).then((ok) => ok && paint()))] : []) : null);
+  }
+
   /** @param {any} u */
   function prefixRow(u) {
     const part = pages.get(u.id);
@@ -444,7 +473,6 @@ export function renderProviders(body, cb = {}, io = {}) {
       m("summary", {}, "Advanced: id, prefix, kind, auth style, wire API, models path, address, extra headers"),
       m("div", { class: "prov-card" },
         cardRow("Id", "What the console and the records call it", m("code", { class: "prov-id" }, u.id)),
-        cardRow("Name", null, keptField(u.name, (v) => keep(u, { name: v }, `Renamed ${v || u.id}`), { "aria-label": "Its name" })),
         prefixRow(u),
         u.type === "qoder" ? null : cardRow("Kind", "The API it speaks", select("type", TYPES, u.type, "Kind")),
         u.type === "qoder" ? null : cardRow("Auth style", "How the key goes with each request", select("authStyle", AUTH, u.authStyle, "Auth style")),
@@ -509,13 +537,14 @@ export function renderProviders(body, cb = {}, io = {}) {
       m("div", { class: "prov-head" },
         m("span", { class: "prov-tile", style: `--tile: var(--color-sys-${hueOf(u.provider?.id || u.id)})`, "aria-hidden": "true" }, (/[\p{L}\p{N}]/u.exec(nameOf(u))?.[0] || "?").toUpperCase()),
         m("div", { class: "prov-head-text" },
-          m("h3", { class: "prov-name" }, nameOf(u)),
+          m("h3", { class: "prov-name" }, sourceNames(state.all() || []).get(u.id) || nameOf(u)),
           m("div", { class: `prov-meta${t?.bad ? " is-bad" : ""}` },
             m("span", { class: `prov-dot${t ? (t.bad ? " is-bad" : " is-ok") : ""}`, "aria-hidden": "true" }),
             [t ? t.text : "Not tested since Filament started", s30 != null ? `30 days: ${usdWords(s30)}` : null].filter(Boolean).join(" · "))),
         m("div", { class: "prov-head-acts" }, btn(m, testing.has(u.id) ? "Testing…" : "Test", "outline", () => void test(u), { disabled: testing.has(u.id), title: "Asks it for its model list with its key" }), sw)),
       m("h4", { class: "prov-h" }, "Connection"),
       m("div", { class: "prov-card" },
+        nameRow(u),
         u.type === "qoder" ? accountRow(u) : keyRow(u),
         u.type === "qoder" ? null : billingRow(u),
         planRow(u)),
@@ -549,17 +578,20 @@ export function renderProviders(body, cb = {}, io = {}) {
     }
     const F = {
       p: /** @type {any} */ (null), plan: "", kind: "openai-compatible", key: "", url: "", fields: /** @type {Record<string, string>} */ ({}),
-      prefix: "", prefixTyped: false, probe: /** @type {any} */ (null), seq: 0, asking: false, adding: false, q: "", famQ: "",
+      prefix: "", prefixTyped: false, name: "", nameTyped: false, probe: /** @type {any} */ (null), seq: 0, asking: false, adding: false, q: "", famQ: "",
       off: /** @type {Set<string>} */ (new Set()), otherOn: /** @type {Set<string>} */ (new Set()), error: "",
     };
     /** @type {any} */
     let timer = null;
+    /** The Name step's field, made with the steps. @type {any} */
+    let nameIn = null;
     const tilesBox = m("div", { class: "prov-tiles" });
     const stepsBox = m("div", { class: "prov-steps" });
     const resultBox = m("div", { class: "prov-result-host" });
     const famsBox = m("div", { class: "prov-fams" });
     const countEl = m("span", { class: "prov-count" });
     const prefixWhy = m("span", { class: "prov-err" });
+    const nameWhy = m("span", { class: "prov-err" });
     const footSays = m("span", { class: "prov-add-says" });
     const addBtn = btn(m, "Add", "default", () => void add());
     const tileSearch = /** @type {any} */ (m("input", { class: "zc-input prov-search", type: "search", placeholder: "Search providers", "aria-label": "Search the catalogue", spellcheck: "false" }));
@@ -601,6 +633,8 @@ export function renderProviders(body, cb = {}, io = {}) {
     const planNow = () => F.p?.plans.find((/** @type {any} */ x) => x.id === F.plan) || F.p?.plans[0];
     const typeNow = () => (F.p?.custom ? F.kind : F.p?.type);
     const urlNow = () => (F.p?.custom ? F.url.trim() : fillUrl(planNow()?.baseUrl || "", F.fields) || "");
+    /** Its name as typed; else, or emptied, the catalogue's (another address's, its prefix), made free where another has it. */
+    const nameNow = () => (F.nameTyped && F.name.trim()) || freeName(cfg(), F.p?.custom ? F.prefix : F.p?.name || "");
     const needsKey = () => !F.p?.keyless && !F.p?.custom && !F.p?.qoder;
     const ready = () => !!urlNow() && (!needsKey() || !!F.key);
     const soon = () => {
@@ -622,7 +656,7 @@ export function renderProviders(body, cb = {}, io = {}) {
     /** @param {any} p */
     function pick(p) {
       clearTimeout(timer);
-      Object.assign(F, { p, plan: p.plans[0]?.id || "", key: "", url: "", fields: {}, prefix: p.qoder ? "" : p.custom ? "" : freePrefix(cfg(), p.prefix), prefixTyped: false, probe: null, error: "", off: new Set(), otherOn: new Set(), famQ: "" });
+      Object.assign(F, { p, plan: p.plans[0]?.id || "", key: "", url: "", fields: {}, prefix: p.qoder ? "" : p.custom ? "" : freePrefix(cfg(), p.prefix), prefixTyped: false, name: "", nameTyped: false, probe: null, error: "", off: new Set(), otherOn: new Set(), famQ: "" });
       famSearch.value = "";
       fillTiles();
       drawSteps();
@@ -635,6 +669,7 @@ export function renderProviders(body, cb = {}, io = {}) {
     /** The steps after Which one, for the provider picked: built once per choice (a plan or a kind redraws them). */
     function drawSteps() {
       const p = F.p;
+      nameIn = null;
       if (!p) return void stepsBox.replaceChildren();
       const pl = planNow();
       const out = [];
@@ -651,6 +686,7 @@ export function renderProviders(body, cb = {}, io = {}) {
             F.prefix = freePrefix(cfg(), hostWord(F.url.trim()));
             prefixIn.value = F.prefix;
             sayPrefix();
+            sayName();
           }
           soon();
         };
@@ -687,12 +723,22 @@ export function renderProviders(body, cb = {}, io = {}) {
         const keyUrl = pl?.keyUrl || p.keyUrl;
         out.push(step("The key", keyIn, m("span", { class: "prov-hint" }, "Kept sealed on this computer. Never shown again.", keyUrl ? [" ", m("a", { class: "prov-link", href: keyUrl, target: "_blank", rel: "noopener noreferrer" }, "Get a key")] : [])));
       }
+      nameIn = /** @type {any} */ (m("input", { class: "zc-input prov-in prov-name-in", type: "text", value: nameNow(), placeholder: "Its name", "aria-label": "Its name", spellcheck: "false" }));
+      nameIn.oninput = () => {
+        F.name = String(nameIn.value || "");
+        F.nameTyped = true;
+        F.error = "";
+        sayName();
+        drawFoot();
+      };
+      out.push(step("Name", nameIn, m("span", { class: "prov-hint" }, "What the model picker calls it: give two of one provider names you tell apart."), nameWhy));
       const prefixIn = /** @type {any} */ (m("input", { class: "zc-input prov-in prov-prefix", type: "text", value: F.prefix, placeholder: "prefix", "aria-label": "Prefix", spellcheck: "false" }));
       prefixIn.oninput = () => {
         F.prefix = String(prefixIn.value || "").trim();
         F.prefixTyped = true;
         F.error = "";
         sayPrefix();
+        sayName();
         drawFoot();
       };
       out.push(step("Prefix", m("span", { class: "prov-prefix-wrap" }, prefixIn, m("span", { class: "prov-slash" }, "/")),
@@ -700,12 +746,19 @@ export function renderProviders(body, cb = {}, io = {}) {
       out.push(step("Test", resultBox));
       stepsBox.replaceChildren(...out);
       sayPrefix();
+      sayName();
       drawResult();
     }
 
     /** HC-33: a prefix that is taken says so as it is typed. */
     function sayPrefix() {
       prefixWhy.replaceChildren(F.prefix ? prefixProblem(cfg(), F.prefix) : F.p?.custom ? "" : "Type a prefix: the word your chats put before each model's name.");
+    }
+
+    /** The name as it stands, one not typed following its prefix (another address's), and one taken said as it is typed. */
+    function sayName() {
+      if (!F.nameTyped && nameIn) nameIn.value = nameNow();
+      nameWhy.replaceChildren(F.nameTyped && F.name.trim() ? nameProblem(cfg(), F.name) : "");
     }
 
     async function probe() {
@@ -809,7 +862,7 @@ export function renderProviders(body, cb = {}, io = {}) {
     async function add() {
       if (!F.p || F.adding) return;
       if (F.p.qoder) return addQoder();
-      const problem = prefixProblem(cfg(), F.prefix);
+      const problem = prefixProblem(cfg(), F.prefix) || nameProblem(cfg(), nameNow());
       if (problem) {
         F.error = problem;
         return drawFoot();
@@ -823,7 +876,7 @@ export function renderProviders(body, cb = {}, io = {}) {
       F.adding = true;
       drawFoot();
       try {
-        const up = await state.add({ provider: F.p.custom ? "" : F.p.id, type: typeNow(), plan: F.plan, fields: F.fields, baseUrl: F.p.custom ? urlNow() : "", apiKey: F.key, prefix: F.prefix, hiddenModels: hiddenList() });
+        const up = await state.add({ provider: F.p.custom ? "" : F.p.id, type: typeNow(), plan: F.plan, fields: F.fields, baseUrl: F.p.custom ? urlNow() : "", apiKey: F.key, prefix: F.prefix, name: nameNow(), hiddenModels: hiddenList() });
         d.close(true);
         toast(`${nameOf(up)} added: your chats ask for its models as ${F.prefix}/…, and the picker has them`);
         // The list's dot says how it answers, a failure's words included (HC-30).
@@ -831,8 +884,16 @@ export function renderProviders(body, cb = {}, io = {}) {
         go(up.id);
       } catch (e) {
         F.adding = false;
+        // A name another provider took meanwhile: its free one is taken as typed, which the error says.
+        const named = /** @type {any} */ (e)?.body?.freeName;
+        if (named) {
+          F.name = String(named);
+          F.nameTyped = true;
+          if (nameIn) nameIn.value = F.name;
+          sayName();
+        }
         const free = /** @type {any} */ (e)?.body?.free;
-        F.error = free ? `${errText(e)} ${free} is free: Add takes it.` : errText(e);
+        F.error = free ? `${errText(e)} ${free} is free: Add takes it.` : named ? `${errText(e)} Add takes it.` : errText(e);
         if (free) {
           F.prefix = free;
           F.prefixTyped = true;

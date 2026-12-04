@@ -246,6 +246,32 @@ describe("a provider's page", () => {
     assert.equal(f2.value, "glm-2");
   });
 
+  // (fails before: yes — the owner's of 12-04: two Anthropic keys read alike in the model picker, and the name sat in
+  // Advanced, unweighed and with no word of the picker)
+  test("its name heads the Connection card and is kept on Enter; a taken one is refused with a free one to use; two alike show their ids", async () => {
+    const srv = fakeServer({ upstreams: [viewOf(), viewOf({ id: "zai-work", prefix: "zai-work" }), KIMI] });
+    const { root, toasts } = await open(srv);
+    assert.equal(textOf(every(root(), "prov-name")[0]), "Z.ai (zai)", "its head, told apart from the other Z.ai");
+    assert.equal(textOf(every(every(root(), "prov-card")[0], "prov-crow-label")[0]), "Name");
+    assert.equal(textOf(crow(root(), "Name")), "Name|What the model picker calls it: give two of one provider names you tell apart");
+    assert.equal(named(root(), "Its name").value, "Z.ai");
+    srv.refuse = (p, m, b) => (m === "PATCH" && b.name === "kimi" ? apiError(409, { error: "kimi is already the name of kimi: the model picker would show both alike. kimi 2 is free.", freeName: "kimi 2" }) : undefined);
+    const f = named(root(), "Its name");
+    f.value = "kimi";
+    f.onkeydown({ key: "Enter", preventDefault() {} });
+    await flush();
+    const err = every(root(), "prov-err")[0];
+    assert.equal(textOf(err), "kimi is already the name of kimi: the model picker would show both alike. kimi 2 is free.| |Use kimi 2");
+    button(err, "Use kimi 2").dispatch("click");
+    await flush();
+    assert.deepEqual(srv.made("PATCH", "/upstreams/zai").at(-1)?.body, { name: "kimi 2", base: 10 });
+    assert.equal(toasts.at(-1)?.[0], "The model picker calls it kimi 2 now");
+    assert.equal(textOf(every(root(), "prov-name")[0]), "kimi 2", "no other goes by it: its name alone");
+    assert.equal(every(root(), "prov-err").length, 0);
+    button(root(), "‹ Providers").dispatch("click");
+    assert.deepEqual(every(root(), "prov-row-name").map(textOf), ["kimi 2", "Z.ai", "Kimi"], "the list's names, as the picker shows them");
+  });
+
   test("Advanced: a header that carries a key shows as set and goes back sealed; the console's rule overrides are said", async () => {
     const srv = fakeServer({ upstreams: [viewOf({ headers: { "X-Org": "acme", "X-Api-Key": "__SECRET__" }, ruleOverrides: 2 })] });
     const { root } = await open(srv);
@@ -319,6 +345,8 @@ describe("Add a provider", () => {
     return { ...p, d, tile: (/** @type {string} */ id) => all(d.body, id) };
   };
   const all = (/** @type {any} */ el, /** @type {string} */ id) => every(el, "prov-ptile").find((t) => t.attrs["data-tile"] === id);
+  /** A step's own words of what is wrong: its title's step, its error line. */
+  const stepErr = (/** @type {any} */ el, /** @type {string} */ title) => textOf(every(every(el, "prov-step").find((s) => textOf(every(s, "prov-step-t")[0]) === title), "prov-err")[0]);
 
   // HS-D14 (fails before: yes — the harness could not add a provider)
   test("which one, its plan, the key, a free prefix, the test with a tick per model; Add keeps the unticked ones out of the picker", async () => {
@@ -328,7 +356,8 @@ describe("Add a provider", () => {
     assert.equal(d.description, AGENTS_LINE);
     assert.deepEqual(every(d.body, "prov-ptile").map((t) => t.attrs["data-tile"]), ["zai", "qoder-cloud", "custom"]);
     all(d.body, "zai").dispatch("click");
-    assert.deepEqual(every(d.body, "prov-step-t").map(textOf), ["Which one", "Its plan", "The key", "Prefix", "Test"]);
+    assert.deepEqual(every(d.body, "prov-step-t").map(textOf), ["Which one", "Its plan", "The key", "Name", "Prefix", "Test"]);
+    assert.equal(named(d.body, "Its name").value, "Z.ai (GLM)", "the catalogue's name, free");
     assert.equal(named(d.body, "Prefix").value, "zai");
     assert.equal(textOf(every(d.body, "prov-result")[0]), "Paste the key, and it is tested.");
     const key = named(d.body, "The key");
@@ -347,11 +376,11 @@ describe("Add a provider", () => {
     button(d.body, "Add Z.ai").dispatch("click");
     await flush();
     const add = srv.made("POST", "/upstreams")[0].body;
-    assert.deepEqual(add, { provider: "zai", type: "openai-compatible", plan: "coding", fields: {}, baseUrl: "", apiKey: "sk-zai-0123456789", prefix: "zai", hiddenModels: ["glm-4.6", "embedding-3"] });
+    assert.deepEqual(add, { provider: "zai", type: "openai-compatible", plan: "coding", fields: {}, baseUrl: "", apiKey: "sk-zai-0123456789", prefix: "zai", name: "Z.ai (GLM)", hiddenModels: ["glm-4.6", "embedding-3"] });
     assert.equal(d.closed, "forced");
-    assert.equal(toasts.at(-1)?.[0], "Z.ai added: your chats ask for its models as zai/…, and the picker has them");
+    assert.equal(toasts.at(-1)?.[0], "Z.ai (GLM) added: your chats ask for its models as zai/…, and the picker has them");
     assert.equal(srv.made("GET", "/upstreams/zai/test").length, 1, "tested at once, so the list's dot says how it answers");
-    assert.equal(textOf(every(root(), "prov-name")[0]), "Z.ai", "its page is open");
+    assert.equal(textOf(every(root(), "prov-name")[0]), "Z.ai (GLM)", "its page is open");
   });
 
   // HC-30 (fails before: yes)
@@ -379,7 +408,7 @@ describe("Add a provider", () => {
     const pre = named(d.body, "Prefix");
     pre.value = "zai";
     pre.oninput();
-    assert.equal(textOf(every(d.body, "prov-err")[0]), "zai is already the id of Z.ai: pick another prefix.");
+    assert.equal(stepErr(d.body, "Prefix"), "zai is already the id of Z.ai: pick another prefix.");
     named(d.body, "The key").value = "sk-x";
     named(d.body, "The key").oninput();
     button(d.body, "Add Z.ai").dispatch("click");
@@ -399,19 +428,51 @@ describe("Add a provider", () => {
     const srv = fakeServer({ upstreams: [], probe: PROBE });
     const { d, tick } = await sheet(srv);
     all(d.body, "custom").dispatch("click");
-    assert.deepEqual(every(d.body, "prov-step-t").map(textOf), ["Which one", "Its address", "The key", "Prefix", "Test"]);
+    assert.deepEqual(every(d.body, "prov-step-t").map(textOf), ["Which one", "Its address", "The key", "Name", "Prefix", "Test"]);
     button(d.body, "Anthropic's API").dispatch("click");
     const url = named(d.body, "Its address");
     url.value = "http://localhost:11434/v1";
     url.oninput();
     assert.equal(named(d.body, "Prefix").value, "local");
+    assert.equal(named(d.body, "Its name").value, "local", "its name follows the prefix until one is typed");
     await tick();
     const probe = srv.made("POST", "/providers/probe")[0].body;
     assert.deepEqual([probe.upstream.type, probe.upstream.baseUrl, probe.provider], ["anthropic-compatible", "http://localhost:11434/v1", ""]);
     button(d.body, "Add it").dispatch("click");
     await flush();
     const add = srv.made("POST", "/upstreams")[0].body;
-    assert.deepEqual([add.provider, add.type, add.baseUrl, add.prefix], ["", "anthropic-compatible", "http://localhost:11434/v1", "local"]);
+    assert.deepEqual([add.provider, add.type, add.baseUrl, add.prefix, add.name], ["", "anthropic-compatible", "http://localhost:11434/v1", "local", "local"]);
+  });
+
+  // (fails before: yes — the owner's of 12-04: the sheet asked no name, so a second key of a provider was added under
+  // the provider's name, and the model picker showed both alike)
+  test("its name: the catalogue's, made free; a taken one says so as it is typed and holds Add back; one the server finds taken is swapped for its free one", async () => {
+    const srv = fakeServer({ upstreams: [viewOf({ name: "Z.ai (GLM)" })], probe: PROBE });
+    const { d } = await sheet(srv);
+    all(d.body, "zai").dispatch("click");
+    const name = named(d.body, "Its name");
+    assert.equal(name.value, "Z.ai (GLM) 2", "Z.ai (GLM) is the name of the Z.ai already here");
+    name.value = " z.ai  (glm)";
+    name.oninput();
+    assert.equal(stepErr(d.body, "Name"), "z.ai  (glm) is already the name of zai: the model picker would show both alike.");
+    named(d.body, "The key").value = "sk-x";
+    named(d.body, "The key").oninput();
+    button(d.body, "Add Z.ai").dispatch("click");
+    await flush();
+    assert.equal(srv.made("POST", "/upstreams").length, 0);
+    assert.match(textOf(every(d.body, "prov-add-says")[0]), /z\.ai {2}\(glm\) is already the name of zai/);
+    name.value = "Z.ai work";
+    name.oninput();
+    assert.equal(stepErr(d.body, "Name"), "");
+    srv.refuse = (p, m) => (p === "/upstreams" && m === "POST" ? apiError(409, { error: "Z.ai work is already the name of other: the model picker would show both alike. Z.ai work 2 is free.", freeName: "Z.ai work 2" }) : undefined);
+    button(d.body, "Add Z.ai").dispatch("click");
+    await flush();
+    assert.equal(textOf(every(d.body, "prov-add-says")[0]), "Z.ai work is already the name of other: the model picker would show both alike. Z.ai work 2 is free. Add takes it.");
+    assert.equal(named(d.body, "Its name").value, "Z.ai work 2");
+    srv.refuse = null;
+    button(d.body, "Add Z.ai").dispatch("click");
+    await flush();
+    assert.equal(srv.made("POST", "/upstreams").at(-1)?.body.name, "Z.ai work 2");
   });
 
   test("typed work is asked about before the sheet goes", async () => {

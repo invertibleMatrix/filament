@@ -12,6 +12,7 @@ import { fmt } from "../lib/format.js";
 import { FORK_TRANSCRIPT_WORDS } from "../lib/context-words.js";
 import { api, apiShared, postTurn, newSendId, followRun, setRemotePage, setViewOnlyApi, VIEW_ONLY_REFUSED, whenReadOnly } from "./lib/api.js";
 import { viewOnlyNow } from "../lib/api.js";
+import { sourceNames } from "../lib/providers.js";
 import { browseFolder, pathExample } from "./lib/folder-browse.js";
 import { applyWords } from "./lib/stream.js";
 import { TAB_ID, acting, whenShown, writerClaim } from "./lib/tab.js";
@@ -10294,10 +10295,11 @@ async function boot() {
   const stateReady = api("/state")
     .then(tookState)
     .catch(() => stateAgain(1000));
-  // The picker's tab labels are the upstream's name as the dashboard spells it (SpaceX), not its id. The rows
-  // are objects kept by reference, so this can run before or after the list lands — the menu reads them live.
+  // The picker's tab labels are the upstream's name as the dashboard spells it (SpaceX), not its id — two that share a
+  // name with their ids beside it (`sourceNames`). The rows are objects kept by reference, so this can run before or
+  // after the list lands — the menu reads them live.
   const nameModels = () => {
-    const names = new Map((state.config?.upstreams || []).map((/** @type {any} */ u) => [u.id, u.name || u.id]));
+    const names = sourceNames(state.config?.upstreams);
     for (const m of state.models) if (m?.upstream && names.has(m.upstream)) m.upstreamName = names.get(m.upstream);
   };
   // Another machine's models this Filament keeps (the remote-agents plan's m-ui): the picker's tab for each, before its

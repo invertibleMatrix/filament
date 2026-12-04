@@ -372,6 +372,44 @@ test("the prefix moves the provider's prefix route; a taken one is refused with 
   }
 });
 
+// (fails before: yes — the owner's of 12-04: a second Anthropic key was named "Anthropic" too, and the model picker showed
+// two sources alike; a name another had was taken as it came)
+test("a provider's name: none given, the catalogue's made free; one another goes by is refused with a free one; a rename keeps its own", async () => {
+  const shim = await startApp({ configure: (c) => {
+    // Two alike already, from a time names were not weighed: each still saves as it is.
+    c.upstreams.push({ id: "old-1", name: "Old", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", enabled: true }, { id: "old-2", name: "Old", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", enabled: true });
+  } });
+  try {
+    const add = (/** @type {any} */ b) => call(shim, "/api/upstreams", { provider: "anthropic", baseUrl: "http://127.0.0.1:9/v1", apiKey: KEY, ...b });
+    let r = await add({ prefix: "anthropic" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.upstream.name, "Anthropic");
+    r = await add({ prefix: "anth-work" });
+    assert.equal(r.body.upstream.name, "Anthropic 2", "the catalogue's name, made free");
+    r = await add({ prefix: "anth-3", name: " anthropic " });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, "anthropic is already the name of anthropic: the model picker would show both alike. anthropic 3 is free.");
+    assert.equal(r.body.freeName, "anthropic 3");
+    r = await add({ prefix: "anth-3", name: "Anthropic  personal" });
+    assert.equal(r.body.upstream.name, "Anthropic personal", "one line, its spaces cleaned");
+    const patch = (/** @type {string} */ id, /** @type {any} */ b) => call(shim, `/api/upstreams/${id}`, b, "PATCH");
+    r = await patch("anth-work", { name: "ANTHROPIC" });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.freeName, "ANTHROPIC 2", "its own name is free to it");
+    r = await patch("anth-work", { name: "Anthropic work" });
+    assert.equal(r.body.upstream.name, "Anthropic work");
+    r = await patch("anth-work", { name: "  " });
+    assert.equal(r.body.upstream.name, "anth-work", "emptied, it goes by its id");
+    r = await patch("old-2", { name: "Old", enabled: false });
+    assert.equal(r.status, 200, "a name saved again as it is is not weighed");
+    assert.equal((await patch("old-2", { name: "old" })).status, 409, "a new one is");
+    const names = (await call(shim, "/api/state")).body.config.upstreams.map((/** @type {any} */ u) => [u.id, u.name]);
+    assert.deepEqual(names.filter((/** @type {any} */ [id]) => /^(anth|old)/.test(id)), [["old-1", "Old"], ["old-2", "Old"], ["anthropic", "Anthropic"], ["anth-work", "anth-work"], ["anth-3", "Anthropic personal"]]);
+  } finally {
+    await shim.stop();
+  }
+});
+
 test("a change from an older read is refused only when that provider changed since, with what changed (HC-43, fails before: yes)", async () => {
   const shim = await startApp({ configure: (c) => {
     c.upstreams.push({ id: "p", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", enabled: true }, { id: "q", type: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", enabled: true });

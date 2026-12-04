@@ -44,12 +44,14 @@ description: Every page of Filament's Settings (the gear at the left bar's foot)
 
 ## Models and agents
 
-- **Providers**: each provider with its key (sealed; **Replace**), plan, models (a tick keeps one in the picker, **Ping**,
-  **Agents at once** 1 to 64, **Tune ›**, **Backups ›**), **Add a provider**. Above them **Use backups when a provider
-  fails** (`rules.resilience.failover`). From a shell: `filament keys add`, `filament keys list`, `filament keys show
-  <id>`, `filament keys set <id> <field> <value>` (a provider's name, switch, address, billing, hidden models,
-  prefix…), `filament routes backups <model> <provider>=<model there>` (a model's **Backups ›**). Skill
-  **filament-proxy**.
+- **Providers**: each provider with its name, key (sealed; **Replace**), plan, models (a tick keeps one in the picker,
+  **Ping**, **Agents at once** 1 to 64, **Tune ›**, **Backups ›**), **Add a provider**. Its **Name** (first on its
+  page, a step of Add) is what the model picker's tab calls it: two keys of one provider get names apart. A name
+  another provider has is refused with a free one (`Anthropic 2`); two alike from before show their ids there,
+  `Anthropic (work)`. Above them **Use backups when a provider fails** (`rules.resilience.failover`). From a shell:
+  `filament keys add [--name <name>]`, `filament keys list`, `filament keys show <id>`, `filament keys set <id> <field>
+  <value>` (a provider's name, switch, address, billing, hidden models, prefix…), `filament routes backups <model>
+  <provider>=<model there>` (a model's **Backups ›**). Skill **filament-proxy**.
 - **Coding agents**: Claude Code, Codex, Cursor, Grok Build, Qoder, Antigravity and ACP's registry's agents: connect
   or install, each account (**Turn off**, **Turn on**) with its plan's meters, models with Agents at once; every
   plan at once is Library › **Accounts & limits**. Under Your agents, **Keep coding agents up to date**

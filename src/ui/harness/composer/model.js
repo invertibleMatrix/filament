@@ -20,6 +20,7 @@ import { VENDORS, familyName, prettyModel, windowWords, locate, levelWords, pick
 import { makerGlyph, makerNamed, makerOf } from "../lib/makers.js";
 import { CONNECT_URL, CONSOLE_WINDOW } from "../lib/catalogue.js";
 import { fullestOf, gaugeOf, glanceOf, offered, readsAs, summaryWords } from "../../lib/accounts.js";
+import { sourceNames } from "../../lib/providers.js";
 import { gaugeSvg, stateColor } from "../widgets/kit.js";
 
 /** @typedef {import("../../lib/accounts.js").AgentRow} AgentRow */
@@ -62,17 +63,20 @@ export function sourcePlan(row, now = Date.now()) {
 /**
  * The machines whose models this Filament keeps — the configuration's upstreams of type `filament`, switched on —, each
  * with what `/api/models` said of its listing (`upstreams`): offline and why, still asked, never asked, why it failed,
- * and how many names it listed. What the picker's `setMachines` takes: a tab for each, before its listing has a model too.
+ * and how many names it listed. What the picker's `setMachines` takes: a tab for each, before its listing has a model too,
+ * named as every source is (`sourceNames`).
  * @param {any[] | undefined} ups  the configuration's upstreams @param {Record<string, any> | undefined} info  `/api/models`' `upstreams`
  * @returns {{ upstream: string, name: string, offline: string | null, asking: boolean, unasked: boolean, error: string | null, listed: number }[]}
  */
-export const machinesOf = (ups, info) =>
-  (ups || [])
+export const machinesOf = (ups, info) => {
+  const names = sourceNames(ups);
+  return (ups || [])
     .filter((u) => u?.type === "filament" && u.enabled !== false)
     .map((u) => {
       const i = info?.[u.id] || {};
-      return { upstream: String(u.id), name: String(u.name || u.id), offline: i.offline ? String(i.offline) : null, asking: i.discovering === true, unasked: i.unasked === true, error: i.error ? String(i.error) : null, listed: Number(i.count) || 0 };
+      return { upstream: String(u.id), name: names.get(String(u.id)) || String(u.name || u.id), offline: i.offline ? String(i.offline) : null, asking: i.discovering === true, unasked: i.unasked === true, error: i.error ? String(i.error) : null, listed: Number(i.count) || 0 };
     });
+};
 
 /**
  * Another machine's models on their source tab (the remote-agents plan's m-ui): whether the machine was found offline —

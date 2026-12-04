@@ -41,7 +41,7 @@ server tells you as it connects; `filament` stands for that line here.
 | What a chat, a project's chats or every new chat runs with, and where each value comes from | `filament settings show --chat <id>`, `--project <folder>` or `--defaults` (`--all`, or a setting after `show`) | yes |
 | Everything checked: config, the running server, every agent | `filament doctor` (`--turn` runs one real word per agent and costs a little; `--agent <id>`) | yes, once the data folder exists (see below) |
 | The data folder and config file | `filament where` | yes, once the data folder exists (see below) |
-| A provider's key | `filament keys add [provider] [--plan <id>] [--prefix <name>] [--no-test]` — the person runs it | no |
+| A provider's key | `filament keys add [provider] [--plan <id>] [--prefix <name>] [--name <name>] [--no-test]` — the person runs it; `--name` is what the model picker calls it, needed apart for a second key of one provider | no |
 | Is that key right | `filament keys test <id>` | no — it calls the provider |
 | Remove a key | `filament keys remove <id> [--also]` (asks; `--also` takes its routes) | no |
 | A provider's fields: address, key set or not, prefix, billing, the models it hides, the routes that name it | `filament keys show <id>` | yes |

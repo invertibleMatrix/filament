@@ -124,20 +124,28 @@ export async function addKey(ctx, word = "") {
     if (!apiKey) throw new CliError("no key given: nothing was added", EXIT.usage);
   }
   let prefix = flagValue(flags, "prefix") || p.prefix;
+  // None given, the server names it: the catalogue's name, made free ("Anthropic 2") where another provider has it.
+  let name = flagValue(flags, "name").trim();
   /** @type {any} */
   let made = null;
-  for (let tries = 0; !made; tries++) {
+  // A prefix or a name another provider has already: the free one the server offers, taken at a terminal, once each.
+  for (const offered = new Set(); !made; ) {
     try {
-      made = await client.post("/upstreams", { provider: p.id, ...(plan ? { plan: plan.id } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(apiKey ? { apiKey } : {}), prefix });
+      made = await client.post("/upstreams", { provider: p.id, ...(plan ? { plan: plan.id } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(apiKey ? { apiKey } : {}), prefix, ...(name ? { name } : {}) });
     } catch (/** @type {any} */ e) {
-      const free = e?.body?.free;
-      if (!free || tries > 0) throw e;
-      if (!term.tty || !(await askYes(term, `"${prefix}" is taken. Add it as "${free}"?`))) throw new CliError(`"${prefix}" is taken: give --prefix ${free}, or another`, EXIT.usage);
-      prefix = String(free);
+      const free = e?.body?.free ? String(e.body.free) : e?.body?.freeName ? String(e.body.freeName) : "";
+      const what = e?.body?.free ? "prefix" : "name";
+      if (!free || offered.has(what)) throw e;
+      offered.add(what);
+      const taken = what === "prefix" ? `"${prefix}" is taken` : `another provider is named "${name}"`;
+      const flag = `--${what} ${/\s/.test(free) ? `"${free}"` : free}`;
+      if (!term.tty || !(await askYes(term, what === "prefix" ? `${taken}. Add it as "${free}"?` : `Another provider is named "${name}". Name it "${free}"?`))) throw new CliError(`${taken}: give ${flag}, or another`, EXIT.usage);
+      if (what === "prefix") prefix = free;
+      else name = free;
     }
   }
   const id = String(made.upstream?.id || prefix);
-  out(`Added ${p.name} as "${id}": its models are named ${id}/<model>.`);
+  out(`Added ${p.name} as "${id}": the model picker shows it as "${made.upstream?.name || p.name}", its models as ${id}/<model>.`);
   const works = flags["no-test"] === true ? null : await tryKey(ctx, id);
   return { id, works };
 }
