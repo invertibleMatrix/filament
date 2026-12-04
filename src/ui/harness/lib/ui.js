@@ -519,6 +519,12 @@ export function confirmDialog(o) {
 
 /** The tooltip on the page, if one is: one shows at a time. @type {{ hide: () => void } | null} */
 let tipShown = null;
+/**
+ * How often a shown tooltip or hover card looks whether its control is still under the pointer: a control drawn again
+ * under a still pointer goes within it. Only while one shows; the pointer's own moves, heard instead, would ask
+ * dozens of times a second.
+ */
+const HOVER_WATCH_MS = 250;
 
 /**
  * Tooltip: instant, above the control with a 2px offset,
@@ -534,11 +540,8 @@ export function tooltip(el, o) {
   let tipRef = null;
   /** @type {any} */
   let watch = 0;
-  let offWatch = () => {};
   const hide = () => {
     if (watch) { window.clearInterval(watch); watch = 0; }
-    offWatch();
-    offWatch = () => {};
     if (tipRef) { tipRef.remove(); tipRef = null; }
     if (tipShown === self) tipShown = null;
   };
@@ -567,13 +570,7 @@ export function tooltip(el, o) {
     tip.style.left = `${Math.round(left)}px`;
     tip.style.top = `${Math.round(top)}px`;
     tipShown = self;
-    document.addEventListener("pointermove", check, { passive: true });
-    document.addEventListener("scroll", check, true);
-    offWatch = () => {
-      document.removeEventListener("pointermove", check);
-      document.removeEventListener("scroll", check, true);
-    };
-    watch = window.setInterval(check, 1000);
+    watch = window.setInterval(check, HOVER_WATCH_MS);
   };
   el.addEventListener("pointerenter", show);
   el.addEventListener("pointerleave", hide);
@@ -588,7 +585,7 @@ const CARD_GAP = 8;
 
 /**
  * The hover card on the page, or the row one waits to show for: its row, the card once shown, its rest's timer and the
- * watch that takes it away. One at a time, as a tooltip is — a card and a tooltip neither. @type {{ row: Element, card: HTMLElement | null, timer: any, watch: any, off?: () => void } | null}
+ * watch that takes it away. One at a time, as a tooltip is — a card and a tooltip neither. @type {{ row: Element, card: HTMLElement | null, timer: any, watch: any } | null}
  */
 let cardAt = null;
 const hideCard = () => {
@@ -597,7 +594,6 @@ const hideCard = () => {
   cardAt = null;
   if (c.timer) window.clearTimeout(c.timer);
   if (c.watch) window.clearInterval(c.watch);
-  c.off?.();
   c.card?.remove();
   if (tipShown === cardTip) tipShown = null;
 };
@@ -639,16 +635,9 @@ export function hoverCard(el, o) {
     card.style.top = `${Math.round(top)}px`;
     cardAt.card = card;
     tipShown = cardTip;
-    const check = () => {
+    cardAt.watch = window.setInterval(() => {
       if (!row.isConnected || !row.matches(":hover")) hideCard();
-    };
-    document.addEventListener("pointermove", check, { passive: true });
-    document.addEventListener("scroll", check, true);
-    cardAt.off = () => {
-      document.removeEventListener("pointermove", check);
-      document.removeEventListener("scroll", check, true);
-    };
-    cardAt.watch = window.setInterval(check, 1000);
+    }, HOVER_WATCH_MS);
   };
   on(el, "pointerover", (/** @type {PointerEvent} */ e) => {
     const row = /** @type {Element} */ (e.currentTarget);
