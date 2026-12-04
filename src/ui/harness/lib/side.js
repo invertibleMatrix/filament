@@ -14,7 +14,7 @@ import { clocked } from "../../lib/dom.js";
 import { SUBAGENT_VIEW_WORDS } from "../../lib/context-words.js";
 import { ICONS } from "./icons.js";
 import { levelWords, prettyModel } from "./families.js";
-import { formatWorkedFor, toolLabel } from "./labels.js";
+import { formatWorkedFor, sessionAge, toolLabel } from "./labels.js";
 import { contextGauge, effortAt, machineWords } from "./subagents.js";
 import { cardIcon, handedWords, MAY_WORDS } from "./agent-cards.js";
 import { askWords, cardState, configuredWords, teamWords, whoOf, yourAsk } from "./team.js";
@@ -688,6 +688,30 @@ export function sideRow(r, now) {
   // One on another machine says where, beside its state (the remote-agents plan's s-ui).
   const where = machineWords(r);
   return { name: r.card?.name || r.description, task: taskOf(r), fact, tone, ...(where ? { where } : {}), right: [usd, took].filter(Boolean).join(" · ") };
+}
+
+/**
+ * The figures on the line under a thread's head, each only where its data is (the owner's of 12-04, design artifact
+ * agents-tab-redrawn-bryh): the round its newest work is at, or the rounds it ended on; the files its work holds, with
+ * the lines they add and take; what its newest work spent, as its row says it (`sofar` while it runs); and once it
+ * ended, how long ago ("3m", "now"). Its state with its time, and its context, are the head's own pill and gauge.
+ * @param {SubagentRow} r @param {number} now
+ * @returns {{ round: number, files: number, added: number, removed: number, usd: string, sofar: boolean, ended: string }}
+ */
+export function headFigures(r, now) {
+  const last = r.exchanges.at(-1) || null;
+  const running = r.status === "running";
+  const files = r.work?.files?.length || 0;
+  const ended = !running && last?.endedAt ? Math.min(Number(last.endedAt), now) : 0;
+  return {
+    round: Number(running ? r.progress?.round : last?.rounds) || 0,
+    files,
+    added: files ? Number(r.work?.added) || 0 : 0,
+    removed: files ? Number(r.work?.removed) || 0 : 0,
+    usd: rowFigures(r, now).usd,
+    sofar: running,
+    ended: ended > 0 ? sessionAge(new Date(ended).toISOString(), now) : "",
+  };
 }
 
 /**

@@ -2499,14 +2499,17 @@ export function rowMoment(s) {
   return /^\d{4}-\d{2}-\d{2}$/.test(when.trim()) ? 0 : Date.parse(when) || 0;
 }
 
-/** An age in one word. Date-only stamps (`YYYY-MM-DD` from the sessions list) are calendar days, not UTC midnight. @param {string | null | undefined} when */
-export function sessionAge(when) {
+/**
+ * An age in one word, as of `at` (now, unless the caller's clock says otherwise). Date-only stamps (`YYYY-MM-DD` from the
+ * sessions list) are calendar days, not UTC midnight. @param {string | null | undefined} when @param {number} [at]
+ */
+export function sessionAge(when, at = Date.now()) {
   if (!when) return "";
   const s = String(when).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
     const [y, mo, d] = s.split("-").map(Number);
     const then = new Date(y, mo - 1, d);
-    const now = new Date();
+    const now = new Date(at);
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const days = Math.round((today.getTime() - then.getTime()) / 86400000);
     if (days <= 0) return "today";
@@ -2515,7 +2518,7 @@ export function sessionAge(when) {
     return `${Math.round(days / 30)}mo`;
   }
   const iso = s.includes("T") ? s : s.replace(" ", "T") + (/[zZ]|[+-]\d{2}:?\d{2}$/.test(s) ? "" : "Z");
-  const ms = Date.now() - new Date(iso).getTime();
+  const ms = at - new Date(iso).getTime();
   if (!Number.isFinite(ms) || ms < 0) return "";
   const m = Math.round(ms / 60000);
   if (m < 1) return "now";

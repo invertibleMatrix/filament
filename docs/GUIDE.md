@@ -7231,7 +7231,12 @@ is a **thread**; a team is a row with its workers under it.
   runs as, its model with the level it thinks at ("GLM-5.3 at max") behind its maker's mark, where it edits and who
   started it ("Asked by you", "Builders team's worker"); the rest follows in quiet words. At the head's right stand
   **Stop** while it works and, in the Agents tab, **Open beside**, which puts the thread in a tile beside the chat. Changes that wait for
-  **Apply** stand out in green. While it works, a gauge of its context
+  **Apply** stand out in green. Under the chips one line says how it stands: its state with its time on a tinted pill
+  (*Running 7m 20s* in blue, *Waits for you* in orange while a call of its waits for your answer, *Finished 6m 12s* in
+  green, red where it failed), then, while it works, its context's gauge (below), then its figures, each where known:
+  *Round 38* (the round it is at, or the rounds it ended on), *4 files +385 −9* (the files its copy holds, with the
+  lines they add and take), *$1.84 so far* (what its newest work spent, *so far* while it works) and, once it ended,
+  *ended 3m ago*. Thin rules part them; in a narrow pane the line wraps. While it works, a gauge of its context
   stands beside *Running*, as the chat's own Context chip reads: a ring of the share of its window it holds, the point
   where it compacts marked on the ring, then *14% · 136k of 1M · compacts at 40%* — the share, its count (a coding
   agent's own, as each of its model calls says it; *≈* where Filament estimates it), and where room is made in the

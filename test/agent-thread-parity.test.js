@@ -222,6 +222,13 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     busSays({ type: "subagent-progress", chainId: "c1", id: "sa_p3", progress: { ...row.progress, context: { tokens: 150_000, window: 200_000, usable: 170_000 } } });
     assert.deepEqual(drawn(), ["sav-ctx is-warn", "75%", "150k of 200k · compacts at 85%"], "its count moves as the feed says it, nearing its line");
     assert.equal(asked.length, was, "and the agent is not read again for it");
+    // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: its state read "Running" in blue
+    // while it waited for your answer, its row's badge orange; and its round was nowhere in its head)
+    const pill = /** @type {any} */ (conv.head).querySelector(".sav-status");
+    assert.deepEqual([pill.className, pill.textContent.startsWith("Waits for you")], ["sav-status tone-asks", true], "orange while it waits for you");
+    busSays({ type: "subagent-progress", chainId: "c1", id: "sa_p3", progress: { ...row.progress, round: 4, asking: null } });
+    assert.deepEqual([pill.className, pill.textContent.startsWith("Running")], ["sav-status tone-running", true], "at work once it asks no more");
+    assert.deepEqual(/** @type {any} */ (conv.head).querySelectorAll(".sav-figs .sav-fig").map((/** @type {any} */ f) => f.textContent), ["Round4"], "the round it is at");
     conv.close();
 
     const plain = mounted(row);

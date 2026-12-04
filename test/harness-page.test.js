@@ -790,6 +790,16 @@ test("sessionAge: a date-only stamp is a calendar day, not UTC midnight", () => 
   assert.equal(sessionAge(new Date(Date.now() - 5_000).toISOString()), "now");
 });
 
+// (fails before: yes — an age was always as of the machine's clock, so a part drawn on its own clock (a thread's head,
+// a test's NOW) could not say "ended 3m ago" as of it)
+test("sessionAge: as of the caller's clock where it gives one", () => {
+  const at = Date.parse("2026-06-15T12:00:00Z");
+  assert.equal(sessionAge(new Date(at - 3 * 60_000).toISOString(), at), "3m");
+  assert.equal(sessionAge(new Date(at - 2 * 3_600_000).toISOString(), at), "2h");
+  assert.equal(sessionAge(new Date(at + 60_000).toISOString(), at), "", "a moment after the clock is no age");
+  assert.equal(sessionAge("2026-06-14", Date.parse("2026-06-15T12:00:00")), "yesterday", "a day alone, as of the clock's own day");
+});
+
 // (fails before: yes — a lane and Now's finished row read the list's day alone as UTC midnight: "idle · 14h" for a
 // chat that ended its turn a minute before, seen live in E35 S1's look)
 test("rowMoment: the list's last moment whole; a time a row names; a day alone is no moment", () => {

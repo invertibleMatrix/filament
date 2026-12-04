@@ -32,7 +32,7 @@ import { ACT_ON_REPORT, answeredOther, applyFailure, contextGauge, deliveryFact,
 import { seesFact, answerFact, askedWords, mayFact, copyFact, modelFact, handedWords, attachedNames, attachedWords } from "./lib/agent-cards.js";
 import { prettyModel } from "./lib/families.js";
 import { seatWords } from "./lib/pool.js";
-import { guestRow, rowBadge, rowIcon, sideRow, stateBadge, taskOf } from "./lib/side.js";
+import { guestRow, headFigures, rowBadge, rowIcon, sideRow, stateBadge, taskOf } from "./lib/side.js";
 import { guestOn, makerMark, makerNamed, makerOf, subagentOn } from "./lib/makers.js";
 import { cap } from "../lib/accounts.js";
 import { guestOf, guestOwner, guestThread, guestWhy } from "./lib/guest-thread.js";
@@ -103,8 +103,9 @@ function noteOf(e) {
 
 /**
  * A running agent's context gauge, beside its state in its head (the owner's of 11-12: its count, and where it
- * compacts), as the chat's own Context chip reads: "Context", a ring of the share of its window it holds with the line
- * where room is made marked on it, that share, then its count and where it compacts (lib/subagents.js
+ * compacts): a ring of the share of its window it holds with the line where room is made marked on it, "Context", that
+ * share, then its count and where it compacts, as the redesign draws it (the owner's of 12-04, design artifact
+ * agents-tab-redrawn-bryh; lib/subagents.js
  * `contextGauge`) — orange nearing the line, red past it, the whole of it its tooltip. No ring and no share where no
  * window is known; hidden where nothing is counted yet, or it does not run.
  * @param {HTMLElement} el  the gauge @param {import("./lib/subagents.js").SubagentProgress | null | undefined} p  its
@@ -117,10 +118,27 @@ function paintContext(el, p) {
   el.setAttribute("title", g.title);
   const color = g.tone === "error" ? "var(--color-sys-red)" : g.tone === "warn" ? "var(--color-sys-orange)" : "var(--color-sys-blue)";
   morphChildren(el, [
+    ...(g.fill != null ? [h("span", { class: "sav-ctx-ring", html: ringSvg({ size: 16, width: 2.5, parts: [{ f: Math.max(0.001, g.fill), color }], notch: g.line?.f ?? null }) })] : []),
     h("span", { class: "sav-ctx-label" }, "Context"),
-    ...(g.fill != null ? [h("span", { class: "sav-ctx-ring", html: ringSvg({ size: 14, width: 2.5, parts: [{ f: Math.max(0.001, g.fill), color }], notch: g.line?.f ?? null }) })] : []),
     ...(g.share ? [h("span", { class: "sav-ctx-share" }, g.share)] : []),
     h("span", { class: "sav-ctx-more" }, [g.count, g.at, g.folds].filter(Boolean).join(" · ")),
+  ]);
+}
+
+/**
+ * Its figures after its state and its gauge, each only where its data is (lib/side.js `headFigures`; the owner's of
+ * 12-04, design artifact agents-tab-redrawn-bryh): "Round 38", "4 files +385 −9", "$1.84 so far", "ended 3m ago".
+ * @param {HTMLElement} el @param {ReturnType<typeof headFigures>} f
+ */
+function paintFigures(el, f) {
+  morphChildren(el, [
+    f.round ? h("span", { class: "sav-fig" }, h("span", {}, "Round"), h("b", {}, String(f.round))) : null,
+    f.files
+      ? h("span", { class: "sav-fig" }, h("b", {}, String(f.files)), h("span", {}, f.files === 1 ? "file" : "files"),
+        f.added ? h("span", { class: "sav-fig-add" }, `+${f.added}`) : null, f.removed ? h("span", { class: "sav-fig-del" }, `−${f.removed}`) : null)
+      : null,
+    f.usd ? h("span", { class: "sav-fig" }, h("b", {}, f.usd), f.sofar ? h("span", {}, "so far") : null) : null,
+    f.ended ? h("span", { class: "sav-fig" }, f.ended === "now" ? "ended just now" : `ended ${f.ended} ago`) : null,
   ]);
 }
 /** @param {string} s */
@@ -814,6 +832,8 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   const pill = h("span", { class: "sav-status" });
   /** Its context's gauge while it runs (`paintContext`). */
   const ctx = h("span", { class: "sav-ctx hidden" });
+  /** Its figures after them, each where its data is (`paintFigures`). */
+  const figs = h("span", { class: "sav-figs" });
   const stopBtn = button({ label: "Stop", variant: "outline", title: "Stop it now — what it finished is kept as its report", writes: true, onClick: () => stop() });
   // Run in background (BUG-12's Detach, renamed on the owner's word of 10-27): the main agent waits on a foreground
   // sub-agent; these free it while the sub-agent runs on. The two labels say who gets the report — the whole difference
@@ -840,7 +860,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
   const head = h("div", { class: "sav-head" },
     h("div", { class: "sav-head-top" }, avatar, h("div", { class: "sav-head-text" }, title, meta), h("div", { class: "sav-head-acts" }, thereBtn, stopBtn, moreBtn)),
     // Its state and its context's gauge, under its words.
-    h("div", { class: "sav-head-line" }, pill, ctx));
+    h("div", { class: "sav-head-line" }, pill, ctx, figs));
   const body = h("div", { class: "sav-body" }, h("div", { class: "sav-loading gradient" }, "Loading"));
   /** Its worktree's changes, after the exchanges: the files, the diff on demand, Apply. */
   const workBox = h("section", { class: "sav-work hidden" });
@@ -960,6 +980,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     ctx.className = "sav-ctx hidden";
     input.disabled = true;
     send.toggleAttribute("disabled", true);
+    morphChildren(figs, []);
   };
   offerNothing();
 
@@ -1151,10 +1172,13 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
       ...(seat?.skipped || []).map((t) => factEl(t, " is-warn")),
       // Another model than the one it was launched on answered its newest exchange that ended: said as a warning.
       ...[answeredOther(sa)].filter(Boolean).map((t) => factEl(t, " is-warn"))]);
-    pill.className = `sav-status tone-${statusTone(sa.status)}`;
-    morphChildren(pill, [h("span", { class: "sav-dot" }), statusWord(sa.status), took ? h("span", { class: "sav-elapsed" }, took) : null]);
-    // What its context holds as it works, and where it compacts: its gauge, beside its state.
+    // Its state with its time; orange while it waits for your answer, as its row's badge is.
+    const asks = running() && !!yourAsk(sa.progress);
+    pill.className = `sav-status tone-${asks ? "asks" : statusTone(sa.status)}`;
+    morphChildren(pill, [h("span", { class: "sav-dot" }), asks ? "Waits for you" : statusWord(sa.status), took ? h("span", { class: "sav-elapsed" }, took) : null]);
+    // What its context holds as it works, and where it compacts: its gauge, beside its state; its figures after it.
     paintContext(ctx, running() ? sa.progress : null);
+    paintFigures(figs, headFigures(sa, Date.now()));
     stopBtn.classList.toggle("hidden", !running());
     paintThere();
     // Only a launch the main agent is waiting on can be detached: the agent's own, in the foreground, still running.

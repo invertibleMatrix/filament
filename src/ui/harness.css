@@ -3896,8 +3896,10 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sav-head-top { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
 .sav-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .sav-head-acts { display: flex; align-items: center; gap: 6px; flex: none; }
-.sav-head-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; padding-left: 58px; }
-.sav-head-line:not(:has(> :not(.hidden))) { display: none; }
+/* Clipped at its own edge (its indent a margin, outside the clip), so the rule before a part that wraps to a line's
+   start falls outside it: rules stand only between two parts on one line. */
+.sav-head-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; margin-left: 58px; overflow: hidden; }
+.sav-head-line:not(:has(> :not(.hidden, .sav-figs:empty))) { display: none; }
 .sav-title { font-size: var(--text-ui-xl); font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sav-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
 .sav-fact { min-width: 0; }
@@ -3912,22 +3914,37 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sav-fact.is-chip + .sav-fact:not(.is-chip) { margin-left: 4px; }
 .sav-fact:not(.is-chip) + .sav-fact:not(.is-chip)::before { content: "·"; margin-right: 6px; color: var(--inst-label-3); }
 .sav-fact.is-warn { color: var(--color-sys-orange-text); }
-.sav-status, .sav-ctx {
-  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; flex: none; border-radius: 999px;
-  border: 1px solid var(--color-glass-sep); background: var(--color-glass-card); font-size: var(--text-ui-sm); font-weight: 500;
-  font-variant-numeric: tabular-nums; white-space: nowrap;
+/* Its state with its time, tinted in its state's colour: blue at work, orange waiting for you or stopped, green done,
+   red failed; then its context's gauge and its figures, a rule between each two after the state. */
+.sav-status {
+  display: inline-flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px 0 9px; flex: none; border-radius: 12px;
+  font-size: var(--text-ui-sm); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: var(--inst-label-2); background: var(--inst-well);
 }
-.sav-elapsed { font-weight: 400; color: var(--color-foreground-subtle); }
-/* A running agent's context, a pill beside its state, as the chat's own Context chip reads: the label, a ring of the
-   share of its window held with the line where it compacts marked on it, that share, then its count and where it
-   compacts — orange nearing the line, red past it. In a narrow head the count gives way first. */
-.sav-ctx { flex: 0 1 auto; min-width: 0; font-weight: 400; color: var(--color-foreground-subtle); }
-.sav-ctx-label { color: var(--color-foreground-subtle); }
+.sav-status.tone-running { color: var(--color-sys-blue-text); background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); }
+.sav-status.tone-asks, .sav-status.tone-warn { color: var(--color-sys-orange-text); background: color-mix(in oklab, var(--color-sys-orange) 16%, transparent); }
+.sav-status.tone-ok { color: var(--color-sys-green-text); background: color-mix(in oklab, var(--color-sys-green) 15%, transparent); }
+.sav-status.tone-error { color: var(--color-sys-red-text); background: color-mix(in oklab, var(--color-sys-red) 15%, transparent); }
+.sav-status > .sav-dot { background: currentColor; }
+.sav-elapsed { font-weight: 600; color: inherit; }
+.sav-figs { display: contents; }
+.sav-ctx, .sav-fig { position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-ui-sm); color: var(--inst-label-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sav-fig b { font-weight: 600; color: var(--inst-label); }
+.sav-fig-add { color: var(--color-sys-green-text); }
+.sav-fig-del { color: var(--color-sys-red-text); }
+.sav-fig + .sav-fig::before, .sav-ctx:not(.hidden) + .sav-figs > .sav-fig:first-child::before {
+  content: ""; position: absolute; left: -8px; top: 50%; width: 1px; height: 14px; margin-top: -7px; background: var(--inst-border);
+}
+/* A running agent's context, beside its state: a ring of the share of its window held with the line where it compacts
+   marked on it, the label, that share, then its count and where it compacts — orange nearing the line, red past it.
+   In a narrow head the count gives way first. */
+.sav-ctx { flex: 0 1 auto; min-width: 0; }
+.sav-ctx-label { color: var(--inst-label-3); }
 .sav-ctx-ring { display: inline-flex; flex: none; }
 .sav-ctx-ring svg { display: block; overflow: visible; }
 .sav-ctx-ring .inst-track { stroke: var(--inst-track); }
 .sav-ctx-ring .inst-notch { stroke: var(--color-foreground-subtle); }
-.sav-ctx-share { flex: none; font-weight: 550; color: var(--color-foreground); }
+.sav-ctx-share { flex: none; font-weight: 600; color: var(--inst-label); }
 .sav-ctx-more { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sav-ctx.is-warn .sav-ctx-share, .sav-ctx.is-warn .sav-ctx-more { color: var(--color-sys-orange-text); }
 .sav-ctx.is-error .sav-ctx-share, .sav-ctx.is-error .sav-ctx-more { color: var(--color-sys-red-text); }

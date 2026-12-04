@@ -19,7 +19,7 @@ import { typedOf } from "../src/ui/harness/composer/slash.js";
 import { createHeldAsks } from "../src/ui/harness/lib/held-asks.js";
 import { ACT_ON_REPORT, deliveryFact, freshWords, noBoxWhy, sendChoices, sentWords } from "../src/ui/harness/lib/subagents.js";
 import { toldWords } from "../src/ui/harness/lib/team.js";
-import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, launchBody, limitStop, lineParts, lineStop, mayChoices, listSum, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag, withTeams } from "../src/ui/harness/lib/side.js";
+import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, headFigures, launchBody, limitStop, lineParts, lineStop, mayChoices, listSum, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFoot, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag, withTeams } from "../src/ui/harness/lib/side.js";
 import { cardIcon } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
@@ -333,6 +333,21 @@ describe("Side: the list, the badge and the strip", () => {
     assert.deepEqual([g.name, g.title, g.time, g.tag, g.fact, g.tone, g.figures, g.done], ["Explore", "Own g1", "3m", "Claude Code's own", "done", "ok", "14 calls", true]);
     assert.deepEqual(rowLook(guestRowOf("g2", { status: "running", startedAt: NOW - 61_000, tokens: 8000, toolCalls: 6 }), NOW).figures, "8.0k tokens · 6 calls");
     assert.deepEqual(["works", "asks", "apply", "error", "ok", "warn"].map(rowBadge), ["run", "ask", "app", "err", null, null]);
+  });
+
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: a thread's head said its state and
+  // its context alone; the round, the files, the cost and when it ended were its row's or nowhere in sight)
+  test("a thread's head figures: the round it is at or ended on, its files with their lines, its cost so far or whole, and when it ended", () => {
+    const four = ["a.js", "b.js", "c.js", "d.js"].map((path) => ({ path, status: "M", added: 1, removed: 1, binary: false }));
+    const done = agentRow("d", { work: { pending: 4, added: 118, removed: 42, applied: 0, open: false, files: four },
+      exchanges: [{ description: "Fix it", startedAt: NOW - 600_000, endedAt: NOW - 180_000, rounds: 46, spentUsd: 0.64 }] });
+    assert.deepEqual(headFigures(done, NOW), { round: 46, files: 4, added: 118, removed: 42, usd: "$0.64", sofar: false, ended: "3m" });
+    const busy = agentRow("r", { status: "running", progress: { round: 38, spent: 1.84 }, exchanges: [{ description: "Fix it", startedAt: NOW - 440_000, rounds: 2 }] });
+    assert.deepEqual(headFigures(busy, NOW), { round: 38, files: 0, added: 0, removed: 0, usd: "$1.84", sofar: true, ended: "" }, "its round as it works, not its log's");
+    const said = (/** @type {Record<string, any>} */ over) => { const f = headFigures(agentRow("x", over), NOW); return [f.round, f.files, f.added, f.removed, f.usd, f.ended]; };
+    assert.deepEqual(said({ work: { pending: 0, added: 5, removed: 1, applied: 0, open: false, files: [] } }), [0, 0, 0, 0, "$0.020", "1m"], "no files, no lines");
+    assert.deepEqual(said({ exchanges: [{ description: "x", startedAt: NOW - 9_000, endedAt: NOW + 60_000 }] }), [0, 0, 0, 0, "", "now"], "an end past the clock is now");
+    assert.deepEqual(said({ status: "running", exchanges: [] }), [0, 0, 0, 0, "", ""], "nothing yet");
   });
 
   // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: the list's head said what the

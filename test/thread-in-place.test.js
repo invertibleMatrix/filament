@@ -118,8 +118,9 @@ test("its Apply box drawn again at a look at the agent keeps Apply, Show the dif
   same(press(body, "Applying…"), apply, "Apply, at work");
 });
 
-test("its head drawn again keeps its facts and its clock", async () => {
-  const row = agentRow("sa_w1", { may: "edit", work: waiting });
+test("its head drawn again keeps its facts, its clock and its figures", async () => {
+  // It ended three minutes before the page's own clock, which its head reads.
+  const row = agentRow("sa_w1", { may: "edit", work: waiting, exchanges: [{ description: "Job sa_w1", startedAt: Date.now() - 600_000, endedAt: Date.now() - 180_000, rounds: 46, spentUsd: 0.64 }] });
   serve = (url) =>
     url.endsWith("/subagents/sa_w1/apply-preview") ? json({ folder: FOLDER, repo: "/r", came: [], conflicts: [] })
     : url.startsWith("/api/sessions/c1/subagents/sa_w1") ? json({ subagent: row })
@@ -131,8 +132,14 @@ test("its head drawn again keeps its facts and its clock", async () => {
   // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: its glyph wears its row's badge, its changes waiting)
   const badge = head.querySelector(".sav-avatar .sd-badge.is-app");
   assert.ok(badge, "its badge: changes to apply");
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: its head said its state alone;
+  // the rounds it ended on, its files with their lines, its cost and when it ended now follow it on one line)
+  const figs = () => head.querySelectorAll(".sav-figs .sav-fig");
+  assert.deepEqual(figs().map((/** @type {any} */ f) => f.textContent), ["Round46", "2files+4−1", "$0.64", "ended 3m ago"]);
+  const files = figs()[1];
   await moved();
   same(head.querySelector(".sav-meta .sav-fact"), fact, "its first fact");
   same(head.querySelector(".sav-status .sav-dot"), word, "its status's dot");
   same(head.querySelector(".sav-avatar .sd-badge"), badge, "its badge");
+  same(figs()[1], files, "its files' figure");
 });
