@@ -7299,7 +7299,10 @@ is a **thread**; a team is a row with its workers under it.
 - **An agent you called asks you.** In *Edit automatically* a command that changes something needs your yes, and in
   *Ask before changes* every edit does too. An agent you called from the Agents tab, or with `/subagent`, waits for it: the
   question stands in its thread and above the chat's box, with **Allow**, **Always allow** for that kind of
-  command, and **Deny** with your reason. A change of the permission mode answers it too. An agent the
+  command, and **Deny** with your reason. In its thread, on the Agents tab or in a pane beside the chat, it is the
+  chat's own question card at the foot over its box, with the agent's name and tool on its head and the command whole:
+  a double-click on an answer sends it, as does Enter on the one chosen, and in a short pane the card scrolls, its
+  answers never cut off. A change of the permission mode answers it too. An agent the
   main agent called by itself does not ask: its call is refused, and its report says what it would have run, so the
   main agent can run it. In a session another client drives, nobody is asked.
 - **Threads stay.** A session keeps its newest thirty threads through a restart of Filament: the list, each thread's

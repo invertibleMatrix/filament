@@ -42,8 +42,8 @@ import { createModelSelect } from "../composer/model.js";
 import { createAttachments, pdfRefused } from "../composer/attachments.js";
 import { createPoolChip } from "../widgets/pool.js";
 import { createRunsOn } from "../widgets/runs-on.js";
-import { answerControls, answersKey, askWhat, questionOf } from "../conversation/decisions.js";
-import { askWords, yourAsk } from "../lib/team.js";
+import { answersKey, workerAskBlock } from "../conversation/decisions.js";
+import { yourAsk } from "../lib/team.js";
 import { prettyModel } from "../lib/families.js";
 import { cardIcon } from "../lib/agent-cards.js";
 import { WAYS, chargeWords, leadLook, usualWay } from "../lib/brief.js";
@@ -1349,15 +1349,7 @@ export function createSideView(io, o = {}) {
           mk("span", { class: "ask-what" }, failed.status === "aborted" ? "It was cut off before it answered." : "It failed before it answered."),
           mk("button", { class: "inst-btn", type: "button", "data-writes": "", title: "Ask it the same question again, in this thread", onclick: () => retry(failed) }, "Retry")));
       } else if (!asking || !row) ui.asks.replaceChildren();
-      else {
-        const w = askWords(asking);
-        const name = row.card?.name || "It";
-        ui.asks.replaceChildren(mk("div", { class: "ask-strip", role: "group", "aria-label": `${name} asks you` },
-          mk("span", { class: "ask-who-name" }, name),
-          askWhat(mk, asking, w.verb),
-          w.what ? mk("code", { class: "ask-cmd", title: w.whole }, w.what) : null,
-          answerControls(mk, { id: row.id, who: name, n: asking.n, offer: asking.offer || null, answer: io.answer, always: io.always, ...questionOf(asking), ...(o.place ? { place: o.place } : {}) }).el));
-      }
+      else ui.asks.replaceChildren(workerAskBlock(mk, { id: row.id, name: row.card?.name || "It", asking, answer: io.answer, always: io.always, ...(o.place ? { place: o.place } : {}) }));
     }
     if (row && row.status !== "running") openedNow(st.watch, row);
     // Opened here, where its Retry is, a failure is seen: Now's row for it goes (lib/failures-seen.js).

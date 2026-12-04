@@ -9,7 +9,7 @@ import { h, placeChildren } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { offerWords } from "../lib/labels.js";
 import { askKey, askWords, cardState, loopWaitWords, whoOf } from "../lib/team.js";
-import { kids } from "../widgets/kit.js";
+import { inlineMarks, kids } from "../widgets/kit.js";
 import { ALWAYS_ONLY, inputBlock, permissionBlock, reviewWords } from "./interaction.js";
 import { secondLookView } from "./second-look.js";
 import { agentAskBlock } from "./agent-ask.js";
@@ -141,6 +141,54 @@ export function answerControls(mk, o) {
   }
   paint();
   return { el };
+}
+
+/**
+ * A worker's waiting call in its own thread, the Agents tab's and the one beside the chat, over its box, drawn as the
+ * chat draws its own (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 2): the chat's permission card
+ * (`permissionBlock`), who asks beside its tool, its command whole, why it asks, and the answers the thread's strip had:
+ * Allow (Allow always where its agent offers only that), Always allow in this project where an offer stands (never under
+ * a review rule), Deny with words for it. Always allow is one request, as ever (`always` makes the rule and runs the
+ * call). A question another machine's chat asks keeps its choices (`answerControls`) under the chat's question head.
+ * Each answer carries the number of the ask it saw; one at a time, a refused one gives the answers back (the host says
+ * why).
+ * @param {Mk} mk
+ * @param {{ id: string, name: string, asking: any, answer: (id: string, a: WorkerAnswer) => Promise<boolean>,
+ *   always: (id: string, offer: import("../lib/labels.js").Offer, ask: number | null) => Promise<boolean>, place?: Place }} o
+ */
+export function workerAskBlock(mk, o) {
+  const { id, name, asking } = o;
+  const n = Number.isInteger(asking.n) ? /** @type {number} */ (asking.n) : null;
+  if (questionChoices(asking)) {
+    return mk("div", { class: "ix-block is-worker", role: "group", "aria-label": `${name} asks you` },
+      mk("div", { class: "ix-head" }, mk("span", { class: "ix-head-ic ask", html: ICONS.circleHelp }), "Input required", mk("span", { class: "ix-origin" }, name)),
+      asking.question ? mk("div", { class: "ix-reason" }, ...inlineMarks(mk, String(asking.question))) : null,
+      answerControls(mk, { id, who: name, n, offer: null, answer: o.answer, always: o.always, ...(o.place ? { place: o.place } : {}), ...questionOf(asking) }).el);
+  }
+  const paused = {
+    tool: asking.tool ? `${name} · ${asking.tool}` : name, command: asking.command, reason: asking.reason, question: asking.question, offer: asking.offer,
+    changes: asking.changes, changesLeft: asking.changesLeft, review: asking.review, look: asking.look, always: asking.always,
+  };
+  let busy = false;
+  /** The offer Always allow chose, sent with its answer as one request. @type {import("../lib/labels.js").Offer | null} */
+  let keeping = null;
+  const block = permissionBlock({ paused }, {
+    onAlways: (offer) => { keeping = offer; },
+    onAnswer: (a) => {
+      const offer = keeping;
+      keeping = null;
+      if (busy) return;
+      busy = true;
+      block.classList.add("is-busy");
+      const sent = offer ? o.always(id, offer, n) : o.answer(id, { ...a, ...(n == null ? {} : { ask: n }) });
+      void sent.catch(() => false).then((ok) => {
+        busy = ok;
+        if (!ok) block.classList.remove("is-busy");
+      });
+    },
+  }, { h: mk, writes: true });
+  block.classList.add("is-worker");
+  return block;
 }
 
 /**

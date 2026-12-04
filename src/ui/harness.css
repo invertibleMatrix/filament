@@ -4012,6 +4012,11 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sav-told-more[aria-expanded="true"] .sav-told-chev { transform: rotate(90deg); }
 .sav-told-text { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--inst-sep); font-size: var(--text-ui-sm); line-height: 1.5; color: var(--inst-label-2); overflow-wrap: anywhere; }
 .sav-told code { padding: 1px 5px; border-radius: 5px; background: var(--aq-code-chip); box-shadow: inset 0 0 0 0.5px var(--aq-hairline); color: var(--inst-label); font-family: var(--mono); font-size: var(--text-ui-sm); }
+/* A worker's waiting call in its thread, over its box (decisions.js `workerAskBlock`; the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh, screen 2): the chat's own permission card, edged and tinted in the orange of what needs you. */
+.ix-block.is-worker { border-color: color-mix(in oklab, var(--color-sys-orange) 50%, transparent); background: color-mix(in oklab, var(--color-sys-orange) 6%, var(--inst-card)); }
+/* Its answer on its way: one at a time, the answers given back where it was refused. */
+.ix-block.is-busy > .ix-options, .ix-block.is-busy > .ix-feedback, .ix-block.is-busy > .ix-foot { opacity: 0.6; pointer-events: none; }
 .sav-working { font-size: var(--text-ui-base); font-weight: 500; }
 .sav-end { display: flex; flex-direction: column; gap: 8px; }
 .sav-acts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
@@ -4305,7 +4310,11 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .thp-head { flex: none; display: flex; padding: 10px 12px; border-bottom: 1px solid var(--color-glass-sep); }
 .thp-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .thp-scroll > .sav-body { padding: 16px 14px 24px; gap: 22px; }
-.thp > .sav-foot-box { flex: none; margin: 0 10px 10px; }
+/* Its foot gives way where the pane is short: a call that waits for you scrolls in the room left, its box whole under it,
+   so the answers are always in reach. */
+.thp > .sav-foot-box { flex: 0 1 auto; min-height: 0; margin: 0 10px 10px; }
+.sav-foot-box > .sav-asks { min-height: 0; overflow-y: auto; }
+.sav-foot-box > :not(.sav-asks) { flex-shrink: 0; }
 .thp-open svg { width: 14px; height: 14px; }
 
 /* The derived badge of the settings rows (Step 6 §1.4). The widgets' own look is instruments.css. */

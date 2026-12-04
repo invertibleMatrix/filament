@@ -132,11 +132,13 @@ function changeBlock(mk, c) {
  * @param {any} turn
  * @param {{ onAnswer: (a: PermissionAnswer) => void, onAlways?: (offer: import("../lib/labels.js").Offer) => void,
  *   onAlwaysInChat?: (keeps: import("../lib/labels.js").Keeps) => void }} cb
- * @param {{ h?: typeof h, look?: typeof secondLookView }} [o]  the element maker (a test's fake DOM); `look`: how a
- *   second look is drawn (a test's stand-in)
+ * @param {{ h?: typeof h, look?: typeof secondLookView, writes?: boolean }} [o]  the element maker (a test's fake DOM);
+ *   `look`: how a second look is drawn (a test's stand-in); `writes`: its answers carry `data-writes`, so a view-only
+ *   device's page reads the ask and offers none of them (harness.css), as an agent's thread asks
  */
-export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView } = {}) {
+export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView, writes = false } = {}) {
   const p = turn.paused || {};
+  const answers = writes ? { "data-writes": "" } : {};
   // A review rule asks (SG-D13): the rule, and the Reviewer's lines on top; no Always allow.
   const review = typeof p.review === "string" && p.review ? reviewWords(p.review) : null;
   /** @type {Change[]} */
@@ -144,14 +146,14 @@ export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView } =
   const left = Number(p.changesLeft) || 0;
   const words = p.command || changes.length ? p.reason : p.question;
   // The feedback is Deny's: the words the model reads instead of a bare "no". It shows while Deny is the choice.
-  const feedback = mk("textarea", { class: "ix-feedback hidden", rows: "2", placeholder: "Tell the model what to do instead (optional)" });
+  const feedback = mk("textarea", { class: "ix-feedback hidden", rows: "2", placeholder: "Tell the model what to do instead (optional)", ...answers });
   const list = choiceList(mk, feedback);
   // The chat's own always-row (d-allow), where the project's does not stand and the card can keep: what it keeps, in
   // the row's words.
   const keeps = cb.onAlwaysInChat && p.keeps?.commands?.length && !p.offer?.shape && !review && !p.always ? /** @type {import("../lib/labels.js").Keeps} */ (p.keeps) : null;
   const kept = keeps ? keepsWords(keeps, p.command) : null;
   // An agent that offers only to always allow it (`always`): Allow grants that, for the rest of its session.
-  const options = mk("div", { class: "ix-options", role: "listbox", "aria-label": "Your answer" },
+  const options = mk("div", { class: "ix-options", role: "listbox", "aria-label": "Your answer", ...answers },
     p.always
       ? list.option("Allow always", "it runs calls like it without asking again this session", () => cb.onAnswer({ allow: true, words: "" }))
       : list.option("Allow", "only this time", () => cb.onAnswer({ allow: true, words: "" })),
@@ -181,7 +183,7 @@ export function permissionBlock(turn, cb, { h: mk = h, look = secondLookView } =
     p.always && words !== p.question ? mk("div", { class: "ix-reason" }, ALWAYS_ONLY) : null,
     options,
     feedback,
-    mk("div", { class: "ix-foot" },
+    mk("div", { class: "ix-foot", ...answers },
       mk("span", { class: "ix-hint" }, "↑↓ to choose · Enter to confirm"),
       list.confirm)));
 }

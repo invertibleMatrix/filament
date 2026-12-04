@@ -520,7 +520,9 @@ describe("Side: the words held for an agent still at work (AG-101)", () => {
     assert.match(app, /\bpane = renderThreadPane\(body, \{ chainId: subagentStore\.chainId\(\), id, toast, main: mainDoor, held: heldAsks, onAskSelf: \(tag\) => views\.side\.fresh\(tag\), head, onOpen: \(\) => views\.side\.open\(id\), answer: \(aid, words\) => answerWorker\(aid, words\), always: \(aid, offer, ask\) => alwaysWorker\(aid, offer, ask\) \}\);/);
     assert.match(app, /if \(r\.status !== "running" && heldAsks\.of\(chain, r\.id\)\?\.error === null\) void heldAsks\.settled\(chain, r\.id\);/, "the list's word sends too; a refused one waits for Send again");
     const css = readFileSync(new URL("../src/ui/harness.css", import.meta.url), "utf8");
-    assert.match(css, /\.thp > \.sav-foot-box \{ flex: none; margin: 0 10px 10px; \}/);
+    // Its foot gives way in a short pane: a call that waits for you scrolls in the room left, its box whole under it (the
+    // owner's of 12-04, design artifact agents-tab-redrawn-bryh: the card answering it is taller than the strip was).
+    assert.match(css, /\.thp > \.sav-foot-box \{ flex: 0 1 auto; min-height: 0; margin: 0 10px 10px; \}\n\.sav-foot-box > \.sav-asks \{ min-height: 0; overflow-y: auto; \}\n\.sav-foot-box > :not\(\.sav-asks\) \{ flex-shrink: 0; \}/);
   });
 
   // (fails before: yes — HarnessV4_Tasks U12-D8: a thread's head wore the bot whoever it was, and changes waiting for
@@ -1442,13 +1444,17 @@ describe("Side: the view", () => {
     const { io, view, chat, el } = viewOf({ rows: () => rows });
     view.paint(chat);
     view.open("s2");
-    const strip = one(one(el, "sd-asks"), "ask-strip");
-    assert.deepEqual([one(el, "sd-asks").classList.contains("hidden"), strip.attrs["aria-label"], textOf(strip).split("|").slice(0, 3)], [false, "Builder asks you", ["Builder", "wants to run", "npm test"]]);
+    // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 2: a strip of one line,
+    // its command cut to a letter in a narrow pane; now the chat's own permission card, who asks with its tool, its
+    // command whole, its answers a view-only page offers none of, Enter allowing it once)
+    const card = one(one(el, "sd-asks"), "ix-block");
+    assert.deepEqual([one(el, "sd-asks").classList.contains("hidden"), card.classList.contains("is-worker"), textOf(one(card, "ix-origin")), textOf(one(card, "ix-preview"))], [false, true, "Builder · bash", "npm test"]);
+    assert.deepEqual(["ix-options", "ix-feedback", "ix-foot"].map((c) => one(card, c).attrs["data-writes"]), ["", "", ""]);
     assert.deepEqual([textOf(one(el, "sd-group")), textOf(one(byClass(el, "sd-row")[0], "sd-row-fact")), one(byClass(el, "sd-row")[0], "sd-badge").attrs.class], ["Needs you|1", "wants to run| |npm test", "sd-badge is-ask"]);
     view.paint(chat);
-    assert.equal(one(one(el, "sd-asks"), "ask-strip"), strip, "the same call from pulse to pulse: its answers stand");
+    assert.equal(one(one(el, "sd-asks"), "ix-block"), card, "the same call from pulse to pulse: its answers stand");
     io.calls.length = 0;
-    buttonSaying(strip, "Allow").dispatch("click");
+    card.dispatch("keydown", { key: "Enter" });
     await settled();
     assert.deepEqual(io.calls, [["answer", "s2", { allow: true, words: "" }]]);
     rows = [agentRow("s2", { exchanges: [{ description: "Run the checks", startedAt: NOW - 6000, endedAt: NOW }] })];

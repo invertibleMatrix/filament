@@ -934,11 +934,28 @@ describe("each card's press carries the number of the ask it drew", () => {
     const sideChat = /** @type {any} */ ({ id: "chat-1", chainId: "c1", turns: [] });
     sideView.paint(sideChat);
     sideView.open("s2");
-    const strip = () => (sideView.paint(sideChat), one(one(sideView.el, "sd-asks"), "ask-strip"));
-    await pressAll(strip);
+    // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 2: an agent's thread asks
+    // with the chat's own permission card, no strip: each of its rows, sent by a double-click as the chat's are, sends what
+    // the strip's buttons sent)
+    const askCard = () => (sideView.paint(sideChat), one(one(sideView.el, "sd-asks"), "ix-block"));
+    const choice = (/** @type {any} */ c, /** @type {string} */ label) => all(c, (x) => String(x.attrs?.class || "").split(/\s+/).includes("ix-option") && textOf(one(x, "ix-option-label")) === label)[0];
+    const pressChoices = async () => {
+      choice(askCard(), "Allow").dispatch("dblclick");
+      await settle();
+      choice(askCard(), "Always allow in this project").dispatch("dblclick");
+      await settle();
+      const c = askCard();
+      choice(c, "Deny").dispatch("click");
+      one(c, "ix-feedback").value = "not yet";
+      choice(c, "Deny").dispatch("dblclick");
+      await settle();
+    };
+    await pressChoices();
     assert.deepEqual(onStrip, sentFor(["s2"], 2), "an agent's thread, its first ask");
+    const firstCard = askCard();
     mine = [own(3)];
-    await pressAll(strip);
+    assert.notEqual(askCard(), firstCard, "asked again: its answers drawn anew");
+    await pressChoices();
     assert.deepEqual(onStrip, sentFor(["s2"], 2, 3), "an agent's thread on the Agents tab");
   });
 

@@ -254,12 +254,12 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     /** @type {[string, string][]} */
     const answers = [];
     const { conv, foot } = mounted(row, { answer: async (/** @type {string} */ id, /** @type {any} */ words) => (answers.push([id, words]), true), always: async () => true });
-    await until(() => foot.querySelectorAll(".ask-strip").length === 1, "its ask in its foot");
-    const strip = foot.querySelector(".ask-strip");
-    assert.match(strip.textContent, /ScoutWants to run|Scoutwants to run/);
-    assert.equal(strip.querySelector(".ask-cmd").textContent, "npm test");
-    const allow = strip.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === "Allow");
-    allow.dispatch("click");
+    // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 2: its ask was a strip of
+    // one line, its command cut to a letter in a narrow pane; it is the chat's own permission card, Enter allowing it once)
+    await until(() => foot.querySelectorAll(".ix-block.is-worker").length === 1, "its ask in its foot");
+    const card = foot.querySelector(".ix-block.is-worker");
+    assert.deepEqual([card.querySelector(".ix-origin").textContent, card.querySelector(".ix-preview").textContent], ["Scout · bash", "npm test"], "who asks with its tool, its command whole");
+    card.dispatch("keydown", { key: "Enter" });
     await until(() => answers.length === 1, "the answer sent");
     assert.deepEqual(answers, [["sa_p3", { allow: true, words: "", ask: 1 }]]);
     // The owner's of 11-12: its count, the share of its window, and where it compacts.
@@ -290,7 +290,7 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     const plain = mounted(row);
     // Its title is its task, as its row leads with it (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).
     await until(() => /** @type {any} */ (plain.conv.head).querySelector(".sav-title")?.textContent === "Fix the parser.", "the other host's thread");
-    assert.equal(plain.foot.querySelectorAll(".ask-strip").length, 0, "a host with its own strip gets none here");
+    assert.equal(plain.foot.querySelectorAll(".ix-block").length, 0, "a host that draws its own gets none here");
     plain.conv.close();
   });
 

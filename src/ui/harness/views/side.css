@@ -230,7 +230,8 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sd-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .sd-scroll > .sav-body { max-width: 760px; }
 .sd-asks { flex: none; width: 100%; max-width: 760px; margin: 0 auto; padding: 0 20px 8px; box-sizing: border-box; }
-.sd-asks .ask-strip .ask-who-name { flex: none; font-weight: 650; white-space: nowrap; }
+/* A call that waits for you scrolls in the room a short window leaves, the box whole under it. */
+.sd-asks:not(.hidden) { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .sd-foot { flex: none; width: 100%; max-width: 760px; margin: 0 auto; padding: 0 20px 14px; box-sizing: border-box; }
 
 /* ---- a new thread, the launcher (U12-D6): the starts as tiles, the box with its @ agent, the chips under it ---- */

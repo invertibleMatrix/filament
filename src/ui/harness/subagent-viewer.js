@@ -36,12 +36,12 @@ import { guestRow, headFigures, rowBadge, rowIcon, sideRow, stateBadge, taskOf }
 import { guestOn, makerMark, makerNamed, makerOf, subagentOn } from "./lib/makers.js";
 import { cap } from "../lib/accounts.js";
 import { guestOf, guestOwner, guestThread, guestWhy } from "./lib/guest-thread.js";
-import { askWords, toldWords, yourAsk } from "./lib/team.js";
+import { toldWords, yourAsk } from "./lib/team.js";
 import { applyWords } from "./lib/stream.js";
 import { failureCard, failureWords } from "./lib/failure.js";
 import { cardsEl, keepOutputs, noticesEl } from "./conversation/timeline.js";
 import { shimNote } from "./conversation/turn.js";
-import { answerControls, answersKey, askWhat, questionOf } from "./conversation/decisions.js";
+import { answersKey, workerAskBlock } from "./conversation/decisions.js";
 import { thinkEl } from "./conversation/reasoning.js";
 import { visualCard } from "./conversation/visual.js";
 import { artifactCard } from "./conversation/artifact.js";
@@ -1274,8 +1274,8 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
 
   /**
    * A call of its that waits for your answer, answered in its foot where the host gives the way (the thread beside the
-   * chat; the Agents tab draws its own strip): as the chat's dock answers the main agent's — Allow, Deny with why,
-   * Always allow (the transcript audit, 2026-10-23).
+   * chat; the Agents tab draws its own over its box): the chat's own permission card, Allow, Deny with why, Always allow
+   * (the transcript audit, 2026-10-23; decisions.js `workerAskBlock`).
    */
   function paintAsk() {
     const asking = answer && always && sa && running() ? yourAsk(sa.progress) : null;
@@ -1284,13 +1284,7 @@ export function subagentConversation({ chainId, id, toast, main, held = null, on
     askShown = key;
     askEl.classList.toggle("hidden", !asking);
     if (!asking || !sa || !answer || !always) return void askEl.replaceChildren();
-    const w = askWords(asking);
-    const name = sa.card?.name || "It";
-    askEl.replaceChildren(h("div", { class: "ask-strip", role: "group", "aria-label": `${name} asks you` },
-      h("span", { class: "ask-who-name" }, name),
-      askWhat(h, asking, w.verb),
-      w.what ? h("code", { class: "ask-cmd", title: w.whole }, w.what) : null,
-      answerControls(h, { id: sa.id, who: name, n: asking.n, offer: /** @type {any} */ (asking.offer) || null, answer, always, ...questionOf(asking) }).el));
+    askEl.replaceChildren(workerAskBlock(h, { id: sa.id, name: sa.card?.name || "It", asking, answer, always }));
   }
 
   /** The agent read again: whoever awaits it has a look that started after the ask. */
