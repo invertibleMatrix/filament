@@ -36,8 +36,6 @@ after(() => {
 
 /** The same element, never compared by its shape. @param {any} now @param {any} was @param {string} what */
 const same = (now, was, what) => assert.ok(now != null && now === was, `${what}: the element that stood`);
-/** A button by its words. @param {any} at @param {string} label @returns {any} */
-const button = (at, label) => at.querySelectorAll("button").find((/** @type {any} */ b) => b.textContent === label) || null;
 /** An agent at work, at its round with its words. @param {number} round @param {string} words */
 const working = (round, words) => agentRow("s1", { status: "running", progress: { round, words }, exchanges: [{ description: "Job s1", startedAt: NOW - 60_000 }] });
 
@@ -97,19 +95,20 @@ test("a running agent's row keeps its parts as its clock and its words move", ()
   assert.notEqual(clock.textContent, was, "its clock moved");
 });
 
-test("a tile of Tiles keeps its Stop and its Open thread as its agent's words move; its clock is the one on the page, and Stop stops it", () => {
+// (fails before: no, a tile kept its parts in place before: its title now opens its thread where Open thread did)
+test("a tile of Tiles keeps its Stop and its title as its agent's words move; its clock is the one on the page, and Stop stops it", () => {
   /** @type {string[]} */
   const did = [];
   const t = tabOf(did);
   t.el.querySelectorAll("button").find((/** @type {any} */ b) => b.getAttribute("aria-label") === "Tiles").dispatch("click");
   const card = t.el.querySelector(".sw-tile");
-  const open = button(card, "Open thread");
-  const stop = button(card, "Stop");
-  assert.ok(open && stop, "its Open thread and its Stop");
+  const title = card.querySelector(".sw-name");
+  const stop = card.querySelector(".sw-stop");
+  assert.ok(title && stop, "its title, which opens its thread, and its Stop");
   t.pulse(5, "Running the tests.");
   same(t.el.querySelector(".sw-tile"), card, "its tile");
-  same(button(card, "Open thread"), open, "Open thread");
-  same(button(card, "Stop"), stop, "Stop");
+  same(card.querySelector(".sw-name"), title, "its title");
+  same(card.querySelector(".sw-stop"), stop, "Stop");
   assert.ok(card.textContent.includes("Running the tests."), "its words the newest");
   // Its clock moves alone between its words' moves, on the tile that stands.
   const took = card.querySelector(".sw-took");

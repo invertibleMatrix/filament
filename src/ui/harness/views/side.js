@@ -192,8 +192,9 @@ const DENSE_BARS = 24;
 export const LIST_LINE = "The agents you or your agent asked, the teams in charge or on the side, and those on their own.";
 /** The same while the switch is off. */
 export const LIST_LINE_ALONE = "The agents you or your agent asked, and those on their own.";
-/** What Watch all is, over its tiles. */
-const WATCH_LINE = "Every agent that works for this chat, live. A tile opens its thread; nothing here launches an agent.";
+/** What Watch all is, over its tiles: its title, and what a press there does. */
+const WATCH_TITLE = "Every agent at work";
+const WATCH_NOTE = "Live. A tile opens its thread; nothing here launches an agent.";
 /**
  * The list's foot's last part (U12-D5; the owner's 10-25: it bore Library's box's name, "Models for agents", over this
  * chat's list, and the two read as one box showing different models): what this chat's agents run on, by its own name.
@@ -460,7 +461,7 @@ export function createSideView(io, o = {}) {
         pool.el,
         seatFrom,
         mk("div", { class: "sd-seat-use", title: SEATS_USE }, seatMeter, seatCount)));
-    const watchLine = mk("span", { class: "sd-bar-line" }, WATCH_LINE);
+    const watchLine = mk("span", { class: "sd-bar-line" }, mk("b", { class: "sd-bar-title" }, WATCH_TITLE), mk("span", { class: "sd-bar-note" }, WATCH_NOTE));
     const watch = createWatchAll({ open: (id) => open(id), ...(io.openBeside ? { beside: io.openBeside } : {}), ...(io.stop ? { stop: io.stop } : {}) }, { h: mk, ...(o.place ? { place: o.place } : {}), ...(o.drawIn ? { drawIn: o.drawIn } : {}) });
     // The open thread in a pane beside the chat, its own tab there (panes/thread.js): at the right of the thread's head,
     // beside its own buttons (the owner's of 12-04, design artifact agents-tab-redrawn-bryh).

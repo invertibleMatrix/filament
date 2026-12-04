@@ -7189,11 +7189,16 @@ is a **thread**; a team is a row with its workers under it.
 - **List or Tiles**, two glyphs beside the list's title (narrow, in the bar over the thread). *List* is one agent's
   thread. *Tiles* shows every agent at
   work for the chat at once, a tile each — yours, your agent's, a team's and its coding agent's own — those that
-  ask you first, orange-edged. A tile says the agent, who started it, its model at its effort, how long it has run,
-  the files it changed and the call it is in, its newest words, what it asks you with **Open the ask**, and its rounds
-  and what its context holds of its window (*6 rounds · 136k of 1M · 14%*, where it compacts on hover), with **Stop**,
-  **Open beside** and **Open thread**. Nothing on a tile starts an agent; you answer an ask
-  in its thread. **Open beside** puts a thread in a tile beside the chat, where the chat stays in view.
+  ask you first, orange-edged. A tile's head is its row's: its role's glyph with its state in the corner (a turning
+  ring at work, an orange *!* where it asks you), what it works on and how long it has run, and under it its maker,
+  its model at its effort and who started it where your agent did not. Then what it asks you with **Open the ask**,
+  the call it is in (*Reading src/app.js*, up to 80 characters), its newest paragraph (up to 280 characters, three
+  lines shown, the whole on hover) and the files it changed (*5 files changed · a.js · b.js · c.css · 2 more*: the
+  first three by name). Its foot says its round, a bar of what its context holds of its window where the window is
+  known (orange near where it compacts, red past it) with *136k of 1M · 14%* (where it compacts on hover), then
+  **Open beside** (a glyph) and **Stop**. A press on the tile, or on its title, opens its thread. Nothing on a tile
+  starts an agent; you answer an ask in its thread. **Open beside** puts a thread in a tile beside the chat, where the
+  chat stays in view.
 - **New agent** opens a new thread: *Ask an agent, give one a job, or send a team. Your agent keeps working, and hears
   nothing unless you send it.* **Quick starts** stand on top: **Catch me up** (Reviewer, with its own question in the
   box: what happened since your last message), **Review my last change** (Reviewer, handed the last turn's change

@@ -211,7 +211,9 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 @container side (min-width: 721px) {
   .sd-bar:not(:has(> .sd-bar-line:not(.hidden))) { display: none; }
 }
-.sd-bar-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--inst-label-2); }
+.sd-bar-line { display: flex; align-items: baseline; gap: 12px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.sd-bar-title { flex: none; font-size: var(--text-ui-base); font-weight: 600; color: var(--inst-label); }
+.sd-bar-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
 .sd-bar-gap { flex: 1; }
 .sd-bar .sd-gear { display: none; margin: 0; }
 .sd-bar .sd-threads { display: none; }
@@ -383,47 +385,86 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
   .sd-head, .sd-foot, .sd-asks, .sd-fresh { padding-left: 12px; padding-right: 12px; }
 }
 
-/* ---- Watch all (side-watch.js): a tile for each agent at work, two across, three where the tab is wide ---- */
+/* ---- Watch all (side-watch.js): a tile for each agent at work, two across, three where the tab is wide; laid out as
+   the owner's of 12-04 draws it (design artifact agents-tab-redrawn-bryh): its row's head, what it is at, its foot ---- */
 .sw { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 18px; container: side-watch / inline-size; }
 .sw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(260px, auto); gap: 12px; }
 .sw-grid:empty { display: none; }
 .sw-empty { margin: 40px auto 0; max-width: 46ch; text-align: center; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--inst-label-2); }
-.sw-tile { display: flex; flex-direction: column; min-width: 0; border-radius: 14px; background: var(--inst-card); box-shadow: inset 0 0 0 1px var(--inst-sep); overflow: hidden; }
-.sw-tile.is-asks { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-sys-orange) 75%, transparent); }
-.sw-head { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 10px 12px; border-bottom: 1px solid var(--inst-sep); font-size: var(--text-ui-sm); }
-.sw-av { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent); color: var(--color-sys-blue-text); }
-.sw-av.is-own { background: var(--inst-btn); color: var(--inst-label-2); }
-.sw-av svg { width: 13px; height: 13px; }
-.sw-name { flex: none; max-width: 40%; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-size: var(--text-ui-caption); font-weight: 650; color: var(--inst-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-tile {
+  display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: 12px;
+  background: var(--color-card); cursor: pointer; overflow: hidden; transition: border-color var(--t-fast) var(--ease);
+}
+.sw-tile:hover { border-color: var(--color-border-hover); }
+.sw-tile.is-asks { border-color: color-mix(in oklab, var(--color-sys-orange) 55%, transparent); }
+/* Its head, as its row in the list: its role's glyph on a tile with its state in the corner, what it works on and its
+   clock, then whose model it runs on and who started it. */
+.sw-head { flex: none; display: flex; align-items: flex-start; gap: 11px; min-width: 0; padding: 13px 12px 10px 14px; }
+.sw-av {
+  position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; box-sizing: border-box;
+  border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-hover); color: var(--inst-label-2);
+  transition: color var(--t-fast) var(--ease);
+}
+.sw-tile:hover .sw-av { color: var(--inst-label); }
+.sw-av > svg { width: 16px; height: 16px; }
+.sw-tile .sd-badge { box-shadow: 0 0 0 2px var(--color-card); }
+.sw-tile .sd-badge.is-run { background: var(--color-card); }
+.sw-at { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding-top: 1px; }
+.sw-l1 { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sw-name {
+  flex: 1; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font: inherit; font-size: var(--text-ui-caption);
+  font-weight: 500; color: var(--inst-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .sw-name:hover { text-decoration: underline; text-underline-offset: 2px; }
-.sw-tag { flex: none; padding: 1px 7px; border-radius: 6px; background: color-mix(in oklab, var(--color-sys-indigo) 16%, transparent); font-size: var(--text-ui-xs); font-weight: 550; color: var(--color-sys-indigo-text); white-space: nowrap; }
-.sw-tile.is-own .sw-tag { background: color-mix(in oklab, var(--color-sys-orange) 16%, transparent); color: var(--color-sys-orange-text); }
-.sw-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-xs); color: var(--inst-label-3); }
+.sw-took { flex: none; font-size: var(--text-ui-sm); color: var(--inst-label-3); font-variant-numeric: tabular-nums; }
+.sw-l2 { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); white-space: nowrap; }
+.sw-l2 > .mk { color: var(--inst-label-2); }
+.sw-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sw-tag { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; padding: 0 5px; border-radius: 4px; line-height: 16px; font-size: var(--text-ui-xs); font-weight: 600; background: var(--inst-btn); color: var(--inst-label-2); }
+.sw-tag.is-task { background: color-mix(in oklab, var(--color-sys-indigo) 16%, transparent); color: var(--color-sys-indigo-text); }
 .sw-sp { flex: 1; }
-.sw-state { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-ui-xs); color: var(--inst-label-2); white-space: nowrap; }
-.sw-state.is-asks { font-weight: 600; color: var(--color-sys-orange-text); }
-.sw-spin { display: inline-flex; color: var(--color-sys-blue-text); animation: spin 1.4s steps(42) infinite; }
-.sw-spin svg { width: 12px; height: 12px; }
-.sw-stop { flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--inst-btn); cursor: pointer; font: inherit; font-size: var(--text-ui-xs); font-weight: 600; color: var(--inst-label); }
-.sw-stop:hover { background: var(--inst-btn-hover); }
-.sw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; cursor: pointer; overflow: hidden; }
-.sw-work { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: var(--text-ui-sm); }
-.sw-work-label { flex: none; font-weight: 600; color: var(--inst-label); }
-.sw-work-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--inst-label-2); }
-code.sw-work-text { font: var(--text-ui-xs) var(--mono); }
-.sw-words { margin: 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--inst-label); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; }
-.sw-note { margin: 0; font-size: var(--text-ui-xs); line-height: 1.45; color: var(--inst-label-3); }
-.sw-ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 10px; background: color-mix(in oklab, var(--color-sys-orange) 9%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-sys-orange) 40%, transparent); cursor: default; }
-.sw-ask-q { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label); }
-.sw-ask-q code { min-width: 0; overflow-wrap: anywhere; font: var(--text-ui-xs) var(--mono); color: var(--inst-label-2); }
-.sw-ask-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.sw-ask-open { height: 26px; font-size: var(--text-ui-xs); }
+/* What it is at: what it asks you, the call it is in, its newest words, the files it changed. */
+.sw-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px 14px; overflow: hidden; }
+.sw-now { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px; border-radius: 8px; background: var(--color-hover); font-size: var(--text-ui-sm); }
+.sw-spin {
+  flex: none; width: 13px; height: 13px; box-sizing: border-box; border-radius: 50%; border: 2px solid color-mix(in oklab, var(--color-sys-blue) 25%, transparent);
+  border-top-color: var(--color-sys-blue); border-right-color: var(--color-sys-blue); animation: spin 1.1s steps(33) infinite;
+}
+.sw-now-label { flex: none; color: var(--inst-label-3); }
+.sw-now-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--inst-label); }
+.sw-words { margin: 0; font-size: var(--text-ui-caption); line-height: 1.45; color: var(--inst-label-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.sw-changes { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sw-changes-ic { flex: none; display: inline-flex; }
+.sw-changes-ic > svg { width: 12px; height: 12px; }
+.sw-changes-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw-note { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--color-hover); font-size: var(--text-ui-sm); line-height: 1.45; color: var(--inst-label-3); }
+.sw-ask {
+  flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px 11px; border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--color-sys-orange) 30%, transparent); background: color-mix(in oklab, var(--color-sys-orange) 9%, transparent);
+}
+.sw-ask-q { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: var(--text-ui-sm); font-weight: 600; line-height: 1.4; color: var(--color-sys-orange-text); }
+.sw-ask-ic { flex: none; display: inline-flex; margin-top: 1px; }
+.sw-ask-ic > svg { width: 12px; height: 12px; }
+.sw-ask-what { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--text-ui-sm); color: var(--inst-label); }
+.sw-ask-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; }
+.sw-ask-open { flex: none; height: 26px; font-size: var(--text-ui-xs); }
 .sw-ask-note { font-size: var(--text-ui-xs); color: var(--inst-label-3); }
-.sw-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--inst-sep); font-size: var(--text-ui-xs); color: var(--inst-label-3); }
-.sw-figs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sw-foot .inst-link { font-size: var(--text-ui-xs); }
-.sw-open { display: inline-flex; align-items: center; gap: 2px; }
-.sw-open .sd-caret { color: inherit; }
+/* Its foot: its round, a bar of what its window holds (orange near its line, red past it), Open beside and Stop. */
+.sw-foot {
+  flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 14px; border-top: 1px solid var(--color-border);
+  font-size: var(--text-ui-sm); color: var(--inst-label-3); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.sw-round { flex: none; }
+.sw-cm { flex: none; width: 44px; height: 4px; border-radius: 999px; background: var(--inst-btn); overflow: hidden; }
+.sw-cm > i { display: block; height: 100%; border-radius: inherit; background: var(--color-sys-blue); }
+.sw-cm.is-warn > i { background: var(--color-sys-orange); }
+.sw-cm.is-error > i { background: var(--color-sys-red); }
+.sw-figs { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sw-icon, .sw-stop { flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; cursor: pointer; color: var(--inst-label-2); }
+.sw-icon:hover, .sw-stop:hover { background: var(--color-hover); color: var(--inst-label); }
+.sw-icon > svg { width: 14px; height: 14px; }
+.sw-stop, .sw-stop:hover { color: var(--color-sys-red-text); }
+.sw-stop > svg { width: 12px; height: 12px; fill: currentColor; }
 @container side-watch (min-width: 1100px) {
   .sw-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

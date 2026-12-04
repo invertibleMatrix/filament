@@ -1,15 +1,17 @@
 // @ts-check
 // Watch all (proposal_ux §4.7, Phase 5): the Sub Agents tab's second way to look — every agent at work for the chat at
-// once, a tile each, two across, three where the tab is wide. A tile's head is the agent's glyph, its name, who started
-// it, its model at its effort, how long it has run and Stop; its body its newest work — the files it changed, the call
-// it is in — and its newest words; what it asks you, with Open the ask; its foot its rounds and what its window holds,
-// Open beside and Open thread. One that asks you wears an orange edge. A coding agent's own is read here and never
-// stopped: its agent shares its calls and answers, not its thinking (AG-155). Nothing here starts anything (the owner's
-// word of 10-18): a tile opens its thread. Each tile is kept by its agent's id and built again only when what it says
-// changes; its clock moves on every paint.
-import { h, morphChildren, standing } from "../../lib/dom.js";
+// once, a tile each, two across, three where the tab is wide; laid out as the owner's of 12-04 (design artifact
+// agents-tab-redrawn-bryh) draws it. A tile's head is its role's glyph with its state in the corner, what it works on
+// and how long it has run, under it its model at its effort and who started it where your agent did not, as its row in
+// the list; then what it asks you, with Open the ask, the call it is in, its newest words and the files it changed; its
+// foot its round, a bar of what its window holds, Open beside and Stop. One that asks you wears an orange edge. A coding
+// agent's own is read here and never stopped: its agent shares its calls and answers, not its thinking (AG-155). Nothing
+// here starts anything (the owner's word of 10-18): a tile, and its title, open its thread. Each tile is kept by its
+// agent's id and built again only when what it says changes; its clock moves on every paint.
+import { clocked, h, morphChildren, standing } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
-import { isGuest, rowIcon, tileWords, watchAll, whoTag } from "../lib/side.js";
+import { isGuest, rowIcon, stateBadge, tileWords, watchAll } from "../lib/side.js";
+import { guestOn, makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers.js";
 import { state } from "../state.js";
 import { teamsOn } from "../../lib/teams-on.js";
 
@@ -30,8 +32,6 @@ const OWN_NOTE = "Its coding agent shares its calls and answers, not its thinkin
 export function createWatchAll(io, o = {}) {
   const mk = o.h || h;
   const drawIn = o.drawIn || morphChildren;
-  /** @param {string} name @param {string} cls */
-  const glyph = (name, cls) => mk("span", { class: cls, html: /** @type {any} */ (ICONS)[name] || ICONS.bot });
   const grid = mk("div", { class: "sw-grid" });
   const empty = mk("p", { class: "sw-empty" }, WATCH_EMPTY);
   const el = mk("div", { class: "sw", role: "region", "aria-label": "Every agent at work" }, grid, empty);
@@ -45,41 +45,55 @@ export function createWatchAll(io, o = {}) {
   const make = (r, w) => {
     const id = r.id;
     const asks = !!w.ask;
+    const maker = makerOf(isGuest(r) ? guestOn(r) : subagentOn(r));
+    /**
+     * A press on one of its buttons is that button's alone: the tile's own press, which opens its thread, never follows.
+     * @param {() => void} fn
+     */
+    const alone = (fn) => (/** @type {any} */ e) => {
+      e?.stopPropagation?.();
+      fn();
+    };
     const took = mk("span", { class: "sw-took" }, w.took);
-    const state = asks
-      ? mk("span", { class: "sw-state is-asks" }, "waits for you · ", took)
-      : mk("span", { class: "sw-state" }, mk("span", { class: "sw-spin", "aria-hidden": "true", html: ICONS.loader }), took);
     const stop = !isGuest(r) && io.stop
-      ? mk("button", { class: "sw-stop", type: "button", "data-writes": "", title: "Stop it now; what it finished is kept as its report", onclick: () => io.stop?.(id) }, "Stop")
+      ? mk("button", { class: "sw-stop", type: "button", "data-writes": "", "aria-label": "Stop", title: "Stop it now; what it finished is kept as its report", onclick: alone(() => io.stop?.(id)), html: ICONS.square })
       : null;
     const head = mk("div", { class: "sw-head" },
-      glyph(rowIcon(r), `sw-av${isGuest(r) ? " is-own" : ""}`),
-      mk("button", { class: "sw-name", type: "button", title: "Open its thread", onclick: () => io.open(id) }, w.name),
-      mk("span", { class: "sw-tag" }, whoTag(r)),
-      w.model ? mk("span", { class: "sw-model", ...(w.modelTip ? { title: w.modelTip } : {}) }, w.model) : null,
-      mk("span", { class: "sw-sp" }),
-      state,
-      stop);
-    const work = w.work.map((x) => mk("div", { class: "sw-work" }, mk("span", { class: "sw-work-label" }, x.label), mk(x.mono ? "code" : "span", { class: "sw-work-text" }, x.text)));
+      mk("span", { class: "sw-av", role: "img", "aria-label": `${w.name}, ${asks ? "waits for you" : "at work"}`, html: /** @type {any} */ (ICONS)[rowIcon(r)] || ICONS.bot }, stateBadge(mk, asks ? "ask" : "run")),
+      mk("div", { class: "sw-at" },
+        mk("div", { class: "sw-l1" }, mk("button", { class: "sw-name", type: "button", title: "Open its thread", onclick: alone(() => io.open(id)) }, w.title), took),
+        mk("div", { class: "sw-l2" },
+          makerNamed(maker) ? makerMark(mk, maker, { small: true }) : null,
+          w.model ? mk("span", { class: "sw-model", ...(w.modelTip ? { title: w.modelTip } : {}) }, w.model) : null,
+          w.tag ? mk("span", { class: `sw-tag${w.tagTone ? ` is-${w.tagTone}` : ""}` }, w.tag) : null)));
     const ask = w.ask
       ? mk("div", { class: "sw-ask", role: "group", "aria-label": `${w.name} asks you` },
-        mk("p", { class: "sw-ask-q" }, mk("b", {}, w.ask.question ? w.ask.verb : `It ${w.ask.verb}`), w.ask.what ? mk("code", { title: w.ask.whole }, w.ask.what) : null),
+        mk("p", { class: "sw-ask-q" }, mk("span", { class: "sw-ask-ic", "aria-hidden": "true", html: ICONS.hand }), w.ask.question ? w.ask.verb : `It ${w.ask.verb}`),
+        w.ask.what ? mk("code", { class: "sw-ask-what", title: w.ask.whole }, w.ask.what) : null,
         mk("div", { class: "sw-ask-acts" },
-          mk("button", { class: "inst-btn sw-ask-open", type: "button", onclick: () => io.open(id) }, "Open the ask"),
+          mk("button", { class: "inst-btn sw-ask-open", type: "button", onclick: alone(() => io.open(id)) }, "Open the ask"),
           mk("span", { class: "sw-ask-note" }, w.ask.question ? "You answer it in its thread." : "You answer in its thread; nothing runs until you allow it.")))
       : null;
-    // A press on the body reads it whole: its thread, where its work streams.
-    const body = mk("div", { class: "sw-body", onclick: () => io.open(id) },
-      ...work,
-      w.words ? mk("p", { class: "sw-words" }, w.words) : null,
+    // The call it is in, turning on the page's clock: a tile drawn again never starts it over.
+    const now = w.now
+      ? mk("div", { class: "sw-now" }, mk("span", { class: "sw-spin", "aria-hidden": "true", ...clocked(0, "spin") }), mk("span", { class: "sw-now-label" }, w.now.label), mk("code", { class: "sw-now-text", title: w.now.text }, w.now.text))
+      : null;
+    const body = mk("div", { class: "sw-body" },
       ask,
+      now,
+      w.words ? mk("p", { class: "sw-words", title: w.words }, w.words) : null,
+      w.changes ? mk("div", { class: "sw-changes" }, mk("span", { class: "sw-changes-ic", "aria-hidden": "true", html: ICONS.gitBranch }), mk("span", { class: "sw-changes-text" }, w.changes)) : null,
       w.own ? mk("p", { class: "sw-note" }, OWN_NOTE) : null);
-    const foot = mk("div", { class: "sw-foot" },
-      mk("span", { class: "sw-figs", ...(w.tip ? { title: w.tip } : {}) }, w.figures),
+    const ctx = w.context;
+    const foot = mk("div", { class: "sw-foot", ...(w.tip ? { title: w.tip } : {}) },
+      w.round ? mk("span", { class: "sw-round" }, `Round ${w.round}`) : null,
+      ctx?.fill != null ? mk("span", { class: `sw-cm${ctx.tone ? ` is-${ctx.tone}` : ""}`, "aria-hidden": "true" }, mk("i", { style: `width:${Math.max(2, Math.round(ctx.fill * 100))}%` })) : null,
+      ctx || w.figures ? mk("span", { class: "sw-figs" }, ctx ? ctx.held : w.figures) : null,
       mk("span", { class: "sw-sp" }),
-      io.beside ? mk("button", { class: "inst-link sw-beside", type: "button", title: "Its thread in a pane beside the chat", onclick: () => io.beside?.(id) }, "Open beside") : null,
-      mk("button", { class: "inst-link sw-open", type: "button", onclick: () => io.open(id) }, "Open thread", mk("span", { class: "sd-caret", html: ICONS.chevronRight })));
-    const tile = mk("section", { class: `sw-tile${asks ? " is-asks" : ""}${w.own ? " is-own" : ""}`, "data-id": id, "data-key": id, "aria-label": w.name }, head, body, foot);
+      io.beside ? mk("button", { class: "sw-icon sw-beside", type: "button", "aria-label": "Open beside", title: "Its thread in a pane beside the chat", onclick: alone(() => io.beside?.(id)), html: ICONS.panelRight }) : null,
+      stop);
+    // A press anywhere on it reads it whole: its thread, where its work streams.
+    const tile = mk("section", { class: `sw-tile${asks ? " is-asks" : ""}${w.own ? " is-own" : ""}`, "data-id": id, "data-key": id, "aria-label": w.title, onclick: () => io.open(id) }, head, body, foot);
     return { el: tile, took };
   };
 
@@ -97,7 +111,7 @@ export function createWatchAll(io, o = {}) {
       for (const id of [...tiles.keys()]) if (!ids.has(id)) tiles.delete(id);
       drawIn(grid, live.map((r) => {
         const w = tileWords(r, now);
-        const key = JSON.stringify([w.name, w.model, w.modelTip, w.ask, w.work, w.words, w.figures, w.tip, whoTag(r), rowIcon(r)]);
+        const key = JSON.stringify([w.name, w.title, w.model, w.modelTip, w.tag, w.tagTone, w.ask, w.now, w.words, w.changes, w.round, w.context, w.figures, w.tip, rowIcon(r), onKey(isGuest(r) ? guestOn(r) : subagentOn(r))]);
         let tile = tiles.get(r.id);
         if (!tile || tile.key !== key) {
           tile = { ...make(r, w), key };

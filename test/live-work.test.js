@@ -302,26 +302,37 @@ describe("Watch all (proposal_ux §4.7)", () => {
     assert.deepEqual(watchAll([agentRow("done")]), []);
   });
 
-  test("a tile's words: its model at its effort, its time, the files it changed and the call it is in, its newest paragraph, its figures", () => {
+  // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: a tile leads with what it works on, as its row does,
+  // the call it is in apart from the files it changed, its round apart from what its window holds; fails before: yes, a
+  // tile led with its agent's name and ran its work and its figures together)
+  test("a tile's words: what it works on and who started it as its row says them, its model at its effort, its time, the call it is in, its newest paragraph, the files it changed, its round and context", () => {
     const files = ["src/a.js", "src/ui/b.js", "c.css", "d.md", "e.md"].map((path) => ({ path }));
     const w = tileWords(working("s1", { card: { tag: "reviewer", name: "Reviewer", kind: "worker" }, work: { files, pending: 0 } }), NOW);
     assert.deepEqual(w, {
       name: "Reviewer",
+      title: "Job s1",
       model: "GLM-5.3 Flash at high",
       took: "1m 30s",
+      tag: "yours",
+      tagTone: "",
       ask: null,
-      work: [{ label: "Changes", text: "a.js · b.js · c.css · 2 more", mono: false }, { label: "Reading", text: "src/ui/harness/views/side.js", mono: true }],
+      now: { label: "Reading", text: "src/ui/harness/views/side.js" },
       words: "Now I compare the tiles with the mock.",
-      figures: "6 rounds · 41k tokens",
+      changes: "5 files changed · a.js · b.js · c.css · 2 more",
+      round: 6,
+      context: { held: "41k tokens", fill: null, tone: "" },
+      figures: "",
       tip: "Its context holds 41,000 tokens. Its window is not known yet.",
       own: false,
     });
     const a = tileWords(asking("s2"), NOW);
-    assert.deepEqual([a.ask?.verb, a.ask?.what, a.work, a.figures], ["wants to run", "npm test", [], "2 rounds"]);
+    assert.deepEqual([a.ask?.verb, a.ask?.what, a.now, a.changes, a.round, a.context], ["wants to run", "npm test", null, "", 2, null]);
     assert.equal(tileWords(working("s3", { progress: { words: "x".repeat(400) } }), NOW).words.length, 280, "cut, as a tile has room for");
+    // Your agent's own wears no tag, as its row: the rest say who started them.
+    assert.equal(tileWords(working("s4", { origin: "agent" }), NOW).tag, "");
     // A coding agent's own: what its agent told it, its calls and tokens; Filament reads no thinking of it.
     assert.deepEqual(tileWords(own("a1", { tokens: 12_300, prompt: "Map the parser\nand more" }), NOW),
-      { name: "Explore", model: "", took: "30s", ask: null, work: [], words: "Started by Claude Code: “Map the parser”", figures: "14 calls · 12k tokens", tip: "", own: true });
+      { name: "Explore", title: "Own a1", model: "", took: "30s", tag: "Claude Code's own", tagTone: "", ask: null, now: null, words: "Started by Claude Code: “Map the parser”", changes: "", round: 0, context: null, figures: "14 calls · 12k tokens", tip: "", own: true });
   });
 
   // The owner's of 11-12: "when the sub agent is running it would be good to know it's token count as well and also at
@@ -360,10 +371,12 @@ describe("Watch all (proposal_ux §4.7)", () => {
     // Nothing counted yet: no gauge.
     assert.deepEqual([of({ tokens: 0, window: 200_000, usable: 170_000 }), contextGauge(null), contextGauge(/** @type {any} */ ({ context: null }))], [null, null, null]);
 
-    // A tile's foot says the count and the share in the few words it has room for, the whole on hover; its thread's
-    // head says the rest.
+    // A tile's foot says its round, a bar of the share its window holds and how near its line, and the count and the
+    // share in the few words it has room for, the whole on hover; its thread's head says the rest.
     const tile = tileWords(working("s5", { progress: { round: 6, words: "", context: { tokens: 136_412, window: 1_000_000, usable: 400_000 } } }), NOW);
-    assert.deepEqual([tile.figures, tile.tip], ["6 rounds · 136k of 1M · 14%", g?.title]);
+    assert.deepEqual([tile.round, tile.context, tile.tip], [6, { held: "136k of 1M · 14%", fill: 0.136412, tone: "" }, g?.title]);
+    const near = tileWords(working("s6", { progress: { round: 9, words: "", context: { tokens: 350_000, window: 1_000_000, usable: 400_000 } } }), NOW);
+    assert.equal(near.context?.tone, "warn", "near its line, its bar says so");
   });
 
   test("the grid: a tile each, kept while what it says holds — its clock moves alone —, drawn again when its words move, gone once it stops", () => {
@@ -379,18 +392,28 @@ describe("Watch all (proposal_ux §4.7)", () => {
     const tiles = () => one(el, "sw-grid").kids;
     const [ask, guest, work] = tiles();
     assert.deepEqual(tiles().map((t) => t.attrs["data-id"]), ["s2", "run_1~a1", "s1"]);
-    assert.deepEqual([ask.classList.contains("is-asks"), textOf(one(ask, "sw-state")), textOf(one(ask, "sw-ask"))],
-      [true, "waits for you · |1m 30s", "It wants to run|npm test|Open the ask|You answer in its thread; nothing runs until you allow it."]);
-    assert.deepEqual([textOf(one(work, "sw-head")), textOf(one(work, "sw-foot"))], ["Builder|yours|GLM-5.3 Flash at high|1m 30s|Stop", "6 rounds · 41k tokens|Open beside|Open thread"]);
-    assert.deepEqual([guest.classList.contains("is-own"), button(guest, "Stop"), textOf(one(guest, "sw-tag")), textOf(one(guest, "sw-note"))],
-      [true, undefined, "Claude Code's own", "Its coding agent shares its calls and answers, not its thinking."], "a coding agent's own is read, never stopped");
-    button(work, "Stop").dispatch("click");
-    button(work, "Open beside").dispatch("click");
-    button(work, "Open thread").dispatch("click");
-    button(work, "Builder").dispatch("click");
-    one(work, "sw-body").dispatch("click");
+    // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: its row's head, its state a badge on its glyph,
+    // its round and a bar of its window at its foot, Open beside and Stop its foot's two buttons; fails before: yes, its
+    // head read its name, a state line and Stop, its foot Open thread, and its body alone opened its thread)
+    assert.deepEqual([ask.classList.contains("is-asks"), one(ask, "sw-av").attrs["aria-label"], byClass(ask, "is-ask").length, textOf(one(ask, "sw-ask"))],
+      [true, "Builder, waits for you", 1, "It wants to run|npm test|Open the ask|You answer in its thread; nothing runs until you allow it."]);
+    assert.deepEqual([textOf(one(work, "sw-l1")), textOf(one(work, "sw-l2")), one(work, "sw-av").attrs["aria-label"], byClass(work, "is-run").length, textOf(one(work, "sw-now")), textOf(one(work, "sw-foot"))],
+      ["Job s1|1m 30s", "GLM-5.3 Flash at high|yours", "Builder, at work", 1, "Reading|src/ui/harness/views/side.js", "Round 6|41k tokens"]);
+    const named = (/** @type {any} */ t, /** @type {string} */ label) => buttonsOf(t).find((b) => b.attrs["aria-label"] === label);
+    assert.deepEqual([guest.classList.contains("is-own"), named(guest, "Stop"), textOf(one(guest, "sw-tag")), textOf(one(guest, "sw-note")), textOf(one(guest, "sw-foot"))],
+      [true, undefined, "Claude Code's own", "Its coding agent shares its calls and answers, not its thinking.", "14 calls"], "a coding agent's own is read, never stopped");
+    named(work, "Stop").dispatch("click");
+    named(work, "Open beside").dispatch("click");
+    button(work, "Job s1").dispatch("click");
+    work.dispatch("click");
     button(ask, "Open the ask").dispatch("click");
-    assert.deepEqual(calls, [["stop", "s1"], ["beside", "s1"], ["open", "s1"], ["open", "s1"], ["open", "s1"], ["open", "s2"]], "nothing on a tile starts an agent");
+    assert.deepEqual(calls, [["stop", "s1"], ["beside", "s1"], ["open", "s1"], ["open", "s1"], ["open", "s2"]], "nothing on a tile starts an agent");
+    // A press on one of its buttons is that button's alone: the tile's own press, which opens its thread, never follows.
+    for (const b of [named(work, "Stop"), named(work, "Open beside"), button(work, "Job s1"), button(ask, "Open the ask")]) {
+      let kept = false;
+      b.dispatch("click", { stopPropagation: () => void (kept = true) });
+      assert.ok(kept, `${b.attrs["aria-label"] || textOf(b)} keeps its press from the tile`);
+    }
     // Five seconds on: the same tiles, their clocks moved.
     w.paint(rows, guests, NOW + 5_000);
     assert.deepEqual([tiles()[0] === ask, tiles()[2] === work, textOf(one(work, "sw-took"))], [true, true, "1m 35s"]);
@@ -419,7 +442,25 @@ describe("Watch all (proposal_ux §4.7)", () => {
   test("a host with no pane beside the chat and no Stop: neither is offered", () => {
     const w = createWatchAll({ open: () => {} }, { h: fakeH, place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn });
     w.paint([working("s1")], [], NOW);
-    assert.deepEqual(buttonsOf(w.el).map((b) => textOf(b)), ["Builder", "Open thread"]);
+    assert.deepEqual(buttonsOf(w.el).map((b) => textOf(b)), ["Job s1"], "its title alone, which opens its thread as the tile does");
+  });
+
+  // (fails before: yes — a tile's foot said its rounds and its window in words alone)
+  test("a tile's foot draws what its window holds as a bar where its window is known: its share, orange near its line, red past it", () => {
+    const w = createWatchAll({ open: () => {} }, { h: fakeH, place: (p, k) => p.replaceChildren(...k), drawIn: fakeDrawIn });
+    /** The bar and the foot's words of an agent whose context holds `tokens` of a 1M window that compacts at 400k. @param {number} tokens */
+    const footOf = (tokens) => {
+      w.paint([working("s1", { progress: { round: 9, words: "", context: { tokens, window: 1_000_000, usable: 400_000 } } })], [], NOW);
+      const bar = one(w.el, "sw-cm");
+      return [bar.attrs.class, bar.kids[0].attrs.style, textOf(one(w.el, "sw-foot"))];
+    };
+    assert.deepEqual(footOf(136_412), ["sw-cm", "width:14%", "Round 9|136k of 1M · 14%"]);
+    assert.deepEqual(footOf(350_000), ["sw-cm is-warn", "width:35%", "Round 9|350k of 1M · 35%"]);
+    assert.deepEqual(footOf(410_000), ["sw-cm is-error", "width:41%", "Round 9|410k of 1M · 41%"]);
+    assert.deepEqual(footOf(900), ["sw-cm", "width:2%", "Round 9|900 of 1M · <1%"], "a sliver still shows");
+    // No window known: its words alone, no bar.
+    w.paint([working("s1")], [], NOW);
+    assert.deepEqual([one(w.el, "sw-cm"), textOf(one(w.el, "sw-foot"))], [undefined, "Round 6|41k tokens"]);
   });
 });
 
@@ -438,7 +479,7 @@ describe("the Agents tab: List or Tiles, Open beside, Retry, a lead in the strip
 
   // (fails before: yes — proposal_ux §4.7: the tab showed one thread at a time, and nothing every agent at work; U13-D5
   // names the two List and Tiles)
-  test("Tiles lets the open thread go and shows the tiles; a tile's Open thread comes back to the List on it", () => {
+  test("Tiles lets the open thread go and shows the tiles; a tile's title comes back to the List on it", () => {
     const rows = [working("s1"), agentRow("s2")];
     const t = viewOf({ rows: () => rows, openBeside: (/** @type {string} */ id) => t.io.calls.push(["beside", id]) });
     t.view.paint(t.chat);
@@ -450,7 +491,7 @@ describe("the Agents tab: List or Tiles, Open beside, Retry, a lead in the strip
     assert.deepEqual(byClass(t.el, "sw-tile").map((x) => x.attrs["data-id"]), ["s1"], "the agent at work alone");
     assert.equal(mode(t.el, "Tiles").attrs["aria-checked"], "true");
     assert.deepEqual([mode(t.el, "Tiles", "sd-list-head").attrs["aria-checked"], mode(t.el, "List", "sd-list-head").attrs["aria-checked"]], ["true", "false"], "the head's switch says the same");
-    button(one(t.el, "sw-tile"), "Open thread").dispatch("click");
+    button(one(t.el, "sw-tile"), "Job s1").dispatch("click");
     assert.deepEqual([t.chat.side.mode, t.chat.side.open, t.threads.length, t.threads[1].o.id, hidden(one(t.el, "sw")), hidden(one(t.el, "sd-conv"))], ["threads", "s1", 2, "s1", true, false]);
     // A new thread, a /btw, a card's Open: each shows its thread, not the tiles.
     mode(t.el, "Tiles").dispatch("click");

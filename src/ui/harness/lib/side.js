@@ -581,27 +581,38 @@ const lineOf = (s, n) => {
 };
 
 /**
- * What a Watch all tile says (proposal_ux §4.7): its name, its model at its effort, how long it has run, its newest
- * work — the files it changed, the call it is in — and its newest words, what it asks you, and its foot's figures:
- * its rounds and what its context holds, with the share of its window where one is known (`tip`: the whole of that,
- * with where it compacts, lib/subagents.js `contextGauge`). A coding agent's own says what its agent told it, its
- * calls and tokens. `modelTip`: a team's worker whose seat names another model than the one it runs on, that one
- * (`configuredWords`).
+ * What a Watch all tile says (proposal_ux §4.7; laid out as the owner's of 12-04, design artifact
+ * agents-tab-redrawn-bryh, draws it): what it works on (`title`) and how long it has run, as its row says them, its
+ * model at its effort and who started it where your agent did not (`tag`, `tagTone`: `rowLook`'s); what it asks you;
+ * the call it is in (`now`), its newest words, the files it changed (`changes`); its foot's round and what its context
+ * holds (`context`: its words, the share of its window it fills and how near its line that is; `tip`: the whole, with
+ * where it compacts, lib/subagents.js `contextGauge`). A coding agent's own says what its agent told it, its calls and
+ * tokens (`figures`). `name`: its role's, which its glyph is named by. `modelTip`: a team's worker whose seat names
+ * another model than the one it runs on, that one (`configuredWords`).
  * @param {SubagentRow | GuestRow} r @param {number} now
- * @returns {{ name: string, model: string, modelTip?: string, took: string, ask: (ReturnType<typeof askWords> & { question: boolean }) | null,
- *   work: { label: string, text: string, mono: boolean }[], words: string, figures: string, tip: string, own: boolean }}
+ * @returns {{ name: string, title: string, model: string, modelTip?: string, took: string, tag: string, tagTone: "task" | "",
+ *   ask: (ReturnType<typeof askWords> & { question: boolean }) | null, now: { label: string, text: string } | null, words: string,
+ *   changes: string, round: number, context: { held: string, fill: number | null, tone: "" | "warn" | "error" } | null,
+ *   figures: string, tip: string, own: boolean }}
  */
 export function tileWords(r, now) {
+  const look = rowLook(r, now);
   if (isGuest(r)) {
     const g = /** @type {GuestRow} */ (r);
     const tokens = Number(g.tokens) || 0;
     return {
       name: g.agent || "Agent",
+      title: look.title,
       model: g.model ? prettyModel(g.model) : "",
       took: formatWorkedFor(Math.max(0, now - Number(g.startedAt))),
+      tag: look.tag,
+      tagTone: look.tagTone,
       ask: null,
-      work: [],
+      now: null,
       words: g.prompt ? `Started by ${g.of || "its coding agent"}: “${lineOf(g.prompt, 160)}”` : lineOf(g.description, 160),
+      changes: "",
+      round: 0,
+      context: null,
       figures: [g.toolCalls ? `${g.toolCalls} call${g.toolCalls === 1 ? "" : "s"}` : "", tokens ? `${fmt.k(tokens)} tokens` : ""].filter(Boolean).join(" · "),
       tip: "",
       own: true,
@@ -613,26 +624,28 @@ export function tileWords(r, now) {
   const last = s.exchanges.at(-1) || null;
   const files = s.work?.files || [];
   const changed = files.slice(0, 3).map((f) => String(f.path).split("/").pop() || f.path);
-  /** @type {{ label: string, text: string, mono: boolean }[]} */
-  const work = [];
-  if (files.length) work.push({ label: "Changes", text: [...changed, files.length > 3 ? `${files.length - 3} more` : ""].filter(Boolean).join(" · "), mono: false });
-  if (p?.tool) work.push({ label: toolLabel(p.tool.name, null, "running"), text: lineOf(p.tool.args, 80), mono: true });
   // Its newest words, the last paragraph of them: what it says it does now.
   const said = String(p?.words || "").trim().split(/\n\s*\n/).at(-1) || "";
   // What its context holds, with the share of its window where one is known; where it compacts is its thread's head's,
-  // and the figures' tooltip here.
+  // and the foot's tooltip here.
   const gauge = contextGauge(p);
   const configured = configuredWords(s);
   return {
     name: s.card?.name || s.description,
+    title: look.title,
     model: s.model ? `${prettyModel(s.model)}${effortAt(s.effort)}` : "",
     ...(s.model && configured ? { modelTip: `${s.model} · ${configured}` } : {}),
     took: formatWorkedFor(Math.max(0, now - Number(last?.startedAt ?? s.startedAt))),
+    tag: look.tag,
+    tagTone: look.tagTone,
     // A question a sub-agent's chat on another machine asks is its own words (`question`).
     ask: asking ? { ...askWords(asking), question: asking.kind === "question" } : null,
-    work,
+    now: p?.tool ? { label: toolLabel(p.tool.name, null, "running"), text: lineOf(p.tool.args, 80) } : null,
     words: said.length > 280 ? `${said.slice(0, 279)}…` : said,
-    figures: [p?.round ? `${p.round} round${p.round === 1 ? "" : "s"}` : "", gauge?.held || ""].filter(Boolean).join(" · "),
+    changes: files.length ? [`${files.length} file${files.length === 1 ? "" : "s"} changed`, ...changed, files.length > 3 ? `${files.length - 3} more` : ""].filter(Boolean).join(" · ") : "",
+    round: Number(p?.round) || 0,
+    context: gauge ? { held: gauge.held, fill: gauge.fill, tone: gauge.tone } : null,
+    figures: "",
     tip: gauge?.title || "",
     own: false,
   };

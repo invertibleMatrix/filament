@@ -120,7 +120,8 @@ will be before making it, and use only the words and models the person wants; `f
 ## The Agents tab
 
 - **Agents tab** (Alt+3): *In charge of this chat*, *Needs you*, *Working*, *Done*, newest first; **List** or
-  **Tiles** (every agent at work, a tile each, with **Stop**, **Open beside**, **Open thread**).
+  **Tiles** (every agent at work, a tile each: a press on it opens its thread; its foot has **Open beside** and
+  **Stop**).
 - **Its gear** (*Agents in this chat*, this chat's overrides): **Your agent may use** (a tick per agent), **Who runs on
   what** (each agent's and each team's lead's and workers' model here, and whose it is), **Agents run on** (this chat's
   list, models in order, each at an effort; **Use the default** clears it), **Reset all for this chat**, **Edit defaults
