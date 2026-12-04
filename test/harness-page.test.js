@@ -10,7 +10,7 @@ import vm from "node:vm";
 import { createSseParser, createAnthropicAccumulator } from "../src/ui/harness/lib/stream.js";
 import { splitBlocks, renderBlock, mdChat, inline, paintCode, showImage } from "../src/ui/harness/lib/md-stream.js";
 import { langOf } from "../src/ui/harness/lib/highlighter.js";
-import { toolLabel, shouldFollow, alignEvents, stopReasonText, sessionAge, rowMoment, firstThinkingLine, lastThinkingLine, formatWorkedFor, websiteCardsFrom, fileChangePaths, timelineBucket, greetingAt, workedToday, roundCardAnchor, foldSplit } from "../src/ui/harness/lib/labels.js";
+import { toolLabel, shouldFollow, alignEvents, stopReasonText, sessionAge, rowMoment, firstThinkingLine, noteLine, lastThinkingLine, formatWorkedFor, websiteCardsFrom, fileChangePaths, timelineBucket, greetingAt, workedToday, roundCardAnchor, foldSplit } from "../src/ui/harness/lib/labels.js";
 import { h, placeChildren } from "../src/ui/lib/dom.js";
 import { parseRoute, routeFor, onScreen, newChatFolder } from "../src/ui/harness/lib/router.js";
 import { matchShortcut, comboFromEvent } from "../src/ui/harness/shortcuts.js";
@@ -1023,6 +1023,22 @@ test("firstThinkingLine: the first non-empty line, without a heading's marks or 
   assert.equal(firstThinkingLine("## Plan\r\nmore"), "Plan");
   assert.equal(firstThinkingLine("__Why__"), "Why");
   assert.equal(firstThinkingLine("**Fix** the **parser**"), "**Fix** the **parser**", "emphasis inside the line stays: only one wrapped round it whole goes");
+});
+
+// (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: Filament's note had no line to lead
+// with; its words stood whole in a bubble)
+test("noteLine: a note's first sentence without its full stop, and whether more follows it", () => {
+  assert.deepEqual(noteLine(""), { line: "", more: false });
+  assert.deepEqual(noteLine("`npm run build` has failed 3 times."), { line: "`npm run build` has failed 3 times", more: false }, "one sentence: it is all");
+  assert.deepEqual(noteLine("`npm run build` has failed 3 times. If you do not see why, ask your lead."), { line: "`npm run build` has failed 3 times", more: true });
+  assert.deepEqual(
+    noteLine('Filament refused your command: it climbs out of your worktree with ".." into C:\\proj\\.git, where a.js is. Run it there.'),
+    { line: 'Filament refused your command: it climbs out of your worktree with ".." into C:\\proj\\.git, where a.js is', more: true },
+    "a stop in a path or a name ends no sentence",
+  );
+  assert.deepEqual(noteLine("Run `cd a. b` first. Then the tests."), { line: "Run `cd a. b` first", more: true }, "nor one in code between backticks");
+  assert.deepEqual(noteLine("Not run: it needs your yes\r\nGo on with the rest."), { line: "Not run: it needs your yes", more: true }, "a line's end ends it");
+  assert.deepEqual(noteLine("Stop now! Then"), { line: "Stop now!", more: true }, "only a full stop is left out");
 });
 
 test("formatWorkedFor: Worked-for labels", () => {

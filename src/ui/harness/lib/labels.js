@@ -245,6 +245,11 @@ const STEER_FROM = new Set(["lead", "agent", "filament", "developer", "watcher"]
 /** What a message's bubble says of whose it is (`STEER_FROM`), as the run's own heading names it (loop.js `AGENT_HEAD`). */
 export const STEER_FROM_WORDS = Object.freeze({ lead: "From its lead", agent: "From the main agent", filament: "From Filament", developer: "Your answer, relayed by Filament", watcher: "Guidance from a watcher" });
 /**
+ * What became of a message into its run, as its receipt in the agent's thread says (the run's `steer-sent`, `steer-read`,
+ * `steer-unread` and `steer-drop`): waiting, handed to its coding agent, read, never read, taken back.
+ */
+export const STEER_RECEIPT_WORDS = Object.freeze({ queued: "Waits for its next step", sent: "With its agent: it goes in at its next step", read: "Read at its next step", unread: "Never read: its run ended first", dropped: "Taken back: it never went" });
+/**
  * …and with the sender's name where the message carries one: a watcher's guidance names its watcher.
  * @param {{ from?: string, title?: string }} s
  */
@@ -1519,6 +1524,20 @@ export function firstThinkingLine(text) {
   const bare = t.replace(/^#{1,6}\s+/, "");
   const wrapped = /^(\*\*|__)((?:(?!\1).)+)\1$/.exec(bare);
   return (wrapped ? wrapped[2] : bare).trim();
+}
+
+/**
+ * A note's first sentence, the line an agent's thread leads Filament's note with (subagent-viewer.js), its full stop left
+ * out, and whether its words hold more than it: the rest fold under What it was told. A sentence ends at a stop before a
+ * space, or at its line's end (".." in a path, "a.js" in a name, a stop in code between backticks end none).
+ * @param {string} text @returns {{ line: string, more: boolean }}
+ */
+export function noteLine(text) {
+  const all = String(text || "").replace(/\r\n?/g, "\n").trim();
+  const first = all.split("\n")[0].trim();
+  const stop = [...first.matchAll(/`[^`]*`|[.!?](?=\s|$)/g)].find((m) => m[0][0] !== "`");
+  const sentence = stop?.index != null ? first.slice(0, stop.index + 1) : first;
+  return { line: sentence.replace(/\.$/, ""), more: sentence.length < all.length };
 }
 
 /**

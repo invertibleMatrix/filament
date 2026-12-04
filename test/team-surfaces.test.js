@@ -475,9 +475,10 @@ describe("the Team view", () => {
     const src = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
     assert.ok(src.includes("kept(\"look\", cell.looks || [], (k) => lookNote(k, lead));") && src.includes("s.from ? h(\"div\", { class: \"steer-from\" }"));
     // A worker's own thread draws each message into its run, whose it is, and whether it was read (seen in a browser:
-    // the lead's word stood nowhere there before).
+    // the lead's word stood nowhere there before); its receipt's words are labels.js `STEER_RECEIPT_WORDS` (the owner's
+    // of 12-04, design artifact agents-tab-redrawn-bryh), pinned in agent-thread-parity.test.js.
     const viewer = readFileSync("src/ui/harness/subagent-viewer.js", "utf8");
-    assert.ok(viewer.includes(`case "steer": {`) && viewer.includes("(STEER_FROM_WORDS)[String(e.from)] || \"Your message\"") && viewer.includes(`st.textContent = "read at its next step"`));
+    assert.ok(viewer.includes(`case "steer": {`) && viewer.includes("(STEER_FROM_WORDS)[String(e.from)] || \"Your message\"") && viewer.includes(`sent.get(String(id))?.mark("read")`));
   });
 
   // (fails before: yes — no Team view: who answers changed by `/team` alone, whatever the session was doing)

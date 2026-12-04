@@ -169,6 +169,42 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     assert.equal(/** @type {any} */ (chat.el).querySelector(".think-word").textContent, "Thought·a few seconds");
   });
 
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 6: Filament's note stood
+  // whole in a bubble headed From Filament, and each receipt read in lower case with no mark once read)
+  test("Filament's note reads one line, its words whole under What it was told; each message's receipt says whether it was read", async () => {
+    const run = runStream();
+    const row = running("sa_n1");
+    serve = (url) => (url.startsWith("/api/sessions/c1/subagents/sa_n1") ? json({ subagent: row }) : url.startsWith("/api/runs/run_sa_n1/events") ? run.response() : null);
+    const { conv, body } = mounted(row);
+    const refused = "Filament refused your command: it climbs out of your worktree with \"..\". Run it there, with paths inside your worktree.";
+    run.say(
+      { type: "round-start", round: 1, blocksBefore: 0 },
+      { type: "steer", id: "s1", kind: "note", text: refused, from: "filament" },
+      { type: "steer", id: "s2", kind: "note", text: "`npm run build` has failed 3 times.", from: "filament" },
+      { type: "steer", id: "s3", kind: "note", text: "Keep the verdict on screen.", from: "lead" },
+    );
+    await until(() => body.querySelectorAll(".sav-told").length === 2 && body.querySelectorAll(".sav-steer").length === 1, "Filament's two notes, its lead's message");
+    const [note, short] = body.querySelectorAll(".sav-told");
+    assert.equal(note.querySelector(".sav-told-line").innerHTML, "Filament refused your command: it climbs out of your worktree with &quot;..&quot;", "its first sentence, escaped");
+    assert.equal(note.querySelector(".sav-told-from").textContent, "From Filament");
+    const more = note.querySelector(".sav-told-more");
+    const whole = note.querySelector(".sav-told-text");
+    assert.equal(more.textContent, "What it was told");
+    assert.ok(whole.hidden && whole.innerHTML === refused.replaceAll('"', "&quot;"), "its words whole, folded");
+    more.dispatch("click");
+    assert.ok(!whole.hidden && more.getAttribute("aria-expanded") === "true", "a press opens them");
+    assert.equal(short.querySelector(".sav-told-line").innerHTML, "<code>npm run build</code> has failed 3 times", "one sentence reads whole, its code as code");
+    assert.equal(short.querySelector(".sav-told-more"), null, "and folds nothing");
+    assert.equal(body.querySelector(".sav-steer .sav-steer-text").textContent, "Keep the verdict on screen.", "its lead's message stands in its words");
+    const receipts = () => body.querySelectorAll(".sav-steer-state").map((/** @type {any} */ s) => `${s.className.replace("sav-steer-state ", "")} ${s.textContent}`);
+    assert.deepEqual(receipts(), ["is-queued Waits for its next step", "is-queued Waits for its next step", "is-queued Waits for its next step"]);
+    run.say({ type: "steer-sent", ids: ["s3"] }, { type: "steer-read", ids: ["s1", "s3"] }, { type: "steer-sent", ids: ["s3"] }, { type: "steer-unread", ids: ["s2"] });
+    await until(() => receipts()[1].startsWith("is-unread"), "its receipts moved on");
+    assert.deepEqual(receipts(), ["is-read Read at its next step", "is-unread Never read: its run ended first", "is-read Read at its next step"], "read, with its check; its handing over, said after its reading, does not take it back");
+    run.end();
+    conv.close();
+  });
+
   // (fails before: yes — each round whose plan changed kept its own Todo card, so the thread showed one per update)
   test("its plan is one card, at its newest list: the round that had it before draws none", async () => {
     const run = runStream();

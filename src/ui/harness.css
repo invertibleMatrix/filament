@@ -3986,12 +3986,32 @@ details.memory-note[open] > summary.card-title { margin-bottom: 4px; }
 .sav-rounds > .sav-round { content-visibility: auto; contain-intrinsic-size: auto 100px; overflow-clip-margin: 8px; }
 .sav-tools:empty, .sav-notes:empty { display: none; }
 .sav-note { padding-left: 10px; border-left: 2px solid var(--color-glass-sep); font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); }
-/* A message into a worker's run (U7): whose, its words, and whether it was read. */
+/* A message into a worker's run (U7): whose, its words, and its receipt, a check once it was read. */
 .sav-steer { margin: 6px 0 6px auto; max-width: 85%; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .sav-steer-from { font-size: var(--text-ui-sm); color: var(--color-foreground-subtle); font-weight: 500; }
 .sav-steer-text { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--color-border); background: var(--color-surface-raised, transparent); white-space: pre-wrap; overflow-wrap: anywhere; }
-.sav-steer.from-filament .sav-steer-text { border-style: dashed; }
-.sav-steer-state { font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.sav-steer-state { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-ui-sm); color: var(--color-foreground-subtlest); }
+.sav-steer-ic { display: none; }
+.sav-steer-ic svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.sav-steer-state.is-read .sav-steer-ic { display: inline-flex; color: var(--color-sys-green-text); }
+/* Filament's note into a worker's run (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 6): a card
+   of one line beside its shield, on the thread's 20px tile in gray; who it is from, What it was told, and its receipt
+   under it. A line with more words is cut where the card ends: they are all under What it was told. */
+.sav-told { display: flex; gap: 10px; margin: 6px 0; padding: 8px 12px 8px 8px; border: 1px solid var(--inst-sep); border-radius: 10px; background: var(--inst-card); }
+.sav-told-ic { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; color: var(--color-sys-gray-text); background: color-mix(in oklab, var(--color-sys-gray) 16%, transparent); }
+.sav-told-ic svg { width: 12px; height: 12px; stroke-width: 2.3; }
+.sav-told-body { flex: 1; min-width: 0; }
+.sav-told-line { font-size: var(--text-ui-base); font-weight: 500; line-height: 20px; color: var(--inst-label); overflow-wrap: anywhere; }
+.sav-told.has-more .sav-told-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sav-told-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+.sav-told-foot .sav-steer-state { margin-left: auto; }
+.sav-told-more { display: inline-flex; align-items: center; gap: 2px; padding: 0; border: 0; background: none; font: inherit; color: var(--color-sys-blue-text); cursor: pointer; }
+.sav-told-more:hover { text-decoration: underline; }
+.sav-told-chev { display: flex; transition: transform var(--t-think) ease-in-out; }
+.sav-told-chev svg { width: 12px; height: 12px; }
+.sav-told-more[aria-expanded="true"] .sav-told-chev { transform: rotate(90deg); }
+.sav-told-text { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--inst-sep); font-size: var(--text-ui-sm); line-height: 1.5; color: var(--inst-label-2); overflow-wrap: anywhere; }
+.sav-told code { padding: 1px 5px; border-radius: 5px; background: var(--aq-code-chip); box-shadow: inset 0 0 0 0.5px var(--aq-hairline); color: var(--inst-label); font-family: var(--mono); font-size: var(--text-ui-sm); }
 .sav-working { font-size: var(--text-ui-base); font-weight: 500; }
 .sav-end { display: flex; flex-direction: column; gap: 8px; }
 .sav-acts { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

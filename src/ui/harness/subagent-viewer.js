@@ -22,8 +22,8 @@ import { REPLAY_MAX_MS, REPLAY_QUIET_MS } from "./lib/replay-hold.js";
 import { onBus } from "./lib/bus.js";
 import { oneBehind } from "./lib/one-behind.js";
 import { pageShown, whenPageShown } from "./lib/page-shown.js";
-import { alignOnto, letGoOfLog, formatWorkedFor, outputCutWords, subagentViewFact, turnStateWords, STEER_FROM_WORDS } from "./lib/labels.js";
-import { mdChat } from "./lib/md-stream.js";
+import { alignOnto, letGoOfLog, formatWorkedFor, outputCutWords, subagentViewFact, turnStateWords, noteLine, STEER_FROM_WORDS, STEER_RECEIPT_WORDS } from "./lib/labels.js";
+import { mdChat, inline } from "./lib/md-stream.js";
 import { ICONS } from "./lib/icons.js";
 import { button, menu } from "./lib/ui.js";
 import { copyText } from "./lib/clipboard.js";
@@ -99,6 +99,59 @@ function noteOf(e) {
   if (e.type === "budget") return `Budget reached: ${e.which}${e.limit != null ? ` (${e.at} of ${e.limit})` : ""}`;
   if (e.type === "output-cut") return outputCutWords(e).replace(/\.$/, "");
   return null;
+}
+
+/**
+ * A message's receipt under its words: whether its agent read it (labels.js `STEER_RECEIPT_WORDS`), with a check once
+ * it did. `mark(state, from)` moves it on, only from `from` where one is named.
+ */
+function receiptEl() {
+  const words = h("span", {}, STEER_RECEIPT_WORDS.queued);
+  const el = h("div", { class: "sav-steer-state is-queued" }, h("span", { class: "sav-steer-ic", "aria-hidden": "true", html: ICONS.check }), words);
+  /** @type {keyof typeof STEER_RECEIPT_WORDS} */
+  let now = "queued";
+  return {
+    el,
+    /** @param {keyof typeof STEER_RECEIPT_WORDS} state @param {keyof typeof STEER_RECEIPT_WORDS} [from] */
+    mark(state, from) {
+      if (from && now !== from) return;
+      now = state;
+      el.className = `sav-steer-state is-${state}`;
+      words.textContent = STEER_RECEIPT_WORDS[state];
+    },
+  };
+}
+
+/**
+ * Filament's note into its run (why a call of its was refused, a command that keeps failing, an objection's pictures)
+ * as one line beside its shield (the owner's of 12-04, design artifact agents-tab-redrawn-bryh, screen 6): its first
+ * sentence (labels.js `noteLine`), its words whole folded under What it was told, its receipt beside; code in its
+ * backticks drawn as code (md-stream.js `inline`, which escapes the rest). A note of one sentence reads whole on its
+ * line, and folds nothing.
+ * @param {string} text @param {HTMLElement} receipt
+ */
+function filamentNoteEl(text, receipt) {
+  const { line, more } = noteLine(text);
+  const whole = more ? h("div", { class: "sav-told-text", html: inline(text, true) }) : null;
+  /** @type {HTMLElement | null} */
+  let fold = null;
+  if (whole) {
+    whole.hidden = true;
+    const button = h("button", {
+      class: "sav-told-more", type: "button", "aria-expanded": "false",
+      onclick: () => {
+        whole.hidden = !whole.hidden;
+        button.setAttribute("aria-expanded", String(!whole.hidden));
+      },
+    }, "What it was told", h("span", { class: "sav-told-chev", html: ICONS.chevronRight }));
+    fold = button;
+  }
+  return h("div", { class: `sav-told${more ? " has-more" : ""}`, role: "note" },
+    h("span", { class: "sav-told-ic", "aria-hidden": "true", html: ICONS.shieldAlert }),
+    h("div", { class: "sav-told-body" },
+      h("div", { class: "sav-told-line", html: inline(line) }),
+      h("div", { class: "sav-told-foot" }, h("span", { class: "sav-told-from" }, STEER_FROM_WORDS.filament), fold, receipt),
+      whole));
 }
 
 /**
@@ -289,7 +342,7 @@ function exchangeView(ex, index, o) {
   const dirty = new Set();
   /** The round whose plan card stands: the run's newest plan's (labels.js `alignEvents`). @type {number | null} */
   let planRound = null;
-  /** Each message into its run, by its id: the line that says whether it was read. @type {Map<string, HTMLElement>} */
+  /** Each message into its run, by its id: its receipt, which says whether it was read (`receiptEl`). @type {Map<string, ReturnType<typeof receiptEl>>} */
   const sent = new Map();
   /** Each message's words, by its id: the developer may change them while it waits. @type {Map<string, HTMLElement>} */
   const sentText = new Map();
@@ -571,22 +624,27 @@ function exchangeView(ex, index, o) {
       // when it came.
       case "steer": {
         if (e.kind !== "note" || !e.id) break;
-        const state = h("div", { class: "sav-steer-state" }, "waits for its next step");
-        const words = h("div", { class: "sav-steer-text" }, String(e.text || ""));
-        sent.set(String(e.id), state);
-        sentText.set(String(e.id), words);
+        const receipt = receiptEl();
+        sent.set(String(e.id), receipt);
         const at = rounds.size ? Math.max(...rounds.keys()) : 0;
+        // Filament's own is a line of its own (`filamentNoteEl`); one from a person or an agent stands in its words.
+        if (e.from === "filament") {
+          roundView(at).notes.append(filamentNoteEl(String(e.text || ""), receipt.el));
+          break;
+        }
+        const words = h("div", { class: "sav-steer-text" }, String(e.text || ""));
+        sentText.set(String(e.id), words);
         roundView(at).notes.append(h("div", { class: `sav-steer${e.from ? ` from-${String(e.from)}` : ""}` },
           h("div", { class: "sav-steer-from" }, /** @type {Record<string, string>} */ (STEER_FROM_WORDS)[String(e.from)] || "Your message"),
           words,
-          state));
+          receipt.el));
         break;
       }
       case "steer-read":
-        for (const id of e.ids || []) { const st = sent.get(String(id)); if (st) st.textContent = "read at its next step"; }
+        for (const id of e.ids || []) sent.get(String(id))?.mark("read");
         break;
       case "steer-unread":
-        for (const id of e.ids || []) { const st = sent.get(String(id)); if (st) st.textContent = "never read: its run ended first"; }
+        for (const id of e.ids || []) sent.get(String(id))?.mark("unread");
         break;
       // Changed, or taken back, while it waited; handed to its agent (HarnessV4_Tasks C34).
       case "steer-edit": {
@@ -595,10 +653,10 @@ function exchangeView(ex, index, o) {
         break;
       }
       case "steer-drop":
-        for (const id of e.ids || []) { const st = sent.get(String(id)); if (st) st.textContent = "taken back: it never went"; }
+        for (const id of e.ids || []) sent.get(String(id))?.mark("dropped");
         break;
       case "steer-sent":
-        for (const id of e.ids || []) { const st = sent.get(String(id)); if (st && st.textContent === "waits for its next step") st.textContent = "with its agent: it goes in at its next step"; }
+        for (const id of e.ids || []) sent.get(String(id))?.mark("sent", "queued");
         break;
       // Filament's word on how its run ended — a stop, a budget, a rail — as the chat draws a turn's: a note of its
       // own, never the agent's words (the loop writes it into the reply too, for a client that draws none).

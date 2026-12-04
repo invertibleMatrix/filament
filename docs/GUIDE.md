@@ -7230,7 +7230,11 @@ is a **thread**; a team is a row with its workers under it.
   thoughts say how long they took). Each command it ran ends in how it went:
   a green ✓ with what it returned (*✓ 134 chars*), a red ✗ with its exit code (*✗ exit 1*), as its runner reported them;
   a call Filament refused wears a red *Refused*, as a failure does (the chat keeps the exit code in its quiet words, and
-  Refused in gray). Its head leads with the agent's task, as
+  Refused in gray). A note Filament sent into its run (why it refused a call, a command that failed 3 times) is a card
+  of one line beside a shield: the note's first sentence, cut where the card ends, with **What it was told** opening its
+  words whole (a note of one sentence reads whole and opens nothing). Under it and under each message into its run,
+  yours or its lead's, a receipt says what became of it: *Waits for its next step*, *✓ Read at its next step*, *Never
+  read: its run ended first* or *Taken back: it never went*. Its head leads with the agent's task, as
   its row does, beside the agent's glyph on a tile that wears the row's state (a turning ring at work, an orange *!*
   while it asks you, a green arrow with changes to apply, a red cross failed). Under the task, chips name the agent it
   runs as, its model with the level it thinks at ("GLM-5.3 at max") behind its maker's mark, where it edits and who
