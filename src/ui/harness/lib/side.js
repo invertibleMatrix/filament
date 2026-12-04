@@ -619,6 +619,19 @@ const askLine = (asking) => {
 };
 
 /**
+ * What an agent's newest work spent and how long it has run or took, as its row says them: "$0.004", "2m 41s".
+ * @param {SubagentRow} r @param {number} now
+ */
+const rowFigures = (r, now) => {
+  const last = r.exchanges.at(-1) || null;
+  const running = r.status === "running";
+  const end = last ? (last.endedAt ?? (running ? now : null)) : null;
+  const ms = last && end != null ? Math.max(0, end - Number(last.startedAt)) : null;
+  const spent = running ? r.progress?.spent : last?.spentUsd;
+  return { usd: typeof spent === "number" && spent > 0 ? `$${spent.toFixed(spent < 0.1 ? 3 : 2)}` : "", took: ms != null ? formatWorkedFor(ms) : "" };
+};
+
+/**
  * A row of the list: the card's name, the first words of what it was asked, the one fact that matters most now — while
  * it works, the call it is in (U12-D3) — and on the right what it cost and how long it has run or took; `where`, the
  * machine one launched on another works on ("on Workstation"), for such a one alone.
@@ -641,13 +654,10 @@ export function sideRow(r, now) {
     : r.status === "stopped" || r.status === "budget-stopped" ? ["stopped", "warn"]
     : last?.delivery === "sent" || last?.delivery === "auto" ? ["sent", "ok"]
     : ["answered", "ok"];
-  const end = last ? (last.endedAt ?? (running ? now : null)) : null;
-  const ms = last && end != null ? Math.max(0, end - Number(last.startedAt)) : null;
-  const spent = running ? r.progress?.spent : last?.spentUsd;
-  const usd = typeof spent === "number" && spent > 0 ? `$${spent.toFixed(spent < 0.1 ? 3 : 2)}` : "";
-  // One on another machine says where, beside its state's dot (the remote-agents plan's s-ui).
+  const { usd, took } = rowFigures(r, now);
+  // One on another machine says where, beside its state (the remote-agents plan's s-ui).
   const where = machineWords(r);
-  return { name: r.card?.name || r.description, task: String(last?.description || r.description || ""), fact, tone, ...(where ? { where } : {}), right: [usd, ms != null ? formatWorkedFor(ms) : ""].filter(Boolean).join(" · ") };
+  return { name: r.card?.name || r.description, task: String(last?.description || r.description || ""), fact, tone, ...(where ? { where } : {}), right: [usd, took].filter(Boolean).join(" · ") };
 }
 
 /**
@@ -661,14 +671,70 @@ export function guestRow(g, now) {
   const running = g.status === "running";
   /** @type {[string, "works" | "ok" | "warn" | "error"]} */
   const [fact, tone] = running ? ["working", "works"] : g.status === "failed" ? ["failed", "error"] : g.status === "aborted" ? ["cut off", "error"] : g.status === "stopped" ? ["stopped", "warn"] : ["done", "ok"];
-  const ms = running ? Math.max(0, now - g.startedAt) : g.ms;
+  const { held, took } = guestFigures(g, now);
+  return { name: g.agent || "Agent", task: g.description, fact, tone, right: [held, took].filter(Boolean).join(" · ") };
+}
+
+/**
+ * What one of a coding agent's own holds and has called, as its agent says them, and how long it has run or took:
+ * "12k tokens · 6 calls", "1m 1s".
+ * @param {GuestRow} g @param {number} now
+ */
+const guestFigures = (g, now) => {
+  const ms = g.status === "running" ? Math.max(0, now - g.startedAt) : g.ms;
   const tokens = Number(g.tokens) || 0;
   return {
-    name: g.agent || "Agent",
-    task: g.description,
-    fact,
-    tone,
-    right: [tokens ? `${fmt.k(tokens)} tokens` : "", g.toolCalls ? `${g.toolCalls} call${g.toolCalls === 1 ? "" : "s"}` : "", ms != null ? formatWorkedFor(ms) : ""].filter(Boolean).join(" · "),
+    held: [tokens ? `${fmt.k(tokens)} tokens` : "", g.toolCalls ? `${g.toolCalls} call${g.toolCalls === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · "),
+    took: ms != null ? formatWorkedFor(ms) : "",
+  };
+};
+
+/**
+ * The badge a row's glyph wears in its corner, by the tone of its fact: at work, asks you, changes to apply, failed;
+ * none otherwise — once it is done, a row stands quiet.
+ * @param {string} tone @returns {"run" | "ask" | "app" | "err" | null}
+ */
+export const rowBadge = (tone) => (tone === "works" ? "run" : tone === "asks" ? "ask" : tone === "apply" ? "app" : tone === "error" ? "err" : null);
+
+/**
+ * A row of the list as it is laid out (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the same facts as
+ * `sideRow`'s and `guestRow`'s. What it works on leads (`title`), with how long its newest work has run or took
+ * (`time`); under it who started it, only where your agent did not (`tag`; `tagTone` "task" where the task graph did),
+ * its one fact in its state's colour, with the command or path of the call it is in or asks you about apart (`code`:
+ * `fact`, a space and `code` are its fact's words), and what it spent (`figures`; a coding agent's own, what it holds and
+ * has called). `done`: it stands in Done, quiet.
+ * @param {SubagentRow | GuestRow} r @param {number} now
+ * @returns {{ name: string, title: string, time: string, tag: string, tagTone: "task" | "", fact: string, code: string,
+ *   tone: ReturnType<typeof sideRow>["tone"], where?: string, figures: string, done: boolean }}
+ */
+export function rowLook(r, now) {
+  const done = r.status !== "running" && !needsYou(r);
+  if (isGuest(r)) {
+    const w = guestRow(r, now);
+    const f = guestFigures(r, now);
+    return { name: w.name, title: w.task, time: f.took, tag: whoTag(r), tagTone: "", fact: w.fact, code: "", tone: w.tone, figures: f.held, done };
+  }
+  const w = sideRow(r, now);
+  const f = rowFigures(r, now);
+  const p = r.status === "running" ? r.progress : null;
+  const asking = yourAsk(p);
+  // The words before the command: what it asks you to do, or the tool its call is in.
+  const lead = asking ? (asking.kind === "question" ? "" : askWords(asking).verb) : p && !p.asking && p.tool ? String(p.tool.name) : "";
+  const split = !!lead && w.fact.startsWith(`${lead} `);
+  // Your agent's own are most of the list: they wear no tag; the rest say who started them.
+  const yourAgents = !String(r.team?.name || "").trim() && !r.task && r.origin === "agent" && !(/** @type {any} */ (r).heard);
+  return {
+    name: w.name,
+    title: w.task,
+    time: f.took,
+    tag: yourAgents ? "" : whoTag(r),
+    tagTone: !String(r.team?.name || "").trim() && r.task ? "task" : "",
+    fact: split ? lead : w.fact,
+    code: split ? w.fact.slice(lead.length + 1) : "",
+    tone: w.tone,
+    ...(w.where ? { where: w.where } : {}),
+    figures: f.usd,
+    done,
   };
 }
 

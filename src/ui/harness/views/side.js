@@ -6,9 +6,10 @@
 // owner's 10-24) — a row with its crew under it, whose pane is the
 // team's board or card (views/team.js, `io.teams`); a Teams row at the list's foot opens what a team is and each one,
 // and a line under the list the Threads pane, where the chat has threads (chats of their own). On the left the session's agents by what they need of you (U12-D3) — Needs you, Working, Done, the older done
-// under Earlier — each a row: its card's face (U12-D4), its name and a tag of who started it (U12-D2), what it was
-// asked, the one fact that matters now — while it works, the call it is in — its cost and time; with none yet, what a
-// new thread is. The gear beside the list's title opens this chat's own settings for its agents over Library's (the
+// under Earlier — each a row (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): what it was asked and
+// how long it has run or took, its card's glyph (U12-D4) with its state in the corner, whose model it runs on, a tag of
+// who started it where your agent did not (U12-D2), the one fact that matters now — while it works, the call it is in —
+// and its cost; with none yet, what a new thread is. The gear beside the list's title opens this chat's own settings for its agents over Library's (the
 // owner's of 11-05; proposal_ux §4.7): whom the main agent may ask — the row the Agents pane held —, Who runs on what,
 // and the seat (U12-D5; the owner's 10-25): Agents run on, this chat's list in force on a chip tagged with whose it is,
 // a line that says whose it is, Use the default where it is the chat's own, and a meter of its agents at work; a team's
@@ -31,7 +32,7 @@
 // send it. The view
 // is built when it first shows and painted in place after: the list's rows are drawn again on a pulse, the thread only
 // when another opens, the box never under the cursor.
-import { h, morphChildren, placeChildren, setHtml } from "../../lib/dom.js";
+import { clocked, h, morphChildren, placeChildren, setHtml } from "../../lib/dom.js";
 import { ICONS } from "../lib/icons.js";
 import { menu, pageViewOnly, sheet } from "../lib/ui.js";
 import { keepingFocus } from "../lib/keep-focus.js";
@@ -60,9 +61,10 @@ import { WORK_ITEM } from "../lib/agent-work.js";
 import { markFailureSeen } from "../lib/failures-seen.js";
 import {
   BTW_START, DONE_SHOWN, NO_SESSION_YET, TEAM_HOME, answerKey, cardGroups, chosen, draftOn, effortChoices, enhanceWords, exchangeKey, guestRow, isGuest, isTeamItem, launchBody, lineParts, lineStop, mayChoices,
-  noPatchWhy, quickStarts, rowIcon, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, teamLine, unopened, watchRows, whoTag, withTeams,
+  noPatchWhy, quickStarts, rowBadge, rowIcon, rowLook, seatsFrom, seatsLine, seesChoices, shortcutsOf, sideBadge, sideGroups, sideRow, teamLine, unopened, watchRows, whoTag, withTeams,
   dropOf,
 } from "../lib/side.js";
+import { makerMark, makerNamed, makerOf, onKey, subagentOn } from "../lib/makers.js";
 
 /** @typedef {typeof h} Mk */
 /** @typedef {import("../lib/side.js").SideDraft} SideDraft */
@@ -1001,43 +1003,69 @@ export function createSideView(io, o = {}) {
     ui.newBtn.classList.toggle("is-on", st.open === NEW);
     const all = groups();
     drawn.clear();
-    /** @param {any} r */
+    /**
+     * A row's state in its glyph's corner (lib/side.js `rowBadge`): a turning ring at work, on the clock its turning
+     * keeps however the row is drawn again or moved; ! when it asks you; ↓ with changes to apply; × failed. Its fact
+     * says it in words.
+     * @param {ReturnType<typeof rowBadge>} b
+     */
+    const badgeEl = (b) =>
+      b === "run" ? mk("span", { class: "sd-badge is-run", "aria-hidden": "true", ...clocked(0, "spin") })
+      : b === "ask" ? mk("span", { class: "sd-badge is-ask", "aria-hidden": "true" }, "!")
+      : b ? mk("span", { class: `sd-badge is-${b}`, "aria-hidden": "true", html: b === "app" ? ICONS.arrowDown : ICONS.x })
+      : null;
+    /**
+     * An agent's row (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): its role's glyph with its state in
+     * the corner; what it works on and how long it has run or took; under it whose model it runs on, who started it
+     * where your agent did not, its fact in its state's colour and what it spent (lib/side.js `rowLook`). Done, it
+     * stands quiet.
+     * @param {any} r
+     */
     const rowEl = (r) => {
-      const w = wordsOf(r, t);
+      const w = rowLook(r, t);
       const on = st.open === r.id;
       const icon = rowIcon(r);
-      const who = whoTag(r);
+      const ranOn = subagentOn(r);
+      const maker = makerOf(ranOn);
+      const badge = rowBadge(w.tone);
       // An answer of yours not opened yet: the sidebar's unread dot, until its thread opens (`unopened`).
       const unread = !isGuest(r) && unopened(r, st.watch);
-      return keepNode(`row ${r.id}`, "button", { class: `sd-row${on ? " is-on" : ""}${unread ? " is-unread" : ""}`, type: "button", "data-id": r.id, "aria-current": on ? "true" : "false", title: `${w.name}: ${w.task}${unread ? " — its answer is not opened yet" : ""}` }, () => open(r.id),
-        [isGuest(r), icon, w.name, who, w.task, w.tone, w.fact, w.where, w.right, unread],
+      return keepNode(`row ${r.id}`, "button", { class: `sd-row${w.done ? " is-done" : ""}${on ? " is-on" : ""}${unread ? " is-unread" : ""}`, type: "button", "data-id": r.id, "aria-current": on ? "true" : "false", title: `${w.name}: ${w.title}${unread ? " — its answer is not opened yet" : ""}` }, () => open(r.id),
+        [icon, w.name, badge, w.title, w.time, unread, makerNamed(maker) ? onKey(ranOn) : "", w.tag, w.tagTone, w.tone, w.fact, w.code, w.where, w.figures],
         () => [
-          mk("span", { class: `sd-av${isGuest(r) ? " is-own" : ""}`, html: /** @type {any} */ (ICONS)[icon] || ICONS.bot }),
+          mk("span", { class: "sd-av", role: "img", "aria-label": w.name, html: /** @type {any} */ (ICONS)[icon] || ICONS.bot }, badgeEl(badge)),
           mk("span", { class: "sd-row-text" },
-            mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-name" }, w.name), mk("span", { class: "sd-row-who" }, who),
+            mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-task" }, w.title), w.time ? mk("span", { class: "sd-row-time" }, w.time) : null,
               unread ? mk("span", { class: "sd-unread", role: "img", "aria-label": "not opened yet" }) : null),
-            mk("span", { class: "sd-row-task" }, w.task),
             mk("span", { class: "sd-row-meta" },
-              mk("span", { class: `sd-row-fact is-${w.tone}` }, mk("span", { class: `sd-dot is-${w.tone}` }), mk("span", { class: "sd-row-fact-words" }, w.fact)),
+              makerNamed(maker) ? makerMark(mk, maker, { small: true }) : null,
+              w.tag ? mk("span", { class: `sd-row-tag${w.tagTone ? ` is-${w.tagTone}` : ""}` }, w.tag) : null,
+              mk("span", { class: `sd-row-fact is-${w.tone}` }, mk("span", { class: "sd-row-fact-words" }, w.fact, w.code ? [" ", mk("code", {}, w.code)] : null)),
               w.where ? mk("span", { class: "sd-row-where" }, w.where) : null,
-              w.right ? mk("span", { class: "sd-row-right" }, w.right) : null)),
+              w.figures ? mk("span", { class: "sd-row-right" }, w.figures) : null)),
         ],
         () => dropOf({ kind: "agent", row: r }));
     };
-    /** A team's row (U13-D5): its lead's face, its name and how it works for the chat, what it was asked, its state; its crew under it. @param {import("../lib/side.js").TeamItem} x */
+    /**
+     * A team's row (U13-D5), as an agent's: its lead's glyph in its team's colour with its state in the corner, what it
+     * was asked; under it the team, how it works for the chat and its state. Its crew under it.
+     * @param {import("../lib/side.js").TeamItem} x
+     */
     const teamEl = (x) => {
       const on = st.open === x.id;
       const look = x.look || leadLook(x.key);
+      const badge = rowBadge(x.tone);
       return [
-        keepNode(`team ${x.id}`, "button", { class: `sd-row sd-team-row is-${x.way}${on ? " is-on" : ""}`, type: "button", "data-id": x.id, "aria-current": on ? "true" : "false", title: `${x.name}: ${x.task}` }, () => open(x.id),
-          [look.tone, look.icon, x.name, x.way, x.tag, x.task, x.tone, x.fact],
+        keepNode(`team ${x.id}`, "button", { class: `sd-row sd-team-row is-${x.way}${x.group === "done" ? " is-done" : ""}${on ? " is-on" : ""}`, type: "button", "data-id": x.id, "aria-current": on ? "true" : "false", title: `${x.name}: ${x.task}` }, () => open(x.id),
+          [look.tone, look.icon, badge, x.name, x.way, x.tag, x.task, x.tone, x.fact],
           () => [
-            mk("span", { class: `sd-av is-team t-${look.tone}`, html: /** @type {any} */ (ICONS)[look.icon] || ICONS.users }),
+            mk("span", { class: `sd-av is-team t-${look.tone}`, role: "img", "aria-label": x.name, html: /** @type {any} */ (ICONS)[look.icon] || ICONS.users }, badgeEl(badge)),
             mk("span", { class: "sd-row-text" },
-              mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-name" }, x.name), mk("span", { class: `sd-row-tag is-${x.way}` }, x.tag)),
-              mk("span", { class: "sd-row-task" }, x.task),
+              mk("span", { class: "sd-row-top" }, mk("span", { class: "sd-row-task" }, x.task || x.name)),
               mk("span", { class: "sd-row-meta" },
-                mk("span", { class: `sd-row-fact is-${x.tone}` }, mk("span", { class: `sd-dot is-${x.tone}` }), mk("span", { class: "sd-row-fact-words" }, x.fact)))),
+                x.task ? mk("span", { class: "sd-row-name" }, x.name) : null,
+                mk("span", { class: `sd-row-tag is-${x.way}` }, x.tag),
+                mk("span", { class: `sd-row-fact is-${x.tone}` }, mk("span", { class: "sd-row-fact-words" }, x.fact)))),
           ],
           () => dropOf({ kind: "item", item: x })),
         ...x.crew.map((c) => keepNode(`crew ${x.id} ${c.id}`, "button", { class: `sd-row sd-crew-row${st.open === c.id ? " is-on" : ""}`, type: "button", "data-id": c.id, title: c.thread ? `${c.name}: its thread` : `${c.name}: its team's board` }, () => open(c.thread ? c.id : x.id),

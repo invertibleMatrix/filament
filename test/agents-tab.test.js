@@ -164,6 +164,10 @@ describe("the Agents tab: the list and the pane", () => {
     assert.deepEqual([charge.attrs.class, textOf(one(charge, "sd-row-tag")), one(charge, "sd-row-tag").attrs.class, textOf(one(charge, "sd-row-task")), textOf(one(charge, "sd-row-fact-words"))],
       ["sd-row sd-team-row is-charge", "in charge", "sd-row-tag is-charge", "Builders answers your messages; Builder, Reviewer under it", "working"]);
     assert.equal(one(charge, "sd-av").attrs.class, "sd-av is-team t-orange", "its lead's face in its team's colour");
+    // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: a team's row led with its
+    // name, its state a dot, as an agent's did)
+    assert.deepEqual([one(charge, "sd-badge").attrs.class, textOf(one(one(charge, "sd-row-top"), "sd-row-task")), textOf(one(one(charge, "sd-row-meta"), "sd-row-name"))],
+      ["sd-badge is-run", "Builders answers your messages; Builder, Reviewer under it", "Builders"], "laid out as an agent's row: what it was asked first, the team under it");
     const crew = byClass(el, "sd-crew-row");
     assert.deepEqual(crew.map((c) => [c.attrs["data-id"], textOf(one(c, "sd-crew-name")), c.attrs.title]), [["w1", "Builder 1", "Builder 1: its thread"], ["h1", "Hunter 1", "Hunter 1: its team's board"]]);
     // Its row opens its pane: the host's team part, mounted once and painted on that row.

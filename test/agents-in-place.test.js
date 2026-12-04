@@ -79,18 +79,22 @@ test("the Start pane's tiles stay at each pulse; a press on one chooses it", () 
   assert.equal(tiles[1].getAttribute("aria-checked"), "true", "chosen, on the tile that stood");
 });
 
+// (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: the row leads with its task, its clock beside it, its
+// state a turning badge on its glyph)
 test("a running agent's row keeps its parts as its clock and its words move", () => {
   const t = tabOf([]);
-  const name = t.el.querySelector(".sd-row .sd-row-name");
+  const task = t.el.querySelector(".sd-row .sd-row-task");
   const fact = t.el.querySelector(".sd-row .sd-row-fact");
-  const right = t.el.querySelector(".sd-row .sd-row-right");
-  assert.ok(name && fact && right, "the agent's row, its clock at its end");
-  const was = right.textContent;
+  const clock = t.el.querySelector(".sd-row .sd-row-time");
+  const badge = t.el.querySelector(".sd-row .sd-badge.is-run");
+  assert.ok(task && fact && clock && badge, "the agent's row, its clock beside its task, its badge turning");
+  const was = clock.textContent;
   t.pulse(4, "Writing the fix.");
-  same(t.el.querySelector(".sd-row .sd-row-name"), name, "the row's name");
+  same(t.el.querySelector(".sd-row .sd-row-task"), task, "the row's task");
   same(t.el.querySelector(".sd-row .sd-row-fact"), fact, "the row's state");
-  same(t.el.querySelector(".sd-row .sd-row-right"), right, "the row's clock");
-  assert.notEqual(right.textContent, was, "its clock moved");
+  same(t.el.querySelector(".sd-row .sd-row-time"), clock, "the row's clock");
+  same(t.el.querySelector(".sd-row .sd-badge"), badge, "its badge turns on");
+  assert.notEqual(clock.textContent, was, "its clock moved");
 });
 
 test("a tile of Tiles keeps its Stop and its Open thread as its agent's words move; its clock is the one on the page, and Stop stops it", () => {

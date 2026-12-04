@@ -163,7 +163,8 @@ describe("the Agents tab: a row's right-click and its Delete key", () => {
     other.menus.at(-1).items[0].onClick();
     await settled();
     assert.equal(rowEl(other.el, "a2"), undefined);
-    assert.equal(rowEl(other.el, "a1").attrs.class, "sd-row is-on", "a1 is still the open one");
+    // (a done row stands quiet: the owner's of 12-04, design artifact agents-tab-redrawn-bryh)
+    assert.equal(rowEl(other.el, "a1").attrs.class, "sd-row is-done is-on", "a1 is still the open one");
   });
 
   // (fails before: yes — the owner's ask of 10-23)

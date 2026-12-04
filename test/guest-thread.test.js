@@ -220,9 +220,11 @@ describe("the Sub Agents view with a coding agent's own agents", () => {
     assert.deepEqual(byClass(el, "sd-group").map((g) => textOf(g)), ["Working|1", "Done|3"]);
     assert.deepEqual(byClass(el, "sd-row").map((r) => r.attrs["data-id"]), ["run_1~g2", "s1", "s3", "run_1~g1"]);
     const theirs = byClass(el, "sd-row").filter((r) => r.attrs["data-id"].startsWith("run_1~"));
-    assert.deepEqual(theirs.map((r) => [r.attrs["data-id"], one(r, "sd-av").attrs.class, textOf(one(r, "sd-row-name")), textOf(one(r, "sd-row-who")), textOf(one(r, "sd-row-task")), textOf(one(r, "sd-row-fact")), textOf(one(r, "sd-row-right")), one(r, "sd-dot").attrs.class]), [
-      ["run_1~g2", "sd-av is-own", "Explore", "Claude Code's own", "Map the parser", "working", "8.0k tokens · 6 calls · 1m 1s", "sd-dot is-works"],
-      ["run_1~g1", "sd-av is-own", "Explore", "Claude Code's own", "Write the migration", "done", "14 calls · 3m", "sd-dot is-ok"],
+    // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: laid out as every row, its kind in its glyph's
+    // label and its tag saying whose it is)
+    assert.deepEqual(theirs.map((r) => [r.attrs["data-id"], r.attrs.class, one(r, "sd-av").attrs["aria-label"], one(r, "sd-badge")?.attrs.class ?? null, textOf(one(r, "sd-row-task")), textOf(one(r, "sd-row-time")), textOf(one(r, "sd-row-tag")), textOf(one(r, "sd-row-fact")), textOf(one(r, "sd-row-right"))]), [
+      ["run_1~g2", "sd-row", "Explore", "sd-badge is-run", "Map the parser", "1m 1s", "Claude Code's own", "working", "8.0k tokens · 6 calls"],
+      ["run_1~g1", "sd-row is-done", "Explore", null, "Write the migration", "3m", "Claude Code's own", "done", "14 calls"],
     ]);
 
     theirs[0].dispatch("click");

@@ -19,7 +19,7 @@ import { typedOf } from "../src/ui/harness/composer/slash.js";
 import { createHeldAsks } from "../src/ui/harness/lib/held-asks.js";
 import { ACT_ON_REPORT, deliveryFact, freshWords, noBoxWhy, sendChoices, sentWords } from "../src/ui/harness/lib/subagents.js";
 import { toldWords } from "../src/ui/harness/lib/team.js";
-import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, launchBody, limitStop, lineParts, lineStop, mayChoices, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowIcon, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag } from "../src/ui/harness/lib/side.js";
+import { BTW_USAGE, answerKey, btwOf, callWords, cardGroups, chosen, DONE_SHOWN, draftOn, effortChoices, enhanceWords, GEAR_PATHS, launchBody, limitStop, lineParts, lineStop, mayChoices, needsYou, NO_COPY_YET, noPatchWhy, ownGearPaths, rowBadge, rowIcon, rowLook, seatsFrom, seatsLine, seesChoices, shortcutsOf, SIDE_EFFORTS, sideBadge, sideGroups, sideRow, teamLine, watchRows, whoTag } from "../src/ui/harness/lib/side.js";
 import { cardIcon } from "../src/ui/harness/lib/agent-cards.js";
 import { prettyModel } from "../src/ui/harness/lib/families.js";
 import { ICONS } from "../src/ui/harness/lib/icons.js";
@@ -308,6 +308,31 @@ describe("Side: the list, the badge and the strip", () => {
     assert.deepEqual(fact({ status: "stopped" }), ["stopped", "warn"]);
     assert.deepEqual(fact({ status: "failed", work: { pending: 2 } }), ["failed", "error"], "a failure is said before what waits");
     assert.deepEqual([callWords({ name: "bash", args: "x".repeat(200) }).length, callWords(null)], [60, ""]);
+  });
+
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: a row led with its card's name,
+  // tagged most rows "your agent", and said its state in a dot; the same facts now lead with the task, and a call's or
+  // an ask's command stands apart from its words)
+  test("a row as it is laid out: the same facts as sideRow's, its task first, a tag only where your agent did not start it, a command apart, and its badge by its tone", () => {
+    assert.deepEqual(rowLook(mine, NOW), { name: "Builder", title: "Job s1", time: "6s", tag: "yours", tagTone: "", fact: "answered", code: "", tone: "ok", figures: "$0.020", done: true });
+    assert.deepEqual(rowLook(working, NOW), { name: "Builder", title: "Fix the typo", time: "6s", tag: "yours", tagTone: "", fact: "working", code: "", tone: "works", figures: "$0.004", done: false });
+    assert.deepEqual([rowLook(asked, NOW).tag, rowLook(asked, NOW).time, rowLook(asked, NOW).figures], ["", "10s", "$0.010"], "your agent's own wear no tag");
+    assert.deepEqual([agentRow("s7", { origin: "agent", heard: true }), agentRow("s8", { origin: "self" }), agentRow("s9", { task: "t3", origin: "agent" }), agentRow("w1", { origin: "agent", team: { name: "Architect", role: "builder" } })]
+      .map((r) => [rowLook(r, NOW).tag, rowLook(r, NOW).tagTone]), [["your agent — you named it", ""], ["by itself", ""], ["task t3", "task"], ["Architect team", ""]]);
+    /** @param {Record<string, any>} over */
+    const said = (over) => { const r = agentRow("x", over); const w = rowLook(r, NOW); return [w.fact, w.code, w.tone, w.done, [w.fact, w.code].filter(Boolean).join(" ") === sideRow(r, NOW).fact]; };
+    assert.deepEqual(said({ status: "running", progress: { asking: { tool: "bash", args: "npm test" } } }), ["wants to run", "npm test", "asks", false, true]);
+    assert.deepEqual(said({ status: "running", progress: { asking: { tool: "edit", args: "{}", changes: [{ file: "src/a.js" }] } } }), ["wants to edit", "src/a.js", "asks", false, true]);
+    assert.deepEqual(said({ status: "running", progress: { asking: { kind: "question", question: "Queue or fail?" } } }), ["Queue or fail?", "", "asks", false, true], "a question is its words alone");
+    assert.deepEqual(said({ status: "running", progress: { tool: { name: "read", args: "src/core/pool.js\nmore" } } }), ["read", "src/core/pool.js", "works", false, true]);
+    assert.deepEqual(said({ status: "running", progress: { tool: { name: "bash", args: "x".repeat(200) } } }).slice(2), ["works", false, true], "cut where its fact is");
+    assert.deepEqual(said({ status: "running", progress: { asking: { to: "lead", n: 1, question: "?" }, tool: { name: "read", args: "a.js" } } }), ["asks its lead", "", "works", false, true]);
+    assert.deepEqual(said({ work: { pending: 2 } }), ["2 files to apply", "", "apply", false, true]);
+    assert.deepEqual(said({ status: "failed" }), ["failed", "", "error", true, true], "a failed one stands in Done");
+    const g = rowLook(guestRowOf("g1"), NOW);
+    assert.deepEqual([g.name, g.title, g.time, g.tag, g.fact, g.tone, g.figures, g.done], ["Explore", "Own g1", "3m", "Claude Code's own", "done", "ok", "14 calls", true]);
+    assert.deepEqual(rowLook(guestRowOf("g2", { status: "running", startedAt: NOW - 61_000, tokens: 8000, toolCalls: 6 }), NOW).figures, "8.0k tokens · 6 calls");
+    assert.deepEqual(["works", "asks", "apply", "error", "ok", "warn"].map(rowBadge), ["run", "ask", "app", "err", null, null]);
   });
 
   // (fails before: yes — U12-D5: how many agents ran and how many seats were free was said nowhere in the tab; the
@@ -1252,8 +1277,10 @@ describe("Side: the view", () => {
     assert.deepEqual([dotted(), sideBadge(rows, chat.side.watch)], [[], null]);
   });
 
-  // (fails before: yes — U12-D3: the list was grouped by who called, and a row's face was no glyph of its card)
-  test("the list: every agent in its group with its count; a row's glyph, name, who started it, task, fact and right; a row opens its thread, with the held words' store and the way to ask its agent yourself", () => {
+  // (fails before: yes — U12-D3: the list was grouped by who called, and a row's face was no glyph of its card; the
+  // owner's of 12-04 (design artifact agents-tab-redrawn-bryh): a row led with its card's name, said "your agent" on
+  // most rows, and its state was a dot beside its fact)
+  test("the list: every agent in its group with its count; a row's glyph with its state in the corner, its task and time, who started it where your agent did not, its fact and what it spent; a row opens its thread, with the held words' store and the way to ask its agent yourself", () => {
     const rows = [
       agentRow("s1"),
       agentRow("s2", { status: "running", exchanges: [{ description: "Fix the typo", startedAt: NOW - 6000, endedAt: null }] }),
@@ -1264,12 +1291,13 @@ describe("Side: the view", () => {
     const { view, chat, el, threads } = viewOf({ rows: () => rows, held });
     view.paint(chat);
     assert.deepEqual(byClass(el, "sd-group").map((g) => [g.attrs.class, textOf(g)]), [["sd-group is-works", "Working|1"], ["sd-group is-done", "Done|2"]]);
-    assert.deepEqual(byClass(el, "sd-row").map((r) => [r.attrs["data-id"], one(r, "sd-av").attrs.class, one(r, "sd-av").attrs.html === ICONS[r.attrs["data-id"] === "s3" ? "goal" : "hammer"],
-      textOf(one(r, "sd-row-name")), textOf(one(r, "sd-row-who")), textOf(one(r, "sd-row-task")), textOf(one(r, "sd-row-fact")), textOf(one(r, "sd-row-right")), r.attrs["aria-current"]]), [
-      ["s2", "sd-av", true, "Builder", "yours", "Fix the typo", "working", "6s", "false"],
-      ["s1", "sd-av", true, "Builder", "yours", "Job s1", "answered", "$0.020 · 6s", "false"],
-      ["s3", "sd-av", true, "Product", "your agent", "Job s3", "answered", "$0.020 · 6s", "false"],
+    assert.deepEqual(byClass(el, "sd-row").map((r) => [r.attrs["data-id"], r.attrs.class, one(r, "sd-av").attrs.class, one(r, "sd-av").attrs["aria-label"], one(r, "sd-av").attrs.html === ICONS[r.attrs["data-id"] === "s3" ? "goal" : "hammer"],
+      one(r, "sd-badge")?.attrs.class ?? null, textOf(one(r, "sd-row-task")), textOf(one(r, "sd-row-time")), textOf(one(r, "sd-row-tag")), textOf(one(r, "sd-row-fact")), textOf(one(r, "sd-row-right")), r.attrs["aria-current"]]), [
+      ["s2", "sd-row", "sd-av", "Builder", true, "sd-badge is-run", "Fix the typo", "6s", "yours", "working", "", "false"],
+      ["s1", "sd-row is-done", "sd-av", "Builder", true, null, "Job s1", "6s", "yours", "answered", "$0.020", "false"],
+      ["s3", "sd-row is-done", "sd-av", "Product", true, null, "Job s3", "6s", "", "answered", "$0.020", "false"],
     ]);
+    assert.deepEqual(byClass(el, "sd-row").map((r) => r.attrs.title), ["Builder: Fix the typo", "Builder: Job s1", "Product: Job s3"], "its card's name in its hover and its glyph's label");
     assert.equal(one(el, "sd-new").classList.contains("is-on"), true);
 
     byClass(el, "sd-row")[2].dispatch("click");
@@ -1338,7 +1366,7 @@ describe("Side: the view", () => {
     view.paint(chat);
     assert.deepEqual([byClass(el, "sd-row")[0] === s2, textOf(one(s2, "sd-row-task")), s2.attrs.title, s1.kids === insides], [true, "Fix the other typo", "Builder: Fix the other typo", true], "its words, in place");
     s1.dispatch("click");
-    assert.deepEqual([byClass(el, "sd-row")[1] === s1, s1.attrs.class, s1.attrs["aria-current"], s2.attrs["aria-current"]], [true, "sd-row is-on", "true", "false"], "opened, the same row marked");
+    assert.deepEqual([byClass(el, "sd-row")[1] === s1, s1.attrs.class, s1.attrs["aria-current"], s2.attrs["aria-current"]], [true, "sd-row is-done is-on", "true", "false"], "opened, the same row marked");
 
     rows = [working("Fix the other typo")];
     view.paint(chat);
@@ -1357,7 +1385,7 @@ describe("Side: the view", () => {
     view.open("s2");
     const strip = one(one(el, "sd-asks"), "ask-strip");
     assert.deepEqual([one(el, "sd-asks").classList.contains("hidden"), strip.attrs["aria-label"], textOf(strip).split("|").slice(0, 3)], [false, "Builder asks you", ["Builder", "wants to run", "npm test"]]);
-    assert.deepEqual([textOf(one(el, "sd-group")), textOf(one(byClass(el, "sd-row")[0], "sd-row-fact")), one(byClass(el, "sd-row")[0], "sd-dot").attrs.class], ["Needs you|1", "wants to run npm test", "sd-dot is-asks"]);
+    assert.deepEqual([textOf(one(el, "sd-group")), textOf(one(byClass(el, "sd-row")[0], "sd-row-fact")), one(byClass(el, "sd-row")[0], "sd-badge").attrs.class], ["Needs you|1", "wants to run| |npm test", "sd-badge is-ask"]);
     view.paint(chat);
     assert.equal(one(one(el, "sd-asks"), "ask-strip"), strip, "the same call from pulse to pulse: its answers stand");
     io.calls.length = 0;

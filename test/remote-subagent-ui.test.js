@@ -101,7 +101,7 @@ describe("the machine that launched it", () => {
   });
 
   // (fails before: yes — the tab's row had no `where`: nothing said the agent worked on another machine)
-  test("its row in the Sub Agents tab says on its machine beside its state's dot; a local row has none", () => {
+  test("its row in the Sub Agents tab says on its machine beside its state; a local row has none", () => {
     const remote = agentRow("sa_r", { asked: false, origin: "agent", status: "running", machine: ON, remote: THERE, provider: null, exchanges: [{ description: "Run the suite", startedAt: 1, endedAt: null }] });
     const local = agentRow("sa_l");
     assert.equal(sideRow(remote, 2).where, "on Workstation");
@@ -113,7 +113,9 @@ describe("the machine that launched it", () => {
     const rowOf = (/** @type {string} */ id) => every(view.el, (x) => x.attrs?.["data-id"] === id && String(x.attrs?.class || "").includes("sd-row"))[0];
     const meta = byClass(rowOf("sa_r"), "sd-row-meta")[0];
     assert.deepEqual(byClass(meta, "sd-row-where").map(textOf), ["on Workstation"]);
-    assert.equal(byClass(meta, "sd-dot").length, 1, "beside the dot its state already wears");
+    // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: its state is its fact's colour and its glyph's
+    // badge, no dot)
+    assert.equal(byClass(meta, "sd-row-fact").length, 1, "beside the state its row already says");
     assert.deepEqual(byClass(rowOf("sa_l"), "sd-row-where"), [], "a local row says no machine");
   });
 

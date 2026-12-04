@@ -16,7 +16,7 @@
 .sd .inst-btn.is-primary:hover { background: color-mix(in oklab, var(--aq-accent) 88%, #fff); }
 
 /* ---- the list: the session's agents by what they need of you (U12-D3) ---- */
-.sd-list { flex: none; width: 300px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--inst-sep); }
+.sd-list { flex: none; width: 328px; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--inst-sep); }
 /* Its head (U13-D5): who the list is, in a line; the gear beside its title. */
 .sd-list-head { flex: none; padding: 14px 16px 0; }
 .sd-list-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -43,16 +43,17 @@
 .sd-new-ic { display: inline-flex; color: var(--inst-label-2); }
 .sd-new-ic svg { width: 14px; height: 14px; }
 .sd-new-kbd { margin-left: auto; padding: 1px 6px; border-radius: 5px; background: var(--inst-well); box-shadow: inset 0 0 0 1px var(--inst-sep); font: 500 var(--text-ui-xs) var(--font); color: var(--inst-label-3); }
-/* A team's row (U13-D5): its lead's face in its team's colour, how it works for the chat in a tag — gold in charge, blue
-   on the side — and its crew under it, a line each. */
-.sd-av.is-team { background: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 16%, transparent); color: var(--pf-text, var(--color-sys-purple-text)); }
-.sd-row-tag { flex: none; padding: 0 6px; border-radius: 5px; font-size: var(--text-ui-xs); font-weight: 600; white-space: nowrap; background: var(--inst-btn); color: var(--inst-label-2); }
+/* A team's row (U13-D5): its lead's glyph on a tile in its team's colour, under what it was asked the team and how it
+   works for the chat in a tag — gold in charge, blue on the side — and its crew under it, a line each. */
+.sd-av.is-team { border-color: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 22%, transparent); background: color-mix(in oklab, var(--pf, var(--color-sys-purple)) 16%, transparent); color: var(--pf-text, var(--color-sys-purple-text)); }
+.sd-row.is-done .sd-av.is-team { background: none; }
+.sd-team-row .sd-row-meta > .sd-row-name { flex: 0 1 auto; max-width: 40%; font-size: inherit; font-weight: 600; color: var(--inst-label-2); }
 .sd-row-tag.is-side { background: color-mix(in oklab, var(--color-sys-blue) 15%, transparent); color: color-mix(in oklab, var(--color-sys-blue-text) 72%, var(--inst-label)); }
 .sd-row-tag.is-charge { background: color-mix(in oklab, var(--color-sys-yellow) 14%, transparent); color: color-mix(in oklab, var(--color-sys-yellow-text) 80%, var(--inst-label)); }
 .sd-team-row.is-charge { box-shadow: inset 2px 0 0 color-mix(in oklab, var(--color-sys-yellow) 70%, transparent); }
 .sd-crew-row { align-items: center; gap: 8px; padding: 4px 8px 4px 22px; }
-.sd-av.is-crew { width: 22px; height: 22px; margin: 0; border-radius: 6px; background: color-mix(in oklab, var(--pf, var(--color-sys-blue)) 14%, transparent); color: var(--pf-text, var(--color-sys-blue-text)); }
-.sd-av.is-crew svg { width: 12px; height: 12px; }
+.sd-av.is-crew { width: 22px; height: 22px; margin: 0; border: 0; border-radius: 6px; background: color-mix(in oklab, var(--pf, var(--color-sys-blue)) 14%, transparent); color: var(--pf-text, var(--color-sys-blue-text)); }
+.sd-av.is-crew > svg { width: 12px; height: 12px; }
 .sd-crew-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-sm); color: var(--inst-label-2); }
 .sd-crew-row .sd-row-fact { flex: none; font-size: var(--text-ui-xs); }
 /* The Teams row at the list's foot: what a team is and each one. */
@@ -62,44 +63,63 @@
 /* No thread yet: what a new thread is. */
 .sd-none { margin: 14px 8px 0; font-size: var(--text-ui-sm); line-height: 1.5; color: var(--inst-label-2); }
 .sd-groups { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 1px; }
-.sd-group { display: flex; align-items: center; gap: 6px; margin: 14px 0 4px; padding: 0 8px; font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--inst-label-3); }
-.sd-group-n { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--inst-btn); font-size: var(--text-ui-xs); letter-spacing: 0; text-align: center; color: var(--inst-label-2); }
+/* A part's head: its name and how many stand in it; Needs you in orange. */
+.sd-group { display: flex; align-items: center; gap: 6px; height: 28px; margin: 10px 0 0; padding: 0 6px 0 8px; font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--inst-label-3); user-select: none; }
+.sd-group-n { letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .sd-group.is-needs { color: var(--color-sys-orange-text); }
-.sd-group.is-needs .sd-group-n { background: color-mix(in oklab, var(--color-sys-orange) 18%, transparent); color: var(--color-sys-orange-text); }
-.sd-group.is-works .sd-group-n { background: color-mix(in oklab, var(--color-sys-blue) 16%, transparent); color: var(--color-sys-blue-text); }
+/* A row (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): what it works on first; done, it stands quiet. */
 .sd-row {
-  display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 10px;
+  display: flex; align-items: flex-start; gap: 11px; width: 100%; padding: 8px 8px 8px 9px; border: 0; border-radius: 9px;
   background: none; cursor: pointer; text-align: left; font: inherit; color: var(--inst-label);
   transition: background-color var(--t-fast) var(--ease);
 }
-.sd-row:hover { background: var(--inst-card); }
-.sd-row.is-on { background: var(--inst-card-hover); box-shadow: inset 0 0 0 1px var(--inst-sep); }
-/* A row's face (U12-D4): blue for a worker, purple for a lead, grey for a coding agent's own. */
-.sd-av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-top: 1px; border-radius: 8px; background: color-mix(in oklab, var(--color-sys-blue) 14%, transparent); color: var(--color-sys-blue-text); }
-.sd-av.is-own { background: var(--inst-btn); color: var(--inst-label-2); }
-.sd-av svg { width: 15px; height: 15px; }
-.sd-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.sd-row-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.sd-row-name { flex: none; max-width: 60%; font-size: var(--text-ui-caption); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Who started it (U12-D2). */
-.sd-row-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui-xs); color: var(--inst-label-3); }
+.sd-row:hover { background: var(--color-hover); }
+.sd-row.is-on { background: var(--color-selected); }
+/* Its glyph (U12-D4), its role's, on a tile, with its state in the tile's corner (lib/side.js `rowBadge`). */
+.sd-av {
+  position: relative; flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 1px; box-sizing: border-box;
+  border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-card); color: var(--inst-label-2);
+  transition: color var(--t-fast) var(--ease);
+}
+.sd-row:is(:hover, .is-on) .sd-av { color: var(--inst-label); }
+.sd-row.is-done .sd-av { background: none; color: var(--inst-label-3); }
+.sd-av > svg { width: 15px; height: 15px; }
+.sd-badge {
+  position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--color-background); box-shadow: 0 0 0 2px var(--color-background); color: #fff; font-size: var(--text-ui-2xs); font-weight: 800; line-height: 1;
+}
+.sd-badge > svg { width: 9px; height: 9px; stroke-width: 3.5; }
+.sd-badge.is-run::before {
+  content: ""; width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%;
+  border: 1.8px solid color-mix(in oklab, var(--color-sys-blue) 28%, transparent); border-top-color: var(--color-sys-blue); border-right-color: var(--color-sys-blue);
+  animation: spin 1.1s steps(33) infinite;
+}
+.sd-badge.is-ask { background: var(--color-sys-orange); }
+.sd-badge.is-app { background: var(--color-sys-green); }
+.sd-badge.is-err { background: var(--color-sys-red); }
+.sd-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sd-row-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sd-row-name { flex: none; max-width: 60%; font-size: var(--text-ui-caption); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-row-task { font-size: var(--text-ui-sm); color: var(--inst-label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sd-row-meta { display: flex; align-items: center; gap: 8px; font-size: var(--text-ui-xs); color: var(--inst-label-3); white-space: nowrap; }
-.sd-row-fact { min-width: 0; display: inline-flex; align-items: center; gap: 5px; }
-.sd-row-fact-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sd-row-top > .sd-row-task { flex: 1; min-width: 0; font-size: var(--text-ui-caption); font-weight: 500; color: var(--inst-label); }
+.sd-row.is-done .sd-row-top > .sd-row-task { font-weight: 400; color: var(--inst-label-2); }
+.sd-row-time { flex: none; font-size: var(--text-ui-sm); color: var(--inst-label-3); }
+/* Under it: whose model it runs on, who started it (U12-D2) where your agent did not, its fact, what it spent. */
+.sd-row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-ui-sm); color: var(--inst-label-3); white-space: nowrap; }
+.sd-row-meta > .mk { color: var(--inst-label-2); }
+.sd-row-tag { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; padding: 0 5px; border-radius: 4px; line-height: 16px; font-size: var(--text-ui-xs); font-weight: 600; white-space: nowrap; background: var(--inst-btn); color: var(--inst-label-2); }
+.sd-row-tag.is-task { background: color-mix(in oklab, var(--color-sys-indigo) 16%, transparent); color: var(--color-sys-indigo-text); }
+.sd-row-fact { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sd-row-fact code { font-family: var(--mono); font-size: 0.95em; }
 .sd-row-fact.is-works { color: var(--color-sys-blue-text); }
-.sd-row-fact.is-asks { color: var(--color-sys-orange-text); font-weight: 600; }
-.sd-row-fact.is-apply { color: var(--color-sys-green-text); font-weight: 600; }
+.sd-row-fact.is-asks { color: var(--color-sys-orange-text); }
+.sd-row-fact.is-apply { color: var(--color-sys-green-text); }
 .sd-row-fact.is-error { color: var(--color-sys-red-text); }
-.sd-row-right { margin-left: auto; flex: none; }
-.sd-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--color-sys-gray); }
-.sd-dot.is-works { background: var(--color-sys-blue); animation: view-dot-breathe 1.6s steps(6) infinite; }
-.sd-dot.is-asks { background: var(--color-sys-orange); }
-.sd-dot:is(.is-ok, .is-apply) { background: var(--color-sys-green); }
-.sd-dot.is-error { background: var(--color-sys-red); }
+.sd-row-where { flex: none; }
+.sd-row-right { flex: none; margin-left: auto; padding-left: 4px; }
 /* An answer of yours not opened yet (lib/side.js `unopened`): the sidebar's unread dot, at the row's top right. */
-.sd-unread { flex: none; align-self: center; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--color-dot-unread); }
-.sd-row.is-unread .sd-row-name { font-weight: 700; }
+.sd-unread { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--color-dot-unread); }
+.sd-row.is-unread .sd-row-top > .sd-row-task { font-weight: 650; }
 .sd-earlier {
   display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; height: 26px; margin: 2px 4px; padding: 0 8px;
   border: 0; border-radius: 7px; background: none; cursor: pointer; font: inherit; font-size: var(--text-ui-sm); font-weight: 550; color: var(--inst-label-2);
@@ -386,8 +406,9 @@ code.sw-work-text { font: var(--text-ui-xs) var(--mono); }
   .sd-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sd-dot.is-works, .sd-enhance.busy .sd-enhance-ic, .sw-spin { animation: none; }
+  .sd-badge.is-run::before, .sd-enhance.busy .sd-enhance-ic, .sw-spin { animation: none; }
   .sd-meter-fill { transition: none; }
 }
-[data-motion="off"] .sd-dot.is-works, [data-motion="off"] .sd-meter-fill, [data-motion="off"] .sw-spin { animation: none; transition: none; }
-[data-motion="reduced"] :is(.sd-dot.is-works, .sd-enhance.busy .sd-enhance-ic, .sw-spin) { animation: none; }
+[data-motion="off"] .sd-badge.is-run::before, [data-motion="off"] .sd-meter-fill, [data-motion="off"] .sw-spin { animation: none; transition: none; }
+[data-motion="reduced"] :is(.sd-enhance.busy .sd-enhance-ic, .sw-spin) { animation: none; }
+[data-motion="reduced"] .sd-badge.is-run::before { animation: none; }
