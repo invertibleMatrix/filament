@@ -397,10 +397,12 @@ describe("where a visual stands in its turn (VC-41, VC-42)", () => {
   test("it never folds, live or settled: one drawn before the answer stands between the work and it; one drawn after stays after it", () => {
     for (const live of [true, false]) {
       assert.deepEqual(names(foldSplit([cards, pic, answer, pic2, files], { live })), live
-        ? { lastText: "answer", lead: [], pictures: ["pic"], fold: ["cards"], after: ["pic2", "files"], closing: null }
-        : { lastText: "answer", lead: [], pictures: ["pic"], fold: ["cards"], after: ["pic2", "files"], closing: null }, live ? "live" : "settled");
+        ? { lastText: "answer", earlier: [], lead: [], pictures: ["pic"], fold: ["cards"], after: ["pic2", "files"], closing: null }
+        : { lastText: "answer", earlier: [], lead: [], pictures: ["pic"], fold: ["cards"], after: ["pic2", "files"], closing: null }, live ? "live" : "settled");
       assert.deepEqual(names(foldSplit([cards, pic, cards2], { live })).pictures, ["pic"], "more work after it folds above it; it does not move");
-      assert.deepEqual(names(foldSplit([words, pic, answer], { live })), { lastText: "answer", lead: ["words"], pictures: ["pic"], fold: [], after: [], closing: null }, "words alone stand above it, in the order said");
+      assert.deepEqual(names(foldSplit([words, pic, answer], { live })), { lastText: "answer", earlier: [], lead: ["words"], pictures: ["pic"], fold: [], after: [], closing: null }, "words alone stand above it, in the order said");
+      // The answer's words before a picture it drew stay where they were said: the picture ends them, so none moves.
+      assert.deepEqual(names(foldSplit([cards, words, pic, answer], { live })), { lastText: "answer", earlier: [], lead: [], pictures: ["pic"], fold: ["cards", "words"], after: [], closing: null }, "a picture between the words ends the answer's");
     }
     const live = names(foldSplit([words, pic], { live: true }));
     assert.deepEqual([live.lastText, live.after], ["words", ["pic"]], "live, drawn after the newest words: under them");

@@ -564,11 +564,11 @@ test("V6-14: settled, Filament's closing note is the turn's last word — under 
   const words = text("Scout confirms two callers. Launching the Builder now.");
   const asked = text(PERMISSION);
   const note = { kind: "permission", text: PERMISSION };
-  assert.deepEqual(foldSplit([cards, words, asked, web, files], { note }), { lastText: words, lead: [], pictures: [], fold: [cards], after: [web, files], closing: asked }, "the words stand with their cards; the note closes the turn");
-  assert.deepEqual(foldSplit([words, cards, asked], { note }), { lastText: null, lead: [], pictures: [], fold: [words, cards], after: [], closing: asked }, "a note after the work closes the turn too");
-  assert.deepEqual(foldSplit([cards, words, asked, files], { live: true, note }), { lastText: words, lead: [], pictures: [], fold: [cards], after: [asked, files], closing: null }, "live, the order it happened in");
+  assert.deepEqual(foldSplit([cards, words, asked, web, files], { note }), { lastText: words, earlier: [], lead: [], pictures: [], fold: [cards], after: [web, files], closing: asked }, "the words stand with their cards; the note closes the turn");
+  assert.deepEqual(foldSplit([words, cards, asked], { note }), { lastText: null, earlier: [], lead: [], pictures: [], fold: [words, cards], after: [], closing: asked }, "a note after the work closes the turn too");
+  assert.deepEqual(foldSplit([cards, words, asked, files], { live: true, note }), { lastText: words, earlier: [], lead: [], pictures: [], fold: [cards], after: [asked, files], closing: null }, "live, the order it happened in");
   const tl = readFileSync("src/ui/harness/conversation/timeline.js", "utf8");
-  assert.match(tl, /const \{ asked, rest \} = askedApart\(segmentsShown\(turn\)\);\s+const \{ lastText, lead, pictures, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
+  assert.match(tl, /const \{ asked, rest \} = askedApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, pictures, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
   assert.match(tl, /\.\.\.after\.map\(\(s\) => s\.el\), v\.notices, v\.orders, .*, v\.tree, v\.shim, v\.unused \|\| null, v\.offer \|\| null, closing \? closing\.el : null, v\.foot\]/, "the page draws it after the order rows, the tree card and Run as a flow (OA6), before the footer");
 });
 

@@ -6162,7 +6162,9 @@ but its screenshots are files in the temp folder, outside the project, which the
   steps they came in on hover; "The work so far · in filament-wt · running npm test" once the agent's calls work in
   another folder than the chat's, "in Filament" when they come back) with a card per tool call and live shell
   output — open while the turn runs and after it ends, folded when the chat's next turn starts (one you opened or closed
-  yourself stays as you left it) — the plan, then the reply and a card
+  yourself stays as you left it) — the plan, then the reply, which never folds: words the agent wrote before its last
+  line stand with it where it only ticked its plan, closed its task graph or noted a memory between them (a command or
+  an edit between them is work, and the words before it fold with it), and a card
   of the files the turn changed, each with its added and removed lines; a click on a file opens it in Changes, on
   that turn. The card counts the files the
   turn's agents wrote and edited — its own and its helpers' — each once, in every repository or worktree they wrote

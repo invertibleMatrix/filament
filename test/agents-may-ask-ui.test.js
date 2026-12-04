@@ -303,10 +303,10 @@ describe("a finished turn keeps the main agent's asks in view", () => {
     const files = seg("files");
     const split = askedApart([words, cardsSeg, answer, asked, files]);
     assert.deepEqual(split, { asked: [asked], rest: [words, cardsSeg, answer, files] });
-    assert.deepEqual(foldSplit(split.rest), { lastText: answer, lead: [], pictures: [], fold: [words, cardsSeg], after: [files], closing: null });
+    assert.deepEqual(foldSplit(split.rest), { lastText: answer, earlier: [], lead: [], pictures: [], fold: [words, cardsSeg], after: [files], closing: null });
     // A turn that only asked: nothing is left to fold, so its words stand over the card and the answer under it.
     const bare = askedApart([words, answer, asked]);
-    assert.deepEqual(foldSplit(bare.rest), { lastText: answer, lead: [words], pictures: [], fold: [], after: [], closing: null });
+    assert.deepEqual(foldSplit(bare.rest), { lastText: answer, earlier: [], lead: [words], pictures: [], fold: [], after: [], closing: null });
     assert.deepEqual(askedApart(null), { asked: [], rest: [] });
   });
 
@@ -314,16 +314,16 @@ describe("a finished turn keeps the main agent's asks in view", () => {
     const timeline = source("conversation/timeline.js");
     assert.match(timeline, /drawn = null, asksApart = !live, steers = true, ownChat = true \}\) \{\n\s*const rows = roundRows\(cell, \{ onPrompt, runId, turnAt, asksApart, drawn, live \}\);/, "a settled turn's rounds leave the asks out");
     assert.match(timeline, /const asked = live \? \[\] : askedRows\(drawn\.map\(\(r\) => al\.byRound\.get\(r\)\), \{ onPrompt, runId: turn\.runId, turnAt \}\);/);
-    assert.match(timeline, /if \(!rows\.length && !pics\.length && !own\.length\) continue;/, "no empty box for the fold to count");
+    assert.match(timeline, /if \(!rows\.length && !pics\.length && !own\.length\) \{\n\s+apart\.push\(\.\.\.rounds\);\n\s+continue;\n\s+\}/, "no empty box for the fold to count");
     assert.match(timeline, /const box = rows\.length \? keptBox\(v\.boxes, rounds\[0\], rows\) : null;/, "a round that only drew has no box");
-    assert.match(timeline, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), el: box \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/);
+    assert.match(timeline, /turn\.segments\.splice\(idx, 0, \.\.\.\(box \? \[\{ kind: "cards", round: rounds\[0\], last: rounds\.at\(-1\), el: box, \.\.\.\(records \? \{ records \} : \{\}\) \}\] : \[\]\), \.\.\.pics, \.\.\.here\);/);
     assert.match(timeline, /if \(asked\.length\) turn\.segments\.push\(\{ kind: "asked", round: Infinity, el: h\("div", \{ class: "cards asked-cards" \}, \.\.\.asked\) \}\);/);
     assert.match(timeline, /if \(!turn\.segments\.some\(\(s\) => s\.kind === "cards" \|\| s\.kind === "compacted"\) && !asked\.length\) archiveCards\(turn\);/, "the archived stubs do not stand in for cards drawn apart");
     // (changed with the owner's of 12-03 — fails before: yes, no card of the chat's threads stood in a turn's work, so
     // none was among what is drawn anew)
     assert.match(timeline, /s\.kind !== "cards" && s\.kind !== "files" && s\.kind !== "asked" && s\.kind !== "visual" && s\.kind !== "artifact" && s\.kind !== "compacted" && s\.kind !== "hold" && s\.kind !== "thread"\);/, "drawn anew each time the turn's cards are placed");
-    assert.match(timeline, /const \{ asked, rest \} = askedApart\(segmentsShown\(turn\)\);\s+const \{ lastText, lead, pictures, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
-    assert.match(timeline, /\.\.\.lead\.map\(\(s\) => s\.el\), \.\.\.pictures\.map\(\(s\) => s\.el\), \.\.\.asked\.map\(\(\/\*\* @type \{any\} \*\/ s\) => s\.el\), lastText \? lastText\.el : null,/, "over the answer, where the agent's decision follows");
+    assert.match(timeline, /const \{ asked, rest \} = askedApart\(segmentsShown\(turn\)\);\s+const \{ lastText, earlier, lead, pictures, fold, after, closing \} = foldSplit\(rest, \{ live, note: turn\.note \}\);/);
+    assert.match(timeline, /\.\.\.lead\.map\(\(s\) => s\.el\), \.\.\.pictures\.map\(\(s\) => s\.el\), \.\.\.asked\.map\(\(\/\*\* @type \{any\} \*\/ s\) => s\.el\), \.\.\.earlier\.map\(\(s\) => s\.el\), lastText \? lastText\.el : null,/, "over the answer, where the agent's decision follows");
   });
 });
 

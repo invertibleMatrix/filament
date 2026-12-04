@@ -3291,9 +3291,13 @@ export const replyTextOf = (blocks, sep = "\n") =>
  * its answer (HarnessV3-Views V6-14). A visual the agent drew never folds, live or settled (HarnessV4_Visuals_Plan
  * VC-41, VC-42): its frame moved in the page would draw again from its start. One drawn before the last text stands
  * between the work and that text (`pictures`), in the order drawn; one drawn after it stays where it is, after it.
+ * The answer is more than its last text where the fold holds work (`earlier`, answerBefore): the words right before it
+ * with only thinking or the turn's own record-keeping between them (a plan ticked, the graph closed, a memory noted:
+ * a box of `records`) stand with it, so a report an agent wrote before it ticked its plan and said its last line never
+ * folds away as work (the owner's of 12-04).
  * @param {{ kind: string, block?: { type?: string, text?: string } }[]} segments
  * @param {{ live?: boolean, note?: { text?: string } | null }} [opts]
- * @returns {{ lastText: { kind: string, el?: any } | null, lead: any[], pictures: any[], fold: any[], after: any[], closing: { kind: string, el?: any } | null }}
+ * @returns {{ lastText: { kind: string, el?: any } | null, earlier: any[], lead: any[], pictures: any[], fold: any[], after: any[], closing: { kind: string, el?: any } | null }}
  */
 export function foldSplit(segments, { live = false, note = null } = {}) {
   const all = segments || [];
@@ -3305,16 +3309,80 @@ export function foldSplit(segments, { live = false, note = null } = {}) {
   const segs = closing ? all.filter((s) => s !== closing) : all;
   const at = closing ? (words ? end - 1 : -1) : end;
   const lastText = at >= 0 ? segs[at] : null;
+  /** Words alone stand above the answer; else the answer's own words before its last text stand out of the fold. @param {any[]} fold @param {any[]} after */
+  const stand = (fold, after) => {
+    const split = wordsStand(lastText, fold, after);
+    const earlier = split.fold.length ? answerBefore(segs, at) : [];
+    return { ...split, earlier, fold: earlier.length ? split.fold.filter((s) => !earlier.includes(s)) : split.fold };
+  };
   if (live) {
     const before = at >= 0 ? segs.slice(0, at) : segs;
-    return { ...wordsStand(lastText, before.filter((s) => !isPicture(s)), [...(closing ? [closing] : []), ...(at >= 0 ? segs.slice(at + 1) : [])]), pictures: before.filter(isPicture), closing: null };
+    return { ...stand(before.filter((s) => !isPicture(s)), [...(closing ? [closing] : []), ...(at >= 0 ? segs.slice(at + 1) : [])]), pictures: before.filter(isPicture), closing: null };
   }
   const rest = segs.filter((s) => s !== lastText);
   const later = new Set(at >= 0 ? segs.slice(at + 1) : []);
   // The website cards and the turn's files-changed summary (BUG-16) stay under the answer, never folded with the work;
   // so does a visual drawn after the answer's words.
   const outside = (/** @type {{ kind: string }} */ s) => s.kind === "web" || s.kind === "files" || (isPicture(s) && later.has(s));
-  return { ...wordsStand(lastText, rest.filter((s) => !outside(s) && !isPicture(s)), rest.filter(outside)), pictures: rest.filter((s) => isPicture(s) && !later.has(s)), closing };
+  return { ...stand(rest.filter((s) => !outside(s) && !isPicture(s)), rest.filter(outside)), pictures: rest.filter((s) => isPicture(s) && !later.has(s)), closing };
+}
+
+/**
+ * The answer's words before its last text (`segs[at]`), in order: each text reached walking back from it across only
+ * thinking and boxes of calls that kept the turn's own record (a `cards` segment's `records`, recordsOnly). Anything
+ * else ends them: a box of work, a picture, a compaction's line, a segment `parted` from the words before it (placeCards:
+ * a round between them that asked an agent, or after which the agent was woken). None before no last text.
+ * @param {readonly any[]} segs @param {number} at
+ * @returns {any[]}
+ */
+function answerBefore(segs, at) {
+  /** @type {any[]} */
+  const out = [];
+  for (let i = at - 1; i >= 0; i--) {
+    if (segs[i + 1]?.parted) break;
+    const s = segs[i];
+    if (isTextSegment(s)) out.unshift(s);
+    else if (!(s.kind === "cards" && s.records === true) && !(s.kind === "block" && s.block?.type === "thinking")) break;
+  }
+  return out;
+}
+
+/**
+ * The task graph's calls that only keep its record, by their cards' titles (core/tool-vocab.js `TASK_TITLES`, pinned by
+ * test/answer-stands.test.js): never a start, which sets work going, a note, which reaches a task's agent, or a merge,
+ * which brings a task's changes in.
+ */
+const RECORD_TASK_TITLES = new Set(["Add a task", "Add tasks", "Pause a task", "Mark a task done", "Change a task", "Change tasks", "Drop a task", "Drop tasks", "Close the task graph", "Read the task graph", "Keep it with the graph", "Read what the graph keeps", "Find in the task graph"]);
+
+/**
+ * A call that keeps the turn's own record and does none of the work an answer reports on: its plan ticked (a checklist,
+ * a coding agent's todo list), its task graph's record moved (`RECORD_TASK_TITLES`), a memory noted. Filament asks its
+ * agents to tick and close once their work is done, so these follow a report often. A memory call is known by its name
+ * or its card's title, which is the memory tool's bare name (core/tool-vocab.js `memoryCard`), so one a coding agent
+ * made by its MCP name, or through Filament's mcp tool, is known too.
+ * @param {any} t  a stub: its card and its name
+ */
+export function keepsRecord(t) {
+  const kind = t?.card?.kind;
+  if (kind === "todo") return true;
+  if (kind === "tasks") return RECORD_TASK_TITLES.has(String(t.card.title || ""));
+  return [t?.name, kind === "other" ? t?.card?.title : ""].some((n) => /^filament_memory_(remember|correct|confirm|close|forget)$/.test(String(n || "").replace(/^mcp__filament__/, "")));
+}
+
+/**
+ * Whether a round only kept the turn's own record: it made calls, each `keepsRecord`, and drew nothing else — no
+ * snapshot (it wrote nothing), no hook of the person's, no sub-agent's mark or report, no envelope, no file it was told
+ * of, no compaction, no message of the person's read. Its box is a `records` box (foldSplit).
+ * @param {any} c  a round's cell (alignEvents)
+ */
+export function recordsOnly(c) {
+  if (!c?.order?.length || c.vetoed) return false;
+  if ([c.snapshots, c.hooks, c.reports, c.marks, c.detaches, c.looks, c.envelopes, c.opens, c.envelopeNotes, c.told, c.compactions].some((x) => x?.length)) return false;
+  if ((c.steers || []).some((/** @type {any} */ s) => s.read)) return false;
+  return c.order.every((/** @type {string} */ id) => {
+    const t = c.tools?.get(id);
+    return !!t && keepsRecord(t);
+  });
 }
 
 /**

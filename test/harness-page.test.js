@@ -700,10 +700,10 @@ test("foldSplit: words alone are no work — they stand above the last text, set
   const asked = text("May I run this command?");
   const cards = { kind: "cards" };
   const think = { kind: "block", block: { type: "thinking", text: "" } };
-  for (const live of [false, true]) assert.deepEqual(foldSplit([lead, asked], { live }), { lastText: asked, lead: [lead], pictures: [], fold: [], after: [], closing: null }, live ? "live" : "settled");
-  assert.deepEqual(foldSplit([lead, cards, asked]), { lastText: asked, lead: [], pictures: [], fold: [lead, cards], after: [], closing: null }, "words with work among them fold with it");
+  for (const live of [false, true]) assert.deepEqual(foldSplit([lead, asked], { live }), { lastText: asked, earlier: [], lead: [lead], pictures: [], fold: [], after: [], closing: null }, live ? "live" : "settled");
+  assert.deepEqual(foldSplit([lead, cards, asked]), { lastText: asked, earlier: [], lead: [], pictures: [], fold: [lead, cards], after: [], closing: null }, "words with work among them fold with it");
   assert.deepEqual(foldSplit([think, asked]).fold, [think], "a thought is the model's work");
-  assert.deepEqual(foldSplit([asked]), { lastText: asked, lead: [], pictures: [], fold: [], after: [], closing: null }, "nothing before the last text: nothing to stand or fold");
+  assert.deepEqual(foldSplit([asked]), { lastText: asked, earlier: [], lead: [], pictures: [], fold: [], after: [], closing: null }, "nothing before the last text: nothing to stand or fold");
 });
 
 // (fails before: yes — HarnessV3-Views V3 drive 5: settled, an answered question's lead-in folded under "Worked" with
@@ -716,12 +716,13 @@ test("foldSplit: Filament's note right under the reply's last words closes that 
   const asked = text("Where should the modulo operator live?");
   const note = { kind: "ask", text: "Where should the modulo operator live?" };
   // Live the note stands under the words; settled it is the turn's last word (HarnessV3-Views V6-14).
-  for (const live of [false, true]) assert.deepEqual(foldSplit([cards, words, asked], { live, note }), { lastText: words, lead: [], pictures: [], fold: [cards], after: live ? [asked] : [], closing: live ? null : asked }, live ? "live" : "settled");
-  assert.deepEqual(foldSplit([cards, words, asked, web], { note }), { lastText: words, lead: [], pictures: [], fold: [cards], after: [web], closing: asked }, "the website cards under the words, the note last");
+  for (const live of [false, true]) assert.deepEqual(foldSplit([cards, words, asked], { live, note }), { lastText: words, earlier: [], lead: [], pictures: [], fold: [cards], after: live ? [asked] : [], closing: live ? null : asked }, live ? "live" : "settled");
+  assert.deepEqual(foldSplit([cards, words, asked, web], { note }), { lastText: words, earlier: [], lead: [], pictures: [], fold: [cards], after: [web], closing: asked }, "the website cards under the words, the note last");
   // Work between the words and the note: the words fold with the work, and the note closes the turn.
-  assert.deepEqual(foldSplit([words, cards, asked], { note }), { lastText: null, lead: [], pictures: [], fold: [words, cards], after: [], closing: asked });
-  assert.deepEqual(foldSplit([cards, words, asked]), { lastText: asked, lead: [], pictures: [], fold: [cards, words], after: [], closing: null }, "no note named: the last text is the answer");
-  assert.deepEqual(foldSplit([asked], { note }), { lastText: null, lead: [], pictures: [], fold: [], after: [], closing: asked }, "a note alone closes the turn");
+  assert.deepEqual(foldSplit([words, cards, asked], { note }), { lastText: null, earlier: [], lead: [], pictures: [], fold: [words, cards], after: [], closing: asked });
+  // (changed with the owner's of 12-04: words right before the last text, nothing between them, are the answer's too)
+  assert.deepEqual(foldSplit([cards, words, asked]), { lastText: asked, earlier: [words], lead: [], pictures: [], fold: [cards], after: [], closing: null }, "no note named: the last text is the answer, the words right before it with it");
+  assert.deepEqual(foldSplit([asked], { note }), { lastText: null, earlier: [], lead: [], pictures: [], fold: [], after: [], closing: asked }, "a note alone closes the turn");
 });
 
 // (fails before: no — a guard the mutation pass asked for: nothing checked that only the note's own block closes the
@@ -733,7 +734,7 @@ test("foldSplit: only the note's own block closes the reply's last words; live, 
   const said = text("The parser reads the operators first.");
   // A question waiting in the dock: its copy is left out, so the reply's last words are the answer.
   const asking = { kind: "ask", text: "Which parser?" };
-  assert.deepEqual(foldSplit([cards, words, said], { note: asking }), { lastText: said, lead: [], pictures: [], fold: [cards, words], after: [], closing: null });
+  assert.deepEqual(foldSplit([cards, words, said], { note: asking }), { lastText: said, earlier: [words], lead: [], pictures: [], fold: [cards], after: [], closing: null });
   // The order it happened in, live: the words, the note, then what came after the note.
   const stop = text("(Filament: the developer stopped this turn …)");
   const later = { kind: "cards" };

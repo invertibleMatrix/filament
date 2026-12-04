@@ -11,7 +11,7 @@ import { mdChat } from "../lib/md-stream.js";
 import { tailOpen } from "../lib/stream.js";
 import { paintFences } from "../lib/highlighter.js";
 import { renderDiagrams } from "../lib/diagrams.js";
-import { alignEvents, toldWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
+import { alignEvents, toldWords, alignOnto, letGoOfLog, fillCalls, subsApart, leaveCallsApart, shellExitWords, shouldFollow, websiteCardsFrom, fileChangePaths, SELECTION_LIMITS, shimLineOf, liveWords, cardBoxes, mergedCell, foldSplit, recordsOnly, askedApart, cardAnchors, replyTextOf, compactionWords, compactionFacts, undoWords, endedStatus, turnRecord, steerWords, boxSteers, canTakeBack, roundCompactionWords, roundCompactingWords, turnPhaseWords, segmentsShown, splitNote, foldHeader, drawingStartsOver, pauseOf, settingsRowWords, askWaitWords, openTurnWords, lookWords, roundDrew, placeName, movedWords, copiedWords, steerFromWords, guideNoteWords, outsideGitWords, agentNoticeWords, ownCompacted, foldParts, wokeReplies, heardRounds, partSpans, partWords, foldSaysStopped, envelopeWords, envelopeOpenedWords, envelopeNoteWords, sentOnce } from "../lib/labels.js";
 import { roundRows, askedRows, planCard, archivedRows, turnPictures, pictureStrip, keptRow, outputToEnd, revealCalls, foldCalls, subsShowing } from "./tools/render.js";
 import { pictureThumb, pictureUrl } from "../lib/picture-view.js";
 import { callsByLaunch, readCalls } from "../lib/run-calls.js";
@@ -1405,7 +1405,8 @@ export function createTimeline(host, cb) {
 
   /** The turn's segments re-laid (`foldSplit`'s rule): while the turn runs, in the order they happened — the fold,
    *  the last reply text, then whatever followed that text, so the newest work is always the bottom of the turn;
-   *  once it settles, all the work folds and the answer stands under the fold with its website cards; words with no
+   *  once it settles, all the work folds and the answer stands under the fold with its website cards — its words before
+   *  its last text too, where only thinking and the turn's own record-keeping came between (`earlier`); words with no
    *  work among them fold nowhere and stand above the answer, and the reply's last words stand with Filament's note
    *  under them (an answered question's lead-in). Settled, that note is the turn's last word, under its cards, order
    *  rows and tree card, so an answered question sits right over its answer (HarnessV3-Views V6-14). The
@@ -1428,7 +1429,7 @@ export function createTimeline(host, cb) {
     // The closing note's copy is left out while the page says it (LD-D7: the question's card, the fold's "Stopped"); the
     // reply's own last words are then its answer. Its segment stays, so an answered question draws the copy again.
     const { asked, rest } = askedApart(segmentsShown(turn));
-    const { lastText, lead, pictures, fold, after, closing } = foldSplit(rest, { live, note: turn.note });
+    const { lastText, earlier, lead, pictures, fold, after, closing } = foldSplit(rest, { live, note: turn.note });
     // Settled, the work folds on either side of each line where its coding agent compacted its own context (foldParts,
     // the owner's words of 10-18), of each reply it ended its turn on before Filament woke it, and of each message the
     // person sent that it read while it worked (the owner's of 11-05); while the turn runs, every line stands in the work
@@ -1459,7 +1460,7 @@ export function createTimeline(host, cb) {
     const steers = v.steerBox.childNodes.length ? v.steerBox : null;
     showCopies(v);
     // The memory note sits above the reply (§7): "Related memories — here:" and the recall rows come first.
-    placeChildren(v.final, [v.memoryNote || null, live ? null : steers, ...lead.map((s) => s.el), ...pictures.map((s) => s.el), ...asked.map((/** @type {any} */ s) => s.el), lastText ? lastText.el : null, ...after.map((s) => s.el), v.notices, v.orders, live ? steers : null, live && turn.liveLost ? lostNote(v) : null, (turn.paused || turn.waiting?.length) && v.pointer ? v.pointer : null, v.tree, v.shim, v.unused || null, v.offer || null, closing ? closing.el : null, v.foot].filter(Boolean));
+    placeChildren(v.final, [v.memoryNote || null, live ? null : steers, ...lead.map((s) => s.el), ...pictures.map((s) => s.el), ...asked.map((/** @type {any} */ s) => s.el), ...earlier.map((s) => s.el), lastText ? lastText.el : null, ...after.map((s) => s.el), v.notices, v.orders, live ? steers : null, live && turn.liveLost ? lostNote(v) : null, (turn.paused || turn.waiting?.length) && v.pointer ? v.pointer : null, v.tree, v.shim, v.unused || null, v.offer || null, closing ? closing.el : null, v.foot].filter(Boolean));
     followSoon();
   }
 
@@ -3054,6 +3055,8 @@ export function createTimeline(host, cb) {
       // Read once for every box (labels.js `cardAnchors`): what each box splices in below is no block, so where a round
       // lands is read off the segments as they stand at its box.
       const anchorAt = cardAnchors(turn.segments, al.byRound);
+      /** The rounds that drew no box here: their asks stand apart. @type {number[]} */
+      const apart = [];
       for (const rounds of cardBoxes(turn.segments, al.byRound, drawn, live, ends)) {
         const whole = mergedCell(rounds.map((r) => al.byRound.get(r)));
         const own = (whole.compactions || []).filter(ownCompacted);
@@ -3063,7 +3066,10 @@ export function createTimeline(host, cb) {
         // the pages they published after them (HarnessV4_Artifacts_Plan AF-D34).
         const pics = rounds.flatMap((r) => visualSegments(turn, v, al.byRound.get(r)));
         // Rounds that only asked hold nothing once their cards stand apart: no empty box for the fold to count.
-        if (!rows.length && !pics.length && !own.length) continue;
+        if (!rows.length && !pics.length && !own.length) {
+          apart.push(...rounds);
+          continue;
+        }
         // The round-start's `blocksBefore` anchor (roundCardAnchor's rule): after round r's own blocks, before the
         // next round's first — the order the wire spoke them in. No anchor (a round whose start the log no longer
         // holds) keeps the counting rule.
@@ -3071,6 +3077,9 @@ export function createTimeline(host, cb) {
         while (turn.segments[idx]?.kind === "cards" || turn.segments[idx]?.kind === "visual" || turn.segments[idx]?.kind === "artifact" || turn.segments[idx]?.kind === "compacted") idx++;
         const box = rows.length ? keptBox(v.boxes, rounds[0], rows) : null;
         if (box) boxes.set(rounds[0], box);
+        // A box of rounds that only kept the turn's own record (recordsOnly): the words before it are still the
+        // answer's (foldSplit), never folded as work.
+        const records = rounds.every((r) => recordsOnly(al.byRound.get(r)));
         // Kept while what it says holds, as a card is (render.js `keptRow`): a figure, the summary, the chat's row.
         const round = Number(rounds.at(-1)) || 0;
         const here = own.map((/** @type {any} */ k, /** @type {number} */ i) => {
@@ -3079,9 +3088,18 @@ export function createTimeline(host, cb) {
           return { kind: "compacted", round, at: Number(k.ts) || 0, began: Number(k.began) || 0, ms: Number(k.ms) || 0, el: keptRow(v.drawn, `compacted:${round}:${i}`, sig, () => ownCompactionRow(k, b)) };
         });
         lines += here.length;
-        turn.segments.splice(idx, 0, ...(box ? [{ kind: "cards", round: rounds[0], last: rounds.at(-1), el: box }] : []), ...pics, ...here);
+        turn.segments.splice(idx, 0, ...(box ? [{ kind: "cards", round: rounds[0], last: rounds.at(-1), el: box, ...(records ? { records } : {}) }] : []), ...pics, ...here);
       }
       v.boxes = boxes;
+      // The words on either side of such a round are not one answer (labels.js `answerBefore`), nor on either side of a
+      // round whose agent ended its turn and was woken after it (its reply stands apart, wokeReplies): what stands right
+      // after each is `parted`.
+      const anchorNow = cardAnchors(turn.segments, al.byRound);
+      for (const s of turn.segments) if (s.parted) delete s.parted;
+      for (const r of [...apart, ...[...al.byRound].filter(([, c]) => c?.woke).map(([r]) => r)]) {
+        const s = turn.segments[anchorNow(r, turn.segments)];
+        if (s) s.parted = true;
+      }
       // The cards for sub-agents that change files its agent asked (the owner's of 11-16: "these cards are now stuck at
       // the end of the chat pushing the work above"): one answered is a line where it was asked, and steps out of the
       // rows after the turn, where one waiting stays for its answer.
