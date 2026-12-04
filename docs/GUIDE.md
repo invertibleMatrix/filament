@@ -7206,9 +7206,12 @@ is a **thread**; a team is a row with its workers under it.
   copy** (Builder, in its own copy). Catch me up, Try it in a copy and Ask show the agent the session folded — Catch
   me up is a live copy of your agent instead while its cache is warm. A quick start is a choice, never a send: nothing goes until you
   press Send, the question is yours to change first, and words you already wrote stay; pressed again, it gives way to
-  Ask. Without one, New agent begins on Ask: Reviewer, reading only. **Who** is the chip at the head of the box: its menu
-  holds *Agents* (one list), *Teams: a lead and its workers* (each with its
-  crown, Builders among them). An agent
+  Ask. Without one, New agent begins on Ask: Reviewer, reading only. **Who** stands under them: every saved agent, then
+  every team (each with its crown, Builders among them), a card each with its glyph, its name and what it is for (two
+  lines; the whole on hover), four across (two where the column is narrow), the one chosen ringed in blue and ticked;
+  *Agents in Library* (*Agents and teams in Library* with Teams on) at its head opens where they are saved. A card
+  picked is the same pick as the chip at the head of the box, whose menu holds *Agents* (one list), *Teams: a lead and
+  its workers*. Every agent and team gets a card, so a long list pushes the box down and the page scrolls. An agent
   you pick starts at its card's level — Product edits in its own copy, the Reviewer reads only — and the *May* chip lowers it for this one
   thread; any agent may be a live copy of your agent. **How**, for a team: **On the side…** or **In charge…**, its usual
   way marked, each opening the team's Brief with your words, where Send starts it; Send or Enter here opens it on

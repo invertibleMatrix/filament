@@ -236,29 +236,53 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 .sd-asks:not(.hidden) { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .sd-foot { flex: none; width: 100%; max-width: 760px; margin: 0 auto; padding: 0 20px 14px; box-sizing: border-box; }
 
-/* ---- a new thread, the launcher (U12-D6): the starts as tiles, the box with its @ agent, the chips under it ---- */
+/* ---- a new thread, the launcher (U12-D6), laid out as the owner's of 12-04 draws it (design artifact
+   agents-tab-redrawn-bryh): its title, the quick starts and Who as cards, then the box with its @ agent and the chips
+   under it, one column from the top ---- */
 .sd-fresh { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; width: 100%; max-width: 800px; margin: 0 auto; padding: 0 20px 14px; box-sizing: border-box; }
-.sd-fresh-top { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 18px; padding: 28px 0 22px; }
-.sd-hello { display: flex; flex-direction: column; gap: 4px; }
-.sd-title { margin: 0; font-size: var(--text-ui-xl); font-weight: 650; letter-spacing: -0.01em; color: var(--inst-label); }
+.sd-fresh-top { flex: none; display: flex; flex-direction: column; gap: 22px; padding: 30px 0 22px; }
+.sd-hello { display: flex; flex-direction: column; gap: 6px; }
+.sd-title { margin: 0; font-size: var(--text-ui-xl); font-weight: 600; letter-spacing: -0.01em; color: var(--inst-label); }
 .sd-lead { margin: 0; max-width: 60ch; font-size: var(--text-ui-base); line-height: 1.5; color: var(--inst-label-2); }
-/* Start… (U13 W3): the quick starts under their cap, then who and how in the box's head. */
-.sd-quick { display: flex; flex-direction: column; gap: 8px; }
-.sd-cap { font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--inst-label-3); }
+/* Start… (U13 W3): the quick starts under their cap, Who under its, then who and how in the box's head. */
+.sd-quick, .sd-who { display: flex; flex-direction: column; gap: 8px; }
+.sd-cap { font-size: var(--text-ui-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--inst-label-3); }
+.sd-cap-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sd-cap-row > .sd-cap { flex: 1; }
+.sd-cap-row > .sd-who-lib { flex: none; font-size: var(--text-ui-sm); font-weight: 500; white-space: nowrap; }
 .sd-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.sd-short {
-  display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 11px 12px; border: 0; border-radius: 12px;
-  background: var(--inst-card); box-shadow: inset 0 0 0 1px var(--inst-sep); cursor: pointer; text-align: left; font: inherit; color: var(--inst-label);
-  transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), transform 140ms var(--ease-spring);
+/* A quick start and a card of Who: a card, ringed in blue where it is the one chosen. */
+.sd-short, .sd-who-card {
+  min-width: 0; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-card);
+  cursor: pointer; text-align: left; font: inherit; color: var(--inst-label);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), transform 140ms var(--ease-spring);
 }
-.sd-short:hover:not(:disabled) { background: var(--inst-card-hover); }
-.sd-short:active:not(:disabled) { transform: scale(0.985); }
+.sd-short:hover:not(:disabled), .sd-who-card:hover { border-color: var(--color-border-hover); }
+.sd-short:active:not(:disabled), .sd-who-card:active { transform: scale(0.985); }
 .sd-short:disabled { opacity: 0.5; cursor: default; }
-.sd-short.is-on { background: color-mix(in oklab, var(--color-sys-blue) 12%, var(--inst-card)); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-sys-blue) 70%, transparent); }
-.sd-short-name { display: flex; align-items: center; gap: 7px; font-size: var(--text-ui-caption); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sd-short-ic { display: inline-flex; flex: none; color: var(--color-sys-blue-text); }
+.sd-short.is-on, .sd-who-card.is-on { border-color: var(--color-sys-blue); box-shadow: inset 0 0 0 1px var(--color-sys-blue); }
+.sd-short { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; }
+.sd-short-ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--color-hover); color: var(--inst-label-2); transition: color var(--t-fast) var(--ease); }
 .sd-short-ic svg { width: 15px; height: 15px; }
-.sd-short-sub { font-size: var(--text-ui-xs); line-height: 1.35; color: var(--inst-label-2); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.sd-short:hover .sd-short-ic, .sd-short.is-on .sd-short-ic { color: var(--inst-label); }
+.sd-short-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sd-short-name { font-size: var(--text-ui-caption); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-short-sub { font-size: var(--text-ui-sm); line-height: 1.35; color: var(--inst-label-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+/* Who: every saved agent and team, a card each, four across (two where the column is narrow); a team's glyph its crown. */
+.sd-who-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.sd-who-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding: 11px 12px 12px; }
+.sd-who-ic {
+  display: grid; place-items: center; width: 30px; height: 30px; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: 8px;
+  background: var(--color-hover); color: var(--inst-label-2); transition: color var(--t-fast) var(--ease);
+}
+.sd-who-ic svg { width: 15px; height: 15px; }
+.sd-who-card:hover .sd-who-ic, .sd-who-card.is-on .sd-who-ic { color: var(--inst-label); }
+.sd-who-card.is-team .sd-who-ic { color: var(--color-sys-yellow-text); }
+.sd-who-name { max-width: 100%; margin-top: 9px; font-size: var(--text-ui-caption); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-who-desc { margin-top: 2px; font-size: var(--text-ui-sm); line-height: 1.35; color: var(--inst-label-3); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.sd-who-check { position: absolute; top: 10px; right: 10px; display: none; color: var(--color-sys-blue-text); }
+.sd-who-check svg { width: 14px; height: 14px; }
+.sd-who-card.is-on .sd-who-check { display: inline-flex; }
 .sd-fresh-foot { flex: none; display: flex; flex-direction: column; gap: 8px; }
 .sd-notes { display: flex; flex-direction: column; gap: 4px; }
 .sd-notes:empty { display: none; }
@@ -473,7 +497,7 @@ html.app-frame .zc-sheet.sd-gear-sheet { height: auto; }
 }
 /* Where the thread's column is narrow — beside the list, or the pane — the tiles stand two by two. */
 @container side-thread (max-width: 620px) {
-  .sd-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sd-shortcuts, .sd-who-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sd-badge.is-run::before, .sd-enhance.busy .sd-enhance-ic, .sw-spin { animation: none; }

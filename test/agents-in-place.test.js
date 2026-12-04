@@ -77,6 +77,20 @@ test("the Start pane's tiles stay at each pulse; a press on one chooses it", () 
   assert.equal(tiles[1].getAttribute("aria-checked"), "true", "chosen, on the tile that stood");
 });
 
+// (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: Who had no cards)
+test("Who's cards stay at each pulse; a press on one picks it, on the card that stood", () => {
+  const t = tabOf([]);
+  const cards = t.el.querySelectorAll(".sd-who-card");
+  assert.ok(cards.length > 1, "its cards");
+  t.pulse(4, "Writing the fix.");
+  t.el.querySelectorAll(".sd-who-card").forEach((/** @type {any} */ b, /** @type {number} */ i) => same(b, cards[i], `card ${i + 1}`));
+  const last = cards.length - 1;
+  cards[last].dispatch("click");
+  t.pulse();
+  same(t.el.querySelectorAll(".sd-who-card")[last], cards[last], "the card picked");
+  assert.equal(cards[last].getAttribute("aria-checked"), "true", "picked, on the card that stood");
+});
+
 // (the owner's of 12-04, design artifact agents-tab-redrawn-bryh: the row leads with its task, its clock beside it, its
 // state a turning badge on its glyph)
 test("a running agent's row keeps its parts as its clock and its words move", () => {

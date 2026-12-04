@@ -852,6 +852,50 @@ describe("Side: the view", () => {
     assert.equal(menuRow(own.menus[0], "Methodical"), undefined);
   });
 
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: who got the words showed in the
+  // @ chip's menu alone)
+  test("Start…'s Who: the agents and the teams the @ chip offers, a card each in its order; a card picked is the chip's pick, the one chosen ringed and ticked; its head's link opens Library, where the page has one", () => {
+    const TEAMS = [{ key: "bug-hunter", name: "Bug Hunter", line: "Finds bugs", lead: { tag: "hunter", name: "Bug Hunter" }, members: [{ tag: "reviewer", may: "read" }] }];
+    /** @type {string[]} */
+    const opened = [];
+    const { view, chat, el, menus } = viewOf({ teamsList: () => TEAMS, openLibrary: () => opened.push("library") });
+    view.paint(chat);
+    const cards = () => byClass(el, "sd-who-card");
+    const chosen = () => cards().filter((c) => c.attrs["aria-checked"] === "true").map((c) => [textOf(one(c, "sd-who-name")), c.classList.contains("is-on")]);
+    assert.deepEqual([textOf(one(el, "sd-who")).split("|").slice(0, 2), one(el, "sd-who-cards").attrs.role], [["Who", "Agents and teams in Library"], "radiogroup"], "Library's page by its name, the Teams switch on");
+    assert.deepEqual(cards().map((c) => [textOf(one(c, "sd-who-name")), textOf(one(c, "sd-who-desc")), c.attrs.role, c.attrs.title]),
+      [["Builder", card("builder").goodFor, "radio", `Builder: ${card("builder").goodFor}`], ["Reviewer", card("reviewer").goodFor, "radio", `Reviewer: ${card("reviewer").goodFor}`],
+        ["End user", card("enduser").goodFor, "radio", `End user: ${card("enduser").goodFor}`], ["Product", card("product").goodFor, "radio", `Product: ${card("product").goodFor}`],
+        ["Bug Hunter", "Finds bugs", "radio", "Bug Hunter: Finds bugs"]], "the @ chip's agents, then its teams");
+    assert.deepEqual([byClass(el, "sd-who-ic").map((g) => g.attrs.html), cards().map((c) => c.classList.contains("is-team"))],
+      [[ICONS.hammer, ICONS.eye, ICONS.user, ICONS.goal, ICONS.crown], [false, false, false, false, true]]);
+    assert.deepEqual(chosen(), [["Builder", true]], "the agent the box names");
+    // A card picked: the @ chip's pick, the box and the chips its own, the cursor in the box.
+    cards()[3].dispatch("click");
+    assert.deepEqual([line(el), one(el, "sd-task").focused, chosen()], [["Product", "Max", "Sees this session and the running turn · 26k tokens", "Read only", "Answer stays with you", "More"], true, [["Product", true]]]);
+    // Picked again, nothing changes: what was chosen for it stays.
+    one(el, "is-effort").dispatch("click");
+    menuRow(menus.at(-1), "High").onClick();
+    cards()[3].dispatch("click");
+    assert.deepEqual([chat.side.draft.tag, chat.side.draft.effort], ["product", "high"]);
+    // A team: the box is its lead's, its card the one chosen; an agent's card again lets the team go.
+    cards()[4].dispatch("click");
+    assert.deepEqual([textOf(one(el, "sd-agent-name")), chat.side.draft.team, chosen()], ["Bug Hunter", "bug-hunter", [["Bug Hunter", true]]]);
+    cards()[1].dispatch("click");
+    assert.deepEqual([textOf(one(el, "sd-agent-name")), chat.side.draft.team, chosen()], ["Reviewer", null, [["Reviewer", true]]]);
+    // A quick start chosen: Who names its card.
+    shortcut(el, "Try it in a copy").dispatch("click");
+    assert.deepEqual(chosen(), [["Builder", true]]);
+    // The way to where they are saved: Library's page, by its name.
+    assert.equal(one(el, "sd-who-lib").attrs.title, "Where they are saved and changed: Library › Agents and teams");
+    one(el, "sd-who-lib").dispatch("click");
+    assert.deepEqual(opened, ["library"]);
+    // A page with no Library has no link; a team's own chat sends no team of its own, and Who has no team's card.
+    const bare = viewOf({ teamsList: () => TEAMS, teams: { el: fakeH("div", {}), items: () => [], paint: () => {}, home: () => false } });
+    bare.view.paint(bare.chat);
+    assert.deepEqual([one(bare.el, "sd-who-lib"), byClass(bare.el, "sd-who-card").map((c) => textOf(one(c, "sd-who-name")))], [undefined, ["Builder", "Reviewer", "End user", "Product"]]);
+  });
+
   // (fails before: yes — d-side, 11-12: In charge…'s tip said of every team "The team's lead takes your agent's place in
   // this chat. You talk to the lead from now on.", of BugHunters too, which the server holds to reading there)
   test("a team picked in Start…: In charge…'s tip says, for one that changes no file, that the chat only reads while it is in charge — before its Brief opens; a team that builds, and one whose workers all read, keep the tip they had, and On the side… its own", () => {

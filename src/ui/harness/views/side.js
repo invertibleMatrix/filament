@@ -21,7 +21,8 @@
 // failed offers Retry, its question asked again in that same thread (the owner's word of 10-24) — or, on
 // Start…, the launcher (U12-D6; U13 W3, regrouped): the quick starts as tiles — Catch me up, Review my last change,
 // Try it in a copy — chosen and never sent: Catch me up's puts its question in the box, and Send asks it (the owner's
-// word of 10-18: a press starts nothing); the box, who gets the words an @ chip in it whose menu groups the saved
+// word of 10-18: a press starts nothing); Who, the saved agents and the teams the @ chip offers as cards (the owner's of
+// 12-04, design artifact agents-tab-redrawn-bryh), a card picked the chip's pick; the box, who gets the words an @ chip in it whose menu groups the saved
 // agents and the teams, a team with its crown, and for a team how beside it — On the side or In charge, each of which
 // opens the team's Brief, where Send starts it (an agent has no how: it runs at its card's level, OA1); under the box an agent's chips (U12-D7)
 // — its model, its effort, what it sees with each size, what it may do (only lower), where its answer goes, More —
@@ -56,7 +57,7 @@ import { mayAskRow, chatParallelRow } from "../widgets/may-ask.js";
 import { createWatchAll } from "./side-watch.js";
 import { FLOW_HOME } from "../lib/flow.js";
 import { state } from "../state.js";
-import { agentsPage, teamsOn } from "../../lib/teams-on.js";
+import { agentsLabel, agentsPage, teamsOn } from "../../lib/teams-on.js";
 import { WORK_ITEM } from "../lib/agent-work.js";
 import { markFailureSeen } from "../lib/failures-seen.js";
 import {
@@ -366,13 +367,18 @@ export function createSideView(io, o = {}) {
     // Runs on · Effort · Sees · May · Answer to (U13 W3), then More.
     const chips = mk("div", { class: "sd-chips", role: "group", "aria-label": "What the next message does" }, mk("span", { class: "sd-model" }, models.el), effort.el, sees.el, may.el, answer.el, more.el);
     const shorts = mk("div", { class: "sd-shortcuts", role: "radiogroup", "aria-label": "Quick starts" });
+    // Who (the owner's of 12-04, design artifact agents-tab-redrawn-bryh): the saved agents and teams the @ chip offers,
+    // a card each, and the way to where they are saved.
+    const whoCards = mk("div", { class: "sd-who-cards", role: "radiogroup", "aria-label": "Who gets your words" });
+    const whoLib = io.openLibrary ? mk("button", { class: "sd-link sd-who-lib", type: "button", onclick: () => io.openLibrary?.() }) : null;
     const notes = mk("div", { class: "sd-notes", role: "status", "aria-live": "polite" });
     const enhanced = mk("div", { class: "sd-enhanced hidden" });
     const leadEl = mk("p", { class: "sd-lead" }, LEAD);
-    // Its quick starts and its box start a thread: a view-only device's page has neither (harness.css `data-writes`).
+    // Its quick starts, its Who and its box start a thread: a view-only device's page has none (harness.css `data-writes`).
     const freshEl = mk("div", { class: "sd-fresh" },
       mk("div", { class: "sd-fresh-top" }, mk("div", { class: "sd-hello" }, mk("h2", { class: "sd-title" }, TITLE), leadEl),
-        mk("div", { class: "sd-quick", "data-writes": "" }, mk("span", { class: "sd-cap" }, "Quick starts"), shorts)),
+        mk("div", { class: "sd-quick", "data-writes": "" }, mk("span", { class: "sd-cap" }, "Quick starts"), shorts),
+        mk("div", { class: "sd-who", "data-writes": "" }, mk("div", { class: "sd-cap-row" }, mk("span", { class: "sd-cap" }, "Who"), whoLib), whoCards)),
       mk("div", { class: "sd-fresh-foot", "data-writes": "" }, notes, enhanced, box, chips));
 
     const groups = mk("div", { class: "sd-groups" });
@@ -478,7 +484,7 @@ export function createSideView(io, o = {}) {
     const gearDone = mk("button", { class: "inst-btn is-primary sd-gear-done", type: "button", onclick: () => ui.sheet?.close() }, "Done");
     const gearFoot = mk("div", { class: "sd-gear-foot" }, gearReset, ...(io.openLibrary ? [gearLibrary] : []), mk("span", { class: "sd-gear-gap" }), gearDone);
     ui = {
-      models, atts, task, enhance, enhanceWord, send, agent, agentIc, agentName, how, chips, sees, may, answer, effort, more, shorts, notes, enhanced, freshEl, leadEl, listTitle, listSumEl, groups, newBtn,
+      models, atts, task, enhance, enhanceWord, send, agent, agentIc, agentName, how, chips, sees, may, answer, effort, more, shorts, whoCards, whoLib, notes, enhanced, freshEl, leadEl, listTitle, listSumEl, groups, newBtn,
       threadsWords, threadEl, threadHead, scroll, asks, footSlot, pane, pool, seats, seatBack, seatFrom, seatCount, seatFill, seatMeter, seatsKey: "",
       listFoot, footMarks, footWhose, footMeter, footFill, footCount,
       gear, barGear, gearFoot, gearReset, sheet: /** @type {{ close: () => void } | null} */ (null), sheetFor: "",
@@ -784,8 +790,21 @@ export function createSideView(io, o = {}) {
   };
 
   /**
-   * The new thread's pane, in place: the tiles, the @ chip, the chips' words, the notes; the box keeps what is typed.
-   * Painted at each pulse of the chat's agents: its tiles, its ways and its notes' links drawn in place (`drawIn`).
+   * A card of Who: its glyph on a tile, its name, what it is for (the whole on hover), a tick where it is the one chosen.
+   * @param {string} key @param {string} icon @param {string} name @param {string} line @param {boolean} on @param {() => void} onclick
+   * @param {boolean} [team] a team's, its crown
+   */
+  const whoCard = (key, icon, name, line, on, onclick, team = false) =>
+    mk("button", { class: `sd-who-card${on ? " is-on" : ""}${team ? " is-team" : ""}`, type: "button", role: "radio", "aria-checked": on ? "true" : "false", "data-key": key, ...(line ? { title: `${name}: ${line}` } : {}), onclick },
+      glyph(icon, "sd-who-ic"),
+      mk("span", { class: "sd-who-name" }, name),
+      line ? mk("span", { class: "sd-who-desc" }, line) : null,
+      mk("span", { class: "sd-who-check", "aria-hidden": "true", html: ICONS.check }));
+
+  /**
+   * The new thread's pane, in place: the tiles, Who's cards, the @ chip, the chips' words, the notes; the box keeps what
+   * is typed. Painted at each pulse of the chat's agents: its tiles, its cards, its ways and its notes' links drawn in
+   * place (`drawIn`).
    */
   function paintFresh() {
     if (!ui || !chat) return;
@@ -820,9 +839,19 @@ export function createSideView(io, o = {}) {
           ...(s.task ? { title: `${s.name}: its question goes in the box, to send or change` } : {}),
           onclick: () => (on ? pick(asking?.id ?? null, asking?.tag ?? s.tag) : pick(s.id, s.tag)),
         },
-          mk("span", { class: "sd-short-name" }, glyph(START_ICONS[s.id] || cardIcon(io.cards().find((c) => c.tag === s.tag)), "sd-short-ic"), s.name),
-          mk("span", { class: "sd-short-sub" }, s.sub));
+          glyph(START_ICONS[s.id] || cardIcon(io.cards().find((c) => c.tag === s.tag)), "sd-short-ic"),
+          mk("span", { class: "sd-short-text" }, mk("span", { class: "sd-short-name" }, s.name), mk("span", { class: "sd-short-sub" }, s.sub)));
       })));
+    // Who: every saved agent, then the teams, as the @ chip lists them; a card picked is the chip's pick, the one chosen
+    // ringed and ticked.
+    keepingFocus(ui.whoCards, () => drawIn(ui.whoCards, [
+      ...cardGroups(io.cards()).flatMap((g) => g.cards).map((c) => whoCard(`agent ${c.tag}`, cardIcon(c), c.name, c.goodFor, !team && draft.tag === c.tag, () => { if (team || draft.tag !== c.tag) pick(null, c.tag); })),
+      ...teamsHere().map((t) => whoCard(`team ${t.key}`, "crown", t.name, t.line || "", draft.team === t.key, () => pickTeam(t.key), true)),
+    ]));
+    if (ui.whoLib) {
+      ui.whoLib.replaceChildren(`${agentsLabel(state.config)} in Library`);
+      ui.whoLib.setAttribute("title", `Where they are saved and changed: ${agentsPage(state.config)}`);
+    }
     const c = resolved(st);
     ui.chips.classList.toggle("hidden", !!team);
     ui.enhance.classList.toggle("hidden", !!team);
