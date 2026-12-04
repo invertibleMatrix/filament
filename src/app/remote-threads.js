@@ -304,6 +304,7 @@ export function createRemoteThreads(deps) {
             if (r.ok && !chat) log("info", `threads: the thread's start made nothing on ${o.machine.name} to archive (${o.why})`);
             else if (r.ok) log("info", `threads: the thread's chat ${chat} on ${o.machine.name} ${what} there (${o.why})`);
             else log("warn", `threads: ${which} on ${o.machine.name} is not ${what} there, and never will be by this Filament (${r.why}): ${o.why}`);
+            if (r.ok && chat && !o.archived && r.body?.copy === "gone") copyGone(o.machine, chat);
             return;
           }
           if (!newer && !r.ok && r.why !== said) {
@@ -339,6 +340,22 @@ export function createRemoteThreads(deps) {
     owed.set(owedKey(o), o);
     keepOwed();
     return settleOwed(owedKey(o));
+  };
+  /**
+   * A thread brought back whose machine answers that its copy there went to a newer launch of its project while it was
+   * archived (http/admin/sessions.js `agentArchive`, `copy: "gone"`): that machine refuses every turn of it, so it is out
+   * of reach for good, its lead told (`end`). @param {{ id: string, name: string }} machine @param {string} chat
+   */
+  const copyGone = (machine, chat) => {
+    for (const id of followers.keys()) {
+      const rt = threadOf(id);
+      if (rt?.machine.id !== machine.id || rt.chat !== chat) continue;
+      end(id, rt, "its copy there went to a newer launch of its project while it was archived, so every turn of it there is refused");
+      // Its follower stops, and as it goes, what its lead waits on drops it and its pages say why.
+      followers.get(id)?.stop.abort();
+      return;
+    }
+    log("warn", `threads: the thread's chat ${chat} on ${machine.name} came back with its copy there gone, and no thread here follows it`);
   };
   /** A thread's chat there archived: a start taken back. @param {{ id: string, name: string }} machine @param {string} chat @param {string} why */
   const archiveThere = (machine, chat, why) => owe(machine, chat, true, why);

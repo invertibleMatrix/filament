@@ -1047,6 +1047,33 @@ test("its stand-in archived here archives its chat there and is followed no more
   }
 });
 
+// (fails before: yes — the review of 0.9.87: a thread brought back here whose copy there had gone to a newer launch of
+// its project while it was archived was followed on as it rested: every turn of it there was refused, and nobody was told)
+test("brought back here, a thread whose copy there went to a newer launch while it was archived is out of reach for good, its lead told once", async () => {
+  const gone = { ok: true, body: { ok: true, archived: false, copy: "gone", why: "its copy here went to a newer launch of its project while it was archived" } };
+  const m = machineSide({ mail: (_, k) => (k === 0 ? { letters: [], state: stateSaid("-") } : undefined), archive: () => gone });
+  try {
+    m.meta.set("a1", { remoteThread: { machine: { id: "m1", name: "Box" }, chat: "c1", cwd: "/w", model: "m-1", mode: "edit", copy: "cp1", cursor: 0, briefed: true } });
+    m.runner.unarchived("a1");
+    await until(() => !!m.meta.get("a1").remoteThread.ended, "out of reach");
+    const why = "its copy there went to a newer launch of its project while it was archived, so every turn of it there is refused";
+    assert.equal(m.meta.get("a1").remoteThread.ended.why, why);
+    await until(() => m.runner.stateOf("a1").there === null, "followed no more");
+    assert.deepEqual(m.letters, [
+      {
+        from: "a1",
+        input: {
+          to: "s1",
+          subject: "Hello: out of reach",
+          text: `The thread "Hello" (a1) on Box is out of this Filament's reach for good: ${why}. Its chat there stays on Box, and nothing more of it comes here: no letter, and no word of whether it works. Tell the person here if its work still matters.`,
+        },
+      },
+    ]);
+  } finally {
+    m.runner.stop();
+  }
+});
+
 // (fails before: yes — rt2e: a stand-in deleted or detached here left its chat there running, and its holds here)
 test("its stand-in deleted here archives its chat there, which that machine keeps, and lets go of its holds here, its branch staying; detached, it is followed no more and its chat there archived; one that machine will never answer for is owed nothing", async () => {
   const repo = mkdtempSync(join(tmpdir(), "filament-remote-thread-gone-"));
