@@ -6,7 +6,7 @@
 import { h } from "../../lib/dom.js";
 import { prefs } from "../prefs.js";
 import { ICONS } from "../lib/icons.js";
-import { lastThinkingLine } from "../lib/labels.js";
+import { firstThinkingLine, lastThinkingLine } from "../lib/labels.js";
 
 /**
  * The Appearance "Show reasoning" switch, said once on the page's root (`data-hide-reasoning`), where the stylesheet
@@ -33,9 +33,10 @@ function thoughtDuration(ms) {
 
 /**
  * @param {{ text: string, done?: boolean, startedAt?: number, endedAt?: number }} block
- * @param {{ isFirst?: boolean }} [o]  the turn's first thinking block stays visible when Show reasoning is off
- *   ("the first item per turn remains visible") — a turn with every mark of its thinking hidden
- *   reads as if nothing happened.
+ * @param {{ isFirst?: boolean, lead?: boolean }} [o]  the turn's first thinking block stays visible when Show reasoning
+ *   is off ("the first item per turn remains visible") — a turn with every mark of its thinking hidden reads as if
+ *   nothing happened. `lead`: once finished it leads with its first line, and says no time (an agent's thread, the
+ *   owner's of 12-04, design artifact agents-tab-redrawn-bryh: its run's log keeps no time of its thinking).
  * @returns {{ el: HTMLElement, draw: () => void, finish: () => void }}
  */
 export function thinkEl(block, o = {}) {
@@ -57,11 +58,14 @@ export function thinkEl(block, o = {}) {
   const paint = () => {
     if (block.done) {
       word.classList.remove("gradient");
-      word.replaceChildren(
-        h("span", { class: "think-k" }, "Thought"),
-        h("span", { class: "think-dot" }, "·"),
-        h("span", {}, thoughtDuration((block.endedAt || Date.now()) - (block.startedAt || Date.now()))),
-      );
+      const first = o.lead ? firstThinkingLine(block.text) : "";
+      word.replaceChildren(...(o.lead
+        ? [first ? h("span", { class: "think-line", title: first }, first) : h("span", { class: "think-k" }, "Thought")]
+        : [
+          h("span", { class: "think-k" }, "Thought"),
+          h("span", { class: "think-dot" }, "·"),
+          h("span", {}, thoughtDuration((block.endedAt || Date.now()) - (block.startedAt || Date.now()))),
+        ]));
       stream.classList.add("hidden");
       return;
     }

@@ -1667,6 +1667,9 @@ html.app-frame .zc-sheet { height: calc(100dvh - var(--bar-h) - 20px); }
 .a-think .think-word { flex: none; white-space: nowrap; font-weight: 500; }
 .a-think .think-k { font-weight: 500; }
 .a-think .think-dot { font-weight: 400; margin: 0 2px; }
+/* A finished thought led by its first line (reasoning.js `lead`, an agent's thread; the owner's of 12-04, design artifact
+   agents-tab-redrawn-bryh): quiet and slanted, cut short where the row ends. */
+.a-think .think-word:has(> .think-line) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-style: italic; color: var(--inst-label-3); }
 .a-think .think-word.gradient {
   background: linear-gradient(90deg, var(--animated-gradient-text-soft) 0%, var(--animated-gradient-text-soft) 34%, var(--animated-gradient-text-strong) 50%, var(--animated-gradient-text-soft) 66%, var(--animated-gradient-text-soft) 100%);
   background-size: 300% 100%;

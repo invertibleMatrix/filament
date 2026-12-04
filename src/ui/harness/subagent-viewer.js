@@ -431,7 +431,7 @@ function exchangeView(ex, index, o) {
     if (own.thinking && !v.thought) {
       if (!v.draft) {
         const block = { text: own.thinking, done: false };
-        v.draft = { block, view: thinkEl(block, { isFirst: thoughts++ === 0 }) };
+        v.draft = { block, view: thinkEl(block, { isFirst: thoughts++ === 0, lead: true }) };
         v.el.insertBefore(v.draft.view.el, v.text);
       }
       v.draft.block.text = own.thinking;
@@ -536,7 +536,8 @@ function exchangeView(ex, index, o) {
           v.draft.view.finish();
           break;
         }
-        const t = thinkEl({ text: String(e.thinking || ""), done: true }, { isFirst: thoughts++ === 0 });
+        // Once over it leads with its first line, no time said: its run's log keeps none of its thinking (`lead`).
+        const t = thinkEl({ text: String(e.thinking || ""), done: true }, { isFirst: thoughts++ === 0, lead: true });
         v.el.insertBefore(t.el, v.text);
         break;
       }

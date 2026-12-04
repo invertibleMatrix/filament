@@ -25,6 +25,7 @@ g.fetch = async (/** @type {string} */ url, /** @type {any} */ init) => {
 };
 // The page reads `fetch` as its modules load: they load after the stand-in stands.
 const { subagentConversation } = await import("../src/ui/harness/subagent-viewer.js");
+const { thinkEl } = await import("../src/ui/harness/conversation/reasoning.js");
 const { h } = await import("../src/ui/lib/dom.js");
 
 /** @param {any} body @param {number} [status] */
@@ -147,6 +148,25 @@ describe("an agent's thread, as the main transcript draws a turn", () => {
     assert.doesNotMatch(body.querySelector(".sav-text").innerHTML, /Stopped: you stopped it/, "never among its words");
     run.end();
     conv.close();
+  });
+
+  // (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: each thought its log brought read
+  // "Thought · a few seconds", a time taken from the moment the page drew it, its words a press away)
+  test("a thought it had leads with its first line, and says no time its log never kept; the chat's own thoughts say theirs", async () => {
+    const run = runStream();
+    const row = running("sa_t1");
+    serve = (url) => (url.startsWith("/api/sessions/c1/subagents/sa_t1") ? json({ subagent: row }) : url.startsWith("/api/runs/run_sa_t1/events") ? run.response() : null);
+    const { conv, body } = mounted(row);
+    run.say({ type: "round-start", round: 1, blocksBefore: 0 }, { type: "round-thinking", round: 1, thinking: "**Mapping the parser**\nThe tokenizer drops the last character." });
+    await until(() => body.querySelectorAll(".a-think").length === 1, "its thought");
+    const word = body.querySelector(".a-think .think-word");
+    assert.equal(word.textContent, "Mapping the parser", "its first line, no Thought, no time");
+    assert.match(body.querySelector(".a-think .a-think-text").textContent, /The tokenizer drops the last character\./, "its words whole, a press away");
+    run.end();
+    conv.close();
+    // The chat draws its own as it did: none passes `lead`.
+    const chat = thinkEl({ text: "**Mapping the parser**", done: true, startedAt: 1_000, endedAt: 2_000 });
+    assert.equal(/** @type {any} */ (chat.el).querySelector(".think-word").textContent, "Thought·a few seconds");
   });
 
   // (fails before: yes — each round whose plan changed kept its own Todo card, so the thread showed one per update)

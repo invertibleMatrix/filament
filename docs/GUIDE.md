@@ -7225,7 +7225,9 @@ is a **thread**; a team is a row with its workers under it.
   chat draws your main agent's turn: its checklist, a compaction and the row while it compacts, Filament's notices and
   its own, a retry or a wait for its provider in the chat's own words, an edit's change
   under its card (+3 −1, read from the agent's own conversation where its run kept no snapshot), a running command's
-  **Run in background**, and *Thinking · about 2,140 tokens* while it thinks. Each command it ran ends in how it went:
+  **Run in background**, and *Thinking · about 2,140 tokens* while it thinks. A thought it had leads with its first line
+  (*Mapping the parser*), its words whole a press away; it says no time, which its run's log never kept (the chat's own
+  thoughts say how long they took). Each command it ran ends in how it went:
   a green ✓ with what it returned (*✓ 134 chars*), a red ✗ with its exit code (*✗ exit 1*), as its runner reported them;
   a call Filament refused wears a red *Refused*, as a failure does (the chat keeps the exit code in its quiet words, and
   Refused in gray). Its head leads with the agent's task, as

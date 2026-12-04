@@ -10,7 +10,7 @@ import vm from "node:vm";
 import { createSseParser, createAnthropicAccumulator } from "../src/ui/harness/lib/stream.js";
 import { splitBlocks, renderBlock, mdChat, inline, paintCode, showImage } from "../src/ui/harness/lib/md-stream.js";
 import { langOf } from "../src/ui/harness/lib/highlighter.js";
-import { toolLabel, shouldFollow, alignEvents, stopReasonText, sessionAge, rowMoment, lastThinkingLine, formatWorkedFor, websiteCardsFrom, fileChangePaths, timelineBucket, greetingAt, workedToday, roundCardAnchor, foldSplit } from "../src/ui/harness/lib/labels.js";
+import { toolLabel, shouldFollow, alignEvents, stopReasonText, sessionAge, rowMoment, firstThinkingLine, lastThinkingLine, formatWorkedFor, websiteCardsFrom, fileChangePaths, timelineBucket, greetingAt, workedToday, roundCardAnchor, foldSplit } from "../src/ui/harness/lib/labels.js";
 import { h, placeChildren } from "../src/ui/lib/dom.js";
 import { parseRoute, routeFor, onScreen, newChatFolder } from "../src/ui/harness/lib/router.js";
 import { matchShortcut, comboFromEvent } from "../src/ui/harness/shortcuts.js";
@@ -1014,6 +1014,15 @@ test("lastThinkingLine: the last non-empty line, never a blank tail", () => {
   assert.equal(lastThinkingLine(""), "");
   assert.equal(lastThinkingLine("one\n\n  two  \n\n"), "two");
   assert.equal(lastThinkingLine("only"), "only");
+});
+
+// (fails before: yes — the owner's of 12-04, design artifact agents-tab-redrawn-bryh: a thought had no line to lead with)
+test("firstThinkingLine: the first non-empty line, without a heading's marks or the emphasis wrapped round it", () => {
+  assert.equal(firstThinkingLine(""), "");
+  assert.equal(firstThinkingLine("\n\n  **Mapping the parser**  \nThen the tests."), "Mapping the parser");
+  assert.equal(firstThinkingLine("## Plan\r\nmore"), "Plan");
+  assert.equal(firstThinkingLine("__Why__"), "Why");
+  assert.equal(firstThinkingLine("**Fix** the **parser**"), "**Fix** the **parser**", "emphasis inside the line stays: only one wrapped round it whole goes");
 });
 
 test("formatWorkedFor: Worked-for labels", () => {

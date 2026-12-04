@@ -1510,6 +1510,18 @@ export function lastThinkingLine(text) {
 }
 
 /**
+ * First non-empty line of a finished thought, without a heading's marks or the emphasis wrapped round it whole ("**Mapping
+ * the parser**" reads "Mapping the parser"): the line an agent's thread leads a thought with (reasoning.js `lead`).
+ * @param {string} text
+ */
+export function firstThinkingLine(text) {
+  const t = String(text || "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).find(Boolean) || "";
+  const bare = t.replace(/^#{1,6}\s+/, "");
+  const wrapped = /^(\*\*|__)((?:(?!\1).)+)\1$/.exec(bare);
+  return (wrapped ? wrapped[2] : bare).trim();
+}
+
+/**
  * A chat's name from its messages: the first one `which` picks that reached the model. A command Filament answered
  * (`/set …`, `/goal …`; the turn's `command` mark) names nothing (backlog 18), nor a message the person did not send —
  * one Filament or a coding agent began (the turn's `by`, core/turn-by.js as the transcript says it).
